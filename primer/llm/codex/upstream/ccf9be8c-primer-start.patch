@@ -1,0 +1,138 @@
+diff --git a/codex-rs/core/src/thread_manager.rs b/codex-rs/core/src/thread_manager.rs
+--- a/codex-rs/core/src/thread_manager.rs
++++ b/codex-rs/core/src/thread_manager.rs
+@@ -1,4 +1,5 @@
+ mod managed;
+ mod model_catalog;
++mod primer_model;
+ mod shared_instructions;
+ mod shutdown;
+diff --git a/codex-rs/core/src/thread_manager/primer_model.rs b/codex-rs/core/src/thread_manager/primer_model.rs
+new file mode 100644
+--- /dev/null
++++ b/codex-rs/core/src/thread_manager/primer_model.rs
+@@ -0,0 +1,124 @@
++//! Host-only startup options for a fresh Primer model step.
++use std::collections::HashSet;
++
++use codex_extension_api::ExtensionDataInit;
++use codex_extension_api::SessionIsolation;
++use codex_extension_api::ToolName;
++use codex_extension_api::ToolPolicy;
++use codex_protocol::dynamic_tools::DynamicToolFunctionSpec;
++use codex_protocol::dynamic_tools::DynamicToolNamespaceSpec;
++use codex_protocol::dynamic_tools::DynamicToolNamespaceTool;
++use codex_protocol::dynamic_tools::DynamicToolSpec;
++use codex_protocol::error::CodexErr;
++use codex_protocol::error::Result;
++
++use super::StartThreadOptions;
++use crate::config::Config;
++
++impl StartThreadOptions {
++    /// Construct options for a trusted host that has verified the account, model and
++    /// managed policy. The ceiling must come from that host, never from the caller.
++    /// This interface is deliberately absent from public app-server RPC.
++    pub fn new_primer_model_step(
++        config: Config,
++        managed_ceiling: &ToolPolicy,
++        functions: Vec<DynamicToolFunctionSpec>,
++    ) -> Result<Self> {
++        if !config.ephemeral {
++            return Err(CodexErr::InvalidRequest("a Primer model step must be ephemeral".into()));
++        }
++        let (init, tools) = primer_start_bindings(managed_ceiling, functions)?;
++        let mut options = Self::new(config);
++        options.thread_extension_init = init;
++        options.dynamic_tools = tools;
++        Ok(options)
++    }
++}
++
++fn primer_start_bindings(
++    managed: &ToolPolicy,
++    functions: Vec<DynamicToolFunctionSpec>,
++) -> Result<(ExtensionDataInit, Vec<DynamicToolSpec>)> {
++    let mut names = Vec::with_capacity(functions.len());
++    let mut seen = HashSet::new();
++    for function in &functions {
++        let valid_alias = function.name.strip_prefix("primer_").is_some_and(|suffix| {
++            suffix.len() == 48 && suffix.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
++        });
++        let name = ToolName::namespaced("primer", function.name.clone());
++        if !valid_alias || function.defer_loading || !seen.insert(&function.name) || !managed.allows(&name) {
++            return Err(CodexErr::InvalidRequest("Primer tool declaration refused".into()));
++        }
++        names.push(name);
++    }
++    let mut ceiling = managed.clone();
++    ceiling.allowed_tools = Some(names);
++    ceiling.expose_additional_permissions = false;
++    let mut init = ExtensionDataInit::new();
++    init.insert(SessionIsolation::Isolated);
++    init.insert(ceiling);
++    let tools = if functions.is_empty() {
++        Vec::new()
++    } else {
++        vec![DynamicToolSpec::Namespace(DynamicToolNamespaceSpec {
++            name: "primer".to_string(),
++            description: "Functions executed by Primer".to_string(),
++            tools: functions.into_iter().map(DynamicToolNamespaceTool::Function).collect(),
++        })]
++    };
++    Ok((init, tools))
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn function() -> DynamicToolFunctionSpec {
++        DynamicToolFunctionSpec {
++            name: format!("primer_{}", "a".repeat(48)),
++            description: "Read the receipt".to_string(),
++            input_schema: serde_json::json!({"type":"object","properties":{}}),
++            defer_loading: false,
++        }
++    }
++
++    #[test]
++    fn zero_tools_denies_all_names_before_start() {
++        let (init, tools) = primer_start_bindings(&ToolPolicy::default(), vec![]).unwrap();
++        assert!(tools.is_empty());
++        assert_eq!(*init.get::<SessionIsolation>().unwrap(), SessionIsolation::Isolated);
++        let ceiling = init.get::<ToolPolicy>().unwrap();
++        assert!(ceiling.allowed_tools.as_ref().unwrap().is_empty());
++        assert!(!ceiling.allows(&ToolName::plain("exec_command")));
++    }
++
++    #[test]
++    fn one_tool_keeps_its_namespace_and_existing_restrictions() {
++        let function = function();
++        let name = ToolName::namespaced("primer", function.name.clone());
++        let managed = ToolPolicy {
++            allowed_tools: Some(vec![name.clone(), ToolName::plain("exec_command")]),
++            require_managed_sandbox: true,
++            require_unified_exec: true,
++            ..Default::default()
++        };
++        let (init, tools) = primer_start_bindings(&managed, vec![function.clone()]).unwrap();
++        let [DynamicToolSpec::Namespace(namespace)] = tools.as_slice() else {
++            panic!("expected only the Primer namespace");
++        };
++        assert_eq!(namespace.name, "primer");
++        assert_eq!(namespace.tools, vec![DynamicToolNamespaceTool::Function(function.clone())]);
++        let ceiling = init.get::<ToolPolicy>().unwrap();
++        assert_eq!(ceiling.allowed_tools.as_deref(), Some([name].as_slice()));
++        assert!(!ceiling.allows(&ToolName::plain(function.name)));
++        assert!(ceiling.require_managed_sandbox && ceiling.require_unified_exec);
++        assert!(!ceiling.expose_additional_permissions);
++    }
++
++    #[test]
++    fn a_pre_denied_tool_refuses_the_whole_start() {
++        let denied = ToolPolicy { allowed_tools: Some(vec![]), ..Default::default() };
++        assert!(primer_start_bindings(&denied, vec![function()]).is_err());
++        assert!(denied.allowed_tools.as_ref().unwrap().is_empty());
++    }
++}

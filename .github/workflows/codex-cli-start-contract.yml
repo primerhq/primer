@@ -1,0 +1,77 @@
+name: Codex CLI startup contract
+
+on:
+  pull_request:
+    paths:
+      - primer/llm/codex/upstream/ccf9be8c-primer-start.patch
+      - .github/workflows/codex-cli-start-contract.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codex-cli-start-contract-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  startup-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      TARGET: x86_64-unknown-linux-musl
+      CARGO_BUILD_JOBS: "2"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      # Upstream's native dependency setup locates its files under GITHUB_WORKSPACE.
+      - name: Check out Codex 0.171.0
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: openai/codex
+          ref: ccf9be8cc458bd6b8336fe84d68d8893f2691a5e
+          persist-credentials: false
+
+      - name: Check out the Primer patch
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          path: primer-source
+          sparse-checkout: primer/llm/codex/upstream/ccf9be8c-primer-start.patch
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Apply the startup binding
+        run: git apply --whitespace=error primer-source/primer/llm/codex/upstream/ccf9be8c-primer-start.patch
+
+      - uses: ./.github/actions/setup-ci
+      - uses: dtolnay/rust-toolchain@d124f86f28ff42855784ff3319f48ac182c248f8 # 1.99.1
+        with:
+          targets: ${{ env.TARGET }}
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.14.0
+      - name: Prepare the upstream musl toolchain and native libraries
+        env:
+          DEBIAN_FRONTEND: noninteractive
+          APT_INSTALL_ARGS: --no-install-recommends
+        run: |
+          bash .github/scripts/install-musl-build-tools.sh
+          sudo apt-get install -y --no-install-recommends build-essential libasound2-dev
+      - uses: ./.github/actions/setup-rusty-v8
+        with:
+          target: ${{ env.TARGET }}
+
+      - name: Run and verify the three startup policy cases
+        working-directory: codex-rs
+        shell: bash
+        run: |
+          set -euo pipefail
+          prefix='thread_manager::primer_model::tests::'
+          log="$RUNNER_TEMP/primer-start-tests.log"
+          cargo test --locked --target "$TARGET" -p codex-core --lib --color never -- \
+            "$prefix" --test-threads=1 --format=pretty --color=never | tee "$log"
+          for name in zero_tools_denies_all_names_before_start \
+                      one_tool_keeps_its_namespace_and_existing_restrictions \
+                      a_pre_denied_tool_refuses_the_whole_start; do
+            grep -Fx "test ${prefix}${name} ... ok" "$log"
+          done
