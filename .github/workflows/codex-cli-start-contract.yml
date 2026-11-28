@@ -3,7 +3,7 @@ name: Codex CLI startup contract
 on:
   pull_request:
     paths:
-      - primer/llm/codex/upstream/ccf9be8c-primer-start.patch
+      - primer/llm/codex/upstream/**
       - .github/workflows/codex-cli-start-contract.yml
   workflow_dispatch:
 
@@ -36,12 +36,15 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           path: primer-source
-          sparse-checkout: primer/llm/codex/upstream/ccf9be8c-primer-start.patch
+          sparse-checkout: /primer/llm/codex/upstream/
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
       - name: Apply the startup binding
-        run: git apply --whitespace=error primer-source/primer/llm/codex/upstream/ccf9be8c-primer-start.patch
+        run: |
+          src=primer-source/primer/llm/codex/upstream
+          git apply --whitespace=error "$src/ccf9be8c-primer-start.patch"
+          install -m 0644 "$src/primer_catalog.rs" codex-rs/core/src/thread_manager/primer_catalog.rs
 
       # The 0.171.0 release commit changed only workspace.package.version.
       # Its lockfile still identifies the local packages by their pre-release version.
@@ -103,17 +106,19 @@ jobs:
         with:
           target: ${{ env.TARGET }}
 
-      - name: Run and verify the three startup policy cases
+      - name: Run and verify the startup and catalogue policy cases
         working-directory: codex-rs
         shell: bash
         run: |
           set -euo pipefail
-          prefix='thread_manager::primer_model::tests::'
+          prefix='thread_manager::primer_'
           log="$RUNNER_TEMP/primer-start-tests.log"
           cargo test --locked --target "$TARGET" -p codex-core --lib --color never -- \
             "$prefix" --test-threads=1 --format=pretty --color=never | tee "$log"
-          for name in zero_tools_denies_all_names_before_start \
-                      one_tool_keeps_its_namespace_and_existing_restrictions \
-                      a_pre_denied_tool_refuses_the_whole_start; do
+          for name in model::tests::zero_tools_denies_all_names_before_start \
+                      model::tests::one_tool_keeps_its_namespace_and_existing_restrictions \
+                      model::tests::a_pre_denied_tool_refuses_the_whole_start \
+                      catalog::tests::discovery_intersects_current_grant_and_unique_live_visible_models \
+                      catalog::tests::optional_workspace_restriction_only_narrows_bound_account; do
             grep -Fx "test ${prefix}${name} ... ok" "$log"
           done

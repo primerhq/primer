@@ -1,9 +1,10 @@
 diff --git a/codex-rs/core/src/thread_manager.rs b/codex-rs/core/src/thread_manager.rs
 --- a/codex-rs/core/src/thread_manager.rs
 +++ b/codex-rs/core/src/thread_manager.rs
-@@ -1,4 +1,5 @@
+@@ -1,4 +1,6 @@
  mod managed;
  mod model_catalog;
++mod primer_catalog;
 +mod primer_model;
  mod shared_instructions;
  mod shutdown;
