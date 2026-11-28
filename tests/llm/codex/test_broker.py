@@ -300,28 +300,64 @@ def test_private_store_permissions_symlink_and_single_writer(tmp_path):
 @pytest.mark.parametrize("method", ["auth/login", "auth/token", "config/reload", "command/exec", "mcp/call", "models/list", "step/authorize"])
 async def test_actual_unix_peer_protocol_has_no_auth_or_raw_escape(world, tmp_path, method):
     await world.login()
+    calls_before_request = len(world.calls)
+
+    class ObservedServer(BrokerServer):
+        handler_task = None
+
+        async def handle(self, reader, writer):
+            self.handler_task = asyncio.current_task()
+            await super().handle(reader, writer)
+
     path = str(tmp_path / "ipc.sock")
     sock = socket.socket(socket.AF_UNIX)
     sock.bind(path)
     sock.listen()
-    server = BrokerServer(world.broker, peer_uid=os.getuid(), account=world.account)
+    server = ObservedServer(world.broker, peer_uid=os.getuid(), account=world.account)
     listener = await server.serve(sock)
+    writer = None
+    cleanup_budget = world.broker.config.cleanup_seconds
+    phase = "receiving the first newline-delimited response"
     try:
-        reader, writer = await asyncio.open_unix_connection(path)
-        writer.write((compact({"method": method, "params": {}}) + "\n").encode())
-        await writer.drain()
-        raw = await asyncio.wait_for(reader.read(), 2)
+        # BrokerServer allows five seconds for the request frame and one for
+        # the refusal drain. Use one deadline through the first response.
+        async with asyncio.timeout(5 + 1):
+            reader, writer = await asyncio.open_unix_connection(path)
+            writer.write((compact({"method": method, "params": {}}) + "\n").encode())
+            await writer.drain()
+            raw = await reader.readline()
+        assert raw.endswith(b"\n"), "broker closed before sending a complete response frame"
         assert b"dedicated-test-access" not in raw and b"dedicated-test-refresh" not in raw
         if method == "models/list":
             assert json.loads(raw)["models"][0]["slug"] == "model"
         else:
             assert json.loads(raw) == {"error": "broker_refused"}
-        writer.close()
-        await writer.wait_closed()
+            assert len(world.calls) == calls_before_request
+        async with asyncio.timeout(cleanup_budget):
+            phase = "waiting for EOF after the response frame"
+            assert await reader.read(1) == b"", "broker sent trailing bytes"
+            phase = "waiting for the accepted connection handler to finish"
+            assert server.handler_task is not None
+            await asyncio.shield(server.handler_task)
+            assert not server._active
+    except TimeoutError:
+        pytest.fail(f"{method} timed out {phase}", pytrace=False)
     finally:
         listener.close()
-        await listener.wait_closed()
-        await server.close()
+        if writer is not None:
+            writer.close()
+        async with asyncio.timeout(cleanup_budget):
+            await server.close()
+            # A failed assertion can reach teardown after the handler has
+            # left _active but before its final writer.wait_closed() returns.
+            task = server.handler_task
+            if task is not None and not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+            if writer is not None:
+                await writer.wait_closed()
+            await listener.wait_closed()
+        assert not listener.is_serving()
 
 
 @pytest.mark.asyncio
