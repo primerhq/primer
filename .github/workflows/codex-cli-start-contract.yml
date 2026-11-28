@@ -43,6 +43,48 @@ jobs:
       - name: Apply the startup binding
         run: git apply --whitespace=error primer-source/primer/llm/codex/upstream/ccf9be8c-primer-start.patch
 
+      # The 0.171.0 release commit changed only workspace.package.version.
+      # Its lockfile still identifies the local packages by their pre-release version.
+      - name: Align inherited local package versions with the pinned release
+        working-directory: codex-rs
+        shell: python
+        run: |
+          import hashlib
+          import subprocess
+          import tomllib
+          from pathlib import Path
+
+          release = tomllib.loads(Path("Cargo.toml").read_text())["workspace"]["package"]["version"]
+          lock = Path("Cargo.lock")
+          original = lock.read_bytes()
+          if release != "0.171.0" or hashlib.sha256(original).hexdigest() != "22addd65bdcf713e570e3e48fa852dda6f3e66cebb0682e029a606239a4fa262":
+              raise SystemExit("Unexpected upstream release or lockfile; review the pin")
+
+          manifests = subprocess.check_output(["git", "ls-files", "--", "*/Cargo.toml"], text=True).splitlines()
+          local_versions = {}
+          for path in manifests:
+              package = tomllib.loads(Path(path).read_text())["package"]
+              name, version = package["name"], package["version"]
+              if name in local_versions:
+                  raise SystemExit(f"Duplicate local package {name}")
+              local_versions[name] = release if version == {"workspace": True} else version
+
+          packages = tomllib.loads(original.decode())["package"]
+          if set(local_versions) != {p["name"] for p in packages if "source" not in p}:
+              raise SystemExit("Local manifests do not match source-free lockfile packages")
+          updated = original
+          for name, version in sorted(local_versions.items()):
+              if version == "0.0.0":
+                  continue
+              header = f'[[package]]\nname = "{name}"\nversion = '.encode()
+              old = header + b'"0.0.0"\n'
+              if version != release or updated.count(old) != 1:
+                  raise SystemExit(f"Unexpected lockfile version for {name}")
+              updated = updated.replace(old, header + f'"{release}"\n'.encode())
+          if updated == original:
+              raise SystemExit("Expected release version corrections")
+          lock.write_bytes(updated)
+
       - uses: ./.github/actions/setup-ci
       - uses: dtolnay/rust-toolchain@d124f86f28ff42855784ff3319f48ac182c248f8 # 1.99.1
         with:
