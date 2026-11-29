@@ -56,3 +56,73 @@ diff --git a/codex-rs/codex-api/src/endpoint/responses_websocket.rs b/codex-rs/c
 +            tool_choice: crate::ResponsesToolChoice::Auto,
              parallel_tool_calls: true,
              reasoning: None,
+diff --git a/codex-rs/ext/guardian-v2/src/async_scorer/sampler.rs b/codex-rs/ext/guardian-v2/src/async_scorer/sampler.rs
+--- a/codex-rs/ext/guardian-v2/src/async_scorer/sampler.rs
++++ b/codex-rs/ext/guardian-v2/src/async_scorer/sampler.rs
+@@ -233,3 +233,3 @@
+             tools: None,
+-            tool_choice: "none".to_owned(),
++            tool_choice: codex_api::ResponsesToolChoice::None,
+             parallel_tool_calls: false,
+diff --git a/codex-rs/ext/guardian-v3/src/housekeeper_sampler.rs b/codex-rs/ext/guardian-v3/src/housekeeper_sampler.rs
+--- a/codex-rs/ext/guardian-v3/src/housekeeper_sampler.rs
++++ b/codex-rs/ext/guardian-v3/src/housekeeper_sampler.rs
+@@ -213,3 +213,3 @@
+             tools: None,
+-            tool_choice: "none".to_owned(),
++            tool_choice: codex_api::ResponsesToolChoice::None,
+             parallel_tool_calls: false,
+diff --git a/codex-rs/core/src/client_common_tests.rs b/codex-rs/core/src/client_common_tests.rs
+--- a/codex-rs/core/src/client_common_tests.rs
++++ b/codex-rs/core/src/client_common_tests.rs
+@@ -119,3 +119,3 @@
+         tools: Some(empty_tools().into()),
+-        tool_choice: "auto".to_string(),
++        tool_choice: codex_api::ResponsesToolChoice::Auto,
+         parallel_tool_calls: true,
+@@ -168,3 +168,3 @@
+         tools: Some(empty_tools().into()),
+-        tool_choice: "auto".to_string(),
++        tool_choice: codex_api::ResponsesToolChoice::Auto,
+         parallel_tool_calls: true,
+@@ -231,3 +231,3 @@
+         tools: Some(empty_tools().into()),
+-        tool_choice: "auto".to_string(),
++        tool_choice: codex_api::ResponsesToolChoice::Auto,
+         parallel_tool_calls: true,
+@@ -257,3 +257,3 @@
+         tools: Some(empty_tools().into()),
+-        tool_choice: "auto".to_string(),
++        tool_choice: codex_api::ResponsesToolChoice::Auto,
+         parallel_tool_calls: true,
+diff --git a/codex-rs/core/src/client_tool_metadata_tests.rs b/codex-rs/core/src/client_tool_metadata_tests.rs
+--- a/codex-rs/core/src/client_tool_metadata_tests.rs
++++ b/codex-rs/core/src/client_tool_metadata_tests.rs
+@@ -49,3 +49,3 @@
+         tools: None,
+-        tool_choice: "auto".to_string(),
++        tool_choice: codex_api::ResponsesToolChoice::Auto,
+         parallel_tool_calls: true,
+diff --git a/codex-rs/codex-api/tests/clients.rs b/codex-rs/codex-api/tests/clients.rs
+--- a/codex-rs/codex-api/tests/clients.rs
++++ b/codex-rs/codex-api/tests/clients.rs
+@@ -349,3 +349,3 @@
+         tools: Some(empty_tools().into()),
+-        tool_choice: "auto".into(),
++        tool_choice: codex_api::ResponsesToolChoice::Auto,
+         parallel_tool_calls: false,
+@@ -407,3 +407,3 @@
+         tools: None,
+-        tool_choice: "auto".into(),
++        tool_choice: codex_api::ResponsesToolChoice::Auto,
+         parallel_tool_calls: false,
+@@ -499,3 +499,3 @@
+         tools: Some(empty_tools().into()),
+-        tool_choice: "auto".into(),
++        tool_choice: codex_api::ResponsesToolChoice::Auto,
+         parallel_tool_calls: false,
+@@ -626,3 +626,3 @@
+         tools: Some(empty_tools().into()),
+-        tool_choice: "auto".into(),
++        tool_choice: codex_api::ResponsesToolChoice::Auto,
+         parallel_tool_calls: false,
