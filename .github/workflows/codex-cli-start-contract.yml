@@ -45,6 +45,7 @@ jobs:
           src=primer-source/primer/llm/codex/upstream
           git apply --whitespace=error "$src/ccf9be8c-primer-start.patch"
           install -m 0644 "$src/primer_catalog.rs" codex-rs/core/src/thread_manager/primer_catalog.rs
+          install -m 0644 "$src/primer_host.rs" codex-rs/cli/src/primer_host.rs
 
       # The 0.171.0 release commit changed only workspace.package.version.
       # Its lockfile still identifies the local packages by their pre-release version.
@@ -122,3 +123,22 @@ jobs:
                       catalog::tests::optional_workspace_restriction_only_narrows_bound_account; do
             grep -Fx "test ${prefix}${name} ... ok" "$log"
           done
+
+      - name: Build the maintained host command and verify unprovisioned refusal
+        working-directory: codex-rs
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --locked --target "$TARGET" -p codex-cli --bin primer-codex-host \
+            --message-format=json-render-diagnostics > "$RUNNER_TEMP/primer-host-build.jsonl"
+          host=$(jq -ser '[.[] | select(.reason == "compiler-artifact" and
+            .target.name == "primer-codex-host" and .executable != null) | .executable]
+            | if length == 1 then .[0] else error("expected exactly one host binary") end' \
+            "$RUNNER_TEMP/primer-host-build.jsonl")
+          test ! -e /usr/libexec/primer/codex-grant-python
+          status=0
+          timeout 10s env -i HOME=/var/empty PATH=/usr/bin:/bin "$host" models \
+            > "$RUNNER_TEMP/primer-host.out" 2> "$RUNNER_TEMP/primer-host.err" || status=$?
+          test "$status" -eq 1
+          test ! -s "$RUNNER_TEMP/primer-host.out"
+          printf '%s\n' 'Primer CLI host request refused' | cmp - "$RUNNER_TEMP/primer-host.err"

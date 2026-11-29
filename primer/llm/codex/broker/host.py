@@ -293,6 +293,23 @@ class HostTrust:
                 cleanup.append(lambda: os.close(owned_parent))
             _raise_after_cleanup(exc, *cleanup)
 
+    def cli_binding(self) -> dict:
+        """Root-provisioned correspondence between a policy principal and a CLI membership."""
+        self._manifest_current()
+        require(os.geteuid() == self._document['broker_uid'])
+        doc = _root_json(self._fd, 'cli.json')
+        require(set(doc) == {'manifest_sha256', 'workspace', 'membership'}
+                and doc['manifest_sha256'] == self.identity)
+        store = Path(self._document['store'])
+        # open_policy_store validated the private store and its root-owned ancestors.
+        # This separate directory belongs to the same dedicated service identity.
+        home = store / 'codex-home'
+        info = home.lstat()
+        require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid()
+                and stat.S_IMODE(info.st_mode) == 0o700)
+        return {'home': str(home), 'workspace': text(doc['workspace'], 256),
+                'membership': text(doc['membership'], 256)}
+
     def connect_model_socket(self) -> socket.socket:
         """Primer-side authenticated connection, BEFORE any request bytes.
 

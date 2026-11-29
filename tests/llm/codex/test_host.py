@@ -1159,3 +1159,99 @@ def test_socket_parent_close_failure_disposes_unreturned_connection(manifest, tm
             client.close()
         listener.close()
         trust.close()
+
+
+@pytest.fixture
+def cli_host(composed, monkeypatch):
+    home = composed.directory / 'codex-home'
+    home.mkdir(mode=0o700)
+    doc = {'manifest_sha256': composed.identity, 'workspace': 'workspace-id',
+           'membership': 'account-user-id'}
+    existing = host._root_json
+    monkeypatch.setattr(host, '_root_json', lambda fd, name: (
+        doc.copy() if name == 'cli.json' else existing(fd, name)
+    ))
+    return composed, home, doc
+
+
+@pytest.mark.parametrize('change', ['none', 'membership', 'policy_revision', 'suspension', 'disconnect'])
+def test_cli_grant_requires_current_signed_policy_and_binding_at_confirm(cli_host, change):
+    import io
+    import json
+    from primer.llm.codex.broker.cli_grant import serve
+
+    world, home, binding = cli_host
+
+    class Request(io.BytesIO):
+        def readline(self, size=-1):
+            value = super().readline(size)
+            if value == b'confirm\n':
+                if change == 'membership':
+                    binding['membership'] = 'replacement'
+                elif change in {'policy_revision', 'suspension'}:
+                    advance(world, revision='2', suspended=change == 'suspension')
+                elif change == 'disconnect':
+                    return b''
+            return value
+
+    sink = io.BytesIO()
+    source = Request(b'begin\nconfirm\nclose\n')
+    if change == 'none':
+        serve(world.root, source, sink)
+    else:
+        with pytest.raises(BoundaryError):
+            serve(world.root, source, sink)
+    initial, *confirmation = sink.getvalue().splitlines()
+    assert json.loads(initial) == {'home': str(home), 'workspace': 'workspace-id',
+                                   'membership': 'account-user-id', 'models': ['model']}
+    assert confirmation == ([b'ok', b'closed'] if change == 'none' else [])
+
+
+def test_cli_grant_reuses_one_ledger_and_reloads_the_next_signed_decision(cli_host):
+    import io
+    import json
+    from primer.llm.codex.broker.cli_grant import serve
+
+    world, _, _ = cli_host
+
+    class Request(io.BytesIO):
+        def readline(self, size=-1):
+            value = super().readline(size)
+            if value == b'discard\n':
+                advance(world, revision='2', models=['new-model'])
+            return value
+
+    sink = io.BytesIO()
+    serve(world.root, Request(b'begin\ndiscard\nbegin\nconfirm\nclose\n'), sink)
+    first, dropped, second, confirmed, closed = sink.getvalue().splitlines()
+    assert json.loads(first)['models'] == ['model']
+    assert json.loads(second)['models'] == ['new-model']
+    assert (dropped, confirmed, closed) == (b'dropped', b'ok', b'closed')
+    # Closing the grant pipe releases the lock and preserves the existing recovery fence.
+    store = PrivateStore(world.directory)
+    try:
+        assert store.read('policy_ledger')['revisions']['admin']['revision'] == '2'
+        assert store.read('policy_session') == {'identity': world.identity, 'state': 'active'}
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize('hazard', ['signature', 'manifest', 'home_mode', 'home_symlink'])
+def test_cli_grant_refuses_before_disclosing_any_frame(cli_host, hazard):
+    import io
+    from primer.llm.codex.broker.cli_grant import serve
+
+    world, home, binding = cli_host
+    if hazard == 'signature':
+        world.bundle['admin']['signature'] = 'invalid'
+    elif hazard == 'manifest':
+        binding['manifest_sha256'] = '0' * 64
+    elif hazard == 'home_mode':
+        home.chmod(0o755)
+    else:
+        home.rmdir()
+        home.symlink_to(world.directory, target_is_directory=True)
+    sink = io.BytesIO()
+    with pytest.raises(BoundaryError):
+        serve(world.root, io.BytesIO(b'begin\n'), sink)
+    assert sink.getvalue() == b''

@@ -137,3 +137,13 @@ new file mode 100644
 +        assert!(denied.allowed_tools.as_ref().unwrap().is_empty());
 +    }
 +}
+diff --git a/codex-rs/cli/Cargo.toml b/codex-rs/cli/Cargo.toml
+--- a/codex-rs/cli/Cargo.toml
++++ b/codex-rs/cli/Cargo.toml
+@@ -13,2 +13,6 @@
++[[bin]]
++name = "primer-codex-host"
++path = "src/primer_host.rs"
++
+ [[bin]]
+ name = "logs_client"

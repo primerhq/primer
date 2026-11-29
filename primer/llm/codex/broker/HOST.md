@@ -213,3 +213,50 @@ error disposes the unreturned resource. Independent cleanup failures are retaine
 without retrying an uncertain descriptor number. If the OS reports an error
 before releasing a descriptor, its actual state is unknown to production code;
 this boundary deliberately does not retry it or claim guaranteed kernel release.
+
+## Maintained CLI host command
+
+The pinned Codex source patch and the hosted contract workflow build a separate
+Linux executable, `primer-codex-host`. It uses Codex's ChatGPT auth manager and
+the local and cloud managed configuration loaders. The `models` operation lists
+visible model IDs from a fresh provider response, intersected with the signed
+grant. `preflight MODEL` checks that model again and constructs ephemeral,
+zero-tool startup options. It submits no turn. The normal provider binding above
+still selects the Responses broker. CLI inference and receipt delivery require
+further integration and live verification.
+
+Provision an exclusive CLI host as follows:
+
+- Run the executable as the non-root broker UID in `/etc/primer/codex-cli/host.json`.
+  Provision `host.json`, `policy.json`, the ledger and its ready marker there
+  and in the private store according to the trust contract above. Allocate a
+  separate store if a Responses broker also runs. The store has one lock owner.
+- Place root-owned `cli.json` next to `host.json`, using the same file protections.
+  Its three string fields are `manifest_sha256`, `workspace` and `membership`.
+  Verify that the dedicated ChatGPT login's workspace/account ID and account-user
+  membership belong to the principal authorized by the signed account grant.
+  Record those opaque identifiers and the canonical `manifest_identity(host.json)`.
+  A login without a verifiable membership cannot use this mapping.
+- The broker UID owns the real `codex-home` directory directly below the private
+  store, with mode 0700. Provision the authorized subscription in this dedicated
+  home through Codex's supported login procedure. The command accepts neither
+  model credentials nor overrides for the home, endpoint or tool ceiling.
+- Install a root-owned Python interpreter with this Primer package and its
+  dependencies at `/usr/libexec/primer/codex-grant-python`. The executable
+  must be a regular single-link file. Its ancestors, interpreter, import path
+  and dependencies must be under administrator control. The CLI invokes only
+  the packaged grant module with Python isolated mode.
+- Launch the host under its dedicated UID with a clean environment, for example
+  `env -i HOME=/var/empty PATH=/usr/bin:/bin /usr/libexec/primer/primer-codex-host serve`.
+  Use private supervisor-owned stdin/stdout pipes. Send one JSON array per
+  line, for example `["models"]` or `["preflight","MODEL_FROM_DISCOVERY"]`.
+  Successful replies are a JSON array of model IDs or an object containing
+  `prepared_model`. A refused operation may return `{"error":"refused"}`.
+  Treat lost confirmation, premature EOF or nonzero exit as failure.
+
+Keep one `serve` process for the provisioned lifetime. It holds one ledger
+and checks the signed policy and root binding for every result. The one-shot
+`models` and `preflight MODEL` variants also end their ledger lifetime.
+After the ledger has been opened, even a clean exit leaves the durable active
+marker in place. Follow the administrative reconciliation procedure above before
+starting a new owner. The hosted unprovisioned command check uses no credentials.
