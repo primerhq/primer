@@ -13,6 +13,10 @@ untouched parts go back exactly as stored.
 
 One field was added to every body since (pivot P2, Task 16): ``use_workspace_instructions``, the agent's opt-out from its workspace's agents.md. The form
 always sends it (a new agent sends true), so the expected bodies above carry it; that is the only change to them. Its section is at the end.
+
+One more field was added to every body since: ``reasoning_only_retries``, the agent's cap on same-round re-invocation of a reasoning-only or empty
+round. Like ``use_workspace_instructions`` the form always sends it - it has a real non-null server default (2) that a PUT-replace save omitting it would
+reset, so an expected body that does not carry it is a lost field, not an omission.
 """
 
 from __future__ import annotations
@@ -48,7 +52,7 @@ def test_a_new_agent_with_only_the_required_fields_posts_this_body(ctx):
     assert call["body"] == {
         "id": "refund-triage", "description": "Triages refunds", "model": {"profile_id": "fast"}, "tools": [],
         "system_prompt": [], "compaction_prompt": [], "compaction_tool_access": False, "allow_external_tools": False,
-        "use_workspace_instructions": True, "tts_voice": None, "max_tool_turns": 50,
+        "use_workspace_instructions": True, "tts_voice": None, "max_tool_turns": 50, "reasoning_only_retries": 2,
     }
 
 
@@ -74,7 +78,7 @@ def test_saving_an_agent_with_default_values_sends_them_back(ctx):
     assert body(ctx) == {
         "id": "plain", "description": "Plain", "model": {"profile_id": "fast"}, "default_priority": 0, "tools": [], "system_prompt": [],
         "compaction_prompt": [], "compaction_tool_access": False, "allow_external_tools": False, "use_workspace_instructions": True,
-        "tts_voice": None, "max_tool_turns": 50, "max_output_tokens": None, "response_format": None,
+        "tts_voice": None, "max_tool_turns": 50, "max_output_tokens": None, "response_format": None, "reasoning_only_retries": 2,
     }  # temperature None is left out; the PUT-replace default is None
 
 
@@ -214,6 +218,7 @@ def test_a_new_agent_with_every_field_set_through_the_new_controls_posts_this_bo
         "tools": ["system__list_files", "web__search"], "system_prompt": ["You triage refunds.", "Be brief."],
         "compaction_prompt": ["Keep the cited sources."], "compaction_tool_access": True, "allow_external_tools": True,
         "use_workspace_instructions": False, "tts_voice": "alloy", "temperature": 0.7, "max_tool_turns": 25, "max_output_tokens": 4096,
+        "reasoning_only_retries": 2,
         "response_format": {"type": "object"},
     }
 

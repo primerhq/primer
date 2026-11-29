@@ -31,7 +31,7 @@ from __future__ import annotations
 
 from typing import Any, ClassVar
 
-from pydantic import BaseModel, Field, PositiveInt, field_validator
+from pydantic import BaseModel, Field, NonNegativeInt, PositiveInt, field_validator
 
 from primer.model.access import Owned
 from primer.model.work_priority import WorkPriority
@@ -125,6 +125,19 @@ class Agent(Owned, Describeable):
             "round is answered with 'not executed' results instead of "
             "being run, so a value of N runs at most N-1 tool rounds. "
             "None means unbounded."
+        ),
+    )
+    reasoning_only_retries: NonNegativeInt = Field(
+        default=2,
+        description=(
+            "How many times a reasoning-only or empty round (the LLM "
+            "stream ended cleanly with no convertible content) is "
+            "re-invoked on the SAME round - same prompt, same tools - "
+            "before the turn fails with ``reasoning_only_response``. "
+            "A retried attempt's events are buffered out of the "
+            "turn log, so only the attempts the turn kept are recorded. "
+            "Hard errors and intercepted overflows are never retried. "
+            "0 disables the retry."
         ),
     )
     max_output_tokens: PositiveInt | None = Field(

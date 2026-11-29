@@ -482,7 +482,7 @@ function AG_ManagedSummary({ existing }) {
 // refusal on a field the form does not show is said above the footer and not stored under a key nothing reads. An empty or null message is no message.
 const AG_FIELD_PATHS = [
   "body.id", "body.description", "body.model", "body.system_prompt", "body.compaction_prompt", "body.temperature",
-  "body.max_tool_turns", "body.max_output_tokens", "body.tools", "body.tts_voice", "body.response_format",
+  "body.max_tool_turns", "body.max_output_tokens", "body.reasoning_only_retries", "body.tools", "body.tts_voice", "body.response_format",
 ];
 
 function AG_fieldError(fieldErrors, path) {
@@ -779,6 +779,14 @@ function AG_NewAgentModal({ onClose, onCreate, pushToast, existing, status, onDe
   const [maxOutputTokens, setMaxOutputTokens] = React.useState(
     existing?.max_output_tokens != null ? String(existing.max_output_tokens) : ""
   );
+  // reasoning_only_retries (primer/agent/loop.py): the per-agent cap on
+  // same-round re-invocation of a reasoning-only or empty round. Never null
+  // (NonNegativeInt, server default 2), and 0 is a valid value (no retries),
+  // so the field starts filled and only a negative or unreadable number
+  // falls back to the default.
+  const [reasoningOnlyRetries, setReasoningOnlyRetries] = React.useState(
+    String(existing?.reasoning_only_retries ?? 2)
+  );
   // PK_Fold's `open` is only its STARTING state, so the form opens a fold for the operator by changing its key: the new fold starts open. The values live
   // here, not in the fold, so a fold that is remounted (or closed) loses and hides nothing. The Advanced fold opens when its response format does not parse or the
   // server refuses it; the Voice fold, when the server refuses the voice.
@@ -896,6 +904,15 @@ function AG_NewAgentModal({ onClose, onCreate, pushToast, existing, status, onDe
     const parsedMaxToolTurns = Math.floor(Number(maxToolTurns));
     body.max_tool_turns = maxToolTurns.trim() === "" ? null
       : Number.isFinite(parsedMaxToolTurns) && parsedMaxToolTurns >= 1 ? parsedMaxToolTurns : 50;
+    // reasoning_only_retries has the same always-send reason as
+    // max_tool_turns: a real non-null server default (2) that a PUT-replace
+    // save omitting it would reset. Unlike the cap it never means "no
+    // limit": an empty field saves the default 2, and a negative or
+    // unreadable number does too; 0 is a valid value (no retries).
+    const parsedReasoningOnlyRetries = Math.floor(Number(reasoningOnlyRetries));
+    body.reasoning_only_retries = reasoningOnlyRetries.trim() === ""
+      || !(Number.isFinite(parsedReasoningOnlyRetries) && parsedReasoningOnlyRetries >= 0) ? 2
+      : parsedReasoningOnlyRetries;
     // max_output_tokens defaults to null (unbounded) - same
     // always-on-edit/conditional-on-create pattern as response_format.
     let maxOutputTokensValue = null;
@@ -1143,6 +1160,21 @@ function AG_NewAgentModal({ onClose, onCreate, pushToast, existing, status, onDe
             placeholder="No limit"
             value={maxOutputTokens}
             {...numberHandlers("body.max_output_tokens", setMaxOutputTokens, "Enter a whole number, or leave it empty for no limit.", AG_underOne)}
+          />
+        </PK_Field>
+        <PK_Field label="Reasoning-only retries"
+          help="How many times a reasoning-only or empty round is re-asked on the same round before the turn fails. 0 disables the retry."
+          error={numberErrors["body.reasoning_only_retries"] || AG_fieldError(fieldErrors, "body.reasoning_only_retries")}>
+          <input
+            id="na-reasoning-only-retries"
+            data-testid="agent-reasoning-only-retries"
+            className="input"
+            type="number"
+            step="1"
+            min="0"
+            placeholder="2"
+            value={reasoningOnlyRetries}
+            {...numberHandlers("body.reasoning_only_retries", setReasoningOnlyRetries, "Enter a whole number of 0 or more, or leave it empty for the default (2).")}
           />
         </PK_Field>
       </PK_Grid>
