@@ -28,6 +28,7 @@ def _non_default_agent() -> Agent:
         default_priority=40,
         temperature=0.35,
         max_tool_turns=3,
+        reasoning_only_retries=5,
         max_output_tokens=777,
         tools=["toolset__a", "toolset__b"],
         system_prompt=["base prompt"],

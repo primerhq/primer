@@ -20,6 +20,7 @@ An agent row is created and edited through the `crud` and `system` agent tools, 
 - `default_priority` - JSON integer from 0 to 1,000,000 inclusive, default 0. A scheduled or delayed trigger uses this value when it starts a fresh session with this agent. A webhook or channel trigger uses 0 when its saved configuration is interactive at fire time and the agent default otherwise. A nonzero default starts its fresh session at that urgency. Direct starts default to 0 and starts from a session turn inherit the caller's priority when omitted.
 - `temperature` - optional sampling temperature; `null` defers to the provider's default.
 - `max_tool_turns` - cap on tool-call rounds within one turn; default 50; `null` is unbounded.
+- `reasoning_only_retries` - cap on same-round re-invocation of a reasoning-only or empty round (the LLM stream ended cleanly with no convertible content); default 2; `0` disables the retry.
 - `max_output_tokens` - cap on tokens per completion; `null` is unbounded.
 - `tools` - a list of scoped tool ids, `<toolset_id>__<tool_name>`; the runtime exposes exactly the listed tools. An empty list is an agent with no tools.
 - `system_prompt` - a list of strings, joined and rendered against the run's execution context. See [Prompt parts and the execution context](agents/prompts-and-parts).

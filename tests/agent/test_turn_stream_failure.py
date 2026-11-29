@@ -31,7 +31,12 @@ from primer.model_profile import ResolvedModel
 
 
 def _agent() -> Agent:
-    return Agent(id="ag", description="x", model=AgentModel(profile_id="p--m"))
+    # retries=0: this file pins the single-attempt failure contract. The
+    # retry contract lives in test_reasoning_only_retry.
+    return Agent(
+        id="ag", description="x", model=AgentModel(profile_id="p--m"),
+        reasoning_only_retries=0,
+    )
 
 
 def _model() -> ResolvedModel:

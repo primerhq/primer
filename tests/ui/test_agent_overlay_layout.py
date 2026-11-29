@@ -1,7 +1,7 @@
 """The rebuilt agent overlay: layout, copy, states and footer (platform revamp plan 05, Task 4; design section 9, layout A).
 
 ``AG_NewAgentModal`` (``ui/components/agents.jsx``) is one column in the shared platform kit: Id and Model profile in a row, Description full width, the
-system prompt as tabs over one big editor, a big compaction box, Temperature, Max tool turns and Max output tokens in one row, the tool picker, and Voice and
+system prompt as tabs over one big editor, a big compaction box, Temperature, Max tool turns, Max output tokens and Reasoning-only retries in one row, the tool picker, and Voice and
 Advanced folded. The Autonomous segment is gone (it is per session; the Agent has no such field). Every message the server refuses a save with is drawn
 somewhere the operator can see it (Review Focus 5), and an agent on a deleted model profile keeps that profile (Review Focus 2).
 
@@ -103,7 +103,7 @@ def test_the_fields_run_in_the_designs_order(ctx):
     mount(ctx)
     assert [t for t in testids_under(ctx, "overlay-body") if t.startswith("field:")] == [
         "field:Id", "field:Model profile", "field:Description", "field:System prompt", "field:Compaction prompt",
-        "field:Temperature", "field:Max tool turns", "field:Max output tokens", "field:Tools",
+        "field:Temperature", "field:Max tool turns", "field:Max output tokens", "field:Reasoning-only retries", "field:Tools",
         "field:Text-to-speech voice", "field:Response format"]
 
 
@@ -111,7 +111,7 @@ def test_id_and_model_profile_share_a_row_and_the_numbers_share_another(ctx):
     mount(ctx)
     assert [t for t in testids_under(ctx, "grid:2") if t.startswith("field:")] == ["field:Id", "field:Model profile", "field:Description"]
     assert prop(ctx, "field:Description", "data-span") == "full"
-    assert [t for t in testids_under(ctx, "grid:3") if t.startswith("field:")] == ["field:Temperature", "field:Max tool turns", "field:Max output tokens"]
+    assert [t for t in testids_under(ctx, "grid:3") if t.startswith("field:")] == ["field:Temperature", "field:Max tool turns", "field:Max output tokens", "field:Reasoning-only retries"]
     assert [prop(ctx, f"field:{n}", "data-required") for n in ("Id", "Model profile", "Description")] == ["false", "true", "true"]
 
 

@@ -59,9 +59,12 @@ from primer.model.chat import (
     ExtendedEvent,
     Message,
     StreamEvent,
+    TextDelta,
     Tool,
     ToolCallDelta,
+    ToolCallEnd,
     ToolCallPart,
+    ToolCallStart,
     ToolResultPart,
     TurnStreamFailure,
     TurnStreamOverflow,
@@ -635,210 +638,281 @@ async def run_agent_turn(
         unavailable_toolsets = getattr(tool_manager, "unavailable_toolsets", None)
         if unavailable_toolsets is not None:
             send_prompt = with_system_notice(send_prompt, unavailable_toolsets_notice(unavailable_toolsets()))
-        buffered: list[StreamEvent] = []
-        held_done: StreamEvent | None = None
-        call_t0 = time.monotonic()
-        call_usage: Usage | None = None
-        stream = profile_stream(
-            llm,
-            profile_knobs,
-            model=llm_model.model_name,
-            messages=send_prompt,
-            temperature=agent.temperature,
-            max_output_tokens=agent.max_output_tokens,
-            response_format=response_format,
-            tools=tools,
-            # A tool_choice is meaningless with no tools, and on Anthropic the
-            # response_format emulation rejects an explicit one (finding 2.2):
-            # the turn with a schema and no tools used to die with ConfigError.
-            tool_choice="auto" if tools else None,
-        )
-        stream_it = stream.__aiter__()
-        try:
-            while True:
-                try:
-                    # The scope wraps ONLY the await, never the yield below: it cancels the
-                    # task that entered it (see primer.agent.interrupt).
-                    async with interruptible(interrupt):
-                        event = await stream_it.__anext__()
-                except StopAsyncIteration:
-                    break
-                except Interrupted:
-                    if held_done is None:
-                        raise
-                    # The terminal event is already in, so the round is COMPLETE and only the
-                    # end of the stream is left to drain. A Stop here must not discard it
-                    # (that would drop a tool call the model had finished asking for), and a
-                    # provider that never closes the stream must not hold the Stop for the
-                    # stall timeout: close it and treat it as the end of the stream. The
-                    # completed round is KEPT, but its tool calls are not run: the Stop is
-                    # already set, so the check after the stream answers each call
-                    # ``not run: stopped by user`` and ends the turn before the next model call.
-                    aclose = getattr(stream_it, "aclose", None)
-                    if aclose is not None:
-                        with contextlib.suppress(Exception):
-                            await aclose()
-                    break
-                buffered.append(event)
-                if isinstance(event, Usage):
-                    call_usage = event
-                if isinstance(event, (Done, Error)) and held_done is None:
-                    # Held so the llm_call event below reaches consumers
-                    # FIRST: the record it becomes must land inside this
-                    # turn's seq window, and a DONE record closes that
-                    # window (primer/session/timeline.py). Error is a
-                    # terminal too - letting it through closed the window
-                    # before the telemetry landed, so every errored
-                    # turn's trace came up empty (live finding
-                    # 2026-08-25). ``buffered`` keeps the original order
-                    # for output_to_message.
-                    held_done = event
-                    continue
-                yield event
-        except Interrupted:
-            # Stop landed while waiting for the model (its first event, or between
-            # chunks). Counted like any call (a stream that was cut short is
-            # not an "ok" and not lost), but no ``llm_call`` record is produced:
-            # like a stream that raises, an interrupted one has no Done to precede.
-            elapsed = _observe_llm_call(llm_model, call_t0, call_usage, "interrupted")
-            await _emit_llm_called(
-                tool_manager, llm_model, call_usage, elapsed, "interrupted",
-            )
-            aclose = getattr(stream_it, "aclose", None)
-            if aclose is not None:
-                with contextlib.suppress(Exception):
-                    await aclose()
-            if interrupted_out is not None:
-                interrupted_out.append(True)
-            return
-        except Exception:
-            err_elapsed = _observe_llm_call(
-                llm_model, call_t0, call_usage, "error",
-            )
-            await _emit_llm_called(
-                tool_manager, llm_model, call_usage, err_elapsed, "error",
-            )
-            raise
-        call_status = "error" if isinstance(held_done, Error) else "ok"
-        try:
-            assistant_msg = output_to_message(buffered)
-            no_content: ValueError | None = None
-        except ValueError as exc:
-            assistant_msg, no_content = None, exc
-        # An error-only overflow stream, for a caller that recovers: the Error is held back, not yielded.
-        intercepted = (
-            intercept_context_overflow
-            and no_content is not None
-            and isinstance(held_done, Error)
-            and is_context_overflow_error(held_done)
-        )
-        if budget is not None:
-            budget.after_call(call_usage)
-        elapsed = _observe_llm_call(llm_model, call_t0, call_usage, call_status)
-        estimated_input = _observe_prompt_estimate(llm_model, call_usage, send_prompt, tools)
-        await _emit_llm_called(
-            tool_manager, llm_model, call_usage, elapsed, call_status,
-        )
-        yield ExtendedEvent(
-            extended=_LlmCall(
-                profile_id=llm_model.profile_id,
-                provider_id=llm_model.provider_id,
+        # A reasoning-only or empty round (the stream ended cleanly with no
+        # convertible content) is re-invoked on the SAME round - same
+        # send_prompt, same tools - up to ``reasoning_only_retries`` times before
+        # the turn fails. A retried attempt must leave no trace in the turn log
+        # (no half round, no duplicate Done), so the round's events are buffered
+        # instead of yielded live and delivered only once the round's outcome is
+        # known: a good round delivers them, a round that finally fails delivers
+        # the last attempt's, a retried attempt's are dropped. Hard errors and
+        # intercepted overflows never retry.
+        reasoning_only_retries = max(0, int(getattr(agent, "reasoning_only_retries", 0)))
+        for retry_attempt in range(1 + reasoning_only_retries):
+            # A fresh attempt: this call's events and terminal start clean, so a
+            # retried attempt's can never leak into the attempt that follows.
+            buffered: list[StreamEvent] = []
+            held_done: StreamEvent | None = None
+            pending: list[StreamEvent] = []  # non-content events, delivered at round end
+            call_t0 = time.monotonic()
+            call_usage: Usage | None = None
+            stream = profile_stream(
+                llm,
+                profile_knobs,
                 model=llm_model.model_name,
-                input_tokens=call_usage.input_tokens if call_usage else None,
-                output_tokens=call_usage.output_tokens if call_usage else None,
-                estimated_input_tokens=estimated_input,
-                cached_input_tokens=call_usage.cached_input_tokens if call_usage else None,
-                context_length=llm_model.context_length if estimated_input is not None else None,
-                guard=guard_state,
-                duration_ms=max(0, int(elapsed * 1000)),
-                status=call_status,
+                messages=send_prompt,
+                temperature=agent.temperature,
+                max_output_tokens=agent.max_output_tokens,
+                response_format=response_format,
+                tools=tools,
+                # A tool_choice is meaningless with no tools, and on Anthropic the
+                # response_format emulation rejects an explicit one (finding 2.2):
+                # the turn with a schema and no tools used to die with ConfigError.
+                tool_choice="auto" if tools else None,
             )
-        )
-        # Decided BEFORE the round's ``Done`` is delivered, so the durable ``done`` record of the round that trips the
-        # cap says so (the model's own ``tool_use`` stays in ``raw_reason``) instead of reading as a mid-chain tool
-        # round. The order is the one the checks below use: a Stop that already landed beats the cap (the ``llm_call``
-        # event above is the last suspension point a Stop can land in before this decision). The capped round's ``Done``
-        # is delivered AFTER the refusal results (the cap branch below): the ``done`` closes the turn's window
-        # (``closes_turn``), and the results belong inside it.
-        will_cap = (
-            not intercepted
-            and no_content is None
-            and assistant_msg is not None
-            and not isinstance(held_done, Error)
-            and any(isinstance(p, ToolCallPart) for p in assistant_msg.parts)
-            and not (interrupt is not None and interrupt.is_set())
-            and agent.max_tool_turns is not None
-            and tool_round + 1 >= agent.max_tool_turns
-        )
-        capped_done: Done | None = None
-        if will_cap and isinstance(held_done, Done):
-            capped_done = held_done.model_copy(update={"stop_reason": "tool_turn_cap"})
-        if held_done is not None and not intercepted and capped_done is None:
-            yield held_done
+            stream_it = stream.__aiter__()
+            try:
+                while True:
+                    try:
+                        # The scope wraps ONLY the await, never the yield below: it cancels the
+                        # task that entered it (see primer.agent.interrupt).
+                        async with interruptible(interrupt):
+                            event = await stream_it.__anext__()
+                    except StopAsyncIteration:
+                        break
+                    except Interrupted:
+                        if held_done is None:
+                            raise
+                        # The terminal event is already in, so the round is COMPLETE and only the
+                        # end of the stream is left to drain. A Stop here must not discard it
+                        # (that would drop a tool call the model had finished asking for), and a
+                        # provider that never closes the stream must not hold the Stop for the
+                        # stall timeout: close it and treat it as the end of the stream. The
+                        # completed round is KEPT, but its tool calls are not run: the Stop is
+                        # already set, so the check after the stream answers each call
+                        # ``not run: stopped by user`` and ends the turn before the next model call.
+                        aclose = getattr(stream_it, "aclose", None)
+                        if aclose is not None:
+                            with contextlib.suppress(Exception):
+                                await aclose()
+                        break
+                    buffered.append(event)
+                    if isinstance(event, Usage):
+                        call_usage = event
+                    if isinstance(event, (Done, Error)) and held_done is None:
+                        # Held so the llm_call event below reaches consumers
+                        # FIRST: the record it becomes must land inside this
+                        # turn's seq window, and a DONE record closes that
+                        # window (primer/session/timeline.py). Error is a
+                        # terminal too - letting it through closed the window
+                        # before the telemetry landed, so every errored
+                        # turn's trace came up empty (live finding
+                        # 2026-08-25). ``buffered`` keeps the original order
+                        # for output_to_message.
+                        held_done = event
+                        continue
+                    if isinstance(event, (TextDelta, ToolCallStart, ToolCallDelta, ToolCallEnd)):
+                        # Content streams live as before: consumers reacting to the model's
+                        # words (the UI, a run closed mid-stream) must not wait for the round.
+                        yield event
+                    else:
+                        # Non-content events (reasoning, usage, ...) are delivered at the
+                        # round's end instead. A round that gets retried has NO content events
+                        # (that is what ``no_content`` is), so a retried attempt's whole stream
+                        # stays out of the turn log.
+                        pending.append(event)
+            except Interrupted:
+                # Stop landed while waiting for the model (its first event, or between
+                # chunks). Counted like any call (a stream that was cut short is
+                # not an "ok" and not lost), but no ``llm_call`` record is produced:
+                # like a stream that raises, an interrupted one has no Done to precede.
+                # The round's non-content events were deferred, not yet yielded: deliver
+                # them so a Stop still shows what the model had produced, as the live
+                # yield did (the terminal Done/Error stay held, not yielded).
+                for ev in pending:
+                    yield ev
+                elapsed = _observe_llm_call(llm_model, call_t0, call_usage, "interrupted")
+                await _emit_llm_called(
+                    tool_manager, llm_model, call_usage, elapsed, "interrupted",
+                )
+                aclose = getattr(stream_it, "aclose", None)
+                if aclose is not None:
+                    with contextlib.suppress(Exception):
+                        await aclose()
+                if interrupted_out is not None:
+                    interrupted_out.append(True)
+                return
+            except Exception:
+                err_elapsed = _observe_llm_call(
+                    llm_model, call_t0, call_usage, "error",
+                )
+                await _emit_llm_called(
+                    tool_manager, llm_model, call_usage, err_elapsed, "error",
+                )
+                for ev in pending:
+                    yield ev
+                raise
+            call_status = "error" if isinstance(held_done, Error) else "ok"
+            try:
+                assistant_msg = output_to_message(buffered)
+                no_content: ValueError | None = None
+            except ValueError as exc:
+                assistant_msg, no_content = None, exc
+            # An error-only overflow stream, for a caller that recovers: the Error is held back, not yielded.
+            intercepted = (
+                intercept_context_overflow
+                and no_content is not None
+                and isinstance(held_done, Error)
+                and is_context_overflow_error(held_done)
+            )
+            if budget is not None:
+                budget.after_call(call_usage)
+            elapsed = _observe_llm_call(llm_model, call_t0, call_usage, call_status)
+            estimated_input = _observe_prompt_estimate(llm_model, call_usage, send_prompt, tools)
+            await _emit_llm_called(
+                tool_manager, llm_model, call_usage, elapsed, call_status,
+            )
+            llm_call_event = ExtendedEvent(
+                extended=_LlmCall(
+                    profile_id=llm_model.profile_id,
+                    provider_id=llm_model.provider_id,
+                    model=llm_model.model_name,
+                    input_tokens=call_usage.input_tokens if call_usage else None,
+                    output_tokens=call_usage.output_tokens if call_usage else None,
+                    estimated_input_tokens=estimated_input,
+                    cached_input_tokens=call_usage.cached_input_tokens if call_usage else None,
+                    context_length=llm_model.context_length if estimated_input is not None else None,
+                    guard=guard_state,
+                    duration_ms=max(0, int(elapsed * 1000)),
+                    status=call_status,
+                )
+            )
+            # Decided BEFORE the round's ``Done`` is delivered, so the durable ``done`` record of the round that trips the
+            # cap says so (the model's own ``tool_use`` stays in ``raw_reason``) instead of reading as a mid-chain tool
+            # round. The order is the one the checks below use: a Stop that already landed beats the cap (the ``llm_call``
+            # event above is the last suspension point a Stop can land in before this decision). The capped round's ``Done``
+            # is delivered AFTER the refusal results (the cap branch below): the ``done`` closes the turn's window
+            # (``closes_turn``), and the results belong inside it.
+            will_cap = (
+                not intercepted
+                and no_content is None
+                and assistant_msg is not None
+                and not isinstance(held_done, Error)
+                and any(isinstance(p, ToolCallPart) for p in assistant_msg.parts)
+                and not (interrupt is not None and interrupt.is_set())
+                and agent.max_tool_turns is not None
+                and tool_round + 1 >= agent.max_tool_turns
+            )
+            capped_done: Done | None = None
+            if will_cap and isinstance(held_done, Done):
+                capped_done = held_done.model_copy(update={"stop_reason": "tool_turn_cap"})
 
-        if no_content is not None:
-            exc = no_content
-            if intercepted:
-                raise TurnStreamOverflow(
-                    held_done,
+            # A retried attempt's events are dropped entirely (never
+            # delivered) - no half round, no duplicate Done in the turn log.
+            # Every other outcome is delivered now that the round is known.
+            retried = (
+                no_content is not None
+                and not intercepted
+                and not isinstance(held_done, Error)
+                and retry_attempt < reasoning_only_retries
+                and not (interrupt is not None and interrupt.is_set())
+            )
+            if not retried:
+                # The round's deferred events (in stream order), then its llm_call -
+                # the same relative order as the live yield had. A retried round's are
+                # dropped with the attempt (never delivered).
+                for ev in pending:
+                    yield ev
+                yield llm_call_event
+
+            if no_content is not None:
+                exc = no_content
+                if intercepted:
+                    raise TurnStreamOverflow(
+                        held_done,
+                        partial_messages=[],
+                        rounds_completed=tool_round,
+                    ) from exc
+                if isinstance(held_done, Error):
+                    # 01a070d6: an error-only stream (e.g. an LLM connect
+                    # failure) used to end here quietly - the ERROR record
+                    # already yielded above is durable, but nothing told the
+                    # caller the TURN failed, so every caller read this as an
+                    # ordinary empty completion. A hard error is never retried.
+                    if held_done is not None:
+                        yield held_done
+                    raise TurnStreamFailure(
+                        held_done,
+                        partial_messages=[],
+                        rounds_completed=tool_round,
+                    ) from exc
+                if retried:
+                    # A reasoning-only or empty round with a retry left: re-invoke the
+                    # LLM on the SAME round (same send_prompt, same tools). The attempt's
+                    # events were buffered above and are dropped - never delivered. (A
+                    # Stop that already landed makes ``retried`` false: a model call
+                    # after the user said stop would make Stop a lie, so the turn fails
+                    # here, as before.)
+                    logger.warning(
+                        "agent loop: LLM stream produced no assistant message; "
+                        "retrying the same round (agent_id=%s, attempt=%d/%d, error=%s)",
+                        getattr(agent, "id", None), retry_attempt + 1,
+                        reasoning_only_retries, exc,
+                    )
+                    continue
+                # Empty stream, no error: the LLM legitimately produced
+                # nothing. The last attempt's events were delivered just
+                # above, so the turn log (and a watching user) sees what
+                # the model did; the orchestrator would otherwise treat
+                # the turn as a quiet success and tight-loop the LLM.
+                # Log enough to make the situation diagnosable from
+                # production logs.
+                logger.warning(
+                    "agent loop: LLM stream produced no assistant message; "
+                    "ending turn without persisting (event_count=%d, error=%s)",
+                    len(buffered), exc,
+                )
+                # D-A3-03: this is a failure, not a quiet empty success. A
+                # reasoning model that burns its output thinking (the default
+                # converter drops ReasoningDelta) or one that simply said
+                # nothing used to end the turn with the session looking
+                # healthy; fail it the way the sibling branches above do, and
+                # the existing failure exit stamps last_turn_error.
+                if held_done is not None:
+                    yield held_done
+                raise TurnStreamFailure(
+                    Error(
+                        code="reasoning_only_response",
+                        message="the LLM stream ended without any convertible content "
+                        "(reasoning-only or empty response)",
+                        fatal=True,
+                    ),
                     partial_messages=[],
                     rounds_completed=tool_round,
-                ) from exc
+                ) from no_content
+
+            if held_done is not None and not intercepted and capped_done is None:
+                yield held_done
+
+            if messages_out is not None:
+                messages_out.append(assistant_msg)
+
             if isinstance(held_done, Error):
-                # 01a070d6: an error-only stream (e.g. an LLM connect
-                # failure) used to end here quietly - the ERROR record
-                # already yielded above is durable, but nothing told the
-                # caller the TURN failed, so every caller read this as an
-                # ordinary empty completion.
+                # 01a070d6: partial-content-then-error. output_to_message only
+                # raises on ZERO convertible content, so any TextDelta before
+                # the terminal error lets this succeed with a truncated-but-
+                # normal-looking assistant message - worse than the empty
+                # case, since it reads as a complete answer rather than an
+                # obviously-empty one. The ERROR record is already durable;
+                # this is what tells the turn itself it failed.
                 raise TurnStreamFailure(
                     held_done,
-                    partial_messages=[],
+                    partial_messages=[assistant_msg],
                     rounds_completed=tool_round,
-                ) from exc
-            # Empty stream, no error: the LLM legitimately produced
-            # nothing. The events were already emitted to subscribers, so
-            # the user sees something, but the orchestrator would
-            # otherwise treat the turn as a quiet success and tight-loop
-            # the LLM. Log enough to make the situation diagnosable from
-            # production logs.
-            logger.warning(
-                "agent loop: LLM stream produced no assistant message; "
-                "ending turn without persisting (event_count=%d, error=%s)",
-                len(buffered), exc,
-            )
-            # D-A3-03: this is a failure, not a quiet empty success. A
-            # reasoning model that burns its output thinking (the default
-            # converter drops ReasoningDelta) or one that simply said
-            # nothing used to end the turn with the session looking
-            # healthy; fail it the way the sibling branches above do, and
-            # the existing failure exit stamps last_turn_error.
-            raise TurnStreamFailure(
-                Error(
-                    code="reasoning_only_response",
-                    message="the LLM stream ended without any convertible content "
-                    "(reasoning-only or empty response)",
-                    fatal=True,
-                ),
-                partial_messages=[],
-                rounds_completed=tool_round,
-            ) from no_content
-
-        if messages_out is not None:
-            messages_out.append(assistant_msg)
-
-        if isinstance(held_done, Error):
-            # 01a070d6: partial-content-then-error. output_to_message only
-            # raises on ZERO convertible content, so any TextDelta before
-            # the terminal error lets this succeed with a truncated-but-
-            # normal-looking assistant message - worse than the empty
-            # case, since it reads as a complete answer rather than an
-            # obviously-empty one. The ERROR record is already durable;
-            # this is what tells the turn itself it failed.
-            raise TurnStreamFailure(
-                held_done,
-                partial_messages=[assistant_msg],
-                rounds_completed=tool_round,
-            )
+                )
+            # A good round: its events were delivered above. On to the tool
+            # processing below.
+            break
 
         tool_calls = [
             p for p in assistant_msg.parts if isinstance(p, ToolCallPart)
