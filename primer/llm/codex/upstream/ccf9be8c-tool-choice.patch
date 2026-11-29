@@ -1,0 +1,58 @@
+diff --git a/codex-rs/codex-api/src/lib.rs b/codex-rs/codex-api/src/lib.rs
+--- a/codex-rs/codex-api/src/lib.rs
++++ b/codex-rs/codex-api/src/lib.rs
+@@ -8,2 +8,4 @@
+ pub(crate) mod images;
++mod primer_choice;
++pub use primer_choice::ResponsesToolChoice;
+ pub(crate) mod provider;
+diff --git a/codex-rs/codex-api/src/common.rs b/codex-rs/codex-api/src/common.rs
+--- a/codex-rs/codex-api/src/common.rs
++++ b/codex-rs/codex-api/src/common.rs
+@@ -334,3 +334,3 @@
+     pub tools: Option<ResponsesApiTools>,
+-    pub tool_choice: String,
++    pub tool_choice: crate::ResponsesToolChoice,
+     pub parallel_tool_calls: bool,
+@@ -394,3 +394,3 @@
+     pub tools: Option<&'a RawValue>,
+-    pub tool_choice: &'a str,
++    pub tool_choice: &'a crate::ResponsesToolChoice,
+     pub parallel_tool_calls: bool,
+diff --git a/codex-rs/core/src/client.rs b/codex-rs/core/src/client.rs
+--- a/codex-rs/core/src/client.rs
++++ b/codex-rs/core/src/client.rs
+@@ -306,3 +306,4 @@
+ pub struct ModelClient {
+     state: Arc<ModelClientState>,
++    tool_choice: codex_api::ResponsesToolChoice,
+     agent_identity_policy: AgentIdentityAuthPolicy,
+@@ -667,4 +668,5 @@
+             api_key_cyber_access_programs:
+                 cyber_access_program::ApiKeyCyberAccessPrograms::UnsupportedProvider,
+             required_cyber_access_programs: None,
++            tool_choice: codex_api::ResponsesToolChoice::Auto,
+         }
+@@ -771,2 +773,9 @@
++    /// Select a wire choice for this turn, without changing subsequent sessions.
++    pub fn new_session_with_tool_choice(&self, choice: codex_api::ResponsesToolChoice) -> ModelClientSession {
++        let mut session = self.new_session();
++        session.client.tool_choice = choice;
++        session
++    }
++
+     /// Creates a fresh turn-scoped streaming session.
+     ///
+@@ -1325,3 +1334,3 @@
+             tools,
+-            tool_choice: "auto".to_string(),
++            tool_choice: self.tool_choice.clone(),
+             parallel_tool_calls: prompt.parallel_tool_calls && !model_info.use_responses_lite,
+diff --git a/codex-rs/codex-api/src/endpoint/responses_websocket.rs b/codex-rs/codex-api/src/endpoint/responses_websocket.rs
+--- a/codex-rs/codex-api/src/endpoint/responses_websocket.rs
++++ b/codex-rs/codex-api/src/endpoint/responses_websocket.rs
+@@ -1213,3 +1213,3 @@
+-            tool_choice: "auto".to_string(),
++            tool_choice: crate::ResponsesToolChoice::Auto,
+             parallel_tool_calls: true,
+             reasoning: None,
