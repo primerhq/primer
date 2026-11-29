@@ -452,3 +452,28 @@ async def test_policy_revoked_during_cleanup_withholds_all_calls():
             events.append(event)
     assert channel.closed and not instance._active
     assert not any(e.type in {"tool_call_start", "tool_call_end", "done"} for e in events)
+
+
+def test_cli_replay_fixture_matches_normal_request_producer():
+    history = [
+        Message(role='system', parts=[TextPart(text='Rules')]),
+        Message(role='user', parts=[TextPart(text='Check both')]),
+        Message(role='assistant', parts=[
+            TextPart(text='Checking'),
+            ToolCallPart(id='old', name='retired', arguments={}),
+            ToolCallPart(id='new', name='abc', arguments={}),
+        ]),
+        Message(role='tool', parts=[
+            ToolResultPart(id='new', output='Second finished first'),
+            ToolResultPart(id='old', output='First finished last'),
+        ]),
+    ]
+    current = Tool(id='abc', toolset_id='test-tools', description='Current action',
+                   args_schema={'type': 'object', 'properties': {}})
+    prepared = prepare_request('bound-model', history, [current], tool_choice='abc',
+                               reasoning_effort='low', response_schema={'type': 'object'})
+    root = Path(__file__).resolve().parents[3]
+    fixture = root / 'primer/llm/codex/upstream/testdata/primer-step.json'
+    assert json.loads(fixture.read_text()) == {
+        'request': prepared.wire(), 'aliases': [list(pair) for pair in prepared.aliases],
+    }

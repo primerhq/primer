@@ -1,4 +1,7 @@
 //! Scoped Linux host executable. Never part of the public Codex command parser.
+mod primer_replay;
+
+use primer_replay::PreparedReplay;
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::os::unix::fs::MetadataExt;
@@ -35,6 +38,7 @@ struct Grant {
 enum Operation {
     Models,
     Preflight(String),
+    Replay(PreparedReplay),
 }
 
 fn operation(args: &[String]) -> Result<Operation> {
@@ -73,7 +77,7 @@ async fn inspect(grant: &Grant, operation: Operation) -> Result<Vec<u8>> {
     ensure!(grant.home.is_absolute() && !grant.workspace.is_empty() && !grant.membership.is_empty());
     let selected = match &operation {
         Operation::Models => None,
-        Operation::Preflight(slug) => {
+        Operation::Preflight(slug) | Operation::Replay(PreparedReplay { model: slug, .. }) => {
             ensure!(grant.models.contains(slug), "model refused");
             Some(slug.clone())
         }
@@ -114,6 +118,10 @@ async fn inspect(grant: &Grant, operation: Operation) -> Result<Vec<u8>> {
         Operation::Models => {
             let models = config.primer_live_models(&auth, &grant.workspace, &grant.membership, &grant.models).await?;
             serde_json::to_vec(&models)?
+        }
+        Operation::Replay(replay) => {
+            config.primer_live_model(&auth, &grant.workspace, &grant.membership, &grant.models).await?;
+            serde_json::to_vec(&replay.summary())?
         }
         Operation::Preflight(_) => {
             let model = config.primer_live_model(&auth, &grant.workspace, &grant.membership, &grant.models).await?;
@@ -196,12 +204,25 @@ async fn session(child: &mut Child, args: &[String]) -> Result<Option<Vec<u8>>> 
         let mut requests = BufReader::new(tokio::io::stdin());
         let mut replies = tokio::io::stdout();
         loop {
-            let frame = line(&mut requests, 2048).await?;
+            let frame = line(&mut requests, 1_048_576).await?;
             if frame.is_empty() {
                 break;
             }
-            let request: Vec<String> = serde_json::from_slice(&frame)?;
-            let reply = grants.operation(operation(&request)?).await?;
+            let op = if frame.iter().find(|byte| !byte.is_ascii_whitespace()) == Some(&b'{') {
+                match PreparedReplay::decode(&frame) {
+                    Ok(replay) => Operation::Replay(replay),
+                    Err(_) => {
+                        replies.write_all(b"{\"error\":\"refused\"}\n").await?;
+                        replies.flush().await?;
+                        continue;
+                    }
+                }
+            } else {
+                ensure!(frame.len() <= 2048, "command too long");
+                let args: Vec<String> = serde_json::from_slice(&frame)?;
+                operation(&args)?
+            };
+            let reply = grants.operation(op).await?;
             replies.write_all(reply.as_deref().unwrap_or(br#"{"error":"refused"}"#)).await?;
             replies.write_all(b"\n").await?;
             replies.flush().await?;

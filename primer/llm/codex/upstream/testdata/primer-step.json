@@ -1,0 +1,104 @@
+{
+  "aliases": [
+    [
+      "primer_ba7816bf8f01cfea414140de5dae2223b00361a396177a9c",
+      "abc"
+    ]
+  ],
+  "request": {
+    "model": "bound-model",
+    "input": [
+      {
+        "type": "message",
+        "role": "developer",
+        "content": [
+          {
+            "type": "input_text",
+            "text": "Rules"
+          }
+        ]
+      },
+      {
+        "type": "message",
+        "role": "user",
+        "content": [
+          {
+            "type": "input_text",
+            "text": "Check both"
+          }
+        ]
+      },
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Checking"
+          }
+        ]
+      },
+      {
+        "type": "function_call",
+        "call_id": "old",
+        "namespace": "primer",
+        "name": "primer_5b720147b6918dfc19baa0d7767cab75b76e17998837d04a",
+        "arguments": "{}"
+      },
+      {
+        "type": "function_call",
+        "call_id": "new",
+        "namespace": "primer",
+        "name": "primer_ba7816bf8f01cfea414140de5dae2223b00361a396177a9c",
+        "arguments": "{}"
+      },
+      {
+        "type": "function_call_output",
+        "call_id": "new",
+        "output": "Second finished first"
+      },
+      {
+        "type": "function_call_output",
+        "call_id": "old",
+        "output": "First finished last"
+      }
+    ],
+    "tools": [
+      {
+        "type": "namespace",
+        "name": "primer",
+        "tools": [
+          {
+            "type": "function",
+            "name": "primer_ba7816bf8f01cfea414140de5dae2223b00361a396177a9c",
+            "description": "Current action",
+            "parameters": {
+              "type": "object",
+              "properties": {}
+            }
+          }
+        ]
+      }
+    ],
+    "store": false,
+    "stream": true,
+    "tool_choice": {
+      "type": "function",
+      "namespace": "primer",
+      "name": "primer_ba7816bf8f01cfea414140de5dae2223b00361a396177a9c"
+    },
+    "reasoning": {
+      "effort": "low"
+    },
+    "text": {
+      "format": {
+        "type": "json_schema",
+        "name": "primer_output",
+        "schema": {
+          "type": "object"
+        },
+        "strict": true
+      }
+    }
+  }
+}

@@ -248,11 +248,23 @@ Provision an exclusive CLI host as follows:
   the packaged grant module with Python isolated mode.
 - Launch the host under its dedicated UID with a clean environment, for example
   `env -i HOME=/var/empty PATH=/usr/bin:/bin /usr/libexec/primer/primer-codex-host serve`.
-  Use private supervisor-owned stdin/stdout pipes. Send one JSON array per
-  line, for example `["models"]` or `["preflight","MODEL_FROM_DISCOVERY"]`.
-  Successful replies are a JSON array of model IDs or an object containing
-  `prepared_model`. A refused operation may return `{"error":"refused"}`.
-  Treat lost confirmation, premature EOF or nonzero exit as failure.
+  Use private supervisor-owned stdin/stdout pipes and send one JSON frame per
+  line. The array commands accept up to 2,048 bytes including the newline.
+  `["models"]` returns an array of model IDs. `["preflight","MODEL_FROM_DISCOVERY"]`
+  returns an object containing `prepared_model`.
+
+For replay preflight, send an object with `request` from Primer's
+`ModelRequest.wire()` and `aliases` as an array of `[alias, tool_id]` pairs.
+The frame limit is 1 MiB including the newline. The host checks the ordered
+history and call/result pairing. Every current declaration must match one
+binding by the digest of its tool ID. A call in the history can refer to a
+retired tool. After checking the live model and confirming the grant, the host
+returns a summary with `prepared_model`, `history_items`, `declared_tools`,
+`tool_choice` (`auto`, `required`, `none` or `named`), `reasoning_effort`
+(nullable) and `structured_output` (boolean). This operation ends at preflight,
+before thread creation or turn submission. A refused operation may return
+`{"error":"refused"}`. Treat lost confirmation, premature EOF or nonzero exit
+as failure.
 
 Keep one `serve` process for the provisioned lifetime. It holds one ledger
 and checks the signed policy and root binding for every result. The one-shot

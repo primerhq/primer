@@ -46,6 +46,8 @@ jobs:
           git apply --whitespace=error "$src/ccf9be8c-primer-start.patch"
           install -m 0644 "$src/primer_catalog.rs" codex-rs/core/src/thread_manager/primer_catalog.rs
           install -m 0644 "$src/primer_host.rs" codex-rs/cli/src/primer_host.rs
+          install -m 0644 "$src/primer_replay.rs" codex-rs/cli/src/primer_replay.rs
+          install -Dm 0644 "$src/testdata/primer-step.json" codex-rs/cli/src/testdata/primer-step.json
 
       # The 0.171.0 release commit changed only workspace.package.version.
       # Its lockfile still identifies the local packages by their pre-release version.
@@ -142,3 +144,19 @@ jobs:
           test "$status" -eq 1
           test ! -s "$RUNNER_TEMP/primer-host.out"
           printf '%s\n' 'Primer CLI host request refused' | cmp - "$RUNNER_TEMP/primer-host.err"
+
+      - name: Verify typed replay and current tool bindings
+        working-directory: codex-rs
+        shell: bash
+        run: |
+          set -euo pipefail
+          prefix='primer_replay::tests::'
+          log="$RUNNER_TEMP/primer-replay-tests.log"
+          cargo test --locked --target "$TARGET" -p codex-cli --bin primer-codex-host --color never -- \
+            "$prefix" --test-threads=1 --format=pretty --color=never | tee "$log"
+          for name in preserves_ordered_typed_history_without_reactivating_retired_tools \
+                      rejects_unpaired_calls_wrong_roles_and_native_items \
+                      accepts_129_bound_declarations_in_one_frame \
+                      requires_exact_digest_bindings_and_current_named_choice; do
+            grep -Fx "test ${prefix}${name} ... ok" "$log"
+          done

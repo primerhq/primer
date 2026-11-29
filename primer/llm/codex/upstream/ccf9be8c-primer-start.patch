@@ -147,3 +147,11 @@ diff --git a/codex-rs/cli/Cargo.toml b/codex-rs/cli/Cargo.toml
 +
  [[bin]]
  name = "logs_client"
+@@ -94,2 +98,3 @@
+ serde_json = { workspace = true }
++sha2 = { workspace = true }
+ sqlx = { workspace = true }
+@@ -141,3 +146,2 @@
+ pretty_assertions = { workspace = true }
+-sha2 = { workspace = true }
+ tar = { workspace = true }
