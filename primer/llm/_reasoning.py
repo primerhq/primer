@@ -398,6 +398,34 @@ def claude_code_extended(config: ModelProfileConfig) -> dict[str, Any]:
     return _merge(config, {"effort": _CLAUDE_CODE_EFFORT[level]})
 
 
+# The codex wire's reasoning effort: "none" is a true off, every level has a
+# name of its own, and MAX has no higher verified effort, so it sends xhigh.
+_CODEX_EFFORT: dict[ReasoningLevel, str] = {
+    ReasoningLevel.OFF: "none",
+    ReasoningLevel.MINIMAL: "minimal",
+    ReasoningLevel.LOW: "low",
+    ReasoningLevel.MEDIUM: "medium",
+    ReasoningLevel.HIGH: "high",
+    ReasoningLevel.XHIGH: "xhigh",
+    ReasoningLevel.MAX: "xhigh",
+}
+
+
+def codex_extended(config: ModelProfileConfig) -> dict[str, Any]:
+    """Reasoning knobs for the codex runtime: the turn's reasoning ``effort``.
+
+    The adapter reads ``effort`` from ``extended``; a profile without a
+    reasoning level sends none and codex's default applies. A custom value
+    is sent verbatim.
+    """
+    level = config.reasoning
+    if level is None:
+        return dict(config.extended or {})
+    if isinstance(level, CustomReasoning):
+        return _custom_knobs(config, level, "codex")
+    return _merge(config, {"effort": _CODEX_EFFORT[level]})
+
+
 def debug_once(
     key: tuple[str, ...],
     message: str,
@@ -988,6 +1016,7 @@ __all__ = [
     "anthropic_extended",
     "claude_code_extended",
     "claude_traits",
+    "codex_extended",
     "debug_once",
     "gemini_extended",
     "ollama_extended",

@@ -294,6 +294,11 @@ function PC_LlmSettings({ s }) {
           {"Claude Code adds its own identity line, the account email and an environment block to every request, and uses the login on each worker host."}
         </div>
       ) : null}
+      {s.kind === "codex" ? (
+        <div className="field-help" data-testid="pc-codex-help">
+          {"Codex runs with Primer's system prompt and tools (Codex's built-in prompt and tools are disabled), using the login in Codex home on each worker host."}
+        </div>
+      ) : null}
       {s.loadingShape ? (
         <div className="muted text-sm" role="status" data-testid="pc-register-loading">Loading the fields for this kind…</div>
       ) : null}

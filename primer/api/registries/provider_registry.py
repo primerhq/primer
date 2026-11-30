@@ -49,10 +49,11 @@ _agent_runtime_sweep_task: asyncio.Task | None = None
 def _sweep_agent_runtime_orphans_once() -> None:
     """The agent-runtime crash sweep, once per process, at first build.
 
-    A crashed worker leaves its ``primer-cc-<pid>-*`` temp directories; the
-    sweep kills any process group they record and removes them. It runs off
-    the running loop as a detached task; a build with no running loop (a sync
-    construction in a test) defers to the next build that has one.
+    A crashed worker leaves its ``primer-cc-<pid>-*`` and ``primer-cx-<pid>-*``
+    temp directories; the sweep kills any process group they record and
+    removes them. It runs off the running loop as a detached task; a build
+    with no running loop (a sync construction in a test) defers to the next
+    build that has one.
     """
     global _agent_runtime_sweep_done, _agent_runtime_sweep_task
     if _agent_runtime_sweep_done:
@@ -62,9 +63,14 @@ def _sweep_agent_runtime_orphans_once() -> None:
     except RuntimeError:
         return
     _agent_runtime_sweep_done = True
-    from primer.llm.claude_code.process import sweep_orphans
+    from primer.llm.claude_code.process import sweep_orphans as cc_sweep
+    from primer.llm.codex.process import sweep_orphans as cx_sweep
 
-    _agent_runtime_sweep_task = loop.create_task(sweep_orphans())
+    async def _sweep_both() -> None:
+        await cc_sweep()
+        await cx_sweep()
+
+    _agent_runtime_sweep_task = loop.create_task(_sweep_both())
 
 
 def _build_default_llm_factory(
@@ -115,6 +121,12 @@ def _build_default_llm_factory(
                 from primer.llm.claude_code import ClaudeCodeLLM
                 _sweep_agent_runtime_orphans_once()
                 return ClaudeCodeLLM(
+                    provider, rate_limiter=rate_limiter, trace_llm_io=trace_llm_io,
+                )
+            case LLMProviderType.CODEX:
+                from primer.llm.codex import CodexLLM
+                _sweep_agent_runtime_orphans_once()
+                return CodexLLM(
                     provider, rate_limiter=rate_limiter, trace_llm_io=trace_llm_io,
                 )
             case _:

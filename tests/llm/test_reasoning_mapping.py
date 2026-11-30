@@ -18,6 +18,7 @@ from primer.llm import _reasoning
 from primer.llm._reasoning import (
     anthropic_extended,
     claude_code_extended,
+    codex_extended,
     gemini_extended,
     ollama_extended,
     openchat_extended,
@@ -54,7 +55,7 @@ class TestNoLevelIsInert:
     @pytest.mark.parametrize("fn", [
         openresponses_extended, openchat_extended,
         anthropic_extended, gemini_extended, ollama_extended,
-        openrouter_extended,
+        openrouter_extended, codex_extended,
     ])
     def test_returns_only_the_passthrough(self, fn) -> None:
         assert fn(_cfg(None)) == {}
@@ -256,7 +257,7 @@ class TestExhaustiveMapping:
         assert isinstance(gemini_extended(_cfg(level), model=model), dict)
 
     @pytest.mark.parametrize("level", list(ReasoningLevel))
-    @pytest.mark.parametrize("fn", [ollama_extended, openrouter_extended, claude_code_extended])
+    @pytest.mark.parametrize("fn", [ollama_extended, openrouter_extended, claude_code_extended, codex_extended])
     def test_the_modelless_wires(self, level, fn) -> None:
         assert isinstance(fn(_cfg(level)), dict)
 
@@ -329,6 +330,27 @@ class TestXHighAndMax:
         assert claude_code_extended(_cfg(ReasoningLevel.MAX)) == {"effort": "max"}
 
 
+class TestCodex:
+    """The codex wire: "none" is a true off; every preset has a name of its
+    own, and MAX has no higher verified effort, so it sends xhigh."""
+
+    @pytest.mark.parametrize("level, effort", [
+        (ReasoningLevel.OFF, "none"),
+        (ReasoningLevel.MINIMAL, "minimal"),
+        (ReasoningLevel.LOW, "low"),
+        (ReasoningLevel.MEDIUM, "medium"),
+        (ReasoningLevel.HIGH, "high"),
+        (ReasoningLevel.XHIGH, "xhigh"),
+        (ReasoningLevel.MAX, "xhigh"),
+    ])
+    def test_maps_to_effort(self, level, effort) -> None:
+        assert codex_extended(_cfg(level)) == {"effort": effort}
+
+    def test_no_level_is_inert(self) -> None:
+        assert codex_extended(_cfg(None)) == {}
+        assert codex_extended(_cfg(None, summary="detailed")) == {"summary": "detailed"}
+
+
 class TestCustom:
     """A hand-written value: sent verbatim to the wire's custom target, no mapping, no clamping."""
 
@@ -366,6 +388,9 @@ class TestCustom:
 
     def test_claude_code_gets_the_effort(self) -> None:
         assert claude_code_extended(_custom("xhigh")) == {"effort": "xhigh"}
+
+    def test_codex_gets_the_effort(self) -> None:
+        assert codex_extended(_custom("ultra")) == {"effort": "ultra"}
 
 
 class TestStrata:

@@ -101,6 +101,8 @@ def reg_ctx(reg_code):
 def test_the_class_table_resolves_the_class_of_a_provider_row(reg_ctx) -> None:
     assert reg_js(reg_ctx, 'PC_classOf("llm_providers", { provider: "claude_code" })') == "agent_runtime", \
         "a claude_code provider is an agent runtime"
+    assert reg_js(reg_ctx, 'PC_classOf("llm_providers", { provider: "codex" })') == "agent_runtime", \
+        "a codex provider is an agent runtime"
     assert reg_js(reg_ctx, 'PC_classOf("llm_providers", { provider: "anthropic" })') == "llm"
     assert reg_js(reg_ctx, 'PC_classOf("llm_providers", { provider: null })') == "llm", "a row without a kind the rules on is the first class'"
     assert reg_js(reg_ctx, 'PC_classOf("embedding_providers", { provider: "openai" })') == "embedding"

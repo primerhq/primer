@@ -600,6 +600,28 @@ _CATALOGUES: dict[str, Catalogue] = {
         body_passthrough=False,
         custom_reasoning_key="effort",
     ),
+    "codex": Catalogue(
+        wire="codex",
+        settings=(
+            _s(
+                "effort",
+                "enum",
+                "Reasoning effort for the Codex turn; any effort the model takes passes.",
+                values=("none", "minimal", "low", "medium", "high", "xhigh", "max"),
+                open_=True,
+                set_by_reasoning=True,
+            ),
+            _s(
+                "summary",
+                "enum",
+                "How the reasoning summary is shown.",
+                values=("auto", "concise", "detailed", "none"),
+                open_=True,
+            ),
+        ),
+        body_passthrough=False,
+        custom_reasoning_key="effort",
+    ),
 }
 
 

@@ -145,10 +145,10 @@ def test_web_fetchers_never_appear(ctx) -> None:
 
 
 def test_a_claude_code_row_draws_only_under_agent_runtimes(ctx) -> None:
-    """Two classes read one plural (/llm_providers, the claude_code plan task 8): the claude_code row draws under Agent runtimes only, the other LLM
-    row under LLM only."""
+    """Two classes read one plural (/llm_providers, the claude_code plan task 8): the claude_code and codex rows draw under Agent runtimes only, the other
+    LLM row under LLM only."""
     ctx.eval("""
-    PROVIDER_FIXTURES["/llm_providers"] = { items: [{ id: "cc-1", provider: "claude_code" }, { id: "llm-1", provider: "anthropic" }] };
+    PROVIDER_FIXTURES["/llm_providers"] = { items: [{ id: "cc-1", provider: "claude_code" }, { id: "cx-1", provider: "codex" }, { id: "llm-1", provider: "anthropic" }] };
     MR.mount(window.ProviderCatalog, {
       initialClass: "all",
       onNavigate: onNavigate
@@ -157,8 +157,10 @@ def test_a_claude_code_row_draws_only_under_agent_runtimes(ctx) -> None:
     settle(ctx)
     cards = json.loads(ctx.eval("JSON.stringify(MR.findAll('pk-card:').map(function (n) { return n.props['data-testid']; }))"))
     assert "pk-card:agent_runtime:cc-1" in cards, cards
+    assert "pk-card:agent_runtime:cx-1" in cards, "a codex row draws under the Agent runtimes class"
     assert "pk-card:llm:llm-1" in cards, cards
     assert "pk-card:llm:cc-1" not in cards, "a claude_code row does not draw under the LLM class"
+    assert "pk-card:llm:cx-1" not in cards, "a codex row does not draw under the LLM class"
     assert "pk-card:agent_runtime:llm-1" not in cards, "another LLM row does not draw under Agent runtimes"
 
 

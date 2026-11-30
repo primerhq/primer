@@ -213,8 +213,8 @@ def test_page_one_shows_url_only_for_kinds_that_have_one(ctx, kind: str, has_url
         assert js(ctx, "fieldRow('pc-llm-settings', 'pc-field:url')")[0]["text"].startswith("URL"), "the box is labelled URL"
 
 
-def test_the_type_select_lists_the_llm_kinds_in_the_designs_order_and_never_claude_code(ctx) -> None:
-    """claude_code is the agent runtimes class's kind, not the LLM class's (the claude_code plan, task 8): the LLM wizard excludes it."""
+def test_the_type_select_lists_the_llm_kinds_in_the_designs_order_and_never_the_agent_runtimes(ctx) -> None:
+    """claude_code and codex are the agent runtimes class's kinds, not the LLM class's (the claude_code plan, task 8): the LLM wizard excludes both."""
     _open(ctx)
     assert js(ctx, "options('pc-field:type')") == ["openchat", "openresponses", "anthropic", "gemini", "ollama", "openrouter"]
     assert ctx.eval("value('pc-field:type')") == "openchat"
@@ -1183,19 +1183,39 @@ def test_a_discovery_answer_for_a_connection_that_has_since_changed_is_not_used(
 
 def test_the_kinds_a_caller_excludes_are_not_offered(ctx) -> None:
     _open(ctx, excludeKinds=["ollama", "anthropic"])
-    # the class's own exclusion (claude_code, the agent runtimes kind) rides on top of the caller's
+    # the class's own exclusion (claude_code and codex, the agent runtimes kinds) rides on top of the caller's
     assert js(ctx, "options('pc-field:type')") == ["openchat", "openresponses", "gemini", "openrouter"]
 
 
 # ---- agent runtimes (the claude_code plan, task 8) -------------------------------------------------------------------
 
-def test_the_agent_runtime_wizard_offers_exactly_claude_code(ctx) -> None:
-    """The agent runtimes class is the LLM plural's wizard narrowed to its own kind: the Type select offers exactly claude_code, under the console's name."""
+def test_the_agent_runtime_wizard_offers_its_kinds(ctx) -> None:
+    """The agent runtimes class is the LLM plural's wizard narrowed to its own kinds: the Type select offers exactly claude_code and codex, under the console's names."""
     _open(ctx, initialClass="agent_runtime")
-    assert js(ctx, "options('pc-field:type')") == ["claude_code"]
+    assert js(ctx, "options('pc-field:type')") == ["claude_code", "codex"]
     assert ctx.eval("value('pc-field:type')") == "claude_code"
     labels = js(ctx, "ALL('pc-field:type').filter(function (n) { return n.type === 'option'; }).map(function (n) { return textOf(n); })")
-    assert labels == ["Claude Code"]
+    assert labels == ["Claude Code", "Codex"]
+
+
+def test_the_codex_wizard_shows_its_help_and_fields_and_discovery(ctx) -> None:
+    """Selecting codex in the agent runtimes wizard: the connection page carries the codex disclosure and codex's fields (binary_path, codex_home,
+    pass_env), and the discovery pre-fills the context window and shows the runtime status."""
+    runtime = {"host": "worker-7", "installed": True, "version": "0.20.0", "logged_in": True, "meets_minimum": True}
+    _route(ctx, {"POST /llm_providers/_discover_models": {"answer": {"models": [{"name": "gpt-5", "context_length": 272000}], "runtime": runtime}}})
+    _open(ctx, initialClass="agent_runtime")
+    _type(ctx, "pc-field:type", "codex")
+    assert ctx.eval("value('pc-field:type')") == "codex"
+    assert ctx.eval("MR.find('pc-codex-help') !== null") is True, "the codex disclosure is on the connection page"
+    assert "using the login in Codex home on each worker host" in js(ctx, "textOf(MR.find('pc-codex-help'))")
+    assert ctx.eval("MR.find('pc-cc-disclosure') === null") is True, "the claude_code disclosure is not shown for codex"
+    for key in ("binary_path", "codex_home", "pass_env"):
+        assert ctx.eval(f"MR.find('pc-field:{key}') !== null") is True, key
+    _type(ctx, "pc-field:id", "cx")
+    assert _press(ctx, "pc-register-next") == "fulfilled"
+    assert ctx.eval("MR.find('pc-llm-models') !== null") is True
+    assert ctx.eval("value('pc-import-context:gpt-5')") == "272000", "the discovery's context_length pre-fills the context window"
+    assert ctx.eval("MR.find('pc-cc-runtime') !== null") is True, "the discovery's runtime status is shown"
 
 
 def test_the_agent_runtime_connection_page_carries_the_disclosure(ctx) -> None:
