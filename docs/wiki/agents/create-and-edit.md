@@ -21,6 +21,7 @@ An agent row is created and edited through the `crud` and `system` agent tools, 
 - `temperature` - optional sampling temperature; `null` defers to the provider's default.
 - `max_tool_turns` - cap on tool-call rounds within one turn; default 50; `null` is unbounded.
 - `reasoning_only_retries` - cap on same-round re-invocation of a reasoning-only or empty round (the LLM stream ended cleanly with no convertible content); default 2; `0` disables the retry.
+- `max_turn_seconds` - wall-clock cap on a whole turn, in seconds, measured from the turn's start; when it is reached between tool rounds the turn ends there (a round already in flight finishes first, so the turn can overshoot the deadline by one round); default `null`, which means no cap.
 - `max_output_tokens` - cap on tokens per completion; `null` is unbounded.
 - `tools` - a list of scoped tool ids, `<toolset_id>__<tool_name>`; the runtime exposes exactly the listed tools. An empty list is an agent with no tools.
 - `system_prompt` - a list of strings, joined and rendered against the run's execution context. See [Prompt parts and the execution context](agents/prompts-and-parts).

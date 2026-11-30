@@ -578,10 +578,15 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
             raise
 
         # A max_tool_turns trip ends on the model's Done(tool_use) like a turn that is
-        # mid-chain, but nothing will queue a continuation: publish the trip itself, or
-        # the status mapper reads "tool_use" as RUNNING and the row rests RUNNING with no
-        # lease, which boot recovery re-arms and resumes with no user input.
-        if self.hit_tool_turn_cap:
+        # mid-chain, and so does a max_turn_seconds trip (the turn ends between rounds,
+        # on whatever the last round's Done carried): nothing will queue a continuation
+        # after either, so publish the trip itself, or the status mapper reads "tool_use"
+        # as RUNNING and the row rests RUNNING with no lease, which boot recovery re-arms
+        # and resumes with no user input. The wall trip wins the attribution if both
+        # flags were ever set (its check runs at the round boundary, before the cap's).
+        if self.hit_turn_wall_clock:
+            last_done_reason = "turn_wall_clock"
+        elif self.hit_tool_turn_cap:
             last_done_reason = "tool_turn_cap"
 
         # Publish the trailing stop reason so the worker pool's
@@ -589,7 +594,7 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         self.last_done_reason = last_done_reason
 
         # Post-turn status transition.
-        if last_done_reason in ("tool_use", "tool_turn_cap"):
+        if last_done_reason in ("tool_use", "tool_turn_cap", "turn_wall_clock"):
             return  # inner loop handled tool dispatch already (or stopped at the cap)
         if last_done_reason == "error":
             await self._session.set_status(

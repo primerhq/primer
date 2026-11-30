@@ -269,6 +269,7 @@ class _BaseAgentExecutor(ABC):
         # Done(tool_use), so the post-turn status mapper cannot tell this from a turn
         # that is mid-chain without this flag. Reset like ``was_interrupted``.
         self.hit_tool_turn_cap: bool = False
+        self.hit_turn_wall_clock: bool = False
         # Ambient run context exposed to the system prompt as ``ctx``. Base is
         # surface-agnostic -> memory default; subclasses override with the real
         # surface (AgentExecutor -> "chat", WorkspaceAgentExecutor -> "workspace").
@@ -427,6 +428,7 @@ class _BaseAgentExecutor(ABC):
             self.stopped_park = None
             self.stopped_calls = []
             self.hit_tool_turn_cap = False
+            self.hit_turn_wall_clock = False
             return
         fixed_overhead = await self.fixed_overhead_tokens(tools)
         snapshot = await self._open_compaction_window()
@@ -1029,8 +1031,10 @@ class _BaseAgentExecutor(ABC):
         self.stopped_park = None
         self.stopped_calls = []
         self.hit_tool_turn_cap = False
+        self.hit_turn_wall_clock = False
         interrupted_holder: list[bool] = []
         capped_holder: list[bool] = []
+        wall_capped_holder: list[bool] = []
         stopped_park_holder: list[Any] = []
         stopped_calls_holder: list[Any] = []
 
@@ -1057,6 +1061,7 @@ class _BaseAgentExecutor(ABC):
                 interrupt=self._interrupt_event,
                 interrupted_out=interrupted_holder,
                 capped_out=capped_holder,
+                wall_capped_out=wall_capped_holder,
                 stopped_park_out=stopped_park_holder,
                 stopped_calls_out=stopped_calls_holder,
                 tools=tools,
@@ -1102,6 +1107,7 @@ class _BaseAgentExecutor(ABC):
         self.stopped_park = stopped_park_holder[0] if stopped_park_holder else None
         self.stopped_calls = list(stopped_calls_holder)
         self.hit_tool_turn_cap = bool(capped_holder)
+        self.hit_turn_wall_clock = bool(wall_capped_holder)
 
         # Persist only when the loop actually produced an assistant
         # message (helper appends it on the first non-tool stop or

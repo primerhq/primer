@@ -61,6 +61,17 @@ def test_a_tool_turn_cap_end_is_not_read_as_completed() -> None:
     assert 'group: "failed"' in branch and "tool-turn cap" in branch
 
 
+def test_a_turn_wall_clock_end_is_not_read_as_completed() -> None:
+    """An autonomous session ended by the agent's max_turn_seconds between rounds carries
+    ended_reason "turn_wall_clock" and status "ended": the decoder must name it (a stop, not a
+    success) before the status === "ended" fall-through that reads as Completed (green)."""
+    cap = SRC.index('reason === "turn_wall_clock"')
+    completed = SRC.index('label: "Completed"')
+    assert cap < completed
+    branch = SRC[cap:completed]
+    assert 'group: "failed"' in branch and "turn time limit" in branch
+
+
 def test_registered_before_list_and_detail() -> None:
     order = _order()
     assert "components/session-state.jsx" in order

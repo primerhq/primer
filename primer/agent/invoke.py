@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from primer.access.person import Person, person_from_ref
 from primer.agent.call_scope import current_interrupt
-from primer.model.chat import Message, TextPart, ToolTurnCapReached
+from primer.model.chat import Message, TextPart, ToolTurnCapReached, TurnWallClockReached
 
 
 if TYPE_CHECKING:
@@ -357,6 +357,7 @@ async def run_subagent(
     stop = current_interrupt()
     interrupted: list[bool] = []
     capped: list[bool] = []
+    wall_capped: list[bool] = []
     run_token = _RUN_ID.set(run_id)
     _sink = None
     _cancelled = False
@@ -372,6 +373,7 @@ async def run_subagent(
             agent=agent, llm=llm, llm_model=llm_model, tool_manager=tool_manager,
             prompt=prompt_msgs, principal=principal, messages_out=produced,
             turn_no=turn_no, interrupt=stop, interrupted_out=interrupted, capped_out=capped,
+            wall_capped_out=wall_capped,
             # The agent's own structured-output schema (AG-M3, ruling D14), on the first run and on every resume.
             response_format=agent.response_format,
         ):
@@ -412,6 +414,13 @@ async def run_subagent(
         # finishes after the Stop with a value is used as it is). Re-deliver the cancel that may have been swallowed on
         # the way: the call task then ends cancelled, which ``run_stoppable`` answers as ``interrupted: stopped by user``.
         raise asyncio.CancelledError("subagent stopped by user")
+
+    if wall_capped:
+        # The turn stopped at the subagent's max_turn_seconds: it did not finish, so its
+        # last output is not a result (a Stop beats it above, as it beats the cap below).
+        raise TurnWallClockReached.after(
+            agent_id=agent_id, max_turn_seconds=agent.max_turn_seconds, produced=produced, subject=f"subagent {agent_id!r}",
+        )
 
     if capped:
         # The turn stopped at the subagent's max_tool_turns: every call of its last round was answered with an error
@@ -539,6 +548,7 @@ async def resume_subagent(
 
     produced: list[Message] = []
     capped: list[bool] = []
+    wall_capped: list[bool] = []
     # The continuation is the SAME run as the one that parked: its records carry the run id it started with (a frame parked before
     # run ids existed has none, and gets a fresh one so its records are still told apart from every other run's).
     run_id = getattr(context, "delegate_run_id", None) or uuid.uuid4().hex
@@ -561,6 +571,7 @@ async def resume_subagent(
                 agent=agent, llm=llm, llm_model=llm_model,
                 tool_manager=tool_manager, prompt=resume_prompt,
                 principal=context.principal, messages_out=produced, capped_out=capped,
+                wall_capped_out=wall_capped,
                 turn_no=getattr(context, "turn_no", None), response_format=agent.response_format,
             ):
                 if _sink is not None:
@@ -595,6 +606,13 @@ async def resume_subagent(
                 delegate_tool_call_id=invoke_tool_call_id, delegate_run_id=run_id,
                 delegate_parent_run_id=parent_run_id, delegate_depth=depth, delegate_node_id=node_id, flush=not _cancelled,
             )
+
+    if wall_capped:
+        # Same rule as the live path: the resumed turn stopped at the subagent's
+        # max_turn_seconds, so the continuation did not finish.
+        raise TurnWallClockReached.after(
+            agent_id=agent_id, max_turn_seconds=agent.max_turn_seconds, produced=produced, subject=f"subagent {agent_id!r}",
+        )
 
     if capped:
         raise ToolTurnCapReached.after(

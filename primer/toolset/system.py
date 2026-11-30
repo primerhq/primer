@@ -113,7 +113,7 @@ from primer.model.agent import Agent
 from primer.storage.q import Q
 from primer.model.model_profile import ModelProfile
 from primer.common.log import redact_credentials
-from primer.model.chat import Tool, ToolCallResult, ToolExample, ToolTurnCapReached, TurnStreamFailure
+from primer.model.chat import Tool, ToolCallResult, ToolExample, ToolTurnCapReached, TurnStreamFailure, TurnWallClockReached
 from primer.toolset._describe import make_tool
 from primer.toolset._system_access import access_tools
 from primer.toolset._system_artifact import artifact_store_tools
@@ -1486,6 +1486,10 @@ def build_system_toolset(
         except ToolTurnCapReached as exc:
             # 01a1095e: the subagent stopped at its own max_tool_turns. Its last text is not a result: the call is an
             # error, and the text it had so far travels in the body for the parent model to use or discard.
+            return ToolCallResult(output=json.dumps(exc.result_body()), is_error=True)
+        except TurnWallClockReached as exc:
+            # The subagent stopped at its own max_turn_seconds between rounds: same rule as the tool-turn cap
+            # above (the call is an error, the text so far travels in the body).
             return ToolCallResult(output=json.dumps(exc.result_body()), is_error=True)
         except TurnStreamFailure as exc:
             # 01a070d6: without this, a subagent whose LLM connection

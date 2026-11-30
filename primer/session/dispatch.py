@@ -1540,15 +1540,16 @@ async def run_one_session_turn(
     # convergence, the reconciler) and the write was skipped: announce what the ROW says, so the durable
     # event log does not contradict it, and relay no answer for a session that was ended under the turn.
     overridden = _ended_by_another_path(written, new_status, ended_reason)
-    # A turn the agent's max_tool_turns stopped is counted under its own status: it is neither a normal completion
-    # (WAITING/None interactive, ENDED/tool_turn_cap autonomous) nor a failure. A turn that was overridden is counted
-    # once under its own status too (ticket 01a1134b-2cb8): it ran, but the row says something else ended the session, so
-    # it is not a completion a dashboard should add up.
+    # A turn the agent's max_tool_turns or max_turn_seconds stopped is counted under its own status: it is neither a
+    # normal completion (WAITING/None interactive, ENDED/<reason> autonomous) nor a failure. A turn that was
+    # overridden is counted once under its own status too (ticket 01a1134b-2cb8): it ran, but the row says something
+    # else ended the session, so it is not a completion a dashboard should add up.
     _observe_turn(
         session,
         "overridden" if overridden
         else "failed" if ended_reason == "failed"
         else "tool_turn_cap" if last_done_reason == "tool_turn_cap"
+        else "turn_wall_clock" if last_done_reason == "turn_wall_clock"
         else "completed",
         _turn_started_at,
     )
@@ -1618,10 +1619,11 @@ async def run_one_session_turn(
         and agent_status != SessionStatus.WAITING
         and last_done_reason in ("stop", "end_turn", "stop_sequence")
     )
-    # A tool-turn-cap trip relays in ALL three shapes (thread-mapped, autonomous ENDED/tool_turn_cap, plain interactive
-    # WAITING), as a stopped-short message and not as a reply: none of the arms above covered it (an autonomous capped
+    # A turn stopped by one of the agent's platform limits (max_tool_turns, max_turn_seconds) relays in ALL three
+    # shapes (thread-mapped, autonomous ENDED/<reason>, plain interactive WAITING), as a stopped-short message and not
+    # as a reply: none of the arms above covered it (an autonomous capped
     # run posted nothing at all; a thread-mapped one posted its partial text as if it were the answer).
-    capped_now = last_done_reason == "tool_turn_cap"
+    capped_now = last_done_reason in ("tool_turn_cap", "turn_wall_clock")
     if deps.channel_dispatcher is not None and not overridden and (
         relay_every_turn
         or (
@@ -2453,15 +2455,15 @@ def _post_turn_status(
     # falls through to the stop reason and ends (AG-M4).
     if agent_status == SessionStatus.WAITING and not autonomous:
         return (SessionStatus.WAITING, None)
-    # The model kept asking for tools and max_tool_turns stopped the turn. Its last model
-    # event was Done(tool_use), which the mapping below reads as "the executor will queue
-    # the next turn itself" (RUNNING); nothing does after a cap trip, and boot recovery
+    # The model kept asking for tools and max_tool_turns stopped the turn, or the turn's max_turn_seconds ran out
+    # between rounds. Either way the last model event was Done(tool_use), which the mapping below reads as "the
+    # executor will queue the next turn itself" (RUNNING); nothing does after such a trip, and boot recovery
     # re-arms every RUNNING row, so it must NOT map there. An interactive session rests
     # WAITING (the user can send another message); an autonomous one has nobody to resume
     # it and ENDS with its own reason, as it does after a clean turn.
-    if last_done_reason == "tool_turn_cap":
+    if last_done_reason in ("tool_turn_cap", "turn_wall_clock"):
         if autonomous:
-            return (SessionStatus.ENDED, "tool_turn_cap")
+            return (SessionStatus.ENDED, last_done_reason)
         return (SessionStatus.WAITING, None)
     # Stop-reason mapping.
     if last_done_reason is None:
@@ -3599,7 +3601,7 @@ class _TerminalWrite(NamedTuple):
 
 
 # The ended reasons the on-disk AgentSession slot accepts (see AgentSession.set_status).
-_SLOT_ENDED_REASONS = ("completed", "failed", "cancelled", "tool_turn_cap")
+_SLOT_ENDED_REASONS = ("completed", "failed", "cancelled", "tool_turn_cap", "turn_wall_clock")
 
 
 async def _leave_ended_row_alone(
@@ -3913,9 +3915,9 @@ async def _sync_agent_session_ended(
     (``get_session`` / ``list_sessions``) agree with the scheduler row.
     Best-effort: a missing executor / already-ENDED slot / commit failure
     must never block the lease release, so every branch is swallowed with a
-    log. ``ended_reason`` is constrained to the four terminal reasons the
+    log. ``ended_reason`` is constrained to the five terminal reasons the
     AgentSession transition table accepts (``completed``, ``failed``,
-    ``cancelled``, ``tool_turn_cap``); an unknown value falls back to
+    ``cancelled``, ``tool_turn_cap``, ``turn_wall_clock``); an unknown value falls back to
     ``"completed"`` so the on-disk slot still reaches a terminal state. A
     reason missing from that list is a bug, not a harmless default: the MCP
     workspace tools read this slot, so they would report it as completed

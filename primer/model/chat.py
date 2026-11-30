@@ -1304,6 +1304,66 @@ class ToolTurnCapReached(Exception):
         }
 
 
+class TurnWallClockReached(Exception):
+    """An agent turn that stopped at ``Agent.max_turn_seconds`` and so did not finish.
+
+    ``run_agent_turn`` ends the turn at the next round boundary and reports the trip through
+    ``wall_capped_out``. A caller that hands back a RESULT (a graph agent node, a subagent)
+    must not read that return as a finished answer: without this exception the last round's
+    output would go to its caller as a success. It is raised AFTER the turn is over and its
+    messages are persisted, so the history stays valid. ``partial_text`` is the last assistant
+    text the turn produced, if any.
+
+    ``ended_detail_code`` is the structured code a graph node's failure carries (``turn_wall_clock``);
+    :meth:`result_body` is the one body every delivery site sends an AGENT that called a subagent.
+    """
+
+    def __init__(
+        self,
+        *,
+        agent_id: str,
+        max_turn_seconds: int | None,
+        partial_text: str = "",
+        subject: str | None = None,
+    ) -> None:
+        self.agent_id = agent_id
+        self.max_turn_seconds = max_turn_seconds
+        self.partial_text = partial_text
+        super().__init__(
+            f"{subject or f'agent {agent_id!r}'} stopped at its turn wall-clock limit "
+            f"(max_turn_seconds={max_turn_seconds}) before it finished"
+        )
+
+    @classmethod
+    def after(
+        cls, *, agent_id: str, max_turn_seconds: int | None, produced: list[Message], subject: str | None = None,
+    ) -> "TurnWallClockReached":
+        """Build it from the messages the capped turn produced: the last assistant message that said anything."""
+        partial = ""
+        for message in reversed(produced):
+            if message.role != "assistant":
+                continue
+            text = "".join(p.text for p in message.parts if isinstance(p, TextPart))
+            if text.strip():
+                partial = text
+                break
+        return cls(agent_id=agent_id, max_turn_seconds=max_turn_seconds, partial_text=partial, subject=subject)
+
+    @property
+    def ended_detail_code(self) -> str:
+        return "turn_wall_clock"
+
+    def result_body(self) -> dict[str, Any]:
+        """The error body a calling agent is sent: what happened, and what the subagent had so far."""
+        return {
+            "type": "turn-wall-clock",
+            "message": f"{self}; its text so far is in partial_output",
+            "agent_id": self.agent_id,
+            "max_turn_seconds": self.max_turn_seconds,
+            "partial_output": self.partial_text,
+        }
+
+
 # ---- Extended stream events (wrapped via ExtendedEvent) ---------------------
 
 

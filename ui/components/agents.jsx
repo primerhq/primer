@@ -482,7 +482,7 @@ function AG_ManagedSummary({ existing }) {
 // refusal on a field the form does not show is said above the footer and not stored under a key nothing reads. An empty or null message is no message.
 const AG_FIELD_PATHS = [
   "body.id", "body.description", "body.model", "body.system_prompt", "body.compaction_prompt", "body.temperature",
-  "body.max_tool_turns", "body.max_output_tokens", "body.reasoning_only_retries", "body.tools", "body.tts_voice", "body.response_format",
+  "body.max_tool_turns", "body.max_output_tokens", "body.reasoning_only_retries", "body.max_turn_seconds", "body.tools", "body.tts_voice", "body.response_format",
 ];
 
 function AG_fieldError(fieldErrors, path) {
@@ -787,6 +787,12 @@ function AG_NewAgentModal({ onClose, onCreate, pushToast, existing, status, onDe
   const [reasoningOnlyRetries, setReasoningOnlyRetries] = React.useState(
     String(existing?.reasoning_only_retries ?? 2)
   );
+  // max_turn_seconds (primer/agent/loop.py): the per-agent wall-clock cap on a whole
+  // turn. Null means no cap (the default), so - like max_output_tokens - the field
+  // starts empty and an empty save keeps the default.
+  const [maxTurnSeconds, setMaxTurnSeconds] = React.useState(
+    existing?.max_turn_seconds != null ? String(existing.max_turn_seconds) : ""
+  );
   // PK_Fold's `open` is only its STARTING state, so the form opens a fold for the operator by changing its key: the new fold starts open. The values live
   // here, not in the fold, so a fold that is remounted (or closed) loses and hides nothing. The Advanced fold opens when its response format does not parse or the
   // server refuses it; the Voice fold, when the server refuses the voice.
@@ -913,6 +919,14 @@ function AG_NewAgentModal({ onClose, onCreate, pushToast, existing, status, onDe
     body.reasoning_only_retries = reasoningOnlyRetries.trim() === ""
       || !(Number.isFinite(parsedReasoningOnlyRetries) && parsedReasoningOnlyRetries >= 0) ? 2
       : parsedReasoningOnlyRetries;
+    // max_turn_seconds is a nullable server default like max_tool_turns: an empty
+    // field saves null (no cap), a whole number of 1 or more saves itself, and a
+    // negative or unreadable number falls back to the default rather than a
+    // server refusal.
+    const parsedMaxTurnSeconds = Math.floor(Number(maxTurnSeconds));
+    body.max_turn_seconds = maxTurnSeconds.trim() === ""
+      || !(Number.isFinite(parsedMaxTurnSeconds) && parsedMaxTurnSeconds >= 1) ? null
+      : parsedMaxTurnSeconds;
     // max_output_tokens defaults to null (unbounded) - same
     // always-on-edit/conditional-on-create pattern as response_format.
     let maxOutputTokensValue = null;
@@ -1175,6 +1189,20 @@ function AG_NewAgentModal({ onClose, onCreate, pushToast, existing, status, onDe
             placeholder="2"
             value={reasoningOnlyRetries}
             {...numberHandlers("body.reasoning_only_retries", setReasoningOnlyRetries, "Enter a whole number of 0 or more, or leave it empty for the default (2).")}
+          />
+        </PK_Field>
+        <PK_Field label="Turn limit (seconds)" help="Empty means no limit"
+          error={numberErrors["body.max_turn_seconds"] || AG_fieldError(fieldErrors, "body.max_turn_seconds")}>
+          <input
+            id="na-max-turn-seconds"
+            data-testid="agent-max-turn-seconds"
+            className="input"
+            type="number"
+            step="1"
+            min="1"
+            placeholder="No limit"
+            value={maxTurnSeconds}
+            {...numberHandlers("body.max_turn_seconds", setMaxTurnSeconds, "Enter a whole number of seconds, or leave it empty for no limit.", AG_underOne)}
           />
         </PK_Field>
       </PK_Grid>
