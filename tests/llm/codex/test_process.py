@@ -245,9 +245,9 @@ async def test_step_process_never_installs_an_invalid_auth_refresh(tmp_path: Pat
     source = tmp_path / "cxhome"
     source.mkdir()
     (source / "auth.json").write_text('{"token": "old"}', encoding="utf-8")
-    binary = _write_binary(tmp_path, 'printf "not json" > "$CODEX_HOME/auth.json"\nsleep 30\n')
-    async with codex_step_process(binary, codex_home=str(source)):
-        pass
+    binary = _write_binary(tmp_path, 'printf "not json" > "$CODEX_HOME/auth.json"\nprintf "ready\n"\nsleep 30\n')
+    async with codex_step_process(binary, codex_home=str(source)) as (proc, _tmp):
+        assert await asyncio.wait_for(proc.stdout.readline(), timeout=5) == b"ready\n"
     assert (source / "auth.json").read_text(encoding="utf-8") == '{"token": "old"}'
 
 
@@ -267,9 +267,9 @@ async def test_step_process_leaves_the_home_alone_when_no_auth_was_staged(tmp_pa
     """A home that had no auth.json gets none installed by a login the app-server performs."""
     source = tmp_path / "cxhome"
     source.mkdir()
-    binary = _write_binary(tmp_path, 'printf \'{"token": "new"}\' > "$CODEX_HOME/auth.json"\nsleep 30\n')
-    async with codex_step_process(binary, codex_home=str(source)):
-        pass
+    binary = _write_binary(tmp_path, 'printf \'{"token": "new"}\' > "$CODEX_HOME/auth.json"\nprintf "ready\n"\nsleep 30\n')
+    async with codex_step_process(binary, codex_home=str(source)) as (proc, _tmp):
+        assert await asyncio.wait_for(proc.stdout.readline(), timeout=5) == b"ready\n"
     assert not (source / "auth.json").exists(), "an auth the app-server created is not the operator's"
 
 
@@ -277,9 +277,9 @@ async def test_step_process_syncs_a_downloaded_models_cache_back(tmp_path: Path)
     """A models_cache.json the home did NOT have is copied back so the next step's catalog skips a fresh probe."""
     source = tmp_path / "cxhome"
     source.mkdir()
-    binary = _write_binary(tmp_path, 'printf \'{"models": []}\' > "$CODEX_HOME/models_cache.json"\nsleep 30\n')
-    async with codex_step_process(binary, codex_home=str(source)):
-        pass
+    binary = _write_binary(tmp_path, 'printf \'{"models": []}\' > "$CODEX_HOME/models_cache.json"\nprintf "ready\n"\nsleep 30\n')
+    async with codex_step_process(binary, codex_home=str(source)) as (proc, _tmp):
+        assert await asyncio.wait_for(proc.stdout.readline(), timeout=5) == b"ready\n"
     assert (source / "models_cache.json").read_text(encoding="utf-8") == '{"models": []}'
 
 
@@ -287,9 +287,9 @@ async def test_step_process_does_not_overwrite_an_existing_models_cache(tmp_path
     source = tmp_path / "cxhome"
     source.mkdir()
     (source / "models_cache.json").write_text('{"models": ["kept"]}', encoding="utf-8")
-    binary = _write_binary(tmp_path, 'printf \'{"models": []}\' > "$CODEX_HOME/models_cache.json"\nsleep 30\n')
-    async with codex_step_process(binary, codex_home=str(source)):
-        pass
+    binary = _write_binary(tmp_path, 'printf \'{"models": []}\' > "$CODEX_HOME/models_cache.json"\nprintf "ready\n"\nsleep 30\n')
+    async with codex_step_process(binary, codex_home=str(source)) as (proc, _tmp):
+        assert await asyncio.wait_for(proc.stdout.readline(), timeout=5) == b"ready\n"
     assert (source / "models_cache.json").read_text(encoding="utf-8") == '{"models": ["kept"]}'
 
 
