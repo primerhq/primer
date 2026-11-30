@@ -19,7 +19,7 @@ An agent row is created and edited through the `crud` and `system` agent tools, 
 - `model` - `{profile_id}` naming a stored model profile, which carries the provider and the model.
 - `default_priority` - JSON integer from 0 to 1,000,000 inclusive, default 0. A scheduled or delayed trigger uses this value when it starts a fresh session with this agent. A webhook or channel trigger uses 0 when its saved configuration is interactive at fire time and the agent default otherwise. A nonzero default starts its fresh session at that urgency. Direct starts default to 0 and starts from a session turn inherit the caller's priority when omitted.
 - `temperature` - optional sampling temperature; `null` defers to the provider's default.
-- `max_tool_turns` - cap on tool-call rounds within one turn; default 50; `null` is unbounded.
+- `max_tool_turns` - cap on tool-call rounds within one turn; default 50; `null` is unbounded. The round that reaches the cap is answered, not run, and the model gets one system note on the round before it (in the outgoing prompt only, never persisted) that the turn ends after the next round, so a capped turn ends on the model's committed answer instead of a search the cap cuts off.
 - `reasoning_only_retries` - cap on same-round re-invocation of a reasoning-only or empty round (the LLM stream ended cleanly with no convertible content); default 2; `0` disables the retry.
 - `max_turn_seconds` - wall-clock cap on a whole turn, in seconds, measured from the turn's start; when it is reached between tool rounds the turn ends there (a round already in flight finishes first, so the turn can overshoot the deadline by one round); default `null`, which means no cap.
 - `max_output_tokens` - cap on tokens per completion; `null` is unbounded.
