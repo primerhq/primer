@@ -129,7 +129,7 @@ jobs:
             grep -Fx "test ${prefix}${name} ... ok" "$log"
           done
 
-      - name: Verify sampling shutdown and settlement failures
+      - name: Verify sampling shutdown, settlement and terminal evidence
         working-directory: codex-rs
         shell: bash
         run: |
@@ -139,7 +139,10 @@ jobs:
           cargo test --locked --target "$TARGET" -p codex-core --lib --color never -- \
             "$prefix" --test-threads=1 --format=pretty --color=never | tee "$log"
           for name in drain_settles_later_events_and_returns_first_error \
-                      drain_times_out_with_prior_error_while_sender_remains_open; do
+                      drain_times_out_with_prior_error_while_sender_remains_open \
+                      metadata_before_created_and_matching_terminal_release_only_settled_output \
+                      rejects_changed_or_omitted_calls_in_provider_or_settled_output \
+                      malformed_or_cross_response_terminal_cannot_be_repaired_by_a_later_frame; do
             grep -Fx "test ${prefix}${name} ... ok" "$log"
           done
 

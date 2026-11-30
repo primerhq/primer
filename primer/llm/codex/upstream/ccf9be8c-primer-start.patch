@@ -15,6 +15,27 @@ diff --git a/codex-rs/core/src/client.rs b/codex-rs/core/src/client.rs
 +mod primer_sampling;
  mod response_delivery;
  #[path = "client_tool_metadata.rs"]
+@@ -354,4 +355,5 @@
+ /// Executes HTTP Responses requests without owning a turn's WebSocket state.
+ pub(crate) struct ResponsesHttpExecutor<'a> {
+     client: &'a ModelClient,
++    primer_evidence: Option<Arc<primer_sampling::TerminalEvidence>>,
+ }
+@@ -1658,4 +1660,4 @@
+ impl<'a> ResponsesHttpExecutor<'a> {
+     pub(crate) fn new(client: &'a ModelClient) -> Self {
+-        Self { client }
++        Self { client, primer_evidence: None }
+     }
+@@ -2139,2 +2141,8 @@
++            let sse_telemetry = match &self.primer_evidence {
++                Some(evidence) => {
++                    primer_sampling::observe_terminal(sse_telemetry, Arc::clone(evidence))
++                }
++                None => sse_telemetry,
++            };
+             let client = ApiResponsesClient::new(
+                 transport,
 diff --git a/codex-rs/core/src/thread_manager/primer_model.rs b/codex-rs/core/src/thread_manager/primer_model.rs
 new file mode 100644
 --- /dev/null
