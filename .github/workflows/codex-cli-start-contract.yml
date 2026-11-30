@@ -47,6 +47,7 @@ jobs:
           git apply --whitespace=error "$src/ccf9be8c-tool-choice.patch"
           install -m 0644 "$src/primer_choice.rs" codex-rs/codex-api/src/primer_choice.rs
           install -m 0644 "$src/primer_catalog.rs" codex-rs/core/src/thread_manager/primer_catalog.rs
+          install -m 0644 "$src/primer_sampling.rs" codex-rs/core/src/client/primer_sampling.rs
           install -m 0644 "$src/primer_host.rs" codex-rs/cli/src/primer_host.rs
           install -m 0644 "$src/primer_replay.rs" codex-rs/cli/src/primer_replay.rs
           install -Dm 0644 "$src/testdata/primer-step.json" codex-rs/cli/src/testdata/primer-step.json
@@ -125,6 +126,20 @@ jobs:
                       model::tests::a_pre_denied_tool_refuses_the_whole_start \
                       catalog::tests::discovery_intersects_current_grant_and_unique_live_visible_models \
                       catalog::tests::optional_workspace_restriction_only_narrows_bound_account; do
+            grep -Fx "test ${prefix}${name} ... ok" "$log"
+          done
+
+      - name: Verify sampling shutdown and settlement failures
+        working-directory: codex-rs
+        shell: bash
+        run: |
+          set -euo pipefail
+          prefix='client::primer_sampling::tests::'
+          log="$RUNNER_TEMP/primer-sampling-tests.log"
+          cargo test --locked --target "$TARGET" -p codex-core --lib --color never -- \
+            "$prefix" --test-threads=1 --format=pretty --color=never | tee "$log"
+          for name in drain_settles_later_events_and_returns_first_error \
+                      drain_times_out_with_prior_error_while_sender_remains_open; do
             grep -Fx "test ${prefix}${name} ... ok" "$log"
           done
 

@@ -8,6 +8,13 @@ diff --git a/codex-rs/core/src/thread_manager.rs b/codex-rs/core/src/thread_mana
 +mod primer_model;
  mod shared_instructions;
  mod shutdown;
+diff --git a/codex-rs/core/src/client.rs b/codex-rs/core/src/client.rs
+--- a/codex-rs/core/src/client.rs
++++ b/codex-rs/core/src/client.rs
+@@ -36,2 +36,3 @@
++mod primer_sampling;
+ mod response_delivery;
+ #[path = "client_tool_metadata.rs"]
 diff --git a/codex-rs/core/src/thread_manager/primer_model.rs b/codex-rs/core/src/thread_manager/primer_model.rs
 new file mode 100644
 --- /dev/null
