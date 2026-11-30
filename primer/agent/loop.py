@@ -355,6 +355,7 @@ async def run_agent_turn(
     interrupt: "asyncio.Event | None" = None,
     interrupted_out: "list[bool] | None" = None,
     capped_out: "list[bool] | None" = None,
+    wall_capped_out: "list[bool] | None" = None,
     stopped_park_out: "list[YieldToWorker | ToolWaitPark] | None" = None,
     stopped_calls_out: "list[ToolCallPart] | None" = None,
     intercept_context_overflow: bool = False,
@@ -609,12 +610,34 @@ async def run_agent_turn(
     )
 
     tool_round = initial_tool_round
+    # The turn's wall-clock cap (Agent.max_turn_seconds), measured once at the turn's
+    # start: None (the default) means no cap, so the boundary check below is a
+    # no-op for every agent that does not set it.
+    turn_deadline = (
+        time.monotonic() + agent.max_turn_seconds
+        if getattr(agent, "max_turn_seconds", None)
+        else None
+    )
     while True:
         if interrupt is not None and interrupt.is_set():
             # A Stop that landed during the previous round's tool batch (or before the
             # turn began): end here, before spending a model call on it.
             if interrupted_out is not None:
                 interrupted_out.append(True)
+            return
+        if turn_deadline is not None and time.monotonic() >= turn_deadline:
+            # The turn's wall-clock cap is reached between rounds: end here, before
+            # spending a model call on the next round. Like the Stop above, the turn
+            # ends without a new terminal (whatever the last round delivered stands);
+            # the flag carries the attribution. A round already in flight is the one
+            # bounded round the turn may overshoot the deadline by.
+            if wall_capped_out is not None:
+                wall_capped_out.append(True)
+            logger.warning(
+                "agent loop: reached max_turn_seconds cap; ending turn cleanly "
+                "(agent_id=%s, max_turn_seconds=%s, tool_round=%d)",
+                getattr(agent, "id", None), agent.max_turn_seconds, tool_round,
+            )
             return
         if artifact_storage is not None:
             prompt = await hydrate_prompt_parts(artifact_storage, prompt)
@@ -816,6 +839,9 @@ async def run_agent_turn(
                 and not isinstance(held_done, Error)
                 and retry_attempt < reasoning_only_retries
                 and not (interrupt is not None and interrupt.is_set())
+                # A round that ends at/past the deadline does not spend a new model
+                # call after the turn's time is up (same rule as the Stop above).
+                and not (turn_deadline is not None and time.monotonic() >= turn_deadline)
             )
             if not retried:
                 # The round's deferred events (in stream order), then its llm_call -

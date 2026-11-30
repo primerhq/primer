@@ -42,7 +42,7 @@ from primer.graph._node_refs import (
 )
 from primer.common.bounded_template import off_loop
 from primer.graph.template import render_input_template
-from primer.model.chat import Message, StreamEvent, TextPart, ToolResultPart, ToolTurnCapReached
+from primer.model.chat import Message, StreamEvent, TextPart, ToolResultPart, ToolTurnCapReached, TurnWallClockReached
 from primer.model.graph import GraphContext, NodeOutput, _AgentNodeRef
 from primer.model.principal import PrincipalRef
 from primer.model.yield_ import ToolWaitPark, YieldToWorker
@@ -299,6 +299,7 @@ class _AgentNodeMixin:
         # graph nodes get the same behaviour as standalone agents.
         produced_messages: list[Message] = []
         capped: list[bool] = []
+        wall_capped: list[bool] = []
         try:
             async for event in run_agent_turn(
                 agent=agent,
@@ -310,6 +311,7 @@ class _AgentNodeMixin:
                 principal=self._principal,
                 messages_out=produced_messages,
                 capped_out=capped,
+                wall_capped_out=wall_capped,
                 artifact_storage=self._artifact_storage,
                 turn_no=self._turn_no,
                 # 01a0518b boundary (d): the graph-side ToolWaitPark
@@ -367,6 +369,14 @@ class _AgentNodeMixin:
         # (assistant + any tool result messages from the loop).
         all_new = [new_user_msg] + produced_messages
         await self._persist_node_turn(history_node_id, context.iteration, all_new)
+
+        if wall_capped:
+            # The turn stopped at the agent's max_turn_seconds between rounds: the node did not
+            # finish, and a node that did not finish is not a success (the same rule as the cap).
+            raise TurnWallClockReached.after(
+                agent_id=agent.id, max_turn_seconds=agent.max_turn_seconds, produced=produced_messages,
+                subject=f"agent node {node.id!r}",
+            )
 
         if capped:
             # The turn stopped at the agent's max_tool_turns: every call of the capped round was answered with an
@@ -585,6 +595,7 @@ class _AgentNodeMixin:
 
         produced_messages: list[Message] = []
         capped: list[bool] = []
+        wall_capped: list[bool] = []
         try:
             async for event in run_agent_turn(
                 agent=agent,
@@ -596,6 +607,7 @@ class _AgentNodeMixin:
                 principal=self._principal,
                 messages_out=produced_messages,
                 capped_out=capped,
+                wall_capped_out=wall_capped,
                 artifact_storage=self._artifact_storage,
                 turn_no=self._turn_no,
                 # 01a0518b boundary (d): the graph-side ToolWaitPark
@@ -654,6 +666,13 @@ class _AgentNodeMixin:
 
         all_new = [new_user_msg, *rehydrated_assistant, tool_result_msg, *produced_messages]
         await self._persist_node_turn(pending.node_id, pending.iteration, all_new)
+
+        if wall_capped:
+            # Same rule as the live path: the resumed turn stopped at the agent's max_turn_seconds, so the node failed.
+            raise TurnWallClockReached.after(
+                agent_id=agent.id, max_turn_seconds=agent.max_turn_seconds, produced=produced_messages,
+                subject=f"agent node {pending.node_id!r}",
+            )
 
         if capped:
             # Same rule as the live path: the resumed turn stopped at the agent's max_tool_turns, so the node failed.

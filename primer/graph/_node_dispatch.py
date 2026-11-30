@@ -74,6 +74,7 @@ from primer.model.chat import (
     ToolCallStart,
     ToolResultPart,
     ToolTurnCapReached,
+    TurnWallClockReached,
     TurnStreamFailure,
     _ExecutorToolResult,
 )
@@ -603,7 +604,7 @@ class _NodeDispatchMixin:
                     error=exc,
                     ended_detail=(
                         exc.ended_detail_code
-                        if isinstance(exc, (TurnStreamFailure, ToolTurnCapReached, InputTemplateError)) else None
+                        if isinstance(exc, (TurnStreamFailure, ToolTurnCapReached, TurnWallClockReached, InputTemplateError)) else None
                     ),
                 )
             )

@@ -1857,6 +1857,7 @@ def test_a_failed_session_says_why_in_user_language_and_what_to_do_next(function
 
     assert line({"status": "ended", "ended_reason": "workspace_lost"})["why"].lower().startswith("the workspace")
     assert "tool" in line({"status": "ended", "ended_reason": "tool_turn_cap"})["why"].lower()
+    assert "time" in line({"status": "ended", "ended_reason": "turn_wall_clock"})["why"].lower()
     for quiet in ("completed", "cancelled", "force_deleted"):
         got = line({"status": "ended", "ended_reason": quiet})
         assert got["label"] == quiet and got["why"] is None and got["next"] is None, quiet

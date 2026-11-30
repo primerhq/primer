@@ -63,6 +63,7 @@ from primer.model.chat import (
     StreamEvent,
     ToolResultPart,
     ToolTurnCapReached,
+    TurnWallClockReached,
     TurnStreamFailure,
     _GraphNodeEvent,
 )
@@ -1099,7 +1100,7 @@ class _BaseGraphExecutor(
                     # raise this exception.
                     detail = (
                         exc.ended_detail_code
-                        if isinstance(exc, (TurnStreamFailure, ToolTurnCapReached, InputTemplateError))
+                        if isinstance(exc, (TurnStreamFailure, ToolTurnCapReached, TurnWallClockReached, InputTemplateError))
                         else "tool_execution_failed"
                     )
                     if self._settle_suppressed_failure(ay.node_id, str(exc), detail, context, node_states):
@@ -1248,7 +1249,7 @@ class _BaseGraphExecutor(
                     # a tool_wait batch's resolution path either.
                     detail = (
                         exc.ended_detail_code
-                        if isinstance(exc, (TurnStreamFailure, ToolTurnCapReached, InputTemplateError))
+                        if isinstance(exc, (TurnStreamFailure, ToolTurnCapReached, TurnWallClockReached, InputTemplateError))
                         else "tool_execution_failed"
                     )
                     if self._settle_suppressed_failure(tw.node_id, str(exc), detail, context, node_states):

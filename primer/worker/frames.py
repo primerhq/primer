@@ -37,7 +37,7 @@ from typing import Any
 
 from primer.graph.invoke_graph import ChildGraphFailed, resume_invoke_graph
 from primer.common.log import redact_credentials
-from primer.model.chat import ToolCallPart, ToolResultPart, ToolTurnCapReached, TurnStreamFailure
+from primer.model.chat import ToolCallPart, ToolResultPart, ToolTurnCapReached, TurnStreamFailure, TurnWallClockReached
 from primer.model.principal import PrincipalRef
 from primer.model.yield_ import YieldToWorker
 from primer.worker.yield_resume_registry import (
@@ -307,6 +307,11 @@ class AgentFrame:
         except ToolTurnCapReached as exc:
             # 01a1095e: the resumed subagent stopped at its own max_tool_turns; the parent is told, with the text so far
             # (the same body the live path's invoke_agent handler sends).
+            return Completed(
+                value=ToolResultPart(id=self.tool_call_id, output=json.dumps(exc.result_body()), error=True)
+            )
+        except TurnWallClockReached as exc:
+            # The resumed subagent stopped at its own max_turn_seconds; same handling as the tool-turn cap above.
             return Completed(
                 value=ToolResultPart(id=self.tool_call_id, output=json.dumps(exc.result_body()), error=True)
             )

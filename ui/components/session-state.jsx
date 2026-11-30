@@ -69,6 +69,11 @@ function describeSessionState(session) {
     // the work did not finish, so it must not fall through to "Completed" below.
     return { group: "failed", label: "Stopped at the tool-turn cap", tone: "amber", detail: null, needsAttention: false, countdownTo: null, waitingOn: null };
   }
+  if (reason === "turn_wall_clock") {
+    // The same shape as the tool-turn cap: an autonomous session whose turn the agent's max_turn_seconds
+    // stopped between rounds. Nobody is there to resume it, and the work did not finish.
+    return { group: "failed", label: "Stopped at the turn time limit", tone: "amber", detail: null, needsAttention: false, countdownTo: null, waitingOn: null };
+  }
   if (status === "ended" || status === "completed" || reason === "completed") {
     return { group: "ended", label: "Completed", tone: "green", detail: null, needsAttention: false, countdownTo: null, waitingOn: null };
   }

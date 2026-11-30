@@ -17,6 +17,10 @@ always sends it (a new agent sends true), so the expected bodies above carry it;
 One more field was added to every body since: ``reasoning_only_retries``, the agent's cap on same-round re-invocation of a reasoning-only or empty
 round. Like ``use_workspace_instructions`` the form always sends it - it has a real non-null server default (2) that a PUT-replace save omitting it would
 reset, so an expected body that does not carry it is a lost field, not an omission.
+
+One more: ``max_turn_seconds``, the agent's wall-clock cap on a whole turn. The form always sends it too - it has a real server default (null, no
+limit) that a PUT-replace save omitting it would reset, so an empty field saves null (no limit) and an expected body that does not carry it is a lost
+field, not an omission.
 """
 
 from __future__ import annotations
@@ -52,7 +56,7 @@ def test_a_new_agent_with_only_the_required_fields_posts_this_body(ctx):
     assert call["body"] == {
         "id": "refund-triage", "description": "Triages refunds", "model": {"profile_id": "fast"}, "tools": [],
         "system_prompt": [], "compaction_prompt": [], "compaction_tool_access": False, "allow_external_tools": False,
-        "use_workspace_instructions": True, "tts_voice": None, "max_tool_turns": 50, "reasoning_only_retries": 2,
+        "use_workspace_instructions": True, "tts_voice": None, "max_tool_turns": 50, "reasoning_only_retries": 2, "max_turn_seconds": None,
     }
 
 
@@ -78,7 +82,7 @@ def test_saving_an_agent_with_default_values_sends_them_back(ctx):
     assert body(ctx) == {
         "id": "plain", "description": "Plain", "model": {"profile_id": "fast"}, "default_priority": 0, "tools": [], "system_prompt": [],
         "compaction_prompt": [], "compaction_tool_access": False, "allow_external_tools": False, "use_workspace_instructions": True,
-        "tts_voice": None, "max_tool_turns": 50, "max_output_tokens": None, "response_format": None, "reasoning_only_retries": 2,
+        "tts_voice": None, "max_tool_turns": 50, "max_output_tokens": None, "response_format": None, "reasoning_only_retries": 2, "max_turn_seconds": None,
     }  # temperature None is left out; the PUT-replace default is None
 
 
@@ -201,6 +205,7 @@ def test_a_new_agent_with_every_field_set_through_the_new_controls_posts_this_bo
     type_into(ctx, "agent-temperature", "0.7")
     type_into(ctx, "agent-max-tool-turns", "25")
     type_into(ctx, "agent-max-output-tokens", "4096")
+    type_into(ctx, "agent-max-turn-seconds", "7200")
     type_into(ctx, "agent-system-prompt-editor", "You triage refunds.")
     click(ctx, "agent-system-prompt-add")
     type_into(ctx, "agent-system-prompt-editor", "Be brief.")
@@ -218,7 +223,7 @@ def test_a_new_agent_with_every_field_set_through_the_new_controls_posts_this_bo
         "tools": ["system__list_files", "web__search"], "system_prompt": ["You triage refunds.", "Be brief."],
         "compaction_prompt": ["Keep the cited sources."], "compaction_tool_access": True, "allow_external_tools": True,
         "use_workspace_instructions": False, "tts_voice": "alloy", "temperature": 0.7, "max_tool_turns": 25, "max_output_tokens": 4096,
-        "reasoning_only_retries": 2,
+        "reasoning_only_retries": 2, "max_turn_seconds": 7200,
         "response_format": {"type": "object"},
     }
 
@@ -369,6 +374,34 @@ def test_a_zero_or_negative_output_token_limit_leaves_the_other_number_fields_al
     type_into(ctx, "agent-temperature", "0")
     assert prop(ctx, "field:Max tool turns", "data-error") == "" and prop(ctx, "field:Temperature", "data-error") == ""
     assert prop(ctx, "field:Max output tokens", "data-error") == OUTPUT_TOKENS_MESSAGE
+
+
+# ---- a typed value under 1 in the Turn limit (seconds) field ----------------------------------------------------------------------------------------
+# The field has the same rule as Max output tokens: a value under 1 (0, 0.5, -1) is no limit and no number either,
+# so it is an inline error under the field and nothing is sent, instead of silently saving null (no limit) - the
+# opposite of what was typed. An EMPTY field is still no limit, and still saves null.
+
+TURN_LIMIT_MESSAGE = "Enter a whole number of seconds, or leave it empty for no limit."
+
+
+@pytest.mark.parametrize("typed", ["0", "0.5", "-1"])
+def test_a_typed_value_under_one_in_the_turn_limit_is_an_error_and_sends_nothing(ctx, typed):
+    mount(ctx, existing=FULL)
+    type_into(ctx, "agent-max-turn-seconds", typed)
+    assert prop(ctx, "field:Turn limit (seconds)", "data-error") == TURN_LIMIT_MESSAGE
+    click(ctx, "agent-form-submit")
+    assert calls(ctx) == []
+
+
+def test_the_turn_limit_error_goes_and_an_empty_field_still_saves_no_limit(ctx):
+    """Cleared (or raised to a whole number of 1 or more) the error goes; an empty field saves null, no limit."""
+    mount(ctx, existing=FULL)
+    type_into(ctx, "agent-max-turn-seconds", "0")
+    assert prop(ctx, "field:Turn limit (seconds)", "data-error") == TURN_LIMIT_MESSAGE
+    type_into(ctx, "agent-max-turn-seconds", "")
+    assert prop(ctx, "field:Turn limit (seconds)", "data-error") == ""
+    click(ctx, "agent-form-submit")
+    assert body(ctx)["max_turn_seconds"] is None
 
 
 # ---- system prompt parts nobody touched (lead notes on #755, review item d) ---------------------------------------------------------------------------

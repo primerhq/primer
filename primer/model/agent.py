@@ -140,6 +140,20 @@ class Agent(Owned, Describeable):
             "0 disables the retry."
         ),
     )
+    max_turn_seconds: PositiveInt | None = Field(
+        default=None,
+        description=(
+            "Wall-clock cap on a whole turn, in seconds, measured from the "
+            "turn's start. When it is reached between tool rounds the turn "
+            "ends there, before another model call is spent, and the session "
+            "records the turn as ended by the limit; the round already in "
+            "flight finishes first, so the turn can overshoot the deadline "
+            "by one round. The deadline is measured per run of the turn: a "
+            "turn that parks and resumes gets a fresh budget on the resume, "
+            "so the limit bounds each run of the turn, not the sum across a "
+            "park and a resume. None (default) means no wall-clock cap."
+        ),
+    )
     max_output_tokens: PositiveInt | None = Field(
         default=None,
         description=(

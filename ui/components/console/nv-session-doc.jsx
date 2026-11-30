@@ -187,6 +187,9 @@ function NV_endedLine(session) {
   } else if (reason === "tool_turn_cap") {
     out.why = "The agent used all the tool turns it is allowed before it finished.";
     out.next = "Send a message to continue, or raise the agent's tool-turn limit.";
+  } else if (reason === "turn_wall_clock") {
+    out.why = "The turn ran past its time limit before it finished.";
+    out.next = "Send a message to continue, or raise the agent's turn limit.";
   }
   return out;
 }

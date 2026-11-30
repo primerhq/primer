@@ -39,9 +39,10 @@ from primer.storage import raw_generation
 logger = logging.getLogger(__name__)
 
 # ended_reasons that are safe to re-open (studio-agents-interact §5.3). ``tool_turn_cap`` (an autonomous
-# session whose turn the agent's max_tool_turns stopped) is restartable: a reopen needs a new human or
-# trigger message, and the reopened invocation starts a fresh round count, so it cannot loop on its own.
-_RESTARTABLE = {"completed", "failed", "cancelled", "tool_turn_cap"}
+# session whose turn the agent's max_tool_turns stopped) and ``turn_wall_clock`` (one whose turn the
+# agent's max_turn_seconds stopped between rounds) are restartable: a reopen needs a new human or
+# trigger message, and the reopened invocation starts a fresh turn, so it cannot loop on its own.
+_RESTARTABLE = {"completed", "failed", "cancelled", "tool_turn_cap", "turn_wall_clock"}
 
 
 class OnlyAPersonReopens(ConflictError):
