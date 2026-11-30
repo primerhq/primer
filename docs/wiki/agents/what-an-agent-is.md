@@ -23,6 +23,7 @@ An agent is a stored row that binds an LLM to a job: the model profile that runs
 - Streaming tokens are not stored. Only complete messages (the assistant message, tool calls and tool results) land in the session's history.
 - A session returns text only. Structured output is set on a graph node's `output_schema` or on the session's response format, not on the agent's run.
 - Compaction is a session mechanism. When a session's prompt nears the model's context window, the session compacts its own history; the agent's `compaction_prompt` and `compaction_tool_access` steer how. See [Compaction](agents/compaction).
+- The turn warns the model about its last rounds. When the agent's `max_tool_turns` is set, the model receives one system note on the round at `max_tool_turns - 1` that the turn ends after the next round, so it commits to its final answer with the evidence it has instead of starting a search the cap would cut off.
 
 ## Related
 

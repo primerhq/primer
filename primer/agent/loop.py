@@ -102,6 +102,15 @@ _INVALID_ARGS_REFUSAL = (
     "not run: your tool call's arguments were truncated or malformed and could "
     "not be parsed as a JSON object. Send the complete arguments and retry the call."
 )
+# The note the model gets on the round at ``max_tool_turns - 1`` - the last round whose tool
+# calls are executed (the cap round's calls are answered, not run): told the turn ends after the
+# next round, it commits to an answer instead of being cut off mid-search. Neutral wording by
+# design - it must read as a turn mechanic to any model, whatever the task.
+TOOL_TURN_TAIL_NOTE = (
+    "This is the last round on which your tool calls will be executed: tool calls requested after this round "
+    "will not be executed, and the turn will end. Commit to your final answer with the evidence you have "
+    "gathered so far, or make one last tool call now so you can answer on the next round."
+)
 
 
 def _arguments_invalid(call: ToolCallPart, buffered: Sequence[StreamEvent]) -> bool:
@@ -661,6 +670,14 @@ async def run_agent_turn(
         unavailable_toolsets = getattr(tool_manager, "unavailable_toolsets", None)
         if unavailable_toolsets is not None:
             send_prompt = with_system_notice(send_prompt, unavailable_toolsets_notice(unavailable_toolsets()))
+        # The budget-tail note. On the round at ``max_tool_turns - 1`` - the last round whose tool
+        # calls are executed (the cap round's calls are answered, not run) - the model is told the turn
+        # ends after the next round, so a capped turn can end on its answer instead of being cut off
+        # mid-search. Outgoing copy only, like the toolset notice above: the prompt the turn keeps and
+        # the messages it persist never carry it, and it rides this round's own call (no extra call).
+        # A turn without a cap, or one that ends earlier, never sees it.
+        if agent.max_tool_turns is not None and tool_round + 1 == agent.max_tool_turns - 1:
+            send_prompt = with_system_notice(send_prompt, TOOL_TURN_TAIL_NOTE)
         # A reasoning-only or empty round (the stream ended cleanly with no
         # convertible content) is re-invoked on the SAME round - same
         # send_prompt, same tools - up to ``reasoning_only_retries`` times before
