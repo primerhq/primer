@@ -298,7 +298,8 @@ class HostTrust:
         self._manifest_current()
         require(os.geteuid() == self._document['broker_uid'])
         doc = _root_json(self._fd, 'cli.json')
-        require(set(doc) == {'manifest_sha256', 'workspace', 'membership'}
+        fields = {'manifest_sha256', 'workspace', 'membership'}
+        require(set(doc) in (fields, fields | {'tool_ids'})
                 and doc['manifest_sha256'] == self.identity)
         store = Path(self._document['store'])
         # open_policy_store validated the private store and its root-owned ancestors.
@@ -307,8 +308,14 @@ class HostTrust:
         info = home.lstat()
         require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid()
                 and stat.S_IMODE(info.st_mode) == 0o700)
-        return {'home': str(home), 'workspace': text(doc['workspace'], 256),
-                'membership': text(doc['membership'], 256)}
+        binding = {'home': str(home), 'workspace': text(doc['workspace'], 256),
+                   'membership': text(doc['membership'], 256)}
+        if 'tool_ids' in doc:
+            ids = doc['tool_ids']
+            require(type(ids) is list and all(type(i) is str and i for i in ids))
+            require(len(ids) == len(set(ids)))
+            binding['tool_ids'] = sorted(ids)
+        return binding
 
     def connect_model_socket(self) -> socket.socket:
         """Primer-side authenticated connection, BEFORE any request bytes.

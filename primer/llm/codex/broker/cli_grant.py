@@ -28,6 +28,11 @@ def serve(directory, source, sink):
             sink.write(frame)
             sink.flush()
             decision = source.readline(9)
+            if decision == b'check\n':
+                require(host.cli_binding() == binding and policy.grant(host.account) == initial)
+                sink.write(b'ok\n')
+                sink.flush()
+                decision = source.readline(9)
             if decision == b'confirm\n':
                 require(host.cli_binding() == binding and policy.grant(host.account) == initial)
                 sink.write(b'ok\n')

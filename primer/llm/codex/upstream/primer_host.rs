@@ -1,7 +1,7 @@
 //! Scoped Linux host executable. Never part of the public Codex command parser.
 mod primer_replay;
 
-use primer_replay::PreparedReplay;
+use primer_replay::{AdmittedTurn, PreparedReplay};
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::os::unix::fs::MetadataExt;
@@ -15,16 +15,87 @@ use codex_app_server::in_process::EmbeddedNetworkPolicy;
 use codex_cloud_config::managed_config_bundle_loader;
 use codex_core::StartThreadOptions;
 use codex_core::config::{ConfigBuilder, ConfigOverrides, LoaderOverrides};
-use codex_extension_api::ToolPolicy;
+use codex_extension_api::{ToolName, ToolPolicy};
 use codex_login::{AuthManager, CodexAuth};
 use codex_protocol::auth::AuthMode;
 use codex_protocol::config_types::ForcedLoginMethod;
 use serde::Deserialize;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tokio::time::{Instant, timeout_at};
 
 const INTERPRETER: &str = "/usr/libexec/primer/codex-grant-python";
 const FRAME_LIMIT: u64 = 262144;
+
+// An uncertain producer or thread lifetime makes the process unusable for
+// another grant. The supervisor must reap it before accepting another operation.
+#[derive(Debug)]
+struct IncompleteShutdown;
+
+impl std::fmt::Display for IncompleteShutdown {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("generation cleanup could not be confirmed")
+    }
+}
+
+impl std::error::Error for IncompleteShutdown {}
+
+async fn generate(
+    manager: &codex_core::ThreadManager,
+    owner: codex_login::AuthOwner,
+    turn: AdmittedTurn,
+    deadline: Instant,
+) -> Result<Vec<u8>> {
+    let AdmittedTurn { startup, prompt, tool_ids, choice } = turn;
+    let model = startup.config.model.clone().context("missing admitted model")?;
+    let admission = startup.primer_generation_cancellation()?;
+    let cancel = admission.child_token();
+    let created = timeout_at(deadline, manager.start_thread(startup))
+        .await.map_err(|_| IncompleteShutdown)??;
+    let outcome: Result<_> = async {
+        let mut response = {
+            let open = created.thread.open_primer_response(&model, owner, prompt, choice.clone(), &cancel);
+            tokio::pin!(open);
+            match timeout_at(deadline, &mut open).await {
+                Ok(response) => response?,
+                Err(_) => {
+                    cancel.cancel();
+                    timeout_at(Instant::now() + Duration::from_secs(5), open)
+                        .await.map_err(|_| IncompleteShutdown)??
+                }
+            }
+        };
+        let result: Result<_> = {
+            let collect = response.collect_verified();
+            tokio::pin!(collect);
+            match timeout_at(deadline, &mut collect).await {
+                Ok(result) => result.map_err(anyhow::Error::from),
+                Err(_) => {
+                    cancel.cancel();
+                    // A completion may already be settling usage. Let the same future
+                    // settle it before draining events still queued by the producer.
+                    match timeout_at(Instant::now() + Duration::from_secs(5), collect).await {
+                        Err(_) => Err(IncompleteShutdown.into()),
+                        Ok(_) => Err(anyhow::anyhow!("generation timed out")),
+                    }
+                }
+            }
+        };
+        response.cancel_and_drain(Instant::now() + Duration::from_secs(5))
+            .await.map_err(|_| IncompleteShutdown)?;
+        let (id, items, usage) = result?;
+        primer_replay::project_output(id, items, usage, &tool_ids, &choice)
+    }.await;
+    cancel.cancel();
+    let close_deadline = Instant::now() + Duration::from_secs(5);
+    let joined = matches!(timeout_at(close_deadline, created.thread.shutdown_and_wait()).await, Ok(Ok(())));
+    let removed = timeout_at(Instant::now() + Duration::from_secs(5),
+        manager.remove_thread_if_matches(&created.thread_id, &created.thread)).await;
+    if !joined || !matches!(removed, Ok(Some(_))) { return Err(IncompleteShutdown.into()); }
+    let output = outcome?;
+    ensure!(!admission.is_cancelled(), "generation configuration changed");
+    Ok(output)
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -33,12 +104,55 @@ struct Grant {
     workspace: String,
     membership: String,
     models: BTreeSet<String>,
+    #[serde(default)]
+    tool_ids: BTreeSet<String>,
+}
+
+impl Grant {
+    async fn admit_turn(
+        &self, config: codex_core::config::Config, auth: &Arc<AuthManager>, replay: PreparedReplay,
+    ) -> Result<primer_replay::AdmittedTurn> {
+        let model = config.primer_live_model(auth, &self.workspace, &self.membership, &self.models).await?;
+        replay.into_turn(config, &model, &self.tool_ceiling())
+    }
+
+    fn tool_ceiling(&self) -> ToolPolicy {
+        let names = self.tool_ids.iter().map(|id| {
+            ToolName::namespaced("primer", primer_replay::alias_for(id))
+        }).collect();
+        ToolPolicy {
+            allowed_tools: Some(names),
+            require_managed_sandbox: true,
+            require_unified_exec: true,
+            expose_additional_permissions: false,
+        }
+    }
 }
 
 enum Operation {
     Models,
     Preflight(String),
     Replay(PreparedReplay),
+    Generate(PreparedReplay),
+}
+
+async fn owned_manager(
+    config: &codex_core::config::Config, auth: &Arc<AuthManager>,
+) -> Result<codex_core::ThreadManager> {
+    let installation = codex_core::resolve_installation_id(&config.codex_home).await?;
+    let models = codex_core::build_startup_models(
+        config, Arc::clone(auth), installation,
+        Arc::new(codex_models_manager::manager::ModelCatalogSettings::disk(config.codex_home.to_path_buf())),
+    );
+    let environments = codex_exec_server::EnvironmentManager::without_environments(config.http_client_factory());
+    Ok(codex_core::ThreadManager::new(
+        config, models, codex_core::CodexAppsToolsCache::default(),
+        codex_protocol::protocol::SessionSource::Exec, Arc::new(environments),
+        codex_extension_api::empty_extension_registry(),
+        Arc::new(codex_home::CodexHomeUserInstructionsProvider::new(config.codex_home.clone())),
+        None, codex_core::passthrough_image_store(),
+        Arc::new(codex_thread_store::InMemoryThreadStore::default()), None, None, None,
+    ))
 }
 
 fn operation(args: &[String]) -> Result<Operation> {
@@ -73,15 +187,17 @@ fn settings(home: &Path, model: Option<String>) -> ConfigBuilder {
         })
 }
 
-async fn inspect(grant: &Grant, operation: Operation) -> Result<Vec<u8>> {
+async fn inspect(grant: &Grant, operation: Operation, deadline: Instant, grants: &mut Grants) -> Result<Vec<u8>> {
     ensure!(grant.home.is_absolute() && !grant.workspace.is_empty() && !grant.membership.is_empty());
     let selected = match &operation {
         Operation::Models => None,
-        Operation::Preflight(slug) | Operation::Replay(PreparedReplay { model: slug, .. }) => {
+        Operation::Preflight(slug) | Operation::Replay(PreparedReplay { model: slug, .. })
+            | Operation::Generate(PreparedReplay { model: slug, .. }) => {
             ensure!(grant.models.contains(slug), "model refused");
             Some(slug.clone())
         }
     };
+    let (config, auth, bootstrap_auth, login, epoch) = timeout_at(deadline, async {
     let network = EmbeddedNetworkPolicy::load(&LoaderOverrides::default()).await;
     let mut bootstrap = settings(&grant.home, None).build().await?;
     network.activate(&mut bootstrap);
@@ -114,17 +230,27 @@ async fn inspect(grant: &Grant, operation: Operation) -> Result<Vec<u8>> {
         effective_auth_config, false, vec![AuthMode::Chatgpt],
     ).await?;
     ensure!(auth.account_login_is_current(&login).await?, "managed login differs from bootstrap login");
+    Ok::<_, anyhow::Error>((config, auth, bootstrap_auth, login, epoch))
+    }).await??;
     let result = match operation {
+        Operation::Generate(replay) => {
+            let mut turn = timeout_at(deadline, grant.admit_turn(config, &auth, replay)).await??;
+            turn.startup.admit_primer_generation()?;
+            let manager = timeout_at(deadline, owned_manager(&turn.startup.config, &auth)).await??;
+            let owner = auth.auth_owner_for(&login).context("admitted login changed")?;
+            timeout_at(deadline, grants.check()).await??;
+            generate(&manager, owner, turn, deadline).await?
+        }
         Operation::Models => {
-            let models = config.primer_live_models(&auth, &grant.workspace, &grant.membership, &grant.models).await?;
+            let models = timeout_at(deadline, config.primer_live_models(&auth, &grant.workspace, &grant.membership, &grant.models)).await??;
             serde_json::to_vec(&models)?
         }
         Operation::Replay(replay) => {
-            config.primer_live_model(&auth, &grant.workspace, &grant.membership, &grant.models).await?;
+            timeout_at(deadline, config.primer_live_model(&auth, &grant.workspace, &grant.membership, &grant.models)).await??;
             serde_json::to_vec(&replay.summary())?
         }
         Operation::Preflight(_) => {
-            let model = config.primer_live_model(&auth, &grant.workspace, &grant.membership, &grant.models).await?;
+            let model = timeout_at(deadline, config.primer_live_model(&auth, &grant.workspace, &grant.membership, &grant.models)).await??;
             let ceiling = ToolPolicy { allowed_tools: Some(vec![]), require_managed_sandbox: true,
                 require_unified_exec: true, expose_additional_permissions: false };
             // This operation validates restricted startup options. It does not submit a turn.
@@ -132,9 +258,12 @@ async fn inspect(grant: &Grant, operation: Operation) -> Result<Vec<u8>> {
             serde_json::to_vec(&serde_json::json!({"prepared_model": model}))?
         }
     };
-    ensure!(bootstrap_auth.account_login_is_current(&login).await?
+    let current = tokio::time::timeout(Duration::from_secs(5), async {
+    Ok::<_, anyhow::Error>(bootstrap_auth.account_login_is_current(&login).await?
         && bootstrap_auth.auth_change_state_for(&login).is_some_and(|state| state.generation == epoch.generation)
-        && auth.account_login_is_current(&login).await?, "login changed during operation");
+        && auth.account_login_is_current(&login).await?)
+    }).await??;
+    ensure!(current, "login changed during operation");
     Ok(result)
 }
 
@@ -152,27 +281,34 @@ struct Grants {
 }
 
 impl Grants {
-    async fn exchange(&mut self, op: Operation) -> Result<Option<Vec<u8>>> {
-        self.input.write_all(b"begin\n").await?;
+    async fn check(&mut self) -> Result<()> {
+        self.input.write_all(b"check\n").await?;
+        ensure!(line(&mut self.output, 8).await?.as_slice() == b"ok\n", "grant changed");
+        Ok(())
+    }
+
+    async fn operation(&mut self, op: Operation) -> Result<Option<Vec<u8>>> {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        timeout_at(deadline, self.input.write_all(b"begin\n")).await??;
         self.used = true;
-        let grant: Grant = serde_json::from_slice(&line(&mut self.output, FRAME_LIMIT).await?)?;
-        match inspect(&grant, op).await {
+        let grant: Grant = serde_json::from_slice(&timeout_at(deadline, line(&mut self.output, FRAME_LIMIT)).await??)?;
+        let result = inspect(&grant, op, deadline, self).await;
+        tokio::time::timeout(Duration::from_secs(5), async {
+        match result {
             Ok(result) => {
                 ensure!(result.len() as u64 <= FRAME_LIMIT);
                 self.input.write_all(b"confirm\n").await?;
                 ensure!(line(&mut self.output, 8).await?.as_slice() == b"ok\n", "grant changed");
                 Ok(Some(result))
             }
+            Err(error) if error.is::<IncompleteShutdown>() => Err(error),
             Err(_) => {
                 self.input.write_all(b"discard\n").await?;
                 ensure!(line(&mut self.output, 8).await?.as_slice() == b"dropped\n");
                 Ok(None)
             }
         }
-    }
-
-    async fn operation(&mut self, op: Operation) -> Result<Option<Vec<u8>>> {
-        tokio::time::timeout(Duration::from_secs(60), self.exchange(op)).await?
+        }).await?
     }
 
     async fn close(self, child: &mut Child) -> Result<()> {
@@ -209,8 +345,8 @@ async fn session(child: &mut Child, args: &[String]) -> Result<Option<Vec<u8>>> 
                 break;
             }
             let op = if frame.iter().find(|byte| !byte.is_ascii_whitespace()) == Some(&b'{') {
-                match PreparedReplay::decode(&frame) {
-                    Ok(replay) => Operation::Replay(replay),
+                match PreparedReplay::operation(&frame) {
+                    Ok(op) => op,
                     Err(_) => {
                         replies.write_all(b"{\"error\":\"refused\"}\n").await?;
                         replies.flush().await?;

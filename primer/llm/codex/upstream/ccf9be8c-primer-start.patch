@@ -1,11 +1,12 @@
 diff --git a/codex-rs/core/src/thread_manager.rs b/codex-rs/core/src/thread_manager.rs
 --- a/codex-rs/core/src/thread_manager.rs
 +++ b/codex-rs/core/src/thread_manager.rs
-@@ -1,4 +1,6 @@
+@@ -1,4 +1,7 @@
  mod managed;
  mod model_catalog;
 +mod primer_catalog;
 +mod primer_model;
++pub(crate) mod primer_startup;
  mod shared_instructions;
  mod shutdown;
 diff --git a/codex-rs/core/src/client.rs b/codex-rs/core/src/client.rs
@@ -183,3 +184,80 @@ diff --git a/codex-rs/cli/Cargo.toml b/codex-rs/cli/Cargo.toml
  pretty_assertions = { workspace = true }
 -sha2 = { workspace = true }
  tar = { workspace = true }
+diff --git a/codex-rs/core/src/session/session.rs b/codex-rs/core/src/session/session.rs
+--- a/codex-rs/core/src/session/session.rs
++++ b/codex-rs/core/src/session/session.rs
+@@ -962,4 +962,5 @@
+             .into());
+         }
++        let primer_step = thread_extension_init.get::<crate::thread_manager::primer_startup::PrimerGeneration>().is_some();
+         let isolation = thread_extension_init
+             .get::<codex_extension_api::SessionIsolation>()
+@@ -1241,5 +1242,5 @@
+         let auth_and_mcp_fut = async move {
+             let auth = mcp_auth.await;
+-            if config_for_mcp.features.plugin_recommendations_enabled() {
++            if !primer_step && config_for_mcp.features.plugin_recommendations_enabled() {
+                 let plugins_config = config_for_mcp.plugins_config_input();
+                 let auth_for_prewarm = auth.clone();
+@@ -1501,5 +1502,5 @@
+             let use_executor_shell_snapshots =
+                 prefer_executor_shell_snapshots && !credential_broker_active;
+-            let shell_snapshot = if config.features.enabled(Feature::ShellSnapshot)
++            let shell_snapshot = if !primer_step && config.features.enabled(Feature::ShellSnapshot)
+                 && (!use_executor_shell_snapshots || credential_broker_available)
+             {
+@@ -1684,5 +1685,8 @@
+                 mcp_projection.config.prefix_mcp_tool_names,
+             ));
+-            let hooks_config = build_hooks_config(
++            let hooks_config = if primer_step {
++                HooksConfig::default()
++            } else {
++                build_hooks_config(
+                 &config,
+                 plugins_manager.as_ref(),
+@@ -1690,5 +1694,6 @@
+                 &session_configuration.disabled_plugin_ids,
+             )
+-            .await;
++                .await
++            };
+             let hook_mcp_executor = Arc::new(CoreHookMcpExecutor {
+                 runtime: Arc::clone(&mcp_runtime),
+@@ -2126,5 +2131,6 @@
+             };
+             // Keep MCP startup's large future out of the surrounding session initialization frame.
+-            Box::pin(sess.install_initial_mcp_runtime(
++            if !primer_step {
++                Box::pin(sess.install_initial_mcp_runtime(
+                 &session_configuration,
+                 latest_auth,
+@@ -2133,5 +2139,6 @@
+             ))
+             .await?;
+-            sess.start_mcp_prewarm_worker(mcp_prewarm_rx, mcp_auth_changes);
++                sess.start_mcp_prewarm_worker(mcp_prewarm_rx, mcp_auth_changes);
++            }
+             sess.follow_inherited_environment_configurations(
+                 &inherited_environments,
+@@ -2146,5 +2153,7 @@
+                 (super::startup_prewarm::PrewarmInput::Base, None)
+             };
+-            sess.schedule_startup_prewarm(input).await;
++            if !primer_step {
++                sess.schedule_startup_prewarm(input).await;
++            }
+             let session_start_source = match &initial_history {
+                 InitialHistory::Forked(_) if forked_from_id.is_some() => {
+diff --git a/codex-rs/core/src/session/mod.rs b/codex-rs/core/src/session/mod.rs
+--- a/codex-rs/core/src/session/mod.rs
++++ b/codex-rs/core/src/session/mod.rs
+@@ -2544,3 +2544,7 @@
+     pub(crate) async fn refresh_hooks(&self, mut config: Arc<Config>) {
++        if let Some(generation) = self.services.thread_extension_data.get::<crate::thread_manager::primer_startup::PrimerGeneration>() {
++            generation.0.cancel();
++            return;
++        }
+         loop {
+             let disabled_plugin_ids = self.state.lock().await.active_disabled_plugin_ids.clone();

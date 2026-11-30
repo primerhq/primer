@@ -47,6 +47,7 @@ jobs:
           git apply --whitespace=error "$src/ccf9be8c-tool-choice.patch"
           install -m 0644 "$src/primer_choice.rs" codex-rs/codex-api/src/primer_choice.rs
           install -m 0644 "$src/primer_catalog.rs" codex-rs/core/src/thread_manager/primer_catalog.rs
+          install -m 0644 "$src/primer_startup.rs" codex-rs/core/src/thread_manager/primer_startup.rs
           install -m 0644 "$src/primer_sampling.rs" codex-rs/core/src/client/primer_sampling.rs
           install -m 0644 "$src/primer_host.rs" codex-rs/cli/src/primer_host.rs
           install -m 0644 "$src/primer_replay.rs" codex-rs/cli/src/primer_replay.rs
@@ -189,6 +190,8 @@ jobs:
           cargo test --locked --target "$TARGET" -p codex-cli --bin primer-codex-host --color never -- \
             "$prefix" --test-threads=1 --format=pretty --color=never | tee "$log"
           for name in preserves_ordered_typed_history_without_reactivating_retired_tools \
+                      only_explicit_generate_frame_submits_prepared_replay \
+                      projects_only_granted_calls_and_public_summary_content \
                       rejects_unpaired_calls_wrong_roles_and_native_items \
                       accepts_129_bound_declarations_in_one_frame \
                       requires_exact_digest_bindings_and_current_named_choice; do

@@ -270,7 +270,7 @@ where
 impl PrimerSamplingResponse {
     /// Collect settled Core items. Only return output when the original provider
     /// terminal independently attests the same items and the producer has closed.
-    pub async fn collect_verified(&mut self) -> Result<(Vec<ResponseItem>, Option<codex_protocol::protocol::TokenUsage>)> {
+    pub async fn collect_verified(&mut self) -> Result<(String, Vec<ResponseItem>, Option<codex_protocol::protocol::TokenUsage>)> {
         let refused = || CodexErr::Stream("Primer output verification failed".into());
         let mut done = BTreeMap::new();
         let mut terminal = None;
@@ -286,7 +286,7 @@ impl PrimerSamplingResponse {
                 ResponseEvent::Completed { response_id, token_usage, .. } => {
                     let mut wire = self.evidence.0.lock().map_err(|_| refused())?;
                     let verified = wire.take_verified(&response_id, &mut done).ok_or_else(refused)?;
-                    terminal = Some((verified, token_usage));
+                    terminal = Some((response_id, verified, token_usage));
                 }
                 ResponseEvent::Created { .. } | ResponseEvent::OutputItemAdded(_)
                 | ResponseEvent::OutputTextDelta(_) | ResponseEvent::ToolCallInputDelta { .. }
