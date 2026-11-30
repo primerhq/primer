@@ -64,6 +64,8 @@ jobs:
       FAKE_CLAUDE_FIXTURE: ${{ github.workspace }}/tests/.e2e/claude_code/step1.ndjson
       FAKE_CLAUDE_FIXTURE_SEQ: ${{ github.workspace }}/tests/.e2e/claude_code/step1.ndjson,${{ github.workspace }}/tests/.e2e/claude_code/step2.ndjson
       FAKE_CLAUDE_RECORD: ${{ github.workspace }}/tests/.e2e/claude_code/record.json
+      FAKE_CODEX_FIXTURE_SEQ: ${{ github.workspace }}/tests/.e2e/codex/step1.jsonl,${{ github.workspace }}/tests/.e2e/codex/step2.jsonl
+      FAKE_CODEX_RECORD: ${{ github.workspace }}/tests/.e2e/codex/record.jsonl
     # The e2e suite runs serially (-n0, shared live server + DB) and has grown
     # past the old 30-min budget (already borderline on main); --timeout=300
     # (pyproject addopts) still fails any genuinely-hung test, so a job-level
