@@ -211,7 +211,20 @@ class _BaseAgentExecutor(ABC):
         self._llm = llm
         self._model = llm_model
         self._tool_manager = tool_manager
-        self._compaction = compaction or CompactionStrategy()
+        if compaction is not None:
+            self._compaction = compaction
+        else:
+            # The agent's optional compaction knobs (None = the strategy's
+            # own default, so an agent that sets none compacts exactly as
+            # it always did).
+            strategy_kwargs = {}
+            if self._agent.compaction_trigger_ratio is not None:
+                strategy_kwargs["trigger_ratio"] = self._agent.compaction_trigger_ratio
+            if self._agent.compaction_prune_per_output_tokens is not None:
+                strategy_kwargs["prune_per_output_tokens"] = self._agent.compaction_prune_per_output_tokens
+            if self._agent.compaction_prune_total_threshold is not None:
+                strategy_kwargs["prune_total_threshold"] = self._agent.compaction_prune_total_threshold
+            self._compaction = CompactionStrategy(**strategy_kwargs)
         self._principal = principal
         # Forwarded to run_agent_turn so artifact-backed parts (image/
         # document attachments) resolve to inline bytes before the LLM

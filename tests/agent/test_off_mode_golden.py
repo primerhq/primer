@@ -24,6 +24,12 @@ History of the fixture (``captured_from`` is the ``primer/`` tree hash it was ca
    The fixture's ``recaptures`` list says which turns moved and why.
 8. re-captured for AG-M6 (task 44): the steers the pre-turn compaction window deferred are now in that turn's own prompt, so
    turn 4's answer call carries the two steers after the compacted history (its persisted ``messages.jsonl`` is unchanged).
+9. re-captured for the tier-1 recency window and the re-fetch placeholder (compaction review, 2026-12-01): the eight newest tool outputs are
+   never elided by the tier-1 prune, so the scenario's turns that seed fewer than eight tool results no longer prune: turn 1 (four
+   oversized results, all in the window) is summarised instead of pruned (its summariser call becomes the first LLM call), turn 2's
+   tier-2 input keeps the raw results, and the at-the-trigger boundary turn summarises and writes a marker instead of pruning in
+   memory (turns 1, 2 and 6; the one-token-under boundary turn and the overflow/steer turns are byte-identical). The placeholder an
+   elided output is replaced with now says to re-invoke the tool.
 
 ``tests/_support/off_golden.py`` runs one scripted session through every path the budget work
 touches (tier 1 pruning, tier 2 summarising, the overflow replay, steers deferred during a
@@ -60,8 +66,10 @@ FIXTURE = Path(__file__).parent / "fixtures" / "off_mode_golden.json"
 
 # Moved once, with the segmented session log: the workspace system prompt fragment gained a sentence about the log's continuation files
 # (messages.0001.jsonl ...), so the system message of every call is 210 characters longer (1539 -> 1749); the capture's reason is on the fixture's `recaptures`.
-TURN_1_SHA256 = "5741bd7580c90071bb569586d650776a2f26ab0a8c3487d112c65b91b6cc40a0"
-CALL_0_SHA256 = "bab32e71371e7c88794658a46bcd4d0f4b78364d6dd312322034f3207c91a70e"
+# Moved with the tier-1 recency window: turn 1 is now tier 2 after the window (its four newest results are kept whole), so the unit
+# is the summarised turn and the first call is its summariser call; see the fixture's recaptures.
+TURN_1_SHA256 = "3bfe2cfaf826c0922942244eeb6f43d3f3cf0b55b3fe4884da704cc36301984b"
+CALL_0_SHA256 = "5c638ff787aca185b5d51d3bfcc9bf1f3b5d9935a526ebf7545aa1d4a4d3c3b1"
 
 
 @pytest.fixture(scope="module")
@@ -91,8 +99,9 @@ class TestTheGolden:
     def test_turn_1_and_the_first_call_are_pinned_by_constants_in_this_file(self, golden) -> None:
         """The fixture can be regenerated; these two digests cannot be changed without editing THIS file, in review.
 
-        Turn 1 (tier 1, prune-only) and the first LLM call are the part of ``off`` that no change to compaction
-        is meant to touch. If a re-capture moves them, the constants must move with it and say why."""
+        Turn 1 (tier 2 after the recency window keeps the four newest results) and the first LLM call (its
+        summariser call) are the part of ``off`` that no change to compaction is meant to touch. If a
+        re-capture moves them, the constants must move with it and say why."""
         assert unit_sha256(golden, 1) == TURN_1_SHA256
         assert call_sha256(golden, 0) == CALL_0_SHA256
 
@@ -107,24 +116,25 @@ class TestTheGolden:
 class TestTheFixtureCrossesWhatItPins:
     """A golden that never reached a path pins nothing about it, so read the paths off the fixture."""
 
-    def test_tier_1_prunes_in_memory_and_persists_nothing(self, golden) -> None:
+    def test_the_recent_window_keeps_the_newest_results_whole_so_tier_2_summarises(self, golden) -> None:
+        """Turn 1's four oversized results all sit inside the eight-newest recency window, so tier 1 elides
+        nothing and tier 2 summarises: the turn's prompt still carries the newest result raw (the marker's
+        kept tail), and the file holds every result raw."""
         turn = golden["turns"][0]
-        assert turn["llm_calls"] == 1
-        assert turn["file"]["markers"] == [], "a prune-only compaction writes no marker"
-        # the file still holds the four raw tool results...
+        assert turn["llm_calls"] == 2
+        assert len(turn["file"]["markers"]) == 1
         assert turn["file"]["bytes"] >= 4 * TOOL_RESULT_CHARS
         assert [l["preview"] for l in turn["file"]["lines"] if l.get("message") == "tool"] == [
             f"<tool_result call_{i} {TOOL_RESULT_CHARS} chars>" for i in range(4)
         ]
-        # ...while the prompt the model was sent carried them as short placeholders
-        sent = [p[1] for m in golden["calls"][0]["messages"] if m["role"] == "tool" for p in m["parts"]]
-        assert len(sent) == 4 and all(length < 1_000 for length in sent)
+        sent = [p[1] for m in golden["calls"][1]["messages"] if m["role"] == "tool" for p in m["parts"]]
+        assert len(sent) == 1 and sent[0] > 50_000, "the kept tail's newest result goes out raw"
 
     def test_tier_2_summarises_and_writes_one_marker(self, golden) -> None:
         turn = golden["turns"][1]
         assert turn["llm_calls"] == 2
         assert len(turn["file"]["markers"]) == 1
-        summariser, answer = golden["calls"][1], golden["calls"][2]
+        summariser, answer = golden["calls"][2], golden["calls"][3]
         assert summariser["tool_ids"] == [] and answer["tool_ids"] != []
 
     def test_the_tier_2_marker_keeps_the_tail_and_the_input_the_turn_answers(self, golden) -> None:
@@ -140,7 +150,7 @@ class TestTheFixtureCrossesWhatItPins:
         turn = golden["turns"][2]
         assert turn["llm_calls"] == 3
         assert len(turn["file"]["markers"]) == 2, "the seeded prior marker, then the forced compaction's"
-        rejected, summariser, retry = golden["calls"][3:6]
+        rejected, summariser, retry = golden["calls"][4:7]
         assert (bool(rejected["tool_ids"]), bool(summariser["tool_ids"]), bool(retry["tool_ids"])) == (True, False, True)
 
     def test_the_forced_compaction_runs_over_a_reconstructed_summary_and_folds_it(self, golden) -> None:
@@ -152,7 +162,7 @@ class TestTheFixtureCrossesWhatItPins:
         assert "kept_tail" in first and "kept_tail" in second
         assert [k["preview"] for k in first["kept_tail"]] == ["turn 3 earlier question", "turn 3 earlier answer"]
         prior = part_fingerprint(TextPart(text=PRIOR_SUMMARY), "no-session")
-        rejected, summariser, retry = golden["calls"][3:6]
+        rejected, summariser, retry = golden["calls"][4:7]
 
         def holds_the_prior_summary(call) -> bool:
             return any(prior in message["parts"] for message in call["messages"])
@@ -170,7 +180,7 @@ class TestTheFixtureCrossesWhatItPins:
         ]
         # AG-M6: the steers the window's close drained are handed to the in-flight turn, after its history, in order
         # (it used to answer without them, and they waited for the next turn).
-        turn_call = golden["calls"][7]
+        turn_call = golden["calls"][8]
         steers = [
             {"role": "user", "parts": [part_fingerprint(TextPart(text=f"STEER-DURING-COMPACTION-{i}"), "no-session")]}
             for i in (1, 2)
@@ -179,12 +189,12 @@ class TestTheFixtureCrossesWhatItPins:
         assert turn_call["messages"][-3]["role"] == "assistant"
 
     def test_every_scripted_llm_call_is_accounted_for(self, golden) -> None:
-        assert golden["call_count"] == 10 == sum(t["llm_calls"] for t in golden["turns"])
-        assert [c["call"] for c in golden["calls"] if not c["tool_ids"]] == [2, 5, 7], "the three summariser calls"
+        assert golden["call_count"] == 12 == sum(t["llm_calls"] for t in golden["turns"])
+        assert [c["call"] for c in golden["calls"] if not c["tool_ids"]] == [1, 3, 6, 8, 11], "the five summariser calls"
 
     def test_call_arguments_are_recorded_by_value_and_tools_by_digest(self, golden) -> None:
         """A change to temperature, max_output_tokens or a tool's schema must show, not only a change of tool ids."""
-        turn_call, summariser = golden["calls"][0], golden["calls"][1]
+        turn_call, summariser = golden["calls"][1], golden["calls"][0]
         assert turn_call["kwargs"] == {"max_output_tokens": "None", "temperature": "None", "tool_choice": "'auto'"}
         assert summariser["kwargs"] == {"max_output_tokens": "4096", "temperature": "0.0"}
         assert turn_call["response_format"] is None
@@ -196,8 +206,10 @@ class TestTheFixtureCrossesWhatItPins:
         under, at = golden["turns"][4], golden["turns"][5]
         trigger = trigger_tokens()
         assert (under["target_estimate"], at["target_estimate"]) == (trigger - 1, trigger)
-        assert under["llm_calls"] == at["llm_calls"] == 1
-        assert under["file"]["markers"] == at["file"]["markers"] == [], "tier 1 alone suffices: no marker in either"
+        assert under["llm_calls"] == 1 and at["llm_calls"] == 2
+        assert under["file"]["markers"] == [], "one token under: no compaction at all"
+        assert len(at["file"]["markers"]) == 1, "at the trigger: tier 2 summarises and writes a marker"
         sent = lambda call: [p[1] for m in call["messages"] if m["role"] == "tool" for p in m["parts"]]  # noqa: E731
-        assert all(length > 50_000 for length in sent(golden["calls"][8])), "one token under: the raw results are sent"
-        assert all(length < 1_000 for length in sent(golden["calls"][9])), "at the trigger: they are pruned in memory"
+        assert all(length > 50_000 for length in sent(golden["calls"][9])), "one token under: the raw results are sent"
+        assert len(sent(golden["calls"][11])) == 1, \
+            "at the trigger: the turn's prompt keeps only the marker's tail (the newest result), the rest summarised"

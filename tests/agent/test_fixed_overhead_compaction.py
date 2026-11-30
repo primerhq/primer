@@ -278,12 +278,18 @@ class TestTheBudgetRules:
         gain of a few hundred tokens, on the flagship case of this change."""
         from primer.model.chat import CompactionSummary
 
-        summary = CompactionSummary(role="assistant", parts=[TextPart(text="[earlier conversation compacted]\n\n" + "s" * 2_000)])
+        summary = CompactionSummary(role="assistant", parts=[TextPart(text="[earlier conversation compacted]\n\n" + "s" * 500)])
         history = [
             summary, _msg("user", "Q"),
             Message(role="assistant", parts=[ToolCallPart(id="c0", name="exec", arguments={"cmd": "cat big"})]),
             Message(role="tool", parts=[ToolResultPart(id="c0", output="x" * 200_000)]),
         ]
+        # Eight newer small rounds put c0 outside the eight-newest recency window.
+        for i in range(8):
+            history += [
+                Message(role="assistant", parts=[ToolCallPart(id=f"c{i + 1}", name="exec", arguments={"cmd": "ls"})]),
+                Message(role="tool", parts=[ToolResultPart(id=f"c{i + 1}", output="s")]),
+            ]
         strategy = CompactionStrategy()
         pruned, count = strategy._prune_tool_outputs(  # noqa: SLF001
             history, per_output_threshold=strategy.prune_per_output_tokens, total_threshold=strategy.prune_total_threshold,
@@ -395,13 +401,17 @@ class TestWhenAReplayIsHopeless:
         summarised, _ = _maybe(strategy, history=_history(90_000), fixed=0, window=window)
         assert summarised is not None and summarised.outcome == "summarised" and summarised.budget_tokens == expected
         rounds = [
-            m for i in range(4) for m in (
+            m for i in range(12) for m in (
                 Message(role="assistant", parts=[ToolCallPart(id=f"c{i}", name="exec", arguments={})]),
                 Message(role="tool", parts=[ToolResultPart(id=f"c{i}", output="x" * 90_000)]),
             )
         ]
-        pruned, _ = _maybe(strategy, history=rounds, fixed=0, window=window)
-        assert pruned is not None and pruned.outcome == "pruned" and pruned.budget_tokens == expected
+        # Twelve results: the recency window keeps the eight newest, so tier 1 prunes the four
+        # oldest -- and on the 262k window the eight kept results fit under the trigger, so tier 1
+        # alone suffices.
+        big_window = 262_144
+        pruned, _ = _maybe(strategy, history=rounds, fixed=0, window=big_window)
+        assert pruned is not None and pruned.outcome == "pruned" and pruned.budget_tokens == strategy._effective_budget(_model(big_window))
 
 
 class TestTheExecutor:
@@ -475,8 +485,9 @@ class TestTheExecutor:
         assert markers == []
 
     def test_a_forced_compaction_that_pruned_a_tool_output_replays_the_pruned_prompt(self) -> None:
-        """Nothing can be summarised (the turn is one question and one round), but the forced tier-1 prune shrank a
-        tool output: the replay is a different, smaller prompt, so failing now would throw away a turn that fits."""
+        """The forced tier-1 prune shrank an OLD tool output (outside the eight-newest recency window):
+        the replay is a different, smaller prompt, so the turn that fits gets its call. The big read is
+        followed by eight newer rounds, so tier 2 summarises the head in between (its step is scripted)."""
         async def scenario(root):
             backend, workspace, session = await g.open_session(root)
             llm = g.ScriptedLLM()
@@ -487,7 +498,13 @@ class TestTheExecutor:
                     Message(role="assistant", parts=[ToolCallPart(id="c0", name="exec", arguments={"command": "ls"})]),
                     Message(role="tool", parts=[ToolResultPart(id="c0", output="x" * 200_000)]),
                 )
-                llm.extend([g.Raise(BadRequestError(OVERFLOW)), g.Events(g.text_events("done"))])
+                for i in range(8):
+                    await g.append_messages(
+                        workspace, session,
+                        Message(role="assistant", parts=[ToolCallPart(id=f"c{i + 1}", name="exec", arguments={"command": "ls"})]),
+                        Message(role="tool", parts=[ToolResultPart(id=f"c{i + 1}", output="s")]),
+                    )
+                llm.extend([g.Raise(BadRequestError(OVERFLOW)), g.Events(g.text_events("SUMMARY")), g.Events(g.text_events("done"))])
                 await g.run_turn(session, llm)
                 return llm.calls
             finally:
@@ -496,11 +513,13 @@ class TestTheExecutor:
 
         calls = _run(scenario)
 
-        def result_len(call) -> int:
-            return next(p[1] for m in call["messages"] for p in m["parts"] if p[0] == "tool_result")
+        def tool_result_lengths(call):
+            return [p[1] for m in call["messages"] for p in m["parts"] if p[0] == "tool_result"]
 
-        assert len(calls) == 2, "the pruned prompt was replayed"
-        assert result_len(calls[1]) < result_len(calls[0]) // 10, "the replay carries the placeholder, not the output"
+        assert len(calls) == 3, "the rejected call, the forced compaction's summary, and the replay"
+        assert max(tool_result_lengths(calls[0])) > 200_000, "the rejected prompt carried the big read raw"
+        assert max(tool_result_lengths(calls[2])) < 1_000, \
+            "the replay carries no big read: tier 1 pruned it (outside the recency window) and the head was summarised away"
 
     def test_an_identical_replay_is_not_spent_even_when_our_estimate_says_the_prompt_fits(self) -> None:
         """The provider rejected a prompt our estimate puts far under the budget (an image or a document is a flat

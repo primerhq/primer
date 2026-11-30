@@ -442,9 +442,11 @@ class TestTheStrategy:
         assert counts()["insufficient"] == 1.0, "summarised, and the summary alone is over the trigger"
         self._compact([m for i in range(6) for m in (_msg("user", f"q{i}"), _msg("assistant", f"a{i}"))] + [_msg("user", QUESTION)])
         assert counts() == {"pruned": 0.0, "summarised": 1.0, "unreducible": 2.0, "insufficient": 1.0}
-        history = [m for i in range(4) for m in _round(i, size=90_000)]
+        # Twelve results on the 262k window: the recency window keeps the eight newest, tier 1 prunes
+        # the four oldest, and the eight kept fit under that window's trigger -- tier 1 sufficed.
+        history = [m for i in range(12) for m in _round(i, size=90_000)]
         asyncio.run(CompactionStrategy().maybe_compact(
-            agent=g.make_agent(), llm=_Summariser(), model=_model(), history=history, new_messages=[],
+            agent=g.make_agent(), llm=_Summariser(), model=_model(context_length=262_144), history=history, new_messages=[],
         ))
         assert counts()["pruned"] == 1.0, "tier 1 sufficed"
 
