@@ -75,7 +75,14 @@ file bytes produces a different digest. The row uses `provider = "codex"`
 and an empty `config` object. A missing binding, manifest mismatch or wrong
 Primer UID refuses adapter construction. CLI, home, environment and catalogue
 overrides in the provider row also refuse construction. The client repeats the
-host check and authenticates the socket peer before sending each `step/start`.
+host check and authenticates the socket peer before sending a request.
+
+The optional `transport` field in each operator binding defaults to
+`model_only_responses`. Set it to `maintained_codex_cli` to select the maintained
+CLI protocol for that provider ID. Discovery, generation and delivery authorization
+then use `cli/models/list`, `cli/step/start` and `cli/step/authorize` respectively.
+A Responses-only peer refuses these requests. Saved model discovery returns the
+transport that supplied the catalogue in its `transport` field.
 
 In **Providers > Agent runtimes**, register **Codex** with the bound ID
 and `config: {}`. Reopen the saved row and choose **Import more models**.
@@ -221,9 +228,9 @@ Linux executable, `primer-codex-host`. It uses Codex's ChatGPT auth manager and
 the local and cloud managed configuration loaders. The `models` operation lists
 visible model IDs from a fresh provider response, intersected with the signed
 grant. `preflight MODEL` checks that model again and constructs ephemeral,
-zero-tool startup options. It submits no turn. The normal provider binding above
-still selects the Responses broker. CLI inference and receipt delivery require
-further integration and live verification.
+zero-tool startup options. It submits no turn. The CLI binding requires a supervisor
+that serves the three CLI socket methods using the persistent private host.
+Supervisor integration and live verification are pending.
 
 Provision an exclusive CLI host as follows:
 

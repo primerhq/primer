@@ -203,6 +203,7 @@ class CodexBrokerBinding(BaseModel):
 
     trust_directory: Path
     manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    transport: Literal["model_only_responses", "maintained_codex_cli"] = "model_only_responses"
 
 
 class AppConfig(BaseSettings):

@@ -25,7 +25,7 @@ async def test_saved_codex_discovery_stamps_refusal_then_success(provider):
     store = provider.get_storage(LLMProvider)
     models = [{"name": "account-model", "display_name": "Account model"}]
     registry = AsyncMock(spec=ProviderRegistry)
-    registry.discover_codex_models.side_effect = [RuntimeError("broker-private detail"), models]
+    registry.discover_codex_catalogue.side_effect = [RuntimeError("broker-private detail"), (models, "maintained_codex_cli")]
 
     with pytest.raises(BadRequestError, match="discovery is unavailable"):
         await discover_saved_llm_models(row.id, provider, registry)
@@ -36,6 +36,7 @@ async def test_saved_codex_discovery_stamps_refusal_then_success(provider):
 
     result = await discover_saved_llm_models(row.id, provider, registry)
     assert result["models"] == models
+    assert result["transport"] == "maintained_codex_cli"
     passed = await store.get(row.id)
     assert passed.last_probe_at >= failed.last_probe_at
     assert passed.last_probe_ok is True and passed.last_error is None
@@ -53,10 +54,10 @@ async def test_saved_codex_probe_does_not_stamp_a_changed_or_deleted_row(provide
         assert saved.id == row.id and saved.config.pass_env == []
         entered.set()
         await release.wait()
-        return [{"name": "account-model", "display_name": "Account model"}]
+        return [{"name": "account-model", "display_name": "Account model"}], "model_only_responses"
 
     registry = AsyncMock(spec=ProviderRegistry)
-    registry.discover_codex_models.side_effect = probe
+    registry.discover_codex_catalogue.side_effect = probe
     task = asyncio.create_task(discover_saved_llm_models(row.id, provider, registry))
     try:
         async with asyncio.timeout(5):

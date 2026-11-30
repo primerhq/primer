@@ -68,6 +68,25 @@ def _sweep_agent_runtime_orphans_once() -> None:
     _agent_runtime_sweep_task = loop.create_task(sweep_orphans())
 
 
+def _codex_client(provider: LLMProvider, bindings: Mapping[str, CodexBrokerBinding] | None):
+    from primer.llm.codex.broker.client import BrokerClient, MaintainedCLIClient
+    from primer.model.providers.llm import CodexConfig
+
+    binding = (bindings or {}).get(provider.id)
+    if provider.provider != LLMProviderType.CODEX or binding is None:
+        raise ConfigError("No trusted Codex broker configured for this provider")
+    if not isinstance(provider.config, CodexConfig) or provider.config != CodexConfig():
+        raise ConfigError("The Codex broker cannot use CLI, home, environment or catalogue overrides")
+    match binding.transport:
+        case "model_only_responses":
+            client = BrokerClient
+        case "maintained_codex_cli":
+            client = MaintainedCLIClient
+        case _:
+            raise ConfigError("Unsupported Codex transport binding")
+    return client(binding.trust_directory, binding.manifest_sha256, provider.limits)
+
+
 def _build_default_llm_factory(
     *,
     rate_limiter: "RateLimiter | None" = None,
@@ -114,22 +133,14 @@ def _build_default_llm_factory(
                     provider, rate_limiter=rate_limiter, trace_llm_io=trace_llm_io,
                 )
             case LLMProviderType.CODEX:
-                binding = (codex_brokers or {}).get(provider.id)
-                if binding is None:
-                    raise ConfigError("No trusted Codex broker configured for this provider")
-                from primer.model.providers.llm import CodexConfig
-
-                if not isinstance(provider.config, CodexConfig) or provider.config != CodexConfig():
-                    raise ConfigError("The Codex broker cannot use CLI, home, environment or catalogue overrides")
                 from primer.llm.codex.adapter import CodexFoundationLLM
-                from primer.llm.codex.broker.client import BrokerClient
 
                 limiter = rate_limiter
                 if limiter is None:
                     from primer.coordinator.in_memory import InMemoryRateLimiter
                     limiter = InMemoryRateLimiter()
                 return CodexFoundationLLM(
-                    BrokerClient(binding.trust_directory, binding.manifest_sha256, provider.limits),
+                    _codex_client(provider, codex_brokers),
                     provider_id=provider.id, rate_limiter=limiter,
                     max_concurrency=provider.limits.max_concurrency,
                 )
@@ -970,23 +981,14 @@ class ProviderRegistry:
     # ---- Bus wiring -------------------------------------------------------
 
     async def discover_codex_models(self, provider: LLMProvider) -> list[dict[str, str]]:
-        """Query the exact row's trusted model-only broker, never a CLI home.
+        models, _ = await self.discover_codex_catalogue(provider)
+        return models
 
-        This short-lived probe uses the same binding and config restrictions
-        as inference. Account/policy admission belongs to Broker.models;
-        the returned names are not a stock CLI native-effect attestation.
-        """
-        from primer.llm.codex.broker.client import BrokerClient
-        from primer.model.providers.llm import CodexConfig
-
-        binding = self._codex_brokers.get(provider.id)
-        if provider.provider != LLMProviderType.CODEX or binding is None:
-            raise ConfigError("No trusted Codex broker configured for this provider")
-        if not isinstance(provider.config, CodexConfig) or provider.config != CodexConfig():
-            raise ConfigError("The Codex broker cannot use CLI, home, environment or catalogue overrides")
-        client = BrokerClient(binding.trust_directory, binding.manifest_sha256, provider.limits)
+    async def discover_codex_catalogue(self, provider: LLMProvider) -> tuple[list[dict[str, str]], str]:
+        """Return the account-filtered models and the transport that produced them."""
+        client = _codex_client(provider, self._codex_brokers)
         try:
-            return await client.models()
+            return await client.models(), client.transport
         finally:
             await client.aclose()
 

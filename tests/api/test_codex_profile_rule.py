@@ -33,9 +33,9 @@ def account_models(app, monkeypatch):
     async def discover(provider):
         if provider.config != CodexConfig():
             raise RuntimeError("CLI overrides refused by broker")
-        return [{"name": name, "display_name": name} for name in sorted(names)]
+        return [{"name": name, "display_name": name} for name in sorted(names)], "model_only_responses"
 
-    monkeypatch.setattr(app.state.provider_registry, "discover_codex_models", discover)
+    monkeypatch.setattr(app.state.provider_registry, "discover_codex_catalogue", discover)
     return names
 
 
@@ -193,9 +193,9 @@ async def test_discovery_stamp_does_not_cross_codex_config_change(client, app, m
         current["config"]["codex_home"] = "/operator/changed-home"
         changed = await client.put("/v1/llm_providers/cx-stamp", json=current)
         assert changed.status_code == 200, changed.text
-        return [{"name": "model", "display_name": "Model"}]
+        return [{"name": "model", "display_name": "Model"}], "model_only_responses"
 
-    monkeypatch.setattr(app.state.provider_registry, "discover_codex_models", discover)
+    monkeypatch.setattr(app.state.provider_registry, "discover_codex_catalogue", discover)
     discovered = await client.get("/v1/llm_providers/cx-stamp/discovered_models")
     assert discovered.status_code == 200, discovered.text
     current = (await client.get("/v1/llm_providers/cx-stamp")).json()

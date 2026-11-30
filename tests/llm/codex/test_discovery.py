@@ -9,7 +9,7 @@ from contextlib import aclosing
 
 import pytest
 
-from primer.api.registries.provider_registry import ProviderRegistry
+from primer.api.registries.provider_registry import ProviderRegistry, _build_default_llm_factory
 from primer.llm.codex.boundary import BoundaryError
 from primer.llm.codex.broker.client import BrokerClient
 from primer.llm.codex.broker.service import BrokerServer
@@ -18,6 +18,7 @@ from primer.model.except_ import ConfigError
 from primer.model.provider import LLMProvider
 from primer.model_profile.checks import check_profile_on_create, check_profile_on_update
 from tests.llm.codex.test_broker import rsa_key as rsa_key, world as world
+from tests.llm.codex.test_bridge import message
 from tests.llm.codex.test_factory import binding as binding, local_peer as local_peer, row
 
 
@@ -46,6 +47,61 @@ async def test_signed_account_discovery_feeds_shared_profile_checks(world, bindi
             await check_profile_on_update(profile, profile, storage_provider=fake_storage_provider, provider_registry=registry)
         assert caught.value.code == "codex_model_unavailable"
     assert not server._active
+
+
+@pytest.mark.asyncio
+async def test_cli_binding_refuses_responses_peer_for_discovery_and_inference(
+    world, binding, local_peer, fake_storage_provider,
+):
+    await world.login()
+    server = BrokerServer(world.broker, peer_uid=os.geteuid(), account=world.account)
+    listener = await asyncio.start_unix_server(server.handle, binding.trust_directory / "model.sock")
+    provider = row()
+    bindings = {provider.id: binding.model_copy(update={"transport": "maintained_codex_cli"})}
+    registry = ProviderRegistry(fake_storage_provider, codex_brokers=bindings)
+    factory = _build_default_llm_factory(codex_brokers=bindings)
+
+    async with listener, aclosing(factory(provider)) as llm, asyncio.timeout(5):
+        # Establish that this same peer would accept ordinary Responses discovery.
+        responses = ProviderRegistry(fake_storage_provider, codex_brokers={provider.id: binding})
+        models, transport = await responses.discover_codex_catalogue(provider)
+        assert models == [{"name": "model", "display_name": "Test model"}]
+        assert transport == "model_only_responses"
+        calls = len(world.calls)
+
+        with pytest.raises(BoundaryError, match="discovery refused"):
+            await registry.discover_codex_models(provider)
+        events = [event async for event in llm.stream(model="model", messages=[message()])]
+        assert len(events) == 1
+        assert events[0].type == "error" and events[0].fatal
+        assert events[0].code == "codex_boundary_error"
+        assert len(world.calls) == calls
+
+
+@pytest.mark.asyncio
+async def test_cli_catalogue_reports_selected_transport(binding, local_peer, fake_storage_provider):
+    methods = []
+
+    async def handle(reader, writer):
+        try:
+            request = json.loads(await reader.readline())
+            methods.append(request["method"])
+            writer.write(b'{"models":[{"slug":"cli-model","display_name":"CLI model"}]}\n')
+            await writer.drain()
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    provider = row()
+    bindings = {provider.id: binding.model_copy(update={"transport": "maintained_codex_cli"})}
+    registry = ProviderRegistry(fake_storage_provider, codex_brokers=bindings)
+    listener = await asyncio.start_unix_server(handle, binding.trust_directory / "model.sock")
+    async with listener, asyncio.timeout(5):
+        models, transport = await registry.discover_codex_catalogue(provider)
+        assert models == [{"name": "cli-model", "display_name": "CLI model"}]
+        assert transport == "maintained_codex_cli"
+        assert await registry.discover_codex_models(provider) == models
+        assert methods == ["cli/models/list", "cli/models/list"]
 
 
 @pytest.mark.asyncio

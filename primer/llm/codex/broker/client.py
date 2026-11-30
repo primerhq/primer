@@ -32,6 +32,11 @@ _BOUNDS = BridgeConfig()
 class BrokerClient:
     """One step/start per socket. Broker.step owns signed policy and ModelOnlyBridge."""
 
+    transport = "model_only_responses"
+    models_method = "models/list"
+    start_method = "step/start"
+    authorize_method = "step/authorize"
+
     def __init__(self, directory: Path, manifest_sha256: str, limits: Limits):
         self._directory = directory
         self._identity = manifest_sha256
@@ -124,7 +129,7 @@ class BrokerClient:
                     except BaseException:
                         sock.close()
                         raise
-                    writer.write(b'{"method":"models/list","params":{}}\n')
+                    writer.write(compact({"method": self.models_method, "params": {}}).encode() + b"\n")
                     await writer.drain()
                     line = await reader.readline()
                 if not line.endswith(b"\n") or len(line) > _BOUNDS.max_frame_bytes:
@@ -169,7 +174,7 @@ class BrokerClient:
     async def _events(self, request: ModelRequest) -> AsyncGenerator[StreamEvent, None]:
         nonce = secrets.token_hex(32)
         request_id = step_digest(request, nonce)
-        payload = compact({"method": "step/start", "params": {
+        payload = compact({"method": self.start_method, "params": {
             "request": request.wire(), "aliases": request.aliases, "delivery_nonce": nonce,
         }}).encode() + b"\n"
         if len(payload) > _BOUNDS.max_frame_bytes:
@@ -252,7 +257,7 @@ class BrokerClient:
                 except BaseException:
                     sock.close()
                     raise
-                writer.write(compact({"method": "step/authorize", "params": {
+                writer.write(compact({"method": self.authorize_method, "params": {
                     "receipt": receipt, "request": request, "event": event,
                 }}).encode() + b"\n")
                 await writer.drain()
@@ -297,3 +302,12 @@ class BrokerClient:
         for result in results:
             if isinstance(result, BaseException):
                 raise result
+
+
+class MaintainedCLIClient(BrokerClient):
+    """Use the CLI supervisor protocol over the same peer-verified, receipt-bound socket."""
+
+    transport = "maintained_codex_cli"
+    models_method = "cli/models/list"
+    start_method = "cli/step/start"
+    authorize_method = "cli/step/authorize"

@@ -973,11 +973,11 @@ async def discover_saved_llm_models(
     try:
         if row.provider == LLMProviderType.CODEX:
             try:
-                models = await registry.discover_codex_models(row)
+                models, transport = await registry.discover_codex_catalogue(row)
             except Exception:
                 raise _probe_failure("Codex account model discovery is unavailable through the trusted broker") from None
             result = {"models": models, "source": "account_policy_filtered_broker",
-                      "transport": "model_only_responses"}
+                      "transport": transport}
         else:
             result = await _probe_llm_models(
                 str(getattr(row.provider, "value", row.provider)), config,
