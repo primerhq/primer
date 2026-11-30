@@ -179,6 +179,7 @@ WIRE_KEYS: dict[str, frozenset[str]] = {
         | SHARED_CHAT_COMPLETIONS
     ),
     "claude_code": frozenset({"effort"}),
+    "codex": frozenset({"effort", "summary"}),
 }
 
 CUSTOM_KEYS: dict[str, str] = {
@@ -198,6 +199,7 @@ CUSTOM_KEYS: dict[str, str] = {
     "ollama": "think",
     "openrouter": "reasoning.effort",
     "claude_code": "effort",
+    "codex": "effort",
 }
 
 

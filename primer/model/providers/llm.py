@@ -38,6 +38,7 @@ class LLMProviderType(str, Enum):
     OLLAMA = "ollama"
     OPENROUTER = "openrouter"
     CLAUDE_CODE = "claude_code"
+    CODEX = "codex"
 
 
 # Provider types that run an external, logged-in agent CLI as the model
@@ -45,7 +46,9 @@ class LLMProviderType(str, Enum):
 # operator's own CLI login, so a profile resolving to one of these must
 # stay private: publishing it would let any session spend the operator's
 # own credentials. bootstrap/seed.py checks this before publishing.
-AGENT_RUNTIME_TYPES: frozenset[LLMProviderType] = frozenset({LLMProviderType.CLAUDE_CODE})
+AGENT_RUNTIME_TYPES: frozenset[LLMProviderType] = frozenset(
+    {LLMProviderType.CLAUDE_CODE, LLMProviderType.CODEX}
+)
 
 
 class OpenResponsesFlavor(str, Enum):
@@ -263,6 +266,25 @@ def _denied_pass_env_name(name: str) -> bool:
     return upper.startswith("PRIMER_") or any(token in upper for token in _PASS_ENV_DENY_TOKENS)
 
 
+def _split_and_screen_pass_env(value: object) -> object:
+    """Split the form's comma-separated string and refuse denied names.
+
+    The error names the offending variable so the operator knows which
+    entry to fix. Shared by the agent-runtime configs (claude_code, codex).
+    """
+    if isinstance(value, str):
+        value = [part.strip() for part in value.split(",") if part.strip()]
+    if isinstance(value, (list, tuple)):
+        for name in value:
+            if isinstance(name, str) and _denied_pass_env_name(name):
+                raise ValueError(
+                    f"pass_env name {name!r} is refused: a name must not "
+                    "start with PRIMER_ or contain KEY, TOKEN, SECRET, "
+                    "PASSWORD or DATABASE (case-insensitive)"
+                )
+    return value
+
+
 class ClaudeCodeConfig(BaseModel):
     """Connection settings for the ``claude_code`` LLM provider.
 
@@ -290,23 +312,65 @@ class ClaudeCodeConfig(BaseModel):
 
     @field_validator("pass_env", mode="before")
     @classmethod
-    def _split_and_screen_pass_env(cls, value: object) -> object:
-        """Split the form's comma-separated string and refuse denied names.
+    def _screen_pass_env(cls, value: object) -> object:
+        """Split the form's comma-separated string and refuse denied names."""
+        return _split_and_screen_pass_env(value)
 
-        The error names the offending variable so the operator knows which
-        entry to fix.
-        """
-        if isinstance(value, str):
-            value = [part.strip() for part in value.split(",") if part.strip()]
-        if isinstance(value, (list, tuple)):
-            for name in value:
-                if isinstance(name, str) and _denied_pass_env_name(name):
-                    raise ValueError(
-                        f"pass_env name {name!r} is refused: a name must not "
-                        "start with PRIMER_ or contain KEY, TOKEN, SECRET, "
-                        "PASSWORD or DATABASE (case-insensitive)"
-                    )
+
+class CodexConfig(BaseModel):
+    """Connection settings for the ``codex`` LLM provider.
+
+    Drives the operator's logged-in ``codex`` CLI as a model backend, so
+    the row carries no credential of its own: just where the CLI lives on
+    each worker host, which Codex home the child authenticates from, and
+    which environment variables the adapter may pass through to the child.
+    ``pass_env`` arrives from the console form as a comma-separated string;
+    the before-validator splits it and refuses a name that looks like a
+    credential or primer-internal plumbing (same rule as claude_code).
+    """
+
+    binary_path: str = Field(
+        default="codex",
+        description="Path or name of the codex CLI on every worker host.",
+    )
+    codex_home: str | None = Field(
+        default=None,
+        description=(
+            "Optional Codex home directory containing auth.json; defaults "
+            "to CODEX_HOME or ~/.codex."
+        ),
+    )
+    pass_env: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Extra environment variable names the adapter passes through "
+            "to the child, only when set in the worker. A name that starts "
+            "with PRIMER_ or contains KEY, TOKEN, SECRET, PASSWORD or "
+            "DATABASE (case-insensitive) is refused."
+        ),
+    )
+
+    @field_validator("binary_path")
+    @classmethod
+    def _binary_path_not_blank(cls, value: str) -> str:
+        """A blank path would spawn the worker's shell default; refuse it."""
+        if not value.strip():
+            raise ValueError("binary_path must not be blank")
         return value
+
+    @field_validator("codex_home", mode="before")
+    @classmethod
+    def _blank_codex_home_is_none(cls, value: object) -> object:
+        """An empty or whitespace-only codex_home means "use the default"."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("pass_env", mode="before")
+    @classmethod
+    def _screen_pass_env(cls, value: object) -> object:
+        """Split the form's comma-separated string and refuse denied names."""
+        return _split_and_screen_pass_env(value)
 
 
 class LLMProvider(Grantable, Identifiable):
@@ -339,6 +403,7 @@ class LLMProvider(Grantable, Identifiable):
         | OllamaConfig
         | OpenRouterConfig
         | ClaudeCodeConfig
+        | CodexConfig
     ) = Field(
         ...,
         description="Backend-specific connection configuration; must match ``provider``.",
@@ -425,6 +490,7 @@ class LLMProvider(Grantable, Identifiable):
             LLMProviderType.OLLAMA: OllamaConfig,
             LLMProviderType.OPENROUTER: OpenRouterConfig,
             LLMProviderType.CLAUDE_CODE: ClaudeCodeConfig,
+            LLMProviderType.CODEX: CodexConfig,
         }.get(provider_enum)
         if config_cls is None:
             return data

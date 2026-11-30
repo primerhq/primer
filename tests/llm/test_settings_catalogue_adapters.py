@@ -19,6 +19,7 @@ import pytest
 
 from primer.llm.anthropic import _extract_extended_kwargs as _anthropic_extract
 from primer.llm.claude_code import ClaudeCodeLLM
+from primer.llm.codex import CodexLLM
 from primer.llm.gemini import _extract_extended_kwargs as _gemini_extract
 from primer.llm.openchat import _extract_extended_kwargs as _openchat_extract
 from primer.llm.openresponses import _extract_extended_kwargs as _openresponses_extract
@@ -28,6 +29,7 @@ from primer.llm.settings_catalogue import Setting, catalogue_for
 from primer.model.chat import Done, Message, TextPart
 from primer.model.provider import (
     ClaudeCodeConfig,
+    CodexConfig,
     Limits,
     LLMProvider,
     LLMProviderType,
@@ -35,6 +37,7 @@ from primer.model.provider import (
 )
 
 from tests.llm.claude_code.fake_claude import fake_claude  # noqa: F401  (fixture)
+from tests.llm.codex.fake_codex import fake_codex  # noqa: F401  (fixture)
 
 # The wires with an adapter-level extractor; claude_code drives the CLI
 # instead and is covered by test_claude_code_warns_on_unknown.
@@ -310,3 +313,42 @@ async def test_claude_code_warns_on_unknown(
     rec = json.loads(record.read_text(encoding="utf-8"))
     assert rec["argv"][rec["argv"].index("--effort") + 1] == "high"
     assert _dropped_keys(caplog, "cc-t2") == {"foo"}
+
+
+async def test_codex_warns_on_unknown(
+    fake_codex: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING)
+    record = tmp_path / "record.jsonl"
+    monkeypatch.setenv("FAKE_CODEX_RECORD", str(record))
+    llm = CodexLLM(_cx_provider(fake_codex, tmp_path))
+    events = [
+        e
+        async for e in llm.stream(
+            model="gpt-6.2-sol",
+            messages=[Message(role="user", parts=[TextPart(text="hi")])],
+            extended={"effort": "high", "foo": 1},
+        )
+    ]
+    assert isinstance(events[-1], Done)
+    rec = json.loads(
+        record.read_text(encoding="utf-8").splitlines()[0]
+    )
+    assert rec["turn_start"]["effort"] == "high"
+    assert _dropped_keys(caplog, "cx-t2") == {"foo"}
+
+
+def _cx_provider(binary: str, home_root: Path) -> LLMProvider:
+    home = home_root / "cxhome"
+    home.mkdir()
+    (home / "models_cache.json").write_text("{\"models\": []}", encoding="utf-8")
+    return LLMProvider(
+        id="cx-t2",
+        provider=LLMProviderType.CODEX,
+        config=CodexConfig(
+            binary_path=binary,
+            codex_home=str(home),
+            pass_env=["FAKE_CODEX_RECORD"],
+        ),
+        limits=Limits(max_concurrency=2),
+    )

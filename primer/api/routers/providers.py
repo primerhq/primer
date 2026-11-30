@@ -49,6 +49,12 @@ from primer.llm._failure import describe_failure, scrubbed_event_text
 from primer.llm.anthropic import _discover_anthropic_models
 from primer.llm.claude_code.process import child_env
 from primer.llm.claude_code.status import CLAUDE_CODE_ALIASES, MINIMUM_VERSION, runtime_status
+from primer.llm.codex.process import child_env as codex_child_env
+from primer.llm.codex.status import (
+    MINIMUM_VERSION as CODEX_MINIMUM_VERSION,
+    discover_models as discover_codex_models,
+    runtime_status as codex_runtime_status,
+)
 from primer.llm.gemini import _discover_gemini_models
 from primer.llm.openrouter import _discover_openrouter_models
 
@@ -101,6 +107,7 @@ from primer.toolset.toolset_checks import (
 from primer.model.provider import (
     AnthropicConfig,
     ClaudeCodeConfig,
+    CodexConfig,
     CrossEncoderProvider,
     CrossEncoderProviderType,
     EmbeddingProvider,
@@ -507,6 +514,33 @@ async def list_llm_provider_types() -> dict[str, dict[str, Any]]:
             "row_fields": [],
             "discoverable": True,
         },
+        LLMProviderType.CODEX.value: {
+            "label": "Codex",
+            "config_fields": [
+                _form_field(
+                    "binary_path",
+                    "CLI path",
+                    "text",
+                    placeholder="codex",
+                    help_="Path or name of the codex CLI on every worker host",
+                ),
+                _form_field(
+                    "codex_home",
+                    "Codex home (optional)",
+                    "text",
+                    placeholder="~/.codex",
+                    help_="Directory holding Codex auth.json on worker hosts; defaults to CODEX_HOME or ~/.codex",
+                ),
+                _form_field(
+                    "pass_env",
+                    "Pass-through variables",
+                    "text",
+                    help_="Comma-separated environment variable names, for example HTTPS_PROXY",
+                ),
+            ],
+            "row_fields": [],
+            "discoverable": True,
+        },
     })
 
 
@@ -863,25 +897,33 @@ async def get_llm_provider_runtime_status(
     provider_id: str = Path(..., description="LLMProvider id"),
     providers=Depends(get_llm_provider_storage),
 ) -> dict:
-    """Live-check the CLI a claude_code provider drives, on THIS host.
+    """Live-check the CLI an agent-runtime provider drives, on THIS host.
 
-    The row must exist and be a claude_code provider (404 otherwise). The answer is
-    ``runtime_status``' five fields (host, installed, version, logged_in,
-    meets_minimum): the CLI's auth output carries account details (email, org)
-    and none of them are read, so none can come back here. The child env is
-    Task 5's scrubbed child_env (controller ruling).
+    The row must exist and be a claude_code or codex provider (404
+    otherwise). The answer is ``runtime_status``' five fields (host,
+    installed, version, logged_in, meets_minimum): the CLI's auth output
+    carries account details (email, org) and none of them are read, so none
+    can come back here. The child env is Task 5's scrubbed child_env
+    (controller ruling).
     """
     from primer.model.except_ import NotFoundError
 
     row = await providers.get(provider_id)
     if row is None:
         raise NotFoundError(f"LLMProvider {provider_id!r} does not exist")
-    if row.provider is not LLMProviderType.CLAUDE_CODE:
+    if row.provider is LLMProviderType.CLAUDE_CODE:
+        st = await runtime_status(row.config.binary_path, env=child_env(row.config.pass_env))
+    elif row.provider is LLMProviderType.CODEX:
+        st = await codex_runtime_status(
+            row.config.binary_path,
+            codex_home=row.config.codex_home,
+            env=codex_child_env(row.config.pass_env),
+        )
+    else:
         raise NotFoundError(
             f"LLMProvider {provider_id!r} is a {row.provider.value} provider; "
-            "runtime_status exists only for claude_code providers",
+            "runtime_status exists only for agent-runtime providers",
         )
-    st = await runtime_status(row.config.binary_path, env=child_env(row.config.pass_env))
     return asdict(st)
 
 
@@ -1127,12 +1169,51 @@ async def _dispatch_llm_probe(provider: str, config: dict[str, Any]) -> dict:
                 f"that host once)",
             )
         result = {"models": list(CLAUDE_CODE_ALIASES), "runtime": asdict(st)}
+    elif provider == "codex":
+        # Agent-runtime provider: nothing to list upstream. The check IS the
+        # probe -- the CLI on THIS worker host must exist, be new enough and
+        # be logged in -- and its "model list" is the app-server's
+        # ``model/list`` (the context windows come from the operator's
+        # models_cache.json). The child env is the scrubbed child_env, so
+        # the CLI sees only the allowlist plus the operator-named pass_env
+        # (controller ruling).
+        try:
+            cx_draft = CodexConfig.model_validate(config)
+        except ValidationError as exc:
+            raise _probe_failure(
+                f"invalid codex config: {_validation_detail(exc)}",
+            ) from exc
+        models, st = await discover_codex_models(
+            cx_draft.binary_path,
+            codex_home=cx_draft.codex_home,
+            pass_env=cx_draft.pass_env,
+        )
+        if not st.installed:
+            raise _probe_failure(
+                f"codex CLI on {st.host}: not installed (looked for "
+                f"{cx_draft.binary_path!r})",
+            )
+        if not st.meets_minimum:
+            raise _probe_failure(
+                f"codex CLI on {st.host}: version {st.version} is below the "
+                f"minimum {'.'.join(str(p) for p in CODEX_MINIMUM_VERSION)}",
+            )
+        if not st.logged_in:
+            raise _probe_failure(
+                f"codex CLI on {st.host}: not logged in (run `codex login` on "
+                f"that host once)",
+            )
+        if not models:
+            raise _probe_failure(
+                f"codex CLI on {st.host}: model discovery returned no models",
+            )
+        result = {"models": models, "runtime": asdict(st)}
     else:
         # 01a06918: unreachable today. _build_stub_provider above already
         # validated `provider` against LLMProvider's own LLMProviderType
-        # field, so by this point it is one of the 7 current members --
+        # field, so by this point it is one of the 8 current members --
         # ollama/openresponses/openchat/openrouter/anthropic/gemini/
-        # claude_code -- every one of which has its own elif above. The old
+        # claude_code/codex -- every one of which has its own elif above. The old
         # reachable case was "aggregated" (an LLMProviderType member with no
         # live probe of its own); it moved off LLMProvider entirely onto
         # ModelProfile (01a067c4) and no longer exists as a value this
