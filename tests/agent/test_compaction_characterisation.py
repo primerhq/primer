@@ -61,7 +61,7 @@ def _outputs(history: list[Message]) -> list[str]:
 
 
 def _is_placeholder(text: str) -> bool:
-    return text.startswith("[output of ") and text.endswith("the full text]")
+    return text.startswith("[output of ") and "omitted by compaction" in text
 
 
 class _NoLLM:
@@ -154,28 +154,60 @@ class TestTierOneRule:
         assert count == 0 and pruned == history
 
     def test_one_token_over_the_total_prunes_every_result_over_the_per_output_limit(self) -> None:
-        history = _history(PER_OUTPUT + 5_000, TOTAL - (PER_OUTPUT + 5_000) + 1)  # TOTAL + 1 tokens
-        pruned, count = self._prune(history)
+        # Ten results, so the one over-limit result (the oldest) sits OUTSIDE the
+        # recent window the prune never touches.
+        at = _history(25_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 7_000)  # exactly TOTAL tokens
+        assert self._prune(at)[1] == 0
+        over = _history(25_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 7_001)  # TOTAL + 1 tokens
+        pruned, count = self._prune(over)
         assert count == 1
-        assert _is_placeholder(_outputs(pruned)[0]) and _outputs(pruned)[1] == _outputs(history)[1]
+        assert _is_placeholder(_outputs(pruned)[0]) and all(
+            _outputs(pruned)[i] == _outputs(over)[i] for i in range(1, 10)
+        )
 
-    def test_only_results_strictly_over_the_per_output_limit_are_pruned_and_nothing_protects_the_newest(self) -> None:
-        history = _history(30_000, 5_000, 21_000, PER_OUTPUT, PER_OUTPUT + 1)  # total far over TOTAL
+    def test_only_results_strictly_over_the_per_output_limit_are_pruned(self) -> None:
+        # Twelve results: over the limit at 0 (30k) and 2 (one token over), AT the
+        # limit at 1 (kept), the rest small. All three candidates sit outside the
+        # recent window, so the elided set is exactly the two over-limit results.
+        history = _history(
+            30_000, PER_OUTPUT, PER_OUTPUT + 1, 5_000, 4_000, 3_000, 2_000, 1_000, 1_000, 1_000, 1_000, 1_000,
+        )
         pruned, count = self._prune(history)
         flags = [_is_placeholder(o) for o in _outputs(pruned)]
-        assert flags == [True, False, True, False, True], "at the limit is kept, one over is pruned, newest included"
-        assert count == 3
+        assert flags == [True, False, True] + [False] * 9, "at the limit is kept, one over is pruned"
+        assert count == 2
+
+    def test_the_eight_newest_tool_outputs_are_never_pruned_even_when_over_the_limit(self) -> None:
+        # Twelve results all over the per-output limit: the guard keeps the eight
+        # newest whole (they are the working set the model is acting on) and the
+        # prune elides the four oldest.
+        history = _history(*[21_000] * 12)
+        pruned, count = self._prune(history)
+        flags = [_is_placeholder(o) for o in _outputs(pruned)]
+        assert flags == [True] * 4 + [False] * 8, "the four oldest are elided, the eight newest stay"
+        assert count == 4
+        assert _outputs(pruned)[4:] == _outputs(history)[4:]
+
+    def test_a_history_with_fewer_than_eight_tool_outputs_is_never_pruned(self) -> None:
+        # Fewer than K results: every one is in the recent window, so the guard
+        # keeps them all whatever the totals say.
+        history = _history(30_000, 30_000, 30_000)  # total far over TOTAL, all over the per-output limit
+        pruned, count = self._prune(history)
+        assert count == 0 and pruned == history
 
     def test_the_placeholder_names_the_length_and_the_result_keeps_its_id_and_error(self) -> None:
-        history = _history(PER_OUTPUT + 1_000, 30_000)
+        # Ten results, so the first two (both over the per-output limit) sit
+        # outside the recent window and are the ones elided.
+        history = _history(PER_OUTPUT + 1_000, 30_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000)
         history[1] = Message(role="tool", parts=[ToolResultPart(
             id="c0", output=history[1].parts[0].output, error=True,
         )])
-        pruned, _ = self._prune(history)
+        pruned, count = self._prune(history)
+        assert count == 2, "the two oldest over-limit results, both outside the recent window"
         part = pruned[1].parts[0]
         length = len(history[1].parts[0].output)
         assert part.output == (
-            f"[output of {length} chars omitted by compaction; check the persisted history if you need the full text]"
+            f"[output of {length} chars omitted by compaction; re-invoke the tool to see the full text again]"
         )
         assert (part.id, part.error) == ("c0", True)
         assert pruned[0] is history[0], "messages without a pruned result are passed through untouched"
@@ -183,9 +215,9 @@ class TestTierOneRule:
     def test_the_decision_depends_only_on_the_totals_now_so_it_flips_back_when_they_shrink(self) -> None:
         """LIMITATION pinned (N1; the prompt-budget work's sticky prune, task 01a10685-84cb): nothing is remembered. The same raw results are pruned while the total is
         over the threshold and sent whole once it is not, which is why a send-time record is needed."""
-        big = _history(30_000, 30_000)
-        assert self._prune(big)[1] == 2
-        smaller = big[:2]  # the same first result alone: 30_000 tokens, under the 40_000 total
+        big = _history(*[30_000] * 12)
+        assert self._prune(big)[1] == 4
+        smaller = _history(*[3_000] * 12)  # 36_000 tokens, under the 40_000 total
         assert self._prune(smaller)[1] == 0
         assert not _is_placeholder(_outputs(smaller)[0])
 
@@ -200,18 +232,21 @@ class TestWhatMaybeCompactDoes:
 
     @pytest.mark.asyncio
     async def test_when_pruning_is_enough_the_outcome_is_prune_only_and_the_summariser_is_not_called(self) -> None:
-        history = _history(*[PER_OUTPUT + 2_500] * 4)  # 90k tokens of results, over the 82_627 trigger
+        # Twelve results on the 262k window: the recency window keeps the eight newest (all over the
+        # per-output threshold) and tier 1 prunes the four oldest; the eight kept fit under the
+        # window's trigger, so tier 1 suffices.
+        history = _history(*[PER_OUTPUT + 2_500] * 12)
         strategy = CompactionStrategy()
         result = await strategy.maybe_compact(
-            agent=_agent(), llm=_NoLLM(), model=_model(), history=history, new_messages=[],  # type: ignore[arg-type]
+            agent=_agent(), llm=_NoLLM(), model=_model(context_length=262_144), history=history, new_messages=[],  # type: ignore[arg-type]
         )
         assert result is not None
         assert result.summary_message is None and result.head_messages_replaced == 0
         assert result.pruned_tool_outputs == 4
-        assert all(_is_placeholder(o) for o in _outputs(result.new_messages))
+        assert not any(_is_placeholder(o) for o in _outputs(result.new_messages)[-8:])
         assert result.estimated_tokens_before == CompactionStrategy._estimate_tokens(history)
         assert result.estimated_tokens_after == CompactionStrategy._estimate_tokens(result.new_messages)
-        assert result.estimated_tokens_after < 82_627 <= result.estimated_tokens_before
+        assert result.estimated_tokens_after < result.trigger_tokens <= result.estimated_tokens_before
 
     @pytest.mark.asyncio
     async def test_when_pruning_is_not_enough_it_summarises_and_the_kept_tail_is_bounded_under_the_trigger(self) -> None:

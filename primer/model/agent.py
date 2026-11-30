@@ -241,6 +241,39 @@ class Agent(Owned, Describeable):
             "summarisation."
         ),
     )
+    compaction_trigger_ratio: float | None = Field(
+        default=None,
+        gt=0,
+        le=1,
+        description=(
+            "Fraction of the model's usable context (the context length "
+            "minus the output reserve) at which history compaction "
+            "starts, in (0, 1]. ``None`` (default) keeps the runtime "
+            "default (0.90); a lower value compacts earlier -- the "
+            "lever for an agent whose long sessions die at a wall-clock "
+            "or round budget before the window overflows."
+        ),
+    )
+    compaction_prune_per_output_tokens: PositiveInt | None = Field(
+        default=None,
+        description=(
+            "A tool output over this many estimated tokens is replaced "
+            "by a placeholder when the tier-1 compaction prune runs (the "
+            "call/result envelope is kept and the model can re-invoke "
+            "the tool for the full text). ``None`` (default) keeps the "
+            "runtime default (20000); a lower value prunes the "
+            "medium-sized outputs that bloat a long session's context."
+        ),
+    )
+    compaction_prune_total_threshold: PositiveInt | None = Field(
+        default=None,
+        description=(
+            "The tier-1 compaction prune runs only when the total of all "
+            "tool outputs in the history passes this many estimated "
+            "tokens. ``None`` (default) keeps the runtime default "
+            "(40000)."
+        ),
+    )
     allow_external_tools: bool = Field(
         default=False,
         description=(

@@ -103,7 +103,9 @@ def test_the_fields_run_in_the_designs_order(ctx):
     mount(ctx)
     assert [t for t in testids_under(ctx, "overlay-body") if t.startswith("field:")] == [
         "field:Id", "field:Model profile", "field:Description", "field:System prompt", "field:Compaction prompt",
-        "field:Temperature", "field:Max tool turns", "field:Max output tokens", "field:Reasoning-only retries", "field:Turn limit (seconds)", "field:Turn continuation steps", "field:Tools",
+        "field:Temperature", "field:Max tool turns", "field:Max output tokens", "field:Reasoning-only retries", "field:Turn limit (seconds)", "field:Turn continuation steps",
+        "field:Compaction trigger ratio", "field:Compaction prune per output (tokens)", "field:Compaction prune total (tokens)",
+        "field:Tools",
         "field:Text-to-speech voice", "field:Response format"]
 
 
@@ -111,7 +113,7 @@ def test_id_and_model_profile_share_a_row_and_the_numbers_share_another(ctx):
     mount(ctx)
     assert [t for t in testids_under(ctx, "grid:2") if t.startswith("field:")] == ["field:Id", "field:Model profile", "field:Description"]
     assert prop(ctx, "field:Description", "data-span") == "full"
-    assert [t for t in testids_under(ctx, "grid:3") if t.startswith("field:")] == ["field:Temperature", "field:Max tool turns", "field:Max output tokens", "field:Reasoning-only retries", "field:Turn limit (seconds)", "field:Turn continuation steps"]
+    assert [t for t in testids_under(ctx, "grid:3") if t.startswith("field:")] == ["field:Temperature", "field:Max tool turns", "field:Max output tokens", "field:Reasoning-only retries", "field:Turn limit (seconds)", "field:Turn continuation steps", "field:Compaction trigger ratio", "field:Compaction prune per output (tokens)", "field:Compaction prune total (tokens)"]
     assert [prop(ctx, f"field:{n}", "data-required") for n in ("Id", "Model profile", "Description")] == ["false", "true", "true"]
 
 

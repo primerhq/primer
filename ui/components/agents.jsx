@@ -463,6 +463,16 @@ function AG_underOne(text) {
   return Number.isFinite(n) && Math.floor(n) < 1;
 }
 
+// The compaction trigger ratio is a fraction of the context window: true when a typed number is
+// not in (0, 1] (0 or a negative number is no ratio, and one over 1 would compact after the window
+// is already full). An empty field keeps the runtime default, so it is not bad; a number the
+// browser cannot read arrives as "" and has its own error (numberHandlers).
+function AG_outsideUnitInterval(text) {
+  if (String(text == null ? "" : text).trim() === "") return false;
+  const n = Number(text);
+  return !Number.isFinite(n) || n <= 0 || n > 1;
+}
+
 // The locked summary of a harness-managed agent: read-only values under their captions, so a definition list (a caption names a value, not a control).
 function AG_ManagedSummary({ existing }) {
   return (
@@ -482,7 +492,9 @@ function AG_ManagedSummary({ existing }) {
 // refusal on a field the form does not show is said above the footer and not stored under a key nothing reads. An empty or null message is no message.
 const AG_FIELD_PATHS = [
   "body.id", "body.description", "body.model", "body.system_prompt", "body.compaction_prompt", "body.temperature",
-  "body.max_tool_turns", "body.max_output_tokens", "body.reasoning_only_retries", "body.max_turn_seconds", "body.turn_continuation_steps", "body.tools", "body.tts_voice", "body.response_format",
+  "body.max_tool_turns", "body.max_output_tokens", "body.reasoning_only_retries", "body.max_turn_seconds", "body.turn_continuation_steps",
+  "body.compaction_trigger_ratio", "body.compaction_prune_per_output_tokens", "body.compaction_prune_total_threshold",
+  "body.tools", "body.tts_voice", "body.response_format",
 ];
 
 function AG_fieldError(fieldErrors, path) {
@@ -801,6 +813,22 @@ function AG_NewAgentModal({ onClose, onCreate, pushToast, existing, status, onDe
   const [turnContinuationSteps, setTurnContinuationSteps] = React.useState(
     String(existing?.turn_continuation_steps ?? 0)
   );
+  // compaction_trigger_ratio (primer/model/agent.py): the fraction of the model's usable
+  // context at which history compaction starts. Null means the runtime default (0.90), so -
+  // like max_turn_seconds - the field starts empty and an empty save keeps the default.
+  const [compactionTriggerRatio, setCompactionTriggerRatio] = React.useState(
+    existing?.compaction_trigger_ratio != null ? String(existing.compaction_trigger_ratio) : ""
+  );
+  // compaction_prune_per_output_tokens: a tool output over this (estimated) token count is
+  // elided by the tier-1 compaction prune. Null means the runtime default (20000).
+  const [compactionPrunePerOutput, setCompactionPrunePerOutput] = React.useState(
+    existing?.compaction_prune_per_output_tokens != null ? String(existing.compaction_prune_per_output_tokens) : ""
+  );
+  // compaction_prune_total_threshold: the tier-1 prune runs only when the total tool-output
+  // size passes this (estimated) token count. Null means the runtime default (40000).
+  const [compactionPruneTotal, setCompactionPruneTotal] = React.useState(
+    existing?.compaction_prune_total_threshold != null ? String(existing.compaction_prune_total_threshold) : ""
+  );
   // PK_Fold's `open` is only its STARTING state, so the form opens a fold for the operator by changing its key: the new fold starts open. The values live
   // here, not in the fold, so a fold that is remounted (or closed) loses and hides nothing. The Advanced fold opens when its response format does not parse or the
   // server refuses it; the Voice fold, when the server refuses the voice.
@@ -944,6 +972,21 @@ function AG_NewAgentModal({ onClose, onCreate, pushToast, existing, status, onDe
     body.turn_continuation_steps = turnContinuationSteps.trim() === ""
       || !(Number.isFinite(parsedTurnContinuationSteps) && parsedTurnContinuationSteps >= 0) ? 0
       : parsedTurnContinuationSteps;
+    // The three compaction knobs are nullable server defaults like max_turn_seconds: an empty
+    // field saves null (the runtime default) and a value saves itself - always sent, because a
+    // PUT-replace save omitting them would reset a set value to the default.
+    const parsedCompactionRatio = Number(compactionTriggerRatio);
+    body.compaction_trigger_ratio = compactionTriggerRatio.trim() === ""
+      || !(Number.isFinite(parsedCompactionRatio) && parsedCompactionRatio > 0 && parsedCompactionRatio <= 1) ? null
+      : parsedCompactionRatio;
+    const parsedPrunePerOutput = Math.floor(Number(compactionPrunePerOutput));
+    body.compaction_prune_per_output_tokens = compactionPrunePerOutput.trim() === ""
+      || !(Number.isFinite(parsedPrunePerOutput) && parsedPrunePerOutput >= 1) ? null
+      : parsedPrunePerOutput;
+    const parsedPruneTotal = Math.floor(Number(compactionPruneTotal));
+    body.compaction_prune_total_threshold = compactionPruneTotal.trim() === ""
+      || !(Number.isFinite(parsedPruneTotal) && parsedPruneTotal >= 1) ? null
+      : parsedPruneTotal;
     // max_output_tokens defaults to null (unbounded) - same
     // always-on-edit/conditional-on-create pattern as response_format.
     let maxOutputTokensValue = null;
@@ -1235,6 +1278,52 @@ function AG_NewAgentModal({ onClose, onCreate, pushToast, existing, status, onDe
             placeholder="0"
             value={turnContinuationSteps}
             {...numberHandlers("body.turn_continuation_steps", setTurnContinuationSteps, "Enter a whole number of 0 or more, or leave it empty for the default (0).")}
+          />
+        </PK_Field>
+        <PK_Field label="Compaction trigger ratio"
+          help="0 to 1: how full the context must be before compaction starts. Empty keeps the default (0.9)"
+          error={numberErrors["body.compaction_trigger_ratio"] || AG_fieldError(fieldErrors, "body.compaction_trigger_ratio")}>
+          <input
+            id="na-compaction-trigger-ratio"
+            data-testid="agent-compaction-trigger-ratio"
+            className="input"
+            type="number"
+            step="0.05"
+            min="0.05"
+            max="1"
+            placeholder="0.9 (default)"
+            value={compactionTriggerRatio}
+            {...numberHandlers("body.compaction_trigger_ratio", setCompactionTriggerRatio, "Enter a number between 0 and 1, or leave it empty for the default.", AG_outsideUnitInterval)}
+          />
+        </PK_Field>
+        <PK_Field label="Compaction prune per output (tokens)"
+          help="A tool output over this is elided when compaction runs. Empty keeps the default (20000)"
+          error={numberErrors["body.compaction_prune_per_output_tokens"] || AG_fieldError(fieldErrors, "body.compaction_prune_per_output_tokens")}>
+          <input
+            id="na-compaction-prune-per-output"
+            data-testid="agent-compaction-prune-per-output"
+            className="input"
+            type="number"
+            step="1"
+            min="1"
+            placeholder="20000 (default)"
+            value={compactionPrunePerOutput}
+            {...numberHandlers("body.compaction_prune_per_output_tokens", setCompactionPrunePerOutput, "Enter a whole number, or leave it empty for the default.", AG_underOne)}
+          />
+        </PK_Field>
+        <PK_Field label="Compaction prune total (tokens)"
+          help="Elision runs once total tool output passes this. Empty keeps the default (40000)"
+          error={numberErrors["body.compaction_prune_total_threshold"] || AG_fieldError(fieldErrors, "body.compaction_prune_total_threshold")}>
+          <input
+            id="na-compaction-prune-total"
+            data-testid="agent-compaction-prune-total"
+            className="input"
+            type="number"
+            step="1"
+            min="1"
+            placeholder="40000 (default)"
+            value={compactionPruneTotal}
+            {...numberHandlers("body.compaction_prune_total_threshold", setCompactionPruneTotal, "Enter a whole number, or leave it empty for the default.", AG_underOne)}
           />
         </PK_Field>
       </PK_Grid>

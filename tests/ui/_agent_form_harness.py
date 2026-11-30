@@ -70,7 +70,9 @@ FULL = {
     "default_priority": 40, "temperature": 0.7, "max_tool_turns": 25, "max_output_tokens": 4096,
     "tools": ["system__list_files", "web__search"],
     "system_prompt": ["You triage refunds.", "Be brief."], "compaction_prompt": ["Keep the cited sources."],
-    "compaction_tool_access": True, "allow_external_tools": True, "use_workspace_instructions": False,
+    "compaction_tool_access": True, "compaction_trigger_ratio": 0.4, "compaction_prune_per_output_tokens": 8_000,
+    "compaction_prune_total_threshold": 30_000,
+    "allow_external_tools": True, "use_workspace_instructions": False,
     "response_format": {"type": "object", "properties": {"verdict": {"type": "string"}}, "required": ["verdict"]},
     "tts_voice": "alloy", "reasoning_only_retries": 1, "max_turn_seconds": 3600, "turn_continuation_steps": 3, "harness_id": None,
 }
@@ -78,6 +80,7 @@ FULL = {
 DEFAULTS = {
     "id": "plain", "description": "Plain", "model": {"profile_id": "fast"}, "default_priority": 0, "temperature": None, "max_tool_turns": 50,
     "max_output_tokens": None, "tools": [], "system_prompt": [], "compaction_prompt": [], "compaction_tool_access": False,
+    "compaction_trigger_ratio": None, "compaction_prune_per_output_tokens": None, "compaction_prune_total_threshold": None,
     "allow_external_tools": False, "use_workspace_instructions": True, "response_format": None, "tts_voice": None,
     "reasoning_only_retries": 2, "max_turn_seconds": None, "turn_continuation_steps": 0, "harness_id": None,
 }

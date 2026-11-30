@@ -197,3 +197,58 @@ def test_the_console_and_the_backend_accept_and_refuse_the_same_ids(id_: str) ->
     backend_refuses = bool(sent) and re.fullmatch(AGENT_ID_PATTERN, sent) is None
 
     assert ("body.id" in _check(id_, "does a thing")) == backend_refuses
+
+
+# ---- the compaction knobs: the form's refusal and the model's bound are one rule -----------------------------------------------------------------------
+
+
+def _refuses(helper: str, text: str) -> bool:
+    """The form's number-input refusal helper, run for real in V8 on the real source (empty text is never refused: it keeps the runtime default)."""
+    from py_mini_racer import MiniRacer
+
+    start = SRC.index(f"function {helper}(")
+    end = SRC.index("\n}\n", start) + 3
+    ctx = MiniRacer()
+    _OPEN_CONTEXTS.append(ctx)
+    ctx.eval(SRC[start:end])
+    return bool(ctx.eval(f"{helper}({json.dumps(text)})"))
+
+
+def _model_accepts(field: str, value) -> bool:
+    from pydantic import ValidationError
+
+    from primer.model.agent import Agent, AgentModel
+
+    try:
+        Agent(id="agent-x", description="d", model=AgentModel(profile_id="prof-1"), **{field: value})
+    except ValidationError:
+        return False
+    return True
+
+
+def test_the_inputs_wire_their_own_refusal_helper() -> None:
+    """The ratio input is guarded by the unit-interval helper and the two prune thresholds by the whole-number helper,
+    each with the message that names the rule the model enforces."""
+    assert 'numberHandlers("body.compaction_trigger_ratio", setCompactionTriggerRatio, "Enter a number between 0 and 1, or leave it empty for the default.", AG_outsideUnitInterval)' in SRC
+    assert 'numberHandlers("body.compaction_prune_per_output_tokens", setCompactionPrunePerOutput, "Enter a whole number, or leave it empty for the default.", AG_underOne)' in SRC
+    assert 'numberHandlers("body.compaction_prune_total_threshold", setCompactionPruneTotal, "Enter a whole number, or leave it empty for the default.", AG_underOne)' in SRC
+
+
+@pytest.mark.parametrize("text", ["", "0", "0.05", "0.4", "1", "1.5", "-1", "2"])
+def test_the_console_and_the_backend_agree_on_the_compaction_trigger_ratio(text: str) -> None:
+    """The form sends Number(text) (or null for a blank field) and the model keeps the ratio in (0, 1]: on that,
+    the form's refusal and the model's 422 are one rule, so a value the form shows an error for is one the server
+    would refuse, and a value it sends is one the server accepts."""
+    sent = None if text.strip() == "" else float(text)
+    assert _refuses("AG_outsideUnitInterval", text) is not _model_accepts("compaction_trigger_ratio", sent), text
+
+
+@pytest.mark.parametrize("text", ["", "0", "0.5", "1", "1.9", "8000", "-1"])
+def test_the_console_and_the_backend_agree_on_the_prune_thresholds(text: str) -> None:
+    """The form floors the number it sends (a limit of 0.5 whole numbers is 0, and 0 is not a threshold) and the
+    model keeps the thresholds at 1 or more: the form's refusal and the model's 422 are one rule on the sent value."""
+    from math import floor
+
+    sent = None if text.strip() == "" else floor(float(text))
+    for field in ("compaction_prune_per_output_tokens", "compaction_prune_total_threshold"):
+        assert _refuses("AG_underOne", text) is not _model_accepts(field, sent), (field, text)

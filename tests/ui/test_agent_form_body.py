@@ -59,7 +59,9 @@ def test_a_new_agent_with_only_the_required_fields_posts_this_body(ctx):
     assert (call["method"], call["path"]) == ("POST", "/agents")
     assert call["body"] == {
         "id": "refund-triage", "description": "Triages refunds", "model": {"profile_id": "fast"}, "tools": [],
-        "system_prompt": [], "compaction_prompt": [], "compaction_tool_access": False, "allow_external_tools": False,
+        "system_prompt": [], "compaction_prompt": [], "compaction_tool_access": False,
+        "compaction_trigger_ratio": None, "compaction_prune_per_output_tokens": None, "compaction_prune_total_threshold": None,
+        "allow_external_tools": False,
         "use_workspace_instructions": True, "tts_voice": None, "max_tool_turns": 50, "reasoning_only_retries": 2, "max_turn_seconds": None,
         "turn_continuation_steps": 0,
     }
@@ -86,7 +88,9 @@ def test_saving_an_agent_with_default_values_sends_them_back(ctx):
     click(ctx, "agent-form-submit")
     assert body(ctx) == {
         "id": "plain", "description": "Plain", "model": {"profile_id": "fast"}, "default_priority": 0, "tools": [], "system_prompt": [],
-        "compaction_prompt": [], "compaction_tool_access": False, "allow_external_tools": False, "use_workspace_instructions": True,
+        "compaction_prompt": [], "compaction_tool_access": False,
+        "compaction_trigger_ratio": None, "compaction_prune_per_output_tokens": None, "compaction_prune_total_threshold": None,
+        "allow_external_tools": False, "use_workspace_instructions": True,
         "tts_voice": None, "max_tool_turns": 50, "max_output_tokens": None, "response_format": None, "reasoning_only_retries": 2, "max_turn_seconds": None,
         "turn_continuation_steps": 0,
     }  # temperature None is left out; the PUT-replace default is None
@@ -213,6 +217,9 @@ def test_a_new_agent_with_every_field_set_through_the_new_controls_posts_this_bo
     type_into(ctx, "agent-max-output-tokens", "4096")
     type_into(ctx, "agent-max-turn-seconds", "7200")
     type_into(ctx, "agent-turn-continuation-steps", "2")
+    type_into(ctx, "agent-compaction-trigger-ratio", "0.4")
+    type_into(ctx, "agent-compaction-prune-per-output", "8000")
+    type_into(ctx, "agent-compaction-prune-total", "30000")
     type_into(ctx, "agent-system-prompt-editor", "You triage refunds.")
     click(ctx, "agent-system-prompt-add")
     type_into(ctx, "agent-system-prompt-editor", "Be brief.")
@@ -228,7 +235,9 @@ def test_a_new_agent_with_every_field_set_through_the_new_controls_posts_this_bo
     assert body(ctx) == {
         "id": "refund-triage", "description": "Triages refunds", "model": {"profile_id": "slow"},
         "tools": ["system__list_files", "web__search"], "system_prompt": ["You triage refunds.", "Be brief."],
-        "compaction_prompt": ["Keep the cited sources."], "compaction_tool_access": True, "allow_external_tools": True,
+        "compaction_prompt": ["Keep the cited sources."], "compaction_tool_access": True,
+        "compaction_trigger_ratio": 0.4, "compaction_prune_per_output_tokens": 8000, "compaction_prune_total_threshold": 30000,
+        "allow_external_tools": True,
         "use_workspace_instructions": False, "tts_voice": "alloy", "temperature": 0.7, "max_tool_turns": 25, "max_output_tokens": 4096,
         "reasoning_only_retries": 2, "max_turn_seconds": 7200, "turn_continuation_steps": 2,
         "response_format": {"type": "object"},

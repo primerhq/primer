@@ -36,6 +36,9 @@ def _non_default_agent() -> Agent:
         system_prompt=["base prompt"],
         compaction_prompt=["summarise carefully"],
         compaction_tool_access=True,
+        compaction_trigger_ratio=0.4,
+        compaction_prune_per_output_tokens=8_000,
+        compaction_prune_total_threshold=30_000,
         allow_external_tools=True,
         use_workspace_instructions=False,
         response_format={"type": "object", "properties": {"x": {"type": "string"}}},
@@ -97,6 +100,25 @@ def test_compaction_tool_access_is_honoured() -> None:
     assert "tool_manager" in _executor(_non_default_agent())._compaction_tool_kwargs()
     plain = _non_default_agent().model_copy(update={"compaction_tool_access": False})
     assert _executor(plain)._compaction_tool_kwargs() == {}
+
+
+def test_the_optional_compaction_fields_reach_the_strategy_and_none_keeps_the_defaults() -> None:
+    """An operator-set trigger ratio and prune thresholds build the strategy; every None field keeps
+    the strategy's own default, so an agent that sets none compacts exactly as it always did."""
+    from primer.agent.compaction import CompactionStrategy
+
+    set_ = _executor(_non_default_agent())._compaction
+    assert set_.trigger_ratio == 0.4
+    assert set_.prune_per_output_tokens == 8_000
+    assert set_.prune_total_threshold == 30_000
+
+    plain = _executor(Agent(
+        id="ag-defaults", description="an agent with every field at its default",
+        model=AgentModel(profile_id="p--m"),
+    )). _compaction
+    assert plain.trigger_ratio == CompactionStrategy.DEFAULT_TRIGGER_RATIO
+    assert plain.prune_per_output_tokens == CompactionStrategy.DEFAULT_PRUNE_PER_OUTPUT
+    assert plain.prune_total_threshold == CompactionStrategy.DEFAULT_PRUNE_TOTAL_THRESHOLD
 
 
 def test_the_system_prompt_gains_the_workspace_fragment_and_nothing_else_changes() -> None:

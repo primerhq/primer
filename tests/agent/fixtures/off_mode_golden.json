@@ -1,20 +1,19 @@
 {
- "call_count": 10,
+ "call_count": 12,
  "calls": [
   {
    "call": 1,
    "kwargs": {
-    "max_output_tokens": "None",
-    "temperature": "None",
-    "tool_choice": "'auto'"
+    "max_output_tokens": "4096",
+    "temperature": "0.0"
    },
    "messages": [
     {
      "parts": [
       [
        "text",
-       1749,
-       "64cce57096ac79ac"
+       667,
+       "0d2f887474b27f22"
       ]
      ],
      "role": "system"
@@ -43,8 +42,8 @@
      "parts": [
       [
        "tool_result",
-       202,
-       "7a93ab52f8d3ef90"
+       90102,
+       "54600bdfbd8b2bad"
       ]
      ],
      "role": "tool"
@@ -63,8 +62,8 @@
      "parts": [
       [
        "tool_result",
-       202,
-       "87461bd28027cf0b"
+       90102,
+       "aa6aae6b2e12c31c"
       ]
      ],
      "role": "tool"
@@ -83,11 +82,55 @@
      "parts": [
       [
        "tool_result",
-       202,
-       "87eff4f2d047f88a"
+       90102,
+       "8bdcd7d0023774b2"
       ]
      ],
      "role": "tool"
+    },
+    {
+     "parts": [
+      [
+       "text",
+       109,
+       "fed840289ce76151"
+      ]
+     ],
+     "role": "user"
+    }
+   ],
+   "model": "golden-model",
+   "response_format": null,
+   "tool_ids": [],
+   "tools": []
+  },
+  {
+   "call": 2,
+   "kwargs": {
+    "max_output_tokens": "None",
+    "temperature": "None",
+    "tool_choice": "'auto'"
+   },
+   "messages": [
+    {
+     "parts": [
+      [
+       "text",
+       1749,
+       "64cce57096ac79ac"
+      ]
+     ],
+     "role": "system"
+    },
+    {
+     "parts": [
+      [
+       "text",
+       81,
+       "8f6fa91e368f04dd"
+      ]
+     ],
+     "role": "assistant"
     },
     {
      "parts": [
@@ -103,8 +146,8 @@
      "parts": [
       [
        "tool_result",
-       202,
-       "6bdf9a9d55afbe6c"
+       90102,
+       "ffc1c069db5ab987"
       ]
      ],
      "role": "tool"
@@ -170,7 +213,7 @@
    ]
   },
   {
-   "call": 2,
+   "call": 3,
    "kwargs": {
     "max_output_tokens": "4096",
     "temperature": "0.0"
@@ -210,8 +253,8 @@
      "parts": [
       [
        "tool_result",
-       202,
-       "7a93ab52f8d3ef90"
+       90102,
+       "54600bdfbd8b2bad"
       ]
      ],
      "role": "tool"
@@ -230,8 +273,8 @@
      "parts": [
       [
        "tool_result",
-       202,
-       "87461bd28027cf0b"
+       90102,
+       "aa6aae6b2e12c31c"
       ]
      ],
      "role": "tool"
@@ -250,8 +293,8 @@
      "parts": [
       [
        "tool_result",
-       202,
-       "87eff4f2d047f88a"
+       90102,
+       "8bdcd7d0023774b2"
       ]
      ],
      "role": "tool"
@@ -270,8 +313,8 @@
      "parts": [
       [
        "tool_result",
-       202,
-       "6bdf9a9d55afbe6c"
+       90102,
+       "ffc1c069db5ab987"
       ]
      ],
      "role": "tool"
@@ -363,7 +406,7 @@
    "tools": []
   },
   {
-   "call": 3,
+   "call": 4,
    "kwargs": {
     "max_output_tokens": "None",
     "temperature": "None",
@@ -481,7 +524,7 @@
    ]
   },
   {
-   "call": 4,
+   "call": 5,
    "kwargs": {
     "max_output_tokens": "None",
     "temperature": "None",
@@ -729,7 +772,7 @@
    ]
   },
   {
-   "call": 5,
+   "call": 6,
    "kwargs": {
     "max_output_tokens": "4096",
     "temperature": "0.0"
@@ -862,7 +905,7 @@
    "tools": []
   },
   {
-   "call": 6,
+   "call": 7,
    "kwargs": {
     "max_output_tokens": "None",
     "temperature": "None",
@@ -1020,7 +1063,7 @@
    ]
   },
   {
-   "call": 7,
+   "call": 8,
    "kwargs": {
     "max_output_tokens": "4096",
     "temperature": "0.0"
@@ -1113,7 +1156,7 @@
    "tools": []
   },
   {
-   "call": 8,
+   "call": 9,
    "kwargs": {
     "max_output_tokens": "None",
     "temperature": "None",
@@ -1241,7 +1284,7 @@
    ]
   },
   {
-   "call": 9,
+   "call": 10,
    "kwargs": {
     "max_output_tokens": "None",
     "temperature": "None",
@@ -1389,19 +1432,18 @@
    ]
   },
   {
-   "call": 10,
+   "call": 11,
    "kwargs": {
-    "max_output_tokens": "None",
-    "temperature": "None",
-    "tool_choice": "'auto'"
+    "max_output_tokens": "4096",
+    "temperature": "0.0"
    },
    "messages": [
     {
      "parts": [
       [
        "text",
-       1749,
-       "64cce57096ac79ac"
+       667,
+       "0d2f887474b27f22"
       ]
      ],
      "role": "system"
@@ -1430,8 +1472,8 @@
      "parts": [
       [
        "tool_result",
-       202,
-       "7a93ab52f8d3ef90"
+       90102,
+       "54600bdfbd8b2bad"
       ]
      ],
      "role": "tool"
@@ -1450,11 +1492,55 @@
      "parts": [
       [
        "tool_result",
-       202,
-       "87461bd28027cf0b"
+       90102,
+       "aa6aae6b2e12c31c"
       ]
      ],
      "role": "tool"
+    },
+    {
+     "parts": [
+      [
+       "text",
+       109,
+       "fed840289ce76151"
+      ]
+     ],
+     "role": "user"
+    }
+   ],
+   "model": "golden-model",
+   "response_format": null,
+   "tool_ids": [],
+   "tools": []
+  },
+  {
+   "call": 12,
+   "kwargs": {
+    "max_output_tokens": "None",
+    "temperature": "None",
+    "tool_choice": "'auto'"
+   },
+   "messages": [
+    {
+     "parts": [
+      [
+       "text",
+       1749,
+       "64cce57096ac79ac"
+      ]
+     ],
+     "role": "system"
+    },
+    {
+     "parts": [
+      [
+       "text",
+       88,
+       "ed9461952e552263"
+      ]
+     ],
+     "role": "assistant"
     },
     {
      "parts": [
@@ -1470,8 +1556,8 @@
      "parts": [
       [
        "tool_result",
-       202,
-       "87eff4f2d047f88a"
+       90102,
+       "8bdcd7d0023774b2"
       ]
      ],
      "role": "tool"
@@ -1537,8 +1623,8 @@
    ]
   }
  ],
- "captured_from": "60df52769cd4645a5d4911bc6b376bcdf6337a64",
- "captured_from_subject": "feat(session-log): the join script for a rollback and the agent prompt sentence about segments",
+ "captured_from": "fda084c5f16392a0e587787a8ae8e32f413bcb91",
+ "captured_from_subject": "feat(agent): tier-1 compaction prune keeps the eight newest tool outputs and names the re-fetch in its placeholder",
  "recaptures": [
   {
    "changed_turns": [
@@ -1615,12 +1701,22 @@
    "previous_captured_from": "be8f5271d10075d8bbb61698fe893f0594d57a5b",
    "previous_fixture_sha256": "676e6d56f6ed68b920f6392020477949d87768a81c09f03a54d8bca65f69d29e",
    "reason": "the workspace system prompt fragment names the segmented session log (messages.0001.jsonl, ...), so every prompt is longer"
+  },
+  {
+   "changed_turns": [
+    1,
+    2,
+    6
+   ],
+   "previous_captured_from": "60df52769cd4645a5d4911bc6b376bcdf6337a64",
+   "previous_fixture_sha256": "a7dc403cb04fc9e8c6b5e0f311d4186db51322c8cc2d36cf4df3a424e6d28c3d",
+   "reason": "tier-1 recency window (the eight newest tool outputs are never elided) plus the re-fetch placeholder wording: the scenario turns that seed fewer than eight tool results no longer prune (turn 1 is summarised, turn 2's tier-2 input keeps the raw results, the at-trigger boundary turn summarises and writes a marker)"
   }
  ],
  "turns": [
   {
    "file": {
-    "bytes": 361112,
+    "bytes": 451803,
     "lines": [
      {
       "len": 56,
@@ -1683,17 +1779,59 @@
       "sha": "11e040681e0d1385"
      },
      {
+      "len": 90690,
+      "record": "compaction_marker",
+      "seq": 1,
+      "sha": "44cdd4a2c62f9e34"
+     },
+     {
       "len": 65,
       "message": "assistant",
       "preview": "turn-1-ok",
       "sha": "f14fd9ebfee6c357"
      }
     ],
-    "markers": [],
-    "sha256": "4e57d7dee204de37c0df3e0a82dacc17b30b1987231aeaadee72f273352c674c"
+    "markers": [
+     {
+      "created_at": "<ts>",
+      "fixed_overhead_tokens": 3247,
+      "kept_tail": [
+       {
+        "len": 123,
+        "message": "assistant",
+        "preview": "<tool_call call_3>",
+        "sha": "7829fb4295f472b2"
+       },
+       {
+        "len": 90131,
+        "message": "tool",
+        "preview": "<tool_result call_3 90000 chars>",
+        "sha": "a26d5162f7081bb8"
+       },
+       {
+        "len": 70,
+        "message": "user",
+        "preview": "turn 1: go on",
+        "sha": "ffa2fdd0c314b319"
+       }
+      ],
+      "model": "golden-model",
+      "outcome": "summarised",
+      "replaced_from_seq": 1,
+      "replaced_to_seq": 0,
+      "seq": 1,
+      "summary_len": 51,
+      "summary_sha": "a207d3cd49d5e920",
+      "tokens_after": 25881,
+      "tokens_before": 93653,
+      "trigger_tokens": 82627,
+      "unreducible": null
+     }
+    ],
+    "sha256": "58118115b9e2f3a1e19eb29b03b1ef4c2228521063394e10be9d6928be3eb030"
    },
-   "llm_calls": 1,
-   "turn": "1-tier1-prune"
+   "llm_calls": 2,
+   "turn": "1-recent-window-summary"
   },
   {
    "file": {
@@ -2293,7 +2431,7 @@
   },
   {
    "file": {
-    "bytes": 317166,
+    "bytes": 454147,
     "lines": [
      {
       "len": 56,
@@ -2344,16 +2482,58 @@
       "sha": "03065b1fb91f393e"
      },
      {
+      "len": 136980,
+      "record": "compaction_marker",
+      "seq": 1,
+      "sha": "74fc45ec1124be4b"
+     },
+     {
       "len": 67,
       "message": "assistant",
       "preview": "boundary-ok",
       "sha": "f23e724c8c271beb"
      }
     ],
-    "markers": [],
-    "sha256": "316f241e9b0c0a9dc180aaba7e30ecd7bf9d99b1150692d8104d87cd0e010e63"
+    "markers": [
+     {
+      "created_at": "<ts>",
+      "fixed_overhead_tokens": 3247,
+      "kept_tail": [
+       {
+        "len": 123,
+        "message": "assistant",
+        "preview": "<tool_call call_2>",
+        "sha": "c0d0c5a2b8de5620"
+       },
+       {
+        "len": 90131,
+        "message": "tool",
+        "preview": "<tool_result call_2 90000 chars>",
+        "sha": "1d59aabbfa3407b5"
+       },
+       {
+        "len": 46353,
+        "message": "user",
+        "preview": "pppppppppppppppppppppppppppppppppppppppp",
+        "sha": "fbbf526795315f07"
+       }
+      ],
+      "model": "golden-model",
+      "outcome": "summarised",
+      "replaced_from_seq": 1,
+      "replaced_to_seq": 0,
+      "seq": 1,
+      "summary_len": 58,
+      "summary_sha": "2236f06b6874e343",
+      "tokens_after": 37453,
+      "tokens_before": 82627,
+      "trigger_tokens": 82627,
+      "unreducible": null
+     }
+    ],
+    "sha256": "4355056d47f63b5dc59cba46e494558e905c83c98b41a560ed7de05d351a1ca3"
    },
-   "llm_calls": 1,
+   "llm_calls": 2,
    "target_estimate": 82627,
    "turn": "6-exactly-at-the-trigger"
   }

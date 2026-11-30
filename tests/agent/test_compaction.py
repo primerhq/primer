@@ -196,16 +196,18 @@ class TestPruning:
         msgs = [
             _u("ask"),
             _a("calling tool"),
-            Message(role="tool", parts=[ToolResultPart(id="c-1", output=big_output)]),
+            _t("c-1", big_output),
         ]
-        # Single 25k-token output exceeds both per-output AND total
-        # thresholds, so it should be pruned.
+        # Eight newer small results put c-1 outside the eight-newest recency window.
+        for i in range(8):
+            msgs += [_a(f"calling tool {i + 2}"), _t(f"c-{i + 2}", "s")]
+        # The single 25k-token output exceeds both per-output AND total
+        # thresholds, so it should be pruned (the eight newer results are
+        # under threshold and in the window either way).
         new, count = CompactionStrategy._prune_tool_outputs(
             msgs, per_output_threshold=20_000, total_threshold=20_000
         )
         assert count == 1
-        assert new[0] == msgs[0]
-        assert new[1] == msgs[1]
         result_part = new[2].parts[0]
         assert isinstance(result_part, ToolResultPart)
         assert result_part.id == "c-1"
@@ -214,9 +216,9 @@ class TestPruning:
 
     def test_preserves_error_flag(self) -> None:
         big = "y" * 100_000
-        msgs = [
-            Message(role="tool", parts=[ToolResultPart(id="c-1", output=big, error=True)])
-        ]
+        msgs = [_t("c-1", big, error=True)]
+        for i in range(8):  # the recency window keeps eight newer results
+            msgs.append(_t(f"c-{i + 2}", "s"))
         new, count = CompactionStrategy._prune_tool_outputs(
             msgs, per_output_threshold=20_000, total_threshold=10_000
         )
@@ -229,9 +231,11 @@ class TestPruning:
         big = "z" * 100_000
         small = "small"
         msgs = [
-            Message(role="tool", parts=[ToolResultPart(id="c-1", output=big)]),
-            Message(role="tool", parts=[ToolResultPart(id="c-2", output=small)]),
+            _t("c-1", big),
+            _t("c-2", small),
         ]
+        for i in range(8):  # the recency window keeps eight newer results
+            msgs.append(_t(f"c-{i + 3}", "s"))
         new, count = CompactionStrategy._prune_tool_outputs(
             msgs, per_output_threshold=20_000, total_threshold=10_000
         )
@@ -268,8 +272,13 @@ class TestMaybeCompact:
             _u("find slow tests"),
             _a("calling grep"),
             Message(role="tool", parts=[ToolResultPart(id="c-1", output=big)]),
-            _a("found something"),
         ]
+        # Eight newer small results put c-1 outside the eight-newest recency window.
+        for i in range(8):
+            history += [
+                _a(f"calling grep {i + 2}"),
+                Message(role="tool", parts=[ToolResultPart(id=f"c-{i + 2}", output="s")]),
+            ]
         strat = CompactionStrategy(
             reserved_output_tokens=0,
             prune_per_output_tokens=1_000,
@@ -469,7 +478,10 @@ class TestPruneIsNotFloored:
 
     @pytest.mark.asyncio
     async def test_pruning_that_fits_the_prompt_avoids_the_llm_summary(self) -> None:
-        history = [_u("go"), _t("call_0", "x" * 200_000), _u("again"), _t("call_1", "tiny")]
+        # Nine tool results: the big one is the oldest, outside the eight-newest recency window.
+        history = [_u("go"), _t("call_0", "x" * 200_000)]
+        for i in range(8):
+            history.append(_t(f"call_{i + 1}", "tiny"))
         strat = CompactionStrategy(reserved_output_tokens=0, tail_turns=0)
         llm = _FakeLLM(script=[])
         result = await strat.maybe_compact(

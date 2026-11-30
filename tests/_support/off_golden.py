@@ -6,8 +6,10 @@ This module runs ONE scripted session on the real ``WorkspaceAgentExecutor`` ove
 workspace session, crossing every path the budget work touches, and records what a refactor could
 change without failing a unit test:
 
-* turn 1, TIER 1: four tool results over the per-output threshold and over the total threshold push
-  the history past the trigger and the strategy prunes them (prune-only, no summary);
+* turn 1, TIER 2 AFTER THE RECENT WINDOW: four tool results over the per-output threshold and over the
+  total threshold push the history past the trigger; all four sit inside the tier-1 recency window
+  (the eight newest tool outputs are never elided), so tier 1 prunes nothing and tier 2 summarises
+  the head and writes a marker;
 * turn 2, TIER 2: user turns that pruning cannot shrink force a full compaction (a summary and a
   marker);
 * turn 3, OVERFLOW REPLAY: the model rejects the turn with a context-overflow error, the executor
@@ -19,7 +21,9 @@ change without failing a unit test:
 * turns 5 and 6, THE BOUNDARY: two small sessions whose history estimate PLUS the fixed overhead (system
   prompt and tool schemas, which count against the trigger) is exactly one token under the trigger and
   exactly at it, so the end-to-end golden pins whether the trigger fires at ``<`` or ``<=``
-  (tier 1 is in memory, so the difference shows in the prompt: raw tool results, then placeholders).
+  (at it, the tier-1 recency window keeps the three seeded results -- fewer than eight tool outputs --
+  and tier 2 summarises and writes a marker; under it, nothing happens and the prompt carries the
+  raw results).
 
 For every turn it records the prompt of every LLM call, the markers, and the persisted
 ``messages.jsonl`` line by line and as a whole (timestamps and the session id are normalised: they
@@ -425,9 +429,11 @@ def trigger_tokens() -> int:
 async def boundary_turn(root: Path, llm: ScriptedLLM, name: str, delta: int) -> dict[str, Any]:
     """One turn on a fresh session whose history estimate plus the fixed overhead is EXACTLY ``trigger + delta`` tokens.
 
-    Three tool results over the per-output and total prune thresholds give tier 1 something to do; one
+    Three tool results over the per-output and total prune thresholds sit inside the tier-1 recency
+    window (the eight newest tool outputs are never elided), so tier 1 prunes nothing of them. One
     trailing user message of computed length pads the estimate to the target. Below the trigger nothing
-    happens and the prompt carries the raw results; at it, tier 1 prunes them in memory.
+    happens and the prompt carries the raw results; at it, tier 2 summarises the head and writes a
+    marker, so the summariser call is scripted.
     """
     backend, workspace, session = await open_session(root)
     try:
@@ -440,7 +446,12 @@ async def boundary_turn(root: Path, llm: ScriptedLLM, name: str, delta: int) -> 
         assert padding_tokens >= 1, "the seeded history is already past the target"
         await append_messages(workspace, session, user_message("p" * (4 * padding_tokens)))
         assert await _history_estimate(session) + fixed == target, "the padding must land the estimate exactly on the target"
-        llm.extend([Events(text_events("boundary-ok"))])
+        # At the trigger the compaction runs: tier 1 keeps the three seeded results (the recency
+        # window) and tier 2 summarises, so the summariser call is scripted; under the trigger the
+        # turn makes its single call alone.
+        steps = ([Events(text_events("boundary-summary")), Events(text_events("boundary-ok"))]
+                 if delta == 0 else [Events(text_events("boundary-ok"))])
+        llm.extend(steps)
         before = len(llm.calls)
         await run_turn(session, llm)
         path = joined_log(workspace, session)
@@ -495,13 +506,19 @@ async def run_scenario() -> dict[str, Any]:
         llm = ScriptedLLM()
         turns: list[dict[str, Any]] = []
 
-        # Turn 1, tier 1: 4 x ~22.5k-token tool results (total ~90k, over the 40k total and the 82.6k trigger).
+        # Turn 1, the recent window: 4 x ~22.5k-token tool results (total ~90k, over the 40k total and
+        # the 82.6k trigger). All four are inside the tier-1 recency window (the eight newest tool
+        # outputs are never elided), so tier 1 prunes nothing and tier 2 summarises the head (its call
+        # is the scripted first step).
         async def seed_1(workspace, session) -> None:
             for i in range(4):
                 await append_messages(workspace, session, *tool_round(i))
             await append_messages(workspace, session, user_message("turn 1: go on"))
 
-        turns.append(await recorded_turn(root, llm, "1-tier1-prune", seed_1, [Events(text_events("turn-1-ok"))]))
+        turns.append(await recorded_turn(
+            root, llm, "1-recent-window-summary", seed_1,
+            [Events(text_events("SUMMARY-1")), Events(text_events("turn-1-ok"))],
+        ))
 
         # Turn 2, tier 2: user text pruning cannot shrink. The history turn 1 leaves (its tool rounds and its
         # reply), then four big exchanges the model answered, then the input this turn answers: input the model

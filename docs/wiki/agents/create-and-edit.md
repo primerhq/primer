@@ -28,6 +28,9 @@ An agent row is created and edited through the `crud` and `system` agent tools, 
 - `system_prompt` - a list of strings, joined and rendered against the run's execution context. See [Prompt parts and the execution context](agents/prompts-and-parts).
 - `compaction_prompt` - optional list of strings steering how the session compacts this agent's history; empty falls back to the default.
 - `compaction_tool_access` - whether the compaction's summariser may call tools while it works.
+- `compaction_trigger_ratio` - fraction of the model's usable context (the context length minus the output reserve) at which compaction starts, in 0 to 1; `null` (the default) keeps the runtime default (0.9). A lower value compacts earlier.
+- `compaction_prune_per_output_tokens` - a tool output over this many estimated tokens is elided to a placeholder when the tier-1 compaction prune runs (the call and result are kept, and the model can re-invoke the tool for the full text); `null` keeps the runtime default (20000).
+- `compaction_prune_total_threshold` - the tier-1 prune runs only when the total tool-output size passes this many estimated tokens; `null` keeps the runtime default (40000). The eight newest tool outputs are never elided.
 - `allow_external_tools` - whether the agent may call tools the invoker provides from outside the session.
 - `use_workspace_instructions` - whether the agent reads the workspace's `agents.md` instructions; default `true`.
 - `response_format` - a JSON schema the final message must match; the session's persistent response format beats the agent's.

@@ -304,6 +304,12 @@ class CompactionStrategy:
     DEFAULT_PRUNE_PER_OUTPUT: int = 20_000
     DEFAULT_PRUNE_TOTAL_THRESHOLD: int = 40_000
     DEFAULT_SUMMARY_MAX_TOKENS: int = 4096
+    # The K newest tool outputs the tier-1 prune never elides: they are the
+    # working set the model is acting on, so eliding them would force a
+    # re-fetch on the very next round. The guard only removes candidates
+    # from the prune set, so it can keep more, never less - it is safe at
+    # the defaults.
+    DEFAULT_PRUNE_RECENT_KEEP: int = 8
 
     def __init__(
         self,
@@ -736,7 +742,13 @@ class CompactionStrategy:
         per_output_threshold: int,
         total_threshold: int,
     ) -> tuple[list[Message], int]:
-        """Replace oversized tool-result outputs with placeholder text."""
+        """Replace oversized tool-result outputs with placeholder text.
+
+        The K newest tool outputs (``DEFAULT_PRUNE_RECENT_KEEP``) are never
+        elided: they are the working set the model is acting on, and the
+        guard only removes candidates from the prune set, so it can keep
+        more, never less.
+        """
         result_token_estimates: list[tuple[int, int, int]] = []
         for mi, msg in enumerate(history):
             for pi, part in enumerate(msg.parts):
@@ -753,6 +765,15 @@ class CompactionStrategy:
             for (mi, pi, t) in result_token_estimates
             if t > per_output_threshold
         }
+        # The K newest tool outputs are never elided (see the docstring):
+        # they are the working set the model is acting on.
+        recent = {
+            (mi, pi)
+            for (mi, pi, _) in result_token_estimates[
+                -CompactionStrategy.DEFAULT_PRUNE_RECENT_KEEP:
+            ]
+        }
+        to_prune -= recent
         if not to_prune:
             return list(history), 0
 
@@ -765,8 +786,8 @@ class CompactionStrategy:
                 if (mi, pi) in to_prune and isinstance(part, ToolResultPart):
                     placeholder = (
                         f"[output of {len(part.output)} chars omitted by "
-                        "compaction; check the persisted history if you need "
-                        "the full text]"
+                        "compaction; re-invoke the tool to see the full "
+                        "text again]"
                     )
                     new_parts.append(
                         ToolResultPart(
