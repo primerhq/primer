@@ -67,7 +67,7 @@ async def test_describe_tool_reports_the_live_gate_and_the_right_door(authed_cli
     gated, direct = results
 
     assert gated["scoped_id"] == "misc__uuid_v4" and gated["call"]["via"] == "call_tool"
-    assert gated["call"]["example"]["toolset_id"] == "misc" and gated["call"]["example"]["tool_name"] == "uuid_v4"
+    assert gated["call"]["example"]["tool"] == "misc__uuid_v4" and "toolset_id" not in gated["call"]["example"]
     assert gated["approval"] == {"gated": True, "type": "required", "policy_id": policy_id}, gated["approval"]
     assert gated["reference"] == "reference/tools/misc/uuid_v4"
 
