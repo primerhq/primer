@@ -1746,7 +1746,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .md-body a { color: var(--accent); text-decoration: underline; }
 .md-body a:hover { text-decoration: none; }
 .md-body strong { color: var(--text); font-weight: 600; }
-.md-body em { color: var(--text);  }
+.md-body em { color: var(--text); font-style: italic; }
 
 .turn-body {
   padding: 4px 0 0 12px;
