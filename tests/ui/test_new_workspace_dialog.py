@@ -497,7 +497,7 @@ def test_a_failed_load_says_so_and_retries(ctx):
     status, env = envelope("GET", "/v1/workspace_templates/nope")
     ctx.eval(f"fail({json.dumps(KEY)}, {json.dumps(env)});")
     _mount(ctx)
-    assert "Couldn't load workspace templates." in ctx.eval("textOf(MR.find('nv-nw-load-error'))")
+    assert "Couldn't load workspace templates" in ctx.eval("textOf(MR.find('nv-nw-load-error'))")
     ctx.eval("MR.click('nv-nw-retry');")
     assert js(ctx, f"RES[{json.dumps(KEY)}].refetched") == 1
     assert js(ctx, "dialog().selector") is None
@@ -505,7 +505,7 @@ def test_a_failed_load_says_so_and_retries(ctx):
 
 def test_no_templates_offers_to_create_one(ctx):
     _mount(ctx, [])
-    assert ctx.eval("textOf(MR.find('nv-nw-empty'))").startswith("No workspace templates yet.")
+    assert ctx.eval("textOf(MR.find('nv-nw-empty'))").startswith("No workspace templates yet")
     button = js(ctx, "MR.find('nv-nw-create-template').props")
     assert button["data-verb"] == "template.create" and ctx.eval("textOf(nativeButton('nv-nw-create-template'))") == "Create a template"
     assert js(ctx, "dialog().selector") is None

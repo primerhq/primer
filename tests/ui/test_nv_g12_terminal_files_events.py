@@ -144,7 +144,7 @@ def test_the_files_error_state_replaces_the_empty_state_in_render() -> None:
     empty state."""
     src = _paths()["sidebar"]
     lines = src.splitlines()
-    idx = [k for k, l in enumerate(lines) if "This workspace has no files yet." in l][0]
+    idx = [k for k, l in enumerate(lines) if "This workspace has no files yet" in l][0]
     # The branch opener is the nearest line above that ends with "? (" (a wrapper div
     # may sit between it and the copy).
     opener = next(k for k in range(idx - 1, max(idx - 4, -1), -1) if lines[k].rstrip().endswith("? ("))
@@ -186,7 +186,7 @@ def _empty_commit_condition() -> str:
     lines = body.splitlines()
     # The committed RENDER line (stable across red/green; the branch's own
     # comment may also quote the copy), with the condition on the line above it.
-    idx = [k for k, l in enumerate(lines) if ">Empty commit.</div>" in l][0]
+    idx = [k for k, l in enumerate(lines) if ">Empty commit</div>" in l][0]
     cm = re.match(r"^\s*\{((?:commit\.data != null && )?!files\.length && [^{]*?)\? \($", lines[idx - 1])
     assert cm, f"the Empty-commit branch condition not found: {lines[idx - 1]!r}"
     return cm.group(1)

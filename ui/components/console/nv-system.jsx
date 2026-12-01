@@ -124,7 +124,7 @@ function NV_HealthCards() {
         : String(wp.in_flight == null ? "n/a" : wp.in_flight),
       sub: healthState === "stuck" ? "health check failing"
         : "of " + (wp.capacity == null ? "n/a" : wp.capacity) + " capacity",
-      tone: healthState === "stuck" ? "var(--red)" : "var(--blue)",
+      tone: healthState === "stuck" ? "var(--red)" : "var(--green)",
     },
     {
       k: "Sessions active",
@@ -132,7 +132,7 @@ function NV_HealthCards() {
         : String(activeSessions.data && activeSessions.data.total != null
           ? activeSessions.data.total : "…"),
       sub: sessionsState === "stuck" ? "list failing" : "running now",
-      tone: sessionsState === "stuck" ? "var(--red)" : "var(--violet)",
+      tone: sessionsState === "stuck" ? "var(--red)" : "var(--green)",
     },
     {
       k: "Attention",
@@ -241,12 +241,12 @@ function NV_WorkerFleet() {
         })}
         {!rows.length && workersState === "stuck" ? (
           <div className="nv-bind-empty" style={{ color: "var(--red)" }}>
-            Couldn't load workers — the list keeps failing (retrying).
+            Couldn't load workers: the list keeps failing (retrying).
           </div>
         ) : !rows.length && workersState === "loading" ? (
           <div className="nv-bind-empty">Loading…</div>
         ) : !rows.length ? (
-          <div className="nv-bind-empty">No workers registered.</div>
+          <div className="nv-bind-empty">No workers registered</div>
         ) : null}
       </div>
     </div>
@@ -762,17 +762,15 @@ function NV_AttentionEverywhere() {
   }
   return (
     <div data-testid="nv-sys-attention">
-      <div className="nv-sys-subtitle nv-sys-attn-title">
-        Needs a human — every workspace
-      </div>
+      <div className="nv-sys-subtitle">Needs a human, all workspaces</div>
       {pendingState === "stuck" ? (
         <div className="nv-bind-empty" style={{ color: "var(--red)" }}>
-          Couldn't load — the aggregate keeps failing (retrying).
+          Couldn't load: the aggregate keeps failing (retrying).
         </div>
       ) : !items.length && pendingState === "loading" ? (
         <div className="nv-bind-empty">Loading…</div>
       ) : !items.length ? (
-        <div className="nv-bind-empty">Nothing is waiting on a person.</div>
+        <div className="nv-bind-empty">Nothing is waiting on a person</div>
       ) : (
         <div className="nv-attn-list">
           {items.map(function (row, i) {
@@ -803,7 +801,7 @@ function NV_AttentionEverywhere() {
 
 function NV_SysDashboard() {
   return (
-    <div data-testid="nv-sys-dashboard">
+    <div className="nv-sys-dash" data-testid="nv-sys-dashboard">
       <div className="nv-plat-title nv-sys-title">Dashboard</div>
       <NV_HealthCards />
       <NV_SysSetupCard />

@@ -26,7 +26,7 @@ def test_the_empty_inbox_offers_to_start_a_session_and_opens_the_create_sheet(pa
 
     empty = page.get_by_test_id("nv-mob-ib-empty")
     expect(empty).to_be_visible(timeout=20_000)
-    expect(empty).to_contain_text("Nothing needs you right now.")
+    expect(empty).to_contain_text("Nothing needs you right now")
     expect(empty).to_contain_text("wait here")
 
     page.get_by_test_id("nv-mob-ib-start").click()

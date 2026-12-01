@@ -503,7 +503,7 @@ function NV_Palette() {
             autoFocus value={q}
             role="combobox"
             aria-activedescendant={flat.length ? NV_paletteRowId(flat[selIdx].key) : null}
-            placeholder="Type a verb, a session, a file, an entity…"
+            placeholder="Type a verb, a session, a file, an entity"
             onChange={function (ev) { setQ(ev.target.value); setSel(0); }}
             onKeyDown={onInputKey} />
           <kbd className="nv-kbd">esc</kbd>
@@ -599,7 +599,7 @@ function NV_Palette() {
           <PR_PagedNote list={con.workspacesList} noun="workspaces" testid="nv-palette-note:workspaces" />
         </div>
         <div className="nv-palette-foot">
-          ↑↓ select · ↵ run · frecency-ranked · one verb registry —
+          ↑↓ select · ↵ run · frecency-ranked · one verb registry:
           everything here is also a button somewhere
         </div>
       </div>

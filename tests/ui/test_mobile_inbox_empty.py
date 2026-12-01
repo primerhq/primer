@@ -57,7 +57,7 @@ def _texts(ctx) -> str:
 def test_an_empty_inbox_explains_itself_and_offers_to_start_a_session(panel) -> None:
     panel.eval("MR.mount(NV_MobileInboxPanel, { items: [], onResolved: function () {}, loaded: true, onStart: function () { __started += 1; } })")
     text = _texts(panel)
-    assert "Nothing needs you right now." in text
+    assert "Nothing needs you right now" in text
     assert "wait here" in text and "Start a session" in text, "it says what the Inbox is for, not only that it is empty"
     assert panel.eval("!!MR.find('nv-mob-ib-empty')") and panel.eval("!!MR.find('nv-mob-ib-start')")
 

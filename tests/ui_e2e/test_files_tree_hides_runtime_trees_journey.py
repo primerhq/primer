@@ -57,4 +57,4 @@ def test_the_files_rail_does_not_draw_the_runtime_folders(page: Page, base_url: 
     expect(page.get_by_test_id("nv-file:.tmp")).to_have_count(0)
     expect(page.get_by_test_id("nv-file:.state")).to_have_count(0)
     if not user_files:
-        expect(page.get_by_text("This workspace has no files yet.")).to_be_visible()
+        expect(page.get_by_text("This workspace has no files yet")).to_be_visible()

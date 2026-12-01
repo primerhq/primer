@@ -491,8 +491,10 @@ function NV_Rail(props) {
       ) : null}
       <div className="nv-rail-inbox" data-testid="nv-rail-inbox">
         <div className="nv-rail-section-head">
-          <span>Inbox — needs you</span>
-          <span className="nv-rail-count" title={SH_attentionTotal(inboxRes.data) > inboxItems.length ? "Showing the newest " + inboxItems.length : undefined}>{SH_attentionTotal(inboxRes.data)}</span>
+          <span>Needs you</span>
+          <span className="nv-rail-count"
+            style={{ color: SH_attentionTotal(inboxRes.data) > 0 ? "var(--attention)" : undefined }}
+            title={SH_attentionTotal(inboxRes.data) > inboxItems.length ? "Showing the newest " + inboxItems.length : undefined}>{SH_attentionTotal(inboxRes.data)}</span>
           <div style={{ flex: 1 }} />
           <button type="button" className="nv-rail-iconbtn" title="Create session"
             data-verb="session.create"
@@ -502,7 +504,7 @@ function NV_Rail(props) {
             }}>+</button>
         </div>
         {!inboxItems.length ? (
-          <div className="nv-rail-empty">Nothing needs you right now.</div>
+          <div className="nv-rail-empty">Nothing needs you right now</div>
         ) : null}
         {inboxItems.map(function (it) {
           var s = sessionsById[it.session_id];
@@ -555,7 +557,7 @@ function NV_Rail(props) {
         </div>
         {wsRes.error && !workspaces.length ? (
           <div className="nv-rail-empty" role="alert" data-testid="nv-rail-ws-error">
-            <div>Couldn't load the workspaces.</div>
+            <div>Couldn't load the workspaces</div>
             <div>{NV_errText(wsRes.error)}</div>
             <button type="button" className="nv-btn-secondary"
               data-testid="nv-rail-ws-retry" onClick={function () { wsRes.refetch(); }}>Retry</button>

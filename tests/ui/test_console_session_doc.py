@@ -196,10 +196,10 @@ def test_composer_placeholder_per_state():
     ternary = DOC[start:DOC.index("var valState", start)]
     assert 0 < len(ternary) < 700, "the slice is the ternary and nothing else"
     assert "placeholder={composerHint}" in DOC and "aria-label={composerHint}" in DOC
-    assert '"Send to reopen this session…"' in ternary
+    assert '"Send to reopen this session"' in ternary
     assert "props.running && !props.waitNote" in ternary
     assert '"Steer mid-run - queues to the turn boundary"' in ternary
-    assert '"Message " + (props.agentName || "agent") + "…"' in ternary
+    assert '"Message " + (props.agentName || "agent")' in ternary
 
     # agentName is threaded from the same agentId this file already
     # computes for the byline (session.binding.agent_id/graph_id) - not

@@ -306,7 +306,7 @@ function NV_CreateSessionOverlay() {
             <div className="nv-bind-menu" data-testid="nv-ns-bind-menu"
               onClick={function (ev) { ev.stopPropagation(); }}>
               <input className="nv-input nv-bind-search" autoFocus
-                value={q} placeholder="Type to search agents & graphs…"
+                value={q} placeholder="Type to search agents & graphs"
                 onChange={function (ev) { setQ(ev.target.value); }} />
               <div className="nv-bind-rows">
                 <div className="nv-bind-row"
@@ -347,7 +347,7 @@ function NV_CreateSessionOverlay() {
                 })}
                 {agents.error || graphs.error ? (
                   <div className="nv-bind-empty" role="alert" data-testid="nv-ns-bind-error">
-                    <div>Couldn't load the agents and graphs.</div>
+                    <div>Couldn't load the agents and graphs</div>
                     <div>{NV_errText(agents.error || graphs.error)}</div>
                     <button type="button" className="nv-btn-secondary"
                       data-testid="nv-ns-bind-retry"
@@ -744,7 +744,7 @@ function NV_CreateWorkspaceOverlay() {
   if (!template && templates.error && !templates.data) {
     body = (
       <div data-testid="nv-nw-load-error">
-        <Banner kind="error" title="Couldn't load workspace templates." detail={api.readRefusal(templates.error).message}
+        <Banner kind="error" title="Couldn't load workspace templates" detail={api.readRefusal(templates.error).message}
           actions={<Btn size="sm" icon="refresh" data-testid="nv-nw-retry" onClick={templates.refetch}>Retry</Btn>} />
       </div>
     );
@@ -753,7 +753,7 @@ function NV_CreateWorkspaceOverlay() {
   } else if (!template && !items.length) {
     body = (
       <div className="nv-bind-empty col" data-testid="nv-nw-empty" style={{ gap: 10, alignItems: "center" }}>
-        <div>No workspace templates yet.</div>
+        <div>No workspace templates yet</div>
         <Btn kind="primary" data-testid="nv-nw-create-template" data-verb="template.create" onClick={function () { setMaking(true); }}>Create a template</Btn>
       </div>
     );
@@ -1160,7 +1160,7 @@ function NV_LegacyOverlay(props) {
     return (
       <NV_OverlayPanel title={NV_OVERLAY_TITLES[name] || name}
         testid={"nv-overlay:" + name} onClose={con.closeOverlay}>
-        <div className="nv-bind-empty">This surface needs a different role.</div>
+        <div className="nv-bind-empty">This surface needs a different role</div>
       </NV_OverlayPanel>
     );
   }

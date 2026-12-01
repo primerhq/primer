@@ -2,7 +2,7 @@
 
 The shell's single "nv-workspaces" read (PR_usePagedResource, 15 s poll) records the failure, but the console context exposes only
 ``workspacesList: workspaces.data || null`` - the resource's error is dropped before it reaches any surface. The desktop rail maps the
-list with no empty or error branch (a silent empty box); the phone draws the confident "No workspaces yet." on the Spaces tab, the
+list with no empty or error branch (a silent empty box); the phone draws the confident "No workspaces yet" on the Spaces tab, the
 create-session sheet's workspace stage and the files-tab picker, whenever ``!workspaces.length``. Partial (refresh) failures DO speak
 (PR_pagedNote's list.error branch, stale-while-error keeps rows) - the gap is exactly the first-read / sustained-failure case.
 
@@ -52,7 +52,7 @@ def test_the_fix_keeps_the_workspace_tree_anchors():
     assert "workspacesList: workspaces.data || null" in SHELL, "the nv-shell workspaces context line moved"
     assert 'testid="nv-rail-ws-note"' in RAIL, "the rail workspace note testid moved"
     assert 'data-testid="nv-mob-ws-tree"' in MOBILE, "the mobile Spaces tree testid moved"
-    assert "No workspaces yet." in MOBILE, "the mobile empty text moved"
+    assert "No workspaces yet" in MOBILE, "the mobile empty text moved"
 
 
 # ---- G14-02: the read's error reaches the tree surfaces -----------------------------------------------------------------------
@@ -80,11 +80,11 @@ def test_the_rail_draws_an_error_state_with_a_retry_when_the_read_failed():
 
 
 def test_the_phone_spaces_tab_never_claims_empty_when_the_read_failed():
-    m = re.search(r'data-testid="nv-mob-ws-tree"[\s\S]*?No workspaces yet\.', MOBILE)
+    m = re.search(r'data-testid="nv-mob-ws-tree"[\s\S]*?No workspaces yet', MOBILE)
     assert m, "the Spaces tree block moved"
     region = m.group(0)
     assert re.search(r"con\.workspacesError \?[\s\S]*?data-testid=\"nv-mob-ws-error\"", region), (
-        "G14-02: the phone Spaces tab claims 'No workspaces yet.' when the read failed"
+        "G14-02: the phone Spaces tab claims 'No workspaces yet' when the read failed"
     )
     assert "NV_errText(con.workspacesError)" in region, "the Spaces error state must say the refusal through the one reader"
     assert "con.refetchWorkspaces" in region and "nv-mob-ws-retry" in region, "the Spaces error state must offer a Retry that refires the read"
@@ -92,11 +92,11 @@ def test_the_phone_spaces_tab_never_claims_empty_when_the_read_failed():
 
 
 def test_the_create_session_sheet_workspace_stage_never_claims_empty_when_the_read_failed():
-    m = re.search(r'data-testid="nv-mob-ns-workspace-list"[\s\S]*?No workspaces yet\.', MOBILE)
+    m = re.search(r'data-testid="nv-mob-ns-workspace-list"[\s\S]*?No workspaces yet', MOBILE)
     assert m, "the create-session sheet's workspace stage moved"
     region = m.group(0)
     assert re.search(r"props\.workspacesError \?[\s\S]*?data-testid=\"nv-mob-ns-workspaces-error\"", region), (
-        "G14-02: the create-session sheet's workspace stage claims 'No workspaces yet.' when the read failed"
+        "G14-02: the create-session sheet's workspace stage claims 'No workspaces yet' when the read failed"
     )
     assert "NV_errText(props.workspacesError)" in region
     assert "props.refetchWorkspaces" in region and "nv-mob-ns-workspaces-retry" in region
@@ -110,11 +110,11 @@ def test_the_create_session_sheet_workspace_stage_never_claims_empty_when_the_re
 
 
 def test_the_files_picker_never_claims_empty_when_the_read_failed():
-    m = re.search(r'data-testid="nv-mob-files-ws-list"[\s\S]*?No workspaces yet\.', MOBILE)
+    m = re.search(r'data-testid="nv-mob-files-ws-list"[\s\S]*?No workspaces yet', MOBILE)
     assert m, "the files-tab workspace picker moved"
     region = m.group(0)
     assert re.search(r"con\.workspacesError \?[\s\S]*?data-testid=\"nv-mob-files-ws-error\"", region), (
-        "G14-02: the files-tab picker claims 'No workspaces yet.' when the read failed"
+        "G14-02: the files-tab picker claims 'No workspaces yet' when the read failed"
     )
     assert "NV_errText(con.workspacesError)" in region
     assert "con.refetchWorkspaces" in region and "nv-mob-files-ws-retry" in region
@@ -291,13 +291,13 @@ def test_the_phone_spaces_tab_draws_the_refusal_and_a_retry_when_the_read_failed
     spaces.eval("CON.workspacesError = new window.primerApi.ApiError(" + json.dumps(_auth_err()) + "); MR.mount(NV_MobileSpaces, {});")
     _settle(spaces)
     assert spaces.eval("!!MR.find('nv-mob-ws-error')"), (
-        "G14-02: the phone Spaces tab claims 'No workspaces yet.' when the read failed"
+        "G14-02: the phone Spaces tab claims 'No workspaces yet' when the read failed"
     )
     text = spaces.eval("textOf(MR.find('nv-mob-ws-error'))")
     assert "Your session has ended; sign in again." in text, f"the error state must say the mapper's sentence: {text!r}"
     assert "auth_required" not in text
     all_text = " ".join(_js(spaces, "MR.texts()"))
-    assert "No workspaces yet." not in all_text, "the confident empty claim must not stand with the read failed"
+    assert "No workspaces yet" not in all_text, "the confident empty claim must not stand with the read failed"
     spaces.eval("MR.click('nv-mob-ws-retry');")
     assert spaces.eval("RETRIES") == 1, "the Retry must refire the shell's read"
 
@@ -309,4 +309,4 @@ def test_the_phone_spaces_tab_keeps_its_rows_when_a_refresh_failed(spaces):
     _settle(spaces)
     assert spaces.eval("MR.find('nv-mob-ws:w-1')") is not None
     assert not spaces.eval("!!MR.find('nv-mob-ws-error')"), "rows + a failed refresh is not an error screen"
-    assert "No workspaces yet." not in " ".join(_js(spaces, "MR.texts()"))
+    assert "No workspaces yet" not in " ".join(_js(spaces, "MR.texts()"))
