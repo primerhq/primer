@@ -264,6 +264,28 @@ def test_the_rail_says_its_lists_may_be_stale_after_three_failed_reads(rail):
     assert js(rail, "MR.find('nv-rail-stale')") is None, "a read that succeeds clears it"
 
 
+def test_the_inbox_count_is_muted_mono_while_it_is_zero(rail):
+    """Task 2: the count is an ordinary number - muted mono - while nothing waits; only an inline style
+    colours it, and it stays off at 0."""
+    rail.eval('MR.mount(NV_Rail, { selectedWorkspaceId: "w-0" });')
+    settle(rail)
+    assert js(rail, "(function () { var p = MR.findProp('className', 'nv-rail-count').props; return p.style && p.style.color || null; })()") is None
+    assert rail.eval("textOf(MR.findProp('className', 'nv-rail-count'))") == "0"
+
+
+def test_the_inbox_count_is_the_attention_color_when_something_waits(rail):
+    rail.eval(
+        "var __origFetch = window.primerApi.apiFetch;"
+        "window.primerApi.apiFetch = function (m, p) {"
+        'if (m === "GET" && p === "/yields/pending") return Promise.resolve({ total: 3, items: [] });'
+        "return __origFetch(m, p);"
+        "};")
+    rail.eval('MR.mount(NV_Rail, { selectedWorkspaceId: "w-0" });')
+    settle(rail)
+    assert js(rail, "(function () { var p = MR.findProp('className', 'nv-rail-count').props; return p.style && p.style.color || null; })()") == "var(--attention)"
+    assert rail.eval("textOf(MR.findProp('className', 'nv-rail-count'))") == "3"
+
+
 # ---- the palette ----------------------------------------------------------------------------------------------------------------------------------------
 
 

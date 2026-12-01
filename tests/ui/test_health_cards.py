@@ -63,10 +63,12 @@ def _compiled() -> str:
 def cards():
     made: list = []
 
-    def go(health: dict | None, sessions: dict | None = None) -> dict[str, tuple[str, str]]:
+    def go(health: dict | None, sessions: dict | None = None, attention: dict | None = None) -> dict[str, tuple[str, str]]:
         ctx = mini_react_context(_compiled(), _PRELUDE)
         made.append(ctx)
         ctx.eval(f"__data['nv-sys:health'] = {json.dumps(health)}; __data['nv-sys:sessions-active'] = {json.dumps(sessions)};")
+        if attention is not None:
+            ctx.eval(f"__data['nv-rail-inbox'] = {json.dumps(attention)};")
         ctx.eval("MR.mount(NV_HealthCards, {});")
         texts = json.loads(ctx.eval("JSON.stringify(MR.texts())"))
         assert len(texts) == 12, texts   # four cards of: name, value, sub-line
@@ -155,3 +157,34 @@ def test_the_dots_still_mean_what_they_meant_once_the_server_has_answered(cards)
     down = {**_HEALTH_OK, "scheduler": {"alive": False, "degraded": False}}
     cards(down, {"total": 0})
     assert cards.tones()["Scheduler"] == "var(--red)"
+
+
+def test_the_dots_are_one_green_when_the_reads_are_ready_and_healthy(cards) -> None:
+    """Task 2: a dot says state only - one kind of fact (healthy or running) is one colour. The blue the
+    worker-pool card and the violet the sessions card used to carry are gone."""
+    cards(_HEALTH_OK, {"total": 0})
+    tones = cards.tones()
+    assert tones["Scheduler"] == "var(--green)"
+    assert tones["Worker pool"] == "var(--green)"
+    assert tones["Sessions active"] == "var(--green)"
+
+
+def test_the_worker_and_sessions_dots_go_red_when_their_reads_are_stuck(cards) -> None:
+    """A failed read is a failed read: the worker-pool and sessions cards turn red the way the scheduler's does."""
+    cards(None, None)
+    # The stub resourceState answers only ready/loading; answer stuck, as the real hook does when a read
+    # keeps failing, and redraw.
+    cards.contexts[-1].eval("window.primerApi.resourceState = function (r) { return r.data ? 'ready' : 'stuck'; }; MR.rerender();")
+    tones = cards.tones()
+    assert tones["Worker pool"] == "var(--red)"
+    assert tones["Sessions active"] == "var(--red)"
+
+
+def test_the_attention_dot_is_muted_when_nothing_waits_and_the_attention_color_when_it_does(cards) -> None:
+    """The attention colour means 'needs a person': muted while nothing waits, the token the moment the aggregate says one does."""
+    cards(_HEALTH_OK, {"total": 0})
+    assert cards.tones()["Attention"] == "var(--text-4)", "no read answered yet: muted, not an alarm"
+    cards(_HEALTH_OK, {"total": 0}, attention={"total": 0, "items": []})
+    assert cards.tones()["Attention"] == "var(--text-4)", "an answered 0 is still muted"
+    cards(_HEALTH_OK, {"total": 0}, attention={"total": 3, "items": []})
+    assert cards.tones()["Attention"] == "var(--attention)", "something waits: the attention colour"
