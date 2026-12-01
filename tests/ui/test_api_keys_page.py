@@ -278,7 +278,7 @@ def test_a_blocked_fallback_copy_keeps_the_close_guard_armed(app):
     app.js("CONFIRM = false; " + ONE_TIME)
     app.click("copy-token-btn")
     app.settle()
-    assert "Copied!" not in app.text()
+    assert "Copied" not in app.text()
     app.js("LAST_MODAL.onClose()")
     app.settle()
     assert app.js("CLOSED") == 0 and len(app.data("LOG.confirms")) == 1

@@ -20,11 +20,10 @@ function PC_cardFor(klass, row, ctx) {
     subParts.push(flavorLabel);
   }
 
+  // The normal state says nothing: a provider that answers draws no status, only an unreachable one.
   let status = null;
-  if (klass.profiles && row.last_probe_at != null) {
-    status = row.last_probe_ok
-      ? { label: "reachable", tone: "ok" }
-      : { label: "unreachable", tone: "error" };
+  if (klass.profiles && row.last_probe_at != null && !row.last_probe_ok) {
+    status = { label: "unreachable", tone: "error" };
   }
 
   const rawFacts = [];
@@ -489,7 +488,7 @@ function ProviderCatalog({ initialClass, initialInstanceId, onNavigate }) {
           </div>
         ) : paged.visible.length === 0 ? (
           <div className="pc-filter-empty" data-testid="pc-filter-empty">
-            No providers match "{paged.q}".
+            No providers match "{paged.q}"
           </div>
         ) : (
           <PK_CardGrid testid="pc-cards">

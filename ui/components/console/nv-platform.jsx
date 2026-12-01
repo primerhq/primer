@@ -461,6 +461,8 @@ var NV_PLAT_PAGES = {
     card: function (row, con) {
       return {
         id: row.id, name: row.id, sub: row.tagline || row.description || "",
+        // no icon of its own: the page's wrench would repeat on every toolset card (unslop fix 4); the falsy path suppresses the NV_platCardProps fallback
+        icon: { path: null },
         badge: row.builtin ? "built in" : (row.kind || "registered"),
         // An MCP toolset's sign-in state first (mcp-auth.jsx), then toolsets.jsx's status: "unavailable" (red = unreachable, notes 3.1),
         // the Collections card's "Internal search: off" chip (a button that opens its dialog, for an admin) or "available" (revamp 06).

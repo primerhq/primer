@@ -412,7 +412,7 @@ function CT_MarkdownBody({ text }) {
   return (
     <details className="md-collapsible" open>
       <summary style={{ cursor: "pointer", fontSize: 11, color: "var(--text-3)", marginBottom: 6 }}>
-        Long response ({text.length.toLocaleString()} chars) — click to collapse
+        Long response ({text.length.toLocaleString()} chars): click to collapse
       </summary>
       {body}
     </details>

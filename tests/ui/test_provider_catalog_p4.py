@@ -1,6 +1,6 @@
 """Platform wave P4: provider-catalog.jsx consumes what the P2/P3
-backend waves built: reachable/unreachable status + error facts on PC_cardFor
-(virgin rows status-less).
+backend waves built: the unreachable status + error facts on PC_cardFor
+(virgin rows and reachable rows status-less).
 """
 
 from __future__ import annotations
@@ -28,9 +28,10 @@ def test_virgin_rows_render_no_reachability_badge() -> None:
     assert "last_probe_at != null" in fn or "last_probe_at == null" in fn
 
 
-def test_reachable_and_unreachable_are_derived_from_last_probe_ok() -> None:
+def test_only_an_unreachable_provider_says_so() -> None:
     fn = _card_for_src()
-    assert '"reachable"' in fn and '"unreachable"' in fn
+    assert '"unreachable"' in fn
+    assert '"reachable"' not in fn, "the normal state says nothing: no reachable status (unslop task 3)"
     assert "last_probe_ok" in fn
 
 

@@ -183,7 +183,7 @@ def test_draft_test_connect_shows_the_mandated_reachability_only_copy() -> None:
     test_box_start = src.index("function SSP_TestConnectBox(")
     test_box_end = src.index("\nfunction ", test_box_start + 1)
     test_box = src[test_box_start:test_box_end]
-    assert "test-connect available — this kind reports reachability, not a model list." in test_box
+    assert "test-connect available: this kind reports reachability, not a model list." in test_box
     assert "Test connection" in test_box
 
 

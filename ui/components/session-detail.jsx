@@ -325,7 +325,7 @@ function SessionLiveStream({ sid, wid, session, pushToast }) {
         {coalesced.length === 0 && (
           terminalRef.current ? (
             <div className="muted text-sm" style={{ padding: 16, textAlign: "center" }}>
-              Session ended — no recorded output at the session level.
+              Session ended: no recorded output at the session level.
               {isGraph ? " See the run view for per-node detail." : ""}
             </div>
           ) : (
@@ -334,7 +334,7 @@ function SessionLiveStream({ sid, wid, session, pushToast }) {
                 ? "Connecting to session stream…"
                 : wsState === "closed"
                   ? "Stream offline. No frames received or connection dropped."
-                  : "No frames yet — session has not started a turn."}
+                  : "No frames yet: session has not started a turn."}
             </div>
           )
         )}
@@ -563,13 +563,13 @@ function SD_GraphRunView({ gid, rid, wid, session, pushToast, onNodeSelect, hide
 // Short kind-aware descriptions shown in the inspector so the operator
 // knows what each node does without opening the graph editor.
 const SD_NODE_KIND_HINT = {
-  agent: "agent turn — runs an agent to completion",
-  begin: "begin — graph entry point",
-  end: "end — emits the graph's structured output",
-  tool_call: "tool call — invokes a single tool",
-  fan_out: "fan-out — spawns parallel branches",
-  fan_in: "fan-in — joins parallel branches",
-  graph: "subgraph — delegates to another graph",
+  agent: "agent turn: runs an agent to completion",
+  begin: "begin: graph entry point",
+  end: "end: emits the graph's structured output",
+  tool_call: "tool call: invokes a single tool",
+  fan_out: "fan-out: spawns parallel branches",
+  fan_in: "fan-in: joins parallel branches",
+  graph: "subgraph: delegates to another graph",
 };
 
 // Per-node turn-log tail (existing endpoint). Read-on-completion: polls
@@ -731,7 +731,7 @@ function SD_NodeInspector({ gid, rid, wid, session, node, graph, pushToast, hide
         {wid
           ? <SessionLiveStream sid={rid} wid={wid} session={session} pushToast={pushToast} />
           : <div className="muted text-sm" style={{ textAlign: "center", padding: 32}}>
-              Select a node to inspect it.
+              Select a node to inspect it
             </div>}
       </div>
     );
@@ -874,7 +874,7 @@ function AskUserPanel({ sid, sessionStatus, session, viewer, level, pushToast })
         `/sessions/${encodeURIComponent(sid)}/ask_user/respond`,
         { tool_call_id: tcid, response, ...gateBody },
       );
-      if (pushToast) pushToast({ kind: "success", title: "Response sent", detail: "Session resuming." });
+      if (pushToast) pushToast({ kind: "success", title: "Response sent", detail: "Session resuming" });
       setDraft("");
       pending.refetch();
     } catch (err) {
@@ -1073,7 +1073,7 @@ function SleepPanel({ sid, wid, session, viewer, level, pushToast }) {
             {Math.floor(remaining / 60).toString().padStart(2, "0")}:{Math.floor(remaining % 60).toString().padStart(2, "0")}
             <span className="muted text-sm" style={{ marginLeft: 6 }}>remaining</span>
           </div>
-          <div className="muted text-sm mono tabular">duration {duration}s · resume {resumeAt ? fmtDate(resumeAt).slice(11) : "—"}</div>
+          <div className="muted text-sm mono tabular">duration {duration}s · resume {resumeAt ? fmtDate(resumeAt).slice(11) : ""}</div>
         </div>
         <div style={{ height: 6, background: "var(--bg-2)", borderRadius: 3, overflow: "hidden" }}>
           <div style={{ width: `${pct}%`, height: "100%", background: "var(--amber)", transition: "width 1s linear" }}></div>

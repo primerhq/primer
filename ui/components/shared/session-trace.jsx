@@ -120,7 +120,7 @@ function SessionTracePanel({ sid, turnNo, sessionStatus }) {
         )}
         {!trace.loading && !data && (
           <div className="muted text-sm" style={{ padding: 10 }}>
-            No trace for this turn yet.
+            No trace for this turn yet
           </div>
         )}
         {data && (data.waits || []).length > 0 && (
@@ -138,7 +138,7 @@ function SessionTracePanel({ sid, turnNo, sessionStatus }) {
         )}
         {data && (data.children || []).length === 0 && (
           <div className="muted text-sm" style={{ padding: 10 }}>
-            This turn made no model or tool calls.
+            This turn made no model or tool calls
           </div>
         )}
         {data && (data.children || []).map(function (child, i) {

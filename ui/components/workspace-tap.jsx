@@ -457,9 +457,9 @@ function WorkspaceTap({ wid, sessionId, fillHeight }) {
             {connState === "connecting"
               ? "Connecting to tap stream…"
               : connState === "error"
-                ? "Stream error — EventSource will auto-reconnect."
+                ? "Stream error: EventSource will auto-reconnect."
                 : activeClasses.length === 0
-                  ? "All event classes filtered out — select at least one."
+                  ? "All event classes filtered out: select at least one."
                   : "Connected. Waiting for events…"}
           </div>
         )}
@@ -468,7 +468,7 @@ function WorkspaceTap({ wid, sessionId, fillHeight }) {
           var isOpen = !!expanded[key];
           var ts = ev.ts ? new Date(ev.ts) : null;
           // Minimal timestamp: HH:MM:SS (full ISO on hover).
-          var tsLabel = ts ? ts.toISOString().slice(11, 19) : "—";
+          var tsLabel = ts ? ts.toISOString().slice(11, 19) : "";
           var sid = ev.session_id || "";
           var sidShort = sid.length > 16 ? sid.slice(0, 8) + "…" + sid.slice(-4) : sid;
           var content = WTP_eventContent(ev);

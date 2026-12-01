@@ -124,7 +124,7 @@ def test_the_header_draws_filter_then_pager_then_action(kit) -> None:
 def test_the_filter_is_named_by_its_label_and_reports_typing(kit) -> None:
     kit.eval(f"MR.mount(PK_PageHeader, {HEADER}); MR.find('nv-plat-filter').props.onChange({{ target: {{ value: 'ab' }} }});")
     assert kit.eval("MR.find('nv-plat-filter').props['aria-label']") == "Filter agents"
-    assert kit.eval("MR.find('nv-plat-filter').props.placeholder") == "Filter…"
+    assert kit.eval("MR.find('nv-plat-filter').props.placeholder") == "Filter"
     assert js(kit, "CALLS") == [["filter", "ab"]]
 
 
@@ -287,18 +287,23 @@ def test_a_card_draws_title_subtitle_badge_status_and_at_most_three_facts(kit) -
     assert kit.eval('MR.find("pk-card-badge:p1").props.children') == "built in"
     tree = js(kit, 'MR.subtree("pk-card:p1")')
     classes = [e["className"] for e in tree]
-    assert classes.index("pk-card-title") < classes.index("pk-card-sub") < classes.index("pk-card-facts") < classes.index("pk-card-foot")
+    assert classes.index("pk-card-title") < classes.index("pk-card-sub") < classes.index("pk-card-facts") < classes.index("pk-card-open")
     assert [c for c in classes if c.startswith("pk-fact")] == ["pk-fact pk-fact-line", "pk-fact", "pk-fact-k", "pk-fact-v", "pk-fact pk-fact-line"]
 
 
-def test_a_card_icon_is_tinted_by_its_tone(kit) -> None:
+def test_a_card_icon_is_one_neutral_tile(kit) -> None:
+    """Every tile carried its own hue (a provider kind's colour) that meant nothing: one neutral surface, the icon in the muted text
+    colour, and no tone of its own (a tone a card still names is ignored)."""
     kit.eval('MR.mount(PK_Card, { id: "g", icon: { path: "M1 1h2", tone: "var(--violet)" }, title: "g", onOpen: rec("open") })')
     icon = [e for e in js(kit, 'MR.subtree("pk-card:g")') if "pk-card-icon" in e["className"].split()]
     assert len(icon) == 1
     kit.eval('var TILE = null; (function walk(n) { if (!n || typeof n !== "object") return; if (Array.isArray(n)) { n.forEach(walk); return; }'
              ' if (n.props && n.props.className === "pk-card-icon") TILE = n; walk(n.children); walk(n.out); })(MR.find("pk-card:g"));')
-    assert js(kit, "TILE.props.style") == {"color": "var(--violet)"}
+    assert kit.eval("TILE.props.style === undefined"), "no tone of its own: the tile is the one neutral surface"
     assert kit.eval('TILE.props["aria-hidden"]') == "true"
+    tile = declarations(css_body(".pk-card-icon"))
+    assert tile["background"] == "var(--bg-2)" and tile["color"] == "var(--text-3)"
+    assert not [r for r in css_rules() if any(sel == ".pk-card-icon::before" for sel in r[1])], "no tone wash behind the icon"
 
 
 def test_card_open_is_a_named_button_and_the_card_has_no_click(kit) -> None:
@@ -470,16 +475,29 @@ def test_a_card_with_no_menu_draws_no_menu_button(kit) -> None:
 
 def test_card_css_stretches_open_and_lifts_menu_and_status_above_it() -> None:
     assert declarations(css_body(".pk-card")).get("position") == "relative"
-    after = declarations(css_body(".pk-card-open::after"))
-    assert after.get("content") == '""' and after.get("position") == "absolute" and after.get("inset") == "0"
-    assert "pointer-events" not in after and "pointer-events" not in declarations(css_body(".pk-card-open"))
-    assert "position" not in declarations(css_body(".pk-card-open")), "a positioned Open would stretch over itself, not the card"
+    open = declarations(css_body(".pk-card-open"))
+    assert open.get("position") == "absolute" and open.get("inset") == "0", "the button itself is the stretch over the whole card"
+    assert "pointer-events" not in open
+    assert open.get("border") == "0" and open.get("background") == "transparent", "no chrome of its own: no border, no fill"
+    assert open.get("color") == "transparent", "no visible Open label box at the bottom of the card"
     for selector in (".pk-card-menu-btn", ".pk-card-menu-list", ".pk-card-status-btn"):
         d = declarations(css_body(selector))
         assert d.get("position") in ("relative", "absolute"), selector
         assert int(d.get("z-index", "0")) >= 1, f"{selector} must sit above the stretched Open"
     moved = [s for _at, selectors, body in css_rules() for s in selectors if s.startswith(".pk-") and TRANSFORM.search(body)]
     assert not moved, f"a kit rule that transforms makes a containing block of its own: {moved}"
+
+
+def test_the_card_hover_and_keyboard_focus_are_quiet_steps() -> None:
+    """The card is the target: hover is a surface step and a stronger border, and a keyboard focus on the stretched Open draws the ring on the
+    card itself (inside the palette), never a box of its own on the button."""
+    hover = declarations(css_body(".pk-card:hover"))
+    assert hover.get("background") == "var(--bg-hover)" and hover.get("border-color") == "var(--border-strong)"
+    ring = declarations(css_body(".pk-card:has(.pk-card-open:focus-visible)"))
+    assert ring.get("outline") == "2px solid var(--accent)" and ring.get("border-color") == "var(--border-strong)"
+    assert declarations(css_body(".pk-card-open:focus-visible")).get("outline") == "none", "the ring draws on the card, not the button"
+    foot = [r for r in css_rules() if any(sel == ".pk-card-foot" for sel in r[1])]
+    assert not foot, "the empty foot is gone: the card ends after its facts"
 
 
 def test_the_grid_is_full_width_auto_fill_240() -> None:
@@ -489,7 +507,6 @@ def test_the_grid_is_full_width_auto_fill_240() -> None:
     assert "max-width" not in grid
     card = declarations(css_body(".pk-card"))
     assert card["border-radius"] == "var(--r-12)" and card["box-shadow"] == "var(--pk-card-shadow)"
-    assert declarations(css_body(".pk-card-foot")).get("margin-top") == "auto", "Open lines up across a row"
     dark = declarations(css_body(':root[data-theme="dark"]'))
     light = declarations(css_body(':root[data-theme="light"]'))
     assert dark.get("--pk-card-shadow") and light.get("--pk-card-shadow")

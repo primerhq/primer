@@ -18,10 +18,10 @@
 
 (function () {
   const FLAG_META = {
-    y: { title: "yields — parks the run", color: "var(--amber)" },
+    y: { title: "yields: parks the run", color: "var(--amber)" },
     w: { title: "requires workspace", color: "var(--teal)" },
     r: { title: "role-gated", color: "var(--violet)" },
-    n: { title: "notifying — fire and forget", color: "var(--pink)" },
+    n: { title: "notifying: fire and forget", color: "var(--pink)" },
   };
 
   // Derive the active-flag set from a catalogue tool row.

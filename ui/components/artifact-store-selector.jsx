@@ -17,7 +17,7 @@ const AS_STORES_KEY = "as:stores";
 const AS_LABEL = "Store new files in";
 const AS_HELP = "New files go here. Files stored earlier stay where they are and can still be read.";
 const AS_NO_OTHER = "No other artifact store is registered. Register a filesystem or S3 store to send new files somewhere else.";
-const AS_NONE = "No artifact stores are registered.";
+const AS_NONE = "No artifact stores are registered";
 
 // What a person reads for a failed request: the server's sentence, else the HTTP title; never the machine code (codeAfterTitle: false).
 function AS_words(err) {

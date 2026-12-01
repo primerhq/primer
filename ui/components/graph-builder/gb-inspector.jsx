@@ -238,7 +238,7 @@ function GB_Inspector(props) {
                 path="/agents"
                 value={node.agent_id || ""}
                 onChange={(v) => patch({ agent_id: v })}
-                placeholder="Search agents…"
+                placeholder="Search agents"
                 testid="gb-agent-picker"
               />
             </GB_Section>
@@ -281,7 +281,7 @@ function GB_Inspector(props) {
         {node.kind === "graph" ? (
           <>
             <GB_Section title="Which graph">
-              <EntityPicker path="/graphs" value={node.graph_id || ""} onChange={(v) => patch({ graph_id: v })} placeholder="Search graphs…" testid="gb-graph-picker" />
+              <EntityPicker path="/graphs" value={node.graph_id || ""} onChange={(v) => patch({ graph_id: v })} placeholder="Search graphs" testid="gb-graph-picker" />
             </GB_Section>
             <GB_Section title="What it gets">
               <GB_RefEditor value={node.input_template || ""} onChange={(v) => patch({ input_template: v })} draft={draft} nodeId={node.id} readOnly={readOnly} sampleByExpr={sampleByExpr} label="What it gets" />
@@ -467,9 +467,9 @@ function GB_FanOutBody({ node, draft, dispatch, readOnly }) {
   const label = (id) => (candidates.find((n) => n.id === id) || {}).description || id;
 
   const KINDS = [
-    { id: "map", title: "One copy per item in a list", hint: "Six sections in, six writers out." },
-    { id: "broadcast", title: "The same step, N times", hint: "Five drafts of one brief, pick the best." },
-    { id: "tee", title: "Several different steps at once", hint: "Fact-check, SEO pass and tone pass in parallel." },
+    { id: "map", title: "One copy per item in a list", hint: "Six sections in, six writers out" },
+    { id: "broadcast", title: "The same step, N times", hint: "Five drafts of one brief, pick the best" },
+    { id: "tee", title: "Several different steps at once", hint: "Fact-check, SEO pass and tone pass in parallel" },
   ];
   const FAILS = [
     { id: "fail_fast", label: "Stop everything" },

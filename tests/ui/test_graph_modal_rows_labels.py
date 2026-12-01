@@ -97,7 +97,7 @@ def test_the_seed_rows_explanation_is_the_rows_help_so_the_group_is_described_by
 
 def test_the_hints_are_written_with_a_dash_escape_not_a_literal_dash() -> None:
     """A JSX attribute string does not process escapes, so the hint is an expression: ``hint={"... \\u2014 ..."}``."""
-    assert 'hint={"optional \\u2014 backend assigns if blank"}' in NEW_GRAPH
+    assert 'hint={"optional, the backend assigns one if blank"}' in NEW_GRAPH
 
 
 # ---------------------------------------------------------------------------

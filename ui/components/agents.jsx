@@ -14,18 +14,6 @@
 // top-level binding in this file is prefixed with AG_ to avoid name clashes
 // with providers.jsx (PROVIDER_FIELDS) and workspaces.jsx (WS_TERMINAL).
 
-const AG_PROVIDER_COLORS = {
-  openai: "var(--green)",
-  anthropic: "var(--accent)",
-  voyageai: "var(--blue)",
-  cohere: "var(--violet)",
-  ollama: "var(--amber)",
-  google: "var(--blue)",
-  gemini: "var(--blue)",
-  huggingface: "var(--amber)",
-  openresponses: "var(--green)",
-};
-
 function _agToastErr(pushToast, fallbackTitle) {
   return (err) => {
     if (typeof pushToast !== "function") return;
@@ -143,7 +131,7 @@ function AgentsPage({ onOpen, pushToast, startCreate }) {
           <input
             className="input"
             aria-label="Filter agents"
-            placeholder="Filter agents…"
+            placeholder="Filter agents"
             value={textFilter}
             onChange={(e) => setTextFilter(e.target.value)}
             onFocus={() => { filterFocused.current = true; }}
@@ -171,23 +159,20 @@ function AgentsPage({ onOpen, pushToast, startCreate }) {
         ) : (
           <CardList
             items={filtered}
-            empty={items.length === 0 ? "No agents yet." : "No agents match."}
+            empty={items.length === 0 ? "No agents yet" : "No agents match"}
             renderCard={(a) => {
               const profileId = a.model?.profile_id;
               const profile = profileById[profileId];
               const providerId = profile?.provider_id;
               const modelName = profile?.model_name;
-              const provider = (providers.data?.items ?? []).find((p) => p.id === providerId);
-              const vendorColor = AG_PROVIDER_COLORS[provider?.provider] || "var(--text-3)";
               const status = perRowStatus[a.id];
               const sessionCount = perRowSessions[a.id];
-              const statusPill = status == null
+              // The normal state says nothing: a healthy agent carries no pill, only issues and probe errors do (unslop task 3).
+              const statusPill = status == null || status.ok === true
                 ? null
-                : status.ok === true
-                  ? <span className="pill pill-ended"><span className="dot"></span>ok</span>
-                  : status.ok === false
-                    ? <span className="pill pill-failed"><span className="dot"></span>{(status.issues || []).length} issue{(status.issues || []).length === 1 ? "" : "s"}</span>
-                    : <span className="muted" title={status.error}>err</span>;
+                : status.ok === false
+                  ? <span className="pill pill-failed"><span className="dot"></span>{(status.issues || []).length} issue{(status.issues || []).length === 1 ? "" : "s"}</span>
+                  : <span className="muted" title={status.error}>err</span>;
               const metaParts = [];
               metaParts.push(`${(a.tools ?? []).length} tool${(a.tools ?? []).length === 1 ? "" : "s"}`);
               if (sessionCount != null) metaParts.push(`${sessionCount} session${sessionCount === 1 ? "" : "s"}`);
@@ -196,7 +181,7 @@ function AgentsPage({ onOpen, pushToast, startCreate }) {
                   title={a.id}
                   subtitle={profileId
                     ? <span className="mono">
-                        <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", background: vendorColor, marginRight: 6 }}></span>
+                        <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", background: "var(--text-3)", marginRight: 6 }}></span>
                         {profileId}{providerId ? <span className="muted"> · {providerId}/{modelName}</span> : <span className="muted"> · (missing profile)</span>}
                       </span>
                     : <span className="muted">(unconfigured)</span>}
@@ -247,8 +232,6 @@ function AgentsPage({ onOpen, pushToast, startCreate }) {
               const profile = profileById[profileId];
               const providerId = profile?.provider_id;
               const modelName = profile?.model_name;
-              const provider = (providers.data?.items ?? []).find((p) => p.id === providerId);
-              const vendorColor = AG_PROVIDER_COLORS[provider?.provider] || "var(--text-3)";
               const status = perRowStatus[a.id];
               const sessionCount = perRowSessions[a.id];
               return (
@@ -260,12 +243,12 @@ function AgentsPage({ onOpen, pushToast, startCreate }) {
                     <SHR_AccessMarkers access={a.access} me={meId} names={ownerNames} />
                   </td>
                   <td className="muted text-sm" style={{ maxWidth: 320, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {a.description || <span style={{ color: "var(--text-4)" }}>—</span>}
+                    {a.description || ""}
                   </td>
                   <td className="mono text-sm">
                     {profileId
                       ? <>
-                          <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", background: vendorColor, marginRight: 6 }}></span>
+                          <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", background: "var(--text-3)", marginRight: 6 }}></span>
                           {profileId}{providerId ? <span className="muted"> · {providerId}/{modelName}</span> : <span className="muted"> · (missing profile)</span>}
                         </>
                       : <span className="muted">(unconfigured)</span>}
@@ -282,7 +265,7 @@ function AgentsPage({ onOpen, pushToast, startCreate }) {
                     {status == null ? (
                       <span className="muted">…</span>
                     ) : status.ok === true ? (
-                      <span className="pill pill-ended"><span className="dot"></span>ok</span>
+                      null
                     ) : status.ok === false ? (
                       <span className="pill pill-failed"><span className="dot"></span>{(status.issues || []).length} issue{(status.issues || []).length === 1 ? "" : "s"}</span>
                     ) : (
@@ -423,7 +406,7 @@ function AG_SessionsPanel({ agentId }) {
                     {s.id || s.session_id}
                   </span>
                   <span className="muted text-sm">
-                    {s.created_at ? relativeTime((Date.now() - new Date(s.created_at).getTime()) / 1000) : "—"}
+                    {s.created_at ? relativeTime((Date.now() - new Date(s.created_at).getTime()) / 1000) : ""}
                   </span>
                 </div>
               ))}
@@ -479,7 +462,7 @@ function AG_ManagedSummary({ existing }) {
     <dl className="col" style={{ gap: 10, marginTop: 14, marginBottom: 0 }}>
       <div><dt className="field-label">Name</dt><dd className="mono" style={{ margin: 0 }}>{existing.id}</dd></div>
       <div><dt className="field-label">Description</dt><dd style={{ margin: 0 }}>{existing.description}</dd></div>
-      <div><dt className="field-label">Model profile</dt><dd className="mono" style={{ margin: 0 }}>{existing.model?.profile_id || "\u2014"}</dd></div>
+      <div><dt className="field-label">Model profile</dt><dd className="mono" style={{ margin: 0 }}>{existing.model?.profile_id || ""}</dd></div>
       <div><dt className="field-label">Tools</dt><dd style={{ margin: 0 }}>{(existing.tools || []).length} registered</dd></div>
     </dl>
   );
@@ -1481,7 +1464,7 @@ function AgentDetail({ agentId, pushToast, openMemory }) {
       },
       onError: (err) => {
         if (err.status === 409) {
-          setDeleteError(err.detail || err.title || "Cannot delete — referenced by other entities");
+          setDeleteError(err.detail || err.title || "Cannot delete: referenced by other entities");
         } else if (typeof pushToast === "function") {
           pushToast({
             kind: "error",
@@ -1610,7 +1593,7 @@ function AgentDetail({ agentId, pushToast, openMemory }) {
           <ul>
             <li>Removes the agent row from storage.</li>
             <li>Any session bound to this agent that is still running will fail on the next turn-claim.</li>
-            <li>DELETE is NOT idempotent — a second DELETE returns 404 (app spec §5).</li>
+            <li>DELETE is NOT idempotent. A second DELETE returns 404 (app spec §5).</li>
           </ul>
         </Modal>
       )}
@@ -1775,7 +1758,7 @@ function AG_ReferencesPanel({ agent }) {
             <a
               onClick={() => profileId && navigate("/providers", { class: "llm" })}
               style={{ cursor: profileId ? "pointer" : "default" }}
-            >{profileId || "—"}</a>
+            >{profileId || ""}</a>
             {profile.data ? (
               <span className="muted text-sm"> · {profile.data.model_name}</span>
             ) : null}
@@ -1803,7 +1786,7 @@ function AG_ReferencesPanel({ agent }) {
               }}
               style={{ cursor: providerId ? "pointer" : "default" }}
               data-testid="ag-ref-provider-link"
-            >{providerId || "—"}</a>
+            >{providerId || ""}</a>
           </span>
           {provider.loading ? (
             <span className="muted text-sm">checking…</span>
@@ -1878,7 +1861,7 @@ function AG_ToolsetRefRow({ tsId, registeredCount, navigate }) {
       {tools.loading ? (
         <span className="muted text-sm">…</span>
       ) : t711 ? (
-        <span className="pill pill-failed" title="T0711 — MCP-HTTP server unreachable"><span className="dot"></span>T0711</span>
+        <span className="pill pill-failed" title="T0711: MCP-HTTP server unreachable"><span className="dot"></span>T0711</span>
       ) : tools.error ? (
         <span className="pill pill-failed"><span className="dot"></span>err</span>
       ) : (
@@ -2025,7 +2008,7 @@ function AG_NewSessionModal({ onClose, defaultAgentId, pushToast }) {
           rows={4}
           value={instructions}
           onChange={(e) => setInstructions(e.target.value)}
-          placeholder="Tell the agent what to do…"
+          placeholder="Tell the agent what to do"
         />
       </div>
       <div className="field">
@@ -2037,7 +2020,7 @@ function AG_NewSessionModal({ onClose, defaultAgentId, pushToast }) {
           />
           <span>auto_start</span>
         </label>
-        <div className="field-help">If unchecked, the session is created but not handed to a worker — useful for staging.</div>
+        <div className="field-help">If unchecked, the session is created but not handed to a worker, useful for staging.</div>
       </div>
     </Modal>
   );

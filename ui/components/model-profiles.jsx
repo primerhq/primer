@@ -351,7 +351,7 @@ function MP_profileCard(row) {
     // ACL-P4-T7: who can use it, from the row's access (Public / N people /
     // Admins only); the badge names the kind, the status names the access.
     status: row.access ? { label: window.SHR_useBadge(row.access), tone: "muted" } : null,
-    icon: single ? { path: MP_ICON_SINGLE, tone: "var(--text-2)" } : { path: MP_ICON_AGGREGATED, tone: "var(--accent)" },
+    icon: single ? { path: MP_ICON_SINGLE } : { path: MP_ICON_AGGREGATED },
     facts: facts,
   };
 }

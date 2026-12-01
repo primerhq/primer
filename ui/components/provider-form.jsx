@@ -158,7 +158,7 @@ function PC_Field({ field, value, onChange, disabled }) {
       <span className="pc-field-label">
         <span className="pc-field-label-main">{field.label}</span>
         {isSecret ? (
-          <span className="pc-field-label-annotation muted">secret — masked on read</span>
+          <span className="pc-field-label-annotation muted">secret: masked on read</span>
         ) : null}
         {field.required ? <em className="req"> *</em> : null}
       </span>

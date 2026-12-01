@@ -23,7 +23,7 @@
 // Relative-time formatter — matches the api_tokens.jsx implementation
 // so the "last edited" caption reads the same in both consoles.
 function MC_relTime(iso) {
-  if (!iso) return "—";
+  if (!iso) return "";
   const t = typeof iso === "string" ? Date.parse(iso) : (iso instanceof Date ? iso.getTime() : NaN);
   if (!Number.isFinite(t)) return iso;
   const diffMs = t - Date.now();
@@ -417,7 +417,7 @@ function MC_EndpointPanel({ exposure, availableItems }) {
         <div style={{ marginLeft: "auto" }}>
           Last edited{" "}
           <span className="mono" style={{ color: "var(--text)" }}>
-            {row && row.updated_by ? row.updated_by : "—"}
+            {row && row.updated_by ? row.updated_by : ""}
           </span>{" "}
           <span title={row && row.updated_at ? row.updated_at : ""}>
             {MC_relTime(row && row.updated_at)}
@@ -648,7 +648,7 @@ function MC_ToolsPanel({ exposure, available }) {
           style={{ width: 200 }}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search tool or description…"
+          placeholder="Search tool or description"
           data-testid="mcp-tool-search"
         />
         <div
@@ -781,12 +781,12 @@ function MC_ToolsPanel({ exposure, available }) {
       )}
       {!available.loading && !available.error && visibleItems.length === 0 && items.length > 0 && (
         <div className="muted text-sm" style={{ padding: 32, textAlign: "center" }}>
-          No tools match the current filters.
+          No tools match the current filters
         </div>
       )}
       {!available.loading && !available.error && items.length === 0 && (
         <div className="muted text-sm" style={{ padding: 32, textAlign: "center" }}>
-          No exposable tools are available.
+          No exposable tools are available
         </div>
       )}
 
@@ -898,7 +898,7 @@ function MC_ToolsPanel({ exposure, available }) {
                     }}
                     title={it.description || ""}
                   >
-                    {it.description || <span className="muted">—</span>}
+                    {it.description || ""}
                   </td>
                   <td style={{ padding: "6px 12px" }}>
                     <window.primerApi.CapabilityBadges tool={it}

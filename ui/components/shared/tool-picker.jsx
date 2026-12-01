@@ -212,7 +212,7 @@ function ToolPicker({ selected, onChange, pageSize, mode }) {
           <input
             className="input"
             aria-label="Search the tool catalog"
-            placeholder="Search the catalog…"
+            placeholder="Search the catalog"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             data-testid="tool-picker-filter"
@@ -258,7 +258,7 @@ function ToolPicker({ selected, onChange, pageSize, mode }) {
         <div className="muted text-sm" style={{ padding: 16, textAlign: "center" }} data-testid="tool-picker-empty">
           {selectedOnly
             ? `No selected tools${filter ? " match the filter." : "."}`
-            : filter ? "No tools match the filter." : "No toolsets available."}
+            : filter ? "No tools match the filter" : "No toolsets available"}
         </div>
       )}
       {unavailableToolsets.length > 0 && (
@@ -323,7 +323,7 @@ function ToolPicker({ selected, onChange, pageSize, mode }) {
       {flatTools.length > 0 && (
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 8, fontSize: 12, color: "var(--text-3)" }}>
           <span className="tabular">
-            {flatTools.length === 0 ? 0 : pageStart + 1}–{pageEnd} of {flatTools.length}
+            {flatTools.length === 0 ? 0 : pageStart + 1}-{pageEnd} of {flatTools.length}
           </span>
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <Btn size="sm" kind="ghost" icon="chevron-left" disabled={page === 1}

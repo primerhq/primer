@@ -45,7 +45,8 @@ function TS_toolsetCardStatus(row, con) {
     }
     return status;
   }
-  return { label: "available", tone: "ok" };
+  // The normal state says nothing: only an exception carries a status.
+  return null;
 }
 
 const TS_TABS = [
@@ -53,14 +54,6 @@ const TS_TABS = [
   { id: "tools", label: "Tools", icon: "tools" },
   { id: "sessions", label: "Sessions", icon: "zap" },
 ];
-
-const TS_KIND_COLORS = {
-  mcp_stdio: "var(--accent)",
-  mcp_http: "var(--blue)",
-  mcp_sse: "var(--violet)",
-  web: "var(--amber)",
-  system: "var(--text-2)",
-};
 
 function _tsToastErr(pushToast, fallbackTitle) {
   return (err) => {
@@ -132,7 +125,7 @@ function ToolsetsPage({ pushToast }) {
           <input
             className="input"
             aria-label="Filter toolsets"
-            placeholder="Filter toolsets…"
+            placeholder="Filter toolsets"
             value={textFilter}
             onChange={(e) => setTextFilter(e.target.value)}
           />
@@ -168,7 +161,7 @@ function ToolsetsPage({ pushToast }) {
         ) : (
           <CardList
             items={filtered}
-            empty="No toolsets match."
+            empty="No toolsets match"
             renderCard={(t) => {
               const kindLabel = t.builtin ? "built-in" : "user";
               const kindColor = t.builtin ? "var(--blue)" : "var(--accent)";
@@ -408,7 +401,7 @@ function TS_ConnectResult({ row, isEdit, probing, probe }) {
   return (
     <div style={{ padding: "4px 2px" }} data-testid="toolset-connect-result">
       <div className="field-help" style={{ marginBottom: 12 }}>
-        {isEdit ? "Saved" : "Registered"} <span className="mono">{row.id}</span> — checking the connection.
+        {isEdit ? "Saved" : "Registered"} <span className="mono">{row.id}</span>: checking the connection.
       </div>
       {probing && (
         <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "14px 12px", background: "var(--bg-2)", borderRadius: 8 }}>
@@ -443,7 +436,7 @@ function TS_ConnectResult({ row, isEdit, probing, probe }) {
             </React.Fragment>
           ) : null}
           <div className="field-help" style={{ marginTop: 8 }}>
-            The toolset is saved, but its tools stay unavailable until it connects. Double-check the URL/command — if Primer runs in a container, <span className="mono">localhost</span> is the container, not your host (try the host IP or <span className="mono">host.docker.internal</span>).
+            The toolset is saved, but its tools stay unavailable until it connects. Double-check the URL/command: if Primer runs in a container, <span className="mono">localhost</span> is the container, not your host (try the host IP or <span className="mono">host.docker.internal</span>).
           </div>
         </div>
       )}
@@ -705,7 +698,7 @@ function TS_NewToolsetModal({ onClose, onCreate, pushToast, existing }) {
             {unreachable.message}
           </div>
           <div className="field-help" style={{ marginTop: 8 }}>
-            The create was blocked because the MCP endpoint could not be reached. Fix the URL/headers and try again — or create it anyway and its tools will stay unavailable until it connects.
+            The create was blocked because the MCP endpoint could not be reached. Fix the URL/headers and try again, or create it anyway and its tools will stay unavailable until it connects.
           </div>
           <div style={{ marginTop: 10 }}>
             <Btn
@@ -726,7 +719,7 @@ function TS_NewToolsetModal({ onClose, onCreate, pushToast, existing }) {
           </div>
         </div>
       )}
-      <FormField label="ID" hint={isEdit ? "locked \u2014 id cannot change after create" : "optional \u2014 backend assigns if blank"} err={fieldErrors["body.id"]}>
+      <FormField label="ID" hint={isEdit ? "locked: id cannot change after create" : "optional, the backend assigns one if blank"} err={fieldErrors["body.id"]}>
         <input
           className="input"
           data-testid="toolset-id-input"
@@ -871,7 +864,7 @@ function TS_KvEditor({ label, hint, pairs, onChange, keyPlaceholder, valuePlaceh
   const add = () => onChange([...pairs, { key: "", value: "" }]);
   return (
     <FormField label={label} hint={hint}>
-      {pairs.length === 0 && <div className="field-help muted">— none —</div>}
+      {pairs.length === 0 && <div className="field-help muted">none</div>}
       {pairs.map((p, i) => (
         <div key={i} style={{ display: "flex", gap: 6, marginTop: 4 }}>
           <input
@@ -1131,14 +1124,14 @@ function ToolsetDetail({ toolsetId, pushToast }) {
             <Banner
               kind="error"
               title={cascadeError.title || "Delete blocked"}
-              detail={cascadeError.detail || cascadeError.message || "Cascade conflict — a ToolApprovalPolicy still references this toolset. Disable or delete it first."}
+              detail={cascadeError.detail || cascadeError.message || "Cascade conflict: a ToolApprovalPolicy still references this toolset. Disable or delete it first."}
             />
           )}
           <ul>
             <li>Removes the toolset row from storage.</li>
             <li>Any agent referencing this toolset will fail at next session-open with a config error.</li>
-            <li>A ToolApprovalPolicy referencing this toolset will block the delete with 409 — resolve it first.</li>
-            <li>DELETE is NOT idempotent on entities — a second DELETE returns 404 (app spec §5).</li>
+            <li>A ToolApprovalPolicy referencing this toolset will block the delete with 409. Resolve it first.</li>
+            <li>DELETE is NOT idempotent on entities. A second DELETE returns 404 (app spec §5).</li>
           </ul>
         </Modal>
       )}
@@ -1208,7 +1201,7 @@ function TS_ConfigTab({ ts, pushToast }) {
             <>Managed by harness <span className="mono">{ts.harness_id}</span>. Update the harness instead.</>
           ) : (
             <>
-              PUT-replace edit via the form. Provider <span className="mono">{ts?.provider || "—"}</span>
+              PUT-replace edit via the form. Provider <span className="mono">{ts?.provider || ""}</span>
               {transport && <> · transport <span className="mono">{transport}</span></>}
             </>
           )}
@@ -1348,7 +1341,7 @@ function TS_ToolsTab({ id, ts, pushToast, onInvalidate }) {
             return (
               <tr key={tool.id || toolName || i}>
                 <td className="mono">{tool.id || toolName}</td>
-                <td className="muted text-sm" style={{ fontSize: 11 }}>{tool.description || tool.desc || "—"}</td>
+                <td className="muted text-sm" style={{ fontSize: 11 }}>{tool.description || tool.desc || ""}</td>
                 <td><CapabilityBadges tool={tool} testid={`toolset-tool-badges-${tool.id || toolName}`} /></td>
                 <td>
                   {policy ? (
@@ -1365,7 +1358,7 @@ function TS_ToolsTab({ id, ts, pushToast, onInvalidate }) {
                       ⓘ approval: {policy.approval?.type || "required"}
                     </span>
                   ) : (
-                    <span className="muted text-sm">—</span>
+                    <span className="muted text-sm"></span>
                   )}
                 </td>
               </tr>
@@ -1463,8 +1456,8 @@ function TS_SessionsTab({ id }) {
                 <tr key={s.id} onClick={() => navigate("/sessions/" + s.id, { workspace_id: s.workspace_id })} style={{ cursor: "pointer" }}>
                   <td><span className={`pill pill-${_tsPillCls(s.status)}`}><span className="dot"></span>{s.status}</span></td>
                   <td className="mono">{s.id}</td>
-                  <td className="mono">{s.binding?.agent_id || "—"}</td>
-                  <td className="mono muted">{s.workspace_id || "—"}</td>
+                  <td className="mono">{s.binding?.agent_id || ""}</td>
+                  <td className="mono muted">{s.workspace_id || ""}</td>
                 </tr>
               ))}
             </tbody>

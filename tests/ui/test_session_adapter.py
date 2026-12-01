@@ -133,7 +133,7 @@ def test_sa_to_transcript_maps_records_via_mini_racer() -> None:
     assert ctx.eval("out[1].label") == "n1 · enter"
     assert ctx.eval("out[1].nodeId") == "n1"
     assert ctx.eval("out[2].kind") == "divider"
-    assert ctx.eval("out[2].label") == "— invocation 3 —"
+    assert ctx.eval("out[2].label") == "invocation 3"
     # A DONE record maps to Message()'s own "done" kind (a slim lifecycle row
     # that carries the turn's trace button), not a generic "lifecycle" bucket.
     assert ctx.eval("out[3].kind") == "done"
@@ -164,14 +164,14 @@ def test_a_compaction_divider_says_when_the_summariser_read_a_reduced_input_via_
     )
     # SA_visibleRecords keeps all six (no rewind); each is a divider with its own label
     labels = [ctx.eval(f"out[{i}].label") for i in range(6)]
-    assert labels[0] == "\u2014 history compacted from #1 \u2014", "an ordinary compaction reads as it always did"
+    assert labels[0] == "history compacted from #1", "the divider names the fact only (unslop task 3: no dash framing)"
     assert labels[1] == (
-        "\u2014 history compacted from #3 (summariser input reduced: 3 tool results left out, read in 2 chunks, 1 part cut) \u2014"
+        "history compacted from #3 (summariser input reduced: 3 tool results left out, read in 2 chunks, 1 part cut)"
     )
-    assert labels[2] == "\u2014 history compacted from #9 (summariser input reduced: 1 tool result left out) \u2014"
-    assert labels[3] == "\u2014 history compacted (summariser retried without tools) \u2014"
-    assert labels[4] == "\u2014 history compacted from #11 \u2014"
-    assert labels[5] == "\u2014 history compacted from #13 (summariser tool loop cut in round 2) \u2014"
+    assert labels[2] == "history compacted from #9 (summariser input reduced: 1 tool result left out)"
+    assert labels[3] == "history compacted (summariser retried without tools)"
+    assert labels[4] == "history compacted from #11"
+    assert labels[5] == "history compacted from #13 (summariser tool loop cut in round 2)"
 
 
 def test_rewind_marker_folds_the_discarded_span_via_mini_racer() -> None:

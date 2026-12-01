@@ -120,7 +120,7 @@ function GR_NewGraphModal({ onClose, onCreate, pushToast }) {
         </>
       }
     >
-      <FormField label="ID" hint={"optional \u2014 backend assigns if blank"} err={fieldErrors["body.id"]}>
+      <FormField label="ID" hint={"optional, the backend assigns one if blank"} err={fieldErrors["body.id"]}>
         <input
           className="input"
           value={id}
@@ -142,7 +142,7 @@ function GR_NewGraphModal({ onClose, onCreate, pushToast }) {
         hint="optional · with one, the graph starts as Begin → agent → End; without, it's created empty (not runnable until it has a Begin → … → End)"
         help={
           <>
-            Once created, you can bind sessions to this graph{" \u2014 "}the graph
+            Once created, you can bind sessions to this graph. The graph
             executor runs every node in one turn, persisting per-node state
             to the workspace's{" "}
             <span className="mono">.state/graphs/&lt;session_id&gt;/</span>{" "}
@@ -178,7 +178,7 @@ function GR_NewGraphModal({ onClose, onCreate, pushToast }) {
         <PR_PagedNote list={agents.data} noun="agents" testid="gr-new-agents-note" />
         {(agents.data?.items ?? []).length === 0 && !agents.loading && (
           <div className="field-help" style={{ color: "var(--amber)" }}>
-            No agents configured.
+            No agents configured
             {typeof window.AG_NewAgentModal === "function" ? (
               <>
                 {" "}
@@ -188,7 +188,7 @@ function GR_NewGraphModal({ onClose, onCreate, pushToast }) {
                 >
                   Create one inline
                 </a>{" "}
-                — no need to leave this dialog.
+                without leaving this dialog.
               </>
             ) : (
               <> Create one at <span className="mono">/agents</span> first.</>
@@ -209,7 +209,7 @@ function GR_NewGraphModal({ onClose, onCreate, pushToast }) {
               pushToast({
                 kind: "success",
                 title: "Agent created",
-                detail: `${row.id} — selected as the seed for this graph`,
+                detail: `${row.id}: selected as the seed for this graph`,
               });
             }
           }}
@@ -277,7 +277,7 @@ function GraphsPage({ onOpen, pushToast, startCreate }) {
           <input
             className="input"
             aria-label="Filter graphs"
-            placeholder="Filter graphs…"
+            placeholder="Filter graphs"
             value={textFilter}
             onChange={(e) => setTextFilter(e.target.value)}
           />
@@ -303,19 +303,18 @@ function GraphsPage({ onOpen, pushToast, startCreate }) {
         ) : (
           <CardList
             items={filtered}
-            empty={items.length === 0 ? "No graphs yet." : "No graphs match."}
+            empty={items.length === 0 ? "No graphs yet" : "No graphs match"}
             renderCard={(g) => {
               const status = perRowStatus[g.id];
               const nodeCount = (g.nodes || []).length;
               const edgeCount = (g.edges || []).length;
               const beginNode = (g.nodes || []).find((n) => n.kind === "begin");
-              const statusPill = status == null
+              // The normal state says nothing: a healthy graph carries no pill, only issues and probe errors do (unslop task 3).
+              const statusPill = status == null || status.ok === true
                 ? null
-                : status.ok === true
-                  ? <span className="pill pill-ended"><span className="dot"></span>ok</span>
-                  : status.ok === false
-                    ? <span className="pill pill-failed"><span className="dot"></span>{(status.issues || []).length} issue{(status.issues || []).length === 1 ? "" : "s"}</span>
-                    : <span className="muted" title={status.error}>err</span>;
+                : status.ok === false
+                  ? <span className="pill pill-failed"><span className="dot"></span>{(status.issues || []).length} issue{(status.issues || []).length === 1 ? "" : "s"}</span>
+                  : <span className="muted" title={status.error}>err</span>;
               const metaParts = [
                 `${nodeCount} node${nodeCount === 1 ? "" : "s"}`,
                 `${edgeCount} edge${edgeCount === 1 ? "" : "s"}`,
@@ -386,18 +385,18 @@ function GraphsPage({ onOpen, pushToast, startCreate }) {
                     <SHR_AccessMarkers access={g.access} me={meId} names={ownerNames} />
                   </td>
                   <td className="muted text-sm" style={{ maxWidth: 320, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {g.description || <span style={{ color: "var(--text-4)" }}>—</span>}
+                    {g.description || ""}
                   </td>
                   <td className="mono num tabular">{nodeCount}</td>
                   <td className="mono num tabular">{edgeCount}</td>
                   <td className="mono muted text-sm">
-                    {beginNode ? beginNode.id : <span style={{ color: "var(--text-4)" }}>—</span>}
+                    {beginNode ? beginNode.id : ""}
                   </td>
                   <td>
                     {status == null ? (
                       <span className="muted">…</span>
                     ) : status.ok === true ? (
-                      <span className="pill pill-ended"><span className="dot"></span>ok</span>
+                      null
                     ) : status.ok === false ? (
                       <span className="pill pill-failed"><span className="dot"></span>{(status.issues || []).length} issue{(status.issues || []).length === 1 ? "" : "s"}</span>
                     ) : (
@@ -561,7 +560,7 @@ function GraphDetail({ graphId, pushToast }) {
           <div>
             Delete <span className="mono">{id}</span>? Sessions bound to this graph
             still work as historical records, but a re-DELETE returns 404 (per
-            app spec §5 — DELETE is not idempotent).
+            app spec §5, DELETE is not idempotent).
           </div>
         </Modal>
       )}

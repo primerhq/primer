@@ -2,7 +2,7 @@
 
 The Approvals page drew its only create affordance, "Add or edit one", as an ``<a>`` with an ``onClick`` and no ``href``: a link that is not a link, and no keyboard path to it either. Every Platform card carried its open action on the whole div: an ``onClick`` with no role or tabindex, so a keyboard user could not open a card (only its Delete button was reachable). The Platform and System nav rows, and the new-workspace overlay's template pick rows, were the same shape: click-only divs (the pick rows have since given way to the platform kit's template selector, Platform revamp 08 Task 13).
 
-Each is a ``<button type="button">`` now: the approvals affordance (``approvals-config-link``), the Platform nav rows (``nv-plat-row``, ``aria-current="page"`` on the active one) and the System nav rows one file over (``nv-sys-row``, the same class), the template choice (the kit selector ``nv-nw-template`` since Platform revamp 08 Task 13; it was the pick rows ``nv-pick-row``), and the card's open action, which moved from the card div to the ``Open`` button inside it (``pk-card-open:<id>``, named ``Open <title>``); a click anywhere on the card still opens it, because the button is stretched over the whole card (``.pk-card`` is ``position: relative`` and ``.pk-card-open::after`` is ``position: absolute; inset: 0``), with the card's "⋯" menu button and an actionable status above it (``z-index: 1``), and the Open label is fully opaque at rest (no opacity rule at all). The card is the platform kit's ``PK_Card`` since Platform revamp Plan 01 Task 10; its Delete moved from a link in the card into the "⋯" menu.
+Each is a ``<button type="button">`` now: the approvals affordance (``approvals-config-link``), the Platform nav rows (``nv-plat-row``, ``aria-current="page"`` on the active one) and the System nav rows one file over (``nv-sys-row``, the same class), the template choice (the kit selector ``nv-nw-template`` since Platform revamp 08 Task 13; it was the pick rows ``nv-pick-row``), and the card's open action, which moved from the card div to the ``Open`` button inside it (``pk-card-open:<id>``, named ``Open <title>``); a click anywhere on the card still opens it, because the button itself is stretched over the whole card (``.pk-card`` is ``position: relative`` and ``.pk-card-open`` is ``position: absolute; inset: 0``) with no visible chrome of its own (no border, no fill, no label box), with the card's "⋯" menu button and an actionable status above it (``z-index: 1``), and the Open label is fully opaque at rest (no opacity rule at all). The card is the platform kit's ``PK_Card`` since Platform revamp Plan 01 Task 10; its Delete moved from a link in the card into the "⋯" menu.
 
 Static pins on each site, in the slicing style of the rest of ``tests/ui``: a native button, ``type="button"``, no ``tabIndex`` (a button with ``tabIndex={-1}`` is unreachable by Tab, which is how a keyboard regression would land), the Open button's ``onClick`` and its name, the stretched CSS rules, the phone's content-sized System chips, and no ``opacity`` in the Open's rule. The browser half is ``tests/ui_e2e/test_platform_overlay_close_refetch_journey.py`` (opens a card from a click on its name) and ``tests/ui_e2e/test_platform_filters_and_inputs_named_journey.py`` (sweeps the Platform view for unnamed controls).
 """
@@ -128,17 +128,16 @@ def test_the_platform_card_opens_from_a_button_inside_the_card() -> None:
 
 
 def test_the_platform_card_still_opens_from_anywhere_on_it_via_the_stretched_button() -> None:
-    """The card div carries no click of its own: the Open button's ::after is stretched over the whole card, so a click anywhere on it lands on the button, and the card's menu button and an actionable status sit above that stretch."""
+    """The card div carries no click of its own: the Open button itself is stretched over the whole card, so a click anywhere on it lands on the button, and the card's menu button and an actionable status sit above that stretch."""
     _, card = _tag(_src("shared/platform-kit.jsx"), 'className="pk-card"')
     assert "onClick" not in card, f"the whole card is still the click target:\n{card}"
     pcard = _css(".pk-card")
     assert "position: relative" in pcard, f"the stretch has no containing block:\n{pcard}"
-    after = _css(".pk-card-open::after")
-    for decl in ('content: ""', "position: absolute"):
-        assert decl in after, f".pk-card-open::after does not stretch the Open over the card (missing {decl!r}):\n{after}"
-    assert re.search(r"\binset:\s*0\s*;", after), f"the stretch does not cover the whole card:\n{after}"
-    assert "pointer-events" not in after, f"a dropped click on the stretch leaves the card unopenable:\n{after}"
-    assert "pointer-events" not in _css(".pk-card-open"), "the ::after inherits pointer-events from the Open button"
+    open = _css(".pk-card-open")
+    for decl in ("position: absolute",):
+        assert decl in open, f".pk-card-open does not stretch the Open over the card (missing {decl!r}):\n{open}"
+    assert re.search(r"\binset:\s*0\s*;", open), f"the stretch does not cover the whole card:\n{open}"
+    assert "pointer-events" not in open, "a dropped click on the stretch leaves the card unopenable"
     for above in (".pk-card-menu-btn", ".pk-card-status-btn"):
         rule = _css(above)
         assert "position: relative" in rule and "z-index: 1" in rule, f"{above} is not above the stretched Open:\n{rule}"
@@ -207,8 +206,9 @@ def test_the_system_nav_chips_are_content_sized_on_the_phone() -> None:
     assert "width: auto" in _css(".nv-mob-system-body .nv-plat-row")
 
 
-def test_the_open_label_is_fully_opaque_at_rest() -> None:
-    """At rest it was 0.55 (2.21:1); --accent on --bg-1 is pinned in test_token_contrast.py."""
+def test_the_open_label_box_stays_gone() -> None:
+    """The stretched Open draws no label box at all (its text is invisible, color: transparent); the old faded label (0.55 at rest, 2.21:1)
+    must not come back in any form, so no opacity rule may appear in the Open's rule either."""
     assert "opacity" not in _css(".pk-card-open")
 
 

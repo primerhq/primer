@@ -161,7 +161,7 @@ function GB_validate(draft, opts) {
 
   // ---- Tier 2: runnability (blocks Run only) ------------------------------
   if (!nodes.length) {
-    runnable.push({ code: "empty", message: "This graph has no steps yet." });
+    runnable.push({ code: "empty", message: "This graph has no steps yet" });
   } else {
     if (beginIds.size !== 1) {
       runnable.push({

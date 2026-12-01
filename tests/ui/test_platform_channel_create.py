@@ -6,7 +6,7 @@ ADM-06: "New channel" on Platform > Channels opened the LEGACY Channels list ove
 opened the dialog. The page now hosts ``NewChannelModal`` (the dialog the legacy list used, unchanged) the way the other entities' dialogs are hosted
 (``tests/ui/test_platform_create_opens_the_form.py`` tabulates what every page's create does).
 
-ADM-07: with no channel provider the legacy list disabled its own "New channel" and said "Create a channel provider first." as prose, with no way to follow it.
+ADM-07: with no channel provider the legacy list disabled its own "New channel" and said "Create a channel provider first" as prose, with no way to follow it.
 A host that opened the dialog anyway would offer a form with an empty provider select, so the host fetches the providers itself and, when there are none, shows
 an explanation with an action that goes to Platform > Providers (the catalogue, on every family) instead of a dead end.
 

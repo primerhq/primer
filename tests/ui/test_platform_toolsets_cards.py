@@ -117,8 +117,9 @@ def test_an_unavailable_card_states_its_reason() -> None:
 
 @pytest.mark.parametrize("state", [True, None])
 def test_collections_with_internal_search_on_or_unknown_has_no_chip_or_fact(state) -> None:
+    """A toolset that is up and whose search is on is the normal state: it carries no status at all (unslop task 3)."""
     card = _card(_ctx(), {**OFF, "internal_search": state})
-    assert card["status"] == {"label": "available", "tone": "ok"}
+    assert card["status"] is None
     assert "internal search" not in [f[0] for f in card["facts"] if f]
 
 
@@ -126,7 +127,7 @@ def test_an_available_card_has_no_reason_or_search_fact() -> None:
     card = _card(_ctx(), {"id": "system", "builtin": True, "available": True, "tools": [{"id": "ask_user"}]})
     keys = [f[0] for f in card["facts"] if f]
     assert "reason" not in keys and "internal search" not in keys
-    assert card["status"] == {"label": "available", "tone": "ok"}
+    assert card["status"] is None
 
 
 def test_the_facts_come_in_their_order() -> None:

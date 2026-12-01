@@ -383,7 +383,7 @@ function SessionsList({ onOpenSession, onNewSession, demoState, filterPreset }) 
     <Banner
       kind="error"
       title="Couldn't load sessions"
-      detail="GET /v1/sessions failed with 502 — provider-server-error."
+      detail="GET /v1/sessions failed with 502: provider-server-error."
       actions={<><Btn size="sm" icon="refresh" onClick={list.refetch}>Retry</Btn></>}
     />
   );
@@ -411,7 +411,7 @@ function SessionsList({ onOpenSession, onNewSession, demoState, filterPreset }) 
           <Icon name="search" size={13} className="icon" />
           <input
             className="input"
-            placeholder="Filter id, agent, workspace…"
+            placeholder="Filter id, agent, workspace"
             value={textQuery}
             onChange={(e) => { setTextQuery(e.target.value); setPage(1); }}
             onFocus={() => { filterFocused.current = true; }}
@@ -473,7 +473,7 @@ function SessionsList({ onOpenSession, onNewSession, demoState, filterPreset }) 
       {isMobile ? (
         <CardList
           items={pageItems}
-          empty="No sessions match the current filter."
+          empty="No sessions match the current filter"
           renderCard={(s) => {
             const isGraph = (s.binding?.kind || s.binding_kind) === "graph";
             const boundAgent = s.binding?.agent_id || s.agent_id;
@@ -481,8 +481,8 @@ function SessionsList({ onOpenSession, onNewSession, demoState, filterPreset }) 
             const lastTurnSec = _slAgeSec(s.last_turn_at);
             const createdSec = _slAgeSec(s.created_at);
             const subtitle = isGraph
-              ? `graph · ${boundGraph || "—"}`
-              : `agent · ${boundAgent || "—"}`;
+              ? `graph · ${boundGraph || ""}`
+              : `agent · ${boundAgent || ""}`;
             const ageSec = lastTurnSec != null ? lastTurnSec : createdSec;
             const metaParts = [];
             metaParts.push(`${s.turn_count ?? 0} turn${(s.turn_count ?? 0) === 1 ? "" : "s"}`);
@@ -529,7 +529,7 @@ function SessionsList({ onOpenSession, onNewSession, demoState, filterPreset }) 
           <tbody>
             {pageItems.length === 0 ? (
               <tr><td colSpan={10} className="muted text-sm" style={{ padding: 20, textAlign: "center" }}>
-                No sessions match the current filter{textQuery ? ` "${textQuery}"` : ""}.
+                No sessions match the current filter{textQuery ? ` "${textQuery}"` : ""}
                 {" · "}<a
                   onClick={() => { setTextQuery(""); setStatusSet(new Set()); setAgentFilter(""); setWorkspaceFilter(""); }}
                   style={{ cursor: "pointer", color: "var(--accent)" }}
@@ -568,20 +568,20 @@ function SessionsList({ onOpenSession, onNewSession, demoState, filterPreset }) 
                     {isGraph ? (
                       <span>
                         <Icon name="graph" size={11} style={{ display: "inline", verticalAlign: "-1px", color: "var(--violet)" }} />{" "}
-                        {boundGraph || <span className="muted">—</span>}
+                        {boundGraph || ""}
                       </span>
                     ) : (
                       <span>
                         <Icon name="agent" size={11} style={{ display: "inline", verticalAlign: "-1px", color: "var(--text-3)" }} />{" "}
-                        {boundAgent || <span className="muted">—</span>}
+                        {boundAgent || ""}
                       </span>
                     )}
                   </td>
                   <td className="mono muted">{(s.workspace_id || "").slice(0, 16)}{(s.workspace_id || "").length > 16 ? "…" : ""}</td>
                   <td className="mono num tabular">{s.turn_count ?? 0}</td>
-                  <td className="mono muted">{workerId || "—"}</td>
-                  <td className="mono muted">{lastTurnSec != null ? relativeTime(lastTurnSec) : "—"}</td>
-                  <td className="mono muted">{createdSec != null ? relativeTime(createdSec) : "—"}</td>
+                  <td className="mono muted">{workerId || ""}</td>
+                  <td className="mono muted">{lastTurnSec != null ? relativeTime(lastTurnSec) : ""}</td>
+                  <td className="mono muted">{createdSec != null ? relativeTime(createdSec) : ""}</td>
                   <td style={{ textAlign: "right" }}><RowActions s={s} layout="table" /></td>
                 </tr>
               );
@@ -590,7 +590,7 @@ function SessionsList({ onOpenSession, onNewSession, demoState, filterPreset }) 
         </table>
         <div className="tbl-foot">
           <span className="tabular">
-            Showing <strong style={{ color: "var(--text)" }}>{total === 0 ? 0 : (page - 1) * SL_PAGE_SIZE + 1}</strong>–
+            Showing <strong style={{ color: "var(--text)" }}>{total === 0 ? 0 : (page - 1) * SL_PAGE_SIZE + 1}</strong>-
             <strong style={{ color: "var(--text)" }}>{Math.min(page * SL_PAGE_SIZE, total)}</strong> of{" "}
             <strong style={{ color: "var(--text)" }}>{total}</strong>
           </span>
@@ -665,7 +665,7 @@ function SL_DeleteConfirmModal({ kind, sessions, onClose, onConfirm }) {
             normal RUNNING-409 gate.
           </p>
           <ul>
-            <li>Only do this when no worker is actually executing the session — e.g. to evict an orphaned row left over from a previous API process.</li>
+            <li>Only do this when no worker is actually executing the session, e.g. to evict an orphaned row left over from a previous API process.</li>
             <li>If a worker IS still running it, you may see a write-back error in the next turn.</li>
             <li>The on-disk session slot under <span className="mono" style={{ fontSize: 11 }}>.state/sessions/</span> will also be removed.</li>
           </ul>
@@ -689,7 +689,7 @@ function SL_DeleteConfirmModal({ kind, sessions, onClose, onConfirm }) {
           <p>
             About to delete <strong>{eligibleCount}</strong> session{eligibleCount === 1 ? "" : "s"}.
             {runningCount > 0 && (
-              <> <span className="muted">({runningCount} RUNNING row{runningCount === 1 ? "" : "s"} will be skipped — cancel them first.)</span></>
+              <> <span className="muted">({runningCount} RUNNING row{runningCount === 1 ? "" : "s"} will be skipped, cancel them first.)</span></>
             )}
           </p>
           <div style={{ maxHeight: 180, overflowY: "auto", border: "1px solid var(--border)", borderRadius: 4, padding: 6, marginTop: 6 }}>

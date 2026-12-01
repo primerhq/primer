@@ -221,19 +221,19 @@ function WorkersPage({ pushToast }) {
           title={
             "Left number: how many leases (agent turns, graph runs, harness ops, "
             + "trigger fires) are being processed right now across all active workers.\n"
-            + "Right number: total capacity — sum of every active worker's parallel slot "
+            + "Right number: total capacity, sum of every active worker's parallel slot "
             + "count.\n"
             + "When the left side hits the right side the pool is saturated and new work "
-            + "queues until a slot frees up. Pre-saturation, idle slots are fine — it just "
+            + "queues until a slot frees up. Pre-saturation, idle slots are fine, it just "
             + "means nothing's currently due."
           }
         />
         <SummaryStat
           label="Dead"
           value={totals.dead}
-          sub={totals.dead > 0 ? "clear to tidy the registry" : "none — registry clean"}
+          sub={totals.dead > 0 ? "clear to tidy the registry" : "none: registry clean"}
           accent={totals.dead > 0 ? "red" : "green"}
-          title="Workers reaped after they stopped heart-beating. Their rows linger until removed — use the per-row remove button or Clear dead."
+          title="Workers reaped after they stopped heart-beating. Their rows linger until removed. Use the per-row remove button or Clear dead."
         />
       </div>
 
@@ -242,7 +242,7 @@ function WorkersPage({ pushToast }) {
           <Icon name="search" size={13} className="icon" />
           <input
             className="input"
-            placeholder="Filter workers…"
+            placeholder="Filter workers"
             aria-label="Filter workers by id or host"
             data-testid="workers-filter"
             value={filterText}
@@ -349,8 +349,8 @@ function WorkersPage({ pushToast }) {
         {filtered.length === 0 && (
           <div className="empty" style={{ padding: "16px 14px" }} data-testid="workers-empty">
             {workers.length === 0
-              ? "No workers registered."
-              : "No workers match the current filter."}
+              ? "No workers registered"
+              : "No workers match the current filter"}
           </div>
         )}
         <div className="tbl-foot">
@@ -383,7 +383,7 @@ function WorkersPage({ pushToast }) {
             </li>
             <li>The scheduler will stop assigning new sessions to this worker.</li>
             <li>The worker process exits cleanly once all turns finish.</li>
-            <li>This action is idempotent — calling on an already-draining worker is a no-op.</li>
+            <li>This action is idempotent: calling on an already-draining worker is a no-op.</li>
           </ul>
         </Modal>
       )}
@@ -403,7 +403,7 @@ function WorkersPage({ pushToast }) {
           Removing every worker currently in the <strong>dead</strong> state from
           the registry.
           <ul>
-            <li>Dead workers stopped heart-beating and were reaped — they never come back on their own.</li>
+            <li>Dead workers stopped heart-beating and were reaped. They never come back on their own.</li>
             <li>Active and draining workers are left untouched.</li>
             <li>This only tidies the registry; it does not stop any running process.</li>
           </ul>
@@ -439,11 +439,11 @@ function WorkerDetail({ w }) {
   const inFlight = typeof w.in_flight === "number" ? w.in_flight : null;
   const heartbeatAge = w.heartbeat ?? 0;
   const heartbeatBad = heartbeatAge > 30;
-  const hbAbs = w.last_heartbeat ? fmtDate(new Date(w.last_heartbeat)) : "—";
+  const hbAbs = w.last_heartbeat ? fmtDate(new Date(w.last_heartbeat)) : "";
   const startedSecondsAgo = w.started_at
     ? Math.max(0, (Date.now() - new Date(w.started_at).getTime()) / 1000)
     : null;
-  const startedAbs = w.started_at ? fmtDate(new Date(w.started_at)) : "—";
+  const startedAbs = w.started_at ? fmtDate(new Date(w.started_at)) : "";
   return (
     <div data-testid="worker-detail" className="col" style={{ gap: 10 }}>
       <DetailRow label="ID"><span className="mono">{w.id}</span></DetailRow>
@@ -469,11 +469,11 @@ function WorkerDetail({ w }) {
         <span className="mono muted text-sm"> · {hbAbs}</span>
       </DetailRow>
       <DetailRow label="Started">
-        <span className="mono">{startedSecondsAgo != null ? relativeTime(startedSecondsAgo) : "—"}</span>
+        <span className="mono">{startedSecondsAgo != null ? relativeTime(startedSecondsAgo) : ""}</span>
         <span className="mono muted text-sm"> · {startedAbs}</span>
       </DetailRow>
       <div className="muted text-sm" style={{ marginTop: 2 }}>
-        The scheduler records only these membership fields per worker — no
+        The scheduler records only these membership fields per worker, no
         per-worker counters or heartbeat history are stored, so there is no
         time-series to chart here.
       </div>
@@ -543,7 +543,7 @@ function WorkerRow({ w, onSelect, selected, onDrain, onDelete, draining, deletin
           {heartbeatAge.toFixed(1)}s ago
         </span>
       </td>
-      <td className="mono muted">{startedAtSecondsAgo != null ? relativeTime(startedAtSecondsAgo) : "—"}</td>
+      <td className="mono muted">{startedAtSecondsAgo != null ? relativeTime(startedAtSecondsAgo) : ""}</td>
       <td style={{ textAlign: "right", paddingRight: 12 }} onClick={(e) => e.stopPropagation()}>
         {w.status === "dead" ? (
           <Btn

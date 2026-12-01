@@ -23,9 +23,9 @@
 // most -> least privileged. "restricted" users are parked on the
 // PendingAccessScreen (Task 13) until an admin promotes them.
 const ADM_ROLE_OPTIONS = [
-  { value: "admin", label: "admin", description: "Full access incl. user management + provider config." },
-  { value: "user", label: "user", description: "Standard operator: agents, graphs, chats, workspaces." },
-  { value: "restricted", label: "restricted", description: "No console access until promoted." },
+  { value: "admin", label: "admin", description: "Full access incl. user management + provider config" },
+  { value: "user", label: "user", description: "Standard operator: agents, graphs, chats, workspaces" },
+  { value: "restricted", label: "restricted", description: "No console access until promoted" },
 ];
 
 // ============================================================================
@@ -280,7 +280,7 @@ function ADM_UserRow({ user, onEdit, onDelete, onKeys, onChanged }) {
       <tr data-testid={`admin-user-row-${user.id}`}>
         <td className="mono">{user.username}</td>
         <td>
-          {user.email ? user.email : <span className="muted">—</span>}
+          {user.email ? user.email : ""}
         </td>
         <td>
           <span className={`pill ${ADM_roleClass(user.role)}`}>
@@ -408,7 +408,7 @@ function ADM_PasswordOneTimeDialog({ username, password, onClose }) {
 
   return (
     <Modal
-      title="Temp password — copy it now"
+      title="Temp password: copy it now"
       danger
       onClose={onClose}
       footer={
@@ -419,14 +419,14 @@ function ADM_PasswordOneTimeDialog({ username, password, onClose }) {
             onClick={copy}
             data-testid="copy-password-btn"
           >
-            {copied ? "Copied!" : "Copy password"}
+            {copied ? "Copied" : "Copy password"}
           </Btn>
           <Btn
             kind="default"
             onClick={onClose}
             data-testid="close-plaintext-btn"
           >
-            I have saved it — close
+            I have saved it, close
           </Btn>
         </>
       }
@@ -597,7 +597,7 @@ function ADM_CreateUserDialog({ onClose, onCreated }) {
               checked={generatePassword}
               onChange={(e) => setGeneratePassword(e.target.checked)}
             />
-            <span>Generate a temp password <span className="muted text-sm">— shown once, copy it before closing.</span></span>
+            <span>Generate a temp password <span className="muted text-sm">: shown once, copy it before closing.</span></span>
           </label>
           <div className="field-help muted text-sm" style={{ marginTop: 4 }}>
             The user must change this on first sign-in.
@@ -752,7 +752,7 @@ function ADM_EditUserDialog({ user, onClose, onSaved }) {
         <div className="field">
           <label className="row" style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
             <input type="checkbox" checked={disabled} onChange={(e) => setDisabled(e.target.checked)} />
-            <span>Disabled <span className="muted text-sm">— blocks sign-in without deleting the account.</span></span>
+            <span>Disabled <span className="muted text-sm">: blocks sign-in without deleting the account.</span></span>
           </label>
         </div>
         {(role !== "user" || disabled) && (
@@ -995,15 +995,15 @@ function ADM_UserKeyRow({ user, token, onRevoked, onConfirmStart, onConfirmEnd }
               ))}
             </div>
           ) : (
-            <span className="muted text-sm">—</span>
+            <span className="muted text-sm"></span>
           )}
         </td>
-        <td className="mono" title={token.created_at || ""}>{token.created_at || "—"}</td>
-        <td className="mono" title={token.last_used_at || ""}>{token.last_used_at || "—"}</td>
+        <td className="mono" title={token.created_at || ""}>{token.created_at || ""}</td>
+        <td className="mono" title={token.last_used_at || ""}>{token.last_used_at || ""}</td>
         <td>
           {isRevoked
             ? <span className="pill pill-failed">revoked</span>
-            : <span className="muted text-sm">—</span>}
+            : <span className="muted text-sm"></span>}
         </td>
         <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
           <Btn

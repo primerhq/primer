@@ -118,7 +118,7 @@ def test_a_single_card_shows_imported_provider_model_window_and_usage(ctx) -> No
         # ACL-P4-T7: the card's status slot names who can use the profile (the fixture row carries
         # no access, so nothing: a served row's access drives the badge, pinned in test_p4_use_grants_ui.py).
         "status": None,
-        "icon": {"path": js(ctx, "MP_ICON_SINGLE"), "tone": "var(--text-2)"},
+        "icon": {"path": js(ctx, "MP_ICON_SINGLE")},
         "facts": [["context window", "262,144 tokens"], ["usage", "bound by 2 agents · 1 graph node"]],
     }
 
@@ -127,7 +127,7 @@ def test_an_aggregated_card_shows_size_routing_and_smallest_window(ctx) -> None:
     items = list_items(ctx, [A, B, AGG])
     agg = card(ctx, items[2])
     assert agg["sub"] == "2 profiles · sequential fallback" and agg["badge"] == "aggregated"
-    assert agg["icon"] == {"path": js(ctx, "MP_ICON_AGGREGATED"), "tone": "var(--accent)"}
+    assert agg["icon"] == {"path": js(ctx, "MP_ICON_AGGREGATED")}
     assert agg["facts"] == [["context window", "200,000 tokens (smallest)"], ["usage", "bound by 1 agent"]]
     assert card(ctx, {**items[2], "strategy": "round_robin"})["sub"] == "2 profiles · round robin"
 

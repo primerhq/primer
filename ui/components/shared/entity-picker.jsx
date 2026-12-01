@@ -124,7 +124,7 @@
             </div>
           ) : items.length === 0 ? (
             <div className="muted text-sm" style={{ padding: 10 }}>
-              No {noun} match {q ? '"' + q + '"' : "your search"}.
+              No {noun} match {q ? '"' + q + '"' : "your search"}
             </div>
           ) : (
             items.map(function (item) {

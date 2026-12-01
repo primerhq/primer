@@ -43,7 +43,7 @@ DEFAULT = "artifact-storage-default"
 LABEL = "Store new files in"
 HELP = "New files go here. Files stored earlier stay where they are and can still be read."
 NO_OTHER = "No other artifact store is registered. Register a filesystem or S3 store to send new files somewhere else."
-NONE = "No artifact stores are registered."
+NONE = "No artifact stores are registered"
 REFUSED_TITLE = "Could not switch the artifact store"
 LOAD_FAILED = "Could not load the artifact stores: "
 

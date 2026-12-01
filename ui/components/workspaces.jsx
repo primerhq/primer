@@ -732,7 +732,7 @@ function WS_FilesTab({ wid, pushToast }) {
         <div style={{ flex: 1, overflow: "auto", background: "var(--bg)" }}>
           {!selected ? (
             <div className="muted text-sm" style={{ padding: 24, textAlign: "center" }}>
-              Click a file in the tree to view its contents.
+              Click a file in the tree to view its contents
             </div>
           ) : fileContent.loading && !fileContent.data ? (
             <div className="muted text-sm" style={{ padding: 24, textAlign: "center" }}>Loading…</div>
@@ -1028,9 +1028,9 @@ function WS_SessionsTab({ wid, onOpen }) {
                   <tr key={sid} onClick={() => openRow(sid)} style={{ cursor: "pointer" }}>
                     <td><StatusPill status={s.status} /></td>
                     <td className="mono">{sid}</td>
-                    <td className="mono">{s.agent_id || <span className="muted">—</span>}</td>
-                    <td className="mono muted">{started != null ? relativeTime(started) : "—"}</td>
-                    <td className="mono muted">{last != null ? relativeTime(last) : "—"}</td>
+                    <td className="mono">{s.agent_id || ""}</td>
+                    <td className="mono muted">{started != null ? relativeTime(started) : ""}</td>
+                    <td className="mono muted">{last != null ? relativeTime(last) : ""}</td>
                   </tr>
                 );
               })}
@@ -1203,7 +1203,7 @@ function WS_CommitDiff({ wid, sha }) {
   if (files.length === 0) {
     return (
       <div className="muted text-sm" style={{ padding: "8px 28px" }}>
-        Trailer-only commit — no file changes.
+        Trailer-only commit, no file changes.
       </div>
     );
   }
@@ -1516,7 +1516,7 @@ function WS_TerminalAccessToggle({ wid, ws }) {
 
   return (
     <div className="mt-4">
-      <div className="field-label" style={{ marginBottom: 6 }}>Terminal — user access</div>
+      <div className="field-label" style={{ marginBottom: 6 }}>Terminal: user access</div>
       <label style={{ display: "flex", alignItems: "flex-start", gap: 10, cursor: locked ? "default" : "pointer", opacity: locked ? 0.6 : 1 }}>
         <button
           type="button"
@@ -1588,9 +1588,9 @@ function WS_ConfigTab({ wid, ws, pushToast }) {
           <Btn size="sm" kind="ghost" icon="edit" data-testid="ws-config-rename" onClick={() => setRenaming(true)}>Rename</Btn>
         </dd>
         <dt>id</dt><dd className="mono">{data.id || wid}</dd>
-        <dt>template_id</dt><dd className="mono">{data.template_id || "—"}</dd>
-        <dt>provider_id</dt><dd className="mono">{data.provider_id || "—"}</dd>
-        <dt>created_at</dt><dd className="mono">{data.created_at ? fmtDate(new Date(data.created_at)) : "—"}</dd>
+        <dt>template_id</dt><dd className="mono">{data.template_id || ""}</dd>
+        <dt>provider_id</dt><dd className="mono">{data.provider_id || ""}</dd>
+        <dt>created_at</dt><dd className="mono">{data.created_at ? fmtDate(new Date(data.created_at)) : ""}</dd>
       </dl>
       <WS_TerminalAccessToggle wid={wid} ws={ws} />
       {renaming && (
@@ -1676,7 +1676,7 @@ function WS_DestroyTab({ wid, pushToast, sessionsForBadge }) {
           <Banner
             kind="error"
             title={cascadeError.title || "Destroy blocked"}
-            detail={cascadeError.detail || cascadeError.message || "Cascade conflict — resolve dependent rows first."}
+            detail={cascadeError.detail || cascadeError.message || "Cascade conflict: resolve dependent rows first."}
           />
         </div>
       )}
@@ -1703,7 +1703,7 @@ function WS_DestroyTab({ wid, pushToast, sessionsForBadge }) {
         >
           <ul>
             <li><strong>{active.length}</strong> active session(s) on this workspace will be <strong>cancelled before destroy</strong>.</li>
-            <li>The <span className="mono">.state</span> git repo will be deleted <strong>permanently</strong> — turn history will be gone.</li>
+            <li>The <span className="mono">.state</span> git repo will be deleted <strong>permanently</strong>: turn history will be gone.</li>
             <li>Any files written by sessions are removed.</li>
             <li>This cannot be undone.</li>
           </ul>

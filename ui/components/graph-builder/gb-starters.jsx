@@ -209,7 +209,7 @@ function GB_Starters({ onApply, onBlank, tools, catalogue }) {
             <div key={s.key} className="col" style={{ gap: 6 }}>
               <span style={{ fontSize: 11, fontWeight: 600, color: "var(--text-3)" }}>{s.label}</span>
               {s.kind === "agent" && EntityPickerC ? (
-                <EntityPickerC path="/agents" value={picks[s.key] || ""} onChange={(v) => setPicks({ ...picks, [s.key]: v })} placeholder="Search agents…" />
+                <EntityPickerC path="/agents" value={picks[s.key] || ""} onChange={(v) => setPicks({ ...picks, [s.key]: v })} placeholder="Search agents" />
               ) : (
                 <window.GB_ToolPicker tools={tools} catalogue={i === firstToolSlot || !catalogue ? catalogue : { ...catalogue, announce: false }} value={picks[s.key] || ""} onChange={(v) => setPicks({ ...picks, [s.key]: v })} />
               )}

@@ -45,7 +45,7 @@ const _SS_WAIT_LABEL = {
 };
 
 function describeSessionState(session) {
-  if (!session) return { group: "idle", label: "—", tone: "neutral", detail: null, needsAttention: false, countdownTo: null, waitingOn: null };
+  if (!session) return { group: "idle", label: "", tone: "neutral", detail: null, needsAttention: false, countdownTo: null, waitingOn: null };
   const status = session.status;
   const reason = session.ended_reason;
 
@@ -108,7 +108,7 @@ function describeSessionState(session) {
   if (status === "created") {
     return { group: "idle", label: "Awaiting worker", tone: "neutral", detail: null, needsAttention: false, countdownTo: null, waitingOn: null };
   }
-  return { group: "idle", label: String(status || "—"), tone: "neutral", detail: null, needsAttention: false, countdownTo: null, waitingOn: null };
+  return { group: "idle", label: String(status || ""), tone: "neutral", detail: null, needsAttention: false, countdownTo: null, waitingOn: null };
 }
 
 // Live countdown to an ISO target. Ticks once/sec. null target renders

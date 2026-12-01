@@ -217,7 +217,7 @@ function HarnessList() {
       {items.length > 0 && isMobile && (
         <CardList
           items={items}
-          empty="No harnesses registered."
+          empty="No harnesses registered"
           renderCard={(h) => (
             <Card
               title={h.name || h.slug}
@@ -269,7 +269,7 @@ function HarnessList() {
                         {driftDirty && (
                           <span
                             data-testid="hr-drift-dot"
-                            title="Outdated — local tracked entities differ from the last push"
+                            title="Outdated: local tracked entities differ from the last push"
                             style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", background: "var(--amber)", flexShrink: 0 }}
                           />
                         )}
@@ -556,7 +556,7 @@ function HarnessDetail({ id }) {
                 icon="refresh"
                 disabled={!canFetch || fetchMut.loading}
                 onClick={() => { setLastAction("fetch"); fetchMut.mutate().catch(() => {}); }}
-                title="Enqueue FETCH — pulls the latest commit and updates metadata"
+                title="Enqueue FETCH: pulls the latest commit and updates metadata"
               >
                 {fetchMut.loading ? "Fetching…" : "Fetch"}
               </Btn>
@@ -566,7 +566,7 @@ function HarnessDetail({ id }) {
                 icon="refresh"
                 disabled={!canSync || syncMut.loading}
                 onClick={() => { setLastAction("sync"); syncMut.mutate().catch(() => {}); }}
-                title="Enqueue SYNC — re-apply the installed harness from the fetched commit"
+                title="Enqueue SYNC: re-apply the installed harness from the fetched commit"
               >
                 {syncMut.loading ? "Syncing…" : "Sync"}
               </Btn>
@@ -580,7 +580,7 @@ function HarnessDetail({ id }) {
                 icon="refresh"
                 disabled={!canBuild || buildMut.loading}
                 onClick={() => { setLastAction("build"); buildMut.mutate().catch(() => {}); }}
-                title="Enqueue BUILD — re-render tracked entities and recompute the bundle"
+                title="Enqueue BUILD: re-render tracked entities and recompute the bundle"
               >
                 {buildMut.loading ? "Checking…" : "Check drift"}
               </Btn>
@@ -600,7 +600,7 @@ function HarnessDetail({ id }) {
                 icon="upload"
                 disabled={!canPush || pushMut.loading}
                 onClick={() => { setLastAction("push"); pushMut.mutate().catch(() => {}); }}
-                title="Enqueue PUSH — commit the rendered bundle and push to the remote ref"
+                title="Enqueue PUSH: commit the rendered bundle and push to the remote ref"
               >
                 {pushMut.loading ? "Pushing…" : "Push"}
               </Btn>
@@ -768,7 +768,7 @@ function HarnessDetail({ id }) {
             <li>
               {cascadeDelete
                 ? "It will ALSO permanently delete every agent, graph, collection, and document this harness tracks."
-                : "The agents, graphs, collections, and documents this harness tracks are kept — only the harness itself is removed."}
+                : "The agents, graphs, collections, and documents this harness tracks are kept. Only the harness itself is removed."}
             </li>
             <li>This action cannot be undone.</li>
           </ul>
@@ -888,7 +888,7 @@ function HR_TrackedEntitiesPanel({ harness }) {
               </span>
               {isDrifted && (
                 <span
-                  title="Harness reports drift — re-build to see what changed"
+                  title="Harness reports drift: re-build to see what changed"
                   style={{ display: "inline-block", width: 6, height: 6, borderRadius: "50%", background: "var(--amber)" }}
                 />
               )}
@@ -1287,7 +1287,7 @@ function HarnessRegisterDialog({ onClose, onCreated }) {
 
   return (
     <Modal
-      title={step === 1 ? "Register harness — Step 1: Source" : "Register harness — Step 2: Overrides"}
+      title={step === 1 ? "Register harness, Step 1: Source" : "Register harness, Step 2: Overrides"}
       onClose={cancel}
       footer={
         <>
@@ -1415,7 +1415,7 @@ function HarnessRegisterDialog({ onClose, onCreated }) {
             />
           ) : (
             <div className="muted text-sm" style={{ padding: "12px 0" }}>
-              This harness has no overrides schema — no configuration required.
+              This harness has no overrides schema, no configuration required.
             </div>
           )}
 

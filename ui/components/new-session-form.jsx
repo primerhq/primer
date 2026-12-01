@@ -29,7 +29,7 @@ function SharedNewSessionSchemaField({ propKey, schema, value, onChange }) {
         onChange={function (e) { onChange(e.target.value); }}
         style={{ width: "100%" }}
       >
-        <option value="">—</option>
+        <option value=""></option>
         {schema.enum.map(function (v) {
           return <option key={String(v)} value={v}>{String(v)}</option>;
         })}

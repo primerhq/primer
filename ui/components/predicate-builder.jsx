@@ -362,7 +362,7 @@ function Clause({ node, fields, onUpdate, onRemove }) {
         <input value={node.value} onChange={(e) => onUpdate(node.id, { value: e.target.value })} placeholder={f.type === "int" || f.type === "jsonb-num" ? "0" : '"value"'} style={{ minWidth: 100 }} />
       )}
       {warn && (
-        <span className="warn-mark" title="Known JSONB type-coercion bug (T0236/T0361/T0583) — this combo may surface a 502 envelope. Workaround: cast in client.">
+        <span className="warn-mark" title="Known JSONB type-coercion bug (T0236/T0361/T0583): this combo may surface a 502 envelope. Workaround: cast in client.">
           ⚠
         </span>
       )}

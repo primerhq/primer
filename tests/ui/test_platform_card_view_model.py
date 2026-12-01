@@ -56,7 +56,9 @@ def test_every_entry_returns_the_card_shape(page_ctx, nav) -> None:
     assert all(f is None or isinstance(f, str) or (isinstance(f, list) and len(f) == 2) for f in vm["facts"])
     assert vm.get("status") is None or (vm["status"]["tone"] in TONES and isinstance(vm["status"]["label"], str))
     assert vm.get("badge") is None or (isinstance(vm["badge"], str) and vm["badge"])
-    assert vm.get("icon") is None or isinstance(vm["icon"]["path"], str)
+    # A null path is the "no tile" signal: the entry suppresses the page icon so one repeated glyph never lands on every card (unslop fix 4).
+    icon = vm.get("icon")
+    assert icon is None or icon["path"] is None or isinstance(icon["path"], str)
 
 
 @pytest.mark.parametrize("nav", NAVS)
@@ -68,9 +70,10 @@ def test_old_chips_become_badges_or_status(page_ctx) -> None:
     ts = card(page_ctx, "toolsets", '{ id: "web", builtin: true, available: false }')
     assert ts["badge"] == "built in" and ts["status"] == {"label": "unavailable", "tone": "error"}
     assert card(page_ctx, "toolsets", '{ id: "gh", kind: "mcp" }')["badge"] == "mcp"
-    # four facts since revamp 06 Task 6 (tools, source, reason, internal search), each null for this row
+    # four facts since revamp 06 Task 6 (tools, source, reason, internal search), each null for this row. No status: the normal state says nothing
+    # (unslop task 3); no tile: a null path suppresses the page's wrench (unslop fix 4).
     assert card(page_ctx, "toolsets", '{ id: "gh" }') == {"id": "gh", "name": "gh", "sub": "", "badge": "registered",
-                                                          "status": {"label": "available", "tone": "ok"}, "facts": [None, None, None, None]}
+                                                          "icon": {"path": None}, "status": None, "facts": [None, None, None, None]}
     tool = card(page_ctx, "tools", '{ id: "web__search", description: "Find" }')
     assert tool["id"] == "web__search" and tool["name"] == "search" and tool["badge"] == "web"
     assert "badge" not in card(page_ctx, "tools", '{ id: "loose" }'), "a tool without a toolset has no badge"
@@ -122,9 +125,10 @@ def test_agents_and_graphs_carry_their_type_icon_in_their_own_tone(page_ctx) -> 
     assert graph["icon"] == {"path": page_ctx.eval("NV_PLAT_ICONS.graphs"), "tone": "var(--text-3)"}
     assert "icon" not in card(page_ctx, "collections", '{ id: "c" }'), "the page's own icon is the default (the kit's card props)"
     # Platform revamp Plan 03, Task 4: a profile's card draws its kind's icon (a single profile's chip, an aggregate's link), so the profiles page is no
-    # longer the example of the default (tests/ui/test_llm_profiles_page.py pins the two paths).
-    assert card(page_ctx, "profiles", '{ id: "p" }')["icon"]["tone"] == "var(--text-2)"
-    assert card(page_ctx, "profiles", '{ id: "p", kind: "aggregated" }')["icon"]["tone"] == "var(--accent)"
+    # longer the example of the default (tests/ui/test_llm_profiles_page.py pins the two paths). The icons are kind-drawing, so they stay; the tone is gone
+    # (the kit's tile is the one neutral surface, unslop task 3).
+    assert card(page_ctx, "profiles", '{ id: "p" }')["icon"] == {"path": page_ctx.eval("MP_ICON_SINGLE")}
+    assert card(page_ctx, "profiles", '{ id: "p", kind: "aggregated" }')["icon"] == {"path": page_ctx.eval("MP_ICON_AGGREGATED")}
 
 
 def test_the_list_page_hands_the_console_to_card(page_ctx) -> None:

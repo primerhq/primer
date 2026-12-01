@@ -243,7 +243,7 @@ function HarnessOutboundBuilder({ onClose, onCreated, initialStep, initialHarnes
 
   return (
     <Modal
-      title={`Build outbound harness — Step ${step}: ${stepTitle}`}
+      title={`Build outbound harness, Step ${step}: ${stepTitle}`}
       onClose={onClose}
       footer={
         <div style={{ display: "flex", gap: 6, width: "100%" }}>
@@ -480,9 +480,9 @@ function HOB_Step2Entities({ tracked, onTrackedChange, dupTemplate }) {
     <div className="col" style={{ gap: 12 }}>
       <div className="field-help">
         Pick local agents, graphs, toolsets, and collections to track. Entities already
-        managed by an inbound harness are greyed out — you can't track them outbound.
+        managed by an inbound harness are greyed out, you can't track them outbound.
         Set each tracked entity's <span className="mono">template_name</span> to a unique
-        slug — this becomes its filename in the bundle.
+        slug: this becomes its filename in the bundle.
       </div>
 
       {dupTemplate && (
@@ -621,7 +621,7 @@ function HOB_Step3Templatize({ tracked, onTrackedChange, payloads, onPayloadsCha
         Click <strong>Templatize</strong> on any field to make it configurable at install time.
         Set <span className="mono">override_path</span> (where the value lives in the harness's
         overrides) and optionally pick a <span className="mono">widget</span> for the install UI.
-        Existing mappings appear as blue badges — click to remove.
+        Existing mappings appear as blue badges, click to remove.
       </div>
 
       {tracked.map((te) => {

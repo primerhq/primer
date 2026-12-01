@@ -63,11 +63,12 @@ def test_the_platform_card_prefers_the_sign_in_state() -> None:
     assert block.index("window.TS_cardAuthStatus") < block.index("window.TS_toolsetCardStatus(row, con)")
 
 
-def test_a_toolset_without_oauth_keeps_its_available_status() -> None:
-    # The available/unavailable pair moved from the Platform entry into TS_toolsetCardStatus (revamp 06 Task 5), which the entry calls.
+def test_a_toolset_without_oauth_says_nothing_about_its_normal_state() -> None:
+    # The normal state of a toolset says nothing (unslop task 3): only an exception carries a status. The unavailable status moved from the
+    # Platform entry into TS_toolsetCardStatus (revamp 06 Task 5), which the entry calls.
     source = TOOLSETS.read_text(encoding="utf-8")
     helper = source[source.index("function TS_toolsetCardStatus("):source.index("const TS_TABS")]
-    assert '{ label: "available", tone: "ok" }' in helper
+    assert "return null" in helper, "the normal state is no status"
     assert '{ label: "unavailable", tone: "error" }' in helper
     assert "window.TS_toolsetCardStatus(row, con)" in _toolsets_entry()
 

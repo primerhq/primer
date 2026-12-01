@@ -154,7 +154,7 @@ function SessionSwitcher({
             autoFocus
             className="palette-input"
             data-testid="session-switcher-filter"
-            placeholder="Agent or graph..."
+            placeholder="Agent or graph"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           />
