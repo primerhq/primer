@@ -565,6 +565,7 @@ async def build_agent_executor(pool: "WorkerPool", session: WorkspaceSession, wo
     coroutine rather than iterating the stream directly.
     """
     from primer.agent.workspace_executor import WorkspaceAgentExecutor
+    from primer.session.autonomy import session_is_autonomous
     from primer.worker.pool import _TurnDriver
     from primer.workspace.instructions import load_workspace_instructions
 
@@ -650,6 +651,9 @@ async def build_agent_executor(pool: "WorkerPool", session: WorkspaceSession, wo
         # build, so the claim re-read, every turn and every resume carry it
         # without any resume plumbing.
         session_base_prompt=session.base_prompt,
+        # The row's interactive-vs-autonomous signal for this turn: the loop's
+        # turn-continuation gate applies to self-driving turns only.
+        autonomous=session_is_autonomous(session),
     )
     return _TurnDriver(executor)
 

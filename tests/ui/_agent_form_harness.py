@@ -72,14 +72,14 @@ FULL = {
     "system_prompt": ["You triage refunds.", "Be brief."], "compaction_prompt": ["Keep the cited sources."],
     "compaction_tool_access": True, "allow_external_tools": True, "use_workspace_instructions": False,
     "response_format": {"type": "object", "properties": {"verdict": {"type": "string"}}, "required": ["verdict"]},
-    "tts_voice": "alloy", "reasoning_only_retries": 1, "max_turn_seconds": 3600, "harness_id": None,
+    "tts_voice": "alloy", "reasoning_only_retries": 1, "max_turn_seconds": 3600, "turn_continuation_steps": 3, "harness_id": None,
 }
 # An agent row that keeps every default of the model.
 DEFAULTS = {
     "id": "plain", "description": "Plain", "model": {"profile_id": "fast"}, "default_priority": 0, "temperature": None, "max_tool_turns": 50,
     "max_output_tokens": None, "tools": [], "system_prompt": [], "compaction_prompt": [], "compaction_tool_access": False,
     "allow_external_tools": False, "use_workspace_instructions": True, "response_format": None, "tts_voice": None,
-    "reasoning_only_retries": 2, "max_turn_seconds": None, "harness_id": None,
+    "reasoning_only_retries": 2, "max_turn_seconds": None, "turn_continuation_steps": 0, "harness_id": None,
 }
 # A row a harness manages: the form shows a locked summary instead of inputs.
 MANAGED = {**FULL, "harness_id": "h1"}

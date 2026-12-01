@@ -74,6 +74,12 @@ function describeSessionState(session) {
     // stopped between rounds. Nobody is there to resume it, and the work did not finish.
     return { group: "failed", label: "Stopped at the turn time limit", tone: "amber", detail: null, needsAttention: false, countdownTo: null, waitingOn: null };
   }
+  if (reason === "continuation_exhausted") {
+    // An autonomous session whose turn ended on the model's own final message after the agent's
+    // turn_continuation_steps budget was spent: the model committed to an answer, so this reads as
+    // an end, not a stop - the turn log's continuations count says how many times it was asked.
+    return { group: "ended", label: "Ended after the continuation steps ran out", tone: "green", detail: null, needsAttention: false, countdownTo: null, waitingOn: null };
+  }
   if (status === "ended" || status === "completed" || reason === "completed") {
     return { group: "ended", label: "Completed", tone: "green", detail: null, needsAttention: false, countdownTo: null, waitingOn: null };
   }

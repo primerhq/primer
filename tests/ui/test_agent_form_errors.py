@@ -74,7 +74,7 @@ def test_messages_no_field_shows_become_lines(ctx):
 def test_the_paths_are_the_fields_the_overlay_shows(ctx):
     assert field_paths(ctx) == [
         "body.id", "body.description", "body.model", "body.system_prompt", "body.compaction_prompt",
-        "body.temperature", "body.max_tool_turns", "body.max_output_tokens", "body.reasoning_only_retries", "body.max_turn_seconds", "body.tools",
+        "body.temperature", "body.max_tool_turns", "body.max_output_tokens", "body.reasoning_only_retries", "body.max_turn_seconds", "body.turn_continuation_steps", "body.tools",
         "body.tts_voice", "body.response_format",
     ]
 

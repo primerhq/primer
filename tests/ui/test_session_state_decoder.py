@@ -72,6 +72,17 @@ def test_a_turn_wall_clock_end_is_not_read_as_completed() -> None:
     assert 'group: "failed"' in branch and "turn time limit" in branch
 
 
+def test_a_continuation_exhausted_end_is_named_not_read_as_completed() -> None:
+    """An autonomous session whose turn the agent's turn_continuation_steps budget let end on the
+    model's word carries ended_reason "continuation_exhausted" and status "ended": the decoder must
+    name it before the status === "ended" fall-through that reads as Completed."""
+    cap = SRC.index('reason === "continuation_exhausted"')
+    completed = SRC.index('label: "Completed"')
+    assert cap < completed
+    branch = SRC[cap:completed]
+    assert 'group: "ended"' in branch and "continuation steps ran out" in branch
+
+
 def test_registered_before_list_and_detail() -> None:
     order = _order()
     assert "components/session-state.jsx" in order

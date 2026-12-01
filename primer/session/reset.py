@@ -42,7 +42,9 @@ logger = logging.getLogger(__name__)
 # session whose turn the agent's max_tool_turns stopped) and ``turn_wall_clock`` (one whose turn the
 # agent's max_turn_seconds stopped between rounds) are restartable: a reopen needs a new human or
 # trigger message, and the reopened invocation starts a fresh turn, so it cannot loop on its own.
-_RESTARTABLE = {"completed", "failed", "cancelled", "tool_turn_cap", "turn_wall_clock"}
+# ``continuation_exhausted`` (an autonomous session whose turn the agent's turn_continuation_steps
+# budget let end on the model's word) is the same class.
+_RESTARTABLE = {"completed", "failed", "cancelled", "tool_turn_cap", "turn_wall_clock", "continuation_exhausted"}
 
 
 class OnlyAPersonReopens(ConflictError):

@@ -482,7 +482,7 @@ function AG_ManagedSummary({ existing }) {
 // refusal on a field the form does not show is said above the footer and not stored under a key nothing reads. An empty or null message is no message.
 const AG_FIELD_PATHS = [
   "body.id", "body.description", "body.model", "body.system_prompt", "body.compaction_prompt", "body.temperature",
-  "body.max_tool_turns", "body.max_output_tokens", "body.reasoning_only_retries", "body.max_turn_seconds", "body.tools", "body.tts_voice", "body.response_format",
+  "body.max_tool_turns", "body.max_output_tokens", "body.reasoning_only_retries", "body.max_turn_seconds", "body.turn_continuation_steps", "body.tools", "body.tts_voice", "body.response_format",
 ];
 
 function AG_fieldError(fieldErrors, path) {
@@ -793,6 +793,14 @@ function AG_NewAgentModal({ onClose, onCreate, pushToast, existing, status, onDe
   const [maxTurnSeconds, setMaxTurnSeconds] = React.useState(
     existing?.max_turn_seconds != null ? String(existing.max_turn_seconds) : ""
   );
+  // turn_continuation_steps (primer/agent/loop.py): the per-agent budget of
+  // turn-continuation steps on autonomous turns (the model's final message is
+  // asked to justify the completion condition before the turn may end). Never
+  // null (NonNegativeInt, server default 0), and 0 is a valid value (gate off),
+  // so the field starts filled, like reasoning_only_retries.
+  const [turnContinuationSteps, setTurnContinuationSteps] = React.useState(
+    String(existing?.turn_continuation_steps ?? 0)
+  );
   // PK_Fold's `open` is only its STARTING state, so the form opens a fold for the operator by changing its key: the new fold starts open. The values live
   // here, not in the fold, so a fold that is remounted (or closed) loses and hides nothing. The Advanced fold opens when its response format does not parse or the
   // server refuses it; the Voice fold, when the server refuses the voice.
@@ -927,6 +935,15 @@ function AG_NewAgentModal({ onClose, onCreate, pushToast, existing, status, onDe
     body.max_turn_seconds = maxTurnSeconds.trim() === ""
       || !(Number.isFinite(parsedMaxTurnSeconds) && parsedMaxTurnSeconds >= 1) ? null
       : parsedMaxTurnSeconds;
+    // turn_continuation_steps has the same always-send reason as
+    // reasoning_only_retries: a real non-null server default (0) that a
+    // PUT-replace save omitting it would reset. Unlike the caps it never
+    // means "no limit": an empty field saves the default 0 (gate off), and a
+    // negative or unreadable number does too; 0 is a valid value.
+    const parsedTurnContinuationSteps = Math.floor(Number(turnContinuationSteps));
+    body.turn_continuation_steps = turnContinuationSteps.trim() === ""
+      || !(Number.isFinite(parsedTurnContinuationSteps) && parsedTurnContinuationSteps >= 0) ? 0
+      : parsedTurnContinuationSteps;
     // max_output_tokens defaults to null (unbounded) - same
     // always-on-edit/conditional-on-create pattern as response_format.
     let maxOutputTokensValue = null;
@@ -1203,6 +1220,21 @@ function AG_NewAgentModal({ onClose, onCreate, pushToast, existing, status, onDe
             placeholder="No limit"
             value={maxTurnSeconds}
             {...numberHandlers("body.max_turn_seconds", setMaxTurnSeconds, "Enter a whole number of seconds, or leave it empty for no limit.", AG_underOne)}
+          />
+        </PK_Field>
+        <PK_Field label="Turn continuation steps"
+          help="How many times a turn with no person in the session is asked to check its completion condition before it may end on a final message; interactive turns are never asked. 0 turns it off."
+          error={numberErrors["body.turn_continuation_steps"] || AG_fieldError(fieldErrors, "body.turn_continuation_steps")}>
+          <input
+            id="na-turn-continuation-steps"
+            data-testid="agent-turn-continuation-steps"
+            className="input"
+            type="number"
+            step="1"
+            min="0"
+            placeholder="0"
+            value={turnContinuationSteps}
+            {...numberHandlers("body.turn_continuation_steps", setTurnContinuationSteps, "Enter a whole number of 0 or more, or leave it empty for the default (0).")}
           />
         </PK_Field>
       </PK_Grid>

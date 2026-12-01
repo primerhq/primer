@@ -17,7 +17,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Annotated, Any, Literal, Union
 
-from pydantic import BaseModel, Field, TypeAdapter
+from pydantic import BaseModel, Field, TypeAdapter, model_serializer
 
 from primer.model.common import Identifiable
 from primer.model.problem_details import ProblemDetails
@@ -63,6 +63,26 @@ class TurnLogCompleted(_TurnLogBase):
     input_tokens: int | None = None
     output_tokens: int | None = None
     finish_reason: str | None = None
+    # The turn-continuation steps the turn spent (Agent.turn_continuation_steps):
+    # how many times the model's final message was asked to justify the completion
+    # condition before the turn may end. None when the gate never fired (off by
+    # default). The JSONL serializer below omits the key entirely when it is None,
+    # so the durable record stays byte-identical for turns the gate does not touch
+    # (see the model_serializer on this class).
+    continuations: int | None = None
+
+    @model_serializer(mode="wrap", when_used="json")
+    def _serialize_json(self, handler):
+        # The writer emits every field as-is (the pre-existing optional fields
+        # ship as null, and that shape must not change), but a NEW key on every
+        # completed record - even with the gate off - would breach the
+        # off-by-default byte-identity contract, so the key itself is dropped
+        # from the JSON line when the gate never fired. Python-mode dumps keep
+        # the field (None is the absent sentinel there, as elsewhere).
+        data = handler(self)
+        if isinstance(data, dict) and data.get("continuations") is None:
+            data = {k: v for k, v in data.items() if k != "continuations"}
+        return data
 
 
 class TurnLogFailed(_TurnLogBase):

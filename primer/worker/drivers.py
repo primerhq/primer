@@ -39,6 +39,13 @@ class _TurnDriver:
         return getattr(self._executor, "last_done_reason", None)
 
     @property
+    def last_continuations(self) -> int:
+        # The turn-continuation steps the turn spent (primer/agent/loop.py's gate): the
+        # post-turn writer reads it the way it reads ``last_done_reason``, so a driver
+        # that swallows the stream still surfaces the count.
+        return getattr(self._executor, "last_continuations", 0)
+
+    @property
     def session(self):
         # Pass-through to support tests / introspection that want the
         # underlying :class:`AgentSession`.

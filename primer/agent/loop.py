@@ -111,6 +111,21 @@ TOOL_TURN_TAIL_NOTE = (
     "will not be executed, and the turn will end. Commit to your final answer with the evidence you have "
     "gathered so far, or make one last tool call now so you can answer on the next round."
 )
+# The turn-continuation notice: sent on the outgoing prompt of the model call that FOLLOWS a round
+# in which the model ended the turn with a final message (no tool calls) on an autonomous turn whose
+# Agent.turn_continuation_steps budget has a step left. It asks the model for the task's completion
+# condition and the in-conversation evidence that it is met, before the turn may stand ended. Neutral
+# wording by design, in the same class as TOOL_TURN_TAIL_NOTE: it names no tests, builds, verifiers
+# or files, and it asks for evidence IN THIS CONVERSATION - so the model re-runs its own commands and
+# re-reads its own outputs (the tools it already has) instead of hunting for external grading
+# material.
+TURN_CONTINUATION_NOTICE = (
+    "Your last message would end the turn. Before it can stand, answer: what completion condition does "
+    "the task you were given require? What evidence in this conversation establishes that the condition "
+    "is satisfied? What work remains unfinished? If the evidence does not establish the condition, "
+    "continue working with tool calls instead of ending the turn. If you have exhausted the meaningful "
+    "courses of action, say so and state what you tried and why it is stuck."
+)
 
 
 def _arguments_invalid(call: ToolCallPart, buffered: Sequence[StreamEvent]) -> bool:
@@ -368,6 +383,8 @@ async def run_agent_turn(
     stopped_park_out: "list[YieldToWorker | ToolWaitPark] | None" = None,
     stopped_calls_out: "list[ToolCallPart] | None" = None,
     intercept_context_overflow: bool = False,
+    autonomous: bool = False,
+    continuations_out: "list[int] | None" = None,
 ) -> AsyncIterator[StreamEvent]:
     """Run one full agent turn with tool dispatch; stream events live.
 
@@ -584,6 +601,23 @@ async def run_agent_turn(
         before the error is not intercepted (that content is already out): it fails as a
         :class:`~primer.model.chat.TurnStreamFailure`, ``Error`` yielded, as before. ``False`` (the
         default) changes nothing.
+    autonomous
+        Whether the session that owns this turn is self-driving. Only an autonomous turn gets the
+        turn-continuation gate (:attr:`Agent.turn_continuation_steps`): when the model ends the turn
+        with a final message (no tool calls) and steps remain, the loop makes one more model call in
+        the SAME turn, with the outgoing-only notice :data:`TURN_CONTINUATION_NOTICE` riding its
+        prompt, asking for the task's completion condition and the in-conversation evidence that it
+        is met. Interactive turns (a user is present, and the model ending the turn is the correct
+        thing) are never gated. ``False`` (the default) changes nothing for every caller.
+    continuations_out
+        Optional caller-provided list; the number of continuation steps the turn spent is appended
+        once, on the turn's model-stop exit (0 when the gate never fired) - the same output-parameter
+        shape as ``interrupted_out``. A turn that ends without reaching that exit - the tool-round
+        cap, the wall-clock cap between rounds, an error, a context-overflow intercept - appends
+        nothing: those exits own their own attribution. A Stop that lands, or the wall-clock
+        deadline crossed on the final-message round, does not withhold the append; it only stops the
+        gate from spending a further step, so the count reports the steps spent up to that point
+        (0 when none).
 
     Raises
     ------
@@ -619,6 +653,15 @@ async def run_agent_turn(
     )
 
     tool_round = initial_tool_round
+    # The turn-continuation gate's budget (Agent.turn_continuation_steps): on an autonomous turn
+    # (``autonomous``) the model's final message may be asked to justify the completion condition
+    # this many times before the turn may end. Measured once per run of the turn, like
+    # ``turn_deadline``: a park/resume re-entry starts a fresh run with a fresh budget.
+    turn_continuation_steps = max(0, int(getattr(agent, "turn_continuation_steps", 0)))
+    continuations_fired = 0
+    # Set when the gate just spent a step: the next model call's outgoing prompt carries
+    # TURN_CONTINUATION_NOTICE (outgoing copy only, like the two notices below).
+    continuation_round_pending = False
     # The turn's wall-clock cap (Agent.max_turn_seconds), measured once at the turn's
     # start: None (the default) means no cap, so the boundary check below is a
     # no-op for every agent that does not set it.
@@ -678,6 +721,15 @@ async def run_agent_turn(
         # A turn without a cap, or one that ends earlier, never sees it.
         if agent.max_tool_turns is not None and tool_round + 1 == agent.max_tool_turns - 1:
             send_prompt = with_system_notice(send_prompt, TOOL_TURN_TAIL_NOTE)
+        # The turn-continuation notice: the previous round ended on the model's final message and
+        # the gate spent a step to continue (below), so this round's outgoing prompt asks the model
+        # for the completion condition and the in-conversation evidence before the turn may end.
+        # Outgoing copy only, exactly like the two notices above: the prompt the turn keeps and the
+        # messages it persist never carry it, and a reasoning-only retry of this round re-sends the
+        # same prompt with it.
+        if continuation_round_pending:
+            send_prompt = with_system_notice(send_prompt, TURN_CONTINUATION_NOTICE)
+            continuation_round_pending = False
         # A reasoning-only or empty round (the stream ended cleanly with no
         # convertible content) is re-invoked on the SAME round - same
         # send_prompt, same tools - up to ``reasoning_only_retries`` times before
@@ -847,6 +899,43 @@ async def run_agent_turn(
             if will_cap and isinstance(held_done, Done):
                 capped_done = held_done.model_copy(update={"stop_reason": "tool_turn_cap"})
 
+            # The turn-continuation gate, decided BEFORE the round's ``Done`` is delivered, the
+            # same way as the cap above (a durable ``done`` record cannot be rewritten afterwards):
+            # on an autonomous turn, a round that ends the turn with a final message (no tool
+            # calls) either CONTINUES the turn with one more model call (a step of
+            # ``Agent.turn_continuation_steps`` remains, no Stop landed, the wall-clock deadline
+            # was not crossed - the same rule as the reasoning-only retry above) or, once the
+            # steps are spent, ends it with the terminal record saying the gate ran.
+            will_continue_turn = (
+                autonomous
+                and turn_continuation_steps > 0
+                and no_content is None
+                and assistant_msg is not None
+                and not isinstance(held_done, Error)
+                and not any(isinstance(p, ToolCallPart) for p in assistant_msg.parts)
+                and continuations_fired < turn_continuation_steps
+                and not (interrupt is not None and interrupt.is_set())
+                and not (turn_deadline is not None and time.monotonic() >= turn_deadline)
+            )
+            exhausted_done: Done | None = None
+            if (
+                autonomous
+                and turn_continuation_steps > 0
+                and no_content is None
+                and assistant_msg is not None
+                and not isinstance(held_done, Error)
+                and not any(isinstance(p, ToolCallPart) for p in assistant_msg.parts)
+                and continuations_fired >= turn_continuation_steps
+                and not (interrupt is not None and interrupt.is_set())
+                and isinstance(held_done, Done)
+            ):
+                # The gate spent its whole budget and the model still ends the turn: the record
+                # says the gate ran (the model's own reason stays in ``raw_reason``); a Stop that
+                # landed wins and the ``Done`` stays as the model sent it.
+                exhausted_done = held_done.model_copy(
+                    update={"stop_reason": "continuation_exhausted"},
+                )
+
             # A retried attempt's events are dropped entirely (never
             # delivered) - no half round, no duplicate Done in the turn log.
             # Every other outcome is delivered now that the round is known.
@@ -934,7 +1023,7 @@ async def run_agent_turn(
                     rounds_completed=tool_round,
                 ) from no_content
 
-            if held_done is not None and not intercepted and capped_done is None:
+            if held_done is not None and not intercepted and capped_done is None and exhausted_done is None:
                 yield held_done
 
             if messages_out is not None:
@@ -961,6 +1050,31 @@ async def run_agent_turn(
             p for p in assistant_msg.parts if isinstance(p, ToolCallPart)
         ]
         if not tool_calls:
+            # The turn-continuation gate: on an autonomous turn whose
+            # ``turn_continuation_steps`` budget has a step left, the model's final message
+            # is NOT allowed to end the turn yet - the loop makes one more model call in this
+            # SAME turn (the notice above rides its outgoing prompt, never the persisted
+            # history) asking the model to justify the completion condition first. A step is a
+            # normal round: the assistant message it extends the prompt with is this one, and
+            # every cap, the deadline and a Stop still bound what follows (decided above,
+            # where a landed Stop or a crossed deadline keeps ``will_continue_turn`` false).
+            if will_continue_turn:
+                continuations_fired += 1
+                continuation_round_pending = True
+                prompt = prompt + [assistant_msg]
+                logger.warning(
+                    "agent loop: turn-continuation gate fired (agent_id=%s, step=%d/%d, "
+                    "tool_round=%d)",
+                    getattr(agent, "id", None), continuations_fired,
+                    turn_continuation_steps, tool_round,
+                )
+                continue
+            # The turn ends here on the model's word: report the steps it spent (0 when the
+            # gate never fired) - the one model-stop exit that does not continue.
+            if continuations_out is not None:
+                continuations_out.append(continuations_fired)
+            if exhausted_done is not None:
+                yield exhausted_done
             return
 
         # ``and not will_cap`` is DEFENSIVE ONLY and is not covered by a test: nothing suspends between the decision

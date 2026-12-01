@@ -1550,6 +1550,7 @@ async def run_one_session_turn(
         else "failed" if ended_reason == "failed"
         else "tool_turn_cap" if last_done_reason == "tool_turn_cap"
         else "turn_wall_clock" if last_done_reason == "turn_wall_clock"
+        else "continuation_exhausted" if last_done_reason == "continuation_exhausted"
         else "completed",
         _turn_started_at,
     )
@@ -1595,6 +1596,9 @@ async def run_one_session_turn(
             int((_now() - _turn_started_at).total_seconds() * 1000),
         ),
         finish_reason=last_done_reason,
+        # The gate's count (0 when it never fired, like last_done_reason):
+        # None keeps the record byte-identical for turns the gate does not touch.
+        continuations=int(getattr(executor, "last_continuations", 0) or 0) or None,
     ))
     await turn_log.aclose()
 
@@ -1624,6 +1628,10 @@ async def run_one_session_turn(
     # as a reply: none of the arms above covered it (an autonomous capped
     # run posted nothing at all; a thread-mapped one posted its partial text as if it were the answer).
     capped_now = last_done_reason in ("tool_turn_cap", "turn_wall_clock")
+    # A turn the turn-continuation gate let end on the model's word (its steps spent) relayed as a PLAIN reply: the
+    # model produced a real final message - unlike a cap trip it is not stopped-short - but the ENDED/completed arm
+    # above does not cover it (the row carries the gate's own reason), and none of the other arms would either.
+    exhausted_reply_now = last_done_reason == "continuation_exhausted"
     if deps.channel_dispatcher is not None and not overridden and (
         relay_every_turn
         or (
@@ -1632,6 +1640,7 @@ async def run_one_session_turn(
         )
         or clean_stop_now_parked
         or capped_now
+        or exhausted_reply_now
     ):
         try:
             from primer.channel.reply_binding import resolve_reply_binding
@@ -2461,7 +2470,13 @@ def _post_turn_status(
     # re-arms every RUNNING row, so it must NOT map there. An interactive session rests
     # WAITING (the user can send another message); an autonomous one has nobody to resume
     # it and ENDS with its own reason, as it does after a clean turn.
-    if last_done_reason in ("tool_turn_cap", "turn_wall_clock"):
+    # ``continuation_exhausted`` ends on a real model stop (a final message, not a tool round),
+    # but it is the same class: the turn stopped because the agent's own budget
+    # (``turn_continuation_steps``) ran out, not because the work is done, so an autonomous
+    # session must not rest parked on it (nobody would resume it) and the reason rides the
+    # row, as the cap's do. It only occurs on autonomous turns (the gate never fires
+    # otherwise), so the interactive arm is defensive.
+    if last_done_reason in ("tool_turn_cap", "turn_wall_clock", "continuation_exhausted"):
         if autonomous:
             return (SessionStatus.ENDED, last_done_reason)
         return (SessionStatus.WAITING, None)
@@ -3601,7 +3616,7 @@ class _TerminalWrite(NamedTuple):
 
 
 # The ended reasons the on-disk AgentSession slot accepts (see AgentSession.set_status).
-_SLOT_ENDED_REASONS = ("completed", "failed", "cancelled", "tool_turn_cap", "turn_wall_clock")
+_SLOT_ENDED_REASONS = ("completed", "failed", "cancelled", "tool_turn_cap", "turn_wall_clock", "continuation_exhausted")
 
 
 async def _leave_ended_row_alone(
@@ -3915,9 +3930,10 @@ async def _sync_agent_session_ended(
     (``get_session`` / ``list_sessions``) agree with the scheduler row.
     Best-effort: a missing executor / already-ENDED slot / commit failure
     must never block the lease release, so every branch is swallowed with a
-    log. ``ended_reason`` is constrained to the five terminal reasons the
+    log. ``ended_reason`` is constrained to the six terminal reasons the
     AgentSession transition table accepts (``completed``, ``failed``,
-    ``cancelled``, ``tool_turn_cap``, ``turn_wall_clock``); an unknown value falls back to
+    ``cancelled``, ``tool_turn_cap``, ``turn_wall_clock``,
+    ``continuation_exhausted``); an unknown value falls back to
     ``"completed"`` so the on-disk slot still reaches a terminal state. A
     reason missing from that list is a bug, not a harmless default: the MCP
     workspace tools read this slot, so they would report it as completed
