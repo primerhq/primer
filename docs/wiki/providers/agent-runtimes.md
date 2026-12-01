@@ -52,7 +52,7 @@ Reference: [`llm_providers__get_llm_provider_runtime_status`](reference/tools/ll
 ```
 
 ```json
-{"toolset_id": "system", "tool_name": "create_llm_provider", "arguments": {"entity": {"id": "ag-1", "provider": "antigravity", "config": {"binary_path": "agy", "gemini_home": "/home/worker/.gemini", "pass_env": ["HTTPS_PROXY"]}, "limits": {"max_concurrency": 2}}}}
+{"tool": "system__create_llm_provider", "arguments": {"entity": {"id": "ag-1", "provider": "antigravity", "config": {"binary_path": "agy", "gemini_home": "/home/worker/.gemini", "pass_env": ["HTTPS_PROXY"]}, "limits": {"max_concurrency": 2}}}}
 ```
 
 Reference: [`system__create_llm_provider`](reference/tools/system/create_llm_provider)
