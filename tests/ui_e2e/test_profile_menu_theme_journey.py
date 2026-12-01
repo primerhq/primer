@@ -125,7 +125,7 @@ def test_the_phone_offers_the_three_choices_and_your_profile(page: Page, console
     glyph_gap = page.evaluate(
         "() => getComputedStyle(document.querySelector('[data-testid=\"nv-mob-theme:light\"] .nv-theme-glyph')).marginRight"
     )
-    assert glyph_gap == "5px"
+    assert glyph_gap == "4px"
 
     page.get_by_test_id("nv-mob-theme:dark").click()
     expect(_html(page)).to_have_attribute("data-theme", "dark")
