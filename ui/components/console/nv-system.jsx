@@ -124,7 +124,9 @@ function NV_HealthCards() {
         : String(wp.in_flight == null ? "n/a" : wp.in_flight),
       sub: healthState === "stuck" ? "health check failing"
         : "of " + (wp.capacity == null ? "n/a" : wp.capacity) + " capacity",
-      tone: healthState === "stuck" ? "var(--red)" : "var(--green)",
+      tone: healthState === "stuck" ? "var(--red)"
+        : healthState === "loading" ? "var(--text-4)"
+        : "var(--green)",
     },
     {
       k: "Sessions active",
@@ -132,7 +134,9 @@ function NV_HealthCards() {
         : String(activeSessions.data && activeSessions.data.total != null
           ? activeSessions.data.total : "…"),
       sub: sessionsState === "stuck" ? "list failing" : "running now",
-      tone: sessionsState === "stuck" ? "var(--red)" : "var(--green)",
+      tone: sessionsState === "stuck" ? "var(--red)"
+        : sessionsState === "loading" ? "var(--text-4)"
+        : "var(--green)",
     },
     {
       k: "Attention",
