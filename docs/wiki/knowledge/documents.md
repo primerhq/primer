@@ -27,7 +27,7 @@ Write a note under a new branch:
 `collections__create_document` adds a page to a collection; the parent must exist and the slug must match `[a-z0-9-]`.
 
 ```json
-{"toolset_id": "collections", "tool_name": "create_document", "arguments": {"collection": "kb", "parent": "guides", "slug": "intro", "body": "# Intro"}}
+{"tool": "collections__create_document", "arguments": {"collection": "kb", "parent": "guides", "slug": "intro", "body": "# Intro"}}
 ```
 
 Reference: [`collections__create_document`](reference/tools/collections/create_document)
@@ -36,7 +36,7 @@ Reference: [`collections__create_document`](reference/tools/collections/create_d
 `collections__update_document` revises a page in place; omit `body` to retitle without touching the text.
 
 ```json
-{"toolset_id": "collections", "tool_name": "update_document", "arguments": {"collection": "kb", "path": "guides/intro", "body": "# New intro"}}
+{"tool": "collections__update_document", "arguments": {"collection": "kb", "path": "guides/intro", "body": "# New intro"}}
 ```
 
 Reference: [`collections__update_document`](reference/tools/collections/update_document)
@@ -45,7 +45,7 @@ Reference: [`collections__update_document`](reference/tools/collections/update_d
 `collections__move_document` reorganises the tree; moving a node into its own subtree is rejected.
 
 ```json
-{"toolset_id": "collections", "tool_name": "move_document", "arguments": {"collection": "kb", "path": "intro", "new_parent": "guides"}}
+{"tool": "collections__move_document", "arguments": {"collection": "kb", "path": "intro", "new_parent": "guides"}}
 ```
 
 Reference: [`collections__move_document`](reference/tools/collections/move_document)
@@ -54,7 +54,7 @@ Reference: [`collections__move_document`](reference/tools/collections/move_docum
 `collections__delete_document` removes a page; pass `recursive` for a whole branch, or a node with children is a conflict.
 
 ```json
-{"toolset_id": "collections", "tool_name": "delete_document", "arguments": {"collection": "kb", "path": "old", "recursive": true}}
+{"tool": "collections__delete_document", "arguments": {"collection": "kb", "path": "old", "recursive": true}}
 ```
 
 Reference: [`collections__delete_document`](reference/tools/collections/delete_document)
@@ -63,7 +63,7 @@ Reference: [`collections__delete_document`](reference/tools/collections/delete_d
 `system__put_document` stores raw text at a path in one call; repeated puts on the same path update the same entity.
 
 ```json
-{"toolset_id": "system", "tool_name": "put_document", "arguments": {"collection_id": "kb-1", "path": "onboarding.md", "content": "Welcome to the team.", "title": "Onboarding Guide"}}
+{"tool": "system__put_document", "arguments": {"collection_id": "kb-1", "path": "onboarding.md", "content": "Welcome to the team.", "title": "Onboarding Guide"}}
 ```
 
 Reference: [`system__put_document`](reference/tools/system/put_document)
@@ -72,7 +72,7 @@ Reference: [`system__put_document`](reference/tools/system/put_document)
 `system__create_document` makes a readable, listable node with no body; any `id` you send is ignored, so read the id from the result.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_document", "arguments": {"entity": {"collection_id": "kb-1", "slug": "notes", "path": "notes", "title": "Notes"}}}
+{"tool": "system__create_document", "arguments": {"entity": {"collection_id": "kb-1", "slug": "notes", "path": "notes", "title": "Notes"}}}
 ```
 
 Reference: [`system__create_document`](reference/tools/system/create_document)
@@ -81,7 +81,7 @@ Reference: [`system__create_document`](reference/tools/system/create_document)
 `system__update_document` relabels a document by id; send the full entity you read with `system__get_document`, and expect `type=bad-request` if it moves the node.
 
 ```json
-{"toolset_id": "system", "tool_name": "update_document", "arguments": {"id": "document-0123456789ab", "entity": {"id": "document-0123456789ab", "collection_id": "kb-1", "slug": "notes", "path": "notes", "title": "Meeting notes", "meta": {"owner": "ops"}}}}
+{"tool": "system__update_document", "arguments": {"id": "document-0123456789ab", "entity": {"id": "document-0123456789ab", "collection_id": "kb-1", "slug": "notes", "path": "notes", "title": "Meeting notes", "meta": {"owner": "ops"}}}}
 ```
 
 Reference: [`system__update_document`](reference/tools/system/update_document)
@@ -90,7 +90,7 @@ Reference: [`system__update_document`](reference/tools/system/update_document)
 `system__delete_document` removes the entity, its body and its search index entries; a document with children is refused.
 
 ```json
-{"toolset_id": "system", "tool_name": "delete_document", "arguments": {"id": "document-0123456789ab"}}
+{"tool": "system__delete_document", "arguments": {"id": "document-0123456789ab"}}
 ```
 
 Reference: [`system__delete_document`](reference/tools/system/delete_document)
@@ -99,7 +99,7 @@ Reference: [`system__delete_document`](reference/tools/system/delete_document)
 `system__move_document` relocates one path to another within the collection; the same entity keeps its id and body.
 
 ```json
-{"toolset_id": "system", "tool_name": "move_document", "arguments": {"collection_id": "kb-1", "from": "draft.md", "to": "concepts/final.md"}}
+{"tool": "system__move_document", "arguments": {"collection_id": "kb-1", "from": "draft.md", "to": "concepts/final.md"}}
 ```
 
 Reference: [`system__move_document`](reference/tools/system/move_document)

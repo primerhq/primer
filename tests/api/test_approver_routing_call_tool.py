@@ -32,7 +32,7 @@ async def _call_tool_park(app, *, approvers: ApproverSpec | None) -> dict:
     with pytest.raises(YieldToWorker) as parked:
         await app.state.system_toolset.call(
             tool_name="call_tool",
-            arguments={"toolset_id": SYSTEM_TOOLSET_ID, "tool_name": "list_llm_providers", "arguments": {}},
+            arguments={"tool": f"{SYSTEM_TOOLSET_ID}__list_llm_providers", "arguments": {}},
             ctx=ctx,
         )
     yielded = parked.value.yielded

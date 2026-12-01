@@ -450,7 +450,7 @@ async def test_a_gated_ask_user_through_call_tool_reparks_and_the_answer_lands_o
     id, naming ``ask_user``); the answer is then delivered to the ``call_tool`` call. Before pivot P1 the approved re-run had no context, so ``ask_user`` could not even start."""
     sid = "sess-call-tool-ask"
     tool_call_id = "tc-call-tool"              # the id of the model's system__call_tool call
-    arguments = {"toolset_id": "system", "tool_name": "ask_user", "arguments": {"prompt": "Proceed?"}}
+    arguments = {"tool": "system__ask_user", "arguments": {"prompt": "Proceed?"}}
 
     storage_provider = _FakeStorageProvider()
     registry = ProviderRegistry(
@@ -575,7 +575,7 @@ async def _approve_a_tool_whose_child_run_pauses(monkeypatch, *, through_call_to
         real._system_toolset_provider = system_toolset  # type: ignore[attr-defined]
         await storage_provider.get_storage(ToolApprovalPolicy).create(_required_policy("rec", "delegate"))
         await seed_public_toolset_rows(storage_provider, "rec")      # `rec` is served by the registry directly: give it a stored row
-        arguments = {"toolset_id": "rec", "tool_name": "delegate", "arguments": {}}
+        arguments = {"tool": "rec__delegate", "arguments": {}}
         ctx = ToolContext(tool_call_id=outer, session_id=sid, workspace_id=f"ws-{sid}", initiated_by=USER)
         with pytest.raises(YieldToWorker) as gate:
             await system_toolset.call(tool_name="call_tool", ctx=ctx, arguments=arguments)

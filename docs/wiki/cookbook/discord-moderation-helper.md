@@ -23,7 +23,7 @@ Every new message in a Discord channel runs through a classifier agent. The agen
 `system__create_channel_provider` stores the bot's token. Needs an admin.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_channel_provider", "arguments": {"entity": {"id": "discord-mod", "provider": "discord", "config": {"bot_token": "REPLACE-WITH-THE-DISCORD-BOT-TOKEN", "enable_dms": false}}}}
+{"tool": "system__create_channel_provider", "arguments": {"entity": {"id": "discord-mod", "provider": "discord", "config": {"bot_token": "REPLACE-WITH-THE-DISCORD-BOT-TOKEN", "enable_dms": false}}}}
 ```
 
 Response (the stored provider, token masked):
@@ -38,7 +38,7 @@ Thread the `id` into the channel below. `enable_dms: false` keeps a guild-only d
 `system__create_channel` names the text channel to moderate.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_channel", "arguments": {"entity": {"id": "general-mod", "provider_id": "discord-mod", "provider": "discord", "external_id": "112233445566778899", "label": "#general", "config": {"chats": {"enabled": true}}}}}
+{"tool": "system__create_channel", "arguments": {"entity": {"id": "general-mod", "provider_id": "discord-mod", "provider": "discord", "external_id": "112233445566778899", "label": "#general", "config": {"chats": {"enabled": true}}}}}
 ```
 
 Response:
@@ -53,7 +53,7 @@ Response:
 `workspaces__create_workspace` materialises the workspace the sessions run in.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace", "arguments": {"template_id": "py-base"}}
+{"tool": "workspaces__create_workspace", "arguments": {"template_id": "py-base"}}
 ```
 
 Response:
@@ -68,7 +68,7 @@ Thread the workspace `id` into the binding below.
 `system__create_agent` stores the classifier.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_agent", "arguments": {"entity": {"id": "moderator", "description": "Classifies Discord messages and deletes clear violations", "model": {"profile_id": "anthropic-1--claude-sonnet-4-6"}, "tools": ["discord-tools__delete_message"], "system_prompt": ["Classify each incoming message. Skip messages whose author is yourself to avoid a loop. Call delete_message only for clear violations; borderline cases are gated for a person's approval."]}}}
+{"tool": "system__create_agent", "arguments": {"entity": {"id": "moderator", "description": "Classifies Discord messages and deletes clear violations", "model": {"profile_id": "anthropic-1--claude-sonnet-4-6"}, "tools": ["discord-tools__delete_message"], "system_prompt": ["Classify each incoming message. Skip messages whose author is yourself to avoid a loop. Call delete_message only for clear violations; borderline cases are gated for a person's approval."]}}}
 ```
 
 Response:
@@ -83,7 +83,7 @@ Tell the agent to skip its own messages in the prompt: a matcher that also match
 `trigger__create` stores the `channel` trigger that anchors inbound events for the room.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "create", "arguments": {"slug": "general-mod-anchor", "name": "Discord #general", "config": {"kind": "channel", "provider_id": "discord-mod", "channel_id": "general-mod"}}}
+{"tool": "trigger__create", "arguments": {"slug": "general-mod-anchor", "name": "Discord #general", "config": {"kind": "channel", "provider_id": "discord-mod", "channel_id": "general-mod"}}}
 ```
 
 Response (the created trigger):
@@ -98,7 +98,7 @@ Thread the trigger `id` (the surrogate id, not the slug) into the binding below.
 `system__create_channel_binding` routes every message in the channel to the classifier.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_channel_binding", "arguments": {"trigger_id": "tr-3f2a9c1d4b7e", "event_matcher": {"event_type": "message.posted", "surface": ["channel"]}, "config": {"kind": "agent_fresh_session", "workspace_id": "ws-9f2c", "agent_id": "moderator"}, "reply_target": "source_thread", "payload_template": "{{ event.text }}"}}
+{"tool": "system__create_channel_binding", "arguments": {"trigger_id": "tr-3f2a9c1d4b7e", "event_matcher": {"event_type": "message.posted", "surface": ["channel"]}, "config": {"kind": "agent_fresh_session", "workspace_id": "ws-9f2c", "agent_id": "moderator"}, "reply_target": "source_thread", "payload_template": "{{ event.text }}"}}
 ```
 
 Response (the created subscription):
@@ -113,7 +113,7 @@ A message in the room starts a `moderator` session in `ws-9f2c`; a reply in a th
 `system__create_tool_approval_policy` parks every `delete_message` call for a manual decision. Needs an admin.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_tool_approval_policy", "arguments": {"entity": {"id": "require-delete-message", "toolset_id": "discord-tools", "tool_name": "delete_message", "approval": {"type": "required"}, "timeout_seconds": 600}}}
+{"tool": "system__create_tool_approval_policy", "arguments": {"entity": {"id": "require-delete-message", "toolset_id": "discord-tools", "tool_name": "delete_message", "approval": {"type": "required"}, "timeout_seconds": 600}}}
 ```
 
 Response (the stored policy):
@@ -128,7 +128,7 @@ A call parked past `timeout_seconds` auto-rejects; a park holds no worker slot. 
 When a borderline message arrives and the agent calls `delete_message`, the session parks. Find it:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "list_workspace_sessions", "arguments": {"workspace_id": "ws-9f2c"}}
+{"tool": "workspaces__list_workspace_sessions", "arguments": {"workspace_id": "ws-9f2c"}}
 ```
 
 Response:
@@ -140,7 +140,7 @@ Response:
 Read its lifecycle:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "get_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "session_id": "sess-a1b2"}}
+{"tool": "workspaces__get_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "session_id": "sess-a1b2"}}
 ```
 
 Response:

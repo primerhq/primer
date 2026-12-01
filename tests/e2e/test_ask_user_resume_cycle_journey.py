@@ -246,7 +246,7 @@ async def test_ask_user_through_call_tool_park_respond_resume_answers_the_call_t
         client, registry, base_url,
         suffix=unique_suffix,
         tool="system__call_tool",
-        tool_args={"toolset_id": "system", "tool_name": "ask_user", "arguments": {"prompt": prompt}},
+        tool_args={"tool": "system__ask_user", "arguments": {"prompt": prompt}},
         root=tmp_path,
     )
     initial_turn_no = parked["turn_no"]

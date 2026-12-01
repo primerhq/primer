@@ -52,7 +52,7 @@ def _answer(payload: dict, meta: dict) -> str:
 1. Write the module: one decorated function per tool, each with its docstring and annotations.
 2. Create the toolset with `crud__create_python_toolset`. Expect the call to park until it is approved.
 3. Read the answer: `ok: true` lists the tools; `ok: false` carries the `error`, the `field` and the `lineno` to fix.
-4. Grant `invoice-tools__vat_total` in an agent's `tools`, or call it through `system__call_tool` with `invoice-tools` as the `toolset_id` and `vat_total` as the `tool_name`.
+4. Grant `invoice-tools__vat_total` in an agent's `tools`, or call it through `system__call_tool` with `invoice-tools__vat_total` as the `tool`.
 5. Change the code with `crud__update_python_toolset_source`. The next call runs the new source.
 
 ## Tool calls
@@ -60,7 +60,7 @@ def _answer(payload: dict, meta: dict) -> str:
 `crud__create_python_toolset` registers the source and stores the row. Needs an admin.
 
 ```json
-{"toolset_id": "crud", "tool_name": "create_python_toolset", "arguments": {"toolset_id": "invoice-tools", "source": "@primer_tool()\ndef vat_total(amount: float, rate: float = 0.2) -> dict:\n    \"\"\"Add VAT to a net amount.\n\n    Use when an invoice line needs its gross total.\n\n    Args:\n        amount: The net amount.\n        rate: The VAT rate, as a fraction.\n    \"\"\"\n    return {\"net\": amount, \"gross\": round(amount * (1 + rate), 2)}\n", "default_timeout_seconds": 10}}
+{"tool": "crud__create_python_toolset", "arguments": {"toolset_id": "invoice-tools", "source": "@primer_tool()\ndef vat_total(amount: float, rate: float = 0.2) -> dict:\n    \"\"\"Add VAT to a net amount.\n\n    Use when an invoice line needs its gross total.\n\n    Args:\n        amount: The net amount.\n        rate: The VAT rate, as a fraction.\n    \"\"\"\n    return {\"net\": amount, \"gross\": round(amount * (1 + rate), 2)}\n", "default_timeout_seconds": 10}}
 ```
 
 Reference: [`crud__create_python_toolset`](reference/tools/crud/create_python_toolset)
@@ -69,7 +69,7 @@ Reference: [`crud__create_python_toolset`](reference/tools/crud/create_python_to
 `crud__update_python_toolset_source` replaces the whole module and bumps `source_version`. Needs an admin. This one adds an `Examples:` line.
 
 ```json
-{"toolset_id": "crud", "tool_name": "update_python_toolset_source", "arguments": {"toolset_id": "invoice-tools", "source": "@primer_tool()\ndef vat_total(amount: float, rate: float = 0.2) -> dict:\n    \"\"\"Add VAT to a net amount.\n\n    Use when an invoice line needs its gross total.\n\n    Args:\n        amount: The net amount.\n        rate: The VAT rate, as a fraction.\n\n    Examples:\n        {\"amount\": 100.0, \"rate\": 0.2}\n    \"\"\"\n    return {\"net\": amount, \"gross\": round(amount * (1 + rate), 2)}\n"}}
+{"tool": "crud__update_python_toolset_source", "arguments": {"toolset_id": "invoice-tools", "source": "@primer_tool()\ndef vat_total(amount: float, rate: float = 0.2) -> dict:\n    \"\"\"Add VAT to a net amount.\n\n    Use when an invoice line needs its gross total.\n\n    Args:\n        amount: The net amount.\n        rate: The VAT rate, as a fraction.\n\n    Examples:\n        {\"amount\": 100.0, \"rate\": 0.2}\n    \"\"\"\n    return {\"net\": amount, \"gross\": round(amount * (1 + rate), 2)}\n"}}
 ```
 
 Reference: [`crud__update_python_toolset_source`](reference/tools/crud/update_python_toolset_source)
@@ -78,7 +78,7 @@ Reference: [`crud__update_python_toolset_source`](reference/tools/crud/update_py
 `crud__list_python_tools` derives the tools from the stored source: each `id`, whether it `yields`, its `timeout_seconds` and its argument names. It runs none of them.
 
 ```json
-{"toolset_id": "crud", "tool_name": "list_python_tools", "arguments": {"toolset_id": "invoice-tools"}}
+{"tool": "crud__list_python_tools", "arguments": {"toolset_id": "invoice-tools"}}
 ```
 
 Reference: [`crud__list_python_tools`](reference/tools/crud/list_python_tools)

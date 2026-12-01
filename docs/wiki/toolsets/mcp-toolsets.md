@@ -15,7 +15,7 @@ An MCP toolset is a stored `Toolset` row with `provider: "mcp"` that makes the t
 - Three ways to authenticate. No auth. A header, such as `Authorization` or `X-Api-Key`. Or an `oauth` block: `grant` is `authorization_code` (a person approves access in a browser, the default) or `client_credentials` (the server trades `static_client`'s id and secret for a token, nobody present). The block also takes `scopes`, `resource_uri` (the server's URL or a parent of it on the same origin), `static_client` (skips dynamic client registration) and `token_endpoint` (client credentials only).
 - One sign-in per toolset, shared by every agent that uses it. Only an admin can connect it, from the console. You cannot start a sign-in: read the state and tell the user.
 - Header values, `env` values and the OAuth client secret are secrets. Every read serves them masked.
-- The tools are named `<toolset id>__<tool>` (`docs-mcp__search_docs`). Grant them in an agent's `tools` list, or call them through `system__call_tool` with the toolset id as `toolset_id`. Every MCP tool runs at the `user` floor; to gate one, add an [approval policy](approvals/policies). A server tool that runs as an MCP task parks the turn until the task ends.
+- The tools are named `<toolset id>__<tool>` (`docs-mcp__search_docs`). Grant them in an agent's `tools` list, or call them through `system__call_tool` with the scoped id as `tool`. Every MCP tool runs at the `user` floor; to gate one, add an [approval policy](approvals/policies). A server tool that runs as an MCP task parks the turn until the task ends.
 - Who may write what:
   - Any user may create or change an `http` or `sse` toolset.
   - Creating or changing a `stdio` toolset needs an admin, either way round: turning an http toolset into stdio, or editing a stdio one. A Python body needs an admin too.
@@ -35,7 +35,7 @@ An MCP toolset is a stored `Toolset` row with `provider: "mcp"` that makes the t
 `system__create_toolset` stores the row from the full `entity`; an http body runs ungated.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_toolset", "arguments": {"entity": {"id": "docs-mcp", "provider": "mcp", "config": {"transport": "http", "config": {"url": "https://docs.example.com/mcp", "headers": {"X-Api-Key": "REPLACE"}}}}}}
+{"tool": "system__create_toolset", "arguments": {"entity": {"id": "docs-mcp", "provider": "mcp", "config": {"transport": "http", "config": {"url": "https://docs.example.com/mcp", "headers": {"X-Api-Key": "REPLACE"}}}}}}
 ```
 
 Reference: [`system__create_toolset`](reference/tools/system/create_toolset)
@@ -44,7 +44,7 @@ Reference: [`system__create_toolset`](reference/tools/system/create_toolset)
 `system__get_toolset` reads one stored row, secrets masked.
 
 ```json
-{"toolset_id": "system", "tool_name": "get_toolset", "arguments": {"id": "docs-mcp"}}
+{"tool": "system__get_toolset", "arguments": {"id": "docs-mcp"}}
 ```
 
 Reference: [`system__get_toolset`](reference/tools/system/get_toolset)
@@ -53,7 +53,7 @@ Reference: [`system__get_toolset`](reference/tools/system/get_toolset)
 `system__update_toolset` replaces the whole row: send the id and the full entity. Here the header goes and an `oauth` block arrives, so an admin must connect the toolset before its tools answer.
 
 ```json
-{"toolset_id": "system", "tool_name": "update_toolset", "arguments": {"id": "docs-mcp", "entity": {"id": "docs-mcp", "provider": "mcp", "config": {"transport": "http", "config": {"url": "https://docs.example.com/mcp", "oauth": {"grant": "authorization_code", "scopes": ["docs.read"]}}}}}}
+{"tool": "system__update_toolset", "arguments": {"id": "docs-mcp", "entity": {"id": "docs-mcp", "provider": "mcp", "config": {"transport": "http", "config": {"url": "https://docs.example.com/mcp", "oauth": {"grant": "authorization_code", "scopes": ["docs.read"]}}}}}}
 ```
 
 Reference: [`system__update_toolset`](reference/tools/system/update_toolset)
@@ -62,7 +62,7 @@ Reference: [`system__update_toolset`](reference/tools/system/update_toolset)
 `system__get_toolset_auth_status` answers the shared sign-in's mode, state, reason and expiry, never a token.
 
 ```json
-{"toolset_id": "system", "tool_name": "get_toolset_auth_status", "arguments": {"toolset_id": "docs-mcp"}}
+{"tool": "system__get_toolset_auth_status", "arguments": {"toolset_id": "docs-mcp"}}
 ```
 
 Reference: [`system__get_toolset_auth_status`](reference/tools/system/get_toolset_auth_status)
@@ -71,7 +71,7 @@ Reference: [`system__get_toolset_auth_status`](reference/tools/system/get_toolse
 `system__list_toolsets` pages through the stored toolsets.
 
 ```json
-{"toolset_id": "system", "tool_name": "list_toolsets", "arguments": {"limit": 20}}
+{"tool": "system__list_toolsets", "arguments": {"limit": 20}}
 ```
 
 Reference: [`system__list_toolsets`](reference/tools/system/list_toolsets)
@@ -80,7 +80,7 @@ Reference: [`system__list_toolsets`](reference/tools/system/list_toolsets)
 `system__find_toolsets` filters the stored rows by field values.
 
 ```json
-{"toolset_id": "system", "tool_name": "find_toolsets", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "provider"}, "op": "=", "right": {"kind": "value", "value": "mcp"}}}}
+{"tool": "system__find_toolsets", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "provider"}, "op": "=", "right": {"kind": "value", "value": "mcp"}}}}
 ```
 
 Reference: [`system__find_toolsets`](reference/tools/system/find_toolsets)
@@ -89,7 +89,7 @@ Reference: [`system__find_toolsets`](reference/tools/system/find_toolsets)
 `system__delete_toolset` removes the row and forgets its shared sign-in first.
 
 ```json
-{"toolset_id": "system", "tool_name": "delete_toolset", "arguments": {"id": "docs-mcp"}}
+{"tool": "system__delete_toolset", "arguments": {"id": "docs-mcp"}}
 ```
 
 Reference: [`system__delete_toolset`](reference/tools/system/delete_toolset)

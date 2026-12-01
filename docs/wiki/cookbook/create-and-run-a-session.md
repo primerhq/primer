@@ -22,7 +22,7 @@ Run an existing agent headlessly in a fresh workspace, wait until it ends and re
 List the materialisation recipes you may use with `workspaces__list_workspace_templates`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "list_workspace_templates", "arguments": {}}
+{"tool": "workspaces__list_workspace_templates", "arguments": {}}
 ```
 
 Response:
@@ -38,7 +38,7 @@ Thread the chosen template `id` into the next step.
 Create the live workspace from the template with `workspaces__create_workspace`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace", "arguments": {"template_id": "py-base"}}
+{"tool": "workspaces__create_workspace", "arguments": {"template_id": "py-base"}}
 ```
 
 Response:
@@ -54,7 +54,7 @@ Response:
 Bind the agent and start its first turn with `workspaces__create_workspace_session`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "binding": {"kind": "agent", "agent_id": "report-writer"}, "initial_instructions": "Write a one-page summary of README.md to report.md.", "autonomous": true, "auto_start": true}}
+{"tool": "workspaces__create_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "binding": {"kind": "agent", "agent_id": "report-writer"}, "initial_instructions": "Write a one-page summary of README.md to report.md.", "autonomous": true, "auto_start": true}}
 ```
 
 Response:
@@ -70,7 +70,7 @@ Set `autonomous: true` so the session ends on its clean turn. Without it, the se
 Read the session state with `workspaces__get_workspace_session`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "get_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "session_id": "sess-a1b2"}}
+{"tool": "workspaces__get_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "session_id": "sess-a1b2"}}
 ```
 
 Response:
@@ -86,7 +86,7 @@ Poll while `status` is `running` or `waiting`. `ended` is the stop condition: `i
 Read the output back from the workspace with `workspaces__read_workspace_file`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "read_workspace_file", "arguments": {"workspace_id": "ws-9f2c", "path": "report.md"}}
+{"tool": "workspaces__read_workspace_file", "arguments": {"workspace_id": "ws-9f2c", "path": "report.md"}}
 ```
 
 Response:
@@ -102,7 +102,7 @@ Response:
 Tear the workspace down and free its backend resources with `workspaces__delete_workspace`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "delete_workspace", "arguments": {"id": "ws-9f2c"}}
+{"tool": "workspaces__delete_workspace", "arguments": {"id": "ws-9f2c"}}
 ```
 
 Response:

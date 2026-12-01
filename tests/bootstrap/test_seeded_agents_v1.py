@@ -25,15 +25,15 @@ from primer.bootstrap.seeded_agents_v1 import (
     definition_digest,
 )
 
-#: The sha256 of each definition the current factories build (v5: wiki-first
-#: W6 - v4 with the operator's moderator and bookkeeper role text; the other
-#: four agents are v4 unchanged).
+#: The sha256 of each definition the current factories build (the operator is
+#: v5's wiki-first W6 role text; the tool-runner names the call_tool scoped id
+#: rather than the legacy toolset_id / tool_name pair; the rest are v4).
 CURRENT_DIGESTS = {
     "operator": "8fbae26627078ac161ebcbe81f8d7fbac22bc8029f51a0cb631a1d435b706494",
     "builder": "b6fc3fe467e62801e6892ce55eab103532d70f7cfb18593cb5a070de8a4bdabf",
     "planner": "40f5bf20f0a6cc4e815ff50b626f5b465312ca5fdfa075f69daf3dabdb04b10b",
     "explorer": "50f932123849c0e47f83139fe7c8aeebdb5b7038606ac5954b1e5f1068f6413e",
-    "tool-runner": "09faecd91c39b521838833c10a8be9256f0ddea0904e14c600e9fa5bd96b7d3b",
+    "tool-runner": "a2100b755f92655091ee10c2abdc93138e0f061a847cbd6048bbc07e61baaa22",
 }
 
 #: The v4 freeze (wiki-first M1's current shapes; migration 34 moves an

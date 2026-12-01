@@ -60,7 +60,7 @@ def stage_items(name):
         event("tool_result", {"call_id": name, "output": output, "error": error}),
         event("assistant_token", {"text": answer}), event("done", {"stop_reason": "stop"}),
         Message(role="assistant", parts=[ToolCallPart(id=name, name="system__call_tool", arguments={
-            "toolset_id": "collections_api", "tool_name": journey.SPECS[name][0],
+            "tool": f"collections_api__{journey.SPECS[name][0]}",
             "arguments": journey.action_arguments("c", "emb", "ssp", "Cedar sample-needle")[name],
         })]).model_dump(mode="json"),
         Message(role="tool", parts=[ToolResultPart(id=name, output=output, error=error)]).model_dump(mode="json"),

@@ -100,8 +100,7 @@ async def test_operator_plans_then_executes_the_plan(
                 when_last_tool_result_contains="tool-runner:",
                 emit_tool="system__call_tool",
                 emit_args={
-                    "toolset_id": "system",
-                    "tool_name": "invoke_agent",
+                    "tool": "system__invoke_agent",
                     "arguments": {
                         "agent_id": "tool-runner",
                         "prompt": "fetch the agents digest",
@@ -113,8 +112,7 @@ async def test_operator_plans_then_executes_the_plan(
             Rule(
                 emit_tool="system__call_tool",
                 emit_args={
-                    "toolset_id": "system",
-                    "tool_name": "invoke_agent",
+                    "tool": "system__invoke_agent",
                     "arguments": {
                         "agent_id": "planner",
                         "prompt": (
@@ -137,8 +135,7 @@ async def test_operator_plans_then_executes_the_plan(
             Rule(
                 emit_tool="system__call_tool",
                 emit_args={
-                    "toolset_id": "collections",
-                    "tool_name": "search",
+                    "tool": "collections__search",
                     "arguments": {"collection": "system", "query": "agents digest"},
                 },
                 emit_tool_call_id="call_ground",
@@ -157,8 +154,7 @@ async def test_operator_plans_then_executes_the_plan(
             Rule(
                 emit_tool="system__call_tool",
                 emit_args={
-                    "toolset_id": "collections",
-                    "tool_name": "search",
+                    "tool": "collections__search",
                     "arguments": {"collection": "system", "query": "agents"},
                 },
                 emit_tool_call_id="call_run",

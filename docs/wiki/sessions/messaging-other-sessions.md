@@ -49,13 +49,13 @@ related: [sessions/control-a-session, sessions/find-sessions, triggers/waiting-f
 Every session in your workspace, newest first, with your own marked `self: true`.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "list_my_sessions", "arguments": {}}
+{"tool": "workspaces__list_my_sessions", "arguments": {}}
 ```
 
 Only the sessions working right now:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "list_my_sessions", "arguments": {"state": "running", "limit": 10}}
+{"tool": "workspaces__list_my_sessions", "arguments": {"state": "running", "limit": 10}}
 ```
 
 Reference: [`workspaces__list_my_sessions`](reference/tools/workspaces/list_my_sessions)
@@ -64,13 +64,13 @@ Reference: [`workspaces__list_my_sessions`](reference/tools/workspaces/list_my_s
 Deliver by the target's state: it starts a turn now, or reads the message at its next turn boundary.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "message_session", "arguments": {"session_id": "sess-7c21e04a9d13", "text": "The API spec is in docs/api.md; build the client against it."}}
+{"tool": "workspaces__message_session", "arguments": {"session_id": "sess-7c21e04a9d13", "text": "The API spec is in docs/api.md; build the client against it."}}
 ```
 
 Send only if the target would start a turn now:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "message_session", "arguments": {"session_id": "sess-7c21e04a9d13", "text": "Pick up the next ticket when you are free.", "mode": "if_idle"}}
+{"tool": "workspaces__message_session", "arguments": {"session_id": "sess-7c21e04a9d13", "text": "Pick up the next ticket when you are free.", "mode": "if_idle"}}
 ```
 
 Reference: [`workspaces__message_session`](reference/tools/workspaces/message_session)
@@ -79,7 +79,7 @@ Reference: [`workspaces__message_session`](reference/tools/workspaces/message_se
 Park your turn until a message reaches your own session (put your session id in `value`).
 
 ```json
-{"toolset_id": "system", "tool_name": "wait_for_event", "arguments": {"event_types": ["session.messaged"], "fields": [{"path": "session_id", "op": "eq", "value": "sess-3f9a1c8d2b7e"}], "timeout_seconds": 900}}
+{"tool": "system__wait_for_event", "arguments": {"event_types": ["session.messaged"], "fields": [{"path": "session_id", "op": "eq", "value": "sess-3f9a1c8d2b7e"}], "timeout_seconds": 900}}
 ```
 
 ## Gotchas

@@ -35,7 +35,7 @@ A channel is one room on a [channel provider](channels/providers): a Slack chann
 `system__create_channel` stores the room. Here a Slack channel whose messages may start sessions.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_channel", "arguments": {"entity": {"id": "ch-slack-oncall", "provider_id": "cp-slack", "provider": "slack", "external_id": "C012ABCDEF", "label": "#oncall", "config": {"chats": {"enabled": true}}}}}
+{"tool": "system__create_channel", "arguments": {"entity": {"id": "ch-slack-oncall", "provider_id": "cp-slack", "provider": "slack", "external_id": "C012ABCDEF", "label": "#oncall", "config": {"chats": {"enabled": true}}}}}
 ```
 
 Reference: [`system__create_channel`](reference/tools/system/create_channel)
@@ -44,14 +44,14 @@ Reference: [`system__create_channel`](reference/tools/system/create_channel)
 A direct message room with a Telegram bot, keyed by the person's user id.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_channel", "arguments": {"entity": {"id": "ch-tg-helpdesk", "provider_id": "cp-telegram", "provider": "telegram", "external_id": "987654321", "label": "helpdesk DM", "config": {"chats": {"enabled": true}}}}}
+{"tool": "system__create_channel", "arguments": {"entity": {"id": "ch-tg-helpdesk", "provider_id": "cp-telegram", "provider": "telegram", "external_id": "987654321", "label": "helpdesk DM", "config": {"chats": {"enabled": true}}}}}
 ```
 
 ### Read a channel
 `system__get_channel` returns the whole row.
 
 ```json
-{"toolset_id": "system", "tool_name": "get_channel", "arguments": {"id": "ch-slack-oncall"}}
+{"tool": "system__get_channel", "arguments": {"id": "ch-slack-oncall"}}
 ```
 
 Reference: [`system__get_channel`](reference/tools/system/get_channel)
@@ -60,7 +60,7 @@ Reference: [`system__get_channel`](reference/tools/system/get_channel)
 `system__list_channels` pages through every channel.
 
 ```json
-{"toolset_id": "system", "tool_name": "list_channels", "arguments": {"limit": 50}}
+{"tool": "system__list_channels", "arguments": {"limit": 50}}
 ```
 
 Reference: [`system__list_channels`](reference/tools/system/list_channels)
@@ -69,7 +69,7 @@ Reference: [`system__list_channels`](reference/tools/system/list_channels)
 `system__find_channels` filters by a field, here the platform's room id.
 
 ```json
-{"toolset_id": "system", "tool_name": "find_channels", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "external_id"}, "op": "=", "right": {"kind": "value", "value": "C012ABCDEF"}}}}
+{"tool": "system__find_channels", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "external_id"}, "op": "=", "right": {"kind": "value", "value": "C012ABCDEF"}}}}
 ```
 
 Reference: [`system__find_channels`](reference/tools/system/find_channels)
@@ -78,7 +78,7 @@ Reference: [`system__find_channels`](reference/tools/system/find_channels)
 `system__update_channel` replaces the whole row: read it, change it, send it all back.
 
 ```json
-{"toolset_id": "system", "tool_name": "update_channel", "arguments": {"id": "ch-slack-oncall", "entity": {"id": "ch-slack-oncall", "provider_id": "cp-slack", "provider": "slack", "external_id": "C012ABCDEF", "label": "#oncall-primary", "config": {"chats": {"enabled": true}}}}}
+{"tool": "system__update_channel", "arguments": {"id": "ch-slack-oncall", "entity": {"id": "ch-slack-oncall", "provider_id": "cp-slack", "provider": "slack", "external_id": "C012ABCDEF", "label": "#oncall-primary", "config": {"chats": {"enabled": true}}}}}
 ```
 
 Reference: [`system__update_channel`](reference/tools/system/update_channel)
@@ -87,7 +87,7 @@ Reference: [`system__update_channel`](reference/tools/system/update_channel)
 `system__delete_channel` removes the row and answers `{deleted, id}`.
 
 ```json
-{"toolset_id": "system", "tool_name": "delete_channel", "arguments": {"id": "ch-tg-helpdesk"}}
+{"tool": "system__delete_channel", "arguments": {"id": "ch-tg-helpdesk"}}
 ```
 
 Reference: [`system__delete_channel`](reference/tools/system/delete_channel)

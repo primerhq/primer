@@ -165,7 +165,7 @@ async def test_admin_lists_a_toolset(sp, pr, inner):  # noqa: F811
 async def test_b_cannot_call_a_tool_of_a_toolset_he_cannot_read(sp, pr, inner):  # noqa: F811
     handler = _call_tool_tool(pr)[1][1]
     refused = await handler(
-        {"toolset_id": TS, "tool_name": "echo", "arguments": {"x": 1}}, ctx=_ctx(B),
+        {"tool": f"{TS}__echo", "arguments": {"x": 1}}, ctx=_ctx(B),
     )
     assert _body(refused) == _not_found_toolset()
     # Refused BEFORE dispatch: the inner provider is never reached.
@@ -178,7 +178,7 @@ async def test_b_may_call_once_the_owner_shares_read(sp, pr, inner):  # noqa: F8
     await sp.get_storage(Toolset).update(row)
     handler = _call_tool_tool(pr)[1][1]
     ok = await handler(
-        {"toolset_id": TS, "tool_name": "echo", "arguments": {"x": 1}}, ctx=_ctx(B),
+        {"tool": f"{TS}__echo", "arguments": {"x": 1}}, ctx=_ctx(B),
     )
     assert not ok.is_error
     assert inner[TS].dispatched == [("echo", {"x": 1})]
@@ -187,7 +187,7 @@ async def test_b_may_call_once_the_owner_shares_read(sp, pr, inner):  # noqa: F8
 async def test_admin_calls_a_tool_of_a_toolset(sp, pr, inner):  # noqa: F811
     handler = _call_tool_tool(pr)[1][1]
     ok = await handler(
-        {"toolset_id": TS, "tool_name": "echo", "arguments": {}}, ctx=_ctx("user-x", role="admin"),
+        {"tool": f"{TS}__echo", "arguments": {}}, ctx=_ctx("user-x", role="admin"),
     )
     assert not ok.is_error
     assert inner[TS].dispatched == [("echo", {})]

@@ -33,7 +33,7 @@ Six `workspaces__*` tools reach a workspace's files from outside its sessions: y
 Walks one folder and everything under it.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "list_workspace_files", "arguments": {"workspace_id": "invoice-parser", "path": "src", "recursive": true}}
+{"tool": "workspaces__list_workspace_files", "arguments": {"workspace_id": "invoice-parser", "path": "src", "recursive": true}}
 ```
 
 Reference: [`workspaces__list_workspace_files`](reference/tools/workspaces/list_workspace_files)
@@ -42,7 +42,7 @@ Reference: [`workspaces__list_workspace_files`](reference/tools/workspaces/list_
 Answers the kind, size and modification time of one path.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "get_workspace_file_info", "arguments": {"workspace_id": "invoice-parser", "path": "src/main.py"}}
+{"tool": "workspaces__get_workspace_file_info", "arguments": {"workspace_id": "invoice-parser", "path": "src/main.py"}}
 ```
 
 Reference: [`workspaces__get_workspace_file_info`](reference/tools/workspaces/get_workspace_file_info)
@@ -51,7 +51,7 @@ Reference: [`workspaces__get_workspace_file_info`](reference/tools/workspaces/ge
 Reads a text file; pass `"encoding": "base64"` for a binary one.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "read_workspace_file", "arguments": {"workspace_id": "invoice-parser", "path": "README.md"}}
+{"tool": "workspaces__read_workspace_file", "arguments": {"workspace_id": "invoice-parser", "path": "README.md"}}
 ```
 
 Reference: [`workspaces__read_workspace_file`](reference/tools/workspaces/read_workspace_file)
@@ -60,7 +60,7 @@ Reference: [`workspaces__read_workspace_file`](reference/tools/workspaces/read_w
 Replaces the file, or creates it, and answers `{path, size_bytes}`.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "write_workspace_file", "arguments": {"workspace_id": "invoice-parser", "path": "notes/plan.md", "content": "1. Parse the March invoices.\n2. Report the totals.\n"}}
+{"tool": "workspaces__write_workspace_file", "arguments": {"workspace_id": "invoice-parser", "path": "notes/plan.md", "content": "1. Parse the March invoices.\n2. Report the totals.\n"}}
 ```
 
 Reference: [`workspaces__write_workspace_file`](reference/tools/workspaces/write_workspace_file)
@@ -69,7 +69,7 @@ Reference: [`workspaces__write_workspace_file`](reference/tools/workspaces/write
 Deletes one file, or one empty folder, and answers `{deleted: true, path}`.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "delete_workspace_file", "arguments": {"workspace_id": "invoice-parser", "path": "notes/plan.md"}}
+{"tool": "workspaces__delete_workspace_file", "arguments": {"workspace_id": "invoice-parser", "path": "notes/plan.md"}}
 ```
 
 Reference: [`workspaces__delete_workspace_file`](reference/tools/workspaces/delete_workspace_file)
@@ -78,7 +78,7 @@ Reference: [`workspaces__delete_workspace_file`](reference/tools/workspaces/dele
 Answers the ten newest commits of the `.state` repository.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "get_workspace_log", "arguments": {"workspace_id": "invoice-parser", "limit": 10}}
+{"tool": "workspaces__get_workspace_log", "arguments": {"workspace_id": "invoice-parser", "limit": 10}}
 ```
 
 Reference: [`workspaces__get_workspace_log`](reference/tools/workspaces/get_workspace_log)

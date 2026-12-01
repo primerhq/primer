@@ -18,7 +18,7 @@ Run a user's request - one that should live apart from the operator's own sessio
   - check: `system__describe_tool` ([reference](reference/tools/system/describe_tool)) on `workspaces__create_workspace`:
 
     ```json
-    {"toolset_id": "system", "tool_name": "describe_tool", "arguments": {"toolset_id": "workspaces", "tool_name": "create_workspace"}}
+    {"tool": "system__describe_tool", "arguments": {"toolset_id": "workspaces", "tool_name": "create_workspace"}}
     ```
 
     expected on a fresh install: no approval gate (the table below is what a fresh install ships; the operator can retune it, and the answer you just read is the truth for this install). If a gate IS live, step 3 parks on it and a person decides.
@@ -35,7 +35,7 @@ Run a user's request - one that should live apart from the operator's own sessio
 Call `system__invoke_agent` ([reference](reference/tools/system/invoke_agent)) with `agent_id` `planner`, passing the task and a one-paragraph context digest:
 
 ```json
-{"toolset_id": "system", "tool_name": "invoke_agent", "arguments": {"agent_id": "planner", "prompt": "<the request> Context: <one paragraph>. Plan the work: which workspace template fits, which agent runs what, and the starting instructions for each session."}}
+{"tool": "system__invoke_agent", "arguments": {"agent_id": "planner", "prompt": "<the request> Context: <one paragraph>. Plan the work: which workspace template fits, which agent runs what, and the starting instructions for each session."}}
 ```
 
 Expected: a numbered plan naming the template, the agents, and the per-session instructions. The planner never executes; it returns the plan.
@@ -44,7 +44,7 @@ Expected: a numbered plan naming the template, the agents, and the per-session i
 Call `workspaces__list_workspace_templates` and take the row whose config the plan names:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "list_workspace_templates", "arguments": {"limit": 20}}
+{"tool": "workspaces__list_workspace_templates", "arguments": {"limit": 20}}
 ```
 
 Expected: the template row; its `id` is the `template_id` of step 3.
@@ -53,7 +53,7 @@ Expected: the template row; its `id` is the `template_id` of step 3.
 Call `workspaces__create_workspace` ([reference](reference/tools/workspaces/create_workspace)):
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace", "arguments": {"template_id": "<the template id from step 2>"}}
+{"tool": "workspaces__create_workspace", "arguments": {"template_id": "<the template id from step 2>"}}
 ```
 
 Expected: the new `Workspace` row (`id`, `phase`). The caller is stamped owner of the workspace - full control of it - which is what lets the operator launch sessions in it next. If the precondition read found a live gate, the turn parks here until a person approves; do not retry the gated call.
@@ -62,7 +62,7 @@ Expected: the new `Workspace` row (`id`, `phase`). The caller is stamped owner o
 One `workspaces__create_workspace_session` ([reference](reference/tools/workspaces/create_workspace_session)) per session in the plan, in the new workspace:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace_session", "arguments": {"workspace_id": "<the workspace id from step 3>", "binding": {"kind": "agent", "agent_id": "<the agent the plan names for this session>"}, "initial_instructions": "<the plan's starting instructions for it>", "autonomous": true, "auto_start": true}}
+{"tool": "workspaces__create_workspace_session", "arguments": {"workspace_id": "<the workspace id from step 3>", "binding": {"kind": "agent", "agent_id": "<the agent the plan names for this session>"}, "initial_instructions": "<the plan's starting instructions for it>", "autonomous": true, "auto_start": true}}
 ```
 
 Expected: the session row. A session that should run a graph instead takes the graph binding: `{"kind": "graph", "graph_id": "<graph id>"}` with `graph_input` in place of the agent binding's role.
@@ -74,7 +74,7 @@ If the plan names an agent that does not exist yet, create it with `system__crea
 - `workspaces__get_workspace_session` ([reference](reference/tools/workspaces/get_workspace_session)) on each launched session:
 
   ```json
-  {"toolset_id": "workspaces", "tool_name": "get_workspace_session", "arguments": {"workspace_id": "<the workspace id>", "session_id": "<the session id>"}}
+  {"tool": "workspaces__get_workspace_session", "arguments": {"workspace_id": "<the workspace id>", "session_id": "<the session id>"}}
   ```
 
   expected: `{info, status}` with the lifecycle `running` (or `waiting` right after a clean turn) and `info.binding.agent_id` equal to the agent the plan named for that session.

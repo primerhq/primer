@@ -26,7 +26,7 @@ Change who an entity is shared with (its owners and grants, and whether it is pu
 Call `system__get_entity_access` ([reference](reference/tools/system/get_entity_access)):
 
 ```json
-{"toolset_id": "system", "tool_name": "get_entity_access", "arguments": {"kind": "agent", "id": "agent-3f9a1c8d"}}
+{"tool": "system__get_entity_access", "arguments": {"kind": "agent", "id": "agent-3f9a1c8d"}}
 ```
 
 Expected: the current `{owners, grants, public, public_tools, rev}`. Keep the `rev`: the write is fenced on it.
@@ -35,7 +35,7 @@ Expected: the current `{owners, grants, public, public_tools, rev}`. Keep the `r
 State the whole desired state in user words (who owns it, who gets read, who gets full, is it public), confirm when ambiguous, and call `system__set_entity_access` ([reference](reference/tools/system/set_entity_access)) with the WHOLE desired state and the `rev` just read:
 
 ```json
-{"toolset_id": "system", "tool_name": "set_entity_access", "arguments": {"kind": "agent", "id": "agent-3f9a1c8d", "owners": ["user-1"], "grants": {"user-2": "read"}, "public": false, "rev": 0}}
+{"tool": "system__set_entity_access", "arguments": {"kind": "agent", "id": "agent-3f9a1c8d", "owners": ["user-1"], "grants": {"user-2": "read"}, "public": false, "rev": 0}}
 ```
 
 Expected: the new sharing, exactly as `get_entity_access` returns it. A stale `rev` answers type=conflict.

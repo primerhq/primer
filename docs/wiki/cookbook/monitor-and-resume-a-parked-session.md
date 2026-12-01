@@ -22,7 +22,7 @@ Find out why a session that stopped moving is waiting, then choose the move: ste
 Read the session state with `workspaces__get_workspace_session`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "get_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "session_id": "sess-a1b2"}}
+{"tool": "workspaces__get_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "session_id": "sess-a1b2"}}
 ```
 
 Response:
@@ -38,7 +38,7 @@ Response:
 Read the last records with `workspaces__read_workspace_session_messages` and `tail: true`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "read_workspace_session_messages", "arguments": {"workspace_id": "ws-9f2c", "session_id": "sess-a1b2", "tail": true, "limit": 20}}
+{"tool": "workspaces__read_workspace_session_messages", "arguments": {"workspace_id": "ws-9f2c", "session_id": "sess-a1b2", "tail": true, "limit": 20}}
 ```
 
 Response:
@@ -63,7 +63,7 @@ The last record says what the session waits on. A `yielded` record means it park
 Send the redirect with `workspaces__steer_workspace_session`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "steer_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "session_id": "sess-a1b2", "instruction": "Skip the flaky test and summarise the rest."}}
+{"tool": "workspaces__steer_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "session_id": "sess-a1b2", "instruction": "Skip the flaky test and summarise the rest."}}
 ```
 
 Response:
@@ -79,7 +79,7 @@ An idle or ended session starts its next turn with the instruction (`delivery: w
 Resume it with `workspaces__resume_workspace_session`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "resume_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "session_id": "sess-a1b2"}}
+{"tool": "workspaces__resume_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "session_id": "sess-a1b2"}}
 ```
 
 Response:
@@ -95,7 +95,7 @@ A `paused`, `waiting` or never started session goes `running` and is queued for 
 Stop the turn without ending the session with `workspaces__interrupt_workspace_session`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "interrupt_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "session_id": "sess-a1b2"}}
+{"tool": "workspaces__interrupt_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "session_id": "sess-a1b2"}}
 ```
 
 Response:
@@ -111,7 +111,7 @@ Response:
 End it with `workspaces__cancel_workspace_session`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "cancel_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "session_id": "sess-a1b2"}}
+{"tool": "workspaces__cancel_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "session_id": "sess-a1b2"}}
 ```
 
 Response:

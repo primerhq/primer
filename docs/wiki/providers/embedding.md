@@ -30,7 +30,7 @@ An `EmbeddingProvider` row is an embedder: it turns text into the vectors that s
 `system__check_huggingface_models` looks up Hub names before registration; it stores nothing.
 
 ```json
-{"toolset_id": "system", "tool_name": "check_huggingface_models", "arguments": {"models": ["BAAI/bge-small-en-v1.5", "BAAI/bge-reranker-v2-m3"]}}
+{"tool": "system__check_huggingface_models", "arguments": {"models": ["BAAI/bge-small-en-v1.5", "BAAI/bge-reranker-v2-m3"]}}
 ```
 
 Reference: [`system__check_huggingface_models`](reference/tools/system/check_huggingface_models)
@@ -39,7 +39,7 @@ Reference: [`system__check_huggingface_models`](reference/tools/system/check_hug
 `system__test_embedding_provider` probes the draft the way a saved row would; it stores nothing.
 
 ```json
-{"toolset_id": "system", "tool_name": "test_embedding_provider", "arguments": {"provider": "openai", "config": {"url": "http://localhost:1234/v1"}}}
+{"tool": "system__test_embedding_provider", "arguments": {"provider": "openai", "config": {"url": "http://localhost:1234/v1"}}}
 ```
 
 Reference: [`system__test_embedding_provider`](reference/tools/system/test_embedding_provider)
@@ -48,7 +48,7 @@ Reference: [`system__test_embedding_provider`](reference/tools/system/test_embed
 `system__create_embedding_provider` registers the embedder with its models. Needs an admin.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_embedding_provider", "arguments": {"entity": {"id": "hf-1", "provider": "huggingface", "models": [{"name": "all-MiniLM-L6-v2"}], "config": {"token": "hf-REPLACE"}, "limits": {"max_concurrency": 4}}}}
+{"tool": "system__create_embedding_provider", "arguments": {"entity": {"id": "hf-1", "provider": "huggingface", "models": [{"name": "all-MiniLM-L6-v2"}], "config": {"token": "hf-REPLACE"}, "limits": {"max_concurrency": 4}}}}
 ```
 
 Reference: [`system__create_embedding_provider`](reference/tools/system/create_embedding_provider)
@@ -57,7 +57,7 @@ Reference: [`system__create_embedding_provider`](reference/tools/system/create_e
 `system__fetch_embedding_provider_models` lists what the server serves now; it differs from the row's permitted models.
 
 ```json
-{"toolset_id": "system", "tool_name": "fetch_embedding_provider_models", "arguments": {"provider_id": "hf-1"}}
+{"tool": "system__fetch_embedding_provider_models", "arguments": {"provider_id": "hf-1"}}
 ```
 
 Reference: [`system__fetch_embedding_provider_models`](reference/tools/system/fetch_embedding_provider_models)
@@ -66,7 +66,7 @@ Reference: [`system__fetch_embedding_provider_models`](reference/tools/system/fe
 `system__update_embedding_provider` replaces the whole row: pass the id and the full entity.
 
 ```json
-{"toolset_id": "system", "tool_name": "update_embedding_provider", "arguments": {"id": "hf-1", "entity": {"id": "hf-1", "provider": "huggingface", "models": [{"name": "all-MiniLM-L6-v2"}], "config": {"token": "hf-REPLACE"}, "limits": {"max_concurrency": 4}}}}
+{"tool": "system__update_embedding_provider", "arguments": {"id": "hf-1", "entity": {"id": "hf-1", "provider": "huggingface", "models": [{"name": "all-MiniLM-L6-v2"}], "config": {"token": "hf-REPLACE"}, "limits": {"max_concurrency": 4}}}}
 ```
 
 Reference: [`system__update_embedding_provider`](reference/tools/system/update_embedding_provider)
@@ -75,7 +75,7 @@ Reference: [`system__update_embedding_provider`](reference/tools/system/update_e
 `system__find_embedding_providers` filters rows by field values.
 
 ```json
-{"toolset_id": "system", "tool_name": "find_embedding_providers", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "id"}, "op": "=", "right": {"kind": "value", "value": "hf-1"}}}}
+{"tool": "system__find_embedding_providers", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "id"}, "op": "=", "right": {"kind": "value", "value": "hf-1"}}}}
 ```
 
 Reference: [`system__find_embedding_providers`](reference/tools/system/find_embedding_providers)
@@ -84,7 +84,7 @@ Reference: [`system__find_embedding_providers`](reference/tools/system/find_embe
 `system__get_embedding_provider` fetches one row by id, the token masked.
 
 ```json
-{"toolset_id": "system", "tool_name": "get_embedding_provider", "arguments": {"id": "hf-1"}}
+{"tool": "system__get_embedding_provider", "arguments": {"id": "hf-1"}}
 ```
 
 Reference: [`system__get_embedding_provider`](reference/tools/system/get_embedding_provider)
@@ -93,7 +93,7 @@ Reference: [`system__get_embedding_provider`](reference/tools/system/get_embeddi
 `system__delete_embedding_provider` removes the row and drops its cached adapter at once.
 
 ```json
-{"toolset_id": "system", "tool_name": "delete_embedding_provider", "arguments": {"id": "hf-1"}}
+{"tool": "system__delete_embedding_provider", "arguments": {"id": "hf-1"}}
 ```
 
 Reference: [`system__delete_embedding_provider`](reference/tools/system/delete_embedding_provider)
@@ -102,7 +102,7 @@ Reference: [`system__delete_embedding_provider`](reference/tools/system/delete_e
 `system__list_embedding_providers` browses the rows as a page.
 
 ```json
-{"toolset_id": "system", "tool_name": "list_embedding_providers", "arguments": {"limit": 20}}
+{"tool": "system__list_embedding_providers", "arguments": {"limit": 20}}
 ```
 
 Reference: [`system__list_embedding_providers`](reference/tools/system/list_embedding_providers)

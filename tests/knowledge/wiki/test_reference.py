@@ -67,8 +67,8 @@ def test_call_example_goes_through_call_tool_for_a_toolset_tool():
         examples=[ToolExample(args={"tz": "UTC"}), ToolExample(args={})],
     )
     example = call_example(entry)
-    assert example == {"toolset_id": "misc", "tool_name": "get_datetime", "arguments": {"tz": "UTC"}}
-    assert list(example) == ["toolset_id", "tool_name", "arguments"]
+    assert example == {"tool": "misc__get_datetime", "arguments": {"tz": "UTC"}}
+    assert list(example) == ["tool", "arguments"]
 
 
 def test_call_example_is_a_direct_call_for_a_session_tool():
@@ -190,8 +190,7 @@ Use when you need to know the time.
 
 ```json
 {
-  "toolset_id": "misc",
-  "tool_name": "get_datetime",
+  "tool": "misc__get_datetime",
   "arguments": {}
 }
 ```

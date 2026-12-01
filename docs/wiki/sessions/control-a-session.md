@@ -30,7 +30,7 @@ Steer a session, stop its turn, cancel it, restart it, or pause and resume it. W
 Add an instruction; the session reads it now or at its next turn boundary.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "steer_workspace_session", "arguments": {"workspace_id": "ws-docs", "session_id": "sess-3f9a1c8d2b7e", "instruction": "Focus on the failing test first."}}
+{"tool": "workspaces__steer_workspace_session", "arguments": {"workspace_id": "ws-docs", "session_id": "sess-3f9a1c8d2b7e", "instruction": "Focus on the failing test first."}}
 ```
 
 Reference: [`workspaces__steer_workspace_session`](reference/tools/workspaces/steer_workspace_session)
@@ -39,7 +39,7 @@ Reference: [`workspaces__steer_workspace_session`](reference/tools/workspaces/st
 End the turn and keep the session; read `interrupt_requested` in the answer.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "interrupt_workspace_session", "arguments": {"workspace_id": "ws-docs", "session_id": "sess-3f9a1c8d2b7e"}}
+{"tool": "workspaces__interrupt_workspace_session", "arguments": {"workspace_id": "ws-docs", "session_id": "sess-3f9a1c8d2b7e"}}
 ```
 
 Reference: [`workspaces__interrupt_workspace_session`](reference/tools/workspaces/interrupt_workspace_session)
@@ -48,7 +48,7 @@ Reference: [`workspaces__interrupt_workspace_session`](reference/tools/workspace
 End the session with `ended_reason` `cancelled`.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "cancel_workspace_session", "arguments": {"workspace_id": "ws-docs", "session_id": "sess-3f9a1c8d2b7e"}}
+{"tool": "workspaces__cancel_workspace_session", "arguments": {"workspace_id": "ws-docs", "session_id": "sess-3f9a1c8d2b7e"}}
 ```
 
 Reference: [`workspaces__cancel_workspace_session`](reference/tools/workspaces/cancel_workspace_session)
@@ -57,7 +57,7 @@ Reference: [`workspaces__cancel_workspace_session`](reference/tools/workspaces/c
 Reopen it and start a turn with new input.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "restart_workspace_session", "arguments": {"workspace_id": "ws-docs", "session_id": "sess-3f9a1c8d2b7e", "input": "Run the review again against the new branch."}}
+{"tool": "workspaces__restart_workspace_session", "arguments": {"workspace_id": "ws-docs", "session_id": "sess-3f9a1c8d2b7e", "input": "Run the review again against the new branch."}}
 ```
 
 Reference: [`workspaces__restart_workspace_session`](reference/tools/workspaces/restart_workspace_session)
@@ -66,13 +66,13 @@ Reference: [`workspaces__restart_workspace_session`](reference/tools/workspaces/
 Pause the session, then resume it; read `status` (and `pause_requested`) in each answer.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "pause_workspace_session", "arguments": {"workspace_id": "ws-docs", "session_id": "sess-3f9a1c8d2b7e"}}
+{"tool": "workspaces__pause_workspace_session", "arguments": {"workspace_id": "ws-docs", "session_id": "sess-3f9a1c8d2b7e"}}
 ```
 
 Reference: [`workspaces__pause_workspace_session`](reference/tools/workspaces/pause_workspace_session)
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "resume_workspace_session", "arguments": {"workspace_id": "ws-docs", "session_id": "sess-3f9a1c8d2b7e"}}
+{"tool": "workspaces__resume_workspace_session", "arguments": {"workspace_id": "ws-docs", "session_id": "sess-3f9a1c8d2b7e"}}
 ```
 
 Reference: [`workspaces__resume_workspace_session`](reference/tools/workspaces/resume_workspace_session)
@@ -82,13 +82,13 @@ Reference: [`workspaces__resume_workspace_session`](reference/tools/workspaces/r
 Read the session with [`sessions__get_session_by_id`](reference/tools/sessions/get_session_by_id).
 
 ```json
-{"toolset_id":"sessions","tool_name":"get_session_by_id","arguments":{"session_id":"sess-3f9a1c8d2b7e"}}
+{"tool":"sessions__get_session_by_id","arguments":{"session_id":"sess-3f9a1c8d2b7e"}}
 ```
 
 If the result has a `parked_priority_token`, use its `workspace_id` and replace the example `generation` below with that token. The edit requires full workspace access. [`sessions__set_parked_session_priority`](reference/tools/sessions/set_parked_session_priority)
 
 ```json
-{"toolset_id":"sessions","tool_name":"set_parked_session_priority","arguments":{"workspace_id":"ws-docs","session_id":"sess-3f9a1c8d2b7e","body":{"priority":0,"generation":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}}}
+{"tool":"sessions__set_parked_session_priority","arguments":{"workspace_id":"ws-docs","session_id":"sess-3f9a1c8d2b7e","body":{"priority":0,"generation":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}}}
 ```
 
 Any integer from 0 to 1,000,000 is available; lower numbers run first among eligible work. A calling session can assign at most its own urgency. The original wait continues. On conflict, reread the session before deciding whether to edit the new park.

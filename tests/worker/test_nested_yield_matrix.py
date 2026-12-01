@@ -1275,7 +1275,7 @@ async def test_subagent_call_tool_gate_approve_reruns_the_inner_tool_and_deliver
     sid = f"sess-sub-call-tool-{tool}"
     invoke_tcid = "invoke-tc-ct"
     call_tool_id = "call-tool-ct"
-    arguments = {"toolset_id": "rec", "tool_name": tool, "arguments": {"a": 1}}
+    arguments = {"tool": f"rec__{tool}", "arguments": {"a": 1}}
 
     rec = _RoleRecordingToolset()
     llm = _RecordingScriptedLLM(scripts=[_final_text_script("used it")])
@@ -1354,7 +1354,7 @@ async def _call_tool_gate_whose_inner_tool_pauses(monkeypatch, *, inner_tool: st
     invoke_tcid = "invoke-tc-pause"
     call_tool_id = "call-tool-pause"
     inner_arguments = {"agent_id": "agent-child", "prompt": "go"} if delegates else {"prompt": "colour?"}
-    arguments = {"toolset_id": "system", "tool_name": inner_tool, "arguments": inner_arguments}
+    arguments = {"tool": f"system__{inner_tool}", "arguments": inner_arguments}
     tools = ["system__call_tool", "system__ask_user"] if delegates else ["system__call_tool"]
     # The child asks the user on its first turn, answers when it is resumed, and the subagent then wraps up; or the subagent just wraps up.
     scripts = (

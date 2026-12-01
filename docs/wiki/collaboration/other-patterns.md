@@ -25,7 +25,7 @@ Besides the file-based coordinator pattern, the platform composes four more coor
 Starts the target's next turn, or queues behind its current one:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "message_session", "arguments": {"session_id": "sess-7c21e04a9d13", "text": "The spec is in docs/api.md; pick up the client build when you are free."}}
+{"tool": "workspaces__message_session", "arguments": {"session_id": "sess-7c21e04a9d13", "text": "The spec is in docs/api.md; pick up the client build when you are free."}}
 ```
 
 Reference: [`workspaces__message_session`](reference/tools/workspaces/message_session)
@@ -34,7 +34,7 @@ Reference: [`workspaces__message_session`](reference/tools/workspaces/message_se
 Parks your turn until a message reaches your own session:
 
 ```json
-{"toolset_id": "system", "tool_name": "wait_for_event", "arguments": {"event_types": ["session.messaged"], "fields": [{"path": "session_id", "op": "eq", "value": "sess-3f9a1c8d2b7e"}], "timeout_seconds": 900}}
+{"tool": "system__wait_for_event", "arguments": {"event_types": ["session.messaged"], "fields": [{"path": "session_id", "op": "eq", "value": "sess-3f9a1c8d2b7e"}], "timeout_seconds": 900}}
 ```
 
 Reference: [`system__wait_for_event`](reference/tools/system/wait_for_event)
@@ -43,7 +43,7 @@ Reference: [`system__wait_for_event`](reference/tools/system/wait_for_event)
 A fire starts a fresh agent session in a named workspace with the fired payload:
 
 ```json
-{"toolset_id": "trigger", "tool_name": "create_subscription", "arguments": {"trigger_id": "tr-3f9a1c0b7d42", "config": {"kind": "agent_fresh_session", "workspace_id": "ws-ops", "agent_id": "alert-summariser"}, "payload_template": "Summarise the overnight alerts. Fired at {{ fired_at }}.", "parallelism": "skip"}}
+{"tool": "trigger__create_subscription", "arguments": {"trigger_id": "tr-3f9a1c0b7d42", "config": {"kind": "agent_fresh_session", "workspace_id": "ws-ops", "agent_id": "alert-summariser"}, "payload_template": "Summarise the overnight alerts. Fired at {{ fired_at }}.", "parallelism": "skip"}}
 ```
 
 Reference: [`trigger__create_subscription`](reference/tools/trigger/create_subscription)
@@ -52,7 +52,7 @@ Reference: [`trigger__create_subscription`](reference/tools/trigger/create_subsc
 Tests the binding without waiting for the schedule or webhook:
 
 ```json
-{"toolset_id": "trigger", "tool_name": "fire_now", "arguments": {"id": "tr-3f9a1c0b7d42"}}
+{"tool": "trigger__fire_now", "arguments": {"id": "tr-3f9a1c0b7d42"}}
 ```
 
 Reference: [`trigger__fire_now`](reference/tools/trigger/fire_now)
@@ -61,7 +61,7 @@ Reference: [`trigger__fire_now`](reference/tools/trigger/fire_now)
 Runs the specialist inline inside your turn and takes its text back:
 
 ```json
-{"toolset_id": "system", "tool_name": "invoke_agent", "arguments": {"agent_id": "agent-researcher", "prompt": "Summarise the RFC."}}
+{"tool": "system__invoke_agent", "arguments": {"agent_id": "agent-researcher", "prompt": "Summarise the RFC."}}
 ```
 
 Reference: [`system__invoke_agent`](reference/tools/system/invoke_agent)
@@ -70,7 +70,7 @@ Reference: [`system__invoke_agent`](reference/tools/system/invoke_agent)
 Runs the child graph in this session; its state nests under yours:
 
 ```json
-{"toolset_id": "workspace_ext", "tool_name": "invoke_graph", "arguments": {"graph_id": "incident-pipeline", "input": "Triage the overnight alerts."}}
+{"tool": "workspace_ext__invoke_graph", "arguments": {"graph_id": "incident-pipeline", "input": "Triage the overnight alerts."}}
 ```
 
 Reference: [`workspace_ext__invoke_graph`](reference/tools/workspace_ext/invoke_graph)

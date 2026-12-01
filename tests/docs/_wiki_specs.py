@@ -124,9 +124,13 @@ def calls_in_body(body: str) -> list[str]:
     """The scoped tool ids every json code block of ``body`` calls, in block order.
 
     A nested object carrying ``toolset_id``, ``tool_name`` and an ``arguments``
-    object is a ``call_tool`` call and gives ``<toolset_id>__<tool_name>``; an
-    object whose ``name`` is a scoped id and whose ``arguments`` is an object
-    is a direct call and gives the name. Blocks that are not JSON are skipped.
+    object is a ``call_tool`` call and gives ``<toolset_id>__<tool_name>`` (the
+    shape the pages and cookbooks used to show); an object whose ``tool`` is a
+    scoped id and whose ``arguments`` is an object is the ``call_tool`` call
+    the pages show since the scoped name (feat/call-tool-scoped-name) and gives
+    the id; an object whose ``name`` is a scoped id and whose ``arguments`` is
+    an object is a direct call and gives the name. Blocks that are not JSON
+    are skipped.
     """
     calls: list[str] = []
     for match in _FENCE_RE.finditer(body):
@@ -143,6 +147,12 @@ def calls_in_body(body: str) -> list[str]:
                 and isinstance(obj.get("arguments"), dict)
             ):
                 calls.append(f"{obj['toolset_id']}__{obj['tool_name']}")
+            elif (
+                isinstance(obj.get("tool"), str)
+                and _SCOPED_NAME_RE.fullmatch(obj["tool"]) is not None
+                and isinstance(obj.get("arguments"), dict)
+            ):
+                calls.append(obj["tool"])
             elif (
                 isinstance(obj.get("name"), str)
                 and _SCOPED_NAME_RE.fullmatch(obj["name"]) is not None

@@ -60,7 +60,7 @@ async def _manager() -> ToolExecutionManager:
 def _wrapping(toolset_id: Any, tool_name: Any, arguments: Any = None) -> ToolCallPart:
     return ToolCallPart(
         id="c1", name="system__call_tool",
-        arguments={"toolset_id": toolset_id, "tool_name": tool_name, "arguments": arguments if arguments is not None else {}},
+        arguments={"tool": f"{toolset_id}__{tool_name}", "arguments": arguments if arguments is not None else {}},
     )
 
 
@@ -100,7 +100,7 @@ async def test_malformed_call_tool_arguments_fall_back_to_the_outer_tools_own_fl
 
 async def test_call_tool_wrapping_call_tool_wrapping_a_protected_tool_is_still_protected() -> None:
     manager = await _manager()
-    inner = {"toolset_id": "collections", "tool_name": "create_document", "arguments": {}}
+    inner = {"tool": "collections__create_document", "arguments": {}}
 
     assert manager.is_interruptible_call(_wrapping("system", "call_tool", inner)) is False
 
@@ -108,9 +108,9 @@ async def test_call_tool_wrapping_call_tool_wrapping_a_protected_tool_is_still_p
 def _call_tools_deep(wrappers: int) -> ToolCallPart:
     """``system__call_tool`` wrapping ``wrappers - 1`` more ``call_tool`` calls, around ``collections__read_document``
     (an interruptible tool): the look-through needs ``wrappers`` steps to reach it."""
-    arguments: dict = {"toolset_id": "collections", "tool_name": "read_document", "arguments": {}}
+    arguments: dict = {"tool": "collections__read_document", "arguments": {}}
     for _ in range(wrappers - 1):
-        arguments = {"toolset_id": "system", "tool_name": "call_tool", "arguments": arguments}
+        arguments = {"tool": "system__call_tool", "arguments": arguments}
     return ToolCallPart(id="c1", name="system__call_tool", arguments=arguments)
 
 

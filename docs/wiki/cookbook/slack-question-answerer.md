@@ -23,7 +23,7 @@ Mention the bot in a Slack channel and get an answer from a `company-docs` knowl
 `system__create_channel_provider` stores the app's tokens. Needs an admin.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_channel_provider", "arguments": {"entity": {"id": "slack-ops", "provider": "slack", "config": {"app_token": "xapp-REPLACE", "bot_token": "xoxb-REPLACE"}}}}
+{"tool": "system__create_channel_provider", "arguments": {"entity": {"id": "slack-ops", "provider": "slack", "config": {"app_token": "xapp-REPLACE", "bot_token": "xoxb-REPLACE"}}}}
 ```
 
 Response (the stored provider, tokens masked):
@@ -38,7 +38,7 @@ Thread the `id` into the channel below. A token in the wrong field is a `validat
 `system__create_channel` names the Slack room the bot works in.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_channel", "arguments": {"entity": {"id": "ops-help", "provider_id": "slack-ops", "provider": "slack", "external_id": "C0123ABC456", "label": "#ops-help", "config": {"chats": {"enabled": true}}}}}
+{"tool": "system__create_channel", "arguments": {"entity": {"id": "ops-help", "provider_id": "slack-ops", "provider": "slack", "external_id": "C0123ABC456", "label": "#ops-help", "config": {"chats": {"enabled": true}}}}}
 ```
 
 Response:
@@ -53,7 +53,7 @@ Response:
 `workspaces__create_workspace` materialises the workspace the sessions run in.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace", "arguments": {"template_id": "py-base"}}
+{"tool": "workspaces__create_workspace", "arguments": {"template_id": "py-base"}}
 ```
 
 Response:
@@ -68,7 +68,7 @@ Response:
 `system__create_agent` stores the agent the binding starts.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_agent", "arguments": {"entity": {"id": "answer-bot", "description": "Answers questions from the company-docs collection", "model": {"profile_id": "anthropic-1--claude-sonnet-4-6"}, "tools": ["system__find_documents", "system__get_document"], "system_prompt": ["Answer questions from company-docs. If the answer is not in the collection, say so plainly."]}}}
+{"tool": "system__create_agent", "arguments": {"entity": {"id": "answer-bot", "description": "Answers questions from the company-docs collection", "model": {"profile_id": "anthropic-1--claude-sonnet-4-6"}, "tools": ["system__find_documents", "system__get_document"], "system_prompt": ["Answer questions from company-docs. If the answer is not in the collection, say so plainly."]}}}
 ```
 
 Response:
@@ -83,7 +83,7 @@ Scope the agent's `tools` to the collection tools it needs so it retrieves from 
 `trigger__create` stores the `channel` trigger that anchors inbound events for the room.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "create", "arguments": {"slug": "ops-help-anchor", "name": "Slack #ops-help", "config": {"kind": "channel", "provider_id": "slack-ops", "channel_id": "ops-help"}}}
+{"tool": "trigger__create", "arguments": {"slug": "ops-help-anchor", "name": "Slack #ops-help", "config": {"kind": "channel", "provider_id": "slack-ops", "channel_id": "ops-help"}}}
 ```
 
 Response (the created trigger):
@@ -98,7 +98,7 @@ Thread the trigger `id` (the surrogate id, not the slug) into the binding below.
 `system__create_channel_binding` maps the matcher to the action and the reply target.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_channel_binding", "arguments": {"trigger_id": "tr-3f2a9c1d4b7e", "event_matcher": {"event_type": "message.posted", "mentions_bot": true}, "config": {"kind": "agent_fresh_session", "workspace_id": "ws-9f2c", "agent_id": "answer-bot"}, "reply_target": "source_thread", "payload_template": "{{ event.text }}"}}
+{"tool": "system__create_channel_binding", "arguments": {"trigger_id": "tr-3f2a9c1d4b7e", "event_matcher": {"event_type": "message.posted", "mentions_bot": true}, "config": {"kind": "agent_fresh_session", "workspace_id": "ws-9f2c", "agent_id": "answer-bot"}, "reply_target": "source_thread", "payload_template": "{{ event.text }}"}}
 ```
 
 Response (the created subscription):
@@ -113,7 +113,7 @@ A message that mentions the bot starts an `answer-bot` session in `ws-9f2c` with
 Post `@answer-bot what is the SLA?` in `#ops-help`. There is no start message: the first thing the bot posts is the answer (or its first question). Find the session:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "list_workspace_sessions", "arguments": {"workspace_id": "ws-9f2c"}}
+{"tool": "workspaces__list_workspace_sessions", "arguments": {"workspace_id": "ws-9f2c"}}
 ```
 
 Response:
@@ -125,7 +125,7 @@ Response:
 Sessions a binding starts are autonomous, so the session ends when its turn finishes cleanly. Read the state:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "get_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "session_id": "sess-a1b2"}}
+{"tool": "workspaces__get_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "session_id": "sess-a1b2"}}
 ```
 
 Response:

@@ -133,7 +133,7 @@ async def test_every_door_to_a_platform_write_parks_on_its_seeded_gate(tmp_path,
         if door == "direct":
             call = ToolCallPart(id="c1", name=f"{toolset_id}__{tool_name}", arguments=arguments)
         else:
-            call = ToolCallPart(id="c1", name="system__call_tool", arguments={"toolset_id": toolset_id, "tool_name": tool_name, "arguments": arguments})
+            call = ToolCallPart(id="c1", name="system__call_tool", arguments={"tool": f"{toolset_id}__{tool_name}", "arguments": arguments})
 
         with pytest.raises(YieldToWorker) as parked:
             await manager.execute(call)

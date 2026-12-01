@@ -37,7 +37,7 @@ An approval policy gates one concrete tool before it runs. The row names a `tool
 `system__create_tool_approval_policy` stores the row and answers with it. This example gates `system__delete_agent` behind a person.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_tool_approval_policy", "arguments": {"entity": {"id": "tap-1", "toolset_id": "system", "tool_name": "delete_agent", "approval": {"type": "required"}}}}
+{"tool": "system__create_tool_approval_policy", "arguments": {"entity": {"id": "tap-1", "toolset_id": "system", "tool_name": "delete_agent", "approval": {"type": "required"}}}}
 ```
 
 Reference: [`system__create_tool_approval_policy`](reference/tools/system/create_tool_approval_policy)
@@ -46,7 +46,7 @@ Reference: [`system__create_tool_approval_policy`](reference/tools/system/create
 A `policy` row evaluates the Rego against the call and lets it run only when it answers `required` false. This one lets `web__http_request` through for one domain and parks everything else.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_tool_approval_policy", "arguments": {"entity": {"id": "tap-web", "toolset_id": "web", "tool_name": "http_request", "approval": {"type": "policy", "policy": "package primer.tool_approval\n\ndefault required := true\n\nrequired := false if {\n    startswith(input.arguments.url, \"https://api.example.com/\")\n}\n"}}}}
+{"tool": "system__create_tool_approval_policy", "arguments": {"entity": {"id": "tap-web", "toolset_id": "web", "tool_name": "http_request", "approval": {"type": "policy", "policy": "package primer.tool_approval\n\ndefault required := true\n\nrequired := false if {\n    startswith(input.arguments.url, \"https://api.example.com/\")\n}\n"}}}}
 ```
 
 Reference: [`system__create_tool_approval_policy`](reference/tools/system/create_tool_approval_policy)
@@ -55,7 +55,7 @@ Reference: [`system__create_tool_approval_policy`](reference/tools/system/create
 `system__update_tool_approval_policy` replaces the row. Sending the row back with `enabled: false` switches the gate off without deleting it.
 
 ```json
-{"toolset_id": "system", "tool_name": "update_tool_approval_policy", "arguments": {"id": "tap-1", "entity": {"id": "tap-1", "toolset_id": "system", "tool_name": "delete_agent", "approval": {"type": "required"}, "enabled": false}}}
+{"tool": "system__update_tool_approval_policy", "arguments": {"id": "tap-1", "entity": {"id": "tap-1", "toolset_id": "system", "tool_name": "delete_agent", "approval": {"type": "required"}, "enabled": false}}}
 ```
 
 Reference: [`system__update_tool_approval_policy`](reference/tools/system/update_tool_approval_policy)
@@ -64,7 +64,7 @@ Reference: [`system__update_tool_approval_policy`](reference/tools/system/update
 `system__list_tool_approval_policies` answers a page with `items`, `length`, `total` and `next_cursor`.
 
 ```json
-{"toolset_id": "system", "tool_name": "list_tool_approval_policies", "arguments": {"offset": 0, "limit": 20}}
+{"tool": "system__list_tool_approval_policies", "arguments": {"offset": 0, "limit": 20}}
 ```
 
 Reference: [`system__list_tool_approval_policies`](reference/tools/system/list_tool_approval_policies)
@@ -73,7 +73,7 @@ Reference: [`system__list_tool_approval_policies`](reference/tools/system/list_t
 `system__get_tool_approval_policy` reads the full row by `id`, for example before an update.
 
 ```json
-{"toolset_id": "system", "tool_name": "get_tool_approval_policy", "arguments": {"id": "tap-1"}}
+{"tool": "system__get_tool_approval_policy", "arguments": {"id": "tap-1"}}
 ```
 
 Reference: [`system__get_tool_approval_policy`](reference/tools/system/get_tool_approval_policy)
@@ -82,7 +82,7 @@ Reference: [`system__get_tool_approval_policy`](reference/tools/system/get_tool_
 `system__find_tool_approval_policies` filters by a predicate tree; `predicate: null` matches every row.
 
 ```json
-{"toolset_id": "system", "tool_name": "find_tool_approval_policies", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "toolset_id"}, "op": "=", "right": {"kind": "value", "value": "web"}}}}
+{"tool": "system__find_tool_approval_policies", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "toolset_id"}, "op": "=", "right": {"kind": "value", "value": "web"}}}}
 ```
 
 Reference: [`system__find_tool_approval_policies`](reference/tools/system/find_tool_approval_policies)
@@ -91,7 +91,7 @@ Reference: [`system__find_tool_approval_policies`](reference/tools/system/find_t
 `system__delete_tool_approval_policy` removes the row and answers the deletion ack.
 
 ```json
-{"toolset_id": "system", "tool_name": "delete_tool_approval_policy", "arguments": {"id": "tap-1"}}
+{"tool": "system__delete_tool_approval_policy", "arguments": {"id": "tap-1"}}
 ```
 
 Reference: [`system__delete_tool_approval_policy`](reference/tools/system/delete_tool_approval_policy)

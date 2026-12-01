@@ -34,7 +34,7 @@ related: [start-here/roles-and-approvals, start-here/errors, toolsets/list-and-d
 Lists a toolset's tools by their wire ids, the names the door wants; it is not in the kit, so the call goes through the door.
 
 ```json
-{"toolset_id": "system", "tool_name": "list_toolset_tools", "arguments": {"toolset_id": "misc"}}
+{"tool": "system__list_toolset_tools", "arguments": {"toolset_id": "misc"}}
 ```
 
 Reference: [`system__list_toolset_tools`](reference/tools/system/list_toolset_tools)
@@ -43,7 +43,7 @@ Reference: [`system__list_toolset_tools`](reference/tools/system/list_toolset_to
 Shows a tool's live schema, role and approval gate; the reference page is the same data rendered, and this is the live answer.
 
 ```json
-{"toolset_id": "system", "tool_name": "describe_tool", "arguments": {"toolset_id": "misc", "tool_name": "inform_user"}}
+{"tool": "system__describe_tool", "arguments": {"toolset_id": "misc", "tool_name": "inform_user"}}
 ```
 
 Reference: [`system__describe_tool`](reference/tools/system/describe_tool)
@@ -52,7 +52,7 @@ Reference: [`system__describe_tool`](reference/tools/system/describe_tool)
 The door, shown in its direct form around an inner call: the inner arguments are the inner tool's own.
 
 ```json
-{"name": "system__call_tool", "arguments": {"toolset_id": "misc", "tool_name": "get_datetime", "arguments": {}}}
+{"name": "system__call_tool", "arguments": {"tool": "misc__get_datetime", "arguments": {}}}
 ```
 
 Reference: [`system__call_tool`](reference/tools/system/call_tool)

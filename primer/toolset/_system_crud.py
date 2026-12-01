@@ -1040,8 +1040,15 @@ class _ToolsetIdArgs(BaseModel):
 
 
 class _CallToolArgs(BaseModel):
-    toolset_id: str = Field(..., min_length=1, description="Toolset id.")
-    tool_name: str = Field(..., min_length=1, description="Tool wire id.")
+    tool: str = Field(
+        ...,
+        min_length=1,
+        description=(
+            "The scoped_id the tool to run is listed under: '<toolset_id>__<tool>' "
+            "as describe_tool and list_toolset_tools give it, for example "
+            "'misc__get_datetime'."
+        ),
+    )
     arguments: dict[str, Any] = Field(
         default_factory=dict, description="Argument object for the call."
     )
@@ -1272,6 +1279,50 @@ async def _listed_tool(
     return _err(f"no tool {tool_name!r} in toolset {toolset_id!r}; its tools: {names}", error_type="not-found")
 
 
+# The scope separator, spelled the way ``primer.agent.tool_manager`` spells it: a bare
+# tool id may not contain it, so the LAST occurrence in a scoped id is the boundary
+# (a toolset id may contain it).
+_SCOPED_TOOL_SEP = "__"
+_SCOPED_TOOL_EXPECTED_FORM = (
+    "tool must be '<toolset_id>__<tool>', for example 'misc__get_datetime'"
+)
+
+
+def _call_tool_scoped(arguments: dict[str, Any]) -> tuple[str | None, ToolCallResult | None]:
+    """(The scoped id a ``call_tool`` call names, a tool error, or both None).
+
+    The advertised shape is one ``tool``; a legacy call that still spells
+    ``toolset_id`` and ``tool_name`` and no ``tool`` is normalised to the
+    same id, so user-written prompts and old transcripts keep working (it is
+    not advertised in the schema). Both shapes at once with conflicting
+    values is a tool error. An empty ``tool`` is the expected-form tool
+    error; a ``tool`` that is not a string yields no name here and fails
+    the schema's validation instead.
+    """
+    tool = arguments.get("tool")
+    legacy_toolset = arguments.get("toolset_id")
+    legacy_tool_name = arguments.get("tool_name")
+    legacy = (
+        isinstance(legacy_toolset, str) and isinstance(legacy_tool_name, str)
+    )
+    if isinstance(tool, str) and legacy:
+        spelled = f"{legacy_toolset}{_SCOPED_TOOL_SEP}{legacy_tool_name}"
+        if spelled != tool:
+            return None, _err(
+                f"conflicting shapes: 'tool' is {tool!r} but "
+                f"toolset_id/tool_name spell {spelled!r}; send one shape; "
+                f"{_SCOPED_TOOL_EXPECTED_FORM}",
+                error_type="bad-request",
+            )
+    if isinstance(tool, str):
+        if not tool:
+            return None, _err(_SCOPED_TOOL_EXPECTED_FORM, error_type="bad-request")
+        return tool, None
+    if tool is None and legacy:
+        return f"{legacy_toolset}{_SCOPED_TOOL_SEP}{legacy_tool_name}", None
+    return None, None
+
+
 def _call_tool_tool(
     registry: "ProviderRegistry",
     approval_resolver: "ApprovalResolver | None" = None,
@@ -1282,15 +1333,28 @@ def _call_tool_tool(
     async def _handler(
         arguments: dict[str, Any], *, ctx: ToolContext | None = None,
     ) -> ToolCallResult | Yielded:
+        raw = arguments if isinstance(arguments, dict) else {}
+        scoped, shape_error = _call_tool_scoped(raw)
+        if shape_error is not None:
+            return shape_error
+        if scoped is not None:
+            raw = {**raw, "tool": scoped}
         try:
-            args = _CallToolArgs.model_validate(arguments)
+            args = _CallToolArgs.model_validate(raw)
         except ValidationError as exc:
             return _err_from_validation(exc)
 
+        # The scoped id the model spelled, split at the LAST separator (a bare tool id may not contain it, a
+        # toolset id may): a value with no separator, or an empty side, is a tool error naming the expected form.
+        head, _sep, tail = args.tool.rpartition(_SCOPED_TOOL_SEP)
+        if not head or not tail:
+            return _err(_SCOPED_TOOL_EXPECTED_FORM, error_type="bad-request")
+
         # The toolset as the platform knows it. The registry runs ONE provider for a retired id and its current one (``_system`` is ``system``), so
         # everything decided below is about the tool that RUNS: the approval policy, the role message, the park the card and the resume read. Looked up
-        # under the id the model spelled, a policy on ``system::x`` let ``call_tool(toolset_id="_system", tool_name="x")`` run the same tool ungated.
-        toolset_id = canonical_toolset_id(args.toolset_id)
+        # under the id the model spelled, a policy on ``system::x`` let ``call_tool(tool="_system__x")`` run the same tool ungated.
+        toolset_id = canonical_toolset_id(head)
+        listed_name = tail
 
         # READ on the toolset row, BEFORE the dispatch: a run holding no level on the toolset never reaches its inner
         # provider (access spec 9). The registry answers the missing row under this same canonical id.
@@ -1309,7 +1373,7 @@ def _call_tool_tool(
         # The inner tool, as the toolset LISTS it, before anything is decided about it (audit G6-8). An unknown name used to reach the role
         # check, where it fails closed to ``admin``: a user-role run that mistyped a tool was told it "requires the 'admin' role", and a policy
         # was looked up on a name nothing runs. Everything below (the role, the gate, the park, the dispatch) uses the LISTED name.
-        listed = await _listed_tool(provider, toolset_id=toolset_id, tool_name=args.tool_name, ctx=ctx, cache=listings, allowed=usable)
+        listed = await _listed_tool(provider, toolset_id=toolset_id, tool_name=listed_name, ctx=ctx, cache=listings, allowed=usable)
         if isinstance(listed, ToolCallResult):
             return listed
         tool_name = listed.id
@@ -1493,19 +1557,18 @@ def _call_tool_tool(
                 "If the dispatched tool has an approval policy, this call "
                 "parks for approval just like a normal agent tool call. "
                 "The session file tools (``workspace__*``) and the client "
-                "tools are not reachable through it; call them directly."
+                "tools are not reachable through it; call them directly. "
+                "The legacy shape (``toolset_id`` and ``tool_name`` "
+                "instead of ``tool``) is still accepted; send the scoped "
+                "name."
             ),
             args_schema=_CallToolArgs.model_json_schema(),
             # An approval card for a gate on call_tool itself shows which tool it runs; the inner arguments are shown by the INNER tool's
             # paths (ToolExecutionManager adds them as arguments.<path>).
-            preview_args=("toolset_id", "tool_name"),
+            preview_args=("tool",),
             examples=[
                 ToolExample(
-                    args={
-                        "toolset_id": "misc",
-                        "tool_name": "get_datetime",
-                        "arguments": {},
-                    },
+                    args={"tool": "misc__get_datetime", "arguments": {}},
                     returns="the dispatched tool's output and is_error",
                 )
             ],
@@ -1562,7 +1625,7 @@ def _description_document(entry: ToolEntry, approval: dict[str, Any]) -> dict[st
     if entry.via_call_tool:
         call: dict[str, Any] = {
             "via": "call_tool",
-            "example": {"toolset_id": entry.toolset_id, "tool_name": tool.id, "arguments": arguments},
+            "example": {"tool": entry.scoped_id, "arguments": arguments},
         }
     else:
         # The session file tools and the client tool are no registry's, so ``call_tool`` cannot reach them: the model calls them by their scoped id.

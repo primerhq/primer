@@ -31,6 +31,11 @@ def calls(path):
     return [json.loads(block) for block in re.findall(r"```json\n(.*?)\n```", repo_wiki().pages[path].body, re.S)]
 
 
+def _name(call: dict) -> str:
+    """The bare tool name a ``call_tool`` envelope runs (its ``tool`` scoped id after the last ``__``)."""
+    return call["tool"].rsplit("__", 1)[1]
+
+
 @pytest.mark.parametrize("path", FLOWS)
 def test_runbooks_have_the_authoring_structure_exact_tools_and_references(path):
     pages = repo_wiki().pages
@@ -58,7 +63,7 @@ def test_every_worked_call_validates_and_all_mutators_have_a_prior_live_gate_rea
     seen = set()
     for call in page_calls:
         jsonschema.validate(call, entries["system__call_tool"].tool.args_schema)
-        scoped = call["toolset_id"] + "__" + call["tool_name"]
+        scoped = call["tool"]
         jsonschema.validate(call["arguments"], entries[scoped].tool.args_schema)
         seen.add(scoped)
         assert "<" not in json.dumps(call)
@@ -66,9 +71,9 @@ def test_every_worked_call_validates_and_all_mutators_have_a_prior_live_gate_rea
     assert missing == ({"system__create_graph_thread", "system__get_graph_thread"} if "graph" in path else set())
     writes = (GATED & seen) | ({"workspaces__create_workspace_session"} & seen)
     for scoped in writes:
-        write_position = next(i for i, call in enumerate(page_calls) if call["toolset_id"] + "__" + call["tool_name"] == scoped)
-        toolset, name = scoped.split("__")
-        describe_position = next(i for i, call in enumerate(page_calls) if call["tool_name"] == "describe_tool" and call["arguments"] == {"toolset_id": toolset, "tool_name": name})
+        write_position = next(i for i, call in enumerate(page_calls) if call["tool"] == scoped)
+        toolset, name = scoped.rsplit("__", 1)
+        describe_position = next(i for i, call in enumerate(page_calls) if _name(call) == "describe_tool" and call["arguments"] == {"toolset_id": toolset, "tool_name": name})
         assert describe_position < write_position
         assert f"| `{scoped}` | {'required' if scoped in GATED else 'none'} |" in repo_wiki().pages[path].body
 
@@ -76,12 +81,12 @@ def test_every_worked_call_validates_and_all_mutators_have_a_prior_live_gate_rea
 @pytest.mark.parametrize("path", FLOWS)
 def test_worked_definitions_validate_as_real_models_and_graphs_are_runnable(path):
     for call in calls(path):
-        if call["tool_name"] in {"create_agent", "update_agent"}:
+        if _name(call) in {"create_agent", "update_agent"}:
             entity = Agent.model_validate(call["arguments"]["entity"])
             assert entity.model.profile_id == "team-profile"
             assert entity.tools == ["system__wiki_read"]
             assert entity.max_tool_turns == 8 and entity.harness_id is None
-        if call["tool_name"] in {"create_graph", "update_graph"}:
+        if _name(call) in {"create_graph", "update_graph"}:
             graph = Graph.model_validate(call["arguments"]["entity"])
             graph.assert_runnable()
             begin, node, end = graph.nodes
@@ -92,8 +97,8 @@ def test_worked_definitions_validate_as_real_models_and_graphs_are_runnable(path
 
 def test_graph_binding_and_nested_invocation_use_their_actual_distinct_input_surfaces():
     page_calls = calls("runbooks/create-and-run-a-graph")
-    bound = next(c["arguments"] for c in page_calls if c["tool_name"] == "create_workspace_session")
-    nested = next(c["arguments"] for c in page_calls if c["tool_name"] == "invoke_graph")
+    bound = next(c["arguments"] for c in page_calls if _name(c) == "create_workspace_session")
+    nested = next(c["arguments"] for c in page_calls if _name(c) == "invoke_graph")
     assert bound["binding"] == {"kind": "graph", "graph_id": "w7-graph"}
     assert bound["graph_input"] == nested["input"] and isinstance(nested["input"], str)
     body = repo_wiki().pages["runbooks/create-and-run-a-graph"].body

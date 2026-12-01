@@ -146,7 +146,7 @@ def message_items(value, *, gate=None, arguments=None):
         items.extend([
             event("tool_result", {"call_id": gate, "output": json.dumps(value), "error": failed}),
             Message(role="assistant", parts=[ToolCallPart(id=gate, name="system__call_tool", arguments={
-                "toolset_id": "trigger", "tool_name": SPECS[gate][0], "arguments": arguments,
+                "tool": f"trigger__{SPECS[gate][0]}", "arguments": arguments,
             })]).model_dump(mode="json"),
             Message(role="tool", parts=[ToolResultPart(id=gate, output=json.dumps(value), error=failed)]).model_dump(mode="json"),
         ])

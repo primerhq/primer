@@ -34,7 +34,7 @@ The seven writes of the harness lifecycle: register a git repository as a harnes
 `harness__register` creates the `draft` row and answers with it. It does not fetch.
 
 ```json
-{"toolset_id": "harness", "tool_name": "register", "arguments": {"name": "Code review", "slug": "code-review", "git_url": "https://github.com/example/primer-code-review.git", "ref": "v1.4.0"}}
+{"tool": "harness__register", "arguments": {"name": "Code review", "slug": "code-review", "git_url": "https://github.com/example/primer-code-review.git", "ref": "v1.4.0"}}
 ```
 
 Reference: [`harness__register`](reference/tools/harness/register)
@@ -43,7 +43,7 @@ Reference: [`harness__register`](reference/tools/harness/register)
 `harness__update` changes the mutable metadata; a new `ref` marks the overrides dirty.
 
 ```json
-{"toolset_id": "harness", "tool_name": "update", "arguments": {"id": "hns_a1b2c3d4e5f6", "ref": "v1.5.0"}}
+{"tool": "harness__update", "arguments": {"id": "hns_a1b2c3d4e5f6", "ref": "v1.5.0"}}
 ```
 
 Reference: [`harness__update`](reference/tools/harness/update)
@@ -58,7 +58,7 @@ validate the supplied dictionary against the harness's cached schema.
 `harness__update_overrides` stores the dictionary after validating it against the cached schema.
 
 ```json
-{"toolset_id": "harness", "tool_name": "update_overrides", "arguments": {"id": "hns_a1b2c3d4e5f6", "overrides": {"llm_provider_id": "lp-claude", "max_concurrent_reviews": 3}}}
+{"tool": "harness__update_overrides", "arguments": {"id": "hns_a1b2c3d4e5f6", "overrides": {"llm_provider_id": "lp-claude", "max_concurrent_reviews": 3}}}
 ```
 
 Reference: [`harness__update_overrides`](reference/tools/harness/update_overrides)
@@ -67,7 +67,7 @@ Reference: [`harness__update_overrides`](reference/tools/harness/update_override
 `harness__fetch` enqueues the fetch; poll `harness__get` until `pending_operation` clears.
 
 ```json
-{"toolset_id": "harness", "tool_name": "fetch", "arguments": {"id": "hns_a1b2c3d4e5f6"}}
+{"tool": "harness__fetch", "arguments": {"id": "hns_a1b2c3d4e5f6"}}
 ```
 
 Reference: [`harness__fetch`](reference/tools/harness/fetch)
@@ -76,7 +76,7 @@ Reference: [`harness__fetch`](reference/tools/harness/fetch)
 `harness__install` enqueues the install, naming the stored overrides unchanged; a different value is refused with `type=conflict`.
 
 ```json
-{"toolset_id": "harness", "tool_name": "install", "arguments": {"id": "hns_a1b2c3d4e5f6", "overrides": {"llm_provider_id": "lp-claude", "max_concurrent_reviews": 3}}}
+{"tool": "harness__install", "arguments": {"id": "hns_a1b2c3d4e5f6", "overrides": {"llm_provider_id": "lp-claude", "max_concurrent_reviews": 3}}}
 ```
 
 Reference: [`harness__install`](reference/tools/harness/install)
@@ -85,7 +85,7 @@ Reference: [`harness__install`](reference/tools/harness/install)
 `harness__sync` reconciles the installed rows with the fetched bundle, again naming the stored overrides.
 
 ```json
-{"toolset_id": "harness", "tool_name": "sync", "arguments": {"id": "hns_a1b2c3d4e5f6", "overrides": {"llm_provider_id": "lp-claude", "max_concurrent_reviews": 3}}}
+{"tool": "harness__sync", "arguments": {"id": "hns_a1b2c3d4e5f6", "overrides": {"llm_provider_id": "lp-claude", "max_concurrent_reviews": 3}}}
 ```
 
 Reference: [`harness__sync`](reference/tools/harness/sync)
@@ -94,7 +94,7 @@ Reference: [`harness__sync`](reference/tools/harness/sync)
 `harness__uninstall` enqueues the removal; an inbound harness takes its installed objects and its row with it.
 
 ```json
-{"toolset_id": "harness", "tool_name": "uninstall", "arguments": {"id": "hns_a1b2c3d4e5f6"}}
+{"tool": "harness__uninstall", "arguments": {"id": "hns_a1b2c3d4e5f6"}}
 ```
 
 Reference: [`harness__uninstall`](reference/tools/harness/uninstall)

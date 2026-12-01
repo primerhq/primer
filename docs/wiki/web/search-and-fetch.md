@@ -25,7 +25,7 @@ The built-in `web` toolset answers fact lookups and page reads: `web__web_search
 `web__web_search` runs the query against the active search provider.
 
 ```json
-{"toolset_id": "web", "tool_name": "web_search", "arguments": {"query": "python 3.13 release notes", "count": 5}}
+{"tool": "web__web_search", "arguments": {"query": "python 3.13 release notes", "count": 5}}
 ```
 
 Reference: [`web__web_search`](reference/tools/web/web_search)
@@ -34,7 +34,7 @@ Reference: [`web__web_search`](reference/tools/web/web_search)
 `web__web_fetch` reads the page and returns its main content as markdown.
 
 ```json
-{"toolset_id": "web", "tool_name": "web_fetch", "arguments": {"url": "https://docs.python.org/3/whatsnew/3.13.html", "max_chars": 4000}}
+{"tool": "web__web_fetch", "arguments": {"url": "https://docs.python.org/3/whatsnew/3.13.html", "max_chars": 4000}}
 ```
 
 Reference: [`web__web_fetch`](reference/tools/web/web_fetch)

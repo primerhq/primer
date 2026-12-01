@@ -32,7 +32,7 @@ A graph runs inside a workspace session, in one of two ways. Start a session bou
 `workspaces__create_workspace_session` binds a new session to the graph and starts it with its input.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace_session", "arguments": {"workspace_id": "ws-pipelines", "binding": {"kind": "graph", "graph_id": "extract-then-summarise"}, "graph_input": {"text": "Acme opened an office in Berlin."}}}
+{"tool": "workspaces__create_workspace_session", "arguments": {"workspace_id": "ws-pipelines", "binding": {"kind": "graph", "graph_id": "extract-then-summarise"}, "graph_input": {"text": "Acme opened an office in Berlin."}}}
 ```
 
 Reference: [`workspaces__create_workspace_session`](reference/tools/workspaces/create_workspace_session)
@@ -41,7 +41,7 @@ Reference: [`workspaces__create_workspace_session`](reference/tools/workspaces/c
 `workspaces__read_workspace_session_messages` returns the transcript; pass `after_seq` to read only what is new.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "read_workspace_session_messages", "arguments": {"workspace_id": "ws-pipelines", "session_id": "sess-3f9a1c8d2b7e", "tail": true, "limit": 20}}
+{"tool": "workspaces__read_workspace_session_messages", "arguments": {"workspace_id": "ws-pipelines", "session_id": "sess-3f9a1c8d2b7e", "tail": true, "limit": 20}}
 ```
 
 Reference: [`workspaces__read_workspace_session_messages`](reference/tools/workspaces/read_workspace_session_messages)
@@ -50,7 +50,7 @@ Reference: [`workspaces__read_workspace_session_messages`](reference/tools/works
 `workspace_ext__invoke_graph` runs the graph as a step of your turn and returns its output text.
 
 ```json
-{"toolset_id": "workspace_ext", "tool_name": "invoke_graph", "arguments": {"graph_id": "summarise-ticket", "input": "Ticket 42: the login page times out after the last deploy."}}
+{"tool": "workspace_ext__invoke_graph", "arguments": {"graph_id": "summarise-ticket", "input": "Ticket 42: the login page times out after the last deploy."}}
 ```
 
 Reference: [`workspace_ext__invoke_graph`](reference/tools/workspace_ext/invoke_graph)

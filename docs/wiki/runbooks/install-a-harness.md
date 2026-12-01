@@ -15,13 +15,13 @@ Runner: admin. Confirm the repository owner, HTTPS URL, pinned ref or reviewed b
 
 Read visible bundles before choosing a unique slug with [`harness__list`](reference/tools/harness/list)
 ```json
-{"toolset_id": "harness", "tool_name": "list", "arguments": {"slug": "team-assistant"}}
+{"tool": "harness__list", "arguments": {"slug": "team-assistant"}}
 ```
 
 Read live policies with [`system__describe_tool`](reference/tools/system/describe_tool). Repeat for sync and uninstall before those writes; policy can be retuned.
 
 ```json
-{"toolset_id": "system", "tool_name": "describe_tool", "arguments": {"toolset_id": "harness", "tool_name": "install"}}
+{"tool": "system__describe_tool", "arguments": {"toolset_id": "harness", "tool_name": "install"}}
 ```
 
 ## Roles and gates
@@ -40,29 +40,29 @@ A gated worker turn parks until a person eligible under the live policy decides 
 1. Register the confirmed source with [`harness__register`](reference/tools/harness/register). The returned opaque id identifies a draft, not an installation. These are worked values; confirm the actual reachable repository before executing.
 
 ```json
-{"toolset_id": "harness", "tool_name": "register", "arguments": {"name": "Team assistant", "slug": "team-assistant", "git_url": "https://github.com/primerhq/team-assistant.git", "ref": "main"}}
+{"tool": "harness__register", "arguments": {"name": "Team assistant", "slug": "team-assistant", "git_url": "https://github.com/primerhq/team-assistant.git", "ref": "main"}}
 ```
 
 2. Fetch the source with [`harness__fetch`](reference/tools/harness/fetch), then poll [`harness__get`](reference/tools/harness/get) until pending_operation is null, last_operation_error is clear, and the cached bundle/schema is present. An enqueued fetch is not completion. Inspect the cached schema and required profiles before saving overrides.
 
 ```json
-{"toolset_id": "harness", "tool_name": "fetch", "arguments": {"id": "hns-42"}}
+{"tool": "harness__fetch", "arguments": {"id": "hns-42"}}
 ```
 
 ```json
-{"toolset_id": "harness", "tool_name": "get", "arguments": {"id": "hns-42"}}
+{"tool": "harness__get", "arguments": {"id": "hns-42"}}
 ```
 
 3. Save values matching that schema with [`harness__update_overrides`](reference/tools/harness/update_overrides). The example assumes the inspected bundle declares profile_id and description; do not assume every bundle does.
 
 ```json
-{"toolset_id": "harness", "tool_name": "update_overrides", "arguments": {"id": "hns-42", "overrides": {"profile_id": "team-profile", "description": "Team assistant v1"}}}
+{"tool": "harness__update_overrides", "arguments": {"id": "hns-42", "overrides": {"profile_id": "team-profile", "description": "Team assistant v1"}}}
 ```
 
 Reread the row. Install with exactly the stored overrides, so the approval card describes what the worker will render.
 
 ```json
-{"toolset_id": "harness", "tool_name": "install", "arguments": {"id": "hns-42", "overrides": {"profile_id": "team-profile", "description": "Team assistant v1"}}}
+{"tool": "harness__install", "arguments": {"id": "hns-42", "overrides": {"profile_id": "team-profile", "description": "Team assistant v1"}}}
 ```
 
 4. Wait for the asynchronous operation: pending_operation must clear, status must be installed, last_operation_error must be null, and resolved_commit must identify the fetched source. A returned queued row is not success.
@@ -70,15 +70,15 @@ Reread the row. Install with exactly the stored overrides, so the approval card 
 5. To change the source, use [`harness__update`](reference/tools/harness/update) and fetch again, then inspect the new schema. To change values, save new overrides, reread them, then approve sync with those exact values. Sync reconciles the installed bundle; it is not the first-install path.
 
 ```json
-{"toolset_id": "harness", "tool_name": "update", "arguments": {"id": "hns-42", "ref": "main"}}
+{"tool": "harness__update", "arguments": {"id": "hns-42", "ref": "main"}}
 ```
 
 ```json
-{"toolset_id": "harness", "tool_name": "update_overrides", "arguments": {"id": "hns-42", "overrides": {"profile_id": "team-profile", "description": "Team assistant v2"}}}
+{"tool": "harness__update_overrides", "arguments": {"id": "hns-42", "overrides": {"profile_id": "team-profile", "description": "Team assistant v2"}}}
 ```
 
 ```json
-{"toolset_id": "harness", "tool_name": "sync", "arguments": {"id": "hns-42", "overrides": {"profile_id": "team-profile", "description": "Team assistant v2"}}}
+{"tool": "harness__sync", "arguments": {"id": "hns-42", "overrides": {"profile_id": "team-profile", "description": "Team assistant v2"}}}
 ```
 
 ## Verification
@@ -86,17 +86,17 @@ Reread the row. Install with exactly the stored overrides, so the approval card 
 Reread [`harness__get`](reference/tools/harness/get) after install and sync. Read each expected managed entity with [`system__get_agent`](reference/tools/system/get_agent) and [`system__get_graph`](reference/tools/system/get_graph). Resolved ids use slug__template_name, not the registration id. Confirm harness_id, rendered values, and rewritten graph agent references. Verify actual changed values after sync, not just a status string. To prove runtime behavior too, follow [agent verification](runbooks/create-an-agent) or [graph execution](runbooks/create-and-run-a-graph).
 
 ```json
-{"toolset_id": "system", "tool_name": "get_agent", "arguments": {"id": "team-assistant__assistant"}}
+{"tool": "system__get_agent", "arguments": {"id": "team-assistant__assistant"}}
 ```
 
 ```json
-{"toolset_id": "system", "tool_name": "get_graph", "arguments": {"id": "team-assistant__workflow"}}
+{"tool": "system__get_graph", "arguments": {"id": "team-assistant__workflow"}}
 ```
 
 For deliberate cleanup of this inbound bundle, approve uninstall, then wait until the harness row and its managed agents/graphs are missing. It removes the installed objects; it is not a pause. Do not conflate this tool with the human delete/keep-entities choice. Preserve unrelated entities and the default workspace.
 
 ```json
-{"toolset_id": "harness", "tool_name": "uninstall", "arguments": {"id": "hns-42"}}
+{"tool": "harness__uninstall", "arguments": {"id": "hns-42"}}
 ```
 
 ## Refusal and failure

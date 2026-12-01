@@ -26,7 +26,7 @@ Give the platform a capability that does not exist yet, through the cheapest suf
 Call `web__web_search` ([reference](reference/tools/web/web_search)):
 
 ```json
-{"toolset_id": "web", "tool_name": "web_search", "arguments": {"query": "free open-source <capability> API OR MCP server"}}
+{"tool": "web__web_search", "arguments": {"query": "free open-source <capability> API OR MCP server"}}
 ```
 
 Expected: candidate names and links. `web__web_fetch` opens a candidate's page for the details (license, endpoint, auth model).
@@ -42,7 +42,7 @@ State the candidate plainly: what it is, what it costs (a free OSS endpoint), wh
 Register the server as a toolset with `system__create_toolset` ([reference](reference/tools/system/create_toolset)); the provider is `mcp`, `sse` or `http` depending on the server's wire format (see [toolsets/mcp-toolsets](toolsets/mcp-toolsets)):
 
 ```json
-{"toolset_id": "system", "tool_name": "create_toolset", "arguments": {"id": "<new-toolset-id>", "provider": "mcp", "config": {"<endpoint fields as the toolset/mcp-toolsets page documents>"}}}
+{"tool": "system__create_toolset", "arguments": {"id": "<new-toolset-id>", "provider": "mcp", "config": {"<endpoint fields as the toolset/mcp-toolsets page documents>"}}}
 ```
 
 Check sign-in state with `system__get_toolset_auth_status` ([reference](reference/tools/system/get_toolset_auth_status)) - a server that needs a sign-in is a human browser step (not agent-callable; see [not-agent-callable](not-agent-callable)), and the run stops there until the user has signed in. Where the MCP exposure allowlist must open the server, the REST surface is `PUT /v1/mcp_exposure` - a human step, named, never an exploration target.
@@ -56,7 +56,7 @@ Call `system__invoke_agent` ([reference](reference/tools/system/invoke_agent)) w
 Add the new toolset's scoped ids to the consuming agent with `system__update_agent` (as in step 4), then verify the tool resolves:
 
 ```json
-{"toolset_id": "system", "tool_name": "describe_tool", "arguments": {"toolset_id": "<new-toolset-id>", "tool_name": "<a tool of it>"}}
+{"tool": "system__describe_tool", "arguments": {"toolset_id": "<new-toolset-id>", "tool_name": "<a tool of it>"}}
 ```
 
 ## Verification

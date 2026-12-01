@@ -5,7 +5,8 @@ moderator flow: plan with the planner, create a separate workspace, launch
 the agents or sessions the plan names in it; the bookkeeper flow: survey
 every readable workspace and its sessions' running/parked state via
 ``list_workspaces`` + ``find_sessions``), each pointing at its wiki runbook.
-The other four seeded agents are unchanged. Rows are written as each earlier
+The other four seeded agents were unchanged in v5 proper; the tool-runner's
+call_tool sentence now names the scoped id. Rows are written as each earlier
 build seeded them (the freezes in ``primer.bootstrap.seeded_agents_v1``, now
 including v4) and the upgrade runs through ``run_migrations`` from the
 schema version a deployed install was at, so the tests cover the chain an
@@ -132,12 +133,18 @@ async def test_v5_carries_the_moderator_and_bookkeeper_role_text(provider):
     assert "runbooks/moderate-a-request" in joined  # the moderator flow's runbook
     assert "runbooks/workspace-status" in joined  # the bookkeeper flow's runbook
     assert "list_workspaces" in joined and "find_sessions" in joined
-    # the other four agents are v4 unchanged
-    for agent_id in ("builder", "planner", "explorer", "tool-runner"):
+    # builder, planner and explorer are v4 unchanged; the tool-runner's call_tool sentence names the
+    # scoped id now, so its v4 row moves to the current definition in exactly that line
+    for agent_id in ("builder", "planner", "explorer"):
         row = await agents.get(agent_id)
         v4 = SEEDED_AGENTS_V4[agent_id]
         assert row.system_prompt == list(v4.system_prompt), agent_id
         assert row.description == v4.description, agent_id
+    row, v4 = await agents.get("tool-runner"), SEEDED_AGENTS_V4["tool-runner"]
+    assert [a for a, b in zip(row.system_prompt, v4.system_prompt) if a != b] == [
+        "Then call system__call_tool with the chosen tool's scoped id and arguments. describe_tool shows a tool's arguments before you commit to a call. Never guess a tool id you have not seen in the wiki, and for a documented flow never explore the raw REST API or probe the database for the mechanism.",
+    ]
+    assert row.description == v4.description
 
 
 async def test_an_edited_agent_is_left_alone_with_one_warning(provider, caplog):

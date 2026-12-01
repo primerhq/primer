@@ -85,7 +85,7 @@ async def test_operator_moderates_then_rereads_bookkeeper_state(client: httpx.As
     def step(after, call_id, toolset, tool, arguments, request=moderate):
         return _AfterTool(
             after, when_last_user_contains=request, emit_tool="system__call_tool",
-            emit_args={"toolset_id": toolset, "tool_name": tool, "arguments": arguments},
+            emit_args={"tool": f"{toolset}__{tool}", "arguments": arguments},
             emit_tool_call_id=call_id,
         )
 

@@ -64,19 +64,19 @@ def test_the_canonical_channel_recipes_remain_in_the_executable_inventory() -> N
 def test_wiki_channel_calls_select_the_exact_system_operation_and_arguments() -> None:
     text = '''`system__create_channel` names the channel.
 ```json
-{"toolset_id": "other", "tool_name": "create_channel", "arguments": {"entity": {"id": "wrong-toolset"}}}
+{"tool": "other__create_channel", "arguments": {"entity": {"id": "wrong-toolset"}}}
 ```
 ```text
-{"toolset_id": "system", "tool_name": "create_channel", "arguments": {"entity": {"id": "not-a-call"}}}
+{"tool": "system__create_channel", "arguments": {"entity": {"id": "not-a-call"}}}
 ```
 ```json
 {"id": "response", "provider": "slack"}
 ```
 ```json
-{"toolset_id": "system", "tool_name": "create_channel_provider", "arguments": {"entity": {"id": "provider"}}}
+{"tool": "system__create_channel_provider", "arguments": {"entity": {"id": "provider"}}}
 ```
 ```json
-{"toolset_id": "system", "tool_name": "create_channel", "arguments": {"entity": {"id": "channel", "provider_id": "provider", "provider": "slack"}}}
+{"tool": "system__create_channel", "arguments": {"entity": {"id": "channel", "provider_id": "provider", "provider": "slack"}}}
 ```
 '''
     assert _body(text, "create_channel") == {"entity": {"id": "channel", "provider_id": "provider", "provider": "slack"}}

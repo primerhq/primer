@@ -33,7 +33,7 @@ def test_action_answer_requires_its_own_actual_success_result_and_does_not_reiss
     rule = journey.ActionRule("create_agent", "system__create_agent", {"entity": {"id": "new-agent"}})
     request = {"messages": [{"role": "user", "content": "create_agent"}]}
     assert rule.matches(request) and rule.emit_tool == "system__call_tool"
-    assert rule.emit_args["tool_name"] == "create_agent" and rule.emit_tool_call_id == "create_agent"
+    assert rule.emit_args["tool"] == "system__create_agent" and rule.emit_tool_call_id == "create_agent"
     for value in ({"id": "one"}, {"id": "different", "description": "café"}):
         resumed = {"messages": [*request["messages"], {"role": "tool", "tool_call_id": "create_agent", "content": json.dumps(value)}]}
         assert rule.matches(resumed) and rule.emit_tool is None
@@ -75,7 +75,7 @@ async def test_actual_call_tool_gate_projects_the_exact_pending_card_checked_by_
     ))
     args = journey.action_arguments("a", "g", "p", "café")["create_agent"]
     with pytest.raises(YieldToWorker) as raised:
-        await system_toolset.call(tool_name="call_tool", arguments={"toolset_id": "system", "tool_name": "create_agent", "arguments": args}, ctx=_ctx())
+        await system_toolset.call(tool_name="call_tool", arguments={"tool": "system__create_agent", "arguments": args}, ctx=_ctx())
     metadata = raised.value.yielded.resume_metadata
     assert metadata["via_call_tool"] == {"toolset_id": "system", "tool_name": "create_agent"}
     pending = _build_pending_response({}, SimpleNamespace(parked_at=datetime.now(UTC)), {"resume_metadata": metadata}).model_dump(mode="json")

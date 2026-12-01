@@ -31,7 +31,7 @@ catalogs. Start a full API process to publish or refresh the complete reference.
 `system__wiki_read` reads one page by path; an empty path reads the table of contents.
 
 ```json
-{"toolset_id": "system", "tool_name": "wiki_read", "arguments": {"path": "start-here/calling-tools"}}
+{"tool": "system__wiki_read", "arguments": {"path": "start-here/calling-tools"}}
 ```
 
 Reference: [`system__wiki_read`](reference/tools/system/wiki_read)
@@ -40,7 +40,7 @@ Reference: [`system__wiki_read`](reference/tools/system/wiki_read)
 `system__wiki_search` searches the wiki by content; the live map under `this-install/` is excluded unless the `path_prefix` names it.
 
 ```json
-{"toolset_id": "system", "tool_name": "wiki_search", "arguments": {"query": "call_tool", "mode": "fulltext"}}
+{"tool": "system__wiki_search", "arguments": {"query": "call_tool", "mode": "fulltext"}}
 ```
 
 Reference: [`system__wiki_search`](reference/tools/system/wiki_search)

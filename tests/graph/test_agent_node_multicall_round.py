@@ -331,7 +331,7 @@ async def test_a_call_tool_inner_gate_in_a_round_re_runs_its_inner_tool_with_the
     pr._system_toolset_provider = system
     await sp.get_storage(ToolApprovalPolicy).create(_policy("rec", "admin_x"))
     run = _Run(tmp_path, providers={"system": system, "rec": rec}, tools=["rec__user_a", "system__call_tool", "rec__user_b"], registry=registry, initiated_by=ADMIN)
-    inner = {"toolset_id": "rec", "tool_name": "admin_x", "arguments": {}}
+    inner = {"tool": "rec__admin_x", "arguments": {}}
     checkpoint, _live, _seq, _yld = await run.park(_Model(_asks_many([("call-a", "rec__user_a", {}), ("call-c", "system__call_tool", inner), ("call-b", "rec__user_b", {})])))
     entry = _only_entry(checkpoint)
     assert entry["resume_metadata"]["via_call_tool"]["toolset_id"] == "rec" and _ran(rec) == ["call-a"]

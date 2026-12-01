@@ -15,33 +15,33 @@ Enable semantic search for an existing collection, prove a real indexed hit, and
 - Read [`system__get_collection`](reference/tools/system/get_collection) for `team-knowledge`. It must be a collection you can read; confirm ownership and that it contains nonempty text. If it does not exist, follow [ingest a knowledge base](runbooks/ingest-a-knowledge-base). The worked ids are used only after these reads confirm them; carry your returned ids through every call.
 
 ```json
-{"toolset_id": "system", "tool_name": "get_collection", "arguments": {"id": "team-knowledge"}}
+{"tool": "system__get_collection", "arguments": {"id": "team-knowledge"}}
 ```
 
 - Prove the source text exists before backfilling: use the ungated nonsemantic read below and require a hit for your stored Cedar text. With no hit, stop and [ingest the source](runbooks/ingest-a-knowledge-base) first.
 
 ```json
-{"toolset_id": "collections", "tool_name": "search", "arguments": {"collection": "team-knowledge", "query": "Cedar", "mode": "literal", "limit": 5}}
+{"tool": "collections__search", "arguments": {"collection": "team-knowledge", "query": "Cedar", "mode": "literal", "limit": 5}}
 ```
 
 - An admin checks [`system__list_embedding_providers`](reference/tools/system/list_embedding_providers) and [`system__list_semantic_search_providers`](reference/tools/system/list_semantic_search_providers). These reads require `admin`; a user must ask an administrator for the usable provider ids and exact permitted embedding model, rather than trying to bypass the role floor. Confirm that your account has use permission on both providers. The worked configuration uses `team-embedder`, its model `team-embedding`, and `team-ssp` only when those are the confirmed usable choices. Missing embedding/model configuration is a stop: [configure a provider](runbooks/configure-provider). Missing vector backend or connectivity is a stop: [change the search engine](runbooks/change-search-engine). Do not write a collection search block to guess providers.
 
 ```json
-{"toolset_id": "system", "tool_name": "list_embedding_providers", "arguments": {"limit": 200}}
+{"tool": "system__list_embedding_providers", "arguments": {"limit": 200}}
 ```
 
 ```json
-{"toolset_id": "system", "tool_name": "list_semantic_search_providers", "arguments": {"limit": 200}}
+{"tool": "system__list_semantic_search_providers", "arguments": {"limit": 200}}
 ```
 
 - Inspect the live gates with [`system__describe_tool`](reference/tools/system/describe_tool) before either write. Operators can change the shipped policy and approvers.
 
 ```json
-{"toolset_id": "system", "tool_name": "describe_tool", "arguments": {"toolset_id": "collections_api", "tool_name": "enable_collection_search"}}
+{"tool": "system__describe_tool", "arguments": {"toolset_id": "collections_api", "tool_name": "enable_collection_search"}}
 ```
 
 ```json
-{"toolset_id": "system", "tool_name": "describe_tool", "arguments": {"toolset_id": "collections_api", "tool_name": "disable_collection_search"}}
+{"tool": "system__describe_tool", "arguments": {"toolset_id": "collections_api", "tool_name": "disable_collection_search"}}
 ```
 
 ## Roles and gates
@@ -60,7 +60,7 @@ The read [`collections_api__get_collection_search_status`](reference/tools/colle
 1. Enable the existing collection with [`collections_api__enable_collection_search`](reference/tools/collections_api/enable_collection_search). The turn parks here for approval; do not retry. This is an inline backfill of existing text, not a background-job submission. State and error are lifecycle-owned, not client-set fields.
 
 ```json
-{"toolset_id": "collections_api", "tool_name": "enable_collection_search", "arguments": {"collection_id": "team-knowledge", "body": {"embedder": {"provider_id": "team-embedder", "model": "team-embedding"}, "vector_store_provider_id": "team-ssp", "cross_encoder": null, "chunking": {"max_chars": 1500, "overlap": 200}}}}
+{"tool": "collections_api__enable_collection_search", "arguments": {"collection_id": "team-knowledge", "body": {"embedder": {"provider_id": "team-embedder", "model": "team-embedding"}, "vector_store_provider_id": "team-ssp", "cross_encoder": null, "chunking": {"max_chars": 1500, "overlap": 200}}}}
 ```
 
    The returned collection must have `search.state=ready` and no search error. A successful HTTP response carrying `search.state=error` is a failed backfill, not completion. On an indexing failure, keep the documents, diagnose the error and fix the named provider; a new approved call with the same configuration retries indexing. Never issue that retry while the first turn is parked. Replacing the embedder/model or vector provider drops the old namespace before backfill; choose the new configuration deliberately.
@@ -68,13 +68,13 @@ The read [`collections_api__get_collection_search_status`](reference/tools/colle
 2. Read status using [`collections_api__get_collection_search_status`](reference/tools/collections_api/get_collection_search_status). Expect `state=ready`; inspect `documents_total`, `documents_indexed` and `error`. Empty folder or section bodies need not produce vectors, so counts alone are not proof of useful retrieval.
 
 ```json
-{"toolset_id": "collections_api", "tool_name": "get_collection_search_status", "arguments": {"collection_id": "team-knowledge"}}
+{"tool": "collections_api__get_collection_search_status", "arguments": {"collection_id": "team-knowledge"}}
 ```
 
 3. Prove a hit for text you actually ingested with [`collections__search`](reference/tools/collections/search). Use explicit `semantic`, not `auto`, so a lexical fallback cannot masquerade as a working vector index. The ingestion worked example contains the Cedar on-call text.
 
 ```json
-{"toolset_id": "collections", "tool_name": "search", "arguments": {"collection": "team-knowledge", "query": "Cedar on-call escalation", "mode": "semantic", "limit": 5}}
+{"tool": "collections__search", "arguments": {"collection": "team-knowledge", "query": "Cedar on-call escalation", "mode": "semantic", "limit": 5}}
 ```
 
    Require `mode_used=semantic` and a hit whose path and excerpt match that stored text. A made-up answer, an empty hit list or a fulltext/literal result does not prove this flow.
@@ -82,7 +82,7 @@ The read [`collections_api__get_collection_search_status`](reference/tools/colle
 4. To deliberately turn vectors off, use [`collections_api__disable_collection_search`](reference/tools/collections_api/disable_collection_search). This separately parks for approval; do not retry. Its REST result is no content (204). It drops vectors and clears the search block, even if the old vector provider is missing; it does not delete document bodies.
 
 ```json
-{"toolset_id": "collections_api", "tool_name": "disable_collection_search", "arguments": {"collection_id": "team-knowledge"}}
+{"tool": "collections_api__disable_collection_search", "arguments": {"collection_id": "team-knowledge"}}
 ```
 
 ## Verification
@@ -90,7 +90,7 @@ The read [`collections_api__get_collection_search_status`](reference/tools/colle
 Reread the collection and the live gate with the same exact reads above. After enable, require ready status and a semantic hit from durable text. After deliberate disable, the status read must say `disabled` and the collection's `search` must be null. An explicit semantic query must now refuse with the available modes named; documents remain searchable through the nonsemantic modes.
 
 ```json
-{"toolset_id": "collections", "tool_name": "search", "arguments": {"collection": "team-knowledge", "query": "Cedar", "mode": "literal", "limit": 5}}
+{"tool": "collections__search", "arguments": {"collection": "team-knowledge", "query": "Cedar", "mode": "literal", "limit": 5}}
 ```
 
 ## Refusal and failure

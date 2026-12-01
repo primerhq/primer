@@ -24,7 +24,7 @@ An hourly scheduled trigger starts a fresh agent session in a git workspace. The
 Store the agent with `system__create_agent`.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_agent", "arguments": {"entity": {"id": "pr-reviewer", "description": "Reviews new GitHub pull requests and posts comments", "model": {"profile_id": "anthropic-1--claude-sonnet-4-6"}, "system_prompt": ["Review new or updated pull requests. Skip the pull requests already listed in .review-state.json in the workspace. For each remaining one, read its diff, post a review comment through the GitHub tools, and record its id in .review-state.json. Keep the review tone consistent across runs."], "tools": ["github__list_pull_requests", "github__get_pull_request", "github__create_pull_request_review"]}}}
+{"tool": "system__create_agent", "arguments": {"entity": {"id": "pr-reviewer", "description": "Reviews new GitHub pull requests and posts comments", "model": {"profile_id": "anthropic-1--claude-sonnet-4-6"}, "system_prompt": ["Review new or updated pull requests. Skip the pull requests already listed in .review-state.json in the workspace. For each remaining one, read its diff, post a review comment through the GitHub tools, and record its id in .review-state.json. Keep the review tone consistent across runs."], "tools": ["github__list_pull_requests", "github__get_pull_request", "github__create_pull_request_review"]}}}
 ```
 
 Response:
@@ -40,7 +40,7 @@ The call parks for approval in a session. The `tools` names are scoped ids on th
 Store a materialisation recipe that clones the target repo with `workspaces__create_workspace_template`.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace_template", "arguments": {"entity": {"id": "pr-review", "description": "git plus the target repo", "provider_id": "local-1", "backend": {"kind": "local"}, "init_commands": ["git clone https://github.com/acme/app.git repo"]}}}
+{"tool": "workspaces__create_workspace_template", "arguments": {"entity": {"id": "pr-review", "description": "git plus the target repo", "provider_id": "local-1", "backend": {"kind": "local"}, "init_commands": ["git clone https://github.com/acme/app.git repo"]}}}
 ```
 
 Response:
@@ -56,7 +56,7 @@ The template's `init_commands` run at materialisation. The workspace state (the 
 Build the live workspace from the template with `workspaces__create_workspace`.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace", "arguments": {"id": "ws-pr-review", "template_id": "pr-review"}}
+{"tool": "workspaces__create_workspace", "arguments": {"id": "ws-pr-review", "template_id": "pr-review"}}
 ```
 
 Response:
@@ -72,7 +72,7 @@ Response:
 Create the trigger with `trigger__create` and a `scheduled` config: a five-field cron read in an explicit time zone.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "create", "arguments": {"slug": "pr-review-hourly", "name": "PR review hourly", "config": {"kind": "scheduled", "cron": "0 * * * *", "timezone": "UTC", "catchup": "one"}}}
+{"tool": "trigger__create", "arguments": {"slug": "pr-review-hourly", "name": "PR review hourly", "config": {"kind": "scheduled", "cron": "0 * * * *", "timezone": "UTC", "catchup": "one"}}}
 ```
 
 Response:
@@ -88,7 +88,7 @@ Response:
 Say what each fire does with `trigger__create_subscription`: start a fresh session of the agent. The rendered `payload_template` is the session's first message.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "create_subscription", "arguments": {"trigger_id": "tr-5b8d2c7e9f31", "config": {"kind": "agent_fresh_session", "workspace_id": "ws-pr-review", "agent_id": "pr-reviewer"}, "payload_template": "Review the new pull requests. The fire ran at {{ fired_at }}. Read the reviewed ids from .review-state.json in the workspace, review each new or updated pull request, post the comments, and record the ids you reviewed.", "parallelism": "skip"}}
+{"tool": "trigger__create_subscription", "arguments": {"trigger_id": "tr-5b8d2c7e9f31", "config": {"kind": "agent_fresh_session", "workspace_id": "ws-pr-review", "agent_id": "pr-reviewer"}, "payload_template": "Review the new pull requests. The fire ran at {{ fired_at }}. Read the reviewed ids from .review-state.json in the workspace, review each new or updated pull request, post the comments, and record the ids you reviewed.", "parallelism": "skip"}}
 ```
 
 Response:
@@ -104,7 +104,7 @@ A trigger-fired session is autonomous: it ends after its turn. `parallelism` `sk
 Run the dispatch while you wait with `trigger__fire_now`, as the console's Fire now does.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "fire_now", "arguments": {"id": "tr-5b8d2c7e9f31"}}
+{"tool": "trigger__fire_now", "arguments": {"id": "tr-5b8d2c7e9f31"}}
 ```
 
 Response:
@@ -120,7 +120,7 @@ Response:
 Enumerate the sessions on the workspace with `workspaces__list_workspace_sessions`.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "list_workspace_sessions", "arguments": {"workspace_id": "ws-pr-review"}}
+{"tool": "workspaces__list_workspace_sessions", "arguments": {"workspace_id": "ws-pr-review"}}
 ```
 
 Response:
@@ -136,7 +136,7 @@ The fired session also carries `trigger_id`, `subscription_id`, `fire_id` and `f
 Read one session's state with `workspaces__get_workspace_session`; it answers `{info, status}`.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "get_workspace_session", "arguments": {"workspace_id": "ws-pr-review", "session_id": "sess-6c9f2d8e4a13"}}
+{"tool": "workspaces__get_workspace_session", "arguments": {"workspace_id": "ws-pr-review", "session_id": "sess-6c9f2d8e4a13"}}
 ```
 
 Response:

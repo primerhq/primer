@@ -30,7 +30,7 @@ A `ModelProfile` row is the registry of what an LLM provider serves: one row per
 `system__create_model_profile` registers one model on one provider, with its context length and settings.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_model_profile", "arguments": {"entity": {"id": "anthropic-1--claude-sonnet-4-6", "description": "Sonnet with medium reasoning.", "provider_id": "anthropic-1", "model_name": "claude-sonnet-4-6", "context_length": 200000, "config": {"reasoning": "medium"}}}}
+{"tool": "system__create_model_profile", "arguments": {"entity": {"id": "anthropic-1--claude-sonnet-4-6", "description": "Sonnet with medium reasoning.", "provider_id": "anthropic-1", "model_name": "claude-sonnet-4-6", "context_length": 200000, "config": {"reasoning": "medium"}}}}
 ```
 
 Reference: [`system__create_model_profile`](reference/tools/system/create_model_profile)
@@ -39,7 +39,7 @@ Reference: [`system__create_model_profile`](reference/tools/system/create_model_
 Pool two profiles of the same model across providers; the member order is the failover chain.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_model_profile", "arguments": {"entity": {"id": "sonnet-pool", "description": "Sonnet on two providers; the first healthy one serves.", "kind": "aggregated", "members": ["anthropic-1--claude-sonnet-4-6", "openrouter-1--claude-sonnet-4-6"]}}}
+{"tool": "system__create_model_profile", "arguments": {"entity": {"id": "sonnet-pool", "description": "Sonnet on two providers; the first healthy one serves.", "kind": "aggregated", "members": ["anthropic-1--claude-sonnet-4-6", "openrouter-1--claude-sonnet-4-6"]}}}
 ```
 
 Reference: [`system__create_model_profile`](reference/tools/system/create_model_profile)
@@ -48,7 +48,7 @@ Reference: [`system__create_model_profile`](reference/tools/system/create_model_
 `system__update_model_profile` replaces the whole row; the semantic checks run again on the incoming shape.
 
 ```json
-{"toolset_id": "system", "tool_name": "update_model_profile", "arguments": {"id": "anthropic-1--claude-sonnet-4-6", "entity": {"id": "anthropic-1--claude-sonnet-4-6", "description": "Sonnet with high reasoning.", "provider_id": "anthropic-1", "model_name": "claude-sonnet-4-6", "context_length": 200000, "config": {"reasoning": "high"}}}}
+{"tool": "system__update_model_profile", "arguments": {"id": "anthropic-1--claude-sonnet-4-6", "entity": {"id": "anthropic-1--claude-sonnet-4-6", "description": "Sonnet with high reasoning.", "provider_id": "anthropic-1", "model_name": "claude-sonnet-4-6", "context_length": 200000, "config": {"reasoning": "high"}}}}
 ```
 
 Reference: [`system__update_model_profile`](reference/tools/system/update_model_profile)
@@ -57,7 +57,7 @@ Reference: [`system__update_model_profile`](reference/tools/system/update_model_
 `system__find_model_profiles` filters rows; handy for every profile a provider serves.
 
 ```json
-{"toolset_id": "system", "tool_name": "find_model_profiles", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "provider_id"}, "op": "=", "right": {"kind": "value", "value": "anthropic-1"}}}}
+{"tool": "system__find_model_profiles", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "provider_id"}, "op": "=", "right": {"kind": "value", "value": "anthropic-1"}}}}
 ```
 
 Reference: [`system__find_model_profiles`](reference/tools/system/find_model_profiles)
@@ -66,7 +66,7 @@ Reference: [`system__find_model_profiles`](reference/tools/system/find_model_pro
 `system__get_model_profile` fetches one row by id.
 
 ```json
-{"toolset_id": "system", "tool_name": "get_model_profile", "arguments": {"id": "anthropic-1--claude-sonnet-4-6"}}
+{"tool": "system__get_model_profile", "arguments": {"id": "anthropic-1--claude-sonnet-4-6"}}
 ```
 
 Reference: [`system__get_model_profile`](reference/tools/system/get_model_profile)
@@ -75,7 +75,7 @@ Reference: [`system__get_model_profile`](reference/tools/system/get_model_profil
 `system__delete_model_profile` removes the row; refused while an agent uses it or an aggregate names it.
 
 ```json
-{"toolset_id": "system", "tool_name": "delete_model_profile", "arguments": {"id": "anthropic-1--claude-sonnet-4-6"}}
+{"tool": "system__delete_model_profile", "arguments": {"id": "anthropic-1--claude-sonnet-4-6"}}
 ```
 
 Reference: [`system__delete_model_profile`](reference/tools/system/delete_model_profile)
@@ -84,7 +84,7 @@ Reference: [`system__delete_model_profile`](reference/tools/system/delete_model_
 `system__list_model_profiles` browses the rows; each item carries its usage counts.
 
 ```json
-{"toolset_id": "system", "tool_name": "list_model_profiles", "arguments": {"limit": 20}}
+{"tool": "system__list_model_profiles", "arguments": {"limit": 20}}
 ```
 
 Reference: [`system__list_model_profiles`](reference/tools/system/list_model_profiles)
@@ -93,7 +93,7 @@ Reference: [`system__list_model_profiles`](reference/tools/system/list_model_pro
 `llm_providers__get_llm_provider_model_settings` returns the settings catalogue of a provider's wire: the wire string, each setting with its type and accepted values, whether the wire passes the server body through, and the custom reasoning target. A profile saved with a key the catalogue does not name is refused on write, so read this before filling in a profile's `config.extended`.
 
 ```json
-{"toolset_id": "llm_providers", "tool_name": "get_llm_provider_model_settings", "arguments": {"provider_id": "anthropic-1"}}
+{"tool": "llm_providers__get_llm_provider_model_settings", "arguments": {"provider_id": "anthropic-1"}}
 ```
 
 Reference: [`llm_providers__get_llm_provider_model_settings`](reference/tools/llm_providers/get_llm_provider_model_settings)

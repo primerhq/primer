@@ -68,7 +68,7 @@ A principal that is not an admin sees the user-tier model profiles from `GET /v1
 ### crud__create_agent
 
 ```json
-{"toolset_id": "crud", "tool_name": "create_agent", "arguments": {"entity": {"id": "code-reviewer", "description": "Reviews diffs", "model": {"profile_id": "my-profile"}}}}
+{"tool": "crud__create_agent", "arguments": {"entity": {"id": "code-reviewer", "description": "Reviews diffs", "model": {"profile_id": "my-profile"}}}}
 ```
 
 Reference: [`crud__create_agent`](reference/tools/crud/create_agent).
@@ -76,7 +76,7 @@ Reference: [`crud__create_agent`](reference/tools/crud/create_agent).
 ### crud__update_agent
 
 ```json
-{"toolset_id": "crud", "tool_name": "update_agent", "arguments": {"id": "code-reviewer", "entity": {"id": "code-reviewer", "description": "Reviews diffs and posts findings", "model": {"profile_id": "my-profile"}}}}
+{"tool": "crud__update_agent", "arguments": {"id": "code-reviewer", "entity": {"id": "code-reviewer", "description": "Reviews diffs and posts findings", "model": {"profile_id": "my-profile"}}}}
 ```
 
 Reference: [`crud__update_agent`](reference/tools/crud/update_agent).
@@ -84,7 +84,7 @@ Reference: [`crud__update_agent`](reference/tools/crud/update_agent).
 ### system__list_agents
 
 ```json
-{"toolset_id": "system", "tool_name": "list_agents", "arguments": {"offset": 0, "limit": 20}}
+{"tool": "system__list_agents", "arguments": {"offset": 0, "limit": 20}}
 ```
 
 Reference: [`system__list_agents`](reference/tools/system/list_agents).
@@ -92,7 +92,7 @@ Reference: [`system__list_agents`](reference/tools/system/list_agents).
 ### system__get_agent
 
 ```json
-{"toolset_id": "system", "tool_name": "get_agent", "arguments": {"id": "code-reviewer"}}
+{"tool": "system__get_agent", "arguments": {"id": "code-reviewer"}}
 ```
 
 Reference: [`system__get_agent`](reference/tools/system/get_agent).
@@ -100,7 +100,7 @@ Reference: [`system__get_agent`](reference/tools/system/get_agent).
 ### system__create_agent
 
 ```json
-{"toolset_id": "system", "tool_name": "create_agent", "arguments": {"entity": {"id": "code-reviewer", "description": "Reviews diffs", "model": {"profile_id": "my-profile"}}}}
+{"tool": "system__create_agent", "arguments": {"entity": {"id": "code-reviewer", "description": "Reviews diffs", "model": {"profile_id": "my-profile"}}}}
 ```
 
 Reference: [`system__create_agent`](reference/tools/system/create_agent).
@@ -108,7 +108,7 @@ Reference: [`system__create_agent`](reference/tools/system/create_agent).
 ### system__update_agent
 
 ```json
-{"toolset_id": "system", "tool_name": "update_agent", "arguments": {"id": "code-reviewer", "entity": {"id": "code-reviewer", "description": "Reviews diffs and posts findings", "model": {"profile_id": "my-profile"}}}}
+{"tool": "system__update_agent", "arguments": {"id": "code-reviewer", "entity": {"id": "code-reviewer", "description": "Reviews diffs and posts findings", "model": {"profile_id": "my-profile"}}}}
 ```
 
 Reference: [`system__update_agent`](reference/tools/system/update_agent).
@@ -116,7 +116,7 @@ Reference: [`system__update_agent`](reference/tools/system/update_agent).
 ### system__delete_agent
 
 ```json
-{"toolset_id": "system", "tool_name": "delete_agent", "arguments": {"id": "code-reviewer"}}
+{"tool": "system__delete_agent", "arguments": {"id": "code-reviewer"}}
 ```
 
 Reference: [`system__delete_agent`](reference/tools/system/delete_agent).
@@ -124,7 +124,7 @@ Reference: [`system__delete_agent`](reference/tools/system/delete_agent).
 ### system__find_agents
 
 ```json
-{"toolset_id": "system", "tool_name": "find_agents", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "id"}, "op": "=", "right": {"kind": "value", "value": "code-reviewer"}}}}
+{"tool": "system__find_agents", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "id"}, "op": "=", "right": {"kind": "value", "value": "code-reviewer"}}}}
 ```
 
 Reference: [`system__find_agents`](reference/tools/system/find_agents).

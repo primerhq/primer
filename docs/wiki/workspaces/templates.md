@@ -42,7 +42,7 @@ A workspace template (`WorkspaceTemplate`) is a reusable recipe: which provider 
 Answers each provider's id, kind, label and default image, without its configuration.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "list_workspace_provider_choices", "arguments": {}}
+{"tool": "workspaces__list_workspace_provider_choices", "arguments": {}}
 ```
 
 Reference: [`workspaces__list_workspace_provider_choices`](reference/tools/workspaces/list_workspace_provider_choices)
@@ -51,7 +51,7 @@ Reference: [`workspaces__list_workspace_provider_choices`](reference/tools/works
 A template on the built-in local provider, with a seeded file, an environment variable and a start-up command.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace_template", "arguments": {"entity": {"id": "py-tools", "description": "Python tools on the server", "provider_id": "local", "backend": {"kind": "local"}, "files": [{"path": "README.md", "source": {"kind": "inline", "content": "# Invoice parser\n"}}], "env": {"PYTHONUNBUFFERED": "1"}, "init_commands": ["python3 -m venv .venv"]}}}
+{"tool": "workspaces__create_workspace_template", "arguments": {"entity": {"id": "py-tools", "description": "Python tools on the server", "provider_id": "local", "backend": {"kind": "local"}, "files": [{"path": "README.md", "source": {"kind": "inline", "content": "# Invoice parser\n"}}], "env": {"PYTHONUNBUFFERED": "1"}, "init_commands": ["python3 -m venv .venv"]}}}
 ```
 
 Reference: [`workspaces__create_workspace_template`](reference/tools/workspaces/create_workspace_template)
@@ -60,7 +60,7 @@ Reference: [`workspaces__create_workspace_template`](reference/tools/workspaces/
 A container template sized to two cores and 4 GiB of memory.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace_template", "arguments": {"entity": {"id": "py-docker", "description": "Python in a Docker container", "provider_id": "docker-1", "backend": {"kind": "container", "image": "primer/workspace-runtime:1.1", "cpu_cores": 2, "memory_bytes": 4294967296}}}}
+{"tool": "workspaces__create_workspace_template", "arguments": {"entity": {"id": "py-docker", "description": "Python in a Docker container", "provider_id": "docker-1", "backend": {"kind": "container", "image": "primer/workspace-runtime:1.1", "cpu_cores": 2, "memory_bytes": 4294967296}}}}
 ```
 
 Reference: [`workspaces__create_workspace_template`](reference/tools/workspaces/create_workspace_template)
@@ -69,7 +69,7 @@ Reference: [`workspaces__create_workspace_template`](reference/tools/workspaces/
 Answers the stored template, with its secrets masked.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "get_workspace_template", "arguments": {"id": "py-tools"}}
+{"tool": "workspaces__get_workspace_template", "arguments": {"id": "py-tools"}}
 ```
 
 Reference: [`workspaces__get_workspace_template`](reference/tools/workspaces/get_workspace_template)
@@ -78,7 +78,7 @@ Reference: [`workspaces__get_workspace_template`](reference/tools/workspaces/get
 Replaces the whole template: the `id` argument must equal the body's `id`.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "update_workspace_template", "arguments": {"id": "py-tools", "entity": {"id": "py-tools", "description": "Python tools on the server, with pytest", "provider_id": "local", "backend": {"kind": "local"}, "files": [{"path": "README.md", "source": {"kind": "inline", "content": "# Invoice parser\n"}}], "env": {"PYTHONUNBUFFERED": "1"}, "init_commands": ["python3 -m venv .venv", ".venv/bin/pip install pytest"]}}}
+{"tool": "workspaces__update_workspace_template", "arguments": {"id": "py-tools", "entity": {"id": "py-tools", "description": "Python tools on the server, with pytest", "provider_id": "local", "backend": {"kind": "local"}, "files": [{"path": "README.md", "source": {"kind": "inline", "content": "# Invoice parser\n"}}], "env": {"PYTHONUNBUFFERED": "1"}, "init_commands": ["python3 -m venv .venv", ".venv/bin/pip install pytest"]}}}
 ```
 
 Reference: [`workspaces__update_workspace_template`](reference/tools/workspaces/update_workspace_template)
@@ -87,7 +87,7 @@ Reference: [`workspaces__update_workspace_template`](reference/tools/workspaces/
 Pages through every template.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "list_workspace_templates", "arguments": {"limit": 20}}
+{"tool": "workspaces__list_workspace_templates", "arguments": {"limit": 20}}
 ```
 
 Reference: [`workspaces__list_workspace_templates`](reference/tools/workspaces/list_workspace_templates)
@@ -96,7 +96,7 @@ Reference: [`workspaces__list_workspace_templates`](reference/tools/workspaces/l
 Deletes the recipe and answers `{deleted: true, id}`; existing workspaces are untouched.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "delete_workspace_template", "arguments": {"id": "py-tools"}}
+{"tool": "workspaces__delete_workspace_template", "arguments": {"id": "py-tools"}}
 ```
 
 Reference: [`workspaces__delete_workspace_template`](reference/tools/workspaces/delete_workspace_template)

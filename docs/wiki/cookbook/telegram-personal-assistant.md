@@ -23,7 +23,7 @@ A Telegram bot you DM to get a personal assistant. Each DM lands in one durable 
 `system__create_channel_provider` stores the bot's token. Needs an admin.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_channel_provider", "arguments": {"entity": {"id": "tg-personal", "provider": "telegram", "config": {"bot_token": "1234567890:ABCDefGhIJKlmNoPQRstUVWxyz", "poll_timeout_seconds": 25}}}}
+{"tool": "system__create_channel_provider", "arguments": {"entity": {"id": "tg-personal", "provider": "telegram", "config": {"bot_token": "1234567890:ABCDefGhIJKlmNoPQRstUVWxyz", "poll_timeout_seconds": 25}}}}
 ```
 
 Response (the stored provider, token masked):
@@ -38,7 +38,7 @@ Thread the `id` into the channel below. `poll_timeout_seconds` is the long-poll 
 `system__create_channel` names the DM room the bot works in.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_channel", "arguments": {"entity": {"id": "personal-dm", "provider_id": "tg-personal", "provider": "telegram", "external_id": "987654321", "label": "personal DM", "config": {"chats": {"enabled": true}}}}}
+{"tool": "system__create_channel", "arguments": {"entity": {"id": "personal-dm", "provider_id": "tg-personal", "provider": "telegram", "external_id": "987654321", "label": "personal DM", "config": {"chats": {"enabled": true}}}}}
 ```
 
 Response:
@@ -53,7 +53,7 @@ Response:
 `workspaces__create_workspace` materialises the workspace the sessions run in.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace", "arguments": {"template_id": "py-base"}}
+{"tool": "workspaces__create_workspace", "arguments": {"template_id": "py-base"}}
 ```
 
 Response:
@@ -68,7 +68,7 @@ Thread the workspace `id` into the binding below.
 `system__create_agent` stores the agent the binding starts.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_agent", "arguments": {"entity": {"id": "personal-assistant", "description": "Concise personal assistant that tracks to-do items", "model": {"profile_id": "anthropic-1--claude-sonnet-4-6"}, "tools": ["web__web_search"], "system_prompt": ["You are a personal assistant. Be concise. Track to-do items the user mentions in the conversation."]}}}
+{"tool": "system__create_agent", "arguments": {"entity": {"id": "personal-assistant", "description": "Concise personal assistant that tracks to-do items", "model": {"profile_id": "anthropic-1--claude-sonnet-4-6"}, "tools": ["web__web_search"], "system_prompt": ["You are a personal assistant. Be concise. Track to-do items the user mentions in the conversation."]}}}
 ```
 
 Response:
@@ -83,7 +83,7 @@ Scope the agent's `tools` to what the assistant needs. The session carries its h
 `trigger__create` stores the `channel` trigger that anchors inbound events for the DM.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "create", "arguments": {"slug": "personal-dm-anchor", "name": "Telegram personal DM", "config": {"kind": "channel", "provider_id": "tg-personal", "channel_id": "personal-dm"}}}
+{"tool": "trigger__create", "arguments": {"slug": "personal-dm-anchor", "name": "Telegram personal DM", "config": {"kind": "channel", "provider_id": "tg-personal", "channel_id": "personal-dm"}}}
 ```
 
 Response (the created trigger):
@@ -98,7 +98,7 @@ Thread the trigger `id` (the surrogate id, not the slug) into the binding below.
 `system__create_channel_binding` routes DMs to the assistant.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_channel_binding", "arguments": {"trigger_id": "tr-3f2a9c1d4b7e", "event_matcher": {"event_type": "message.posted", "surface": ["dm"]}, "config": {"kind": "agent_fresh_session", "workspace_id": "ws-9f2c", "agent_id": "personal-assistant"}, "reply_target": "source_thread", "payload_template": "{{ event.text }}"}}
+{"tool": "system__create_channel_binding", "arguments": {"trigger_id": "tr-3f2a9c1d4b7e", "event_matcher": {"event_type": "message.posted", "surface": ["dm"]}, "config": {"kind": "agent_fresh_session", "workspace_id": "ws-9f2c", "agent_id": "personal-assistant"}, "reply_target": "source_thread", "payload_template": "{{ event.text }}"}}
 ```
 
 Response (the created subscription):
@@ -113,7 +113,7 @@ A DM starts a `personal-assistant` session in `ws-9f2c`, and later messages in t
 Send a DM to the bot. Find the session:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "list_workspace_sessions", "arguments": {"workspace_id": "ws-9f2c"}}
+{"tool": "workspaces__list_workspace_sessions", "arguments": {"workspace_id": "ws-9f2c"}}
 ```
 
 Response:
@@ -125,7 +125,7 @@ Response:
 Then read the state:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "get_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "session_id": "sess-a1b2"}}
+{"tool": "workspaces__get_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "session_id": "sess-a1b2"}}
 ```
 
 Response:

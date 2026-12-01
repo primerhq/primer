@@ -38,7 +38,7 @@ related: [workspaces/templates, workspaces/prime, sessions/start-a-session]
 Builds the workspace from the template, with one extra environment variable for this workspace only.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace", "arguments": {"id": "invoice-parser", "template_id": "local-default", "overrides": {"env": {"LOG_LEVEL": "debug"}}}}
+{"tool": "workspaces__create_workspace", "arguments": {"id": "invoice-parser", "template_id": "local-default", "overrides": {"env": {"LOG_LEVEL": "debug"}}}}
 ```
 
 Reference: [`workspaces__create_workspace`](reference/tools/workspaces/create_workspace)
@@ -47,7 +47,7 @@ Reference: [`workspaces__create_workspace`](reference/tools/workspaces/create_wo
 Gives a Kubernetes workspace its own CPU, memory and disk; on Docker leave out `disk_bytes`.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace", "arguments": {"id": "invoice-parser-big", "template_id": "k8s-python", "overrides": {"resources": {"cpu_cores": 4, "memory_bytes": 8589934592, "disk_bytes": 21474836480}}}}
+{"tool": "workspaces__create_workspace", "arguments": {"id": "invoice-parser-big", "template_id": "k8s-python", "overrides": {"resources": {"cpu_cores": 4, "memory_bytes": 8589934592, "disk_bytes": 21474836480}}}}
 ```
 
 Reference: [`workspaces__create_workspace`](reference/tools/workspaces/create_workspace)
@@ -56,7 +56,7 @@ Reference: [`workspaces__create_workspace`](reference/tools/workspaces/create_wo
 Pages through the workspaces you may read; your own default one carries `is_default: true`.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "list_workspaces", "arguments": {"limit": 50}}
+{"tool": "workspaces__list_workspaces", "arguments": {"limit": 50}}
 ```
 
 Reference: [`workspaces__list_workspaces`](reference/tools/workspaces/list_workspaces)
@@ -65,7 +65,7 @@ Reference: [`workspaces__list_workspaces`](reference/tools/workspaces/list_works
 Reads one row: its `phase`, `failure_reason`, provider and template snapshot.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "get_workspace", "arguments": {"id": "invoice-parser"}}
+{"tool": "workspaces__get_workspace", "arguments": {"id": "invoice-parser"}}
 ```
 
 Reference: [`workspaces__get_workspace`](reference/tools/workspaces/get_workspace)
@@ -74,7 +74,7 @@ Reference: [`workspaces__get_workspace`](reference/tools/workspaces/get_workspac
 Destroys the workspace, its files and its sessions' history, and answers `{deleted: true, id}`.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "delete_workspace", "arguments": {"id": "invoice-parser"}}
+{"tool": "workspaces__delete_workspace", "arguments": {"id": "invoice-parser"}}
 ```
 
 Reference: [`workspaces__delete_workspace`](reference/tools/workspaces/delete_workspace)

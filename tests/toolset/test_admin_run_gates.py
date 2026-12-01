@@ -173,7 +173,7 @@ def _call(door: str, toolset_id: str, tool_name: str, arguments: dict[str, Any])
     spelled = "_system" if door.endswith("as-_system") else toolset_id
     if door.startswith("direct"):
         return ToolCallPart(id="c1", name=f"{spelled}__{tool_name}", arguments=arguments)
-    return ToolCallPart(id="c1", name="system__call_tool", arguments={"toolset_id": spelled, "tool_name": tool_name, "arguments": arguments})
+    return ToolCallPart(id="c1", name="system__call_tool", arguments={"tool": f"{spelled}__{tool_name}", "arguments": arguments})
 
 
 async def _state(sp) -> dict[str, list[dict[str, Any]]]:
@@ -631,7 +631,7 @@ async def test_call_tool_with_no_context_evaluates_the_gate_like_the_direct_door
     try:
         result = await invoke_one(
             provider=toolsets["system"], tool_name="call_tool", principal=None,
-            arguments={"toolset_id": "system", "tool_name": "create_toolset", "arguments": {"entity": body}},
+            arguments={"tool": "system__create_toolset", "arguments": {"entity": body}},
         )
         stored = await sp.get_storage(Toolset).get(body["id"])
         if runs:

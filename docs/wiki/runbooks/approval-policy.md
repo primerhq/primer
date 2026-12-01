@@ -24,7 +24,7 @@ Make a tool's approval gate what the user asked for (gate it, relax it, retune w
 Call `system__describe_tool` ([reference](reference/tools/system/describe_tool)):
 
 ```json
-{"toolset_id": "system", "tool_name": "describe_tool", "arguments": {"toolset_id": "<the tool's toolset>", "tool_name": "<the tool's name>"}}
+{"tool": "system__describe_tool", "arguments": {"toolset_id": "<the tool's toolset>", "tool_name": "<the tool's name>"}}
 ```
 
 Expected: the tool's live approval gate (type `required`, `policy` or `llm`, the approvers, the timeout) - or none. This is the before-state the verification diffs against.
@@ -35,16 +35,16 @@ The policy row is one per `(toolset_id, tool_name)`. Choose the write that match
 - no policy row exists (the tool runs on its shipped default) -> create:
 
 ```json
-{"toolset_id": "system", "tool_name": "create_tool_approval_policy", "arguments": {"entity": {"id": "tap-delete-agent", "toolset_id": "system", "tool_name": "delete_agent", "enabled": true, "approval": {"type": "required"}}}}
+{"tool": "system__create_tool_approval_policy", "arguments": {"entity": {"id": "tap-delete-agent", "toolset_id": "system", "tool_name": "delete_agent", "enabled": true, "approval": {"type": "required"}}}}
 ```
 
 - a policy row exists and the gate should change -> update (same body shape; only the fields that change):
 
 ```json
-{"toolset_id": "system", "tool_name": "update_tool_approval_policy", "arguments": {"id": "tap-delete-agent", "entity": {"id": "tap-delete-agent", "toolset_id": "system", "tool_name": "delete_agent", "enabled": true, "approval": {"type": "policy", "policy": "package gates; required[\"required\"] := true"}}}}
+{"tool": "system__update_tool_approval_policy", "arguments": {"id": "tap-delete-agent", "entity": {"id": "tap-delete-agent", "toolset_id": "system", "tool_name": "delete_agent", "enabled": true, "approval": {"type": "policy", "policy": "package gates; required[\"required\"] := true"}}}}
 ```
 
-- the gate should go back to the shipped default -> delete the row (`system__delete_tool_approval_policy` ([reference](reference/tools/system/delete_tool_approval_policy)), `{"toolset_id": "system", "tool_name": "delete_tool_approval_policy", "arguments": {"id": "tap-delete-agent"}}`).
+- the gate should go back to the shipped default -> delete the row (`system__delete_tool_approval_policy` ([reference](reference/tools/system/delete_tool_approval_policy)), `{"tool": "system__delete_tool_approval_policy", "arguments": {"id": "tap-delete-agent"}}`).
 
 The three gate types (`approval.type`):
 - `required` - the gate trips on every call of the tool.

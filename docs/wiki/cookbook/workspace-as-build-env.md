@@ -23,7 +23,7 @@ Use a throwaway workspace as a reproducible build environment: write the build r
 Create the materialisation recipe with `workspaces__create_workspace_template`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace_template", "arguments": {"entity": {"id": "rust-build", "description": "Rust 1.83 toolchain on the workspace runtime, 4 cores, 8 GiB", "provider_id": "docker-1", "backend": {"kind": "container", "image": "example.com/build-rust:1.83", "cpu_cores": 4, "memory_bytes": 8589934592}}}}
+{"tool": "workspaces__create_workspace_template", "arguments": {"entity": {"id": "rust-build", "description": "Rust 1.83 toolchain on the workspace runtime, 4 cores, 8 GiB", "provider_id": "docker-1", "backend": {"kind": "container", "image": "example.com/build-rust:1.83", "cpu_cores": 4, "memory_bytes": 8589934592}}}}
 ```
 
 Response:
@@ -39,7 +39,7 @@ The image must contain the primer workspace runtime: build it FROM `primer/works
 Create the agent with `system__create_agent`:
 
 ```json
-{"toolset_id": "system", "tool_name": "create_agent", "arguments": {"entity": {"id": "rust-builder", "description": "Clones a repo, runs cargo test, writes the result to build-result.txt", "system_prompt": ["Clone the repo at the given URL, check out the given SHA, run cargo test, and write the full test output plus a pass/fail line to build-result.txt in the workspace root."], "model": {"profile_id": "anthropic-1--claude-sonnet-4-6"}, "tools": []}}}
+{"tool": "system__create_agent", "arguments": {"entity": {"id": "rust-builder", "description": "Clones a repo, runs cargo test, writes the result to build-result.txt", "system_prompt": ["Clone the repo at the given URL, check out the given SHA, run cargo test, and write the full test output plus a pass/fail line to build-result.txt in the workspace root."], "model": {"profile_id": "anthropic-1--claude-sonnet-4-6"}, "tools": []}}}
 ```
 
 Response:
@@ -55,7 +55,7 @@ The workspace's own shell and file tools are injected by the binding, so `tools`
 Create the live workspace from the template with `workspaces__create_workspace`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace", "arguments": {"template_id": "rust-build"}}
+{"tool": "workspaces__create_workspace", "arguments": {"template_id": "rust-build"}}
 ```
 
 Response:
@@ -71,7 +71,7 @@ Response:
 Bind the agent and start the build with `workspaces__create_workspace_session`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace_session", "arguments": {"workspace_id": "ws-4c81", "binding": {"kind": "agent", "agent_id": "rust-builder"}, "initial_instructions": "repo=https://example.com/my-crate sha=abc123", "autonomous": true, "auto_start": true}}
+{"tool": "workspaces__create_workspace_session", "arguments": {"workspace_id": "ws-4c81", "binding": {"kind": "agent", "agent_id": "rust-builder"}, "initial_instructions": "repo=https://example.com/my-crate sha=abc123", "autonomous": true, "auto_start": true}}
 ```
 
 Response:
@@ -87,7 +87,7 @@ Response:
 Read the session state with `workspaces__get_workspace_session`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "get_workspace_session", "arguments": {"workspace_id": "ws-4c81", "session_id": "sess-7d2e"}}
+{"tool": "workspaces__get_workspace_session", "arguments": {"workspace_id": "ws-4c81", "session_id": "sess-7d2e"}}
 ```
 
 Response:
@@ -103,7 +103,7 @@ Poll while `status` is `running` or `waiting`. `ended` is the stop condition: `i
 Read the workspace's state-repo history with `workspaces__get_workspace_log`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "get_workspace_log", "arguments": {"workspace_id": "ws-4c81"}}
+{"tool": "workspaces__get_workspace_log", "arguments": {"workspace_id": "ws-4c81"}}
 ```
 
 Response:
@@ -119,7 +119,7 @@ Newest first, up to `limit` commits (50 by default). Each commit records a chang
 Read the result back from the workspace with `workspaces__read_workspace_file`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "read_workspace_file", "arguments": {"workspace_id": "ws-4c81", "path": "build-result.txt"}}
+{"tool": "workspaces__read_workspace_file", "arguments": {"workspace_id": "ws-4c81", "path": "build-result.txt"}}
 ```
 
 Response:
@@ -135,7 +135,7 @@ A passing build ends with a `test result: ok.` line.
 Tear the workspace down and free its backend resources with `workspaces__delete_workspace`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "delete_workspace", "arguments": {"id": "ws-4c81"}}
+{"tool": "workspaces__delete_workspace", "arguments": {"id": "ws-4c81"}}
 ```
 
 Response:

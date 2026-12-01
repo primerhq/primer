@@ -210,7 +210,7 @@ async def test_a_call_tool_node_completes_once_its_inner_tool_is_approved(system
     await sp.get_storage(ToolApprovalPolicy).create(_policy(SYSTEM_TOOLSET_ID, "get_llm_provider"))
     await _create_the_provider(system_toolset)
     resolver = _resolver(system_toolset)      # the production shape: no injected manager (the worker builds none) and the registry's get_toolset as the toolset resolver
-    graph = _graph(f"{SYSTEM_TOOLSET_ID}__call_tool", {"toolset_id": SYSTEM_TOOLSET_ID, "tool_name": "get_llm_provider", "arguments": {"id": "anthropic-1"}})
+    graph = _graph(f"{SYSTEM_TOOLSET_ID}__call_tool", {"tool": f"{SYSTEM_TOOLSET_ID}__get_llm_provider", "arguments": {"id": "anthropic-1"}})
 
     checkpoint, live, seq0 = await _park(await _executor(tmp_path, None, graph, toolset_resolver=resolver))
     (parked,) = checkpoint["pending_toolcalls"]
@@ -257,7 +257,7 @@ async def test_a_rejected_call_tool_inner_gate_fails_the_node_and_does_not_read_
     await sp.get_storage(ToolApprovalPolicy).create(_policy(SYSTEM_TOOLSET_ID, "get_llm_provider"))
     await _create_the_provider(system_toolset)
     resolver = _resolver(system_toolset)      # the production shape: no injected manager (the worker builds none) and the registry's get_toolset as the toolset resolver
-    graph = _graph(f"{SYSTEM_TOOLSET_ID}__call_tool", {"toolset_id": SYSTEM_TOOLSET_ID, "tool_name": "get_llm_provider", "arguments": {"id": "anthropic-1"}})
+    graph = _graph(f"{SYSTEM_TOOLSET_ID}__call_tool", {"tool": f"{SYSTEM_TOOLSET_ID}__get_llm_provider", "arguments": {"id": "anthropic-1"}})
 
     checkpoint, live, seq0 = await _park(await _executor(tmp_path, None, graph, toolset_resolver=resolver))
     (parked,) = checkpoint["pending_toolcalls"]
@@ -399,7 +399,7 @@ async def test_what_the_operator_is_shown_is_the_call_that_runs(tmp_path: Path) 
 async def test_what_the_operator_is_shown_for_a_call_tool_gate_is_the_inner_tool_and_how_it_is_dispatched(system_toolset, sp, tmp_path: Path) -> None:  # noqa: F811
     await sp.get_storage(ToolApprovalPolicy).create(_policy(SYSTEM_TOOLSET_ID, "get_llm_provider"))
     await _create_the_provider(system_toolset)
-    graph = _graph(f"{SYSTEM_TOOLSET_ID}__call_tool", {"toolset_id": SYSTEM_TOOLSET_ID, "tool_name": "get_llm_provider", "arguments": {"id": "anthropic-1"}})
+    graph = _graph(f"{SYSTEM_TOOLSET_ID}__call_tool", {"tool": f"{SYSTEM_TOOLSET_ID}__get_llm_provider", "arguments": {"id": "anthropic-1"}})
 
     checkpoint, _seq, yld = await _park_yield(await _executor(tmp_path, None, graph, toolset_resolver=_resolver(system_toolset)))
     for where, meta in (("projection", yld.yielded.resume_metadata), ("dispatch entry", checkpoint["pending_dispatch"][0]["resume_metadata"])):
@@ -446,7 +446,7 @@ def _resolver_of(**providers: Any) -> Any:
 
 
 def _call_tool_graph(toolset_id: str, tool_name: str, arguments: dict | None = None) -> Graph:
-    return _graph(f"{SYSTEM_TOOLSET_ID}__call_tool", {"toolset_id": toolset_id, "tool_name": tool_name, "arguments": arguments or {}})
+    return _graph(f"{SYSTEM_TOOLSET_ID}__call_tool", {"tool": f"{toolset_id}__{tool_name}", "arguments": arguments or {}})
 
 
 @pytest.mark.asyncio

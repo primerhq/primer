@@ -41,7 +41,7 @@ A workspace provider (`WorkspaceProvider`) is a registered compute backend that 
 Registers the local Docker daemon, reached through its socket, with workspace ports bound to the loopback interface. Needs an admin.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace_provider", "arguments": {"entity": {"id": "docker-1", "provider": "container", "config": {"kind": "container", "runtime": "docker", "connection": {"kind": "socket", "socket_path": "/var/run/docker.sock"}, "reachability": {"kind": "host_port", "bind_host": "127.0.0.1"}}}}}
+{"tool": "workspaces__create_workspace_provider", "arguments": {"entity": {"id": "docker-1", "provider": "container", "config": {"kind": "container", "runtime": "docker", "connection": {"kind": "socket", "socket_path": "/var/run/docker.sock"}, "reachability": {"kind": "host_port", "bind_host": "127.0.0.1"}}}}}
 ```
 
 Reference: [`workspaces__create_workspace_provider`](reference/tools/workspaces/create_workspace_provider)
@@ -50,7 +50,7 @@ Reference: [`workspaces__create_workspace_provider`](reference/tools/workspaces/
 Registers the cluster the platform runs in. Needs an admin.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace_provider", "arguments": {"entity": {"id": "k3s", "provider": "kubernetes", "config": {"kind": "kubernetes", "connection": {"kind": "in_cluster"}, "namespace": "primer-workspaces", "reachability": {"kind": "in_cluster"}}}}}
+{"tool": "workspaces__create_workspace_provider", "arguments": {"entity": {"id": "k3s", "provider": "kubernetes", "config": {"kind": "kubernetes", "connection": {"kind": "in_cluster"}, "namespace": "primer-workspaces", "reachability": {"kind": "in_cluster"}}}}}
 ```
 
 Reference: [`workspaces__create_workspace_provider`](reference/tools/workspaces/create_workspace_provider)
@@ -59,7 +59,7 @@ Reference: [`workspaces__create_workspace_provider`](reference/tools/workspaces/
 Pages through the providers with their full configuration, secrets masked. Needs an admin.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "list_workspace_providers", "arguments": {"limit": 50, "order_by": ["id:asc"]}}
+{"tool": "workspaces__list_workspace_providers", "arguments": {"limit": 50, "order_by": ["id:asc"]}}
 ```
 
 Reference: [`workspaces__list_workspace_providers`](reference/tools/workspaces/list_workspace_providers)
@@ -68,7 +68,7 @@ Reference: [`workspaces__list_workspace_providers`](reference/tools/workspaces/l
 Reads one provider's configuration. Needs an admin.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "get_workspace_provider", "arguments": {"id": "docker-1"}}
+{"tool": "workspaces__get_workspace_provider", "arguments": {"id": "docker-1"}}
 ```
 
 Reference: [`workspaces__get_workspace_provider`](reference/tools/workspaces/get_workspace_provider)
@@ -77,7 +77,7 @@ Reference: [`workspaces__get_workspace_provider`](reference/tools/workspaces/get
 Deletes the provider once nothing points at it. Needs an admin.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "delete_workspace_provider", "arguments": {"id": "docker-1"}}
+{"tool": "workspaces__delete_workspace_provider", "arguments": {"id": "docker-1"}}
 ```
 
 Reference: [`workspaces__delete_workspace_provider`](reference/tools/workspaces/delete_workspace_provider)

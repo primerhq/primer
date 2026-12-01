@@ -133,8 +133,8 @@ def test_a_crud_shaped_tool_row_is_not_approved_inline_unread(inbox, approval: d
 
 
 def test_the_call_tool_composite_is_blind_too(inbox) -> None:
-    """A policy on ``system__call_tool`` itself shows ``toolset_id`` and ``tool_name`` and withholds the inner arguments: that is the whole of what the call does."""
-    approval = _approval("policy", ["arguments"], tool_name="system__call_tool", arguments="toolset_id=workspaces, tool_name=run_command, arguments=<hidden>")
+    """A policy on ``system__call_tool`` itself shows ``tool`` and withholds the inner arguments: that is the whole of what the call does."""
+    approval = _approval("policy", ["arguments"], tool_name="system__call_tool", arguments="tool=workspaces__run_command, arguments=<hidden>")
 
     view = _view(inbox, approval)
 

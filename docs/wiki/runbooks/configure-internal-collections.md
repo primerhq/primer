@@ -48,7 +48,7 @@ Expected: a chosen `embedding_provider_id` + `embedding_model` pair, and the use
 Call `internal_collections__put_config` ([reference](reference/tools/internal_collections/put_config)) with the chosen pair and the search provider - the arguments nest under `body` (the generated tool's schema):
 
 ```json
-{"toolset_id": "internal_collections", "tool_name": "put_config", "arguments": {"body": {"embedding_provider_id": "huggingface", "embedding_model": "BAAI/bge-small-en-v1.5", "search_provider_id": "lance"}}}
+{"tool": "internal_collections__put_config", "arguments": {"body": {"embedding_provider_id": "huggingface", "embedding_model": "BAAI/bge-small-en-v1.5", "search_provider_id": "lance"}}}
 ```
 
 Expected: the config row (`activated_at` still `null` - activation happens at bootstrap). Gated: the turn parks here until an admin approves (the card shows the vector-space choice); do not retry while it is parked. A reranker goes in here as `"body": {"embedding_provider_id": "...", "embedding_model": "...", "search_provider_id": "...", "cross_encoder": {"provider_id": "<id>", "model": "<model>"}}` when the user wants one (optional; it stays editable later without disturbing the vectors). Once the subsystem is active, the vector-space fields freeze: a `type=conflict` naming frozen fields means deactivate first (the failure table), then re-configure and re-bootstrap.
@@ -57,7 +57,7 @@ Expected: the config row (`activated_at` still `null` - activation happens at bo
 Call `internal_collections__bootstrap` ([reference](reference/tools/internal_collections/bootstrap)) - no arguments:
 
 ```json
-{"toolset_id": "internal_collections", "tool_name": "bootstrap", "arguments": {}}
+{"tool": "internal_collections__bootstrap", "arguments": {}}
 ```
 
 Expected: `{"status": "succeeded", "state": "ready", ...}`. Gated: the turn parks here until an admin approves; do not retry while it is parked. After approval, bootstrap indexes the system collection inline. The generated tool has a 30-second dispatch deadline. A cold model download or a large backfill can exceed it.
@@ -69,7 +69,7 @@ Two reads: the durable state, and the behavior.
 - the behavior: a semantic query the corpus must answer - a search of the system collection (`collections__search`, [reference](reference/tools/collections/search)) for a phrase from a known page (the [purpose-map](purpose-map) is one):
 
 ```json
-{"toolset_id": "collections", "tool_name": "search", "arguments": {"collection": "system", "query": "enable the internal collections subsystem", "limit": 5}}
+{"tool": "collections__search", "arguments": {"collection": "system", "query": "enable the internal collections subsystem", "limit": 5}}
 ```
 
 Expected: hits > 0 (the result states `mode_used`; the semantic rung is the one the activation turned on) including a page the phrase appears in.

@@ -35,7 +35,7 @@ related: [sessions/observe-a-session, sessions/messaging-other-sessions, workspa
 The sessions of `ws-docs` that have a turn in flight now.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "find_sessions", "arguments": {"workspace_id": "ws-docs", "state": "running"}}
+{"tool": "workspaces__find_sessions", "arguments": {"workspace_id": "ws-docs", "state": "running"}}
 ```
 
 Reference: [`workspaces__find_sessions`](reference/tools/workspaces/find_sessions)
@@ -44,14 +44,14 @@ Reference: [`workspaces__find_sessions`](reference/tools/workspaces/find_session
 The five newest sessions of the `builder` agent, in every workspace you may read.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "find_sessions", "arguments": {"agent_id": "builder", "limit": 5}}
+{"tool": "workspaces__find_sessions", "arguments": {"agent_id": "builder", "limit": 5}}
 ```
 
 ### Find the sessions that wait on something
 Parked sessions in every workspace you may read; read `parked_event_key` on each row.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "find_sessions", "arguments": {"state": "parked", "limit": 50}}
+{"tool": "workspaces__find_sessions", "arguments": {"state": "parked", "limit": 50}}
 ```
 
 ## Gotchas

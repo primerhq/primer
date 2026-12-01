@@ -34,7 +34,7 @@ Prime is the install's first default workspace: the first admin's own default, a
 Overwrites `agents.md` in prime with the platform's shipped copy. Needs an admin.
 
 ```json
-{"toolset_id": "system", "tool_name": "reset_prime_instructions", "arguments": {}}
+{"tool": "system__reset_prime_instructions", "arguments": {}}
 ```
 
 Reference: [`system__reset_prime_instructions`](reference/tools/system/reset_prime_instructions)

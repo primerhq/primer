@@ -28,7 +28,7 @@ Browse a collection and read a document by path:
 `collections__collections_list` names every collection and the best search it offers.
 
 ```json
-{"toolset_id": "collections", "tool_name": "collections_list", "arguments": {}}
+{"tool": "collections__collections_list", "arguments": {}}
 ```
 
 Reference: [`collections__collections_list`](reference/tools/collections/collections_list)
@@ -37,7 +37,7 @@ Reference: [`collections__collections_list`](reference/tools/collections/collect
 `collections__collection_tree` lists the nodes under a parent path to a depth of 1 to 10.
 
 ```json
-{"toolset_id": "collections", "tool_name": "collection_tree", "arguments": {"collection": "kb", "parent": "", "depth": 2}}
+{"tool": "collections__collection_tree", "arguments": {"collection": "kb", "parent": "", "depth": 2}}
 ```
 
 Reference: [`collections__collection_tree`](reference/tools/collections/collection_tree)
@@ -46,7 +46,7 @@ Reference: [`collections__collection_tree`](reference/tools/collections/collecti
 `collections__read_document` returns the body and the children; a miss names the siblings it did find.
 
 ```json
-{"toolset_id": "collections", "tool_name": "read_document", "arguments": {"collection": "kb", "path": "guides/intro"}}
+{"tool": "collections__read_document", "arguments": {"collection": "kb", "path": "guides/intro"}}
 ```
 
 Reference: [`collections__read_document`](reference/tools/collections/read_document)
@@ -55,7 +55,7 @@ Reference: [`collections__read_document`](reference/tools/collections/read_docum
 `system__list_documents` lists paths, ids and sizes without loading any body.
 
 ```json
-{"toolset_id": "system", "tool_name": "list_documents", "arguments": {"collection_id": "kb-1", "prefix": "concepts/"}}
+{"tool": "system__list_documents", "arguments": {"collection_id": "kb-1", "prefix": "concepts/"}}
 ```
 
 Reference: [`system__list_documents`](reference/tools/system/list_documents)
@@ -64,7 +64,7 @@ Reference: [`system__list_documents`](reference/tools/system/list_documents)
 `system__get_document` fetches the entity by id: its `meta`, `title`, `path` and timestamps.
 
 ```json
-{"toolset_id": "system", "tool_name": "get_document", "arguments": {"id": "document-0123456789ab"}}
+{"tool": "system__get_document", "arguments": {"id": "document-0123456789ab"}}
 ```
 
 Reference: [`system__get_document`](reference/tools/system/get_document)
@@ -73,7 +73,7 @@ Reference: [`system__get_document`](reference/tools/system/get_document)
 `system__get_document_content` reads the raw body from the content store at `(collection_id, path)`.
 
 ```json
-{"toolset_id": "system", "tool_name": "get_document_content", "arguments": {"collection_id": "kb-1", "path": "concepts/slo.md"}}
+{"tool": "system__get_document_content", "arguments": {"collection_id": "kb-1", "path": "concepts/slo.md"}}
 ```
 
 Reference: [`system__get_document_content`](reference/tools/system/get_document_content)
@@ -82,7 +82,7 @@ Reference: [`system__get_document_content`](reference/tools/system/get_document_
 `system__list_collection_documents` pages the entity rows that belong to one collection.
 
 ```json
-{"toolset_id": "system", "tool_name": "list_collection_documents", "arguments": {"collection_id": "kb-1", "limit": 20}}
+{"tool": "system__list_collection_documents", "arguments": {"collection_id": "kb-1", "limit": 20}}
 ```
 
 Reference: [`system__list_collection_documents`](reference/tools/system/list_collection_documents)
@@ -91,7 +91,7 @@ Reference: [`system__list_collection_documents`](reference/tools/system/list_col
 `system__find_documents` matches rows by a predicate tree; a `predicate` of null matches all rows.
 
 ```json
-{"toolset_id": "system", "tool_name": "find_documents", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "id"}, "op": "=", "right": {"kind": "value", "value": "document-0123456789ab"}}}}
+{"tool": "system__find_documents", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "id"}, "op": "=", "right": {"kind": "value", "value": "document-0123456789ab"}}}}
 ```
 
 Reference: [`system__find_documents`](reference/tools/system/find_documents)
@@ -100,7 +100,7 @@ Reference: [`system__find_documents`](reference/tools/system/find_documents)
 `system__find_collection_documents_by_meta` matches `meta.<key>` values, joined with AND.
 
 ```json
-{"toolset_id": "system", "tool_name": "find_collection_documents_by_meta", "arguments": {"collection_id": "kb-1", "meta_filter": {"source": "web"}}}
+{"tool": "system__find_collection_documents_by_meta", "arguments": {"collection_id": "kb-1", "meta_filter": {"source": "web"}}}
 ```
 
 Reference: [`system__find_collection_documents_by_meta`](reference/tools/system/find_collection_documents_by_meta)

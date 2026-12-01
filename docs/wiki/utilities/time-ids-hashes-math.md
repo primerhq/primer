@@ -25,7 +25,7 @@ The built-in `misc` toolset holds four read-only helpers: `misc__get_datetime` f
 `misc__get_datetime` returns the wall-clock time in the named timezone, UTC when omitted.
 
 ```json
-{"toolset_id": "misc", "tool_name": "get_datetime", "arguments": {"timezone": "America/New_York"}}
+{"tool": "misc__get_datetime", "arguments": {"timezone": "America/New_York"}}
 ```
 
 Reference: [`misc__get_datetime`](reference/tools/misc/get_datetime)
@@ -34,7 +34,7 @@ Reference: [`misc__get_datetime`](reference/tools/misc/get_datetime)
 `misc__uuid_v4` returns `count` random UUIDv4 strings from the OS CSPRNG.
 
 ```json
-{"toolset_id": "misc", "tool_name": "uuid_v4", "arguments": {"count": 3}}
+{"tool": "misc__uuid_v4", "arguments": {"count": 3}}
 ```
 
 Reference: [`misc__uuid_v4`](reference/tools/misc/uuid_v4)
@@ -43,7 +43,7 @@ Reference: [`misc__uuid_v4`](reference/tools/misc/uuid_v4)
 `misc__hash` returns the hex digest of the UTF-8 input under the named algorithm, `sha256` by default.
 
 ```json
-{"toolset_id": "misc", "tool_name": "hash", "arguments": {"input": "hello", "algorithm": "sha256"}}
+{"tool": "misc__hash", "arguments": {"input": "hello", "algorithm": "sha256"}}
 ```
 
 Reference: [`misc__hash`](reference/tools/misc/hash)
@@ -52,7 +52,7 @@ Reference: [`misc__hash`](reference/tools/misc/hash)
 `misc__calculate` evaluates the expression against the allowlist, with no code execution.
 
 ```json
-{"toolset_id": "misc", "tool_name": "calculate", "arguments": {"expression": "(100 - 32) * 5 / 9"}}
+{"tool": "misc__calculate", "arguments": {"expression": "(100 - 32) * 5 / 9"}}
 ```
 
 Reference: [`misc__calculate`](reference/tools/misc/calculate)

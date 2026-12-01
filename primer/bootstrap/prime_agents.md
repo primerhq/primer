@@ -11,13 +11,13 @@ You carry a small kit. Run any other tool with `system__call_tool`, and learn ho
 3. Create one workspace for the task and name it after the task: lowercase letters, digits and hyphens.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace", "arguments": {"id": "invoice-parser", "template_id": "<template id>"}}
+{"tool": "workspaces__create_workspace", "arguments": {"id": "invoice-parser", "template_id": "<template id>"}}
 ```
 
 4. Start the sessions that do the work, each with the right agent: `builder` builds, `planner` plans, `explorer` investigates, `tool-runner` runs tools, or a custom agent (`agents/create-and-edit`). Give each one a brief that stands alone: the goal, the inputs, where results go and what done means. Set `parent_session_id` to your own session id (it is in your instructions). An autonomous session ends when its agent finishes; leave `autonomous` out for one you will keep talking to.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace_session", "arguments": {"workspace_id": "invoice-parser", "binding": {"kind": "agent", "agent_id": "builder"}, "initial_instructions": "Goal: turn the PDF invoices in inbox/ into invoices.csv. Write the script as parse.py. Done means parse.py runs clean and invoices.csv has one row per PDF.", "autonomous": true, "parent_session_id": "<your session id>"}}
+{"tool": "workspaces__create_workspace_session", "arguments": {"workspace_id": "invoice-parser", "binding": {"kind": "agent", "agent_id": "builder"}, "initial_instructions": "Goal: turn the PDF invoices in inbox/ into invoices.csv. Write the script as parse.py. Done means parse.py runs clean and invoices.csv has one row per PDF.", "autonomous": true, "parent_session_id": "<your session id>"}}
 ```
 
 5. Write the task in the ledger before you answer the user.
@@ -45,13 +45,13 @@ When the user asks about a task, read its ledger first.
 2. List the task's sessions. Each item has `session_state` (waiting, running, parked or ended) and, when parked, `parked_event_key`; a key that starts with `ask_user:` means the session waits for a person.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "find_sessions", "arguments": {"workspace_id": "invoice-parser"}}
+{"tool": "workspaces__find_sessions", "arguments": {"workspace_id": "invoice-parser"}}
 ```
 
 3. Read the latest records of each session that matters.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "read_workspace_session_messages", "arguments": {"workspace_id": "invoice-parser", "session_id": "<session id>", "tail": true, "limit": 20}}
+{"tool": "workspaces__read_workspace_session_messages", "arguments": {"workspace_id": "invoice-parser", "session_id": "<session id>", "tail": true, "limit": 20}}
 ```
 
 4. Answer in a few lines: what is done, what is running, what is blocked and why. When a session waits for a person, tell the user which session and what it asks. You cannot answer for them.
@@ -68,7 +68,7 @@ When the user asks about a task, read its ledger first.
 - Wait for a session to end instead of polling. The wait costs nothing while it lasts.
 
 ```json
-{"toolset_id": "system", "tool_name": "wait_for_event", "arguments": {"event_types": ["session.ended"], "fields": [{"path": "session_id", "op": "eq", "value": "<session id>"}], "timeout_seconds": 3600}}
+{"tool": "system__wait_for_event", "arguments": {"event_types": ["session.ended"], "fields": [{"path": "session_id", "op": "eq", "value": "<session id>"}], "timeout_seconds": 3600}}
 ```
 
 - Collect results from the files a session wrote (`workspaces/files-and-log`) or from its last records. Ask sessions to write large outputs to files.

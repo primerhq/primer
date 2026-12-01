@@ -27,7 +27,7 @@ An `LLMProvider` row is a model server agents talk through: which backend, how t
 `system__create_llm_provider` registers the server. Needs an admin.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_llm_provider", "arguments": {"entity": {"id": "anthropic-1", "provider": "anthropic", "config": {"api_key": "sk-ant-REPLACE"}, "limits": {"max_concurrency": 4}}}}
+{"tool": "system__create_llm_provider", "arguments": {"entity": {"id": "anthropic-1", "provider": "anthropic", "config": {"api_key": "sk-ant-REPLACE"}, "limits": {"max_concurrency": 4}}}}
 ```
 
 Reference: [`system__create_llm_provider`](reference/tools/system/create_llm_provider)
@@ -36,7 +36,7 @@ Reference: [`system__create_llm_provider`](reference/tools/system/create_llm_pro
 `system__fetch_llm_provider_models` probes the upstream with the stored config and stamps the probe fields.
 
 ```json
-{"toolset_id": "system", "tool_name": "fetch_llm_provider_models", "arguments": {"provider_id": "anthropic-1"}}
+{"tool": "system__fetch_llm_provider_models", "arguments": {"provider_id": "anthropic-1"}}
 ```
 
 Reference: [`system__fetch_llm_provider_models`](reference/tools/system/fetch_llm_provider_models)
@@ -45,7 +45,7 @@ Reference: [`system__fetch_llm_provider_models`](reference/tools/system/fetch_ll
 `system__update_llm_provider` replaces the whole row: pass the id and the full entity.
 
 ```json
-{"toolset_id": "system", "tool_name": "update_llm_provider", "arguments": {"id": "anthropic-1", "entity": {"id": "anthropic-1", "provider": "anthropic", "config": {"api_key": "sk-ant-REPLACE"}, "limits": {"max_concurrency": 8}}}}
+{"tool": "system__update_llm_provider", "arguments": {"id": "anthropic-1", "entity": {"id": "anthropic-1", "provider": "anthropic", "config": {"api_key": "sk-ant-REPLACE"}, "limits": {"max_concurrency": 8}}}}
 ```
 
 Reference: [`system__update_llm_provider`](reference/tools/system/update_llm_provider)
@@ -54,7 +54,7 @@ Reference: [`system__update_llm_provider`](reference/tools/system/update_llm_pro
 `system__find_llm_providers` filters rows by field values.
 
 ```json
-{"toolset_id": "system", "tool_name": "find_llm_providers", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "provider"}, "op": "=", "right": {"kind": "value", "value": "anthropic"}}}}
+{"tool": "system__find_llm_providers", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "provider"}, "op": "=", "right": {"kind": "value", "value": "anthropic"}}}}
 ```
 
 Reference: [`system__find_llm_providers`](reference/tools/system/find_llm_providers)
@@ -63,7 +63,7 @@ Reference: [`system__find_llm_providers`](reference/tools/system/find_llm_provid
 `system__get_llm_provider` fetches one row by id, secrets masked.
 
 ```json
-{"toolset_id": "system", "tool_name": "get_llm_provider", "arguments": {"id": "anthropic-1"}}
+{"tool": "system__get_llm_provider", "arguments": {"id": "anthropic-1"}}
 ```
 
 Reference: [`system__get_llm_provider`](reference/tools/system/get_llm_provider)
@@ -72,7 +72,7 @@ Reference: [`system__get_llm_provider`](reference/tools/system/get_llm_provider)
 `system__delete_llm_provider` removes the row and drops its cached adapter at once.
 
 ```json
-{"toolset_id": "system", "tool_name": "delete_llm_provider", "arguments": {"id": "anthropic-1"}}
+{"tool": "system__delete_llm_provider", "arguments": {"id": "anthropic-1"}}
 ```
 
 Reference: [`system__delete_llm_provider`](reference/tools/system/delete_llm_provider)
@@ -81,7 +81,7 @@ Reference: [`system__delete_llm_provider`](reference/tools/system/delete_llm_pro
 `system__list_llm_providers` browses the rows as a page.
 
 ```json
-{"toolset_id": "system", "tool_name": "list_llm_providers", "arguments": {"limit": 20}}
+{"tool": "system__list_llm_providers", "arguments": {"limit": 20}}
 ```
 
 Reference: [`system__list_llm_providers`](reference/tools/system/list_llm_providers)

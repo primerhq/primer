@@ -26,7 +26,7 @@ A `SemanticSearchProvider` row is a vector store: where a collection's embedding
 `system__create_semantic_search_provider` registers the vector store. Needs an admin.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_semantic_search_provider", "arguments": {"entity": {"id": "pg-1", "provider": "pgvector", "config": {"hostname": "db.internal", "username": "primer", "password": "REPLACE", "database": "primer"}}}}
+{"tool": "system__create_semantic_search_provider", "arguments": {"entity": {"id": "pg-1", "provider": "pgvector", "config": {"hostname": "db.internal", "username": "primer", "password": "REPLACE", "database": "primer"}}}}
 ```
 
 Reference: [`system__create_semantic_search_provider`](reference/tools/system/create_semantic_search_provider)
@@ -35,7 +35,7 @@ Reference: [`system__create_semantic_search_provider`](reference/tools/system/cr
 `system__get_semantic_search_provider` fetches one row by id, the password masked.
 
 ```json
-{"toolset_id": "system", "tool_name": "get_semantic_search_provider", "arguments": {"id": "pg-1"}}
+{"tool": "system__get_semantic_search_provider", "arguments": {"id": "pg-1"}}
 ```
 
 Reference: [`system__get_semantic_search_provider`](reference/tools/system/get_semantic_search_provider)
@@ -44,7 +44,7 @@ Reference: [`system__get_semantic_search_provider`](reference/tools/system/get_s
 `system__update_semantic_search_provider` replaces the whole row: pass the id and the full entity. The cached adapter for the row is dropped in the process that runs it.
 
 ```json
-{"toolset_id": "system", "tool_name": "update_semantic_search_provider", "arguments": {"id": "pg-1", "entity": {"id": "pg-1", "provider": "pgvector", "config": {"hostname": "db.internal", "port": 5432, "username": "primer", "password": "REPLACE", "database": "primer"}}}}
+{"tool": "system__update_semantic_search_provider", "arguments": {"id": "pg-1", "entity": {"id": "pg-1", "provider": "pgvector", "config": {"hostname": "db.internal", "port": 5432, "username": "primer", "password": "REPLACE", "database": "primer"}}}}
 ```
 
 Reference: [`system__update_semantic_search_provider`](reference/tools/system/update_semantic_search_provider)
@@ -53,7 +53,7 @@ Reference: [`system__update_semantic_search_provider`](reference/tools/system/up
 `system__find_semantic_search_providers` filters rows by field values.
 
 ```json
-{"toolset_id": "system", "tool_name": "find_semantic_search_providers", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "provider"}, "op": "=", "right": {"kind": "value", "value": "pgvector"}}}}
+{"tool": "system__find_semantic_search_providers", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "provider"}, "op": "=", "right": {"kind": "value", "value": "pgvector"}}}}
 ```
 
 Reference: [`system__find_semantic_search_providers`](reference/tools/system/find_semantic_search_providers)
@@ -62,7 +62,7 @@ Reference: [`system__find_semantic_search_providers`](reference/tools/system/fin
 `system__delete_semantic_search_provider` removes the row and drops its cached adapter in the process that runs it.
 
 ```json
-{"toolset_id": "system", "tool_name": "delete_semantic_search_provider", "arguments": {"id": "pg-1"}}
+{"tool": "system__delete_semantic_search_provider", "arguments": {"id": "pg-1"}}
 ```
 
 Reference: [`system__delete_semantic_search_provider`](reference/tools/system/delete_semantic_search_provider)
@@ -71,7 +71,7 @@ Reference: [`system__delete_semantic_search_provider`](reference/tools/system/de
 `system__list_semantic_search_providers` browses the rows as a page.
 
 ```json
-{"toolset_id": "system", "tool_name": "list_semantic_search_providers", "arguments": {"limit": 20}}
+{"tool": "system__list_semantic_search_providers", "arguments": {"limit": 20}}
 ```
 
 Reference: [`system__list_semantic_search_providers`](reference/tools/system/list_semantic_search_providers)
@@ -80,7 +80,7 @@ Reference: [`system__list_semantic_search_providers`](reference/tools/system/lis
 `system__invalidate_semantic_search_provider` evicts the cached backend for one row so the next request rebuilds it from the row's current config. It is a no-op when nothing is cached.
 
 ```json
-{"toolset_id": "system", "tool_name": "invalidate_semantic_search_provider", "arguments": {"id": "pg-1"}}
+{"tool": "system__invalidate_semantic_search_provider", "arguments": {"id": "pg-1"}}
 ```
 
 Reference: [`system__invalidate_semantic_search_provider`](reference/tools/system/invalidate_semantic_search_provider)

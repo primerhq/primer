@@ -31,7 +31,7 @@ A harness is a git repository of agents, graphs, collections, documents and tool
 `harness__list` answers a page with `items`, `total`, `offset` and `length`, optionally filtered by `slug` or `status`.
 
 ```json
-{"toolset_id": "harness", "tool_name": "list", "arguments": {"status": "installed", "length": 20}}
+{"tool": "harness__list", "arguments": {"status": "installed", "length": 20}}
 ```
 
 Reference: [`harness__list`](reference/tools/harness/list)
@@ -40,7 +40,7 @@ Reference: [`harness__list`](reference/tools/harness/list)
 `harness__get` returns the full row by `id`, or `type=not-found` when the id is unknown.
 
 ```json
-{"toolset_id": "harness", "tool_name": "get", "arguments": {"id": "hns_a1b2c3d4e5f6"}}
+{"tool": "harness__get", "arguments": {"id": "hns_a1b2c3d4e5f6"}}
 ```
 
 Reference: [`harness__get`](reference/tools/harness/get)

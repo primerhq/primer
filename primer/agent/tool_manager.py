@@ -139,9 +139,18 @@ _TOOL_OUTPUT_PREVIEW_LINES = 50
 
 
 def _wrapped_call(arguments: object) -> tuple[str, dict] | None:
-    """The (scoped tool id, arguments) a ``call_tool`` call wraps, or None when its arguments do not name a tool."""
+    """The (scoped tool id, arguments) a ``call_tool`` call wraps, or None when its arguments do not name a tool.
+
+    Reads the advertised ``tool`` first and falls back to the legacy
+    ``toolset_id``/``tool_name`` pair, which the ``call_tool`` handler still
+    accepts (it is no longer advertised).
+    """
     if not isinstance(arguments, dict):
         return None
+    tool = arguments.get("tool")
+    if isinstance(tool, str) and tool:
+        inner = arguments.get("arguments")
+        return tool, inner if isinstance(inner, dict) else {}
     toolset_id, tool_name = arguments.get("toolset_id"), arguments.get("tool_name")
     if not (isinstance(toolset_id, str) and toolset_id and isinstance(tool_name, str) and tool_name):
         return None
@@ -1140,8 +1149,8 @@ class ToolExecutionManager:
         descriptor; an inner tool it does not hold has its arguments withheld."""
         preview = resolve_preview(policy=policy, tool=self._descriptors.get(call.name), arguments=call.arguments, baseline=baseline)
         if (toolset_id, bare_name) == _CALL_TOOL and preview["source"] != "policy":
-            arguments = call.arguments if isinstance(call.arguments, dict) else {}
-            inner = self._descriptors.get(f"{arguments.get('toolset_id')}{_SCOPE_SEPARATOR}{arguments.get('tool_name')}")
+            wrapped = _wrapped_call(call.arguments)
+            inner = self._descriptors.get(wrapped[0]) if wrapped is not None else None
             if inner is not None:
                 inner_paths = list(inner.preview_args) if inner.preview_args is not None else closed_set_names(inner.args_schema)
                 preview["paths"].extend(f"arguments.{path}" for path in inner_paths)
