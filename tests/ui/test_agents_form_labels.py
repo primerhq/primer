@@ -113,6 +113,6 @@ def test_no_caption_is_a_span_or_div_styled_as_a_label(summary) -> None:
     assert [e for e in summary(_AGENT) if e["type"] in ("span", "div") and "field-label" in e["className"].split()] == []
 
 
-def test_a_missing_profile_reads_as_a_dash_and_no_tools_as_zero(summary) -> None:
+def test_a_missing_profile_reads_as_blank_and_no_tools_as_zero(summary) -> None:
     view = summary({"id": "x", "description": "d", "tools": []})
-    assert [e["text"] for e in view if e["type"] == "dd"] == ["x", "d", "\u2014", "0 registered"]
+    assert [e["text"] for e in view if e["type"] == "dd"] == ["x", "d", "", "0 registered"]

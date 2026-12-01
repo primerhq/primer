@@ -310,7 +310,7 @@ function AP_NewPolicyModal({ onClose, pushToast, existing }) {
 
       <div className="field">
         <label className="field-label" htmlFor="approval-policy-id-input">id {isEdit
-          ? <span className="hint">locked — id cannot change after create</span>
+          ? <span className="hint">locked: id cannot change after create</span>
           : <span className="hint">unique policy identifier</span>}
         </label>
         <input
@@ -455,7 +455,7 @@ function AP_NewPolicyModal({ onClose, pushToast, existing }) {
                 style={{ width: "100%" }}
                 data-testid="approval-policy-provider"
               >
-                <option value="">— select provider —</option>
+                <option value="">select provider</option>
                 {providerItems.map((p) => (
                   <option key={p.id} value={p.id}>{p.id} ({p.provider})</option>
                 ))}
@@ -474,7 +474,7 @@ function AP_NewPolicyModal({ onClose, pushToast, existing }) {
               disabled={!selectedProvider}
               data-testid="approval-policy-model"
             >
-              <option value="">— select model —</option>
+              <option value="">select model</option>
               {modelOptions.map((m) => (
                 <option key={m.name} value={m.name}>
                   {m.name}{m.context_length ? ` · ${m.context_length} ctx` : ""}
@@ -491,7 +491,7 @@ function AP_NewPolicyModal({ onClose, pushToast, existing }) {
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               rows={5}
-              placeholder="Decide if this tool call is safe to proceed…"
+              placeholder="Decide if this tool call is safe to proceed"
               data-testid="approval-policy-prompt"
             />
             {fieldErr("body.approval.prompt")}
@@ -640,7 +640,7 @@ function ApprovalBanner({ data, scope, id, session, viewer, level, pushToast }) 
             <>
               <input
                 className="input"
-                placeholder="Reason for rejection (required)…"
+                placeholder="Reason for rejection (required)"
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 style={{ flex: 1 }}

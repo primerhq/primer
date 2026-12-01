@@ -144,7 +144,7 @@ def test_the_filter_narrows_the_cards_and_says_when_nothing_matches(web_ui) -> N
 
     ui.call("PK_PageHeader", "Web", "filter.onChange", "zzz")
     assert ui.find("pk-card:local") is None
-    assert any('No fetchers match "zzz".' in t for t in ui.texts())
+    assert any('No fetchers match "zzz"' in t for t in ui.texts())
     assert ui.kit("PK_PageHeader", "Web")["count"] == "0 of 3 fetchers"
 
 
@@ -248,8 +248,8 @@ def test_count_and_empty_words(web_ui) -> None:
     assert ui.js("WEB_countText(1, 1)") == "1 fetcher"
     assert ui.js("WEB_countText(3, 3)") == "3 fetchers"
     assert ui.js("WEB_countText(1, 3)") == "1 of 3 fetchers"
-    assert ui.js('WEB_emptyText("zzz", 3)') == 'No fetchers match "zzz".'
-    assert ui.js('WEB_emptyText("", 0)') == "No fetchers yet."
+    assert ui.js('WEB_emptyText("zzz", 3)') == 'No fetchers match "zzz"'
+    assert ui.js('WEB_emptyText("", 0)') == "No fetchers yet"
 
 
 def test_index_html_loads_the_page_after_the_kit() -> None:

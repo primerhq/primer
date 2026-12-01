@@ -37,7 +37,7 @@ function HF_ProviderPicker({ endpoint, value, onChange, label }) {
         onChange={(e) => onChange(e.target.value || null)}
         style={{ width: "100%" }}
       >
-        <option value="">{"\u2014 select " + label + " \u2014"}</option>
+        <option value="">{"select " + label}</option>
         {items.map((item) => (
           <option key={item.id} value={item.id}>{item.id}</option>
         ))}
@@ -228,7 +228,7 @@ function JsonSchemaForm({ schema, value, onChange, errors, _path }) {
           onChange={(e) => onChange(HF_enumPick(schema.enum, e.target.value))}
           style={{ width: "100%" }}
         >
-          <option value="">— select —</option>
+          <option value="">select</option>
           {schema.enum.map((v) => (
             <option key={String(v)} value={String(v)}>{String(v)}</option>
           ))}

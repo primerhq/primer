@@ -45,9 +45,9 @@ function CH_toastErr(pushToast, fallbackTitle) {
 }
 
 function CH_relAge(iso) {
-  if (!iso) return "—";
+  if (!iso) return "";
   const t = typeof iso === "number" ? iso : new Date(iso).getTime();
-  if (!Number.isFinite(t)) return "—";
+  if (!Number.isFinite(t)) return "";
   const sec = Math.max(0, (Date.now() - t) / 1000);
   return relativeTime(sec);
 }
@@ -112,7 +112,7 @@ function ChannelProvidersPage({ onOpen, pushToast }) {
           <input
             className="input"
             aria-label="Filter providers"
-            placeholder="Filter providers…"
+            placeholder="Filter providers"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           />
@@ -142,7 +142,7 @@ function ChannelProvidersPage({ onOpen, pushToast }) {
       {isMobile ? (
         <CardList
           items={filtered}
-          empty={items.length === 0 ? "No channel providers yet." : "No providers match."}
+          empty={items.length === 0 ? "No channel providers yet" : "No providers match"}
           renderCard={(p) => {
             const chs = channelItems.filter((c) => c.provider_id === p.id);
             return (
@@ -370,7 +370,7 @@ function NewChannelProviderModal({ onClose, onCreated, pushToast, existing, fram
 
   const modalBody = (
     <>
-      <FormField label="id" hint={isEdit ? "locked \u2014 id cannot change after create" : "auto-generated if blank"} err={fieldErrors["body.id"]}>
+      <FormField label="id" hint={isEdit ? "locked: id cannot change after create" : "auto-generated if blank"} err={fieldErrors["body.id"]}>
         <input
           className="input mono"
           placeholder="auto-generated"
@@ -380,7 +380,7 @@ function NewChannelProviderModal({ onClose, onCreated, pushToast, existing, fram
           style={{ width: "100%" }}
         />
       </FormField>
-      <FormField label="platform" hint={isEdit ? "locked \u2014 recreate to change platform" : undefined} err={fieldErrors["body.provider"]}>
+      <FormField label="platform" hint={isEdit ? "locked: recreate to change platform" : undefined} err={fieldErrors["body.provider"]}>
         <select
           className="select mono"
           value={provider}
@@ -823,7 +823,7 @@ function ChannelsPage({ onNavigate, pushToast }) {
           <input
             className="input"
             aria-label="Filter channels"
-            placeholder="Filter channels…"
+            placeholder="Filter channels"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           />
@@ -864,8 +864,8 @@ function ChannelsPage({ onNavigate, pushToast }) {
           items={filtered}
           empty={
             channelItems.length === 0
-              ? (providerItems.length === 0 ? "Create a channel provider first." : "No channels yet.")
-              : "No channels match."
+              ? (providerItems.length === 0 ? "Create a channel provider first" : "No channels yet")
+              : "No channels match"
           }
           renderCard={(c) => {
             const p = providerItems.find((x) => x.id === c.provider_id);
@@ -891,8 +891,8 @@ function ChannelsPage({ onNavigate, pushToast }) {
                   <div className="head">No channels</div>
                   <div className="sub">
                     {providerItems.length === 0
-                      ? "Create a channel provider first."
-                      : "Bind a Slack/Telegram/Discord conversation to a provider."}
+                      ? "Create a channel provider first"
+                      : "Bind a Slack/Telegram/Discord conversation to a provider"}
                   </div>
                 </div>
               </td></tr>
@@ -1017,7 +1017,7 @@ function CH_Toggle({ checked, onChange, label, help, disabled, testid }) {
       </button>
       <span style={{ fontSize: 13, lineHeight: 1.4 }}>
         {label}
-        {help && <span className="muted"> — {help}</span>}
+        {help && <span className="muted">: {help}</span>}
       </span>
     </label>
   );
@@ -1133,7 +1133,7 @@ function NewChannelModal({ providers, providersList, onClose, onCreated, pushToa
           style={{ width: "100%" }}
         />
       </FormField>
-      <FormField label="provider" hint={isEdit ? "locked \u2014 recreate to change provider" : undefined} err={fieldErrors["body.provider_id"]}>
+      <FormField label="provider" hint={isEdit ? "locked: recreate to change provider" : undefined} err={fieldErrors["body.provider_id"]}>
         <select
           className="select mono"
           value={providerId}

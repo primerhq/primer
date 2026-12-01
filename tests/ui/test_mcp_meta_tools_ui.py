@@ -51,7 +51,7 @@ def test_mutations_keep_focus_and_report_success_with_toasts() -> None:
 
 def test_catalogue_has_explicit_empty_and_mobile_overflow_states() -> None:
     src = _src()
-    assert "No exposable tools are available." in src
+    assert "No exposable tools are available" in src
     assert 'data-testid="mcp-tools-scroll"' in src
     assert 'overflowX: "auto"' in src
     assert 'minWidth: 760' in src

@@ -78,7 +78,7 @@ function SSO_Toggle({ checked, onChange, label, help, disabled, testid }) {
       </button>
       <span style={{ fontSize: 13, lineHeight: 1.4 }}>
         {label}
-        {help && <span className="muted"> — {help}</span>}
+        {help && <span className="muted">: {help}</span>}
       </span>
     </label>
   );
@@ -261,7 +261,7 @@ function SSO_ProviderFields({
     <>
       <div className="field">
         <label className="field-label" htmlFor="sso-id">id {idLocked
-          ? <span className="hint">locked — id cannot change after create</span>
+          ? <span className="hint">locked: id cannot change after create</span>
           : <span className="hint">auto-generated if blank</span>}
         </label>
         <input

@@ -72,7 +72,7 @@ def test_profile_carrying_classes_drive_the_card_facts_and_badges() -> None:
     """The card's probe status, profile count, grant badge and the /model_profiles fetch follow the class's own ``profiles`` property (the claude_code plan,
     task 8 fix round 1): the agent runtimes class gets the same facts as the LLM class instead of a key === "llm" special case."""
     src = _read("components/provider-catalog.jsx")
-    assert "if (klass.profiles && row.last_probe_at != null)" in src, "the reachable status is driven by the class's profiles property"
+    assert "if (klass.profiles && row.last_probe_at != null && !row.last_probe_ok)" in src, "the unreachable status is driven by the class's profiles property (the normal state says nothing, unslop task 3)"
     assert "if (klass.profiles) {" in src, "the card facts are driven by the class's profiles property"
     assert 'klass.key === "llm"' not in src, "no llm-keyed special case left in the card"
     assert "agent_runtime: 1" in src, "the agent runtimes class is grantable (its rows are granted like LLM rows)"

@@ -192,7 +192,7 @@ function AG_MemorySettings({ agentId, pushToast }) {
             />
             {owner && (
               <div className="field-help" data-testid="memory-lookup-scores">
-                {scores.length ? "Recent lookup scores: " + scores.map((s) => Number(s).toFixed(2)).join(", ") : "No lookups yet."}
+                {scores.length ? "Recent lookup scores: " + scores.map((s) => Number(s).toFixed(2)).join(", ") : "No lookups yet"}
               </div>
             )}
           </AGM_Field>

@@ -1,7 +1,7 @@
 """Platform > Channels: "New channel" opens the dialog on the page, and with no channel provider it offers to add one (ADM-06 and ADM-07 of the 2026-10-08 admin review).
 
 ADM-06: the press used to open the LEGACY Channels list overlay (a table with its own filter and "New channel") and only a second press opened the dialog.
-ADM-07: with no channel provider that overlay's "New channel" was disabled and said "Create a channel provider first." as prose with no way to follow it.
+ADM-07: with no channel provider that overlay's "New channel" was disabled and said "Create a channel provider first" as prose with no way to follow it.
 These journeys drive the real Platform page: with no provider the dialog explains and its action goes to Platform > Providers; with a
 provider the dialog is the page's own, no management overlay is mounted, Cancel leaves the grid and the address alone, and a created channel appears in the grid.
 """

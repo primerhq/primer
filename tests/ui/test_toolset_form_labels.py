@@ -45,7 +45,7 @@ def test_the_server_errors_are_each_rows_err_and_not_a_loose_div() -> None:
 
 
 def test_the_locked_hint_is_written_without_a_literal_dash() -> None:
-    assert 'hint={isEdit ? "locked \\u2014 id cannot change after create" : "optional \\u2014 backend assigns if blank"}' in SRC
+    assert 'hint={isEdit ? "locked: id cannot change after create" : "optional, the backend assigns one if blank"}' in SRC
 
 
 def test_the_page_declares_the_row_it_uses() -> None:

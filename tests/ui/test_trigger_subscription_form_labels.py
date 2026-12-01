@@ -15,7 +15,7 @@ SRC = (ROOT / "ui" / "components" / "triggers.jsx").read_text(encoding="utf-8")
 
 
 def test_the_kind_row_is_a_form_field_with_its_locked_hint() -> None:
-    assert re.search(r'<FormField label="Kind" hint=\{isEdit \? "locked \\u2014 config is immutable" : undefined\}>\s*\{isEdit \? \(', SRC), "the Kind row"
+    assert re.search(r'<FormField label="Kind" hint=\{isEdit \? "locked: config is immutable" : undefined\}>\s*\{isEdit \? \(', SRC), "the Kind row"
 
 
 def test_the_target_row_is_a_form_field() -> None:

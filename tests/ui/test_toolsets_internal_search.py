@@ -53,9 +53,10 @@ def test_collections_with_internal_search_off_shows_the_chip() -> None:
 
 
 @pytest.mark.parametrize("state", [True, None, "missing"])
-def test_collections_with_internal_search_on_or_unknown_shows_available(state) -> None:
+def test_collections_with_internal_search_on_or_unknown_shows_no_status(state) -> None:
+    """The normal state says nothing (unslop task 3): a toolset that is up and whose search is on carries no status at all."""
     row = {k: v for k, v in OFF.items() if k != "internal_search"} if state == "missing" else {**OFF, "internal_search": state}
-    assert _status(_ctx(), row, "admin") == {"label": "available", "tone": "ok"}
+    assert _status(_ctx(), row, "admin") is None
 
 
 def test_an_unavailable_collections_toolset_says_unavailable() -> None:
@@ -63,7 +64,7 @@ def test_an_unavailable_collections_toolset_says_unavailable() -> None:
 
 
 def test_only_the_collections_toolset_gets_the_chip() -> None:
-    assert _status(_ctx(), {**OFF, "id": "system"}, "admin") == {"label": "available", "tone": "ok"}
+    assert _status(_ctx(), {**OFF, "id": "system"}, "admin") is None
 
 
 def test_a_non_admin_sees_the_chip_but_cannot_open_it() -> None:

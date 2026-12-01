@@ -101,7 +101,7 @@ function PK_PageHeader(props) {
             <circle cx="5.2" cy="5.2" r="3.6" />
             <path d="M8 8 11 11" />
           </svg>
-          <input value={filter.value == null ? "" : filter.value} placeholder="Filter…"
+          <input value={filter.value == null ? "" : filter.value} placeholder="Filter"
             aria-label={filter.label} data-testid={filter.testid || "pk-filter"}
             onChange={function (ev) { filter.onChange(ev.target.value); }} />
         </div>
@@ -193,9 +193,10 @@ function PK_CardMenu(props) {
 }
 
 // PK_Card: the one card of a Platform page (style C, design 5.2): the type's icon top left; the badge, the status and the "⋯" menu top right;
-// then the title, the type line and one to three facts, left-aligned; Open at the bottom. The card div has no click of its own: the Open button
-// is stretched over the whole card (.pk-card-open::after), so a click anywhere on it opens it and a keyboard user reaches it by Tab, and the
-// menu and an actionable status sit above the stretch. A status with onClick is a button named by its label (seam I-8); without one it is text.
+// then the title, the type line and one to three facts, left-aligned, and the card ends there. The card div has no click of its own: the Open
+// button is stretched over the whole card (itself position: absolute, inset: 0) with no visible chrome of its own, so a click anywhere on the
+// card opens it and a keyboard user reaches it by Tab, and the menu and an actionable status sit above the stretch. A status with onClick is a
+// button named by its label (seam I-8); without one it is text.
 // A status's `title`, when it has one, is its tooltip (why a toolset is unreachable).
 // `label`, when set, is the name the card's controls use instead of the title ("Open <label>", "More actions for <label>"), for a card whose title
 // alone is ambiguous: two toolsets may each have a tool titled "search", and each card is labelled by its scoped id (audit G1-21).
@@ -213,7 +214,7 @@ function PK_Card(props) {
     <div className="pk-card" data-testid={"pk-card:" + id}>
       <div className="pk-card-top">
         {icon && icon.path ? (
-          <span className="pk-card-icon" aria-hidden="true" style={icon.tone ? { color: icon.tone } : undefined}>
+          <span className="pk-card-icon" aria-hidden="true">
             <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round">
               <path d={icon.path} />
             </svg>
@@ -244,10 +245,8 @@ function PK_Card(props) {
           })}
         </div>
       ) : null}
-      <div className="pk-card-foot">
-        <button type="button" className="pk-card-open" data-testid={"pk-card-open:" + id} aria-label={"Open " + name}
-          title={props.title} onClick={function () { props.onOpen(); }}>Open</button>
-      </div>
+      <button type="button" className="pk-card-open" data-testid={"pk-card-open:" + id} aria-label={"Open " + name}
+        title={props.title} onClick={function () { props.onOpen(); }}>Open</button>
     </div>
   );
 }
@@ -380,7 +379,7 @@ function PK_Selector(props) {
           <div className="pk-selector-menu" data-testid={sel.testid + ":popup"} onClick={PK_stop} onKeyDown={PK_menuKeys}>
             <div style={{ padding: "2px 2px 6px" }}>
               <input ref={searchRef} className="input" data-testid={sel.testid + ":search"} aria-label="Filter the list" aria-controls={menuId}
-                placeholder="Filter…" value={query} style={{ width: "100%" }}
+                placeholder="Filter" value={query} style={{ width: "100%" }}
                 onChange={function (ev) { setQuery(ev.target.value); }}
                 onKeyDown={function (ev) {
                   if (ev.key !== "Enter") return;

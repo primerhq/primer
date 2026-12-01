@@ -51,9 +51,9 @@ def test_the_attribute_pin_refuses_a_lookalike_prop() -> None:
 
 
 def test_the_locked_hints_are_written_without_a_literal_dash() -> None:
-    assert _attr('hint={isEdit ? "locked \\u2014 id cannot change after create" : "auto-generated if blank"}')
-    assert _attr('hint={isEdit ? "locked \\u2014 recreate to change platform" : undefined}')
-    assert _attr('hint={isEdit ? "locked \\u2014 recreate to change provider" : undefined}')
+    assert _attr('hint={isEdit ? "locked: id cannot change after create" : "auto-generated if blank"}')
+    assert _attr('hint={isEdit ? "locked: recreate to change platform" : undefined}')
+    assert _attr('hint={isEdit ? "locked: recreate to change provider" : undefined}')
 
 
 def test_the_page_declares_the_row_it_uses() -> None:

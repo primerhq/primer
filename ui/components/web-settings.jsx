@@ -537,7 +537,6 @@ function WEB_fetcherCard(row, config) {
   var badge = row.id === "local" ? "built in" : undefined;
   var icon = {
     path: "M7 1.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11Z M1.5 7h11 M7 1.5c2.4 2.6 2.4 8.4 0 11-2.4-2.6-2.4-8.4 0-11",
-    tone: "var(--blue)",
   };
   var facts = [];
   if (row.id === "local") {
@@ -585,9 +584,9 @@ function WEB_countText(shown, total) {
 
 function WEB_emptyText(q, total) {
   if (q && String(q).trim() && total > 0) {
-    return 'No fetchers match "' + q + '".';
+    return 'No fetchers match "' + q + '"';
   }
-  return "No fetchers yet.";
+  return "No fetchers yet";
 }
 
 function WEB_SettingsPage() {

@@ -19,18 +19,18 @@ UI = Path(__file__).resolve().parents[2] / "ui" / "components"
 
 # (file, anchor, occurrence, attribute the control's tag must carry)
 SITES = [
-    ("agents.jsx", 'placeholder="Filter agents\u2026"', 0, 'aria-label="Filter agents"'),
-    ("graphs.jsx", 'placeholder="Filter graphs\u2026"', 0, 'aria-label="Filter graphs"'),
-    ("toolsets.jsx", 'placeholder="Filter toolsets\u2026"', 0, 'aria-label="Filter toolsets"'),
+    ("agents.jsx", 'placeholder="Filter agents"', 0, 'aria-label="Filter agents"'),
+    ("graphs.jsx", 'placeholder="Filter graphs"', 0, 'aria-label="Filter graphs"'),
+    ("toolsets.jsx", 'placeholder="Filter toolsets"', 0, 'aria-label="Filter toolsets"'),
     ("toolsets.jsx", '<option value="">all kinds</option>', 0, 'aria-label="Filter by kind"'),
     ("services.jsx", 'data-testid="services-filter"', 0, 'aria-label="Filter services"'),
     ("workspaces.jsx", 'placeholder="e.g. Investing research"', 0, 'aria-label="Workspace name"'),
-    ("channels.jsx", 'placeholder="Filter channels\u2026"', 0, 'aria-label="Filter channels"'),
+    ("channels.jsx", 'placeholder="Filter channels"', 0, 'aria-label="Filter channels"'),
     ("channels.jsx", '<option value="">all providers</option>', 0, 'aria-label="Filter by provider"'),
-    ("channels.jsx", 'placeholder="Filter providers\u2026"', 0, 'aria-label="Filter providers"'),
+    ("channels.jsx", 'placeholder="Filter providers"', 0, 'aria-label="Filter providers"'),
     ("channels.jsx", '<option value="">all platforms</option>', 0, 'aria-label="Filter by platform"'),
     ("channel_rules.jsx", '<option value="">all providers</option>', 0, 'aria-label="Filter by provider"'),
-    ("channel_rules.jsx", 'placeholder="Filter rules\u2026"', 0, 'aria-label="Filter rules"'),
+    ("channel_rules.jsx", 'placeholder="Filter rules"', 0, 'aria-label="Filter rules"'),
     ("providers/speech-active.jsx", 'data-testid="pc-active-stt-provider"', 0, 'aria-label="Transcribe with"'),
     ("providers/speech-active.jsx", 'data-testid="pc-active-tts-provider"', 0, 'aria-label="Speak with"'),
     ("providers/speech-active.jsx", 'data-testid="pc-active-tts-voice"', 0, 'aria-label="Voice"'),
@@ -40,7 +40,7 @@ SITES = [
     ("console/nv-platform.jsx", 'data-testid="nv-audit-sort-by"', 0, 'aria-label="Sort decisions"'),
     ("shared/tool-picker.jsx", 'data-testid="tool-picker-filter"', 0, 'aria-label="Search the tool catalog"'),
     ("shared/tool-picker.jsx", "data-testid={`tool-picker-group-${entry.id}`}", 0, "aria-label={"),
-    ("semantic-search.jsx", 'placeholder="Filter providers\u2026"', 0, 'aria-label="Filter providers"'),
+    ("semantic-search.jsx", 'placeholder="Filter providers"', 0, 'aria-label="Filter providers"'),
     ("semantic-search.jsx", '<option value="">all backends</option>', 0, 'aria-label="Filter by backend"'),
 ]
 

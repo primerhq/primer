@@ -41,7 +41,7 @@ function LA_filterText(identity) {
 // timestamp users compare against "when did I link this", not a relative
 // countdown like token expiry.
 function LA_fmtDate(iso) {
-  if (!iso) return "—";
+  if (!iso) return "";
   const t = typeof iso === "string" ? Date.parse(iso) : (iso instanceof Date ? iso.getTime() : NaN);
   if (!Number.isFinite(t)) return String(iso);
   return new Date(t).toLocaleString();
@@ -235,7 +235,7 @@ function LA_IdentityRow({ identity, onUnlink }) {
       <td>{identity.provider_name}</td>
       <td className="mono">{identity.subject}</td>
       <td>
-        {identity.email ? identity.email : <span className="muted text-sm">—</span>}
+        {identity.email ? identity.email : ""}
       </td>
       <td className="mono" title={identity.created_at || ""}>{LA_fmtDate(identity.created_at)}</td>
       <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>

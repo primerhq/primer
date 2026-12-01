@@ -5200,39 +5200,27 @@ button.nv-trace-line { cursor: pointer; }
   border-radius: var(--r-12);
   background: var(--bg-1);
   box-shadow: var(--pk-card-shadow);
-  transition: border-color 0.12s ease;
+  transition: border-color 0.12s ease, background 0.12s ease;
 }
-.pk-card:hover,
-.pk-card:focus-within { border-color: var(--accent-border); }
+.pk-card:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+.pk-card:focus-within { border-color: var(--border-strong); }
+.pk-card:has(.pk-card-open:focus-visible) { border-color: var(--border-strong); outline: 2px solid var(--accent); outline-offset: 1px; }
 .pk-card-top { display: flex; align-items: center; gap: 6px; min-height: 32px; margin-bottom: 2px; }
 .pk-card-icon {
-  position: relative;
   flex-shrink: 0;
   width: 32px;
   height: 32px;
   display: grid;
   place-items: center;
   border-radius: var(--r-9);
-  color: var(--accent);
+  background: var(--bg-2);
+  color: var(--text-3);
 }
-/* the tile is the card's tone at low strength; the icon on it is the full tone */
-.pk-card-icon::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: currentColor;
-  opacity: 0.14;
-}
-.pk-card-icon svg { position: relative; }
 .pk-card-gap { flex: 1; }
 .pk-card-badge {
   font-family: var(--font-mono);
   font-size: 11px;
   white-space: nowrap;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--bg-2);
   color: var(--text-3);
 }
 .pk-card-status {
@@ -5335,21 +5323,18 @@ button.nv-trace-line { cursor: pointer; }
 .pk-fact-k { flex-shrink: 0; color: var(--text-4); }
 .pk-fact-v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pk-fact-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pk-card-foot { margin-top: auto; padding-top: 8px; }
+/* the stretched Open: the card is the target, so the button takes no space of its own and draws no chrome (no border, no fill, no label box);
+   a click anywhere on the card lands on it, and a keyboard user reaches it by Tab (the focus ring draws on the card, .pk-card) */
 .pk-card-open {
-  width: 100%;
-  height: calc(var(--hit) - 4px);
-  border: 1px solid var(--border);
-  border-radius: var(--r-8);
+  position: absolute;
+  inset: 0;
+  min-height: var(--hit);
+  border: 0;
   background: transparent;
-  color: var(--accent);
-  font-size: 12px;
-  font-weight: 500;
+  color: transparent;
   cursor: pointer;
 }
-.pk-card-open:hover { background: var(--bg-hover); border-color: var(--accent-border); }
-/* the Open button stretched over the whole card: a click anywhere on the card opens it */
-.pk-card-open::after { content: ""; position: absolute; inset: 0; }
+.pk-card-open:focus-visible { outline: none; }
 /* the form overlay (PK_FormOverlay, a Modal with the pk-overlay class):
    the title centred with the close button on the right, the body a column
    of blocks, the footer's two sides (Cancel left, the action right) */

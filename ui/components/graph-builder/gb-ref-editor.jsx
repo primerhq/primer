@@ -190,7 +190,7 @@ function GB_RefPicker({ draft, nodeId, onPick, onClose, sampleByExpr }) {
           autoFocus
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Insert a value from…"
+          placeholder="Insert a value from"
           style={{
             width: "100%", background: "transparent", border: "none", outline: "none",
             color: "var(--text)", fontSize: "var(--fs-12)",

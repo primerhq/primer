@@ -291,7 +291,7 @@ function _extractServerError(err) {
     return { title: "Invalid username or password", detail: null, requestId: err.requestId || null };
   }
   if (status === 409) {
-    return { title: "Account already exists", detail: err.detail || "Sign in instead.", requestId: err.requestId || null };
+    return { title: "Account already exists", detail: err.detail || "Sign in instead", requestId: err.requestId || null };
   }
   if (status === 429) {
     // Sign-in throttle (architecture review A-07): the server's message already says how long to wait.
@@ -344,7 +344,7 @@ const _SSO_SIGN_IN_ERRORS = {
   },
   sso_race_unresolved: {
     title: "Two sign-ins collided",
-    detail: "Try again.",
+    detail: "Try again",
   },
 };
 const _SSO_SIGN_IN_FALLBACK = {
@@ -543,7 +543,7 @@ function _SsoButtons() {
 
   return (
     <div className="auth-sso">
-      <div className="auth-or"><span>— or —</span></div>
+      <div className="auth-or"><span>or</span></div>
       {providers.map((p) => (
         <button
           key={p.id}
@@ -598,7 +598,7 @@ function LoginScreen({ onDone, notice }) {
         <div className="auth-card">
           <div className="auth-h">
             <h1 className="title">Sign in to your console</h1>
-            <div className="sub">Operator credentials only — no public accounts.</div>
+            <div className="sub">Operator credentials only, no public accounts.</div>
             <_InstancePill />
           </div>
           <form className="auth-body" onSubmit={submit} noValidate>

@@ -235,7 +235,7 @@ function AT_ApiTokensPage({ mode, username }) {
           <div className="head">No API keys yet</div>
           <div className="sub">
             {isAdmin
-              ? "No user has an API key yet."
+              ? "No user has an API key yet"
               : "An API key lets a program, such as an MCP client, call this server as you without a browser session."}
           </div>
         </div>
@@ -634,7 +634,7 @@ function AT_PlaintextOneTimeDialog({ token, onClose }) {
             onClick={copy}
             data-testid="copy-token-btn"
           >
-            {copied ? "Copied!" : "Copy key"}
+            {copied ? "Copied" : "Copy key"}
           </Btn>
           <Btn
             kind="default"

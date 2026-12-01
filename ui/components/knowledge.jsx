@@ -622,7 +622,7 @@ function KN_GrepBox({ collection, onJump }) {
               data-testid="kn-grep-hit"
               onClick={() => onJump(h.path, h.line)}
             >
-              {h.path}:{h.line} — {h.excerpt}
+              {h.path}:{h.line}, {h.excerpt}
             </a>
           ))}
           {res.truncated ? (
@@ -764,7 +764,7 @@ function KN_IndexingStrip({ collection, status, embedProviders, sspProviders, pu
           {st ? <StatusPill status={ready ? "ok" : st.state === "error" ? "error" : "paused"} /> : null}
           <span className="mono text-sm">
             {st ? st.state : "…"}
-            {st && st.state !== "disabled" ? ` — ${st.documents_indexed}/${st.documents_total} docs` : ""}
+            {st && st.state !== "disabled" ? `, ${st.documents_indexed}/${st.documents_total} docs` : ""}
           </span>
         </div>
         <KN_SearchLadder activeRung={activeRung} />
@@ -941,7 +941,7 @@ function KN_CollectionDetail({ collection, embedProviders, sspProviders, cerProv
   // one level at a time), so it is omitted rather than guessed.
   const title = (
     <h1 className="page-title" style={{ font: "inherit", margin: 0, display: "inline" }}>
-      Collection — {cid}
+      Collection: {cid}
       <span className="pc-modal-chip mono text-sm muted" style={{ marginLeft: 10, marginBottom: 0, verticalAlign: "middle" }}>
         {readOnly ? "read-only" : st ? (st.state === "ready" ? "semantic" : st.state) : "…"}
       </span>

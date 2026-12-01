@@ -167,7 +167,7 @@ function InactiveCard({ onRefresh, pushToast }) {
           onClose={() => setConfigureOpen(false)}
           onSaved={() => {
             setConfigureOpen(false);
-            pushToast({ kind: "success", title: "Subsystem configured", detail: "Run Bootstrap to build the search index; results appear once it finishes." });
+            pushToast({ kind: "success", title: "Subsystem configured", detail: "Run Bootstrap to build the search index; results appear once it finishes" });
             onRefresh();
           }}
           pushToast={pushToast}
@@ -277,8 +277,8 @@ function ConfiguredCard({ config, onRefresh, pushToast }) {
       {!isRunning && (
         <Banner
           kind="warning"
-          title="Subsystem configured — bootstrap required"
-          detail="Bootstrap ingests existing entities (agents / graphs / collections / tools) into internal vector collections. First run can take 30–60s; the CDC worker keeps them in sync afterwards."
+          title="Subsystem configured: bootstrap required"
+          detail="Bootstrap ingests existing entities (agents / graphs / collections / tools) into internal vector collections. First run can take 30-60s; the CDC worker keeps them in sync afterwards."
         />
       )}
 
@@ -397,7 +397,7 @@ function ActiveCard({ config, onRefresh, pushToast }) {
 
   const bootstrapAgo = config.activated_at
     ? relativeTime((Date.now() - new Date(config.activated_at).getTime()) / 1000)
-    : "—";
+    : "";
 
   return (
     <>
@@ -626,7 +626,7 @@ function ConfigureModal({ existing, onClose, onSaved, pushToast }) {
   // collections and removes the config row) before swapping.
   // cross_encoder and mmr are reranking concerns and remain editable.
   const vectorSpaceLocked = !!existing?.activated_at;
-  const lockedHint = "Locked — deactivate the subsystem to change this. Existing embeddings are tied to this provider/model and can't be searched with a different one.";
+  const lockedHint = "Locked: deactivate the subsystem to change this. Existing embeddings are tied to this provider/model and can't be searched with a different one.";
 
   return (
     <Modal
@@ -653,7 +653,7 @@ function ConfigureModal({ existing, onClose, onSaved, pushToast }) {
           kind="info"
           icon="info"
           title="Vector-space fields are locked while active"
-          detail="The SSP, embedding provider, and embedding model can't change while the subsystem is active — existing embeddings are tied to them. Deactivate to swap: the config row is removed and the four reserved IC collections are dropped, so you'll re-bootstrap from scratch."
+          detail="The SSP, embedding provider, and embedding model can't change while the subsystem is active, existing embeddings are tied to them. Deactivate to swap: the config row is removed and the four reserved IC collections are dropped, so you'll re-bootstrap from scratch."
         />
       )}
       <div className="field">
@@ -696,7 +696,7 @@ function ConfigureModal({ existing, onClose, onSaved, pushToast }) {
       </div>
       {useMmr && (
         <div className="field" style={{ paddingLeft: 24}}>
-          <label className="field-label">lambda (0–1)</label>
+          <label className="field-label">lambda (0-1)</label>
           <input className="input" type="number" min={0} max={1} step={0.05} value={mmrLambda} onChange={(e) => setMmrLambda(e.target.value)} style={{ width: 100 }} />
         </div>
       )}
@@ -739,7 +739,7 @@ function ConfigureModal({ existing, onClose, onSaved, pushToast }) {
 function ConfigKV({ config }) {
   return (
     <dl className="kv" style={{ gridTemplateColumns: "200px 1fr" }}>
-      <dt>search provider</dt><dd className="mono">{config.search_provider_id || <span className="muted">—</span>}</dd>
+      <dt>search provider</dt><dd className="mono">{config.search_provider_id || ""}</dd>
       <dt>embedding provider</dt><dd className="mono">{config.embedding_provider_id}</dd>
       <dt>embedding model</dt><dd className="mono">{config.embedding_model}</dd>
       <dt>MMR</dt><dd>{config.mmr ? <span className="mono">λ={config.mmr.lambda}</span> : <span className="muted">disabled</span>}</dd>
@@ -834,7 +834,7 @@ function BootstrapProgressPanel({ status }) {
 
         <div className="muted text-sm mt-3" style={{ fontSize: 11 }}>
           Bootstrap runs in a background task on the server. You can navigate
-          away from this page — progress will resume here when you return.
+          away from this page, progress will resume here when you return.
         </div>
       </div>
     </div>

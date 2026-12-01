@@ -98,7 +98,7 @@ function SV_ServicesList() {
         <input
           className="input"
           aria-label="Filter services"
-          placeholder="Filter services…"
+          placeholder="Filter services"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           style={{ maxWidth: 260 }}
@@ -277,8 +277,8 @@ function SV_ServiceModal({ existing, onClose, onSaved }) {
             onChange={(e) => setViewerAuth(e.target.value)}
             data-testid="service-auth-select"
           >
-            <option value="console">console — login required</option>
-            <option value="none">none — anonymous viewing</option>
+            <option value="console">console: login required</option>
+            <option value="none">none: anonymous viewing</option>
           </select>
         </label>
         {error && (
@@ -470,7 +470,7 @@ function SV_ServiceDetail({ serviceId }) {
                         <td className="mono">v{v.version}</td>
                         <td className="mono">{Object.keys(v.files || {}).length}</td>
                         <td className="mono text-sm">
-                          {(v.functions || []).map((f) => f.name).join(", ") || "—"}
+                          {(v.functions || []).map((f) => f.name).join(", ") || ""}
                         </td>
                         <td>
                           {active

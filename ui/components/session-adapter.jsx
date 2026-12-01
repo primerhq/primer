@@ -232,7 +232,7 @@ function SA_reducedInputNote(r) {
 
 // Divider label for the four kinds SA_KIND_TO_TRANSCRIPT maps to "divider".
 // invocation_divider (written by reset_session on ENDED->CREATED re-open,
-// payload: {invocation: N}) renders "— invocation N —"; graph_transition
+// payload: {invocation: N}) renders "invocation N"; graph_transition
 // (node ENTER/EXIT, payload: {node_id, node_kind, phase, status}) renders
 // "<node_id> · <phase>".
 function SA_dividerLabel(rec) {
@@ -240,37 +240,37 @@ function SA_dividerLabel(rec) {
     var p = rec.payload || {};
     var from = p.replaced_from_seq;
     var base = from == null
-      ? "\u2014 history compacted"
-      : "\u2014 history compacted from #" + from;
+      ? "history compacted"
+      : "history compacted from #" + from;
     // The summariser's own call overflowed and it was retried on a smaller
     // input (primer/agent/summary_input.py): its summary is of less than the
     // whole span, which an ordinary compaction divider would not say.
-    return base + SA_reducedInputNote(p.summary_input_reduced) + " \u2014";
+    return base + SA_reducedInputNote(p.summary_input_reduced);
   }
   if (rec.kind === "rewind_marker") {
     var rp = rec.payload || {};
-    return "— rewound, later turns discarded (kept up to #"
-      + rp.to_seq + ") —";
+    return "rewound, later turns discarded (kept up to #"
+      + rp.to_seq + ")";
   }
   if (rec.kind === "invocation_divider") {
     var n = (rec.payload && rec.payload.invocation) || 1;
-    return "— invocation " + n + " —";
+    return "invocation " + n;
   }
   if (rec.kind === "pause_superseded") {
     var sp = rec.payload || {};
     if (sp.action === "cleared") {
-      return "— pause cleared by a new message —";
+      return "pause cleared by a new message";
     }
     if (sp.action === "queued") {
-      return "— session is paused: automated message queued, pause kept —";
+      return "session is paused: automated message queued, pause kept";
     }
     if (sp.action === "dropped") {
       var gone = String(sp.text || "");
       if (gone.length > 80) gone = gone.slice(0, 80) + "…";
-      return "— queued message dropped (" + (sp.reason || "queue full")
-        + "): " + gone + " —";
+      return "queued message dropped (" + (sp.reason || "queue full")
+        + "): " + gone;
     }
-    return "— pause superseded —";
+    return "pause superseded";
   }
   var p = rec.payload || {};
   return (p.node_id || "node") + " · " + (p.phase || "");

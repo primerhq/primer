@@ -197,7 +197,7 @@ function SH_ActivityPanel() {
             <span>
               {olderCursor != null
                 ? "No matching events in the part of the log read so far; Load older reads further back."
-                : "No events in this window."}
+                : "No events in this window"}
             </span>
             <button type="button" className="sh-verb" onClick={refresh}>
               Refresh
@@ -353,7 +353,7 @@ function SH_EventSubscriptionsTable() {
                         title="System-managed: edits refused server-side, pause refused here too">
                         managed
                       </span>
-                    ) : <span className="muted">—</span>}
+                    ) : ""}
                   </td>
                   <td style={{ textAlign: "right" }}>
                     <button type="button" className="sh-verb"

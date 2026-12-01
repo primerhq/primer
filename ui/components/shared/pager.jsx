@@ -147,10 +147,10 @@
 
     const rangeText =
       p.total != null
-        ? p.rangeStart + "–" + p.rangeEnd + " of " + p.total
+        ? p.rangeStart + "-" + p.rangeEnd + " of " + p.total
         : count === 0
           ? "0"
-          : p.rangeStart + "–" + p.rangeEnd;
+          : p.rangeStart + "-" + p.rangeEnd;
 
     return (
       <div className={"list-pager " + className} data-testid="pager">

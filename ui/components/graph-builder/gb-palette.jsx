@@ -133,7 +133,7 @@ function GB_AddStepPalette(props) {
             autoFocus
             value={query}
             onChange={(e) => { setQuery(e.target.value); setCursor(0); }}
-            placeholder={stage === "purpose" ? "What should happen next?" : "Pick the reference…"}
+            placeholder={stage === "purpose" ? "What should happen next?" : "Pick the reference"}
             disabled={stage !== "purpose"}
             style={{
               flex: 1, background: "transparent", border: "none", outline: "none",
@@ -265,12 +265,12 @@ function GB_PaletteReference({ purpose, draft, tools, catalogue, afterNodeId, on
           path="/agents"
           value={ref}
           onChange={setRef}
-          placeholder="Search agents…"
+          placeholder="Search agents"
           testid="gb-agent-picker"
         />
       ) : null}
       {purpose.kind === "graph" ? (
-        <EntityPicker path="/graphs" value={ref} onChange={setRef} placeholder="Search graphs…" testid="gb-graph-picker" />
+        <EntityPicker path="/graphs" value={ref} onChange={setRef} placeholder="Search graphs" testid="gb-graph-picker" />
       ) : null}
       {purpose.kind === "tool_call" ? (
         <GB_ToolPicker tools={tools} catalogue={catalogue} value={ref} onChange={setRef} />
@@ -368,7 +368,7 @@ function GB_ToolPicker({ tools, value, onChange, catalogue, readOnly }) {
       <input aria-label="Search tools" ref={searchRef}
         value={q}
         onChange={(e) => setQ(e.target.value)}
-        placeholder="Search tools…"
+        placeholder="Search tools"
         style={{
           width: "100%", background: "var(--bg-1)", border: "none", borderBottom: "1px solid var(--border)",
           padding: "8px 10px", color: "var(--text)", fontSize: "var(--fs-12)", outline: "none",
@@ -377,7 +377,7 @@ function GB_ToolPicker({ tools, value, onChange, catalogue, readOnly }) {
       <div style={{ maxHeight: 200, overflow: "auto" }}>
         {!items.length ? (
           <div className="muted" style={{ padding: 10, fontSize: "var(--fs-12)" }}>
-            {loading ? "Loading tools…" : !have ? "No tools are available." : "No tools match."}
+            {loading ? "Loading tools…" : !have ? "No tools are available" : "No tools match"}
           </div>
         ) : null}
         {items.slice(0, 60).map((t) => (

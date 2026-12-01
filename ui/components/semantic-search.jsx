@@ -116,7 +116,7 @@ function SSP_TestConnectBox({ form, isLance, includeAdvanced }) {
           model list (unlike the LLM/embedding families' probe panel). */}
       <div className="banner banner-info" style={{ fontSize: 12, padding: "6px 10px", marginBottom: 8 }}>
         <Icon name="info" size={11} className="ico" />
-        <div>test-connect available — this kind reports reachability, not a model list.</div>
+        <div>test-connect available: this kind reports reachability, not a model list.</div>
       </div>
       <div className="row" style={{ gap: 8, alignItems: "center" }}>
         <Btn kind="ghost" size="sm" disabled={busy} onClick={run}
@@ -253,7 +253,7 @@ function SSPListPage({ onOpen, pushToast }) {
             <input
               className="input"
               aria-label="Filter providers"
-              placeholder="Filter providers…"
+              placeholder="Filter providers"
               value={textQuery}
               onChange={(e) => setTextQuery(e.target.value)}
               onFocus={() => { filterFocused.current = true; }}
@@ -294,7 +294,7 @@ function SSPListPage({ onOpen, pushToast }) {
                 title={p.id}
                 subtitle={p.config?.hostname || ""}
                 pill={<BackendBadge kind={p.provider} />}
-                meta={`${p.config?.db_schema || "public"} · ${p.config?.database || "—"}${window.SHR_useBadge(p.access) ? " · " + window.SHR_useBadge(p.access) : ""}`}
+                meta={`${p.config?.db_schema || "public"} · ${p.config?.database || ""}${window.SHR_useBadge(p.access) ? " · " + window.SHR_useBadge(p.access) : ""}`}
                 onClick={() => openRow(p.id)}
               />
             )}
@@ -315,7 +315,7 @@ function SSPListPage({ onOpen, pushToast }) {
               <tbody>
                 {filtered.length === 0 ? (
                   <tr><td colSpan={6} className="muted text-sm" style={{ padding: 20, textAlign: "center" }}>
-                    No providers match the current filter{textQuery ? ` "${textQuery}"` : ""}.
+                    No providers match the current filter{textQuery ? ` "${textQuery}"` : ""}
                     {" · "}<a
                       onClick={() => { setTextQuery(""); setBackendFilter(""); }}
                       style={{ cursor: "pointer", color: "var(--accent)" }}
@@ -337,11 +337,11 @@ function SSPListPage({ onOpen, pushToast }) {
                     </td>
                     <td><BackendBadge kind={p.provider} /></td>
                     <td className="mono muted text-sm">
-                      {p.config?.hostname || "—"}
+                      {p.config?.hostname || ""}
                       {p.config?.port ? <span style={{ color: "var(--text-4)" }}>:{p.config.port}</span> : null}
                     </td>
                     <td className="mono muted text-sm">{p.config?.db_schema || "public"}</td>
-                    <td className="mono muted text-sm">{p.config?.database || "—"}</td>
+                    <td className="mono muted text-sm">{p.config?.database || ""}</td>
                     <td style={{ textAlign: "right", paddingRight: 12 }}>
                       <Icon name="chevron-right" size={12} className="muted" />
                     </td>
@@ -887,7 +887,7 @@ function SSPDetail({ sspId, pushToast, onBack, onDeleted }) {
       },
       onError: (err) => {
         if (err?.status === 409) {
-          setDeleteError(err.detail || "Cannot delete — referenced by a Collection.");
+          setDeleteError(err.detail || "Cannot delete: referenced by a Collection.");
         } else {
           setShowDelete(false);
           _sspToastErr(pushToast, "Delete failed")(err);
@@ -1028,11 +1028,11 @@ function SSPDetail({ sspId, pushToast, onBack, onDeleted }) {
         >
           {deleteError ? (
             <>
-              <strong style={{ color: "var(--red)" }}>409 Conflict</strong> — {deleteError}
+              <strong style={{ color: "var(--red)" }}>409 Conflict</strong>: {deleteError}
             </>
           ) : collectionsState === "stuck" ? (
             <div data-testid="ssp-delete-collections-unknown">
-              Couldn't check whether any collections reference this provider — the check has
+              Couldn't check whether any collections reference this provider: the check has
               failed repeatedly. Deletion is disabled until this is confirmed.{" "}
               <Btn size="sm" icon="refresh" onClick={collections.refetch}>Retry</Btn>
             </div>
@@ -1123,7 +1123,7 @@ function SSPConfig({ p }) {
   // shape visible (operators can copy-paste into a debug ticket).
   return (
     <div>
-      <div className="muted text-sm mb-2">Server returns this redacted config — the password is never sent over the wire.</div>
+      <div className="muted text-sm mb-2">Server returns this redacted config. The password is never sent over the wire.</div>
       <div className="code-block" style={{ maxHeight: 360, overflow: "auto", whiteSpace: "pre", fontFamily: "var(--font-mono, monospace)", fontSize: 12 }}>
         {JSON.stringify({ id: p.id, provider: p.provider, config: p.config }, null, 2)}
       </div>
@@ -1160,9 +1160,9 @@ function SSPCollections({ collections, sspId, state, error, onRetry }) {
         {collections.map((c) => (
           <tr key={c.id}>
             <td className="mono">{c.id}</td>
-            <td className="muted">{c.description || c.desc || <span style={{ color: "var(--text-4)" }}>—</span>}</td>
+            <td className="muted">{c.description || c.desc || ""}</td>
             <td className="mono muted text-sm">
-              {c.embedding_provider_id || c.embedding_provider || "—"}
+              {c.embedding_provider_id || c.embedding_provider || ""}
               {(c.embedding_model || c.model) ? (
                 <span style={{ color: "var(--text-4)" }}> · {c.embedding_model || c.model}</span>
               ) : null}

@@ -9,9 +9,9 @@
 const TR_SLUG_RE = /^[a-z][a-z0-9-]{1,63}$/;
 
 const TR_CATCHUP_OPTIONS = [
-  { value: "one", label: "one — fire once for the most recent missed tick" },
-  { value: "all", label: "all — replay up to 64 missed ticks per claim (oldest first)" },
-  { value: "none", label: "none — drop missed ticks" },
+  { value: "one", label: "one: fire once for the most recent missed tick" },
+  { value: "all", label: "all: replay up to 64 missed ticks per claim (oldest first)" },
+  { value: "none", label: "none: drop missed ticks" },
 ];
 
 // Fallback timezone list used when Intl.supportedValuesOf("timeZone") is
@@ -105,7 +105,7 @@ function TR_autoSlug(str) {
 // Relative-time formatter for next/last fire timestamps. Returns a short
 // string like "in 2h" / "5m ago" / "—" for null.
 function TR_relTime(iso) {
-  if (!iso) return "—";
+  if (!iso) return "";
   const t = typeof iso === "string" ? Date.parse(iso) : (iso instanceof Date ? iso.getTime() : NaN);
   if (!Number.isFinite(t)) return iso;
   const diffMs = t - Date.now();
@@ -233,7 +233,7 @@ function TR_CopyButton({ text, label, testId }) {
   };
   return (
     <Btn size="sm" kind="ghost" icon={copied ? "check" : "copy"} onClick={copy} data-testid={testId}>
-      {copied ? "Copied!" : (label || "Copy")}
+      {copied ? "Copied" : (label || "Copy")}
     </Btn>
   );
 }
@@ -434,7 +434,7 @@ function TR_focusAfterRowGone(tr) {
 
 function TR_TriggerRow({ trigger, me, names, onOpen, onChanged }) {
   const { apiFetch } = window.primerApi;
-  const kind = trigger?.config?.kind || "—";
+  const kind = trigger?.config?.kind || "";
   const enabled = !!trigger.enabled;
   const [busy, setBusy] = React.useState(false);
 
@@ -628,7 +628,7 @@ const TR_KIND_OPTIONS = [
   {
     value: "scheduled",
     label: "Scheduled",
-    help: "Recurring cron expression evaluated in a chosen timezone.",
+    help: "Recurring cron expression evaluated in a chosen timezone",
   },
   {
     value: "webhook",
@@ -767,10 +767,10 @@ function TR_CreateTriggerDialog({ onClose, onCreated }) {
   };
 
   const stepTitle = step === 1
-    ? "Create trigger — Step 1: Kind"
+    ? "Create trigger, Step 1: Kind"
     : step === 2
       ? `Create trigger - Step 2: ${kind === "delayed" ? "Delay" : kind === "scheduled" ? "Schedule" : "Webhook"}`
-      : "Create trigger — Step 3: Details";
+      : "Create trigger, Step 3: Details";
 
   return (
     <Modal
@@ -1341,19 +1341,19 @@ function TR_SubTargetLabel({ sub }) {
   const cfg = sub?.config || {};
   const kind = cfg.kind;
   if (kind === "session_append") {
-    return <span className="mono">{cfg.session_id || "—"}</span>;
+    return <span className="mono">{cfg.session_id || ""}</span>;
   }
   if (kind === "agent_fresh_session") {
     return (
       <span className="mono" title={`workspace ${cfg.workspace_id || ""}`}>
-        {cfg.agent_id || "—"}
+        {cfg.agent_id || ""}
       </span>
     );
   }
   if (kind === "graph_fresh_session") {
     return (
       <span className="mono" title={`workspace ${cfg.workspace_id || ""}`}>
-        {cfg.graph_id || "—"}
+        {cfg.graph_id || ""}
       </span>
     );
   }
@@ -1365,7 +1365,7 @@ function TR_SubTargetLabel({ sub }) {
       </span>
     );
   }
-  return <span className="muted">—</span>;
+  return <span className="muted"></span>;
 }
 
 // ============================================================================
@@ -1497,7 +1497,7 @@ function TR_SubscriptionsPanel({ trigger, subs, onChanged, onAdd, onEdit, ro }) 
             </thead>
             <tbody>
               {subs.map((sub) => {
-                const kind = sub?.config?.kind || "—";
+                const kind = sub?.config?.kind || "";
                 const isDynamic = kind === "parked_session";
                 const rowBusy = busyId === sub.id;
                 return (
@@ -1563,7 +1563,7 @@ function TR_SubscriptionsPanel({ trigger, subs, onChanged, onAdd, onEdit, ro }) 
                           testId={`sub-row-${sub.id}-error`}
                         />
                       ) : (
-                        <span className="muted text-sm" style={{ fontSize: 11 }}>—</span>
+                        <span className="muted text-sm" style={{ fontSize: 11 }}></span>
                       )}
                     </td>
                     <td style={{ padding: "8px 12px", textAlign: "right", whiteSpace: "nowrap" }}>
@@ -1764,7 +1764,7 @@ function TR_TriggerDetail({ id }) {
   }
 
   const t = detail.data;
-  const kind = t?.config?.kind || "—";
+  const kind = t?.config?.kind || "";
   const subItems = subs.data?.items ?? [];
   // The level rule of the buttons, one decision (TR_writeGates, top of this file).
   const gates = TR_writeGates(access.data?.your_level);
@@ -1846,7 +1846,7 @@ function TR_TriggerDetail({ id }) {
             <dt>Slug</dt>
             <dd className="mono">{t.slug}</dd>
             <dt>Name</dt>
-            <dd>{t.name || <span className="muted">—</span>}</dd>
+            <dd>{t.name || ""}</dd>
             <dt>Kind</dt>
             <dd className="mono">{kind}</dd>
             <dt>Runs as</dt>
@@ -1864,21 +1864,21 @@ function TR_TriggerDetail({ id }) {
             {kind === "scheduled" && (
               <>
                 <dt>Cron</dt>
-                <dd className="mono">{t.config?.cron || "—"}</dd>
+                <dd className="mono">{t.config?.cron || ""}</dd>
                 <dt>Timezone</dt>
-                <dd className="mono">{t.config?.timezone || "—"}</dd>
+                <dd className="mono">{t.config?.timezone || ""}</dd>
                 <dt>Catchup</dt>
-                <dd className="mono">{t.config?.catchup || "—"}</dd>
+                <dd className="mono">{t.config?.catchup || ""}</dd>
               </>
             )}
             {kind === "channel" && (
               <>
                 <dt data-testid="tr-detail-channel">Channel binding</dt>
                 <dd className="mono">
-                  {t.config?.provider_id || "—"}{t.config?.channel_id ? " / " + t.config?.channel_id : ""}
+                  {t.config?.provider_id || ""}{t.config?.channel_id ? " / " + t.config?.channel_id : ""}
                 </dd>
                 <dt>Interactive</dt>
-                <dd>{t.config?.interactive ? "on — the run's result posts back into the channel" : "off"}</dd>
+                <dd>{t.config?.interactive ? "on: the run's result posts back into the channel" : "off"}</dd>
               </>
             )}
             {kind === "webhook" && (() => {
@@ -1988,7 +1988,7 @@ function TR_TriggerDetail({ id }) {
                     )}
                   </dd>
                   <dt data-testid="tr-detail-wh-interactive">Interactive</dt>
-                  <dd>{t.config?.interactive ? "on — a POST holds for the run's final text" : "off — 202 immediately"}</dd>
+                  <dd>{t.config?.interactive ? "on: a POST holds for the run's final text" : "off: 202 immediately"}</dd>
                   <dt data-testid="tr-detail-wh-wait">Wait bound</dt>
                   <dd className="mono">{t.config?.wait_timeout_seconds ?? 60}s</dd>
                 </>
@@ -2142,7 +2142,7 @@ function TR_TriggerDetail({ id }) {
                           }}
                         >{label}</span>
                         <span className="mono muted" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                          {r.subscription_id || "—"}
+                          {r.subscription_id || ""}
                         </span>
                         <span style={{ flex: 1 }} />
                         {r.artefact_id && (
@@ -2447,7 +2447,7 @@ function TR_SubscriptionDialog({ triggerId, mode, initial, onClose, onSaved }) {
     >
       <div data-testid="tr-sub-dialog">
         {/* Kind picker — create mode only; locked in edit mode. */}
-        <FormField label="Kind" hint={isEdit ? "locked \u2014 config is immutable" : undefined}>
+        <FormField label="Kind" hint={isEdit ? "locked: config is immutable" : undefined}>
           {isEdit ? (
             <div className="mono" style={{ padding: "6px 8px", border: "1px solid var(--border)", borderRadius: 4, background: "var(--bg-1)" }}>
               {kind}
@@ -2609,7 +2609,7 @@ function TR_SubscriptionDialog({ triggerId, mode, initial, onClose, onSaved }) {
             rows={5}
             placeholder={kind === "graph_fresh_session"
               ? '{"task": "Fired at {{ fired_at }}"}'
-              : 'Heads up — trigger {{ trigger_slug }} fired at {{ fired_at }}.'}
+              : 'Heads up: trigger {{ trigger_slug }} fired at {{ fired_at }}.'}
             style={{ width: "100%", resize: "vertical" }}
           />
           <div className="field-help muted text-sm" style={{ marginTop: 4 }}>
@@ -2628,7 +2628,7 @@ function TR_SubscriptionDialog({ triggerId, mode, initial, onClose, onSaved }) {
                 checked={parallelism === "skip"}
                 onChange={() => setParallelism("skip")}
               />
-              <span><span className="mono">skip</span> — no-op if the previous fire&apos;s unit is still in-flight</span>
+              <span><span className="mono">skip</span>: no-op if the previous fire&apos;s unit is still in-flight</span>
             </label>
             <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
               <input
@@ -2638,7 +2638,7 @@ function TR_SubscriptionDialog({ triggerId, mode, initial, onClose, onSaved }) {
                 checked={parallelism === "queue"}
                 onChange={() => setParallelism("queue")}
               />
-              <span><span className="mono">queue</span> — always fire</span>
+              <span><span className="mono">queue</span>: always fire</span>
             </label>
           </div>
         </FormField>
@@ -2767,7 +2767,7 @@ function TR_HmacSecretDialog({ triggerId, config, onClose, onSaved }) {
             className="input mono"
             value={secret}
             onChange={(e) => setSecret(e.target.value)}
-            placeholder="Enter a strong secret…"
+            placeholder="Enter a strong secret"
             style={{ width: "100%" }}
             autoComplete="new-password"
             data-testid="tr-hmac-secret-input"

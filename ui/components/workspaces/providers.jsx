@@ -108,7 +108,7 @@ function WorkspaceProvidersPage({ pushToast, onOpen }) {
         ) : isMobile ? (
           <CardList
             items={items}
-            empty="No workspace providers."
+            empty="No workspace providers"
             renderCard={(p) => (
               <Card
                 title={p.id}
