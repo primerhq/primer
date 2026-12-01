@@ -15,7 +15,7 @@ An hourly scheduled trigger starts a fresh agent session in a git workspace. The
 - A GitHub MCP server configured and reachable. The agent's `tools` list names the server's pull request tools as scoped ids.
 - A workspace provider id. `workspaces__list_workspace_provider_choices` answers the ids and kinds you may use.
 - A ModelProfile for the agent's model, such as `anthropic-1--claude-sonnet-4-6` ([model profiles](providers/model-profiles)).
-- `system__create_agent` and `trigger__create` are approval-gated by default: in a session each call parks until a person approves it; over MCP the call is refused unless an operator retunes the gate ([roles and approvals](start-here/roles-and-approvals)).
+- `system__create_agent` and `trigger__create` ship an approval gate, seeded disabled (no tool is approval-gated by default): while the operator has enabled it, a session call parks until a person approves it, and over MCP the call is refused ([roles and approvals](start-here/roles-and-approvals)).
 
 ## Steps
 
@@ -33,7 +33,7 @@ Response:
 {"id": "pr-reviewer"}
 ```
 
-The call parks for approval in a session. The `tools` names are scoped ids on the GitHub MCP server: the toolset id is that server's toolset id, and the tool names are the server's.
+While the gate it ships is enabled, the call parks for approval in a session. The `tools` names are scoped ids on the GitHub MCP server: the toolset id is that server's toolset id, and the tool names are the server's.
 
 ### 2. Create the git-enabled workspace template
 
@@ -81,7 +81,7 @@ Response:
 {"id": "tr-5b8d2c7e9f31", "slug": "pr-review-hourly"}
 ```
 
-`0 * * * *` fires at the top of every hour in `UTC`. A time without a zone is read as UTC, so write the zone you mean. `catchup: one` runs only the most recent missed tick after downtime, so no burst of review runs. The call parks for approval in a session.
+`0 * * * *` fires at the top of every hour in `UTC`. A time without a zone is read as UTC, so write the zone you mean. `catchup: one` runs only the most recent missed tick after downtime, so no burst of review runs. While the gate it ships is enabled, the call parks for approval in a session.
 
 ### 5. Attach the fresh-session subscription
 

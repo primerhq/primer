@@ -9,7 +9,8 @@ The table below is every tool that creates, updates or deletes an agent, a graph
 reads the live listings of those toolsets, so a new door fails it until it is in the table and gated). Each is called directly through the tool
 manager and through ``system__call_tool``, on SQLite (whose ``find`` honours the predicate, so a lookup under the wrong key cannot pass), in two
 worlds: a FRESH install (the ensure pass seeds every policy) and an UPGRADED one (it has only the nine crud policies the old seed wrote; the boot
-runs the migrations, then the ensure pass). Every call must park on the seeded policy of its own key before anything is written.
+runs the migrations, then the ensure pass). Every shipped row seeds disabled, so the park test turns its own row on first; every call must then
+park on the enabled policy of its own key before anything is written.
 """
 
 from __future__ import annotations
@@ -126,6 +127,12 @@ async def _world(tmp_path: Path, kind: str):
 async def test_every_door_to_a_platform_write_parks_on_its_seeded_gate(tmp_path, kind, toolset_id, tool_name, arguments, door):
     sp, registry, toolsets, resolver = await _world(tmp_path, kind)
     try:
+        # No tool is approval-gated by default (the shipped rows seed disabled); the park this test
+        # proves is put on first, on the row of the write under test.
+        store = sp.get_storage(ToolApprovalPolicy)
+        row = await store.get(default_policy_id(toolset_id, tool_name))
+        assert row is not None and row.enabled is False
+        await store.update(row.model_copy(update={"enabled": True}))
         manager = ToolExecutionManager.for_workspace(
             toolset_providers=toolsets, session=_Session(), approval_resolver=resolver, provider_registry=registry,
             tools=["system__call_tool", *(f"{t}__{n}" for t, n, _ in WRITES)], initiated_by=USER,

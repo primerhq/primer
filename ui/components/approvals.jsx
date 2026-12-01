@@ -95,6 +95,12 @@ function AP_NewPolicyModal({ onClose, pushToast, existing }) {
   // create mode while pre-filling the (toolset, tool) pair.
   const isEdit = !!(existing && existing.id);
   const { useResource, useMutation, apiFetch } = window.primerApi;
+  // The row's in-force flag: created policies default to enabled; an edited
+  // row keeps its stored value, visible and changeable (the shipped default
+  // gates seed disabled, so this is how an operator turns one back on).
+  const [enabled, setEnabled] = React.useState(
+    existing && typeof existing.enabled === "boolean" ? existing.enabled : true
+  );
   const [type, setType] = React.useState(existing?.approval?.type || "required");
   const [id, setId] = React.useState(existing?.id || "");
   const [toolsetId, setToolsetId] = React.useState(existing?.toolset_id || "workspaces");
@@ -229,9 +235,9 @@ function AP_NewPolicyModal({ onClose, pushToast, existing }) {
       id: isEdit ? existing.id : id.trim(),
       toolset_id: toolsetId.trim(),
       tool_name: toolName.trim(),
-      // PUT-replace: preserve the toggle state when editing; create
-      // defaults to enabled.
-      enabled: isEdit ? !!existing.enabled : true,
+      // The toggle above owns the flag (create defaults to enabled, edit
+      // starts from the stored value).
+      enabled,
       approval,
       ...(timeoutSec ? { timeout_seconds: Number(timeoutSec) } : {}),
       // PUT-replace semantics: omitting approvers on an "anyone" save
@@ -285,6 +291,18 @@ function AP_NewPolicyModal({ onClose, pushToast, existing }) {
         </>
       }
     >
+      <div className="field">
+        <label className="field-label">
+          <input
+            type="checkbox"
+            checked={enabled}
+            onChange={(e) => setEnabled(e.target.checked)}
+            data-testid="approval-policy-enabled"
+          />{" "}
+          enabled <span className="hint">off: the tool runs without approval</span>
+        </label>
+      </div>
+
       <div className="field">
         <label className="field-label">approval type</label>
         <div className="chip-group">

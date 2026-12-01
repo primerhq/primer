@@ -102,7 +102,14 @@ async def test_generated_shipped_write_gates_park_before_dispatch_and_bind_exact
     provider = await owned(app, cast)
     app.state.provider_registry.install_generated_api_toolsets({"collections_api": provider})
     await ensure_crud_approval_policies(app.state.storage_provider)
-    resolver = ApprovalResolver(storage=app.state.storage_provider.get_storage(ToolApprovalPolicy))
+    # The shipped row seeds disabled (no tool is approval-gated by default); the park this
+    # journey proves is put on first.
+    store = app.state.storage_provider.get_storage(ToolApprovalPolicy)
+    row = await store.get(default_policy_id("collections_api", name))
+    assert row is not None and row.enabled is False
+    row.enabled = True
+    await store.update(row)
+    resolver = ApprovalResolver(storage=store)
     manager = ToolExecutionManager.for_workspace(
         toolset_providers={"system": app.state.system_toolset, "collections_api": provider}, session=_Session(),
         approval_resolver=resolver, provider_registry=app.state.provider_registry,

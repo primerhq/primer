@@ -1,4 +1,4 @@
-"""S5 P1: every crud tool, and every other door to the same writes (audit G6-1), is approval-gated by default, and stays operator-editable."""
+"""S5 P1: every crud tool, and every other door to the same writes (audit G6-1), ships an approval gate seeded disabled, and stays operator-editable."""
 from __future__ import annotations
 
 from primer.agent.approval import ApprovalResolver
@@ -37,32 +37,34 @@ async def test_seeds_one_policy_per_default_gated_tool(fake_storage_provider):
     store = fake_storage_provider.get_storage(ToolApprovalPolicy)
     parked_gate = await store.get(default_policy_id(*parked_priority))
     assert (parked_gate.toolset_id, parked_gate.tool_name) == parked_priority
-    assert parked_gate.enabled is True and parked_gate.approval.type.value == "required"
+    assert parked_gate.enabled is False and parked_gate.approval.type.value == "required"
     assert parked_gate.approvers is None
     for name in ("acknowledge_welcome", "reopen_welcome"):
         welcome_gate = await store.get(default_policy_id("auth", name))
-        assert welcome_gate.enabled is True
+        assert welcome_gate.enabled is False
         assert welcome_gate.approval.type.value == "required"
         assert welcome_gate.approvers is None, "a user's own welcome uses the ordinary user-tier gate"
     twin = await store.get(default_policy_id("system", "update_agent"))
-    assert (twin.toolset_id, twin.tool_name, twin.enabled, twin.approval.type.value) == ("system", "update_agent", True, "required")
+    assert (twin.toolset_id, twin.tool_name, twin.enabled, twin.approval.type.value) == ("system", "update_agent", False, "required")
     assert len(CRUD_GATED_TOOL_NAMES) == 8
     assert len(CRUD_TWINS) == 9
     assert len(ADMIN_GATES) == 12
     assert len(DEFAULT_GATED_TOOLS) == len(set(created)) == 154 + 1
     for (toolset_id, tool_name), shipped in ADMIN_GATES.items():
         row = await store.get(default_policy_id(toolset_id, tool_name))
-        assert (row.toolset_id, row.tool_name, row.enabled, row.approval) == (toolset_id, tool_name, True, shipped)
+        assert (row.toolset_id, row.tool_name, row.enabled, row.approval) == (toolset_id, tool_name, False, shipped)
         assert row.approvers is not None and row.approvers.model_dump() == ADMIN_ONLY_SPEC, "an admin-tier gate is decided by an admin only"
     for toolset_id, tool_name in (*(("crud", n) for n in CRUD_GATED_TOOL_NAMES), *CRUD_TWINS):
-        assert (await store.get(default_policy_id(toolset_id, tool_name))).approvers is None, "the construction gates keep anyone"
+        row = await store.get(default_policy_id(toolset_id, tool_name))
+        assert row.enabled is False, "a fresh seed leaves every construction gate disabled"
+        assert row.approvers is None, "the construction gates keep anyone"
     toolset_gate = await store.get(default_policy_id("system", "create_toolset"))
     assert toolset_gate.approval == PolicyApprovalConfig(policy=HOST_CODE_TOOLSET_POLICY)
     store = fake_storage_provider.get_storage(ToolApprovalPolicy)
     row = await store.get(crud_policy_id("create_agent"))
     assert row.toolset_id == "crud"
     assert row.tool_name == "create_agent"
-    assert row.enabled is True
+    assert row.enabled is False
     assert row.approval.type.value == "required"
 
 
@@ -81,12 +83,19 @@ async def test_an_operator_relaxation_survives_the_next_pass(fake_storage_provid
     assert (await store.get(crud_policy_id("create_agent"))).enabled is False
 
 
-async def test_the_resolver_finds_the_seeded_gate(fake_storage_provider):
+async def test_the_resolver_skips_the_seeded_gate_until_an_operator_enables_it(fake_storage_provider):
+    """A shipped row seeds disabled: the resolver finds no gate until an operator turns the row on, and then the tuned gate is what parks."""
+    store = fake_storage_provider.get_storage(ToolApprovalPolicy)
     await ensure_crud_approval_policies(fake_storage_provider)
     resolver = ApprovalResolver(
-        storage=fake_storage_provider.get_storage(ToolApprovalPolicy),
+        storage=store,
+        cache_ttl_seconds=0.0,
     )
-    found = await resolver.find(toolset_id="crud", tool_name="create_agent")
+    assert await resolver.find(toolset_id="crud", tool_name="create_agent") is None, "a disabled shipped row parks nothing"
+    row = await store.get(crud_policy_id("create_agent"))
+    row.enabled = True
+    await store.update(row)
+    found = await ApprovalResolver(storage=store, cache_ttl_seconds=0.0).find(toolset_id="crud", tool_name="create_agent")
     assert found is not None and found.approval.type.value == "required"
 
 

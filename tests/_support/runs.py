@@ -322,10 +322,9 @@ async def wait_completed_approving(
 ) -> tuple[dict, int]:
     """:func:`wait_completed`, approving every approval gate the session parks on meanwhile; returns the last row and how many gates it approved.
 
-    The seeded policies gate every create, update and delete of an agent, a graph or a trigger, whichever door the call takes (the ``crud`` tools,
-    their ``system`` and ``trigger`` twins, ``system__call_tool``; audit G6-1), so a journey whose scripted agent makes one of those writes parks on
-    its gate before the write runs. A gate is approved through the respond route with its ``gate_id``; a respond that finds the gate already
-    decided (404, or 409 for a gate replaced meanwhile) is not counted.
+    A journey whose scripted agent makes a write whose approval policy is enabled parks on its gate before the write runs (the shipped gate rows
+    seed disabled; ``enable_shipped_gate`` or an operator's own policy is what puts one on). A gate is approved through the respond route with its
+    ``gate_id``; a respond that finds the gate already decided (404, or 409 for a gate replaced meanwhile) is not counted.
 
     A gate is answered once: the poller keeps the gates it answered (``tool_call_id`` with ``gate_id``: the provider id alone repeats across
     rounds, a gate id does not) and skips one served again (ticket 01a16ca6: the pending read served a decided gate until a worker claimed the
@@ -359,6 +358,31 @@ async def wait_completed_approving(
                     return last, approvals
         await asyncio.sleep(interval_s)
     return last, approvals
+
+
+async def enable_shipped_gate(client: httpx.AsyncClient, toolset_id: str, tool_name: str):
+    """Turn the shipped approval policy row of a default-gated tool back on; return an async restore.
+
+    The shipped rows seed disabled (no tool is approval-gated by default), so a journey that needs the
+    write to park enables the deterministic shipped row (at most one policy per tool: a second row is a
+    conflict, and the operator's own row is restored instead of created) and invalidates the resolver's
+    cache. ``await restore()`` puts the stored row back and invalidates again.
+    """
+    from primer.bootstrap.seed import default_policy_id
+
+    policy_id = default_policy_id(toolset_id, tool_name)
+    got = await client.get(f"/v1/tool_approval_policies/{policy_id}")
+    assert got.status_code == 200, got.text
+    body = got.json()
+    put = await client.put(f"/v1/tool_approval_policies/{policy_id}", json={**body, "enabled": True})
+    assert put.status_code == 200, put.text
+    assert (await client.post("/v1/tool_approval_policies/invalidate")).status_code == 202
+
+    async def restore() -> None:
+        await client.put(f"/v1/tool_approval_policies/{policy_id}", json=body)
+        await client.post("/v1/tool_approval_policies/invalidate")
+
+    return restore
 
 
 async def wait_turn_advanced(

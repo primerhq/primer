@@ -96,6 +96,9 @@ def _policy(policy_id: str, toolset_id: str, tool_name: str, **fields: Any) -> T
 
 async def test_describe_a_gated_crud_tool(system_toolset, sp):
     await ensure_crud_approval_policies(sp)
+    # The shipped row seeds disabled; the gate this test describes is the operator's choice, put on first.
+    row = await sp.get_storage(ToolApprovalPolicy).get(crud_policy_id("create_agent"))
+    await sp.get_storage(ToolApprovalPolicy).update(row.model_copy(update={"enabled": True}))
     out = await _described(system_toolset, "crud", "create_agent")
     assert out["scoped_id"] == "crud__create_agent" and out["call"]["via"] == "call_tool"
     assert out["approval"] == {"gated": True, "type": "required", "policy_id": crud_policy_id("create_agent")}
@@ -189,6 +192,9 @@ async def test_the_gate_is_the_live_policy_not_the_shipped_default(system_toolse
     current = await store.get(crud_policy_id("update_agent"))
     await store.update(current.model_copy(update={"enabled": False}))
     assert (await _described(system_toolset, "crud", "update_agent"))["approval"] == {"gated": False}, "a disabled policy gates nothing"
+    # A shipped row seeds disabled; the answer reports the live row either way.
+    shipped = await store.get(crud_policy_id("create_agent"))
+    await store.update(shipped.model_copy(update={"enabled": True}))
     assert (await _described(system_toolset, "crud", "create_agent"))["approval"]["gated"] is True
 
 

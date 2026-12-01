@@ -818,12 +818,12 @@ def build_system_toolset(
                 list_filter=list_filter,
             )
         )
-    # The agent and graph writes here are gated by default like the crud tools they twin (audit G6-1), so their approval cards show what the crud
+    # The agent and graph writes here ship a gate, seeded disabled like the crud tools they twin (audit G6-1), so their approval cards show what the crud
     # tools' cards show. Function-local: primer.toolset.crud builds on this package's modules.
     from primer.toolset.crud import apply_twin_previews
 
     apply_twin_previews(SYSTEM_TOOLSET_ID, registry)
-    # The policy and toolset writes are gated by default too (ticket 01a16a29): their cards name the row and, for a toolset, what kind it is.
+    # The policy and toolset writes ship a seeded-disabled gate too (ticket 01a16a29): their cards name the row and, for a toolset, what kind it is.
     from primer.toolset.admin_gates import apply_admin_gate_previews
 
     apply_admin_gate_previews(SYSTEM_TOOLSET_ID, registry)

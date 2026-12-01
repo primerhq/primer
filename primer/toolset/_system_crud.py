@@ -1554,7 +1554,7 @@ def _call_tool_tool(
                 "passed through unchanged so you can act on them. The "
                 "tool runs as this run: one whose required role is above "
                 "this run's principal is refused with ``type=forbidden``. "
-                "If the dispatched tool has an approval policy, this call "
+                "If the dispatched tool has an approval policy that is enabled, this call "
                 "parks for approval just like a normal agent tool call. "
                 "The session file tools (``workspace__*``) and the client "
                 "tools are not reachable through it; call them directly. "
@@ -1572,7 +1572,7 @@ def _call_tool_tool(
                     returns="the dispatched tool's output and is_error",
                 )
             ],
-            # Still yielding (it parks for approval, and a pausing inner tool pauses through it), so it is never exposable over MCP
+            # Still yielding (it may park for approval, and a pausing inner tool pauses through it), so it is never exposable over MCP
             # (tests/mcp/test_required_role_completeness.py pins that).
             yields=True,
             # The door to every tool for a user-role run: the handler checks the INNER tool's role against the run's principal.

@@ -225,10 +225,10 @@ BUILDER_PROMPT: tuple[str, ...] = (
     "probe the database for the mechanism.",
     "You hold the core kit: your construction tools are reached through "
     "call_tool, naming the crud toolset and the tool by their scoped id as "
-    "the wiki documents them. They are approval-gated by default: a create "
-    "or update call pauses until an operator approves it. That is expected. "
-    "State plainly what you are about to create and why, then make the "
-    "call.",
+    "the wiki documents them. A write may be gated for approval if the "
+    "operator enabled a policy for it: when a call parks for approval, stop "
+    "and let a person decide, and never retry it. State plainly what you "
+    "are about to create and why, then make the call.",
     "A new agent needs: a precise description, a model profile, the "
     "smallest tool grant that does the job, and a system prompt that says "
     "what the agent is for and when to stop. Name tools by their scoped id "

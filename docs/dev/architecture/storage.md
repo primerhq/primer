@@ -594,6 +594,25 @@ stamped over a missing gate. Other storage failures likewise leave the version a
 migrations. Migration lock serialization is not an operator-write transaction;
 concurrent custom duplicate policies retain the resolver's fail-closed behavior.
 
+### Shipped-gate disabling migration
+
+`m036_default_gates_disabled.py` switches every shipped default tool approval
+gate off (no tool is approval-gated by default; the rows keep their ids, gate
+shapes and approvers, so an operator who enables one gets the tuned gate). It
+carries a frozen table of every shipped id - the deterministic
+`tool-approval-policy-<toolset>-<tool>` of each `DEFAULT_GATED_TOOLS` entry as
+it ships (the curated writes and the generated route-tool mutators, 155 rows),
+the retired `_system` spelling of the `system` tools (12 rows an older boot
+seeded under it), and the three harness lifecycle ids migration 16 created
+under the scoped tool names (migration 20 re-keyed the tool name but kept the
+id) - as `(policy_id, toolset_id, tool_name)` triples, and per entry sets
+`enabled=False` on a row whose stored key matches. A row under any other id is
+an operator policy and is never touched; a row sitting on a shipped id with a
+different `(toolset_id, tool_name)` key is an occupant and is left alone, a
+missing row is skipped, an already-disabled row is a no-op, and a concurrent
+writer wins, so a second run changes nothing. It is update-only, one row at a
+time, and stamps version 36 only after success.
+
 ## Dormant work-priority column
 
 `leases.work_priority` is an additive non-null integer with default zero and a

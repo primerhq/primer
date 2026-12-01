@@ -249,8 +249,8 @@ route's dependencies, role and access checks, RFC 7807 handlers and audit path
 then run. The trust marker is an object identity held only inside the process;
 request headers, cookies and loopback HTTP cannot forge it. Dispatch is
 non-recursive, bounded to 30 seconds and a 1 MiB response, and task cancellation
-propagates. Generated writes use the same shipped approval-policy defaults as
-curated writes; generated reads do not acquire a default gate.
+propagates. Generated writes use the same shipped approval-policy rows as
+curated writes (seeded disabled); generated reads do not acquire a default gate.
 This is separate from the invoker-mediated external-tool yield and resume
 contract in this document.
 

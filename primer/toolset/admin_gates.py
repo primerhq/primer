@@ -11,7 +11,8 @@ creator's) walked around the approval system:
 * :data:`HARNESS_LIFECYCLE`: harness install, sync and uninstall, which create, update and delete a bundle's agents, graphs, triggers and toolsets.
 
 :data:`ADMIN_GATES` maps each to the gate a fresh install ships: ``required``, except the two toolset writes, whose gate is the Rego policy
-:data:`HOST_CODE_TOOLSET_POLICY`. Each is decided by an admin only (``approvers`` = ``primer.session.approvers.ADMIN_ONLY_SPEC``, through
+:data:`HOST_CODE_TOOLSET_POLICY`. The shipped rows are seeded ``enabled=False`` (no tool is approval-gated by default; an operator enables
+the row when they want the gate, on the Approvals page or with ``system__update_tool_approval_policy``, and gets the tuned gate). Each is decided by an admin only (``approvers`` = ``primer.session.approvers.ADMIN_ONLY_SPEC``, through
 ``crud.shipped_approvers``): a person who may not make the write, or a chat-platform user primer cannot identify, cannot approve it. ``bootstrap/seed.py`` seeds them with the crud gates (``crud.DEFAULT_GATED_TOOLS`` lists every default gate);
 migration 16 gives an existing install the same rows, and migration 20 re-keys the harness lifecycle ones to the bare tool ids. The internal-collections
 writes are generated route tools: the generated half of the seed carries them at app build, and migration 33 re-stamps an install whose rows still carry

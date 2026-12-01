@@ -13,6 +13,7 @@ import pytest
 
 from tests._support.mock_llm import Rule
 from tests._support.runs import (
+    enable_shipped_gate,
     make_local_workspace,
     make_scripted_agent,
     start_agent_session,
@@ -83,14 +84,19 @@ async def test_call_tool_dispatch(authed_client, mock_llm, unique_suffix, tmp_pa
         ],
     )
     wid = await make_local_workspace(authed_client, suffix=unique_suffix, root=tmp_path)
-    sid = await start_agent_session(authed_client, workspace_id=wid, agent_id=agent["agent_id"])
-    # The inner system.create_agent is approval-gated by default whatever the
-    # door (audit G6-1): call_tool parks on its gate once, and only the
-    # approval lets the write through.
-    final, approvals = await wait_completed_approving(authed_client, sid)
-    assert final.get("session_state") == "parked" and approvals == 1, (final, approvals)
-    got = await authed_client.get(f"/v1/agents/{created}")
-    assert got.status_code == 200, got.text
+    # No tool is gated by default (the shipped rows seed disabled); the
+    # park this test proves is put on first, then restored.
+    restore = await enable_shipped_gate(authed_client, "system", "create_agent")
+    try:
+        sid = await start_agent_session(authed_client, workspace_id=wid, agent_id=agent["agent_id"])
+        # The inner system.create_agent meets the gate the test enabled (audit G6-1): call_tool parks on
+        # it once, and only the approval lets the write through.
+        final, approvals = await wait_completed_approving(authed_client, sid)
+        assert final.get("session_state") == "parked" and approvals == 1, (final, approvals)
+        got = await authed_client.get(f"/v1/agents/{created}")
+        assert got.status_code == 200, got.text
+    finally:
+        await restore()
 
 
 async def test_call_tool_refuses_an_admin_tool_for_a_user_run(authed_client, base_url, mock_llm, unique_suffix, tmp_path):
@@ -168,13 +174,19 @@ async def test_system_tools_manage_entities(authed_client, mock_llm, unique_suff
         ],
     )
     wid = await make_local_workspace(authed_client, suffix=unique_suffix, root=tmp_path)
-    sid = await start_agent_session(authed_client, workspace_id=wid, agent_id=agent["agent_id"])
-    # system__create_agent is approval-gated by default, like crud__create_agent
-    # (audit G6-1): the call parks once and the approval lets the write through.
-    final, approvals = await wait_completed_approving(authed_client, sid)
-    assert final.get("session_state") == "parked" and approvals == 1, (final, approvals)
-    got = await authed_client.get(f"/v1/agents/{new_agent_id}")
-    assert got.status_code == 200, got.text
+    # system__create_agent is not gated by default; the park this test
+    # proves is put on first, then restored.
+    restore = await enable_shipped_gate(authed_client, "system", "create_agent")
+    try:
+        sid = await start_agent_session(authed_client, workspace_id=wid, agent_id=agent["agent_id"])
+        # The call meets the gate the test enabled (audit G6-1): it parks
+        # once and the approval lets the write through.
+        final, approvals = await wait_completed_approving(authed_client, sid)
+        assert final.get("session_state") == "parked" and approvals == 1, (final, approvals)
+        got = await authed_client.get(f"/v1/agents/{new_agent_id}")
+        assert got.status_code == 200, got.text
+    finally:
+        await restore()
 
 
 def agent_provider(suffix: str) -> str:

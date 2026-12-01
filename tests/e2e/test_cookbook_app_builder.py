@@ -52,6 +52,7 @@ import pytest
 
 from tests._support.mock_llm import Rule
 from tests._support.runs import (
+    enable_shipped_gate,
     make_local_workspace,
     make_scripted_agent,
     wait_completed_approving,
@@ -147,7 +148,19 @@ async def test_app_builder_provisions_and_runs_mini_app(
 
     cleanup: list[str] = []
     trigger_id: str | None = None
+    restores: list = []
     try:
+        # No write is gated by default (the shipped gate rows seed disabled);
+        # the three parks this journey proves are put on first and restored
+        # in the cleanup below.
+        restores = [
+            await enable_shipped_gate(authed_client, toolset_id, tool_name)
+            for toolset_id, tool_name in (
+                ("system", "create_agent"),
+                ("system", "create_graph"),
+                ("trigger", "create"),
+            )
+        ]
         # --- Embedder + SSP so the built collection is real + searchable. ---
         r = await authed_client.post("/v1/ssp", json={"id": ssp_id, **_SSP})
         assert r.status_code in (201, 409), r.text
@@ -295,9 +308,9 @@ async def test_app_builder_provisions_and_runs_mini_app(
         # no autonomous override) now rests parked on a clean stop instead
         # of ending - unlike run_sid below, which is a trigger-fired GRAPH
         # session and stays autonomous/ends as before.
-        # system__create_agent, system__create_graph and trigger__create are
-        # approval-gated by default (audit G6-1): each parks once and is
-        # approved; the collection and document writes are not gated.
+        # system__create_agent, system__create_graph and trigger__create meet
+        # the gates the test enabled above (audit G6-1): each parks once and
+        # is approved; the collection and document writes are not gated.
         build_final, approvals = await wait_completed_approving(authed_client, build_sid, timeout_s=120)
         assert build_final.get("session_state") == "parked", (
             f"the builder agent did not finish provisioning the app: {build_final}"
@@ -426,6 +439,12 @@ async def test_app_builder_provisions_and_runs_mini_app(
         # the agent provisioned; then the embedder + SSP. Cleanup is wrapped so
         # a transient delete error never masks the test's real verdict.
         import contextlib
+
+        # The gates the journey enabled go back to the shipped state (off)
+        # before anything else is torn down.
+        for restore in reversed(restores):
+            with contextlib.suppress(Exception):
+                await restore()
 
         urls: list[str] = []
         if trigger_id is not None:

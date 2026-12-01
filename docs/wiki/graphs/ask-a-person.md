@@ -15,7 +15,7 @@ A graph can ask a person in the middle of a run. The question is a yielding tool
 
 ## How to
 
-1. Store the graph below, with real planner and deployer agents available to its execution principal. The create is approval-gated separately from the question the graph later asks.
+1. Store the graph below, with real planner and deployer agents available to its execution principal. The create carries its own approval gate (seeded disabled), separate from the question the graph later asks.
 2. Run it in a workspace session, observe the actual pending question, and answer through the existing authorized question surface. The run keeps status running with parked_status set while it waits; the pending question is the evidence of a park.
 3. Verify approve runs deployer and ends at end_ok; reject or timeout goes to end_no without deploying. A question is a person's decision, not an agent approving its own tool gate.
 

@@ -167,7 +167,9 @@ class Kind:
     rest_update: Callable[[dict], dict] = lambda row: {**row, "description": "edited"}  # noqa: E731
     rest_method: str = "put"  # the REST verb that edits the row (a workspace is only renamed: PATCH)
     mcp_update_tool: bool = True  # False: no MCP tool edits this row (a workspace row is edited over REST only)
-    mcp_writes: bool = True  # False: the writes are approval-gated by the seeded policies, so MCP does not expose them ("not exposed: approval_required")
+    # The shipped approval gate rows seed disabled, so MCP exposes the writes
+    # (role checks still apply); a gate put back on by an operator is refused
+    # over MCP as "not exposed: approval_required".
 
 
 async def _profile(client: httpx.AsyncClient, ctx: dict) -> str:
@@ -244,8 +246,8 @@ async def _make_harness(c, suffix, ctx):
 
 
 KINDS = [
-    Kind("agent", "agents", _make_agent, ("system__get_agent", "system__update_agent", "system__delete_agent"), mcp_writes=False),
-    Kind("graph", "graphs", _make_graph, ("system__get_graph", "system__update_graph", "system__delete_graph"), mcp_writes=False),
+    Kind("agent", "agents", _make_agent, ("system__get_agent", "system__update_agent", "system__delete_agent")),
+    Kind("graph", "graphs", _make_graph, ("system__get_graph", "system__update_graph", "system__delete_graph")),
     Kind("toolset", "toolsets", _make_toolset, ("system__get_toolset", "system__update_toolset", "system__delete_toolset")),
     Kind("collection", "collections", _make_collection, ("system__get_collection", "system__update_collection", "system__delete_collection")),
     Kind("workspace_template", "workspace_templates", _make_template,
@@ -253,7 +255,7 @@ KINDS = [
     Kind("workspace", "workspaces", _make_workspace, ("workspaces__get_workspace", "workspaces__get_workspace", "workspaces__delete_workspace"),
          mcp_update=lambda rid: {"id": rid}, rest_update=lambda row: {"name": "renamed"}, rest_method="patch", mcp_update_tool=False),
     Kind("trigger", "triggers", _make_trigger, ("trigger__get", "trigger__update", "trigger__delete"),
-         mcp_update=lambda rid: {"id": rid, "name": "edited"}, rest_update=lambda row: {"name": "edited"}, mcp_writes=False),
+         mcp_update=lambda rid: {"id": rid, "name": "edited"}, rest_update=lambda row: {"name": "edited"}),
     Kind("channel", "channels", _make_channel, ("system__get_channel", "system__update_channel", "system__delete_channel"),
          rest_update=lambda row: row),
     Kind("harness", "harnesses", _make_harness, ("harness__get", "harness__get", "harness__get"), writable=False),
@@ -404,9 +406,9 @@ async def test_every_level_of_every_owned_kind_through_rest_and_mcp(client, base
                     # read: get ok, update refused
                     await _share(owner_client, kind.plural, rid, owner_id, {b_id: "read"})
                     assert await door.get(kind, rid) == OK, where
-                    # Over MCP an approval-gated write (agent, graph, trigger) is not exposed at all: the REST door pins those levels.
-                    on_door = door_name == "rest" or kind.mcp_writes
-                    has_update = kind.writable and on_door and (door_name == "rest" or kind.mcp_update_tool)
+                    # The writes reach both doors now that the shipped gates seed disabled:
+                    # the MCP door meets the same role checks, the REST door pins those levels.
+                    has_update = kind.writable and (door_name == "rest" or kind.mcp_update_tool)
                     if has_update:
                         assert await door.update(kind, rid) == DENIED, where
                     # full: update ok, delete refused
@@ -414,8 +416,7 @@ async def test_every_level_of_every_owned_kind_through_rest_and_mcp(client, base
                         await _share(owner_client, kind.plural, rid, owner_id, {b_id: "full"})
                         if has_update:
                             assert await door.update(kind, rid) == OK, where
-                        if on_door:
-                            assert await door.delete(kind, rid) == DENIED, where
+                        assert await door.delete(kind, rid) == DENIED, where
 
                 # public: restricted C reads nothing; promoted, C reads it
                 await _share(owner_client, kind.plural, rid, owner_id, {}, public=True)

@@ -13,7 +13,7 @@ Bring an internal service's tools into this install. Register its MCP server as 
 
 - An MCP server the primer server can reach over `http` (streamable HTTP) or `sse`, here `https://kb.internal.example.com/mcp`.
 - The header the server wants, if any, such as a bearer token. Header values are secrets: they are stored, and every read serves them masked.
-- An `http` or `sse` server needs no admin, and its create is not gated. A `stdio` server launches a command on the primer host, so it needs an admin: a `stdio` body parks until an admin approves it, then succeeds only in a run an admin started (any other run gets `forbidden`). Over MCP, where nothing can park, it is refused. A python toolset is the same.
+- An `http` or `sse` server needs no admin, and its create is not gated. A `stdio` server launches a command on the primer host, so it needs an admin: a `stdio` body meets an admin-only approval gate (seeded disabled), which, while enabled, parks it until an admin approves it, then succeeds only in a run an admin started (any other run gets `forbidden`). Over MCP, where nothing can park, it is refused. A python toolset is the same.
 
 ## Steps
 
@@ -71,7 +71,7 @@ The answer tells you three things:
 
 ### 4. Give an agent the tool
 
-Add the scoped id `internal-kb__search_kb` to the agent's `tools` list. `system__update_agent` replaces the whole agent: read it with `system__get_agent`, add the id, and send the full body back. The update is approval-gated by default, so it parks until a person approves it ([create and edit agents](agents/create-and-edit), [tool grants](agents/tools-and-grants)). An agent that holds `system__call_tool` reaches the tool without a grant: name it `internal-kb__search_kb` as the `tool`.
+Add the scoped id `internal-kb__search_kb` to the agent's `tools` list. `system__update_agent` replaces the whole agent: read it with `system__get_agent`, add the id, and send the full body back. The update ships an approval gate, seeded disabled (no tool is approval-gated by default), so it runs until the operator enables the row, and while the gate is on it parks until a person approves it ([create and edit agents](agents/create-and-edit), [tool grants](agents/tools-and-grants)). An agent that holds `system__call_tool` reaches the tool without a grant: name it `internal-kb__search_kb` as the `tool`.
 
 ### 5. Publish built-in tools to outside MCP clients (a person)
 

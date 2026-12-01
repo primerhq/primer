@@ -45,7 +45,7 @@ An inbound binding routes messages from a room to work: it starts an agent or a 
 
 ## How to
 1. An admin registers the [provider](channels/providers). Add the [channel](channels/channels) with `chats.enabled: true`.
-2. Create the `channel` trigger with `trigger__create` ([triggers](triggers/triggers)) and keep its `id` (`tr-` and 12 hex digits). The trigger is approval-gated by default.
+2. Create the `channel` trigger with `trigger__create` ([triggers](triggers/triggers)) and keep its `id` (`tr-` and 12 hex digits). The trigger write ships an approval gate, seeded disabled (no tool is approval-gated by default).
 3. Create the binding with `system__create_channel_binding`.
 4. Post a matching message in the room. Read `last_fired_at` and `last_fire_error` on the trigger with `trigger__get`, and on the binding with `system__list_channel_bindings`.
 5. Change `enabled`, `payload_template` or `parallelism` with `trigger__update_subscription`. To change the matcher or the action, delete the binding and create it again.

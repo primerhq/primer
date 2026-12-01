@@ -79,7 +79,7 @@ The read [`collections_api__get_collection_search_status`](reference/tools/colle
 
    Require `mode_used=semantic` and a hit whose path and excerpt match that stored text. A made-up answer, an empty hit list or a fulltext/literal result does not prove this flow.
 
-4. To deliberately turn vectors off, use [`collections_api__disable_collection_search`](reference/tools/collections_api/disable_collection_search). This separately parks for approval; do not retry. Its REST result is no content (204). It drops vectors and clears the search block, even if the old vector provider is missing; it does not delete document bodies.
+4. To deliberately turn vectors off, use [`collections_api__disable_collection_search`](reference/tools/collections_api/disable_collection_search). While the operator has enabled its shipped gate (it seeds disabled), this separately parks for approval; do not retry. Its REST result is no content (204). It drops vectors and clears the search block, even if the old vector provider is missing; it does not delete document bodies.
 
 ```json
 {"tool": "collections_api__disable_collection_search", "arguments": {"collection_id": "team-knowledge"}}

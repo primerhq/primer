@@ -133,9 +133,14 @@ async def test_v5_carries_the_moderator_and_bookkeeper_role_text(provider):
     assert "runbooks/moderate-a-request" in joined  # the moderator flow's runbook
     assert "runbooks/workspace-status" in joined  # the bookkeeper flow's runbook
     assert "list_workspaces" in joined and "find_sessions" in joined
-    # builder, planner and explorer are v4 unchanged; the tool-runner's call_tool sentence names the
-    # scoped id now, so its v4 row moves to the current definition in exactly that line
-    for agent_id in ("builder", "planner", "explorer"):
+    # planner and explorer are v4 unchanged; the builder's gate sentence now says a write may be
+    # gated only when the operator enabled its policy, so its v4 row moves to the current
+    # definition, the way the tool-runner's row moved when its call_tool sentence changed
+    current_builder = SEEDED_AGENT_FACTORIES["builder"]("p")
+    row, v4 = await agents.get("builder"), SEEDED_AGENTS_V4["builder"]
+    assert row.system_prompt == list(current_builder.system_prompt), "builder"
+    assert row.description == current_builder.description
+    for agent_id in ("planner", "explorer"):
         row = await agents.get(agent_id)
         v4 = SEEDED_AGENTS_V4[agent_id]
         assert row.system_prompt == list(v4.system_prompt), agent_id

@@ -68,7 +68,7 @@ One `workspaces__create_workspace_session` ([reference](reference/tools/workspac
 Expected: the session row. A session that should run a graph instead takes the graph binding: `{"kind": "graph", "graph_id": "<graph id>"}` with `graph_input` in place of the agent binding's role.
 
 ### 5. Create a missing agent first, only if the plan names one (gated)
-If the plan names an agent that does not exist yet, create it with `system__create_agent` ([reference](reference/tools/system/create_agent)) BEFORE step 4: the call ships with a required approval gate (the live state, `system__describe_tool`), so the turn parks here until a person approves; do not retry the gated call.
+If the plan names an agent that does not exist yet, create it with `system__create_agent` ([reference](reference/tools/system/create_agent)) BEFORE step 4: the call ships with a required approval gate, seeded disabled (the live state, `system__describe_tool`), so while the gate is enabled the turn parks here until a person approves; do not retry the gated call.
 
 ## Verification
 - `workspaces__get_workspace_session` ([reference](reference/tools/workspaces/get_workspace_session)) on each launched session:

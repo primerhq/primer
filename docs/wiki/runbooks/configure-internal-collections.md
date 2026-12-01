@@ -24,7 +24,7 @@ related: [purpose-map, providers/embedding, providers/embedding-model-options, p
 
 ## Roles and gates
 - runner: `admin` (the five `internal_collections` tools carry `required_role="admin"` - the subsystem vectorises the platform's own corpus - and the provider-config tools the preconditions and step 1 use are admin-tier too; only the two interactions, `system__ask_user` and `collections__search`, carry the user role).
-- gated steps (a fresh install ships; the live gate is read with `system__describe_tool` at run time): the three writes park a run at an admin's rank until an admin approves (the admin-tier default gate, `required`; decided by an admin only):
+- gated steps (a fresh install ships the gate seeded disabled, so the step runs until the operator enables it; the live gate is read with `system__describe_tool` at run time): while the gate is on, the three writes park a run at an admin's rank until an admin approves (the admin-tier default gate, `required`; decided by an admin only):
 
 | the scoped tool | shipped gate | who approves | what the approval card shows |
 |---|---|---|---|

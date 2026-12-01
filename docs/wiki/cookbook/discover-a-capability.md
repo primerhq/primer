@@ -121,7 +121,7 @@ You hold four things: the page that explains the task, the scoped id (`workspace
 - A hit is a page, not an answer. The excerpt is a few words around the match: read the page before you act.
 - Until an operator turns search on for the wiki, `auto` answers from the fulltext rung, and an explicit `"mode": "semantic"` is refused. Fulltext matches only the pages that hold every word of the query, so a long sentence often finds nothing. Search with two to four distinctive words, and try other words before you give up.
 - The live map of this install (`this-install/`) is left out of a search unless `path_prefix` names it. `"path_prefix": "this-install/agents/"` searches the agents of this install by their descriptions.
-- Prefer an existing agent or graph to a new one. Creating one is approval-gated by default, so it waits for a person's approval.
+- Prefer an existing agent or graph to a new one. Creating one ships an approval gate, seeded disabled (no tool is approval-gated by default), and while the operator has enabled it the call waits for a person's approval.
 - Describing a tool does not grant it. When your agent holds `system__call_tool`, a tool outside its `tools` list is still reachable through it, at your run's role.
 - A tool name `system__describe_tool` does not know answers `not-found` and lists the toolset's tools: pick the name from that list.
 

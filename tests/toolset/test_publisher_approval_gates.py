@@ -23,6 +23,11 @@ async def test_admin_publisher_parks_before_capture(tmp_path, kind, door):
             await sp.get_storage(ToolApprovalPolicy).delete(default_policy_id('system', 'publish_service'))
             await sp.set_schema_version(34)
             await run_migrations(sp, is_fresh_install=False)  # No ensure pass after upgrade.
+        # The publisher row seeds disabled (m035 seeds it, m036 switches it off); the park this test
+        # proves is put on first, the same in both worlds.
+        row = await sp.get_storage(ToolApprovalPolicy).get(default_policy_id('system', 'publish_service'))
+        assert row is not None and row.enabled is False
+        await sp.get_storage(ToolApprovalPolicy).update(row.model_copy(update={'enabled': True}))
         manager = ToolExecutionManager.for_workspace(
             toolset_providers=providers, session=_Session(), approval_resolver=resolver,
             provider_registry=registry, initiated_by=ADMIN,

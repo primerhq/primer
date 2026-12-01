@@ -109,6 +109,7 @@ from primer.storage.migrations.m033_internal_collections_admin_gates import (
 )
 from primer.storage.migrations.m034_seeded_agents_v5 import M034SeededAgentsV5
 from primer.storage.migrations.m035_workspace_publish_gate import M035WorkspacePublishGate
+from primer.storage.migrations.m036_default_gates_disabled import M036DefaultGatesDisabled
 
 logger = logging.getLogger(__name__)
 
@@ -162,6 +163,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     M033InternalCollectionsAdminGates(),
     M034SeededAgentsV5(),
     M035WorkspacePublishGate(),
+    M036DefaultGatesDisabled(),
 )
 
 #: Highest version this build knows how to apply.
