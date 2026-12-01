@@ -533,14 +533,14 @@ function TR_TriggerRow({ trigger, me, names, onOpen, onChanged }) {
             title={typeof trigger.last_fire_error === "string"
               ? trigger.last_fire_error
               : JSON.stringify(trigger.last_fire_error)}
-            style={{ fontSize: 10.5, marginTop: 4, display: "inline-block" }}
+            style={{ fontSize: 11, marginTop: 4, display: "inline-block" }}
           >
             last fire error
           </span>
         )}
       </td>
       <td>
-        <span className="pill pill-paused" title={`Trigger kind: ${kind}`} style={{ fontSize: 10.5 }}>
+        <span className="pill pill-paused" title={`Trigger kind: ${kind}`} style={{ fontSize: 11}}>
           {kind}
         </span>
       </td>
@@ -553,7 +553,7 @@ function TR_TriggerRow({ trigger, me, names, onOpen, onChanged }) {
         <span
           className={`pill ${enabled ? "pill-claimed" : "pill-ended"}`}
           title={enabled ? "Trigger is enabled" : "Trigger is disabled"}
-          style={{ fontSize: 10.5 }}
+          style={{ fontSize: 11}}
         >
           {enabled ? "enabled" : "disabled"}
         </span>
@@ -1321,7 +1321,7 @@ function TR_FireErrorChip({ error, testId }) {
       data-testid={testId}
       className="pill pill-failed"
       title={title}
-      style={{ fontSize: 10.5 }}
+      style={{ fontSize: 11}}
     >
       {code || "error"}
       {msg ? <span style={{ marginLeft: 6, fontWeight: 400, opacity: 0.85 }}>{msg}</span> : null}
@@ -1510,7 +1510,7 @@ function TR_SubscriptionsPanel({ trigger, subs, onChanged, onAdd, onEdit, ro }) 
                       <span
                         className="pill pill-paused"
                         title={isDynamic ? "Dynamic subscription created by the yielding tool" : `Subscription kind: ${kind}`}
-                        style={{ fontSize: 10.5 }}
+                        style={{ fontSize: 11}}
                       >
                         {kind}
                       </span>
@@ -1786,14 +1786,14 @@ function TR_TriggerDetail({ id }) {
           <span
             className="pill pill-paused"
             title={`Trigger kind: ${kind}`}
-            style={{ fontSize: 10.5 }}
+            style={{ fontSize: 11}}
           >
             {kind}
           </span>
           <span
             className={`pill ${t.enabled ? "pill-claimed" : "pill-ended"}`}
             title={t.enabled ? "Trigger is enabled" : "Trigger is disabled"}
-            style={{ fontSize: 10.5 }}
+            style={{ fontSize: 11}}
           >
             {t.enabled ? "enabled" : "disabled"}
           </span>
@@ -1897,7 +1897,7 @@ function TR_TriggerDetail({ id }) {
                   </dd>
                   <dt>HMAC secret</dt>
                   <dd style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <span className={hasHmac ? "pill pill-claimed" : "muted text-sm"} style={{ fontSize: 10.5 }}>
+                    <span className={hasHmac ? "pill pill-claimed" : "muted text-sm"} style={{ fontSize: 11}}>
                       {hasHmac ? "configured" : "not set"}
                     </span>
                     {hasHmac && t.config.legacy_body_hmac !== false && (
@@ -1905,7 +1905,7 @@ function TR_TriggerDetail({ id }) {
                       // carries no timestamp, so a captured request replays indefinitely. Say so,
                       // and only with a secret set: without one no signature is accepted at all,
                       // so the flag (and its replay risk) does not apply.
-                      <span className="pill pill-claimed" data-testid="webhook-legacy-hmac-badge" style={{ fontSize: 10.5 }}
+                      <span className="pill pill-claimed" data-testid="webhook-legacy-hmac-badge" style={{ fontSize: 11}}
                         title="This trigger also accepts the legacy body-only signature, which carries no timestamp: a captured request can be replayed indefinitely. Turn the flag off in Edit to accept only the timestamped signature.">
                         Body-only signatures accepted (replayable)
                       </span>
@@ -2131,7 +2131,7 @@ function TR_TriggerDetail({ id }) {
                         data-testid={`fire-now-result-row-${r.subscription_id || i}`}
                         style={{
                           display: "flex", alignItems: "center", gap: 8,
-                          padding: "6px 10px", fontSize: 11.5,
+                          padding: "6px 10px", fontSize: 12,
                           borderTop: i === 0 ? "none" : "1px solid var(--border)",
                         }}
                       >

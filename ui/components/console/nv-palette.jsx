@@ -204,7 +204,7 @@ function NV_Palette() {
       // overpromise a footer that says "frecency-ranked" with nothing to
       // show for it - per-user persistence across sessions is the
       // backend half (c-2), unimplemented here.
-      tag: con.frecency && con.frecency.scoreFor(verb.id) > 0 ? "frequent" : null,
+      tag: con.frecency && con.frecency.scoreFor(verb.id) > 0 ? "Frequent" : null,
       run: runAndClose(function () {
         if (con.frecency) {
           con.frecency.record(verb.id);

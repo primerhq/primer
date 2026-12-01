@@ -260,7 +260,7 @@ function PY_buildTheme(C) {
       backgroundColor: "var(--bg-elev)",
       border: "1px solid var(--border-strong)",
       borderRadius: "7px",
-      padding: "7px 9px",
+      padding: "8px 8px",
       maxWidth: "320px",
       lineHeight: "1.5",
     },
@@ -284,7 +284,7 @@ function PY_buildHighlight(C) {
   var t = C.tags;
   return C.HighlightStyle.define([
     { tag: t.keyword, color: "var(--violet)" },
-    { tag: t.comment, color: "var(--text-3)", fontStyle: "italic" },
+    { tag: t.comment, color: "var(--text-3)" },
     { tag: [t.string, t.special(t.string)], color: "var(--accent)" },
     { tag: t.number, color: "var(--amber)" },
     { tag: t.definition(t.variableName), color: "var(--blue)" },

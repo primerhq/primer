@@ -232,9 +232,9 @@ def test_speech_limits_show_only_what_the_adapter_reads(ctx) -> None:
     assert js(ctx, "limitInputs()") == ["pc-limit:request_timeout_seconds"], "the connect timeout is folded away"
     _click(ctx, "pc-limits-more:toggle")
     assert js(ctx, "limitInputs()") == ["pc-limit:request_timeout_seconds", "pc-limit:connect_timeout_seconds"]
-    assert "LIMITS" in ctx.eval("textOf(MR.find('pc-limits'))") and "RETRIES" not in ctx.eval("textOf(MR.find('pc-limits'))")
+    assert "Limits" in ctx.eval("textOf(MR.find('pc-limits'))") and "Retries" not in ctx.eval("textOf(MR.find('pc-limits'))")
     _open(ctx, "tts")
-    assert "LIMITS AND RETRIES" in ctx.eval("textOf(MR.find('pc-limits'))")
+    assert "Limits and retries" in ctx.eval("textOf(MR.find('pc-limits'))")
     _click(ctx, "pc-limits-more:toggle")
     assert sorted(js(ctx, "limitInputs()")) == sorted([
         "pc-limit:request_timeout_seconds", "pc-limit:max_retries", "pc-limit:retry_backoff_seconds", "pc-limit:connect_timeout_seconds", "pc-limit:retry_backoff_max_seconds"])

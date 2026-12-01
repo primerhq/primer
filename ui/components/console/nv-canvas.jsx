@@ -738,7 +738,7 @@ function NV_CanvasSettingsDialog(props) {
           <span>Run Html only after a click</span>
         </label>
       </window.PK_Field>
-      <window.PK_Section title="LIMITS" testid="canvas-settings-limits" cols={2}>
+      <window.PK_Section title="Limits" testid="canvas-settings-limits" cols={2}>
         {bounds.map(function (b) {
           return (
             <window.PK_Field key={b.key} label={b.label}

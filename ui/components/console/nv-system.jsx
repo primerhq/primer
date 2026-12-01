@@ -106,7 +106,7 @@ function NV_HealthCards() {
   var attentionState = window.primerApi.resourceState(attention);
   var cards = [
     {
-      k: "scheduler",
+      k: "Scheduler",
       v: healthState === "stuck" ? "unreachable"
         : healthState === "loading" ? "…"
         : (!sched.alive ? "down" : (sched.degraded ? "degraded" : "alive")),
@@ -119,7 +119,7 @@ function NV_HealthCards() {
         : (schedOk ? "var(--green)" : (sched.alive ? "var(--amber)" : "var(--red)")),
     },
     {
-      k: "worker pool",
+      k: "Worker pool",
       v: healthState === "stuck" ? "unreachable"
         : String(wp.in_flight == null ? "n/a" : wp.in_flight),
       sub: healthState === "stuck" ? "health check failing"
@@ -127,7 +127,7 @@ function NV_HealthCards() {
       tone: healthState === "stuck" ? "var(--red)" : "var(--blue)",
     },
     {
-      k: "sessions active",
+      k: "Sessions active",
       v: sessionsState === "stuck" ? "unreachable"
         : String(activeSessions.data && activeSessions.data.total != null
           ? activeSessions.data.total : "…"),
@@ -135,7 +135,7 @@ function NV_HealthCards() {
       tone: sessionsState === "stuck" ? "var(--red)" : "var(--violet)",
     },
     {
-      k: "attention",
+      k: "Attention",
       v: attentionState === "stuck" ? "unreachable"
         : String(attnTotal == null ? "…" : attnTotal),
       sub: attentionState === "stuck" ? "aggregate failing" : "needs a human",

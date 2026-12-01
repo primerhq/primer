@@ -75,7 +75,7 @@ def cards():
     def tones() -> dict[str, str]:
         """The dot colour of each card, from the last render of the last context."""
         dots = json.loads(made[-1].eval("JSON.stringify(__dots.slice(-4))"))
-        return dict(zip(("scheduler", "worker pool", "sessions active", "attention"), dots, strict=True))
+        return dict(zip(("Scheduler", "Worker pool", "Sessions active", "Attention"), dots, strict=True))
 
     go.contexts = made   # type: ignore[attr-defined]
     go.tones = tones   # type: ignore[attr-defined]
@@ -98,60 +98,60 @@ def test_sessions_active_asks_for_the_turns_in_flight_not_every_session_marked_r
 
 
 def test_sessions_active_shows_the_total_it_was_given(cards) -> None:
-    assert cards(_HEALTH_OK, {"total": 2})["sessions active"] == ("2", "running now")
+    assert cards(_HEALTH_OK, {"total": 2})["Sessions active"] == ("2", "running now")
 
 
 def test_sessions_active_is_an_ellipsis_until_the_list_answers(cards) -> None:
-    assert cards(_HEALTH_OK, None)["sessions active"][0] == "…"
+    assert cards(_HEALTH_OK, None)["Sessions active"][0] == "…"
 
 
 def test_a_healthy_scheduler_shows_what_the_server_says_it_is(cards) -> None:
-    assert cards(_HEALTH_OK, {"total": 0})["scheduler"] == ("alive", "in-memory scheduler (single process assumed)")
+    assert cards(_HEALTH_OK, {"total": 0})["Scheduler"] == ("alive", "in-memory scheduler (single process assumed)")
 
 
 def test_a_healthy_scheduler_with_no_detail_still_says_healthy(cards) -> None:
     health = {**_HEALTH_OK, "scheduler": {"alive": True, "degraded": False, "detail": None}}
-    assert cards(health, {"total": 0})["scheduler"] == ("alive", "healthy")
+    assert cards(health, {"total": 0})["Scheduler"] == ("alive", "healthy")
 
 
 def test_a_degraded_scheduler_gives_its_reason_and_never_the_healthy_detail(cards) -> None:
     health = {**_HEALTH_OK, "scheduler": {"alive": True, "degraded": True, "degraded_reason": "in-memory scheduler in a worker-only process", "detail": "in-memory scheduler (single process assumed)"}}
-    assert cards(health, {"total": 0})["scheduler"] == ("degraded", "in-memory scheduler in a worker-only process")
+    assert cards(health, {"total": 0})["Scheduler"] == ("degraded", "in-memory scheduler in a worker-only process")
 
 
 def test_no_scheduler_is_down(cards) -> None:
     health = {**_HEALTH_OK, "scheduler": {"alive": False, "degraded": False, "detail": None}}
-    assert cards(health, {"total": 0})["scheduler"] == ("down", "no scheduler attached")
+    assert cards(health, {"total": 0})["Scheduler"] == ("down", "no scheduler attached")
 
 
 def test_an_idle_install_shows_zero_and_not_an_ellipsis(cards) -> None:
     """A total of 0 is an answer. A reading that treated it as missing would show the loading ellipsis on every idle install."""
-    assert cards(_HEALTH_OK, {"total": 0, "items": []})["sessions active"] == ("0", "running now")
+    assert cards(_HEALTH_OK, {"total": 0, "items": []})["Sessions active"] == ("0", "running now")
 
 
 def test_the_total_wins_over_the_length_of_the_page(cards) -> None:
     """The request asks for one row (``limit=1``): the card is the TOTAL, not the page."""
-    assert cards(_HEALTH_OK, {"total": 2, "items": [{}]})["sessions active"] == ("2", "running now")
+    assert cards(_HEALTH_OK, {"total": 2, "items": [{}]})["Sessions active"] == ("2", "running now")
 
 
 def test_while_the_health_check_loads_the_scheduler_card_says_it_is_checking_not_that_there_is_none(cards) -> None:
-    reading = cards(None, {"total": 0})["scheduler"]
+    reading = cards(None, {"total": 0})["Scheduler"]
     assert reading == ("\u2026", "checking\u2026"), reading
 
 
 def test_while_the_health_check_loads_the_scheduler_dot_is_neutral(cards) -> None:
     """Loading is not an alarm: no red, amber or green until the server has answered."""
     cards(None, {"total": 0})
-    assert cards.tones()["scheduler"] not in ("var(--red)", "var(--amber)", "var(--green)"), cards.tones()
+    assert cards.tones()["Scheduler"] not in ("var(--red)", "var(--amber)", "var(--green)"), cards.tones()
 
 
 def test_the_dots_still_mean_what_they_meant_once_the_server_has_answered(cards) -> None:
     """The controls: healthy is green, degraded is amber, not alive is red."""
     cards(_HEALTH_OK, {"total": 0})
-    assert cards.tones()["scheduler"] == "var(--green)"
+    assert cards.tones()["Scheduler"] == "var(--green)"
     degraded = {**_HEALTH_OK, "scheduler": {"alive": True, "degraded": True, "degraded_reason": "worker-only"}}
     cards(degraded, {"total": 0})
-    assert cards.tones()["scheduler"] == "var(--amber)"
+    assert cards.tones()["Scheduler"] == "var(--amber)"
     down = {**_HEALTH_OK, "scheduler": {"alive": False, "degraded": False}}
     cards(down, {"total": 0})
-    assert cards.tones()["scheduler"] == "var(--red)"
+    assert cards.tones()["Scheduler"] == "var(--red)"

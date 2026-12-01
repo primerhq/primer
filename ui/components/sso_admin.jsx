@@ -76,7 +76,7 @@ function SSO_Toggle({ checked, onChange, label, help, disabled, testid }) {
           }}
         />
       </button>
-      <span style={{ fontSize: 12.5, lineHeight: 1.4 }}>
+      <span style={{ fontSize: 13, lineHeight: 1.4 }}>
         {label}
         {help && <span className="muted"> — {help}</span>}
       </span>
@@ -325,7 +325,7 @@ function SSO_ProviderFields({
           style={{ width: "100%" }}
         />
         {onClearSecret && (
-          <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12.5, marginTop: 6 }}>
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, marginTop: 6 }}>
             <input type="checkbox" data-testid="sso-clear-secret" checked={!!clearSecret} disabled={!!clientSecret}
               onChange={(e) => onClearSecret(e.target.checked)} />
             <span>Remove the stored secret (a public client)</span>

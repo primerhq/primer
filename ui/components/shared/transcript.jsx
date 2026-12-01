@@ -55,8 +55,8 @@ function CT_ReasoningBlock({ m }) {
           style={{
             display: "inline-flex", alignItems: "center", gap: 6,
             background: "var(--bg-2)", border: "1px solid var(--border)",
-            borderRadius: 5, padding: "3px 9px", cursor: "pointer",
-            color: "var(--text-3)", font: "inherit", fontSize: 11.5,
+            borderRadius: 5, padding: "4px 8px", cursor: "pointer",
+            color: "var(--text-3)", font: "inherit", fontSize: 12,
           }}
         >
           <Icon name={open ? "chevron-down" : "chevron-right"} size={11} />
@@ -173,13 +173,11 @@ function CT_ThinkingBubble({ label }) {
       <div style={{
         width: 48, flexShrink: 0,
         fontFamily: "IBM Plex Mono, monospace",
-        fontSize: 10.5,
-        textTransform: "uppercase",
-        letterSpacing: "0.06em",
+        fontSize: 11,
         color: "var(--accent)",
         fontWeight: 600,
         paddingTop: 2,
-      }}>agent</div>
+      }}>Agent</div>
       <div style={{
         flex: 1,
         fontSize: 13,
@@ -187,7 +185,6 @@ function CT_ThinkingBubble({ label }) {
         color: "var(--text-2)",
         borderLeft: "2px solid var(--accent)",
         paddingLeft: 12,
-        fontStyle: "italic",
       }}>
         {label ? label : (
           <>
@@ -332,7 +329,7 @@ function CT_ExpandableToolRow({
           background: "var(--bg)",
           border: "1px solid var(--border)",
           borderRadius: 6,
-          fontSize: 11.5,
+          fontSize: 12,
           lineHeight: 1.5,
           fontFamily: "IBM Plex Mono, monospace",
           color: "var(--text-2)",
@@ -370,9 +367,7 @@ function CT_Attribution({ label, isUser, time }) {
     <div style={{
       width: 48, flexShrink: 0,
       fontFamily: "IBM Plex Mono, monospace",
-      fontSize: 10.5,
-      textTransform: "uppercase",
-      letterSpacing: "0.06em",
+      fontSize: 11,
       color: isUser ? "var(--text-2)" : "var(--accent)",
       fontWeight: 600,
       paddingTop: 2,
@@ -384,9 +379,8 @@ function CT_Attribution({ label, isUser, time }) {
         <div style={{
           fontWeight: 400,
           textTransform: "none",
-          letterSpacing: "normal",
           color: "var(--text-3)",
-          fontSize: 9.5,
+          fontSize: 11,
           marginTop: 2,
         }}>{time}</div>
       )}
@@ -885,7 +879,7 @@ function CT_FileChip({ part, mime, src }) {
     }}>
       <Icon name="file" size={12} className="muted" />
       <span className="mono text-sm">{filename}</span>
-      <span className="muted text-sm" style={{ fontSize: 10.5 }}>
+      <span className="muted text-sm" style={{ fontSize: 11}}>
         {mime}{sizeLabel ? ` · ${sizeLabel}` : ""}
       </span>
       {src && (
@@ -1123,7 +1117,7 @@ function Transcript({
         // whole transcript.
         role="log"
         aria-live="polite"
-        style={{ flex: 1, overflow: "auto", padding: "18px 24px", minHeight: 0, minWidth: 0 }}
+        style={{ flex: 1, overflow: "auto", padding: "16px 24px", minHeight: 0, minWidth: 0 }}
       >
         {(loadingOlder || hasMoreOlder) && messages.length > 0 && (
           <div

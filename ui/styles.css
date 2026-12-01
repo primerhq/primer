@@ -12,8 +12,9 @@
 
   /* Studio type / spacing / radius scale (FC2). Theme-independent, so declared
      once on the base :root. Names the recurring magic numbers the FE port-map
-     flagged (≈10.5/11.5/12.5px type; 4/8/12/14px spacing; 6/9/12px radii) as
-     reusable tokens for the st-* utilities and Studio inline styles. */
+     flagged (11/12/13/14/15/16/20px type; 4/8/12/14px spacing; 6/9/12px
+     radii) as reusable tokens for the st-* utilities and Studio inline
+     styles. */
   --fs-11: 11px;
   --fs-12: 12px;
   --fs-13: 13px;
@@ -212,7 +213,7 @@
   /* Lets the workspace-id label actually use its ellipsis when the topbar is
      narrower than the full id. */
   min-width: 0;
-  padding: 5px 10px;
+  padding: 4px 10px;
   border: 1px solid var(--border);
   border-radius: 7px;
   background: var(--bg-2);
@@ -229,7 +230,7 @@
   border: 1px solid var(--border-strong);
   border-radius: 9px;
   box-shadow: var(--shadow);
-  padding: 5px;
+  padding: 4px;
   z-index: 40;
 }
 .st-ws-menu-row {
@@ -246,7 +247,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 9px 5px 11px;
+  padding: 4px 8px 4px 12px;
   border: 1px solid var(--border);
   border-radius: 7px;
   color: var(--text-3);
@@ -264,7 +265,7 @@
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 4px;
-  padding: 1px 5px;
+  padding: 1px 4px;
 }
 .st-hbtn {
   width: 30px;
@@ -349,7 +350,7 @@
   position: relative;
   z-index: 5;
   width: 5px;
-  margin: 0 -3px;
+  margin: 0 -4px;
   cursor: col-resize;
   background: transparent;
 }
@@ -362,7 +363,7 @@
   z-index: 5;
   flex: 0 0 5px;
   height: 5px;
-  margin: -3px 0;
+  margin: -4px 0;
   cursor: row-resize;
   background: transparent;
 }
@@ -374,13 +375,11 @@
 .st-section-h {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   height: 32px;
   padding: 0 8px 0 10px;
-  text-transform: uppercase;
-  font-size: 10.5px;
-  letter-spacing: 0.07em;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 600;
   color: var(--text-3);
   cursor: pointer;
   user-select: none;
@@ -390,7 +389,7 @@
 .st-section-count {
   margin-left: auto;
   font-family: "IBM Plex Mono", monospace;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--text-4);
 }
 .st-section-body { overflow: auto; flex: 1; min-height: 0; }
@@ -401,10 +400,8 @@
 .st-row { display: flex; align-items: center; }
 .st-section-label {
   flex: 1;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
   color: var(--text-2);
 }
 .st-panel-bar {
@@ -419,7 +416,7 @@
   display: inline-flex;
   align-items: center;
   border-radius: 999px;
-  font-weight: 700;
+  font-weight: 600;
   flex-shrink: 0;
 }
 
@@ -480,7 +477,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   max-width: 220px;
   padding: 0 8px 0 12px;
   border-right: 1px solid var(--border);
@@ -566,10 +563,8 @@
 }
 .st-placeholder .st-ph-kind {
   font-family: "IBM Plex Mono", monospace;
-  font-size: 10px;
-  letter-spacing: 0.08em;
+  font-size: 11px;
   color: var(--text-3);
-  text-transform: uppercase;
 }
 
 /* Full-height center documents (Studio-scoped). The reused SD_GraphRunView
@@ -627,8 +622,7 @@
   box-shadow: var(--shadow-sm);
 }
 .gr-ctrl-btn-text {
-  font: 600 10px/1 "IBM Plex Mono", monospace;
-  letter-spacing: 0.02em;
+  font: 600 11px/1 "IBM Plex Mono", monospace;
 }
 .gr-ctrl-btn:hover {
   border-color: var(--border-strong);
@@ -676,10 +670,8 @@
 }
 .st-term-label {
   font-family: "IBM Plex Mono", monospace;
-  font-size: 10px;
-  letter-spacing: 0.08em;
+  font-size: 11px;
   color: var(--text-3);
-  text-transform: uppercase;
   margin-right: 4px;
   flex-shrink: 0;
 }
@@ -690,7 +682,7 @@
   height: 24px;
   padding: 0 6px 0 8px;
   border-radius: 6px;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-3);
   cursor: pointer;
   white-space: nowrap;
@@ -724,7 +716,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-3);
   padding: 0 6px;
   flex-shrink: 0;
@@ -831,7 +823,6 @@ input, textarea, select { font: inherit; color: inherit; }
   align-items: center;
   gap: 10px;
   font-weight: 600;
-  letter-spacing: -0.01em;
   padding-right: 14px;
   border-right: 1px solid var(--border);
   height: 100%;
@@ -878,7 +869,7 @@ input, textarea, select { font: inherit; color: inherit; }
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 4px;
-  padding: 1px 5px;
+  padding: 1px 4px;
   color: var(--text-3);
 }
 
@@ -905,7 +896,7 @@ input, textarea, select { font: inherit; color: inherit; }
   background: var(--bg-2);
   border: 1px solid var(--border);
   font-family: "IBM Plex Mono", monospace;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-2);
   cursor: pointer;
   transition: border-color 0.15s;
@@ -970,10 +961,8 @@ input, textarea, select { font: inherit; color: inherit; }
 
 .nav-group {
   padding: 12px 12px 4px;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--text-4);
   display: flex;
   align-items: center;
@@ -995,8 +984,8 @@ input, textarea, select { font: inherit; color: inherit; }
 .nav-item {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 5px 10px;
+  gap: 8px;
+  padding: 4px 10px;
   border-radius: 6px;
   color: var(--text-2);
   cursor: pointer;
@@ -1032,12 +1021,10 @@ input, textarea, select { font: inherit; color: inherit; }
 
 .nav-pill-on, .nav-pill-off {
   font-family: "IBM Plex Mono", monospace;
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  padding: 1px 5px;
+  padding: 1px 4px;
   border-radius: 3px;
-  text-transform: uppercase;
 }
 .nav-pill-on { background: var(--green-dim); color: var(--green); }
 .nav-pill-off { background: var(--bg-2); color: var(--text-4); border: 1px solid var(--border); }
@@ -1068,7 +1055,7 @@ input, textarea, select { font: inherit; color: inherit; }
 }
 
 .page-header {
-  padding: 18px 28px 14px;
+  padding: 16px 28px 14px;
   border-bottom: 1px solid var(--border);
   background: var(--bg);
   position: sticky;
@@ -1094,16 +1081,15 @@ input, textarea, select { font: inherit; color: inherit; }
 .crumb .sep { opacity: 0.5; }
 
 .page-title {
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 600;
-  letter-spacing: -0.015em;
   margin: 0;
 }
 .page-sub { color: var(--text-3); font-size: 13px; margin-top: 2px; }
 
 .page-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 
-.page-body { padding: 18px 28px 60px; }
+.page-body { padding: 16px 28px 60px; }
 
 /* ---------- Buttons ---------- */
 
@@ -1117,7 +1103,7 @@ input, textarea, select { font: inherit; color: inherit; }
   background: var(--bg-1);
   color: var(--text);
   cursor: pointer;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   transition: 0.12s;
   white-space: nowrap;
@@ -1141,7 +1127,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .btn-ghost { background: transparent; border-color: transparent; color: var(--text-2); }
 .btn-ghost:hover { background: var(--bg-hover); color: var(--text); border-color: transparent; }
 
-.btn-sm { padding: 4px 8px; font-size: 11.5px; gap: 4px; }
+.btn-sm { padding: 4px 8px; font-size: 12px; gap: 4px; }
 .btn-lg { padding: 8px 14px; font-size: 13px; }
 
 /* ---------- Status pills ---------- */
@@ -1149,13 +1135,12 @@ input, textarea, select { font: inherit; color: inherit; }
 .pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 2px 7px;
+  gap: 4px;
+  padding: 2px 8px;
   border-radius: 4px;
   font-size: 11px;
   font-weight: 500;
   font-family: "IBM Plex Mono", monospace;
-  letter-spacing: 0.02em;
   text-transform: lowercase;
   white-space: nowrap;
 }
@@ -1215,7 +1200,6 @@ input, textarea, select { font: inherit; color: inherit; }
   border-bottom: 1px solid var(--border);
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: -0.005em;
 }
 .panel-h .sub { color: var(--text-3); font-weight: 400; margin-left: 6px; }
 .panel-h .right { margin-left: auto; display: flex; align-items: center; gap: 6px; }
@@ -1234,16 +1218,14 @@ input, textarea, select { font: inherit; color: inherit; }
 .tbl {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .tbl thead th {
   text-align: left;
   font-weight: 500;
   font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   color: var(--text-3);
-  padding: 9px 14px;
+  padding: 8px 14px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-1);
   position: sticky;
@@ -1253,7 +1235,7 @@ input, textarea, select { font: inherit; color: inherit; }
   user-select: none;
 }
 .tbl thead th:hover { color: var(--text-2); }
-.tbl thead th .sort-arrow { opacity: 0.5; margin-left: 4px; font-size: 9px; }
+.tbl thead th .sort-arrow { opacity: 0.5; margin-left: 4px; font-size: 11px; }
 .tbl thead th.sorted .sort-arrow { opacity: 1; color: var(--accent); }
 .tbl tbody td {
   padding: 0 14px;
@@ -1267,7 +1249,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .tbl tbody tr.selected { background: var(--accent-dim); }
 .tbl tbody tr:last-child td { border-bottom: 0; }
 .tbl td.muted { color: var(--text-3); }
-.tbl td.mono, .tbl th.mono { font-family: "IBM Plex Mono", monospace; font-size: 11.5px; }
+.tbl td.mono, .tbl th.mono { font-family: "IBM Plex Mono", monospace; font-size: 12px; }
 .tbl td.num { text-align: right; font-variant-numeric: tabular-nums; }
 
 .tbl-foot {
@@ -1323,7 +1305,7 @@ input, textarea, select { font: inherit; color: inherit; }
 }
 .filter-bar .input-icon { flex: 0 0 auto; }
 .filter-bar .input-icon .input { width: 160px; min-width: 0; }
-.filter-bar .select { padding: 4px 22px 4px 8px; font-size: 12px; max-width: 120px; }
+.filter-bar .select { padding: 4px 24px 4px 8px; font-size: 12px; max-width: 120px; }
 /* ws-filter-select mirrors .select visually but stays out of the
    `select.select` global selector so workspaces-list test U0023 can use
    `page.locator("select.select").first` to target the modal's select
@@ -1332,7 +1314,7 @@ input, textarea, select { font: inherit; color: inherit; }
   background: var(--bg-1);
   border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 4px 22px 4px 8px;
+  padding: 4px 24px 4px 8px;
   font-size: 12px;
   color: var(--text);
   outline: none;
@@ -1379,8 +1361,8 @@ input, textarea, select { font: inherit; color: inherit; }
   background: var(--bg-1);
   border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 5px 10px;
-  font-size: 12.5px;
+  padding: 4px 10px;
+  font-size: 13px;
   color: var(--text);
   outline: none;
   transition: border-color 0.15s, box-shadow 0.15s;
@@ -1410,15 +1392,15 @@ input, textarea, select { font: inherit; color: inherit; }
   gap: 1px;
 }
 .chip {
-  padding: 3px 8px;
+  padding: 4px 8px;
   border-radius: 4px;
-  font-size: 11.5px;
+  font-size: 12px;
   cursor: pointer;
   color: var(--text-3);
   user-select: none;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   transition: 0.1s;
 }
 .chip:hover { color: var(--text); }
@@ -1454,7 +1436,7 @@ input, textarea, select { font: inherit; color: inherit; }
   display: flex;
   gap: 10px;
   align-items: flex-start;
-  font-size: 12.5px;
+  font-size: 13px;
   animation: toastIn 0.18s ease-out;
 }
 @keyframes toastIn { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -1481,7 +1463,7 @@ input, textarea, select { font: inherit; color: inherit; }
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   padding: 4px 10px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--text);
   cursor: pointer;
@@ -1507,7 +1489,7 @@ input, textarea, select { font: inherit; color: inherit; }
   padding: 10px 14px;
   border-radius: 8px;
   border: 1px solid var(--border);
-  font-size: 12.5px;
+  font-size: 13px;
   margin-bottom: 14px;
 }
 .banner .ico { width: 16px; height: 16px; margin-top: 1px; flex-shrink: 0; }
@@ -1595,14 +1577,13 @@ input, textarea, select { font: inherit; color: inherit; }
 .field { margin-bottom: 14px; }
 .field-label {
   display: block;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--text-2);
-  margin-bottom: 5px;
-  letter-spacing: 0.005em;
+  margin-bottom: 4px;
 }
-.field-label .hint { color: var(--text-4); font-weight: 400; margin-left: 3px; }
-.field-help { font-size: 11.5px; color: var(--text-3); margin-top: 4px; }
+.field-label .hint { color: var(--text-4); font-weight: 400; margin-left: 4px; }
+.field-help { font-size: 12px; color: var(--text-3); margin-top: 4px; }
 .field-help.warn { color: var(--amber); }
 
 .textarea {
@@ -1610,7 +1591,7 @@ input, textarea, select { font: inherit; color: inherit; }
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 8px 10px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--text);
   outline: none;
   width: 100%;
@@ -1627,10 +1608,10 @@ input, textarea, select { font: inherit; color: inherit; }
   display: grid;
   grid-template-columns: 110px 1fr;
   gap: 6px 14px;
-  font-size: 12.5px;
+  font-size: 13px;
 }
-.kv > dt { color: var(--text-3); padding: 3px 0; font-family: "IBM Plex Mono", monospace; font-size: 11.5px; }
-.kv > dd { color: var(--text); margin: 0; padding: 3px 0; font-family: "IBM Plex Mono", monospace; font-size: 12px; }
+.kv > dt { color: var(--text-3); padding: 4px 0; font-family: "IBM Plex Mono", monospace; font-size: 12px; }
+.kv > dd { color: var(--text); margin: 0; padding: 4px 0; font-family: "IBM Plex Mono", monospace; font-size: 12px; }
 
 /* ---------- Page-specific helpers ---------- */
 
@@ -1646,7 +1627,7 @@ input, textarea, select { font: inherit; color: inherit; }
      intrinsic width — otherwise a wide run-view canvas blows the grid
      past the viewport and pushes the side rail off-screen. */
   grid-template-columns: minmax(0, 1fr) 360px;
-  gap: 18px;
+  gap: 16px;
 }
 
 .turn-list { display: flex; flex-direction: column; gap: 0; }
@@ -1701,8 +1682,8 @@ input, textarea, select { font: inherit; color: inherit; }
 .md-body > *:last-child  { margin-bottom: 0; }
 .md-body .md-p { margin: 0 0 8px; }
 .md-body .md-h { margin: 14px 0 6px; line-height: 1.3; font-weight: 600; color: var(--text); }
-.md-body .md-h1 { font-size: 17px; }
-.md-body .md-h2 { font-size: 15.5px; }
+.md-body .md-h1 { font-size: 16px; }
+.md-body .md-h2 { font-size: 16px; }
 .md-body .md-h3 { font-size: 14px; }
 .md-body .md-h4,
 .md-body .md-h5,
@@ -1730,7 +1711,7 @@ input, textarea, select { font: inherit; color: inherit; }
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 3px;
-  padding: 1px 5px;
+  padding: 1px 4px;
   color: var(--text);
 }
 .md-body {
@@ -1765,32 +1746,32 @@ input, textarea, select { font: inherit; color: inherit; }
 .md-body a { color: var(--accent); text-decoration: underline; }
 .md-body a:hover { text-decoration: none; }
 .md-body strong { color: var(--text); font-weight: 600; }
-.md-body em { color: var(--text); font-style: italic; }
+.md-body em { color: var(--text);  }
 
 .turn-body {
   padding: 4px 0 0 12px;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .turn-h { display: flex; align-items: center; gap: 8px; font-weight: 500; }
-.turn-h .time { color: var(--text-3); font-size: 11.5px; font-weight: 400; font-family: "IBM Plex Mono", monospace; }
-.turn-h .dur { color: var(--text-3); font-size: 11.5px; font-weight: 400; font-family: "IBM Plex Mono", monospace; }
-.turn-meta { color: var(--text-3); font-size: 11.5px; margin-top: 2px; }
+.turn-h .time { color: var(--text-3); font-size: 12px; font-weight: 400; font-family: "IBM Plex Mono", monospace; }
+.turn-h .dur { color: var(--text-3); font-size: 12px; font-weight: 400; font-family: "IBM Plex Mono", monospace; }
+.turn-meta { color: var(--text-3); font-size: 12px; margin-top: 2px; }
 
 .tool-call {
   margin-top: 6px;
   background: var(--bg-2);
   border: 1px solid var(--border);
   border-radius: 5px;
-  padding: 5px 9px;
+  padding: 4px 8px;
   font-family: "IBM Plex Mono", monospace;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-2);
   display: flex; align-items: center; gap: 8px;
 }
 .tool-call .name { color: var(--text); }
 .tool-call .arrow { color: var(--text-4); }
-.tool-call .ok { color: var(--green); margin-left: auto; font-size: 10.5px; }
-.tool-call .fail { color: var(--red); margin-left: auto; font-size: 10.5px; }
+.tool-call .ok { color: var(--green); margin-left: auto; font-size: 11px; }
+.tool-call .fail { color: var(--red); margin-left: auto; font-size: 11px; }
 
 .code-block {
   background: var(--bg);
@@ -1798,7 +1779,7 @@ input, textarea, select { font: inherit; color: inherit; }
   border-radius: 6px;
   padding: 10px 12px;
   font-family: "IBM Plex Mono", monospace;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
@@ -1811,7 +1792,7 @@ input, textarea, select { font: inherit; color: inherit; }
   border: 1px solid var(--border);
   border-radius: 4px;
   padding: 2px 6px;
-  font-size: 10.5px;
+  font-size: 11px;
   cursor: pointer;
   color: var(--text-3);
 }
@@ -1821,7 +1802,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .code-block .str { color: var(--green); }
 .code-block .num { color: var(--amber); }
 .code-block .kw { color: var(--blue); }
-.code-block .com { color: var(--text-4); font-style: italic; }
+.code-block .com { color: var(--text-4);  }
 
 .ref-row {
   display: flex;
@@ -1834,10 +1815,10 @@ input, textarea, select { font: inherit; color: inherit; }
 .ref-row:last-child { border-bottom: 0; }
 .ref-row .ico { width: 14px; height: 14px; color: var(--text-3); }
 .ref-row .label { color: var(--text-3); font-family: "IBM Plex Mono", monospace; font-size: 11px; }
-.ref-row .val { color: var(--text); font-family: "IBM Plex Mono", monospace; font-size: 11.5px; flex: 1; }
+.ref-row .val { color: var(--text); font-family: "IBM Plex Mono", monospace; font-size: 12px; flex: 1; }
 .ref-row .val a { color: var(--text); cursor: pointer; text-decoration: none; }
 .ref-row .val a:hover { color: var(--accent); text-decoration: underline; }
-.ref-row .pill { font-size: 10px; padding: 1px 6px; }
+.ref-row .pill { font-size: 11px; padding: 1px 6px; }
 
 /* ---------- Predicate builder ---------- */
 
@@ -1847,10 +1828,10 @@ input, textarea, select { font: inherit; color: inherit; }
   border-radius: 8px;
   padding: 14px;
   font-family: "IBM Plex Mono", monospace;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .pb-node { display: flex; flex-direction: column; gap: 6px; position: relative; }
-.pb-node-children { padding-left: 18px; border-left: 1px dashed var(--border-strong); margin-left: 18px; margin-top: 4px; display: flex; flex-direction: column; gap: 6px; padding-top: 2px; padding-bottom: 2px; }
+.pb-node-children { padding-left: 16px; border-left: 1px dashed var(--border-strong); margin-left: 16px; margin-top: 4px; display: flex; flex-direction: column; gap: 6px; padding-top: 2px; padding-bottom: 2px; }
 
 .pb-group-h {
   display: inline-flex;
@@ -1862,9 +1843,8 @@ input, textarea, select { font: inherit; color: inherit; }
   background: var(--bg-2);
   border-radius: 5px;
   border: 1px solid var(--border);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  font-size: 11px;
+  font-weight: 600;
   overflow: hidden;
 }
 .pb-op-toggle button {
@@ -1880,7 +1860,7 @@ input, textarea, select { font: inherit; color: inherit; }
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 8px;
+  padding: 4px 8px;
   background: var(--bg-2);
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -1889,8 +1869,8 @@ input, textarea, select { font: inherit; color: inherit; }
   background: var(--bg-1);
   border: 1px solid var(--border);
   border-radius: 4px;
-  padding: 3px 6px;
-  font-size: 11.5px;
+  padding: 4px 6px;
+  font-size: 12px;
   font-family: inherit;
   color: var(--text);
   outline: none;
@@ -1909,7 +1889,7 @@ input, textarea, select { font: inherit; color: inherit; }
   background: none;
   border: 1px dashed var(--border-strong);
   border-radius: 5px;
-  padding: 3px 8px;
+  padding: 4px 8px;
   font-size: 11px;
   font-family: inherit;
   color: var(--text-3);
@@ -1937,7 +1917,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .col { display: flex; flex-direction: column; gap: 8px; }
 .spacer { flex: 1; }
 .muted { color: var(--text-3); }
-.text-sm { font-size: 11.5px; }
+.text-sm { font-size: 12px; }
 .mb-2 { margin-bottom: 8px; }
 .mb-3 { margin-bottom: 12px; }
 .mb-4 { margin-bottom: 16px; }
@@ -2035,9 +2015,8 @@ input, textarea, select { font: inherit; color: inherit; }
   place-items: center;
 }
 .auth-brand .name {
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 600;
-  letter-spacing: -0.02em;
   color: var(--text);
 }
 .auth-card {
@@ -2048,13 +2027,12 @@ input, textarea, select { font: inherit; color: inherit; }
   overflow: hidden;
 }
 .auth-card .auth-h {
-  padding: 18px 22px 14px;
+  padding: 16px 24px 14px;
   border-bottom: 1px solid var(--border);
 }
 .auth-card .auth-h .title {
   font-size: 14px;
   font-weight: 600;
-  letter-spacing: -0.005em;
   margin: 0 0 2px;
   color: var(--text);
 }
@@ -2068,11 +2046,11 @@ input, textarea, select { font: inherit; color: inherit; }
   color: var(--text-2);
   background: var(--bg-2);
   border: 1px solid var(--border);
-  padding: 2px 7px;
+  padding: 2px 8px;
   border-radius: 4px;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   margin-top: 8px;
 }
 .auth-card .auth-h .instance .dot {
@@ -2082,21 +2060,21 @@ input, textarea, select { font: inherit; color: inherit; }
   background: var(--green);
   box-shadow: 0 0 0 3px var(--green-dim);
 }
-.auth-card .auth-body { padding: 18px 22px 22px; }
+.auth-card .auth-body { padding: 16px 24px 24px; }
 
 .auth-field { margin-bottom: 12px; }
 .auth-field > label {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-2);
-  margin-bottom: 5px;
+  margin-bottom: 4px;
   font-weight: 500;
 }
 .auth-field input {
   width: 100%;
-  padding: 8px 11px;
+  padding: 8px 12px;
   background: var(--bg-2);
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -2108,7 +2086,7 @@ input, textarea, select { font: inherit; color: inherit; }
 }
 .auth-field input.mono {
   font-family: "IBM Plex Mono", monospace;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .auth-field input:focus {
   border-color: var(--accent);
@@ -2116,8 +2094,8 @@ input, textarea, select { font: inherit; color: inherit; }
 }
 .auth-field input::placeholder { color: var(--text-4); }
 .auth-field .field-err {
-  margin-top: 5px;
-  font-size: 11.5px;
+  margin-top: 4px;
+  font-size: 12px;
   color: var(--red);
   font-family: "IBM Plex Mono", monospace;
 }
@@ -2159,7 +2137,7 @@ input, textarea, select { font: inherit; color: inherit; }
   color: var(--accent-fg);
   border: 1px solid var(--accent);
   border-radius: 6px;
-  padding: 9px 12px;
+  padding: 8px 12px;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -2209,7 +2187,7 @@ input, textarea, select { font: inherit; color: inherit; }
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 9px 12px;
+  padding: 8px 12px;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -2236,18 +2214,18 @@ input, textarea, select { font: inherit; color: inherit; }
   font-size: 12px;
 }
 .auth-banner .title { font-weight: 600; }
-.auth-banner .detail { color: var(--text-2); font-size: 11.5px; margin-top: 1px; }
+.auth-banner .detail { color: var(--text-2); font-size: 12px; margin-top: 1px; }
 .auth-banner .req-id {
   font-family: "IBM Plex Mono", monospace;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-3);
   margin-top: 4px;
 }
 
 .auth-foot {
   text-align: center;
-  margin-top: 22px;
-  font-size: 11.5px;
+  margin-top: 24px;
+  font-size: 12px;
   color: var(--text-3);
   font-family: "IBM Plex Mono", monospace;
 }
@@ -2420,7 +2398,7 @@ input, textarea, select { font: inherit; color: inherit; }
   .card-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
   .card-title-wrap { min-width: 0; flex: 1; }
   .card-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .card-subtitle { color: var(--text-2); font-size: 12.5px; margin-top: 2px; }
+  .card-subtitle { color: var(--text-2); font-size: 13px; margin-top: 2px; }
   .card-body { margin-top: 8px; }
   .card-meta { color: var(--text-3); font-size: 12px; margin-top: 8px; }
 
@@ -2585,7 +2563,7 @@ input, textarea, select { font: inherit; color: inherit; }
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 5px;
+  padding: 4px 4px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--bg-1);
@@ -2593,7 +2571,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .chat-header-cluster:hover { border-color: var(--border-strong); }
 /* Keep every grouped control the same visual height + baseline. */
 .chat-header-cluster > * { flex: 0 0 auto; }
-.chat-header-cluster .chip { padding: 3px 8px; }
+.chat-header-cluster .chip { padding: 4px 8px; }
 
 /* --- centered agent-switch overlay (command-palette style) --- */
 .agent-overlay-backdrop {
@@ -2680,7 +2658,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .agent-overlay-item-id { color: var(--text); font-size: 13px; }
 .agent-overlay-item-desc {
   color: var(--text-3);
-  font-size: 11.5px;
+  font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2689,12 +2667,10 @@ input, textarea, select { font: inherit; color: inherit; }
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   color: var(--accent);
   font-family: "IBM Plex Mono", monospace;
-  font-size: 10.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
+  font-size: 11px;
 }
 
 /* ==========================================================================
@@ -2743,8 +2719,8 @@ input, textarea, select { font: inherit; color: inherit; }
 .chat-cbtn-compact {
   width: auto;
   border-radius: 999px;
-  gap: 5px;
-  padding: 0 11px;
+  gap: 4px;
+  padding: 0 12px;
   font-size: 11px;
   font-weight: 500;
   white-space: nowrap;
@@ -2820,10 +2796,8 @@ input, textarea, select { font: inherit; color: inherit; }
    embeddable component looks right in either host. */
 .setup-steps { display: block; }
 .setup-progress {
-  padding: 14px 22px 0;
+  padding: 14px 24px 0;
   font-size: 11px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--text-3);
 }
 
@@ -2833,7 +2807,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .setup-predicates { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .setup-predicate { display: flex; align-items: center; gap: 8px; padding: 8px 4px; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
 .setup-predicate:last-child { border-bottom: none; }
-.setup-predicate-dot { width: 16px; text-align: center; font-weight: 700; }
+.setup-predicate-dot { width: 16px; text-align: center; font-weight: 600; }
 .setup-predicate-dot.ok { color: var(--green, #2e7d32); }
 .setup-predicate-dot.missing { color: var(--red, #c0392b); }
 .setup-predicate-label { flex: 1; min-width: 160px; font-size: 13px; }
@@ -2841,7 +2815,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .setup-predicate-fix { flex: none; }
 .auth-field select {
   width: 100%;
-  padding: 8px 11px;
+  padding: 8px 12px;
   background: var(--bg-2);
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -2853,7 +2827,7 @@ input, textarea, select { font: inherit; color: inherit; }
 }
 .auth-field select.mono {
   font-family: "IBM Plex Mono", monospace;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .auth-field select:focus {
   border-color: var(--accent);
@@ -2866,14 +2840,14 @@ input, textarea, select { font: inherit; color: inherit; }
 .sh-verb {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   font: inherit;
   font-size: var(--fs-12);
   color: var(--text-2);
   background: transparent;
   border: 1px solid transparent;
   border-radius: var(--r-6);
-  padding: 3px 8px;
+  padding: 4px 8px;
   cursor: pointer;
   white-space: nowrap;
   line-height: 1.5;
@@ -2890,7 +2864,7 @@ input, textarea, select { font: inherit; color: inherit; }
   outline: 2px solid var(--accent-border);
   outline-offset: 1px;
 }
-.sh-rail-verbs .sh-verb { padding: 1px 5px; font-size: var(--fs-11); }
+.sh-rail-verbs .sh-verb { padding: 1px 4px; font-size: var(--fs-11); }
 
 /* Changed-on-disk banner (revamp section 6): attention-colored, never
    a modal - the operator keeps reading while deciding. */
@@ -2931,7 +2905,7 @@ input, textarea, select { font: inherit; color: inherit; }
   background: var(--bg-1);
   border: 1px solid var(--border-strong);
   border-radius: var(--r-6);
-  padding: 5px 10px;
+  padding: 4px 10px;
   cursor: pointer;
   transition: background 150ms ease, color 150ms ease;
 }
@@ -2944,7 +2918,7 @@ input, textarea, select { font: inherit; color: inherit; }
   justify-content: center;
   font-size: var(--fs-13);
 }
-.sh-tab .sh-verb { padding: 0 3px; }
+.sh-tab .sh-verb { padding: 0 4px; }
 .sh-binding-menu .sh-verb { justify-content: flex-start; width: 100%; }
 .sh-decision-actions .sh-verb { border-color: var(--border-strong); background: var(--bg-elev); color: var(--text); }
 
@@ -2956,8 +2930,6 @@ input, textarea, select { font: inherit; color: inherit; }
 .sh-activity-table th {
   text-align: left;
   font-size: var(--fs-11);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--text-3);
   padding: var(--sp-1) var(--sp-2);
   border-bottom: 1px solid var(--border-strong);
@@ -3082,7 +3054,7 @@ input, textarea, select { font: inherit; color: inherit; }
   background: var(--bg-2);
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   cursor: pointer;
   display: grid;
@@ -3115,9 +3087,9 @@ input, textarea, select { font: inherit; color: inherit; }
 .nv-ws-chip {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   height: 28px;
-  padding: 0 9px;
+  padding: 0 8px;
   border: 1px solid var(--border-strong);
   border-radius: var(--r-8);
   background: var(--bg-2);
@@ -3142,7 +3114,7 @@ input, textarea, select { font: inherit; color: inherit; }
   border: 1px solid var(--border-strong);
   border-radius: var(--r-8);
   box-shadow: var(--shadow);
-  padding: 5px;
+  padding: 4px;
   z-index: 60;
   animation: nv-pop-in 0.14s ease-out;
 }
@@ -3151,7 +3123,7 @@ input, textarea, select { font: inherit; color: inherit; }
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 7px 9px;
+  padding: 8px 8px;
   border: none;
   border-radius: var(--r-6);
   background: transparent;
@@ -3163,11 +3135,11 @@ input, textarea, select { font: inherit; color: inherit; }
 .nv-ws-menu-row:hover { background: var(--bg-hover); }
 .nv-ws-menu-row[data-current="true"] { background: var(--accent-dim); color: var(--accent); }
 .nv-ws-menu-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nv-ws-menu-id { font-size: 10.5px; color: var(--text-4); flex-shrink: 0; }
+.nv-ws-menu-id { font-size: 11px; color: var(--text-4); flex-shrink: 0; }
 .nv-ws-menu-new {
   display: block;
   width: 100%;
-  padding: 7px 9px;
+  padding: 8px 8px;
   border: none;
   border-radius: var(--r-6);
   background: transparent;
@@ -3191,7 +3163,7 @@ input, textarea, select { font: inherit; color: inherit; }
   border: 1px solid var(--border-strong);
   border-radius: var(--r-8);
   box-shadow: var(--shadow);
-  padding: 5px;
+  padding: 4px;
   z-index: 60;
   animation: nv-pop-in 0.14s ease-out;
 }
@@ -3199,7 +3171,7 @@ input, textarea, select { font: inherit; color: inherit; }
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 9px;
+  padding: 8px 8px;
   border-radius: var(--r-6);
   cursor: pointer;
   color: var(--text);
@@ -3210,17 +3182,17 @@ input, textarea, select { font: inherit; color: inherit; }
   font: inherit;
 }
 .nv-menu-row:hover { background: var(--bg-hover); }
-.nv-menu-sep { height: 1px; background: var(--border); margin: 5px 4px; }
+.nv-menu-sep { height: 1px; background: var(--border); margin: 4px 4px; }
 
 /* Search field-button */
 .nv-search-wrap { flex: 1; display: flex; justify-content: center; min-width: 0; }
 .nv-search-btn {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   width: min(460px, 100%);
   min-height: var(--hit);
-  padding: 5px 8px 5px 11px;
+  padding: 4px 8px 4px 12px;
   border: 1px solid var(--border);
   border-radius: 7px;
   background: var(--bg-2);
@@ -3232,11 +3204,11 @@ input, textarea, select { font: inherit; color: inherit; }
 .nv-search-btn .nv-search-hint { flex: 1; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nv-kbd {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 4px;
-  padding: 1px 5px;
+  padding: 1px 4px;
   color: var(--text-3);
 }
 
@@ -3270,14 +3242,14 @@ input, textarea, select { font: inherit; color: inherit; }
   border: 1px solid var(--border-strong);
   border-radius: var(--r-8);
   box-shadow: var(--shadow);
-  padding: 5px;
+  padding: 4px;
   z-index: 70;
   animation: nv-pop-in 0.14s ease-out;
 }
-.nv-profile-head { display: flex; align-items: center; gap: 9px; padding: 8px 9px 9px; }
+.nv-profile-head { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px; }
 .nv-profile-head .nv-avatar { cursor: default; }
-.nv-profile-name { font-weight: 600; font-size: 12.5px; }
-.nv-profile-role { font-family: var(--font-mono); font-size: 10px; color: var(--text-3); }
+.nv-profile-name { font-weight: 600; font-size: 13px; }
+.nv-profile-role { font-family: var(--font-mono); font-size: 11px; color: var(--text-3); }
 .nv-seg {
   display: flex;
   gap: 2px;
@@ -3293,7 +3265,7 @@ input, textarea, select { font: inherit; color: inherit; }
   border: none;
   border-radius: 4px;
   cursor: pointer;
-  font-size: 11.5px;
+  font-size: 12px;
   background: transparent;
   color: var(--text-3);
   font-weight: 600;
@@ -3305,13 +3277,13 @@ input, textarea, select { font: inherit; color: inherit; }
    the control should be full width, so it says so with a selector that out-ranks both. The phone's More tab reuses the label (.nv-mob-profile). */
 .nv-theme-row { padding: 0 6px 6px; }
 .nv-theme-label {
-  padding: 2px 3px 5px;
+  padding: 2px 4px 4px;
   font-size: 11px;
   font-weight: 600;
   color: var(--text-3);
 }
 .nv-theme-row .nv-seg { display: flex; width: 100%; margin: 0; }
-.nv-theme-glyph { margin-right: 5px; }
+.nv-theme-glyph { margin-right: 4px; }
 
 /* View host placeholder (real views land in P2/P4/P5) */
 .nv-view { flex: 1; min-height: 0; display: flex; }
@@ -3376,14 +3348,12 @@ input, textarea, select { font: inherit; color: inherit; }
   padding: 24px;
   text-align: center;
   color: var(--text-4);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .nv-palette-group {
-  padding: 7px 10px 3px;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  padding: 8px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
   color: var(--text-4);
 }
 .nv-palette-row {
@@ -3391,7 +3361,7 @@ input, textarea, select { font: inherit; color: inherit; }
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 7px 10px;
+  padding: 8px 10px;
   border: none;
   border-radius: var(--r-6);
   cursor: pointer;
@@ -3417,7 +3387,7 @@ input, textarea, select { font: inherit; color: inherit; }
    rows (the triplicate-"main" live bug) - dim so it stays secondary to
    the label on rows that are already unambiguous by name alone. */
 .nv-palette-sub {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-4);
   font-family: var(--font-mono, monospace);
   white-space: nowrap;
@@ -3426,17 +3396,16 @@ input, textarea, select { font: inherit; color: inherit; }
 }
 .nv-palette-tag {
   font-family: var(--font-mono);
-  font-size: 8.5px;
+  font-size: 11px;
   color: var(--text-4);
   border: 1px solid var(--border);
   border-radius: 3px;
   padding: 0 4px;
-  text-transform: uppercase;
 }
 .nv-palette-foot {
-  padding: 7px 14px;
+  padding: 8px 14px;
   border-top: 1px solid var(--border);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-4);
 }
 
@@ -3486,7 +3455,7 @@ input, textarea, select { font: inherit; color: inherit; }
   padding: 36px 20px;
   text-align: center;
   color: var(--text-3);
-  font-size: 12.5px;
+  font-size: 13px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -3513,10 +3482,8 @@ input, textarea, select { font: inherit; color: inherit; }
   padding: 0 8px 0 12px;
   gap: 6px;
   flex-shrink: 0;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 11px;
+  font-weight: 600;
   color: var(--text-3);
   border-bottom: 1px solid var(--border);
 }
@@ -3527,10 +3494,8 @@ input, textarea, select { font: inherit; color: inherit; }
 .nv-rail-group {
   margin: 8px 0 2px;
   padding: 0 8px 0 12px;
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 11px;
+  font-weight: 600;
   color: var(--text-3);
   flex-shrink: 0;
 }
@@ -3539,31 +3504,31 @@ input, textarea, select { font: inherit; color: inherit; }
    section head's inherited uppercase transform - "FILES payments-revamp",
    not "FILES PAYMENTS-REVAMP" - and reads dim/accent-tinted per the
    mockup rather than the plain label color. */
-.nv-rail-section-ws { text-transform: none; color: var(--accent); font-size: 10px; opacity: 0.85; }
+.nv-rail-section-ws { text-transform: none; color: var(--accent); font-size: 11px; opacity: 0.85; }
 .nv-rail-inbox-row {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 7px 10px 7px 12px;
+  padding: 8px 10px 8px 12px;
   cursor: pointer;
 }
 .nv-rail-inbox-row:hover { background: var(--bg-hover); }
 .nv-rail-main { flex: 1; min-width: 0; }
-.nv-rail-name { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nv-rail-name { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nv-rail-sub {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 10.5px;
+  font-size: 11px;
   font-family: var(--font-mono, monospace);
   color: var(--text-4);
 }
 .nv-rail-kind { color: var(--attention); }
-.nv-rail-line { font-size: 11.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nv-rail-line { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nv-rail-ws-row {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-height: var(--row-h, 30px);
   padding: 2px 10px;
   cursor: pointer;
@@ -3571,12 +3536,12 @@ input, textarea, select { font: inherit; color: inherit; }
 }
 .nv-rail-ws-row:hover { background: var(--bg-hover); }
 .nv-rail-ws-row[data-selected="true"] { background: var(--bg-active); font-weight: 600; }
-.nv-rail-attn-count { font-family: var(--font-mono, monospace); font-size: 9.5px; color: var(--attention); }
-.nv-rail-session-count { font-family: var(--font-mono, monospace); font-size: 9.5px; color: var(--text-4); margin-left: auto; }
+.nv-rail-attn-count { font-family: var(--font-mono, monospace); font-size: 11px; color: var(--attention); white-space: nowrap; }
+.nv-rail-session-count { font-family: var(--font-mono, monospace); font-size: 11px; color: var(--text-4); margin-left: auto; white-space: nowrap; }
 .nv-rail-ws-session {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-height: var(--frow-h, 24px);
   padding: 2px 10px 2px 32px;
   cursor: pointer;
@@ -3615,10 +3580,8 @@ input, textarea, select { font: inherit; color: inherit; }
   align-items: center;
   gap: 6px;
   padding: 12px 12px 4px;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 11px;
+  font-weight: 600;
   color: var(--text-3);
 }
 .nv-band-head[data-band="attention"] { color: var(--attention); }
@@ -3628,7 +3591,7 @@ input, textarea, select { font: inherit; color: inherit; }
   align-items: center;
   gap: 8px;
   min-height: var(--row-h);
-  padding: 3px 10px 3px 12px;
+  padding: 4px 10px 4px 12px;
   cursor: pointer;
   border-left: 2px solid transparent;
 }
@@ -3636,7 +3599,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .nv-session-row[data-attention="true"] { border-left-color: var(--attention); }
 .nv-session-main { flex: 1; min-width: 0; }
 .nv-session-name {
-  font-size: 12.5px;
+  font-size: 13px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3646,7 +3609,7 @@ input, textarea, select { font: inherit; color: inherit; }
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-4);
   font-family: var(--font-mono);
 }
@@ -3656,7 +3619,7 @@ input, textarea, select { font: inherit; color: inherit; }
   border: 1px solid var(--border-strong);
   border-radius: 3px;
   color: var(--text-3);
-  font-size: 9.5px;
+  font-size: 11px;
 }
 .nv-dot-pulse {
   width: 7px;
@@ -3688,11 +3651,11 @@ input, textarea, select { font: inherit; color: inherit; }
 .nv-file-row {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-height: var(--frow-h);
   padding: 2px 10px;
   cursor: pointer;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--text-2);
   /* Review 8.4: a capped-but-still-large listing (5000 rows) must not cost
      offscreen layout work: the same opt .st-file-row already uses. */
@@ -3704,7 +3667,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .nv-commit-row { padding: 6px 12px; cursor: pointer; }
 .nv-commit-row:hover { background: var(--bg-hover); }
 .nv-commit-line { display: flex; gap: 8px; align-items: baseline; }
-.nv-commit-sha { font-family: var(--font-mono); font-size: 10.5px; color: var(--accent); }
+.nv-commit-sha { font-family: var(--font-mono); font-size: 11px; color: var(--accent); }
 .nv-commit-subject {
   font-size: 12px;
   white-space: nowrap;
@@ -3712,7 +3675,7 @@ input, textarea, select { font: inherit; color: inherit; }
   text-overflow: ellipsis;
   color: var(--text);
 }
-.nv-commit-meta { font-family: var(--font-mono); font-size: 10px; color: var(--text-4); margin-top: 1px; }
+.nv-commit-meta { font-family: var(--font-mono); font-size: 11px; color: var(--text-4); margin-top: 1px; }
 .nv-ctx {
   position: fixed;
   z-index: 90;
@@ -3742,7 +3705,7 @@ input, textarea, select { font: inherit; color: inherit; }
   position: relative;
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   max-width: 220px;
   padding: 0 8px 0 12px;
   border-right: 1px solid var(--border);
@@ -3753,7 +3716,7 @@ input, textarea, select { font: inherit; color: inherit; }
 }
 .nv-tab:hover { background: var(--bg-2); }
 .nv-tab[data-active="true"] { background: var(--bg); color: var(--text); }
-.nv-tab[data-preview="true"] .nv-tab-label { font-style: italic; }
+.nv-tab[data-preview="true"] .nv-tab-label { color: var(--text-2); }
 .nv-tab-edge { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--accent); }
 .nv-tab-label { overflow: hidden; text-overflow: ellipsis; }
 .nv-tab-close {
@@ -3816,7 +3779,7 @@ input, textarea, select { font: inherit; color: inherit; }
   position: relative;
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   max-width: 220px;
   padding: 0 8px 0 12px;
   border-right: 1px solid var(--border);
@@ -3827,12 +3790,12 @@ input, textarea, select { font: inherit; color: inherit; }
 }
 .nv-tg-tab:hover { background: var(--bg-2); }
 .nv-tg-tab[data-active="true"] { background: var(--bg); color: var(--text); }
-.nv-tg-tab[data-preview="true"] .nv-tg-tab-label { font-style: italic; }
+.nv-tg-tab[data-preview="true"] .nv-tg-tab-label { color: var(--text-2); }
 .nv-tg-tab-edge { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--accent); }
 .nv-tg-tab-glyph { flex-shrink: 0; }
-.nv-tg-glyph-diff { font-family: var(--font-mono, monospace); font-size: 10.5px; color: var(--green); }
+.nv-tg-glyph-diff { font-family: var(--font-mono, monospace); font-size: 11px; color: var(--green); }
 .nv-tg-tab-label { overflow: hidden; text-overflow: ellipsis; }
-.nv-tg-tab-dirty { color: var(--amber); font-size: 9px; line-height: 1; flex-shrink: 0; }
+.nv-tg-tab-dirty { color: var(--amber); font-size: 11px; line-height: 1; flex-shrink: 0; }
 .nv-tg-tab-close {
   /* US-011b touch-target guard: was a raw 16px, well under the floor.
      Full var(--hit) (36px/32px) would overflow the 34px tab bar, so
@@ -3905,8 +3868,8 @@ input, textarea, select { font: inherit; color: inherit; }
 .nv-bind-chip {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 4px 9px;
+  gap: 8px;
+  padding: 4px 8px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--bg-1);
@@ -3920,7 +3883,7 @@ input, textarea, select { font: inherit; color: inherit; }
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 9px;
+  padding: 4px 8px;
   border: 1px solid var(--border);
   border-radius: 999px;
   font-size: 11px;
@@ -3954,20 +3917,20 @@ input, textarea, select { font: inherit; color: inherit; }
   border: 1px solid var(--border-strong);
   border-radius: var(--r-8);
   box-shadow: var(--shadow);
-  padding: 5px;
+  padding: 4px;
   z-index: 60;
   animation: nv-pop-in 0.14s ease-out;
 }
-.nv-bind-note { padding: 5px 9px 7px; font-size: 10.5px; color: var(--text-3); }
+.nv-bind-note { padding: 4px 8px 8px; font-size: 11px; color: var(--text-3); }
 .nv-bind-search {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   border: 1px solid var(--border);
   border-radius: var(--r-6);
   background: var(--bg-1);
-  padding: 4px 9px;
-  margin: 0 4px 5px;
+  padding: 4px 8px;
+  margin: 0 4px 4px;
 }
 .nv-bind-search input {
   flex: 1;
@@ -3975,16 +3938,16 @@ input, textarea, select { font: inherit; color: inherit; }
   border: none;
   background: transparent;
   outline: none;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text);
 }
 .nv-bind-rows { max-height: 200px; overflow-y: auto; }
 .nv-bind-row {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   width: 100%;
-  padding: 6px 9px;
+  padding: 6px 8px;
   border: none;
   border-radius: var(--r-6);
   cursor: pointer;
@@ -3995,9 +3958,9 @@ input, textarea, select { font: inherit; color: inherit; }
 }
 .nv-bind-row:hover { background: var(--bg-hover); }
 .nv-bind-main { flex: 1; min-width: 0; }
-.nv-bind-name { font-size: 12.5px; font-weight: 600; }
-.nv-bind-desc { font-size: 10.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nv-bind-kind { font-family: var(--font-mono); font-size: 9px; color: var(--text-4); text-transform: uppercase; }
+.nv-bind-name { font-size: 13px; font-weight: 600; }
+.nv-bind-desc { font-size: 11px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nv-bind-kind { font-family: var(--font-mono); font-size: 11px; color: var(--text-4);  }
 .nv-title {
   flex: 1;
   min-width: 0;
@@ -4027,7 +3990,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .nv-usage { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .nv-usage-bar { width: 54px; height: 4px; background: var(--bg-active); border-radius: 3px; overflow: hidden; }
 .nv-usage-fill { height: 100%; background: var(--accent); border-radius: 3px; }
-.nv-usage-label { font-family: var(--font-mono); font-size: 10px; color: var(--text-4); }
+.nv-usage-label { font-family: var(--font-mono); font-size: 11px; color: var(--text-4); }
 .nv-graphview-btn {
   display: flex;
   align-items: center;
@@ -4036,7 +3999,7 @@ input, textarea, select { font: inherit; color: inherit; }
   border: 1px solid var(--border);
   border-radius: var(--r-6);
   background: var(--bg-1);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   color: var(--text-2);
@@ -4052,7 +4015,7 @@ input, textarea, select { font: inherit; color: inherit; }
   border-radius: var(--r-6);
   color: var(--text-2);
   cursor: pointer;
-  font-weight: 700;
+  font-weight: 600;
 }
 .nv-head-iconbtn:hover { border-color: var(--border-strong); color: var(--text); }
 .nv-head-iconbtn[data-active="true"] { border-color: var(--accent-border); background: var(--accent-dim); color: var(--accent); }
@@ -4073,13 +4036,13 @@ input, textarea, select { font: inherit; color: inherit; }
 .nv-canvas-hide:hover { color: var(--text); background: var(--bg-2); }
 .nv-canvas-body { flex: 1; min-height: 0; }
 .nv-canvas-frame { display: block; width: 100%; height: 100%; border: none; background: var(--bg-1); }
-.nv-canvas-state { display: flex; align-items: center; gap: 10px; padding: 18px 16px; color: var(--text-3); font-size: 13px; }
+.nv-canvas-state { display: flex; align-items: center; gap: 10px; padding: 16px 16px; color: var(--text-3); font-size: 13px; }
 .nv-canvas-state-error { color: var(--danger, #d96441); }
-.nv-canvas-resize { flex: 0 0 auto; height: 9px; cursor: ns-resize; display: flex; align-items: center; justify-content: center; color: var(--text-4); font-size: 10px; background: var(--bg-2); border-top: 1px solid var(--border); }
+.nv-canvas-resize { flex: 0 0 auto; height: 9px; cursor: ns-resize; display: flex; align-items: center; justify-content: center; color: var(--text-4); font-size: 11px; background: var(--bg-2); border-top: 1px solid var(--border); }
 .nv-canvas-resize:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 /* The phone: a chip in the session header, and a top sheet (70vh, pinned at the
    top) in place of the split. */
-.nv-canvas-chip { flex: 0 0 auto; border: 1px solid var(--border); background: var(--bg-2); color: var(--text); border-radius: 999px; padding: 3px 10px; font-size: 12px; line-height: 1.4; cursor: pointer; }
+.nv-canvas-chip { flex: 0 0 auto; border: 1px solid var(--border); background: var(--bg-2); color: var(--text); border-radius: 999px; padding: 4px 10px; font-size: 12px; line-height: 1.4; cursor: pointer; }
 .nv-canvas-chip:hover { background: var(--bg-3, var(--bg-2)); border-color: var(--accent); }
 .nv-canvas-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .nv-canvas-sheet { position: fixed; top: 0; left: 0; right: 0; height: 70vh; z-index: 40; display: flex; flex-direction: column; background: var(--bg-1); border-bottom: 1px solid var(--border); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2); }
@@ -4087,10 +4050,10 @@ input, textarea, select { font: inherit; color: inherit; }
 .nv-canvas-sheet-close { border: none; background: none; color: var(--text-4); cursor: pointer; font-size: 16px; line-height: 1; padding: 2px 6px; border-radius: var(--r-4, 4px); }
 .nv-canvas-sheet-close:hover { color: var(--text); background: var(--bg-2); }
 .nv-canvas-sheet-close:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.nv-canvas-chip-row { display: flex; align-items: baseline; gap: 8px; padding: 3px 16px 3px 44px; margin: 2px 0; font-size: 12px; color: var(--text-3); }
+.nv-canvas-chip-row { display: flex; align-items: baseline; gap: 8px; padding: 4px 16px 4px 44px; margin: 2px 0; font-size: 12px; color: var(--text-3); }
 .nv-canvas-chip-mark { color: var(--text-4); flex: 0 0 auto; }
 .nv-canvas-chip-text { color: var(--text-2); }
-.nv-canvas-digest { padding: 1px 0; margin: 2px 0 2px 44px; font-size: 11px; color: var(--text-4); font-style: italic; }
+.nv-canvas-digest { padding: 1px 0; margin: 2px 0 2px 44px; font-size: 11px; color: var(--text-4);  }
 .nv-canvas-sheet-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .nv-transcript { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; position: relative; }
 .nv-transcript-inner {
@@ -4099,13 +4062,13 @@ input, textarea, select { font: inherit; color: inherit; }
      finding 2026-08-25). */
   max-width: none;
   margin: 0;
-  padding: 18px 32px 26px;
+  padding: 16px 32px 24px;
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
 /* A banner under the session header for a problem reading the conversation (an unreachable workspace). */
-.nv-doc-problem { display: flex; align-items: center; gap: 12px; margin: 8px 16px 0; padding: 10px 12px; border: 1px solid var(--warn, #d9a441); border-radius: var(--r-6); font-size: 12.5px; color: var(--text); }
+.nv-doc-problem { display: flex; align-items: center; gap: 12px; margin: 8px 16px 0; padding: 10px 12px; border: 1px solid var(--warn, #d9a441); border-radius: var(--r-6); font-size: 13px; color: var(--text); }
 .nv-doc-problem-body { flex: 1; min-width: 0; }
 .nv-doc-problem-next { color: var(--text-3); margin-top: 2px; }
 .nv-fold-line { display: flex; align-items: center; gap: 10px; color: var(--text-4); font-size: 11px; font-family: var(--font-mono); }
@@ -4115,7 +4078,7 @@ input, textarea, select { font: inherit; color: inherit; }
   width: 22px; height: 22px; border-radius: 50%;
   background: var(--bg-2); border: 1px solid var(--border-strong);
   display: grid; place-items: center;
-  font-family: var(--font-mono); font-size: 8.5px; font-weight: 600;
+  font-family: var(--font-mono); font-size: 11px; font-weight: 600;
   color: var(--text-3); flex-shrink: 0; margin-top: 1px;
 }
 .nv-agent-avatar {
@@ -4127,20 +4090,20 @@ input, textarea, select { font: inherit; color: inherit; }
 .nv-turn-byline { display: flex; align-items: baseline; gap: 8px; }
 .nv-turn-name { font-weight: 600; font-size: 12px; }
 /* Audit A item 2: a muted short-time label next to the byline name. */
-.nv-turn-time { font-size: 10.5px; color: var(--text-4); }
+.nv-turn-time { font-size: 11px; color: var(--text-4); }
 /* Audit A item 1: compaction/rewind/invocation markers - a horizontal
    rule with the label centered, never dressed as a message bubble. */
 .nv-turn-divider {
   display: flex; align-items: center; gap: 10px;
-  margin: 4px 0; padding-left: 30px;
+  margin: 4px 0; padding-left: 32px;
 }
 .nv-turn-divider-line { flex: 1; height: 1px; background: var(--border); }
 .nv-turn-divider-label {
   display: flex; align-items: baseline; gap: 6px;
   font-size: 11px; color: var(--text-4); white-space: nowrap;
 }
-.nv-turn-divider-time { font-size: 10px; color: var(--text-4); }
-.nv-turn-text { font-size: 13.5px; margin-top: 2px; text-wrap: pretty; color: var(--text); white-space: pre-wrap; }
+.nv-turn-divider-time { font-size: 11px; color: var(--text-4); }
+.nv-turn-text { font-size: 14px; margin-top: 2px; text-wrap: pretty; color: var(--text); white-space: pre-wrap; }
 /* Markdown answers manage their own block spacing; pre-wrap on top of
    that doubles every gap. */
 .nv-turn-text.md-body { white-space: normal; }
@@ -4167,10 +4130,10 @@ input, textarea, select { font: inherit; color: inherit; }
 }
 /* Model thinking: collapsed + muted; the toggle opens it in place. */
 .nv-phase-indicator {
-  display: flex; align-items: baseline; gap: 2px; padding-left: 30px;
+  display: flex; align-items: baseline; gap: 2px; padding-left: 32px;
   font-family: var(--font-mono); font-size: 11px; color: var(--text-4);
 }
-.nv-thought { display: flex; flex-direction: column; gap: 4px; padding-left: 30px; }
+.nv-thought { display: flex; flex-direction: column; gap: 4px; padding-left: 32px; }
 .nv-thought-toggle {
   border: none; background: transparent; cursor: pointer;
   display: flex; align-items: baseline; gap: 6px; min-width: 0;
@@ -4180,21 +4143,21 @@ input, textarea, select { font: inherit; color: inherit; }
 .nv-thought-toggle:hover { color: var(--text-3); }
 .nv-thought-mark { flex-shrink: 0; }
 .nv-thought-body {
-  font-size: 12.5px; color: var(--text-3); white-space: pre-wrap;
+  font-size: 13px; color: var(--text-3); white-space: pre-wrap;
   border-left: 2px solid var(--border); padding: 2px 0 2px 10px;
 }
 /* Tool calls: one expandable block - collapsed a verb line, expanded
    the arguments and the paired result. */
-.nv-toolblock { padding-left: 30px; }
+.nv-toolblock { padding-left: 32px; }
 .nv-toolblock-head {
   border: none; background: transparent; cursor: pointer;
   display: flex; align-items: baseline; gap: 6px; min-width: 0;
-  font-family: var(--font-mono); font-size: 11.5px; color: var(--text-3);
+  font-family: var(--font-mono); font-size: 12px; color: var(--text-3);
   padding: 1px 0; text-align: left;
 }
 .nv-toolblock-head:hover { color: var(--text-2, var(--text)); }
 .nv-toolblock-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nv-toolblock-err { color: var(--danger, #e06c5f); font-size: 10px; }
+.nv-toolblock-err { color: var(--danger, #e06c5f); font-size: 11px; }
 .nv-toolblock-body {
   margin: 4px 0 6px 14px; padding: 6px 10px;
   border-left: 2px solid var(--border);
@@ -4202,13 +4165,12 @@ input, textarea, select { font: inherit; color: inherit; }
 }
 .nv-toolblock-sec {
   display: flex; align-items: center; gap: 8px;
-  font-family: var(--font-mono); font-size: 10px; color: var(--text-4);
-  text-transform: uppercase; letter-spacing: 0.06em;
+  font-family: var(--font-mono); font-size: 11px; color: var(--text-4);
 }
 .nv-toolblock-pre {
   margin: 0; padding: 6px 8px; border-radius: var(--r-6);
   background: var(--bg-2); color: var(--text-2, var(--text));
-  font-size: 11.5px; overflow-x: auto; white-space: pre-wrap;
+  font-size: 12px; overflow-x: auto; white-space: pre-wrap;
   word-break: break-word; max-width: 100%;
 }
 .nv-toolblock-pre[data-error="true"] { color: var(--danger, #e06c5f); }
@@ -4217,15 +4179,13 @@ input, textarea, select { font: inherit; color: inherit; }
    every rule above this comment is untouched. */
 .nv-toolblock-elapsed {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   color: var(--text-4);
   margin-left: auto;
 }
 .nv-toolblock-streaming {
   font-family: var(--font-mono);
-  font-size: 9.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font-size: 11px;
   color: var(--accent, var(--text-3));
   animation: nv-pulse 1.6s ease-in-out infinite;
 }
@@ -4234,28 +4194,28 @@ input, textarea, select { font: inherit; color: inherit; }
 
 /* Lifecycle markers: one slim muted line, never a full agent block. */
 .nv-lifecycle {
-  display: flex; align-items: center; gap: 8px; padding-left: 30px;
-  font-family: var(--font-mono); font-size: 10.5px; color: var(--text-4);
+  display: flex; align-items: center; gap: 8px; padding-left: 32px;
+  font-family: var(--font-mono); font-size: 11px; color: var(--text-4);
 }
 .nv-lifecycle[data-kind="cancelled"] .nv-lifecycle-dot { color: var(--danger, #e06c5f); }
 .nv-turn-error {
   display: flex; align-items: center; gap: 8px;
-  margin-left: 30px; padding: 8px 12px; border-radius: var(--r-6);
+  margin-left: 32px; padding: 8px 12px; border-radius: var(--r-6);
   border: 1px solid var(--danger, #e06c5f); color: var(--danger, #e06c5f);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 /* A retry notice (a non-fatal stream Error): a quiet line, never the failure card. Amber while the turn may still recover, grey once it has. */
 .nv-turn-note {
   display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px;
-  margin-left: 30px; padding: 2px 0; font-size: 11.5px; color: var(--text-3);
+  margin-left: 32px; padding: 2px 0; font-size: 12px; color: var(--text-3);
 }
 .nv-turn-note[data-state="retrying"] { color: var(--amber); }
 .nv-turn-note[data-state="recovered"] { opacity: 0.6; }
-.nv-turn-note-detail { font-family: var(--font-mono); font-size: 10.5px; opacity: 0.8; overflow-wrap: anywhere; }
+.nv-turn-note-detail { font-family: var(--font-mono); font-size: 11px; opacity: 0.8; overflow-wrap: anywhere; }
 .nv-turn-error-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .nv-turn-error-retry {
   border: 1px solid currentColor; background: transparent; color: inherit; cursor: pointer;
-  border-radius: var(--r-6); padding: 2px 10px; font-size: 11.5px; font-weight: 600; font-family: inherit; flex-shrink: 0;
+  border-radius: var(--r-6); padding: 2px 10px; font-size: 12px; font-weight: 600; font-family: inherit; flex-shrink: 0;
 }
 .nv-turn-error-retry:hover { background: var(--bg-hover); }
 .nv-mobile-chat .nv-turn-error-retry { min-height: var(--tap-min); padding-inline: 14px; font-size: 12px; }
@@ -4271,23 +4231,23 @@ input, textarea, select { font: inherit; color: inherit; }
   cursor: pointer; padding: 2px; border-radius: 3px;
 }
 .nv-trace-toggle:hover { color: var(--accent); background: var(--bg-hover); }
-.nv-turn-sections { display: flex; flex-direction: column; gap: 2px; margin-top: 5px; }
-.nv-turn-section-line { display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: var(--text-3); }
-.nv-turn-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+.nv-turn-sections { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
+.nv-turn-section-line { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-3); }
+.nv-turn-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .nv-chip-pill {
   display: inline-flex; align-items: center; gap: 6px;
-  padding: 3px 9px; border-radius: 999px; font-size: 11.5px;
+  padding: 4px 8px; border-radius: 999px; font-size: 12px;
   border: 1px solid var(--border); background: var(--bg-1); color: var(--text-2);
 }
 .nv-chip-pill[data-tone="write"] { border-color: var(--accent-border); color: var(--text); }
-.nv-chip-icon { font-family: var(--font-mono); font-size: 10px; }
+.nv-chip-icon { font-family: var(--font-mono); font-size: 11px; }
 .nv-subagent {
-  margin-top: 9px; padding: 8px 12px;
+  margin-top: 8px; padding: 8px 12px;
   border-left: 2px solid var(--violet);
   background: var(--bg-1);
   border-radius: 0 var(--r-6) var(--r-6) 0;
 }
-.nv-subagent-head { display: flex; align-items: center; gap: 7px; font-size: 11.5px; }
+.nv-subagent-head { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .nv-subagent-name { font-weight: 600; color: var(--violet); }
 /* A subagent's failure and its quiet notice sit in the subagent's own box: the transcript's 30px indent would double up. */
 .nv-turn-error-nested, .nv-turn-note-nested { margin-left: 0; margin-top: 6px; }
@@ -4299,7 +4259,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .nv-steer-chip-wrap { display: flex; justify-content: flex-end; }
 .nv-steer-chip {
   display: inline-flex; align-items: center; gap: 8px;
-  padding: 5px 6px 5px 12px;
+  padding: 4px 6px 4px 12px;
   border: 1px dashed var(--border-strong);
   border-radius: 999px; font-size: 12px;
   color: var(--text-2); background: var(--bg-1);
@@ -4310,9 +4270,9 @@ input, textarea, select { font: inherit; color: inherit; }
    above, reused rather than invented, with the queued (waiting) tone
    already established for .pill-paused. */
 .nv-steer-mark {
-  font-family: var(--font-mono); font-size: 9.5px;
+  font-family: var(--font-mono); font-size: 11px;
   color: var(--amber); border: 1px solid var(--amber);
-  border-radius: 3px; padding: 0 5px; text-transform: uppercase;
+  border-radius: 3px; padding: 0 4px;
 }
 .nv-steer-chip button {
   width: 18px; height: 18px; display: grid; place-items: center;
@@ -4323,11 +4283,11 @@ input, textarea, select { font: inherit; color: inherit; }
 .nv-jump-wrap { position: sticky; bottom: 12px; display: flex; justify-content: center; pointer-events: none; }
 .nv-jump {
   pointer-events: auto;
-  display: flex; align-items: center; gap: 7px;
-  padding: 5px 14px;
+  display: flex; align-items: center; gap: 8px;
+  padding: 4px 14px;
   border: 1px solid var(--border-strong);
   background: var(--bg-elev); color: var(--text);
-  border-radius: 999px; font-size: 11.5px; font-weight: 600;
+  border-radius: 999px; font-size: 12px; font-weight: 600;
   cursor: pointer; box-shadow: var(--shadow);
 }
 .nv-jump:hover { border-color: var(--accent-border); }
@@ -4336,12 +4296,12 @@ input, textarea, select { font: inherit; color: inherit; }
 .nv-card { margin-top: 10px; border-radius: var(--r-8); overflow: hidden; background: var(--bg-1); border: 1px solid var(--border); }
 .nv-card-attention { border-color: var(--attention-border); }
 .nv-card-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--attention-dim); }
-.nv-card-title { font-weight: 600; font-size: 12.5px; color: var(--text); }
+.nv-card-title { font-weight: 600; font-size: 13px; color: var(--text); }
 .nv-card-tool { font-family: var(--font-mono); font-size: 11px; color: var(--text-2); }
-.nv-card-routing { font-size: 10.5px; color: var(--text-3); }
+.nv-card-routing { font-size: 11px; color: var(--text-3); }
 .nv-card-body { padding: 10px 12px; }
 .nv-card-preview {
-  font-family: var(--font-mono); font-size: 11.5px; line-height: 1.6;
+  font-family: var(--font-mono); font-size: 12px; line-height: 1.6;
   border: 1px solid var(--border); border-radius: var(--r-6);
   margin: 0 0 4px; padding: 6px 10px;
   color: var(--text-2); white-space: pre-wrap; overflow-x: auto;
@@ -4358,7 +4318,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .nv-mobile-chat .nv-interrupt-btn { box-sizing: border-box; min-height: var(--tap-min); margin-block: -11px; }
 .nv-card-actions { display: flex; gap: 8px; margin-top: 10px; align-items: center; flex-wrap: wrap; }
 .nv-btn-reject {
-  padding: 5px 14px;
+  padding: 4px 14px;
   border: 1px solid var(--border-strong);
   background: transparent; color: var(--text-2);
   border-radius: var(--r-6); font-weight: 600; font-size: 12px;
@@ -4368,15 +4328,15 @@ input, textarea, select { font: inherit; color: inherit; }
 /* The form is open: this button now sends, so it reads as the confirm. */
 .nv-btn-reject[data-armed="true"] { border-color: var(--red); color: var(--red); }
 .nv-btn-reject[data-armed="true"]:disabled { opacity: .5; cursor: not-allowed; }
-.nv-card-note { font-size: 10.5px; color: var(--text-4); }
+.nv-card-note { font-size: 11px; color: var(--text-4); }
 .nv-card-reason {
   width: 100%; box-sizing: border-box; margin-top: 10px;
   background: var(--bg); border: 1px solid var(--border-strong);
   border-radius: var(--r-6); padding: 8px 10px;
-  font-size: 12.5px; resize: vertical; min-height: 52px;
+  font-size: 13px; resize: vertical; min-height: 52px;
   outline: none; color: var(--text); font-family: inherit;
 }
-.nv-ask-prompt { font-size: 13px; margin-bottom: 9px; color: var(--text); }
+.nv-ask-prompt { font-size: 13px; margin-bottom: 8px; color: var(--text); }
 /* Wave 6 (audit A item 15 render half): schema-driven radio options,
    replacing the free-text textarea when SH_askOptionsOf finds a real
    enum. Selected state gets a strong accent border/tint (not just a
@@ -4384,8 +4344,8 @@ input, textarea, select { font: inherit; color: inherit; }
    clear visual anchor of the whole card. */
 .nv-ask-options { display: flex; flex-direction: column; gap: 6px; }
 .nv-ask-option {
-  display: flex; align-items: center; gap: 9px;
-  padding: 9px 12px; border: 1px solid var(--border);
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px; border: 1px solid var(--border);
   border-radius: var(--r-6); cursor: pointer; font-size: 13px;
   color: var(--text-2);
 }
@@ -4407,9 +4367,8 @@ input, textarea, select { font: inherit; color: inherit; }
 .nv-trace-head {
   height: 34px; flex-shrink: 0;
   display: flex; align-items: center; gap: 8px;
-  padding: 0 11px; border-bottom: 1px solid var(--border);
-  font-size: 11px; font-weight: 700;
-  letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-2);
+  padding: 0 12px; border-bottom: 1px solid var(--border);
+  font-size: 11px; font-weight: 600;  color: var(--text-2);
 }
 .nv-trace-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px; }
 .nv-trace-row { padding: 4px 0; border-bottom: 1px solid var(--border); }
@@ -4426,39 +4385,38 @@ button.nv-trace-line { cursor: pointer; }
 .nv-trace-glyph {
   display: inline-flex; align-items: center; justify-content: center;
   width: 14px; height: 14px; border-radius: 3px; flex-shrink: 0;
-  font-size: 9px; font-weight: 700;
+  font-size: 11px; font-weight: 600;
   border: 1px solid var(--border-strong);
 }
 .nv-trace-glyph[data-kind="tool"] { color: var(--accent); border-color: var(--accent-border); }
 .nv-trace-glyph[data-kind="agent"] { color: var(--violet, var(--accent)); }
-.nv-trace-ts { color: var(--text-4); font-size: 10px; white-space: nowrap; flex-shrink: 0; }
+.nv-trace-ts { color: var(--text-4); font-size: 11px; white-space: nowrap; flex-shrink: 0; }
 .nv-trace-label { color: var(--text-2); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nv-trace-dur { color: var(--text-4); font-size: 10px; white-space: nowrap; }
-.nv-trace-tokens { color: var(--text-4); font-size: 10px; white-space: nowrap; font-family: var(--font-mono); margin-right: 6px; }
+.nv-trace-dur { color: var(--text-4); font-size: 11px; white-space: nowrap; }
+.nv-trace-tokens { color: var(--text-4); font-size: 11px; white-space: nowrap; font-family: var(--font-mono); margin-right: 6px; }
 .nv-trace-args {
   margin: 4px 0 0 20px; padding: 6px 8px; border-radius: var(--r-6);
   background: var(--bg-2); color: var(--text-2, var(--text));
-  font-size: 10.5px; white-space: pre-wrap; word-break: break-word;
+  font-size: 11px; white-space: pre-wrap; word-break: break-word;
 }
 .nv-trace-args[data-error="true"] { color: var(--danger, #e06c5f); }
-.nv-trace-foot { font-size: 10.5px; color: var(--text-4); margin-top: 10px; line-height: 1.5; }
+.nv-trace-foot { font-size: 11px; color: var(--text-4); margin-top: 10px; line-height: 1.5; }
 /* The maximize overlay: same row/line/glyph language as the sidebar,
    plus the expandable detail block only it renders. */
 .nv-trace-maximize-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 16px; }
 .nv-trace-detail { margin-left: 20px; display: flex; flex-direction: column; gap: 2px; }
 .nv-trace-detail-sec {
-  font-family: var(--font-mono); font-size: 10px; color: var(--text-4);
-  text-transform: uppercase; letter-spacing: 0.06em; margin-top: 4px;
+  font-family: var(--font-mono); font-size: 11px; color: var(--text-4);   margin-top: 4px;
 }
-.nv-trace-empty { color: var(--text-4); font-size: 11.5px; margin-left: 20px; }
+.nv-trace-empty { color: var(--text-4); font-size: 12px; margin-left: 20px; }
 
 /* Composer */
 .nv-composer-wrap { flex-shrink: 0; border-top: 1px solid var(--border); background: var(--bg-1); }
-.nv-status-strip { display: flex; align-items: center; gap: 9px; padding: 5px 16px; border-bottom: 1px solid var(--border); }
+.nv-status-strip { display: flex; align-items: center; gap: 8px; padding: 4px 16px; border-bottom: 1px solid var(--border); }
 .nv-status-verb { font-family: var(--font-mono); font-size: 11px; color: var(--text-2); }
 .nv-interrupt-btn {
-  display: flex; align-items: center; gap: 5px;
-  padding: 2px 9px;
+  display: flex; align-items: center; gap: 4px;
+  padding: 2px 8px;
   border: 1px solid var(--border-strong); background: transparent;
   border-radius: var(--r-4); font-size: 11px;
   color: var(--text-2); cursor: pointer;
@@ -4469,11 +4427,11 @@ button.nv-trace-line { cursor: pointer; }
 .nv-interrupt-btn:disabled:hover { border-color: var(--border-strong); color: var(--text-2); }
 /* 01a052a5 item 5: pending attachment chips, above the input row. */
 .nv-attach-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 14px 0; }
-.nv-attach-chip { gap: 7px; }
+.nv-attach-chip { gap: 8px; }
 .nv-attach-chip[data-status="uploading"] { opacity: 0.7; }
 .nv-attach-chip[data-status="error"] { border-color: var(--danger, #e06c5f); color: var(--danger, #e06c5f); }
 .nv-attach-chip-name { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nv-attach-chip-status { color: var(--text-4); font-size: 10.5px; }
+.nv-attach-chip-status { color: var(--text-4); font-size: 11px; }
 .nv-attach-chip-remove {
   border: none; background: transparent; color: inherit; cursor: pointer;
   padding: 0; line-height: 1; font-size: 13px;
@@ -4499,7 +4457,7 @@ button.nv-trace-line { cursor: pointer; }
   flex: 1; min-width: 0; position: relative;
   border: 1px solid var(--border);
   border-radius: var(--r-8); background: var(--bg);
-  padding: 7px 10px;
+  padding: 8px 10px;
   display: flex; align-items: center; gap: 8px;
 }
 .nv-composer-field[data-recording="true"] { border-color: var(--accent-border); }
@@ -4523,7 +4481,7 @@ button.nv-trace-line { cursor: pointer; }
 .nv-wave span:nth-child(2) { animation-delay: 0.15s; }
 .nv-wave span:nth-child(3) { animation-delay: 0.3s; }
 .nv-stop-btn {
-  height: var(--hit); padding: 0 11px;
+  height: var(--hit); padding: 0 12px;
   display: grid; place-items: center;
   border: 1px solid var(--border-strong); background: var(--bg-2);
   border-radius: var(--r-6); color: var(--text-2);
@@ -4534,7 +4492,7 @@ button.nv-trace-line { cursor: pointer; }
 .nv-stop-btn:disabled { cursor: not-allowed; opacity: 0.65; }
 .nv-stop-btn:disabled:hover { border-color: var(--border-strong); color: var(--text-2); }
 .nv-send-btn {
-  height: var(--hit); padding: 0 13px;
+  height: var(--hit); padding: 0 12px;
   border: 1px solid var(--accent); background: var(--accent);
   color: var(--accent-fg); border-radius: var(--r-6);
   font-weight: 600; font-size: 12px; cursor: pointer; flex-shrink: 0;
@@ -4549,11 +4507,11 @@ button.nv-trace-line { cursor: pointer; }
   padding: 8px 14px; border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
-.nv-filedoc-path { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nv-filedoc-path { font-family: var(--font-mono); font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nv-filedoc-dirty {
-  font-family: var(--font-mono); font-size: 9.5px;
+  font-family: var(--font-mono); font-size: 11px;
   color: var(--amber); border: 1px solid var(--amber);
-  border-radius: 3px; padding: 0 5px; text-transform: uppercase;
+  border-radius: 3px; padding: 0 4px;
 }
 .nv-conflict {
   display: flex; align-items: center; gap: 8px;
@@ -4575,16 +4533,16 @@ button.nv-trace-line { cursor: pointer; }
 .nv-diff-file { margin-bottom: 16px; border: 1px solid var(--border); border-radius: var(--r-6); overflow: hidden; }
 .nv-diff-file-head {
   font-family: var(--font-mono); font-size: 11px; color: var(--text-2);
-  padding: 5px 10px; background: var(--bg-1); border-bottom: 1px solid var(--border);
+  padding: 4px 10px; background: var(--bg-1); border-bottom: 1px solid var(--border);
 }
 .nv-diff-lines { margin: 0; font-family: var(--font-mono); font-size: 11px; line-height: 1.6; overflow-x: auto; padding: 4px 0; }
 .nv-diff-line { padding: 0 10px; white-space: pre; }
 .nv-diff-line[data-tone="add"] { background: var(--green-dim); color: var(--green); }
 .nv-diff-line[data-tone="del"] { background: var(--red-dim); color: var(--red); }
 .nv-diff-line[data-tone="ctx"] { color: var(--text-3); }
-.nv-wikidoc { padding: 18px 22px; overflow-y: auto; }
-.nv-wiki-title { margin: 0 0 10px; font-size: 17px; }
-.nv-wiki-body { font-size: 13.5px; white-space: pre-wrap; color: var(--text); }
+.nv-wikidoc { padding: 16px 24px; overflow-y: auto; }
+.nv-wiki-title { margin: 0 0 10px; font-size: 16px; }
+.nv-wiki-body { font-size: 14px; white-space: pre-wrap; color: var(--text); }
 .nv-graph-overlay {
   width: min(1100px, 94vw); height: min(700px, 88vh);
   background: var(--bg-elev); border: 1px solid var(--border-strong);
@@ -4624,7 +4582,7 @@ button.nv-trace-line { cursor: pointer; }
    viewport override, in case xterm mounts anywhere else later) so the
    canvas reads flush on the console theme instead. */
 .nv-terminal-host .xterm-viewport { background-color: transparent; }
-.nv-term-exit { font-family: var(--font-mono); font-size: 10px; color: var(--red); text-transform: none; letter-spacing: 0; }
+.nv-term-exit { font-family: var(--font-mono); font-size: 11px; color: var(--red); text-transform: none;  }
 .nv-events {
   width: 300px;
   flex-shrink: 0;
@@ -4638,10 +4596,10 @@ button.nv-trace-line { cursor: pointer; }
 .nv-event-row {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 3px 0;
+  gap: 8px;
+  padding: 4px 0;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-2);
   min-width: 0;
 }
@@ -4652,10 +4610,9 @@ button.nv-trace-line { cursor: pointer; }
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--text-3);
   text-transform: none;
-  letter-spacing: 0;
   font-weight: 500;
   cursor: pointer;
 }
@@ -4702,7 +4659,7 @@ button.nv-trace-line { cursor: pointer; }
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 13px 16px;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
@@ -4740,12 +4697,12 @@ button.nv-trace-line { cursor: pointer; }
 .nv-field { margin-bottom: 14px; }
 .nv-field-label {
   display: block;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--text-2);
-  margin-bottom: 5px;
+  margin-bottom: 4px;
 }
-.nv-field-hint { font-weight: 400; color: var(--text-4); margin-left: 3px; }
+.nv-field-hint { font-weight: 400; color: var(--text-4); margin-left: 4px; }
 .nv-input,
 .nv-textarea {
   width: 100%;
@@ -4753,7 +4710,7 @@ button.nv-trace-line { cursor: pointer; }
   background: var(--bg-1);
   border: 1px solid var(--border);
   border-radius: var(--r-6);
-  padding: 7px 10px;
+  padding: 8px 10px;
   font-size: 13px;
   color: var(--text);
   outline: none;
@@ -4777,13 +4734,13 @@ button.nv-trace-line { cursor: pointer; }
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 8px 11px;
+  gap: 8px;
+  padding: 8px 12px;
   background: var(--bg-1);
   border: 1px solid var(--border);
   border-radius: var(--r-8);
   color: var(--text);
-  font-size: 12.5px;
+  font-size: 13px;
   cursor: pointer;
   min-height: var(--hit);
 }
@@ -4807,11 +4764,11 @@ button.nv-trace-line { cursor: pointer; }
 .nv-bind-btn .nv-bind-name { flex: 1; min-width: 0; text-align: left; }
 .nv-kind-tag {
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   color: var(--text-4);
   border: 1px solid var(--border);
   border-radius: 3px;
-  padding: 1px 5px;
+  padding: 1px 4px;
   flex-shrink: 0;
 }
 .nv-bind-menu {
@@ -4830,18 +4787,18 @@ button.nv-trace-line { cursor: pointer; }
   border: none;
   border-bottom: 1px solid var(--border);
   border-radius: 0;
-  padding: 9px 12px;
+  padding: 8px 12px;
 }
 .nv-bind-search:focus { border-color: var(--border); }
 .nv-bind-rows { max-height: 260px; overflow-y: auto; padding: 4px; }
 .nv-bind-row {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 7px 9px;
+  gap: 8px;
+  padding: 8px 8px;
   border-radius: var(--r-6);
   cursor: pointer;
-  font-size: 12.5px;
+  font-size: 13px;
   min-height: var(--hit);
 }
 .nv-bind-row:hover { background: var(--bg-hover); }
@@ -4861,7 +4818,7 @@ button.nv-trace-line { cursor: pointer; }
   border: none;
   background: transparent;
   color: var(--text-3);
-  font-size: 11.5px;
+  font-size: 12px;
   cursor: pointer;
   padding: 4px 0;
   min-height: var(--hit);
@@ -4890,7 +4847,7 @@ button.nv-trace-line { cursor: pointer; }
   border: none;
   background: transparent;
   color: var(--text-3);
-  font-size: 11.5px;
+  font-size: 12px;
   cursor: pointer;
   min-height: calc(var(--hit) - 8px);
 }
@@ -4903,12 +4860,12 @@ button.nv-trace-line { cursor: pointer; }
 /* --- template rows + env overrides --------------------------------------- */
 .nv-pick-list { display: flex; flex-direction: column; gap: 6px; }
 .nv-pick-row {
-  padding: 8px 11px;
+  padding: 8px 12px;
   border: 1px solid var(--border);
   border-radius: var(--r-8);
   background: transparent;
   cursor: pointer;
-  font-size: 12.5px;
+  font-size: 13px;
   font-family: var(--font-mono);
   min-height: var(--hit);
   display: flex;
@@ -4954,7 +4911,7 @@ button.nv-trace-line { cursor: pointer; }
 }
 .nv-kv-del:hover { color: var(--red); }
 .nv-kv-add { margin-top: 4px; }
-.nv-kv-note { font-size: 10px; color: var(--text-4); margin-top: 8px; }
+.nv-kv-note { font-size: 11px; color: var(--text-4); margin-top: 8px; }
 
 /* --- legacy page host ---------------------------------------------------- */
 .nv-overlay-crumb {
@@ -5001,22 +4958,20 @@ button.nv-trace-line { cursor: pointer; }
 }
 .nv-plat-group-label {
   padding: 10px 10px 4px;
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
+  font-size: 11px;
+  font-weight: 600;
   color: var(--text-4);
 }
 .nv-plat-row {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   width: 100%;
   padding: 6px 10px;
   border: none;
   border-radius: var(--r-6);
   background: transparent;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--text-2);
   cursor: pointer;
   white-space: nowrap;
@@ -5036,15 +4991,15 @@ button.nv-trace-line { cursor: pointer; }
   display: flex;
   flex-direction: column;
   gap: 1px;
-  margin: 1px 0 4px 17px;
-  padding-left: 7px;
+  margin: 1px 0 4px 16px;
+  padding-left: 8px;
   border-left: 1px solid var(--border);
 }
 .nv-plat-sub {
   display: flex;
   align-items: center;
   width: 100%;
-  padding: 3px 8px;
+  padding: 4px 8px;
   border: none;
   border-radius: var(--r-6);
   background: transparent;
@@ -5064,9 +5019,9 @@ button.nv-trace-line { cursor: pointer; }
 .nv-plat-main { flex: 1; min-width: 0; overflow-y: auto; }
 /* A Platform page has no width cap: it is as wide as its pane (design 5.3 and 13.5) and its cards fill it (.pk-grid). Only the padding stays. The System
    pages share this frame, so they fill their pane too. */
-.nv-plat-wrap { padding: 20px 24px 50px; }
+.nv-plat-wrap { padding: 20px 24px 48px; }
 /* the Platform pages' title is the kit header's (.pk-title); the System pages draw theirs with this class */
-.nv-plat-title { font-size: 17px; font-weight: 600; }
+.nv-plat-title { font-size: 16px; font-weight: 600; }
 .nv-plat-empty {
   border: 1px dashed var(--border-strong);
   border-radius: var(--r-12);
@@ -5093,7 +5048,7 @@ button.nv-trace-line { cursor: pointer; }
   font-size: 12px;
   line-height: 1.4;
 }
-.nv-audit { margin-top: 22px; }
+.nv-audit { margin-top: 24px; }
 /* The audit's header is the kit's (.pk-header: title, count, filter, pager); the sort controls the records-sheet's header row used to hold (uiv2 Wave 3, a-14
    fold) are its `extra`, on one line. */
 .nv-audit-sort {
@@ -5117,10 +5072,8 @@ button.nv-trace-line { cursor: pointer; }
   align-items: center;
 }
 .nv-audit-head {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 11px;
+  font-weight: 600;
   color: var(--text-4);
 }
 .nv-audit-row { font-size: 12px; }
@@ -5152,17 +5105,17 @@ button.nv-trace-line { cursor: pointer; }
   gap: 8px;
   margin-bottom: 16px;
 }
-.pk-title { margin: 0; font-size: 17px; font-weight: 600; color: var(--text); }
+.pk-title { margin: 0; font-size: 16px; font-weight: 600; color: var(--text); }
 .pk-count {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-4);
 }
 .pk-spacer { flex: 1; }
 .pk-filter {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   width: 200px;
   height: calc(var(--hit) - 4px);
   box-sizing: border-box;
@@ -5186,7 +5139,7 @@ button.nv-trace-line { cursor: pointer; }
 .pk-pager { display: flex; align-items: center; gap: 4px; }
 .pk-pager-range {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-4);
   white-space: nowrap;
   padding: 0 4px;
@@ -5211,7 +5164,7 @@ button.nv-trace-line { cursor: pointer; }
   height: calc(var(--hit) - 4px);
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   padding: 0 12px;
   border: 1px solid var(--accent);
   border-radius: var(--r-8);
@@ -5227,7 +5180,7 @@ button.nv-trace-line { cursor: pointer; }
   height: calc(var(--hit) - 4px);
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   padding: 0 12px;
   border: 1px solid var(--border);
   border-radius: var(--r-8);
@@ -5285,19 +5238,19 @@ button.nv-trace-line { cursor: pointer; }
 .pk-card-gap { flex: 1; }
 .pk-card-badge {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   white-space: nowrap;
-  padding: 2px 7px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: var(--bg-2);
   color: var(--text-3);
 }
 .pk-card-status {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.4;
   white-space: nowrap;
-  padding: 1px 7px;
+  padding: 1px 8px;
   border: 1px solid var(--border);
   border-radius: 999px;
   color: var(--text-3);
@@ -5350,12 +5303,12 @@ button.nv-trace-line { cursor: pointer; }
 .pk-card-menu-item {
   display: flex;
   align-items: center;
-  padding: 7px 10px;
+  padding: 8px 10px;
   border: none;
   border-radius: var(--r-6);
   background: transparent;
   color: var(--text);
-  font-size: 12.5px;
+  font-size: 13px;
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
@@ -5364,7 +5317,7 @@ button.nv-trace-line { cursor: pointer; }
 .pk-card-menu-item:focus-visible { background: var(--bg-hover); }
 .pk-card-menu-item[data-danger="true"] { color: var(--red); }
 .pk-card-title {
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--text);
   white-space: nowrap;
@@ -5372,7 +5325,7 @@ button.nv-trace-line { cursor: pointer; }
   text-overflow: ellipsis;
 }
 .pk-card-sub {
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.45;
   color: var(--text-3);
   overflow: hidden;
@@ -5383,9 +5336,9 @@ button.nv-trace-line { cursor: pointer; }
 .pk-card-facts {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-2);
 }
 .pk-fact { display: flex; gap: 8px; min-width: 0; }
@@ -5457,7 +5410,7 @@ button.nv-trace-line { cursor: pointer; }
    to fit (a table with overflow: hidden would shrink to nothing) */
 .pk-overlay .modal-b > *,
 .pk-overlay .sheet-b > * { flex-shrink: 0; }
-.pk-overlay .modal-b { padding: 18px 20px; }
+.pk-overlay .modal-b { padding: 16px 20px; }
 .pk-foot {
   display: flex;
   flex-wrap: wrap;
@@ -5481,14 +5434,14 @@ button.nv-trace-line { cursor: pointer; }
   padding-bottom: 14px;
   border-bottom: 1px solid var(--border);
 }
-.pk-selector-prefix { font-size: 12px; letter-spacing: 0.04em; color: var(--text-3); }
+.pk-selector-prefix { font-size: 12px;  color: var(--text-3); }
 .pk-selector-anchor { position: relative; display: inline-block; }
 .pk-selector-btn {
   display: inline-flex;
   align-items: center;
   gap: 10px;
   min-height: 44px;
-  padding: 0 18px;
+  padding: 0 16px;
   border: 1px solid var(--border-strong);
   border-radius: var(--r-12);
   background: var(--bg-2);
@@ -5578,7 +5531,7 @@ button.nv-trace-line { cursor: pointer; }
   background: var(--bg);
   color: var(--text);
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   outline: none;
 }
 .pk-field > input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
@@ -5599,8 +5552,6 @@ button.nv-trace-line { cursor: pointer; }
   margin-bottom: 10px;
   font-size: 11px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
   color: var(--text-4);
 }
 .pk-fold { min-width: 0; }
@@ -5653,14 +5604,12 @@ button.nv-trace-line { cursor: pointer; }
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 12px;
+  padding: 8px 12px;
   background: var(--bg-2);
 }
 .pk-rowtable-title {
   font-size: 11px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
   color: var(--text-3);
 }
 .pk-rowtable-add {
@@ -5684,9 +5633,7 @@ button.nv-trace-line { cursor: pointer; }
 .pk-rowtable-cols {
   padding-top: 6px;
   padding-bottom: 6px;
-  font-size: 10.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font-size: 11px;
   color: var(--text-4);
 }
 .pk-rowtable-input { height: 34px; box-sizing: border-box; width: 100%; }
@@ -5714,9 +5661,9 @@ button.nv-trace-line { cursor: pointer; }
   grid-template-columns: 18px minmax(0, 1fr);
   gap: 10px;
   align-items: center;
-  padding: 7px 12px;
+  padding: 8px 12px;
   border-top: 1px solid var(--border);
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--text);
 }
 .pk-checktable-has-extra .pk-checktable-row { grid-template-columns: 18px minmax(0, 1fr) minmax(120px, 160px); }
@@ -5724,8 +5671,6 @@ button.nv-trace-line { cursor: pointer; }
   border-top: none;
   background: var(--bg-2);
   font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   color: var(--text-3);
 }
 .pk-checktable-body { max-height: 320px; overflow-y: auto; }
@@ -5771,7 +5716,7 @@ button.nv-trace-line { cursor: pointer; }
 .pc-import-head:focus-visible { box-shadow: 0 0 0 3px var(--accent-dim); border-radius: var(--r-6); }
 .pc-import-title { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .pc-import-sub { font-size: 12px; color: var(--green); }
-.pc-import-extra { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.pc-import-extra { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .pc-import-context {
   width: 100%;
   height: 30px;
@@ -5782,7 +5727,7 @@ button.nv-trace-line { cursor: pointer; }
   background: var(--bg);
   color: var(--text);
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   outline: none;
 }
 .pc-import-context:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
@@ -5811,14 +5756,12 @@ button.nv-trace-line { cursor: pointer; }
 .nv-sys-title { margin-bottom: 14px; }
 .nv-sys-subtitle {
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-weight: 600;
   color: var(--text-3);
-  margin: 18px 0 8px;
+  margin: 16px 0 8px;
 }
 .nv-sys-row-head { display: flex; align-items: center; gap: 10px; }
-.nv-sys-row-head .nv-sys-subtitle { margin: 18px 0 8px; }
+.nv-sys-row-head .nv-sys-subtitle { margin: 16px 0 8px; }
 .nv-health-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
@@ -5828,16 +5771,14 @@ button.nv-trace-line { cursor: pointer; }
   border: 1px solid var(--border);
   border-radius: var(--r-8);
   background: var(--bg-1);
-  padding: 12px 13px;
+  padding: 12px 12px;
 }
 .nv-health-k {
   display: flex;
   align-items: center;
-  gap: 7px;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 600;
   color: var(--text-4);
 }
 .nv-health-dot {
@@ -5847,7 +5788,7 @@ button.nv-trace-line { cursor: pointer; }
   flex-shrink: 0;
 }
 .nv-health-v {
-  font-size: 21px;
+  font-size: 20px;
   font-weight: 600;
   margin: 6px 0 2px;
   font-variant-numeric: tabular-nums;
@@ -5871,12 +5812,12 @@ button.nv-trace-line { cursor: pointer; }
 .nv-worker-row:last-child { border-bottom: none; }
 .nv-worker-id {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text);
 }
 .nv-worker-fact {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-4);
 }
 .nv-sys-attn-title { color: var(--attention); }
@@ -5896,29 +5837,27 @@ button.nv-trace-line { cursor: pointer; }
   min-height: var(--hit);
 }
 .nv-attn-row:last-child { border-bottom: none; }
-.nv-attn-session { font-family: var(--font-mono); font-size: 11.5px; }
+.nv-attn-session { font-family: var(--font-mono); font-size: 12px; }
 .nv-attn-kind {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   color: var(--attention);
   border: 1px solid var(--attention-border);
   border-radius: 3px;
-  padding: 1px 5px;
+  padding: 1px 4px;
 }
 .nv-attn-ws { font-size: 11px; color: var(--text-4); }
 .nv-sys-setup {
   border: 1px solid var(--border);
   border-radius: var(--r-8);
   background: var(--bg-1);
-  padding: 12px 13px;
+  padding: 12px 12px;
   position: relative;
 }
 .nv-sys-setup-title {
   margin-bottom: 8px;
   font-size: 11px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
   color: var(--text-4);
 }
 .nv-sys-setup-head {
@@ -6020,7 +5959,7 @@ button.nv-chip-pill[data-expandable="true"]:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.nv-artifact-note { font-size: 10px; color: var(--text-4); flex-shrink: 0; }
+.nv-artifact-note { font-size: 11px; color: var(--text-4); flex-shrink: 0; }
 .nv-artifact-verb {
   border: none;
   background: transparent;
@@ -6035,7 +5974,7 @@ button.nv-chip-pill[data-expandable="true"]:hover {
   margin: 0;
   padding: 10px 12px;
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.55;
   color: var(--text-2);
   max-height: 320px;
@@ -6117,7 +6056,7 @@ button.nv-rail-ws-session {
    consequence; this says created/waiting/ended-why on the row itself. */
 .nv-session-status {
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   color: var(--text-4);
   white-space: nowrap;
 }
@@ -6133,7 +6072,7 @@ button.nv-rail-ws-session {
   padding: 6px 14px;
   border-bottom: 1px solid var(--border);
   flex: 0 0 auto;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .nv-node-filter .nv-mono { font-family: var(--font-mono); }
 
@@ -6143,12 +6082,10 @@ button.nv-rail-ws-session {
    field. (ui-ux pass 2026-08-26)
    ------------------------------------------------------------------ */
 .nv-modal-form { display: flex; flex-direction: column; gap: 14px; }
-.nv-mf-field { display: flex; flex-direction: column; gap: 5px; }
+.nv-mf-field { display: flex; flex-direction: column; gap: 4px; }
 .nv-mf-label {
   font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 11px;
   color: var(--text-3);
 }
 .nv-mf-field input,
@@ -6183,15 +6120,13 @@ button.nv-rail-ws-session {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 5px;
+  gap: 4px;
   margin-bottom: 14px;
 }
 .nv-legacy-host .field-label,
 .nv-legacy-host .field > label {
   font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 11px;
   color: var(--text-3);
 }
 .nv-legacy-host .field input,
@@ -6246,7 +6181,7 @@ button.nv-rail-ws-session {
    start at the same x regardless of label length. */
 .pc-card-facts {
   display: grid; grid-template-columns: auto 1fr;
-  column-gap: 10px; row-gap: 3px; font-size: 12px;
+  column-gap: 10px; row-gap: 4px; font-size: 12px;
 }
 .pc-card-fact { display: contents; }
 .pc-card-fact > .muted { white-space: nowrap; }
@@ -6260,7 +6195,7 @@ button.nv-rail-ws-session {
 .pc-card-footer { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
 .pc-card-open, .pc-card-delete, .pc-card-delete-confirm {
   border: none; background: transparent; padding: 0; cursor: pointer;
-  font-size: 12.5px; font-family: inherit;
+  font-size: 13px; font-family: inherit;
 }
 .pc-card-open { color: var(--green); }
 .pc-card-open:hover { text-decoration: underline; }
@@ -6285,7 +6220,7 @@ button.nv-rail-ws-session {
 }
 /* Designer reconciliation: heading + Test connect on one row. */
 .pc-probe-head-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.pc-probe-head { font-weight: 600; font-size: 12.5px; }
+.pc-probe-head { font-weight: 600; font-size: 13px; }
 /* Test connect: kind="ghost" (transparent + border) tinted green, since
    Btn has no dedicated "outline" kind and spreading a className prop
    onto Btn would clobber its own base classes (see Btn's props order in
@@ -6300,7 +6235,7 @@ button.nv-rail-ws-session {
 .pc-probe-models { display: flex; flex-direction: column; gap: 4px; }
 .pc-probe-model-row {
   border: 1px solid var(--border); border-radius: var(--r-4);
-  padding: 5px 8px; font-size: 12px;
+  padding: 4px 8px; font-size: 12px;
 }
 
 /* Designer reconciliation: humanized field labels - bold main label +
@@ -6315,7 +6250,7 @@ button.nv-rail-ws-session {
    box - same field rhythm as everything above it. */
 .pc-limits-group { display: flex; flex-direction: column; gap: 12px; }
 .pc-field-group-heading {
-  font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em;
+  font-size: 11px;
   margin-top: 4px;
 }
 
@@ -6325,7 +6260,7 @@ button.nv-rail-ws-session {
 .pc-invalidate { padding-top: 2px; }
 .pc-invalidate-link {
   border: none; background: transparent; padding: 0; cursor: pointer;
-  font-size: 11.5px; font-family: inherit; color: var(--text-3);
+  font-size: 12px; font-family: inherit; color: var(--text-3);
 }
 .pc-invalidate-link:hover { color: var(--text); text-decoration: underline; }
 .pc-invalidate-link:disabled { opacity: 0.6; cursor: default; }
@@ -6336,12 +6271,12 @@ button.nv-rail-ws-session {
 .nv-event-row { cursor: pointer; }
 .nv-event-row:hover { background: var(--bg-hover); }
 .nv-event-caret {
-  font-size: 8px; color: var(--text-4); flex-shrink: 0;
+  font-size: 11px; color: var(--text-4); flex-shrink: 0;
   width: 10px; text-align: center;
 }
 .nv-event-detail-block {
   margin: 2px 8px 8px 24px;
-  padding: 7px 9px;
+  padding: 8px 8px;
   border-left: 2px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -6351,7 +6286,7 @@ button.nv-rail-ws-session {
 .nv-event-kv { display: flex; gap: 8px; }
 .nv-event-kv .k {
   color: var(--text-4); font-family: var(--font-mono);
-  font-size: 10px; width: 74px; flex-shrink: 0;
+  font-size: 11px; width: 74px; flex-shrink: 0;
 }
 .nv-event-kv .v {
   color: var(--text-2, var(--text));
@@ -6360,7 +6295,7 @@ button.nv-rail-ws-session {
 .nv-event-payload {
   margin: 0; padding: 6px 8px; border-radius: var(--r-6);
   background: var(--bg-2); color: var(--text-2, var(--text));
-  font-size: 10.5px; white-space: pre-wrap; word-break: break-word;
+  font-size: 11px; white-space: pre-wrap; word-break: break-word;
   max-height: 220px; overflow-y: auto;
 }
 
@@ -6402,7 +6337,7 @@ button.nv-rail-ws-session {
 .nv-mob-inbox { padding: var(--mobile-pad-y) var(--mobile-pad-x); display: flex; flex-direction: column; gap: 10px; }
 .nv-mob-ib-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .nv-mob-ib-h { margin: 0; font-size: 20px; font-weight: 600; }
-.nv-mob-ib-count { color: var(--text-3); font-size: 12.5px; }
+.nv-mob-ib-count { color: var(--text-3); font-size: 13px; }
 .nv-mob-ib-list { display: flex; flex-direction: column; gap: 10px; }
 .nv-mob-ib-empty { padding: 24px 0; color: var(--text-3); text-align: center; }
 .nv-mob-ib-empty-h { margin: 0 0 6px; color: var(--text-2); font-weight: 600; }
@@ -6419,13 +6354,13 @@ button.nv-rail-ws-session {
 .nv-mob-ib-card[data-kind="approval"] { border-color: var(--attention-border); }
 .nv-mob-ib-card[role="button"] { cursor: pointer; }
 .nv-mob-ib-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; min-width: 0; }
-.nv-mob-ib-kind { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--attention); }
+.nv-mob-ib-kind { font-size: 11px; font-weight: 600;  color: var(--attention); }
 .nv-mob-ib-where { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nv-mob-ib-title { display: flex; align-items: center; gap: 6px; font-weight: 600; min-width: 0; }
 .nv-mob-ib-title > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nv-mob-ib-line { color: var(--text); overflow-wrap: anywhere; }
-.nv-mob-ib-note { color: var(--text-3); font-size: 12.5px; }
-.nv-mob-ib-withheld { color: var(--text-3); font-size: 12.5px; overflow-wrap: anywhere; }
+.nv-mob-ib-note { color: var(--text-3); font-size: 13px; }
+.nv-mob-ib-withheld { color: var(--text-3); font-size: 13px; overflow-wrap: anywhere; }
 .nv-mob-ib-args, .nv-mob-ib-full {
   font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; color: var(--text-2);
   background: var(--bg-2); border-radius: 6px; padding: 6px 8px; margin: 0; overflow-wrap: anywhere;
@@ -6465,7 +6400,7 @@ button.nv-rail-ws-session {
 .nv-mob-ws-row, .nv-mob-session-row { text-align: left; }
 .nv-mob-ws-group { display: flex; flex-direction: column; gap: 4px; }
 /* ACL-P6-T3: the ownership group header of the phone's Spaces tab (NV_wsGroupOf, the desktop rail's grouping). */
-.nv-mob-ws-group-label { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-3); padding: 8px 2px 2px; }
+.nv-mob-ws-group-label { font-size: 11px; font-weight: 600;   color: var(--text-3); padding: 8px 2px 2px; }
 .nv-mob-ws-sessions {
   display: flex; flex-direction: column; gap: 6px;
   padding-left: 14px;
@@ -6513,7 +6448,7 @@ button.nv-mob-ws-picker { cursor: pointer; }
   padding: 4px 6px; flex-shrink: 0;
 }
 .nv-mob-screen-title {
-  font-family: var(--font-mono); font-size: 12.5px; color: var(--text-2);
+  font-family: var(--font-mono); font-size: 13px; color: var(--text-2);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .nv-mob-screen-body { flex: 1; min-height: 0; display: flex; overflow: auto; }
@@ -6553,7 +6488,7 @@ button.nv-mob-ws-picker { cursor: pointer; }
 .nv-mobile-chat .nv-turn-user .nv-turn-main {
   background: var(--accent-dim);
   border-radius: var(--r-8) var(--r-4) var(--r-8) var(--r-8);
-  padding: 7px 10px;
+  padding: 8px 10px;
 }
 .nv-mobile-chat .nv-turn-user .nv-turn-byline { flex-direction: row-reverse; }
 .nv-mobile-chat .nv-turn-agent { margin-right: 15%; }
@@ -6561,7 +6496,7 @@ button.nv-mob-ws-picker { cursor: pointer; }
   background: var(--bg-1);
   border: 1px solid var(--border);
   border-radius: var(--r-4) var(--r-8) var(--r-8) var(--r-8);
-  padding: 7px 10px;
+  padding: 8px 10px;
 }
 
 /* Bottom sheets: .nv-trace-split (a side panel, closed by its own
@@ -6624,9 +6559,8 @@ button.nv-mob-ws-picker { cursor: pointer; }
 .nv-mob-profile .nv-theme-label { padding: 8px 2px 6px; }
 .nv-mob-profile .nv-seg { display: flex; width: 100%; margin: 0; }
 .nv-mob-more-section-label {
-  font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em;
-  text-transform: uppercase; color: var(--text-3);
-  margin: 18px 0 8px;
+  font-size: 11px; font-weight: 600;  color: var(--text-3);
+  margin: 16px 0 8px;
 }
 .nv-mob-plat-group-label {
   font-size: 11px; font-weight: 600; color: var(--text-2);
@@ -6643,7 +6577,7 @@ button.nv-mob-ws-picker { cursor: pointer; }
   align-self: flex-start;
   font-size: 11px; font-weight: 600;
   border: 1px solid currentColor; border-radius: var(--r-4);
-  padding: 1px 7px;
+  padding: 1px 8px;
   color: var(--text-3);
 }
 /* the card's status on the phone; an actionable one is a touch-target button */
@@ -6662,7 +6596,7 @@ button.nv-mob-fact-status { cursor: pointer; }
 .nv-mob-fact-row {
   display: flex; justify-content: space-between; gap: 10px;
   padding: 6px 0; border-top: 1px solid var(--border);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .nv-mob-fact-k { color: var(--text-3); }
 .nv-mob-fact-v { color: var(--text); text-align: right; word-break: break-word; }
@@ -6685,8 +6619,8 @@ button.nv-mob-fact-status { cursor: pointer; }
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 7px 2px;
-  font-size: 12.5px;
+  padding: 8px 2px;
+  font-size: 13px;
   color: var(--text);
   cursor: pointer;
   overflow-wrap: anywhere;

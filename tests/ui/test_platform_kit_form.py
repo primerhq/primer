@@ -507,7 +507,10 @@ def test_the_form_kit_css() -> None:
     section = declarations(css_body(".pk-section"))
     assert section["border-radius"] == "var(--r-10)" and section["border"].startswith("1px solid")
     title = declarations(css_body(".pk-section-title"))
-    assert (title["font-size"], title["text-transform"], title["letter-spacing"], title["color"]) == ("11px", "uppercase", "0.06em", "var(--text-4)")
+    # unslop task 1: the sentence-case source text replaced the old
+    # uppercase + letter-spacing paint, so the pin is on size and colour.
+    assert title["font-size"] == "11px" and title["color"] == "var(--text-4)"
+    assert "text-transform" not in title and "letter-spacing" not in title
     head = declarations(css_body(".pk-overlay .modal-h"))
     assert head["justify-content"] == "center" and head["position"] == "relative", "the title is centred"
     close = declarations(css_body(".pk-overlay .modal-h .close"))

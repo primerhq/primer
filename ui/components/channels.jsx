@@ -394,7 +394,7 @@ function NewChannelProviderModal({ onClose, onCreated, pushToast, existing, fram
         </select>
       </FormField>
       <div style={{ borderTop: "1px dashed var(--border)", paddingTop: 12, marginTop: 4 }}>
-        <div className="mono" style={{ fontSize: 10.5, fontWeight: 600, color: "var(--text-3)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 10 }}>{provider} config</div>
+        <div className="mono" style={{ fontSize: 11, fontWeight: 600, color: "var(--text-3)", marginBottom: 10 }}>{provider} config</div>
         {fields.map((f) => {
           // The server's per-config field_validators emit loc=("body",
           // "{field}") because ChannelProvider._coerce_config_type pre-
@@ -407,7 +407,7 @@ function NewChannelProviderModal({ onClose, onCreated, pushToast, existing, fram
           return (
             <FormField key={f.key} label={f.label} hint={(!isEdit && f.required) ? <span style={{ color: "var(--amber)" }}>required</span> : undefined} help={f.type === "checkbox" ? undefined : f.hint} err={err}>
               {f.type === "checkbox" ? (
-                <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12.5 }}>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13}}>
                   <input
                     type="checkbox"
                     aria-required={f.required ? "true" : undefined}
@@ -438,7 +438,7 @@ function NewChannelProviderModal({ onClose, onCreated, pushToast, existing, fram
                 />
               )}
               {isEdit && f.secret && !f.required && existing?.config?.[f.key] ? (
-                <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12.5, marginTop: 6 }}>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, marginTop: 6 }}>
                   <input type="checkbox" data-testid={"ch-clear-" + f.key} checked={!!cleared[f.key]}
                     onChange={(e) => { const c = e.target.checked; setCleared((prev) => ({ ...prev, [f.key]: c })); }} />
                   <span>Clear the stored value</span>
@@ -555,7 +555,7 @@ function ChannelProviderDetail({ providerId, pushToast, onBack = null, onDeleted
 
   if (detail.loading && !detail.data) {
     return (
-      <div className="panel"><div className="panel-body" style={{ padding: 18 }}>
+      <div className="panel"><div className="panel-body" style={{ padding: 16}}>
         <span className="muted text-sm">Loading provider…</span>
       </div></div>
     );
@@ -592,7 +592,7 @@ function ChannelProviderDetail({ providerId, pushToast, onBack = null, onDeleted
         </button>
       </div>
       <div className="panel">
-        <div className="panel-body" style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 18px" }}>
+        <div className="panel-body" style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 16px" }}>
           <ProviderBadge kind={p.provider} />
           <div style={{ flex: 1 }}>
             <div className="mono" style={{ fontSize: 16, fontWeight: 600 }}>{p.id}</div>
@@ -611,15 +611,15 @@ function ChannelProviderDetail({ providerId, pushToast, onBack = null, onDeleted
           <Btn size="sm" kind="secondary" icon="edit" data-testid="ch-detail-edit" onClick={() => setEditing(true)}>Edit</Btn>
           <Btn size="sm" kind="danger" icon="trash" data-testid="ch-detail-delete" onClick={() => { setDeleteError(null); setShowDelete(true); }}>Delete</Btn>
         </div>
-        <div style={{ padding: 18, display: "flex", flexDirection: "column", gap: 18 }}>
-          <PK_Section title="OVERVIEW" testid="ch-section-overview" cols={1}>
+        <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 16}}>
+          <PK_Section title="Overview" testid="ch-section-overview" cols={1}>
             <dl className="kv" style={{ gridTemplateColumns: "180px 1fr" }}>
               <dt>id</dt><dd className="mono">{p.id}</dd>
               <dt>platform</dt><dd><ProviderBadge kind={p.provider} /></dd>
               <dt>created</dt><dd className="mono">{CH_relAge(p.created_at)}</dd>
             </dl>
           </PK_Section>
-          <PK_Section title="CONFIGURATION" testid="ch-section-config" cols={1}>
+          <PK_Section title="Configuration" testid="ch-section-config" cols={1}>
             <dl className="kv" style={{ gridTemplateColumns: "180px 1fr" }}>
               {configFields.map((f) => {
                 const v = p.config?.[f.key];
@@ -638,7 +638,7 @@ function ChannelProviderDetail({ providerId, pushToast, onBack = null, onDeleted
               })}
             </dl>
           </PK_Section>
-          <PK_Section title="CHANNELS" testid="ch-section-channels" cols={1}>
+          <PK_Section title="Channels" testid="ch-section-channels" cols={1}>
             {channelsState === "loading" ? (
               <div className="muted text-sm" role="status" data-testid="ch-channels-loading">Loading channels...</div>
             ) : channelsState === "stuck" ? (
@@ -1015,7 +1015,7 @@ function CH_Toggle({ checked, onChange, label, help, disabled, testid }) {
           }}
         />
       </button>
-      <span style={{ fontSize: 12.5, lineHeight: 1.4 }}>
+      <span style={{ fontSize: 13, lineHeight: 1.4 }}>
         {label}
         {help && <span className="muted"> — {help}</span>}
       </span>
@@ -1165,7 +1165,7 @@ function NewChannelModal({ providers, providersList, onClose, onCreated, pushToa
       </FormField>
 
       <div style={{ borderTop: "1px dashed var(--border)", paddingTop: 12, marginTop: 4 }}>
-        <div className="mono" style={{ fontSize: 10.5, fontWeight: 600, color: "var(--text-3)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 10 }} title="config.chats">Inbound messages</div>
+        <div className="mono" style={{ fontSize: 11, fontWeight: 600, color: "var(--text-3)", marginBottom: 10 }} title="config.chats">Inbound messages</div>
         <div className="field">
           <CH_Toggle
             checked={chatsEnabled}

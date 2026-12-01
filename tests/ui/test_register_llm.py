@@ -297,7 +297,7 @@ def test_the_key_help_follows_the_kind(ctx) -> None:
 
 def test_limits_and_retries_show_the_model_defaults(ctx) -> None:
     _open(ctx)
-    assert "LIMITS AND RETRIES" in ctx.eval("textOf(MR.find('pc-limits'))")
+    assert "Limits and retries" in ctx.eval("textOf(MR.find('pc-limits'))")
     assert [ctx.eval(f"value('pc-limit:{f}')") for f in ("max_concurrency", "request_timeout_seconds", "max_retries", "retry_backoff_seconds")] == ["1", "300", "2", "0.5"]
     for field in ("connect_timeout_seconds", "total_timeout_seconds", "retry_backoff_max_seconds"):
         assert ctx.eval(f"MR.find('pc-limit:{field}') === null") is True, f"{field} is folded away until it is asked for"

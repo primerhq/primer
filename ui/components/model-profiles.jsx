@@ -782,7 +782,7 @@ function MP_AggregateOverlay({ existing, providers, onClose, onSaved }) {
         </PK_Grid>
       </PK_Fold>
       <PK_Field label="Context window">
-        <div data-testid="mp-aggregate-window" style={{ minHeight: 34, display: "flex", alignItems: "center", fontSize: 12.5 }}>
+        <div data-testid="mp-aggregate-window" style={{ minHeight: 34, display: "flex", alignItems: "center", fontSize: 13}}>
           {MP_windowText(members, rows)}
         </div>
       </PK_Field>

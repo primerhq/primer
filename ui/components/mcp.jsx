@@ -276,7 +276,7 @@ function MC_EndpointPanel({ exposure, availableItems }) {
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <span
             className={`pill ${enabled ? "pill-claimed" : "pill-ended"}`}
-            style={{ fontSize: 10.5 }}
+            style={{ fontSize: 11}}
           >
             {enabled ? "enabled" : "disabled"}
           </span>
@@ -666,7 +666,7 @@ function MC_ToolsPanel({ exposure, available }) {
                 key={tsid}
                 type="button"
                 className={`pill ${on ? "pill-claimed" : "pill-paused"}`}
-                style={{ cursor: "pointer", fontSize: 10.5 }}
+                style={{ cursor: "pointer", fontSize: 11}}
                 onClick={() => toggleToolsetFilter(tsid)}
                 title={on ? `Hide ${tsid}` : `Show only ${tsid}`}
               >
@@ -780,12 +780,12 @@ function MC_ToolsPanel({ exposure, available }) {
         </div>
       )}
       {!available.loading && !available.error && visibleItems.length === 0 && items.length > 0 && (
-        <div className="muted text-sm" style={{ padding: 30, textAlign: "center" }}>
+        <div className="muted text-sm" style={{ padding: 32, textAlign: "center" }}>
           No tools match the current filters.
         </div>
       )}
       {!available.loading && !available.error && items.length === 0 && (
-        <div className="muted text-sm" style={{ padding: 30, textAlign: "center" }}>
+        <div className="muted text-sm" style={{ padding: 32, textAlign: "center" }}>
           No exposable tools are available.
         </div>
       )}
@@ -876,7 +876,7 @@ function MC_ToolsPanel({ exposure, available }) {
                     {persisted !== staged && (
                       <span
                         className="pill pill-paused"
-                        style={{ marginLeft: 6, fontSize: 10 }}
+                        style={{ marginLeft: 6, fontSize: 11}}
                         title="Unsaved change"
                       >
                         unsaved
@@ -884,7 +884,7 @@ function MC_ToolsPanel({ exposure, available }) {
                     )}
                   </td>
                   <td style={{ padding: "6px 12px" }}>
-                    <span className="pill pill-paused" style={{ fontSize: 10.5 }}>
+                    <span className="pill pill-paused" style={{ fontSize: 11}}>
                       {it.toolset_id}
                     </span>
                   </td>
@@ -906,13 +906,13 @@ function MC_ToolsPanel({ exposure, available }) {
                   </td>
                   <td style={{ padding: "6px 12px" }}>
                     {it.exposable ? (
-                      <span className="pill pill-claimed" style={{ fontSize: 10.5 }}>
+                      <span className="pill pill-claimed" style={{ fontSize: 11}}>
                         exposable
                       </span>
                     ) : (
                       <span
                         className="pill pill-failed"
-                        style={{ fontSize: 10.5 }}
+                        style={{ fontSize: 11}}
                         title={`Blocked: ${MC_reasonLabel(it.reason)}`}
                       >
                         {MC_reasonLabel(it.reason)}

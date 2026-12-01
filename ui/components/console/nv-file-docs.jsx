@@ -170,7 +170,7 @@ function NV_FileDoc(props) {
         <span className="nv-filedoc-path">{path}</span>
         {draft != null ? (
           <span className="nv-filedoc-dirty" data-testid="nv-file-dirty">
-            modified
+            Modified
           </span>
         ) : null}
         <span style={{ flex: 1 }} />

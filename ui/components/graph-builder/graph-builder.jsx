@@ -418,11 +418,11 @@ function GB_Builder(props) {
           {/* Left rail */}
           <div className="col" style={{ width: 252, flex: "0 0 auto", borderRight: "1px solid var(--border)", background: "var(--bg-1)", minHeight: 0 }}>
             <div className="row" style={{ gap: 8, alignItems: "center", padding: "12px 14px 8px" }}>
-              <div style={{ fontSize: 10.5, fontWeight: 600, letterSpacing: ".08em", color: "var(--text-3)", textTransform: "uppercase" }}>Steps</div>
+              <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-3)" }}>Steps</div>
               <span
                 onClick={() => setShowBands(!showBands)}
                 title="Show the order steps run in"
-                style={{ marginLeft: "auto", fontSize: 10.5, color: showBands ? "var(--accent)" : "var(--text-4)", cursor: "pointer" }}
+                style={{ marginLeft: "auto", fontSize: 11, color: showBands ? "var(--accent)" : "var(--text-4)", cursor: "pointer" }}
               >
                 bands
               </span>
@@ -443,14 +443,14 @@ function GB_Builder(props) {
                   data-testid="gb-outline-add"
                   onClick={() => setPaletteAfter(selectedId || null)}
                   style={{
-                    display: "flex", alignItems: "center", justifyContent: "center", gap: 7, padding: 9,
+                    display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: 8,
                     borderRadius: 9, background: "var(--bg-2)", border: "1px dashed var(--border-strong)",
                     color: "var(--text-2)", fontSize: "var(--fs-12)", cursor: "pointer", width: "100%",
                   }}
                 >
-                  + Add a step <span className="mono" style={{ fontSize: 10, color: "var(--text-3)" }}>⌘K</span>
+                  + Add a step <span className="mono" style={{ fontSize: 11, color: "var(--text-3)" }}>⌘K</span>
                 </button>
-                <div className="muted" style={{ fontSize: 10.5, padding: "0 2px 2px" }}>
+                <div className="muted" style={{ fontSize: 11, padding: "0 2px 2px" }}>
                   Every step is created finished - pick what it should do first, and it gets a real name.
                 </div>
               </div>

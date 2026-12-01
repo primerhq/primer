@@ -114,7 +114,7 @@ function SSP_TestConnectBox({ form, isLance, includeAdvanced }) {
       <label className="field-label">Test connect</label>
       {/* Exact copy per the P4 brief: SSP reports reachability only, no
           model list (unlike the LLM/embedding families' probe panel). */}
-      <div className="banner banner-info" style={{ fontSize: 11.5, padding: "6px 10px", marginBottom: 8 }}>
+      <div className="banner banner-info" style={{ fontSize: 12, padding: "6px 10px", marginBottom: 8 }}>
         <Icon name="info" size={11} className="ico" />
         <div>test-connect available — this kind reports reachability, not a model list.</div>
       </div>
@@ -676,11 +676,11 @@ function SSPCreateModal({ onClose, pushToast, existing, initialProvider, frame, 
 
         {isPostgresFamily && (<>
           <Section label="Vector type" />
-          <label style={{ display: "inline-flex", alignItems: "center", gap: 8, marginBottom: 6, fontSize: 12.5 }}>
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 8, marginBottom: 6, fontSize: 13}}>
             <input type="checkbox" checked={form.use_halfvec} onChange={(e) => update("use_halfvec", e.target.checked)} />
             <span>Use halfvec (half-precision)</span>
           </label>
-          <div style={{ fontSize: 11.5, color: "var(--text-4)", marginBottom: 10 }}>
+          <div style={{ fontSize: 12, color: "var(--text-4)", marginBottom: 10 }}>
             Store vectors as half-precision (halfvec), supporting up to 4000 dimensions. Enable for embedding models above 2000 dims, e.g. text-embedding-3-large (3072). Off uses the standard vector type (max 2000).
           </div>
         </>)}
@@ -688,13 +688,13 @@ function SSPCreateModal({ onClose, pushToast, existing, initialProvider, frame, 
         {isPostgresFamily && (<>
           <Section label="DiskANN" sub="pgvectorscale only" />
           {!isScale && (
-            <div className="banner banner-info" style={{ fontSize: 11.5, padding: "6px 10px", marginBottom: 10 }}>
+            <div className="banner banner-info" style={{ fontSize: 12, padding: "6px 10px", marginBottom: 10 }}>
               <Icon name="info" size={11} className="ico" />
               <div>Switch backend to <span className="mono">pgvectorscale</span> to enable DiskANN.</div>
             </div>
           )}
           <fieldset disabled={!isScale} style={{ border: 0, padding: 0, margin: 0, opacity: isScale ? 1 : 0.4 }}>
-            <label style={{ display: "inline-flex", alignItems: "center", gap: 8, marginBottom: 10, fontSize: 12.5 }}>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 8, marginBottom: 10, fontSize: 13}}>
               <input type="checkbox" checked={form.enable_diskann} onChange={(e) => update("enable_diskann", e.target.checked)} />
               <span>enable DiskANN index</span>
             </label>
@@ -778,8 +778,8 @@ function FieldRow(props) {
 function Section({ label, sub }) {
   return (
     <div style={{ borderBottom: "1px dashed var(--border)", marginBottom: 12, paddingBottom: 4, marginTop: 6 }}>
-      <span className="mono" style={{ fontSize: 10.5, fontWeight: 600, color: "var(--text-3)", textTransform: "uppercase", letterSpacing: "0.06em" }}>{label}</span>
-      {sub && <span className="muted text-sm" style={{ marginLeft: 8, fontSize: 11 }}>· {sub}</span>}
+      <span className="mono" style={{ fontSize: 11, fontWeight: 600, color: "var(--text-3)" }}>{label}</span>
+      {sub && <span className="muted text-sm" style={{ marginLeft: 8, fontSize: 11}}>· {sub}</span>}
     </div>
   );
 }
@@ -904,7 +904,7 @@ function SSPDetail({ sspId, pushToast, onBack, onDeleted }) {
   if (detail.loading && !detail.data) {
     return (
       <div className="panel">
-        <div className="panel-body" style={{ padding: 18 }}>
+        <div className="panel-body" style={{ padding: 16}}>
           <span className="muted text-sm">Loading provider…</span>
         </div>
       </div>
@@ -941,7 +941,7 @@ function SSPDetail({ sspId, pushToast, onBack, onDeleted }) {
         </button>
       </div>
       <div className="panel">
-        <div className="panel-body" style={{ padding: "14px 18px", display: "flex", alignItems: "center", gap: 14 }}>
+        <div className="panel-body" style={{ padding: "14px 16px", display: "flex", alignItems: "center", gap: 14 }}>
           <BackendBadge kind={p.provider} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <div className="mono" style={{ fontSize: 16, fontWeight: 600 }}>{p.id}</div>
@@ -980,7 +980,7 @@ function SSPDetail({ sspId, pushToast, onBack, onDeleted }) {
           )}
         </div>
         {testResult ? (
-          <div className="panel-body" style={{ padding: "0 18px 12px" }}>
+          <div className="panel-body" style={{ padding: "0 16px 12px" }}>
             {testResult.ok ? (
               <span className="mono text-sm" style={{ color: "var(--green)" }}
                 data-testid="ssp-test-connect-saved-ok">reachable</span>
@@ -991,14 +991,14 @@ function SSPDetail({ sspId, pushToast, onBack, onDeleted }) {
           </div>
         ) : null}
 
-        <div style={{ padding: 18, display: "flex", flexDirection: "column", gap: 18 }}>
-          <PK_Section title="OVERVIEW" testid="ssp-section-overview" cols={1}>
+        <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 16}}>
+          <PK_Section title="Overview" testid="ssp-section-overview" cols={1}>
             <SSPOverview p={p} />
           </PK_Section>
-          <PK_Section title="CONFIGURATION" testid="ssp-section-config" cols={1}>
+          <PK_Section title="Configuration" testid="ssp-section-config" cols={1}>
             <SSPConfig p={p} />
           </PK_Section>
-          <PK_Section title="COLLECTIONS" testid="ssp-section-collections" cols={1}>
+          <PK_Section title="Collections" testid="ssp-section-collections" cols={1}>
             <SSPCollections collections={referencingCollections} sspId={sspId} state={collectionsState} error={collections.error} onRetry={collections.refetch} />
             <PR_PagedNote list={collections.data} noun="collections" testid="ssp-collections-note" />
           </PK_Section>

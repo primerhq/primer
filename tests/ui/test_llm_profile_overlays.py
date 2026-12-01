@@ -1052,7 +1052,7 @@ def test_the_settings_show_the_stored_reasoning_and_extended(ctx) -> None:
     assert js(ctx, f"{seg}.value") == "high" and js(ctx, f"{seg}.ariaLabel") == "Reasoning"
     assert [o["label"] for o in js(ctx, f"{seg}.options")] == ["Vendor default", "Off", "Minimal", "Low", "Medium", "High", "XHigh", "Max", "Custom"]
     assert js(ctx, 'MR.findProp("label", "Reasoning").props.help') == "Mapped onto each vendor's own setting. Not every vendor has a true off."
-    assert js(ctx, 'MR.findProp("testid", "mp-single-settings").props.title') == "MODEL SETTINGS"
+    assert js(ctx, 'MR.findProp("testid", "mp-single-settings").props.title') == "Model settings"
     assert prop(ctx, "mp-single-extended", "value") == '{\n  "top_k": 20\n}'
     assert js(ctx, 'MR.findProp("label", "Extended (JSON)").props.help') == "The whole object, passed to the provider as-is; keys the wire does not name are refused on save."
     single(ctx, {**FULL_SINGLE, "config": {"reasoning": None, "extended": {}}})

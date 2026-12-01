@@ -146,7 +146,7 @@ function TS_McpAuthSection({ form, onChange, errors, locked, isMobile }) {
   );
 
   return (
-    <PK_Section title="AUTHENTICATION" testid="ts-auth-section" cols={1}>
+    <PK_Section title="Authentication" testid="ts-auth-section" cols={1}>
       {locked ? (
         <div className="field-help warn" data-testid="ts-auth-locked">
           Only an admin can change an OAuth toolset's URL or sign-in settings.

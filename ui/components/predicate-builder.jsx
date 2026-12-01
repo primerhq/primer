@@ -160,14 +160,14 @@ function PredicateBuilder({ pushToast }) {
   -d '${JSON.stringify({ predicate: wireJson, order_by: orderBy, limit }).replace(/'/g, "'\\''")}'`;
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "1fr 380px", gap: 18 }}>
+    <div style={{ display: "grid", gridTemplateColumns: "1fr 380px", gap: 16}}>
       <div className="col">
         <div className="panel">
           <div className="panel-h">
             <Icon name="filter" size={13} className="muted" />
             <span>Predicate</span>
             <span className="sub">· entity</span>
-            <select className="select" style={{ marginLeft: 6, fontSize: 11.5, padding: "2px 6px" }} value={entity} onChange={(e) => setEntity(e.target.value)}>
+            <select className="select" style={{ marginLeft: 6, fontSize: 12, padding: "2px 6px" }} value={entity} onChange={(e) => setEntity(e.target.value)}>
               {Object.entries(ENTITIES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
             </select>
             <div className="right">
@@ -189,7 +189,7 @@ function PredicateBuilder({ pushToast }) {
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <span className="muted text-sm" style={{ width: 80 }}>Order by</span>
               {orderBy.map((o, i) => (
-                <div key={i} className="pb-clause" style={{ padding: "3px 6px" }}>
+                <div key={i} className="pb-clause" style={{ padding: "4px 6px" }}>
                   <select value={o.field} onChange={(e) => {
                     const next = [...orderBy]; next[i] = { ...next[i], field: e.target.value }; setOrderBy(next);
                   }}>
@@ -234,7 +234,7 @@ function PredicateBuilder({ pushToast }) {
           <div className="panel-body" style={{ display: "flex", gap: 12, alignItems: "center" }}>
             <Btn kind="primary" size="lg" icon="play" onClick={runQuery}>Run</Btn>
             <div style={{ flex: 1, fontSize: 13 }}>
-              <div className="mono" style={{ fontWeight: 600, fontSize: 18 }}>
+              <div className="mono" style={{ fontWeight: 600, fontSize: 20}}>
                 {resultCount.toLocaleString()} <span className="muted text-sm" style={{ fontWeight: 400 }}>rows match</span>
               </div>
               <div className="muted text-sm">

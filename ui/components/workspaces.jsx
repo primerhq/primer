@@ -257,7 +257,7 @@ function WorkspaceDetail({ workspaceId, onOpenSession, onNavigate, pushToast }) 
                 padding: "10px 14px",
                 cursor: "pointer",
                 color: tab === t.id ? "var(--text)" : "var(--text-3)",
-                fontSize: 12.5,
+                fontSize: 13,
                 fontWeight: tab === t.id ? 600 : 400,
                 borderBottom: tab === t.id ? "2px solid var(--accent)" : "2px solid transparent",
                 marginBottom: -1,
@@ -553,7 +553,7 @@ function WS_FilesTab({ wid, pushToast }) {
       // tab strip; minHeight keeps a reasonable floor on tiny viewports.
       height: "calc(100vh - 220px)",
       minHeight: 480,
-      fontSize: 12.5,
+      fontSize: 13,
     }}>
       {/* Tree */}
       <div style={{ borderRight: "1px solid var(--border)", overflow: "auto", padding: "10px 0", minHeight: 0 }}>
@@ -870,13 +870,13 @@ function WS_FileRow({ path, name, depth, isDir, open, isSelected, system, onClic
       style={{
         display: "flex",
         alignItems: "center",
-        gap: 5,
-        padding: "3px 12px",
+        gap: 4,
+        padding: "4px 12px",
         paddingLeft: 12 + Math.max(0, depth) * 14,
         cursor: "pointer",
         background: isSelected ? "var(--accent-dim)" : undefined,
         color: system ? "var(--text-4)" : isSelected ? "var(--text)" : "var(--text-2)",
-        fontSize: 12.5,
+        fontSize: 13,
       }}
       title={system ? "backend-managed; do not edit directly" : undefined}
       onMouseEnter={(e) => { setHover(true); if (!isSelected) e.currentTarget.style.background = "var(--bg-hover)"; }}
@@ -895,7 +895,7 @@ function WS_FileRow({ path, name, depth, isDir, open, isSelected, system, onClic
       )}
       <span className="mono" style={{ fontSize: 12 }}>{name}</span>
       {!isDir && size != null && !(hover && canDelete) && (
-        <span className="muted mono text-sm" style={{ marginLeft: "auto", fontSize: 10.5 }}>
+        <span className="muted mono text-sm" style={{ marginLeft: "auto", fontSize: 11}}>
           {size === 0 ? "0" : size < 1024 ? `${size}B` : `${(size / 1024).toFixed(1)}K`}
         </span>
       )}
@@ -1085,7 +1085,7 @@ function WS_LogTab({ wid }) {
         </div>
       ) : (
         <>
-          <div style={{ position: "relative", paddingLeft: 18 }}>
+          <div style={{ position: "relative", paddingLeft: 16}}>
             <div style={{ position: "absolute", left: 6, top: 6, bottom: 6, width: 1, background: "var(--border)" }}></div>
             {commits.map((e) => (
               <WS_LogRow
@@ -1143,7 +1143,7 @@ function WS_LogRow({ wid, commit, expanded, onToggle }) {
           <span
             className="mono"
             style={{
-              fontSize: 10, padding: "1px 6px", borderRadius: 3,
+              fontSize: 11, padding: "1px 6px", borderRadius: 3,
               background: "var(--bg-2)", color: opColor, border: `1px solid ${opColor}`,
             }}
           >{commit.op}</span>
@@ -1159,7 +1159,7 @@ function WS_LogRow({ wid, commit, expanded, onToggle }) {
           </span>
         )}
         {sec != null && <span className="muted mono text-sm">{relativeTime(sec)}</span>}
-        <span style={{ fontSize: 12.5, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        <span style={{ fontSize: 13, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           {commit.subject || ""}
         </span>
       </div>
@@ -1220,7 +1220,7 @@ function WS_CommitDiff({ wid, sha }) {
             <span
               className="mono"
               style={{
-                fontSize: 10, padding: "0 5px", borderRadius: 2,
+                fontSize: 11, padding: "0 4px", borderRadius: 2,
                 background: "var(--bg-1)",
                 color: (
                   f.status === "A" ? "var(--green)"
@@ -1542,7 +1542,7 @@ function WS_TerminalAccessToggle({ wid, ws }) {
             }}
           />
         </button>
-        <span style={{ fontSize: 12.5, lineHeight: 1.4 }}>
+        <span style={{ fontSize: 13, lineHeight: 1.4 }}>
           Let non-admin (user-role) operators open this workspace's integrated terminal.
           <span className="muted"> Restricted accounts never get a shell regardless of this toggle.</span>
         </span>

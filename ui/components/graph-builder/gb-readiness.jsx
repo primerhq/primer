@@ -17,7 +17,7 @@ function GB_ReadinessChip({ validation, serverIssues, open, onToggle }) {
       onClick={onToggle}
       className="row"
       style={{
-        gap: 6, alignItems: "center", padding: "5px 10px", borderRadius: 999, cursor: "pointer",
+        gap: 6, alignItems: "center", padding: "4px 10px", borderRadius: 999, cursor: "pointer",
         background: `color-mix(in oklab, ${tint} 14%, transparent)`,
         border: `1px solid color-mix(in oklab, ${tint} 32%, transparent)`,
         color: tint, fontSize: "var(--fs-11)", fontWeight: 500, whiteSpace: "nowrap",
@@ -47,7 +47,7 @@ function GB_ReadinessPopover({ validation, serverIssues, draft, onFix, onSelectN
         boxShadow: "0 30px 60px -20px rgba(0,0,0,.95)", overflow: "hidden",
       }}
     >
-      <div className="col" style={{ gap: 3, padding: "12px 14px", borderBottom: "1px solid var(--border)" }}>
+      <div className="col" style={{ gap: 4, padding: "12px 14px", borderBottom: "1px solid var(--border)" }}>
         <div style={{ fontSize: "var(--fs-12)", fontWeight: 600 }}>Before this graph can run</div>
         <div className="muted" style={{ fontSize: "var(--fs-11)" }}>
           Drafts always save. These block <span style={{ color: "var(--text-2)" }}>Run</span> only.
@@ -55,11 +55,11 @@ function GB_ReadinessPopover({ validation, serverIssues, draft, onFix, onSelectN
       </div>
       <div className="col" style={{ maxHeight: 340, overflow: "auto" }}>
         {!rows.length ? (
-          <div className="row" style={{ gap: 10, padding: "11px 14px", alignItems: "center", color: "var(--text-3)" }}>
+          <div className="row" style={{ gap: 10, padding: "12px 14px", alignItems: "center", color: "var(--text-3)" }}>
             <span
               style={{
                 width: 16, height: 16, borderRadius: "50%", background: "var(--accent-dim)", color: "var(--accent)",
-                fontSize: 10, display: "flex", alignItems: "center", justifyContent: "center", flex: "0 0 auto",
+                fontSize: 11, display: "flex", alignItems: "center", justifyContent: "center", flex: "0 0 auto",
               }}
             >
               ✓
@@ -72,11 +72,11 @@ function GB_ReadinessPopover({ validation, serverIssues, draft, onFix, onSelectN
             key={i}
             data-testid="gb-readiness-item"
             className="row"
-            style={{ gap: 10, padding: "11px 14px", borderBottom: "1px solid var(--bg-2)", alignItems: "flex-start" }}
+            style={{ gap: 10, padding: "12px 14px", borderBottom: "1px solid var(--bg-2)", alignItems: "flex-start" }}
           >
             <span
               style={{
-                width: 16, height: 16, borderRadius: "50%", flex: "0 0 auto", marginTop: 1, fontSize: 10,
+                width: 16, height: 16, borderRadius: "50%", flex: "0 0 auto", marginTop: 1, fontSize: 11,
                 display: "flex", alignItems: "center", justifyContent: "center",
                 background: `color-mix(in oklab, ${r.tier === "save" ? "var(--red)" : "var(--amber)"} 16%, transparent)`,
                 border: `1px solid color-mix(in oklab, ${r.tier === "save" ? "var(--red)" : "var(--amber)"} 40%, transparent)`,
@@ -97,7 +97,7 @@ function GB_ReadinessPopover({ validation, serverIssues, draft, onFix, onSelectN
                 data-testid="gb-readiness-fix"
                 onClick={() => (r.fix && r.fix !== "select_node" ? onFix(r) : onSelectNode(r.nodeId))}
                 style={{
-                  marginLeft: "auto", flex: "0 0 auto", padding: "4px 9px", borderRadius: 7, cursor: "pointer",
+                  marginLeft: "auto", flex: "0 0 auto", padding: "4px 8px", borderRadius: 7, cursor: "pointer",
                   background: r.fix && r.fix !== "select_node" ? "var(--accent-dim)" : "var(--bg-2)",
                   border: `1px solid ${r.fix && r.fix !== "select_node" ? "var(--accent-border)" : "var(--border-strong)"}`,
                   color: r.fix && r.fix !== "select_node" ? "var(--accent)" : "var(--text)",

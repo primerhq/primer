@@ -53,7 +53,7 @@ def test_tools_tab_renders_capability_badges() -> None:
 
 def test_capabilities_column_header_present() -> None:
     src = _src()
-    assert "<th>capabilities</th>" in src
+    assert "<th>Capabilities</th>" in src
 
 
 @pytest.mark.parametrize(

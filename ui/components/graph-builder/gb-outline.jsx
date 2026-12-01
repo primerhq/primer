@@ -76,7 +76,7 @@ function GB_Outline(props) {
   };
 
   return (
-    <div className="col" data-testid="gb-outline" style={{ gap: 3, padding: "0 10px 10px", overflow: "auto" }}>
+    <div className="col" data-testid="gb-outline" style={{ gap: 4, padding: "0 10px 10px", overflow: "auto" }}>
       {ordered.map((n) => {
         const problems = (problemsByNode && problemsByNode[n.id]) || [];
         const state = runStates && runStates[n.id];
@@ -92,7 +92,7 @@ function GB_Outline(props) {
               onClick={() => onSelect(n.id)}
               className="row"
               style={{
-                gap: 9, alignItems: "center", padding: "8px 10px", borderRadius: 8, cursor: "pointer",
+                gap: 8, alignItems: "center", padding: "8px 10px", borderRadius: 8, cursor: "pointer",
                 background: selected ? "color-mix(in oklab, var(--violet) 12%, transparent)" : "transparent",
                 border: selected ? "1px solid color-mix(in oklab, var(--violet) 30%, transparent)" : "1px solid transparent",
               }}
@@ -126,7 +126,7 @@ function GB_Outline(props) {
                   style={{
                     marginLeft: copies || state ? 6 : "auto", width: 14, height: 14, borderRadius: "50%",
                     background: "color-mix(in oklab, var(--red) 18%, transparent)", color: "var(--red)",
-                    fontSize: 9, display: "flex", alignItems: "center", justifyContent: "center", flex: "0 0 auto",
+                    fontSize: 11, display: "flex", alignItems: "center", justifyContent: "center", flex: "0 0 auto",
                   }}
                 >
                   !
@@ -138,7 +138,7 @@ function GB_Outline(props) {
                 key={i}
                 className="row"
                 style={{
-                  gap: 7, alignItems: "center", padding: "5px 8px", marginLeft: 20,
+                  gap: 8, alignItems: "center", padding: "4px 8px", marginLeft: 20,
                   paddingLeft: 12, borderLeft: "1px dashed var(--border-strong)",
                   fontSize: "var(--fs-11)", color: "var(--text-2)",
                 }}

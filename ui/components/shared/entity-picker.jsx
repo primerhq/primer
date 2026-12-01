@@ -74,7 +74,7 @@
             style={{
               display: "flex", alignItems: "center", gap: 6, fontSize: 12,
               background: "var(--bg-2)", border: "1px solid var(--border)",
-              borderRadius: 6, padding: "5px 8px",
+              borderRadius: 6, padding: "4px 8px",
             }}
           >
             <span className="muted">Selected:</span>
@@ -147,7 +147,7 @@
                     borderLeft: selected ? "2px solid var(--accent)" : "2px solid transparent",
                   }}
                 >
-                  <span className="mono" style={{ fontWeight: 600, fontSize: 12.5 }}>{item.id}</span>
+                  <span className="mono" style={{ fontWeight: 600, fontSize: 13}}>{item.id}</span>
                   {item.description && (
                     <span className="muted text-sm" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       {item.description}

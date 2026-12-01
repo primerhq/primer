@@ -653,7 +653,7 @@ function WT_FilesEditor(props) {
     );
   }
   return (
-    <PK_Section title="FILES" cols={1} testid={t}>
+    <PK_Section title="Files" cols={1} testid={t}>
       {files.map(function (f, i) {
         var source = f.source || WT_blankSource("inline");
         var options = WT_SOURCE_OPTIONS.filter(function (o) { return o.value !== "secret" || props.isAdmin || source.kind === "secret"; });
@@ -986,7 +986,7 @@ function WT_TemplateOverlay(props) {
   var section = null;
   if (kind === "kubernetes") {
     section = (
-      <PK_Section title="KUBERNETES" cols={3} testid="wt-k8s">
+      <PK_Section title="Kubernetes" cols={3} testid="wt-k8s">
         <PK_Field label="Image" span="full" required help="Must include the primer workspace runtime" error={fieldError("image")}>
           {input("image", "ws-template-image", { className: "input mono", "aria-required": "true" })}
         </PK_Field>
@@ -1061,7 +1061,7 @@ function WT_TemplateOverlay(props) {
     );
   } else if (kind === "container") {
     section = (
-      <PK_Section title="DOCKER" cols={3} testid="wt-docker">
+      <PK_Section title="Docker" cols={3} testid="wt-docker">
         <PK_Field label="Image" span="full" required error={fieldError("image")}
           help="The built-in runtime image is filled in. A custom image must contain the primer workspace runtime.">
           {input("image", "ws-template-image", { className: "input mono", "aria-required": "true" })}

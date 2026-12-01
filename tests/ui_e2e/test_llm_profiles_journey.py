@@ -181,7 +181,7 @@ def test_setting_reasoning_off_reaches_the_row(page: Page, base_url: str, consol
     try:
         _open_profiles_page(page, console_url)
         _open_card(page, tuned)
-        expect(page.get_by_test_id("mp-single-settings")).to_contain_text("MODEL SETTINGS", timeout=10_000)
+        expect(page.get_by_test_id("mp-single-settings")).to_contain_text("Model settings", timeout=10_000)
         expect(page.get_by_test_id("mp-single-reasoning:high")).to_have_attribute("aria-pressed", "true")
         expect(page.get_by_test_id("mp-single-extended")).to_have_value('{\n  "top_k": 20\n}')
         page.get_by_test_id("mp-single-reasoning:off").click()
@@ -213,7 +213,7 @@ def test_the_typed_settings_of_a_vllm_profile_save_and_refuse(page: Page, base_u
     try:
         _open_profiles_page(page, console_url)
         _open_card(page, pid)
-        expect(page.get_by_test_id("mp-single-settings")).to_contain_text("MODEL SETTINGS", timeout=10_000)
+        expect(page.get_by_test_id("mp-single-settings")).to_contain_text("Model settings", timeout=10_000)
         top_k = page.get_by_test_id("mp-setting-top_k")
         expect(top_k).to_be_visible(timeout=15_000)
         top_k.fill("20")
@@ -227,7 +227,7 @@ def test_the_typed_settings_of_a_vllm_profile_save_and_refuse(page: Page, base_u
         page.reload()
         _open_profiles_page(page, console_url)
         _open_card(page, pid)
-        expect(page.get_by_test_id("mp-single-settings")).to_contain_text("MODEL SETTINGS", timeout=10_000)
+        expect(page.get_by_test_id("mp-single-settings")).to_contain_text("Model settings", timeout=10_000)
         expect(page.get_by_test_id("mp-reasoning-custom")).to_have_value("high", timeout=15_000)
         expect(page.get_by_test_id("mp-setting-top_k")).to_have_value("20", timeout=15_000)
 

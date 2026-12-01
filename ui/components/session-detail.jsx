@@ -307,7 +307,7 @@ function SessionLiveStream({ sid, wid, session, pushToast }) {
       <div
         ref={scrollRef}
         onScroll={onScroll}
-        style={{ flex: 1, overflow: "auto", padding: "14px 18px", minHeight: 120, maxHeight: 480 }}
+        style={{ flex: 1, overflow: "auto", padding: "14px 16px", minHeight: 120, maxHeight: 480 }}
       >
         {/* #3/#7: page older recorded rows on demand rather than pulling the
             full history at once. */}
@@ -350,13 +350,12 @@ function SessionLiveStream({ sid, wid, session, pushToast }) {
           <div style={{ display: "flex", gap: 12, marginBottom: 14 }} aria-live="polite">
             <div style={{
               width: 52, flexShrink: 0,
-              fontFamily: "IBM Plex Mono, monospace", fontSize: 10.5,
-              textTransform: "uppercase", letterSpacing: "0.06em",
+              fontFamily: "IBM Plex Mono, monospace", fontSize: 11,
               color: "var(--accent)", fontWeight: 600, paddingTop: 2,
-            }}>agent</div>
+            }}>Agent</div>
             <div style={{
               flex: 1, fontSize: 13, lineHeight: 1.55, color: "var(--text-2)",
-              borderLeft: "2px solid var(--accent)", paddingLeft: 12, fontStyle: "italic",
+              borderLeft: "2px solid var(--accent)", paddingLeft: 12,
             }}>
               Thinking
               <span className="thinking-dots" style={{ marginLeft: 2 }}>
@@ -731,7 +730,7 @@ function SD_NodeInspector({ gid, rid, wid, session, node, graph, pushToast, hide
       <div style={{ borderLeft: "1px solid var(--border)", minHeight: 500 }}>
         {wid
           ? <SessionLiveStream sid={rid} wid={wid} session={session} pushToast={pushToast} />
-          : <div className="muted text-sm" style={{ textAlign: "center", padding: 30 }}>
+          : <div className="muted text-sm" style={{ textAlign: "center", padding: 32}}>
               Select a node to inspect it.
             </div>}
       </div>
@@ -791,7 +790,7 @@ function SD_NodeInspector({ gid, rid, wid, session, node, graph, pushToast, hide
             unaffected. */}
         {!hideNodeTurnLog && (
           <div style={{ borderTop: "1px solid var(--border)" }}>
-            <div className="muted text-sm" style={{ padding: "8px 12px 0", textTransform: "uppercase", letterSpacing: "0.05em", fontSize: 10.5 }}>
+            <div className="muted text-sm" style={{ padding: "8px 12px 0", fontSize: 11}}>
               Turn log
             </div>
             <SD_NodeTurnLog gid={gid} rid={rid} nodeId={node.node_id} nodeStatus={node.status} />
@@ -1019,21 +1018,21 @@ function WatchFilesPanel({ sid, wid, session, viewer, level, pushToast }) {
       </div>
       <div className="panel-body">
         <div style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "6px 16px" }}>
-          <span className="muted text-sm mono" style={{ textTransform: "uppercase", letterSpacing: "0.05em", fontSize: 10.5, paddingTop: 4 }}>paths</span>
-          <div className="col" style={{ gap: 3 }}>
+          <span className="muted text-sm mono" style={{ fontSize: 11, paddingTop: 4 }}>Paths</span>
+          <div className="col" style={{ gap: 4}}>
             {paths.map((p, i) => (
-              <div key={i} className="mono" style={{ fontSize: 12.5 }}>
+              <div key={i} className="mono" style={{ fontSize: 13}}>
                 <Icon name="doc" size={11} style={{ verticalAlign: -1, color: "var(--text-3)", marginRight: 4 }} />
                 {p}
               </div>
             ))}
           </div>
           {win != null && (<>
-            <span className="muted text-sm mono" style={{ textTransform: "uppercase", letterSpacing: "0.05em", fontSize: 10.5 }}>coalesce</span>
+            <span className="muted text-sm mono" style={{ fontSize: 11}}>Coalesce</span>
             <span className="mono">{win}ms</span>
           </>)}
           {parkedSec != null && (<>
-            <span className="muted text-sm mono" style={{ textTransform: "uppercase", letterSpacing: "0.05em", fontSize: 10.5 }}>parked</span>
+            <span className="muted text-sm mono" style={{ fontSize: 11}}>Parked</span>
             <span className="mono">{relativeTime(parkedSec)}</span>
           </>)}
         </div>
@@ -1070,7 +1069,7 @@ function SleepPanel({ sid, wid, session, viewer, level, pushToast }) {
       </div>
       <div className="panel-body">
         <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 6 }}>
-          <div className="mono tabular" style={{ fontSize: 22, fontWeight: 600 }}>
+          <div className="mono tabular" style={{ fontSize: 20, fontWeight: 600 }}>
             {Math.floor(remaining / 60).toString().padStart(2, "0")}:{Math.floor(remaining % 60).toString().padStart(2, "0")}
             <span className="muted text-sm" style={{ marginLeft: 6 }}>remaining</span>
           </div>
@@ -1179,8 +1178,7 @@ function TurnLogRow({ e }) {
     >
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
         <span style={{
-          fontSize: 10, fontWeight: 700, color: meta.color,
-          letterSpacing: "0.06em",
+          fontSize: 11, fontWeight: 600, color: meta.color,
         }}>{meta.label}</span>
         <span className="muted text-sm">seq {e.seq}</span>
         {e.node_id && <span className="muted text-sm mono">node: {e.node_id}</span>}
@@ -1390,7 +1388,7 @@ function SD_GraphHealthPanel({ gid }) {
         </span>
       </div>
       {ok === false && issues.map((iss, i) => (
-        <div key={i} className="muted text-sm mono" style={{ color: "var(--red)", paddingLeft: 19 }}>{iss}</div>
+        <div key={i} className="muted text-sm mono" style={{ color: "var(--red)", paddingLeft: 20}}>{iss}</div>
       ))}
     </div>
   );

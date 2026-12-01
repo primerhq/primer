@@ -63,7 +63,6 @@ function _SLS_NodeErrorBadge({ error, code }) {
         borderRadius: 4,
         fontSize: 11,
         fontWeight: 600,
-        letterSpacing: "0.04em",
       }}>ERROR</span>
       {error && (
         <pre className="mono" style={{
@@ -118,10 +117,9 @@ function _SLS_Frame({ m }) {
       <div style={{ display: "flex", gap: 12, marginBottom: 14 }}>
         <div style={{
           width: 52, flexShrink: 0,
-          fontFamily: "IBM Plex Mono, monospace", fontSize: 10.5,
-          textTransform: "uppercase", letterSpacing: "0.06em",
+          fontFamily: "IBM Plex Mono, monospace", fontSize: 11,
           color: "var(--accent)", fontWeight: 600, paddingTop: 2,
-        }}>agent</div>
+        }}>Agent</div>
         <div style={{
           flex: 1, fontSize: 13, lineHeight: 1.55, color: "var(--text)",
           borderLeft: "2px solid var(--accent)", paddingLeft: 12,
@@ -136,7 +134,7 @@ function _SLS_Frame({ m }) {
             : m.text}
           {m.parsed != null && (
             <details className="structured-output" style={{ marginTop: 8 }}>
-              <summary style={{ cursor: "pointer", fontSize: 11, color: "var(--text-2)", textTransform: "uppercase", letterSpacing: "0.06em" }}>
+              <summary style={{ cursor: "pointer", fontSize: 11, color: "var(--text-2)" }}>
                 Structured output
               </summary>
               <pre className="mono" style={{
@@ -166,10 +164,9 @@ function _SLS_Frame({ m }) {
       <div style={{ display: "flex", gap: 12, marginBottom: 14 }}>
         <div style={{
           width: 52, flexShrink: 0,
-          fontFamily: "IBM Plex Mono, monospace", fontSize: 10.5,
-          textTransform: "uppercase", letterSpacing: "0.06em",
+          fontFamily: "IBM Plex Mono, monospace", fontSize: 11,
           color: "var(--accent)", fontWeight: 600, paddingTop: 2,
-        }}>agent</div>
+        }}>Agent</div>
         <div style={{
           flex: 1, fontSize: 13, lineHeight: 1.55, color: "var(--text)",
           borderLeft: "2px solid var(--accent)", paddingLeft: 12,
@@ -177,7 +174,7 @@ function _SLS_Frame({ m }) {
         }}>
           {text}
           <details className="structured-output" style={{ marginTop: 8 }}>
-            <summary style={{ cursor: "pointer", fontSize: 11, color: "var(--text-2)", textTransform: "uppercase", letterSpacing: "0.06em" }}>
+            <summary style={{ cursor: "pointer", fontSize: 11, color: "var(--text-2)" }}>
               Structured output
             </summary>
             <pre className="mono" style={{
@@ -203,10 +200,9 @@ function _SLS_Frame({ m }) {
       <div style={{ display: "flex", gap: 12, marginBottom: 14 }}>
         <div style={{
           width: 52, flexShrink: 0,
-          fontFamily: "IBM Plex Mono, monospace", fontSize: 10.5,
-          textTransform: "uppercase", letterSpacing: "0.06em",
+          fontFamily: "IBM Plex Mono, monospace", fontSize: 11,
           color: "var(--text-2)", fontWeight: 600, paddingTop: 2,
-        }}>user</div>
+        }}>User</div>
         <div style={{
           flex: 1, fontSize: 13, lineHeight: 1.55, color: "var(--text)",
           borderLeft: "2px solid var(--border)", paddingLeft: 12,
@@ -318,7 +314,7 @@ function _SLS_ExpandableRow({ icon, iconColor, borderColor, name, separator, pre
         <pre style={{
           marginTop: 6, padding: "10px 12px",
           background: "var(--bg)", border: "1px solid var(--border)",
-          borderRadius: 6, fontSize: 11.5, lineHeight: 1.5,
+          borderRadius: 6, fontSize: 12, lineHeight: 1.5,
           fontFamily: "IBM Plex Mono, monospace", color: "var(--text-2)",
           whiteSpace: "pre-wrap", wordBreak: "break-all",
           maxHeight: 300, overflow: "auto",

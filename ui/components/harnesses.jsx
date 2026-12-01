@@ -68,21 +68,21 @@ function HR_OutdatedChips({ harness }) {
   const chips = [];
   if (harness.commits_ahead) {
     chips.push(
-      <span key="commits" className="pill pill-paused" title="Newer commits available on the remote ref" style={{ fontSize: 10.5 }}>
+      <span key="commits" className="pill pill-paused" title="Newer commits available on the remote ref" style={{ fontSize: 11}}>
         commits ahead
       </span>
     );
   }
   if (harness.overrides_dirty) {
     chips.push(
-      <span key="overrides" className="pill pill-paused" title="Overrides changed since last install" style={{ fontSize: 10.5 }}>
+      <span key="overrides" className="pill pill-paused" title="Overrides changed since last install" style={{ fontSize: 11}}>
         overrides dirty
       </span>
     );
   }
   if (harness.schema_missing_input) {
     chips.push(
-      <span key="schema" className="pill pill-failed" title="overrides_schema requires fields not yet filled in" style={{ fontSize: 10.5 }}>
+      <span key="schema" className="pill pill-failed" title="overrides_schema requires fields not yet filled in" style={{ fontSize: 11}}>
         missing inputs
       </span>
     );
@@ -275,7 +275,7 @@ function HarnessList() {
                         )}
                         <span style={{ fontWeight: 600 }}>{h.name || h.slug}</span>
                         {isOutbound && (
-                          <span className="pill pill-paused" style={{ fontSize: 10 }}>outbound</span>
+                          <span className="pill pill-paused" style={{ fontSize: 11}}>outbound</span>
                         )}
                       </div>
                       <div className="mono muted text-sm" style={{ fontSize: 11 }}>{h.slug}</div>
@@ -524,7 +524,7 @@ function HarnessDetail({ id }) {
           <span style={{ fontWeight: 600, fontSize: 14 }}>{h.name || h.slug}</span>
           <span className="mono muted text-sm">{h.slug}</span>
           {isOutbound && (
-            <span className="pill pill-paused" style={{ fontSize: 10 }}>outbound</span>
+            <span className="pill pill-paused" style={{ fontSize: 11}}>outbound</span>
           )}
           <HR_StatusBadge status={h.status} />
           {isPending && (
@@ -780,7 +780,7 @@ function HarnessDetail({ id }) {
               checked={cascadeDelete}
               onChange={(e) => setCascadeDelete(e.target.checked)}
               disabled={uninstallMut.loading}
-              style={{ marginTop: 3 }}
+              style={{ marginTop: 4}}
             />
             <span>Also delete the entities this harness tracks (cascade). Leave off to remove only the harness.</span>
           </label>
@@ -860,7 +860,7 @@ function HR_TrackedEntitiesPanel({ harness }) {
           <span
             data-testid="hr-tracked-drift"
             className="pill pill-paused"
-            style={{ marginLeft: "auto", fontSize: 10.5 }}
+            style={{ marginLeft: "auto", fontSize: 11}}
             title="One or more tracked entities have changed since the last push"
           >
             <span style={{ display: "inline-block", width: 6, height: 6, borderRadius: "50%", background: "var(--amber)", marginRight: 4 }} />
@@ -882,8 +882,8 @@ function HR_TrackedEntitiesPanel({ harness }) {
             >
               <span className="mono" style={{ minWidth: 90, color: "var(--text-2)" }}>{te.kind}</span>
               <span className="mono" style={{ fontWeight: 500 }}>{te.template_name}</span>
-              <span className="mono muted text-sm" style={{ fontSize: 10.5 }}>{te.source_id}</span>
-              <span className="pill pill-ended" style={{ marginLeft: "auto", fontSize: 10 }}>
+              <span className="mono muted text-sm" style={{ fontSize: 11}}>{te.source_id}</span>
+              <span className="pill pill-ended" style={{ marginLeft: "auto", fontSize: 11}}>
                 {overrideCount} {overrideCount === 1 ? "mapping" : "mappings"}
               </span>
               {isDrifted && (
@@ -981,7 +981,7 @@ function HR_DependenciesPanel({ harness }) {
                   <span
                     className="pill pill-paused"
                     title={`Transitive depth ${d.depth}`}
-                    style={{ fontSize: 10.5 }}
+                    style={{ fontSize: 11}}
                   >
                     depth {d.depth}
                   </span>
@@ -990,13 +990,13 @@ function HR_DependenciesPanel({ harness }) {
                   <span
                     className="pill pill-ended"
                     title="Managed entities sourced from this dependency"
-                    style={{ fontSize: 10.5, marginLeft: "auto" }}
+                    style={{ fontSize: 11, marginLeft: "auto" }}
                   >
                     {count} {count === 1 ? "entity" : "entities"}
                   </span>
                 )}
               </div>
-              <div className="muted text-sm" style={{ fontSize: 11.5, display: "flex", flexWrap: "wrap", gap: 10 }}>
+              <div className="muted text-sm" style={{ fontSize: 12, display: "flex", flexWrap: "wrap", gap: 10 }}>
                 {d.git_url && (
                   <span>
                     <span style={{ color: "var(--text-3)" }}>git_url </span>
@@ -1078,13 +1078,13 @@ function HR_ManagedObjects({ harnessId, slug }) {
         {results.map(({ label, path, res, filtered }) => (
           <div key={path} style={{ borderBottom: "1px solid var(--border)", padding: "8px 14px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: filtered.length > 0 ? 6 : 0 }}>
-              <span style={{ fontWeight: 500, fontSize: 12.5, minWidth: 110 }}>{label}</span>
+              <span style={{ fontWeight: 500, fontSize: 13, minWidth: 110 }}>{label}</span>
               {res.loading && <span className="muted text-sm">…</span>}
               {!res.loading && filtered.length === 0 && (
                 <span className="muted text-sm">none</span>
               )}
               {!res.loading && filtered.length > 0 && (
-                <span className="pill pill-ended" style={{ fontSize: 10.5 }}>{filtered.length}</span>
+                <span className="pill pill-ended" style={{ fontSize: 11}}>{filtered.length}</span>
               )}
             </div>
             {filtered.length > 0 && (

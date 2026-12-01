@@ -41,7 +41,7 @@ function FormField({ label, hint, help, err, className, labelClassName, hintClas
       {wired.children}
       {help && <div className="field-help" id={ids.help}>{help}</div>}
       {err && <div className="field-help" id={ids.err} role="alert" style={{ color: "var(--red)" }}>
-        <Icon name="x-circle" size={11} style={{ verticalAlign: -1, marginRight: 3 }} />
+        <Icon name="x-circle" size={11} style={{ verticalAlign: -1, marginRight: 4}} />
         {err}
       </div>}
     </div>

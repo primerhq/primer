@@ -108,7 +108,7 @@ function GB_BranchValueInput(props) {
         style={style}
       />
       {invalid ? (
-        <span id={errId} role="alert" data-testid="gb-branch-value-error" style={{ width: "100%", fontSize: 10.5, color: "var(--red)" }}>
+        <span id={errId} role="alert" data-testid="gb-branch-value-error" style={{ width: "100%", fontSize: 11, color: "var(--red)" }}>
           {GB_NOT_JSON_YET}
         </span>
       ) : null}
@@ -213,7 +213,7 @@ function GB_BranchBuilder(props) {
       <div className="col" style={{ gap: 6 }}>
         <div
           style={{
-            padding: 11, borderRadius: 9, background: "var(--bg-1)",
+            padding: 12, borderRadius: 9, background: "var(--bg-1)",
             border: "1px solid var(--border)", fontSize: "var(--fs-12)", color: "var(--text-2)",
           }}
         >
@@ -246,7 +246,7 @@ function GB_BranchBuilder(props) {
         <div
           className="col"
           style={{
-            gap: 9, padding: 11, borderRadius: 9,
+            gap: 8, padding: 12, borderRadius: 9,
             border: "1px solid color-mix(in oklab, var(--red) 40%, transparent)",
             background: "color-mix(in oklab, var(--red) 7%, transparent)",
           }}
@@ -259,7 +259,7 @@ function GB_BranchBuilder(props) {
             type="button"
             onClick={() => onAddResponseFormat(sourceNode.id, usedPaths)}
             style={{
-              padding: 7, borderRadius: 7, cursor: "pointer", background: "var(--accent-dim)",
+              padding: 8, borderRadius: 7, cursor: "pointer", background: "var(--accent-dim)",
               border: "1px solid var(--accent-border)", color: "var(--accent)", fontSize: "var(--fs-11)",
             }}
           >
@@ -275,7 +275,7 @@ function GB_BranchBuilder(props) {
           data-index={bi}
           className="col"
           style={{
-            gap: 7, padding: 10, background: "var(--bg-1)", border: "1px solid var(--border)",
+            gap: 8, padding: 10, background: "var(--bg-1)", border: "1px solid var(--border)",
             borderLeft: "2px solid var(--green)", borderRadius: 9,
           }}
         >
@@ -290,7 +290,7 @@ function GB_BranchBuilder(props) {
                 disabled={readOnly}
                 onChange={(e) => dispatch({ type: "UPDATE_BRANCH", idx: edgeIdx, bi, patch: { conditions: b.conditions.map((x, j) => (j === ci ? { ...x, path: e.target.value } : x)) } })}
                 className="mono"
-                style={{ padding: "3px 8px", borderRadius: 6, background: "var(--bg-2)", border: "1px solid var(--border)", color: "var(--text)", fontSize: "var(--fs-11)" }}
+                style={{ padding: "4px 8px", borderRadius: 6, background: "var(--bg-2)", border: "1px solid var(--border)", color: "var(--text)", fontSize: "var(--fs-11)" }}
               >
                 <option value="">choose a field…</option>
                 {parsedPaths.map((p) => <option key={p} value={p}>{p}</option>)}
@@ -301,7 +301,7 @@ function GB_BranchBuilder(props) {
                 value={c.op || "eq"}
                 disabled={readOnly}
                 onChange={(e) => dispatch({ type: "UPDATE_BRANCH", idx: edgeIdx, bi, patch: { conditions: b.conditions.map((x, j) => (j === ci ? { ...x, op: e.target.value } : x)) } })}
-                style={{ padding: "3px 8px", borderRadius: 6, background: "var(--bg-2)", border: "1px solid var(--border)", color: "var(--text)", fontSize: "var(--fs-11)" }}
+                style={{ padding: "4px 8px", borderRadius: 6, background: "var(--bg-2)", border: "1px solid var(--border)", color: "var(--text)", fontSize: "var(--fs-11)" }}
               >
                 {GB_OPS.map((op) => <option key={op} value={op}>{GB_OP_LABELS[op]}</option>)}
               </select>
@@ -317,7 +317,7 @@ function GB_BranchBuilder(props) {
                   disabled={readOnly}
                   placeholder={c.op === "in" || c.op === "not_in" ? "a, b, c" : "value"}
                   onCommit={(parsed) => dispatch({ type: "UPDATE_BRANCH", idx: edgeIdx, bi, patch: { conditions: b.conditions.map((x, j) => (j === ci ? { ...x, value: parsed } : x)) } })}
-                  style={{ padding: "3px 8px", borderRadius: 6, background: "var(--bg-2)", border: "1px solid var(--border)", color: "var(--text)", fontSize: "var(--fs-11)", width: 110 }}
+                  style={{ padding: "4px 8px", borderRadius: 6, background: "var(--bg-2)", border: "1px solid var(--border)", color: "var(--text)", fontSize: "var(--fs-11)", width: 110 }}
                 />
               ) : null}
               {!readOnly ? (
@@ -330,7 +330,7 @@ function GB_BranchBuilder(props) {
                 </button>
               ) : null}
               {(c.op === "ne" || c.op === "not_in") ? (
-                <span className="muted" style={{ fontSize: 10.5, width: "100%" }}>
+                <span className="muted" style={{ fontSize: 11, width: "100%" }}>
                   If “{c.path || "this field"}” is missing, this is false too - add a “has a value” check first.
                 </span>
               ) : null}
@@ -342,7 +342,7 @@ function GB_BranchBuilder(props) {
               value={b.to_node || ""}
               disabled={readOnly}
               onChange={(e) => dispatch({ type: "UPDATE_BRANCH", idx: edgeIdx, bi, patch: { to_node: e.target.value } })}
-              style={{ padding: "3px 9px", borderRadius: 6, background: "color-mix(in oklab, var(--violet) 16%, transparent)", border: "1px solid color-mix(in oklab, var(--violet) 35%, transparent)", color: "var(--text)", fontSize: "var(--fs-11)" }}
+              style={{ padding: "4px 8px", borderRadius: 6, background: "color-mix(in oklab, var(--violet) 16%, transparent)", border: "1px solid color-mix(in oklab, var(--violet) 35%, transparent)", color: "var(--text)", fontSize: "var(--fs-11)" }}
             >
               <option value="">choose a step…</option>
               {(draft.nodes || []).filter((n) => n.kind !== "begin").map((n) => (
@@ -400,14 +400,14 @@ function GB_BranchBuilder(props) {
           value={router.default_to || ""}
           disabled={readOnly}
           onChange={(e) => dispatch({ type: "UPDATE_EDGE", idx: edgeIdx, patch: { router: { ...router, default_to: e.target.value || null } } })}
-          style={{ padding: "3px 9px", borderRadius: 6, background: "var(--bg-2)", border: "1px solid var(--border)", color: "var(--text)", fontSize: "var(--fs-11)" }}
+          style={{ padding: "4px 8px", borderRadius: 6, background: "var(--bg-2)", border: "1px solid var(--border)", color: "var(--text)", fontSize: "var(--fs-11)" }}
         >
           <option value="">- nothing -</option>
           {(draft.nodes || []).filter((n) => n.kind !== "begin").map((n) => (
             <option key={n.id} value={n.id}>{label(n.id)}</option>
           ))}
         </select>
-        <span style={{ marginLeft: "auto", fontSize: 10, color: "var(--text-4)" }}>always last</span>
+        <span style={{ marginLeft: "auto", fontSize: 11, color: "var(--text-4)" }}>always last</span>
         {!router.default_to ? (
           <span style={{ width: "100%", fontSize: "var(--fs-11)", color: "var(--red)" }}>
             Without one, a run that matches nothing stops with an error.
