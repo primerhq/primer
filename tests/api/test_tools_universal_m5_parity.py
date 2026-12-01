@@ -304,6 +304,14 @@ async def test_row6_agents_create_lists_both_twins_same_refusal(client, user2, m
     r = await user2.get("/v1/tools/catalogue")
     ids = {item["id"] for item in r.json()["items"]}
     assert {"crud__create_agent", "system__create_agent"} <= ids
+    # No tool is approval-gated by default (the shipped rows seed disabled); the shared
+    # CRUD_TWINS refusal this row proves is put on first, on both twins' rows.
+    policies = mcp.storage_provider.get_storage(ToolApprovalPolicy)
+    for toolset in ("crud", "system"):
+        policy = await policies.get(default_policy_id(toolset, "create_agent"))
+        assert policy is not None and policy.enabled is False
+        await policies.update(policy.model_copy(update={"enabled": True}))
+    mcp.approval_resolver.invalidate()
     # The shared CRUD_TWINS approval gate applies at call time on both twins:
     # the wire envelope and the audit channel are identical.
     bob_id = await _user_id(user2)
@@ -444,6 +452,13 @@ async def test_row8_internal_collections_role_floor_and_approval_gate(client, us
         assert call_tool_rejection.get() is None
     finally:
         _reset(toks)
+    # No tool is approval-gated by default (the shipped row seeds disabled); the approval
+    # refusal this row proves is put on first.
+    policies = app.state.storage_provider.get_storage(ToolApprovalPolicy)
+    policy = await policies.get(default_policy_id("internal_collections", "put_config"))
+    assert policy is not None and policy.enabled is False
+    await policies.update(policy.model_copy(update={"enabled": True}))
+    app.state.approval_resolver.invalidate()
     # The admin caller is visible but the M4 approval gate refuses the call
     # with the existing v1 refusal: no MCP-only continuation.
     owner_id = await _user_id(client)

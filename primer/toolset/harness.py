@@ -305,7 +305,7 @@ _OVERRIDES_ARG: dict[str, Any] = {
 }
 _OVERRIDES_NOTE = (
     "Pass ``overrides`` equal to the stored ones (``harness__get``; change them first with ``harness__update_overrides``): a "
-    "different value returns ``type=conflict`` and nothing is enqueued. The call is approval-gated by default and its card shows "
+    "different value returns ``type=conflict`` and nothing is enqueued. The call is gated for approval when its policy row is enabled (the shipped row is seeded disabled) and its card shows "
     "them. Once enqueued, the operation applies the inputs it was asked for or nothing: the harness cannot be updated until it ends, "
     "and the worker refuses it if anything it renders from changed."
 )
@@ -933,7 +933,7 @@ def build_harness_toolset_provider(
             _make_enqueue_handler(storage_provider, event_bus, claim_engine, HarnessOperation.UNINSTALL),
         ),
     }
-    # Install, sync and uninstall are gated by default (ticket 01a16a29): their approval cards name the harness.
+    # Install, sync and uninstall ship a gate, seeded disabled (ticket 01a16a29): their approval cards name the harness.
     apply_admin_gate_previews(toolset_id, registry)
     logger.info(
         "harness toolset assembled with %d tools (id=%s)",

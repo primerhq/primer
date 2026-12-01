@@ -56,7 +56,11 @@ async def test_generated_mcp_write_has_standard_default_gate_and_same_owner_stat
         arguments = {"scoped_id": "auth__" + action + "_welcome", "arguments": {"body": {"role": "user"}}}
         policies = app.state.storage_provider.get_storage(ToolApprovalPolicy)
         policy = await policies.get(default_policy_id("auth", action + "_welcome"))
-        assert policy is not None and policy.enabled
+        assert policy is not None
+        # No tool is approval-gated by default (the seeded row is disabled); the MCP refusal
+        # this test proves is put on first, the way an operator turns a row on.
+        await policies.update(policy.model_copy(update={"enabled": True}))
+        app.state.approval_resolver.invalidate()
         refused = await call_tool(deps, arguments)
         assert refused["ok"] is False and call_tool_rejection.get() == "approval_required"
         assert (await storage.get(row.id)).welcome_acked_roles == before.welcome_acked_roles

@@ -7,7 +7,7 @@ tools: [system__list_tool_approval_policies, system__get_tool_approval_policy, s
 related: [start-here/roles-and-approvals, sessions/control-a-session, channels/reply-binding]
 ---
 ## What it is
-An approval policy gates one concrete tool before it runs. The row names a `toolset_id` and a `tool_name`, and the gate is evaluated on every call, before the tool dispatches. When the verdict requires approval, the turn parks on an approval card and a person decides. All six policy tools need an admin, and the writes they make are themselves gated.
+An approval policy gates one concrete tool before it runs. The row names a `toolset_id` and a `tool_name`, and the gate is evaluated on every call, before the tool dispatches. When the verdict requires approval, the turn parks on an approval card and a person decides. All six policy tools need an admin, and the writes they make are themselves gated (the gate seeds disabled, so it holds while an operator has it on).
 
 ## Concepts
 - **What a policy names.** A `toolset_id` and a `tool_name`, one concrete tool: no wildcards and no "every tool in this toolset". The toolset may be a built-in id or a stored Toolset row's id. A toolset has one id whatever a call spells it: the retired spellings (like `_system`) name the same toolset, so a policy written for the old spelling gates the tool under the new one, and a second policy for the same tool under the other spelling is refused when it is saved. A policy on the `external` toolset is refused: the caller supplies and answers those tools itself, so they are never gated.
@@ -97,7 +97,7 @@ Reference: [`system__find_tool_approval_policies`](reference/tools/system/find_t
 Reference: [`system__delete_tool_approval_policy`](reference/tools/system/delete_tool_approval_policy)
 
 ## Gotchas
-- The six tools need an admin, and the three writes are gated by default: an admin's own run parks on a policy write, and the card is decided by an admin only.
+- The six tools need an admin, and the three writes ship a gate, seeded disabled (no tool is gated by default): while the gate is on, an admin's own run parks on a policy write, and the card is decided by an admin only.
 - Preview paths are checked when the policy is saved: a path that names no argument of the gated tool is a refusal, because a typo would hide more than you meant, silently.
 - A Rego rule that fails to compile is refused when the policy is saved, and any error at evaluation time fails closed as `required`, so a broken rule parks a call rather than letting it through.
 - Gate the tool the agent calls, not `system__call_tool`: a policy on the inner tool is honoured through `call_tool`, while a policy on `call_tool` itself gates the door, not the inner call.

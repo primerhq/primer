@@ -26,7 +26,7 @@ from primer.agent.approval import ApprovalResolver
 from primer.agent.tool_manager import ToolExecutionManager
 from primer.api.registries import ProviderRegistry
 from primer.api.routers.workspaces import _approval_preview
-from primer.bootstrap.seed import ensure_crud_approval_policies
+from primer.bootstrap.seed import default_policy_id, ensure_crud_approval_policies
 from primer.bus.in_memory import InMemoryEventBus
 from primer.harness.dispatch import HarnessDispatchDeps, _do_fetch, _do_install, _do_sync, run_one_harness_operation
 from primer.model.chat import ToolCallPart
@@ -103,6 +103,13 @@ async def world(tmp_path, monkeypatch):
     await sp.get_content_store().ensure_schema()
     try:
         await ensure_crud_approval_policies(sp)
+        # No tool is approval-gated by default (the shipped rows seed disabled); the parks these tests
+        # prove are the harness lifecycle gates, put on as an operator who wants them would.
+        store = sp.get_storage(ToolApprovalPolicy)
+        for tool in ("install", "sync", "uninstall"):
+            row = await store.get(default_policy_id("harness", tool))
+            assert row is not None and row.enabled is False
+            await store.update(row.model_copy(update={"enabled": True}))
         harnesses = sp.get_storage(Harness)
         await harnesses.create(Harness(
             id="hns-1", slug="tools", name="Tools", git_url=_repo(tmp_path / "bundle"), ref="main", overrides=dict(BENIGN),

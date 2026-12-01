@@ -43,7 +43,7 @@ from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.except_ import ConfigError
 from primer.model.user import User
 from primer.model.tool_approval import ToolApprovalPolicy
-from primer.bootstrap.seed import ensure_crud_approval_policies
+from primer.bootstrap.seed import default_policy_id, ensure_crud_approval_policies
 from primer.agent.approval import ApprovalResolver
 from primer.toolset import crud as crud_toolset
 from primer.toolset._system_guards import AGENT_GUARDS, refuse_create
@@ -1203,7 +1203,13 @@ async def test_generated_mutators_share_live_default_approval_source(monkeypatch
 
     storage_provider = _FakeStorageProvider()
     await ensure_crud_approval_policies(storage_provider)
-    resolver = ApprovalResolver(storage_provider.get_storage(ToolApprovalPolicy))
+    # The shipped row seeds disabled (no tool is approval-gated by default); the gate this
+    # test reads through the resolver is put on first.
+    store = storage_provider.get_storage(ToolApprovalPolicy)
+    row = await store.get(default_policy_id("dispatch_probe", "probe"))
+    row.enabled = True
+    await store.update(row)
+    resolver = ApprovalResolver(store)
     policy = await resolver.find(toolset_id="dispatch_probe", tool_name="probe")
     assert policy is not None and policy.approval.type.value == "required"
 

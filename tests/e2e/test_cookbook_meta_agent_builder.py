@@ -28,6 +28,7 @@ import pytest
 
 from tests._support.mock_llm import Rule
 from tests._support.runs import (
+    enable_shipped_gate,
     make_local_workspace,
     make_scripted_agent,
     start_agent_session,
@@ -86,6 +87,7 @@ async def test_meta_agent_builds_from_use_case(
     built_id = f"datetime-agent-{sfx}"
 
     config_active = False
+    restore_gate = None
     try:
         # --- Activate internal semantic search so search_tools is real ---
         r = await authed_client.post("/v1/ssp", json={"id": ssp_id, **_SSP})
@@ -140,16 +142,19 @@ async def test_meta_agent_builds_from_use_case(
         )
 
         wid = await make_local_workspace(authed_client, suffix=f"meta{sfx}", root=tmp_path)
+        # No write is gated by default (the shipped row seeds disabled); the
+        # park this journey proves is put on first and restored below.
+        restore_gate = await enable_shipped_gate(authed_client, "system", "create_agent")
         sid = await start_agent_session(
             authed_client, workspace_id=wid, agent_id=meta["agent_id"],
             instructions="Use case: build an agent that returns the current date and time.",
         )
         # 01a0518a: a plain agent session's clean stop now rests it
-        # parked, not ended. system__create_agent is approval-gated by
-        # default (audit G6-1): the run parks on it once and is approved.
+        # parked, not ended. system__create_agent meets the gate the test
+        # enabled (audit G6-1): the run parks on it once and is approved.
         final, approvals = await wait_completed_approving(authed_client, sid, timeout_s=60)
         assert final.get("session_state") == "parked", final
-        assert approvals == 1, "system__create_agent did not park on its default gate"
+        assert approvals == 1, "system__create_agent did not park on the gate the test enabled"
 
         # search_tools was dispatched AND returned real hits including the
         # datetime tool (proves the discovery step ran against the catalogue).
@@ -183,6 +188,8 @@ async def test_meta_agent_builds_from_use_case(
         run_final = await wait_completed(authed_client, run, timeout_s=60)
         assert run_final.get("session_state") == "parked", run_final
     finally:
+        if restore_gate is not None:
+            await restore_gate()
         await authed_client.delete(f"/v1/agents/{built_id}")
         if config_active:
             await authed_client.delete("/v1/internal_collections/config")

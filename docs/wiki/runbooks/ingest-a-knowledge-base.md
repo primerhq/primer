@@ -47,7 +47,7 @@ Runner: `user`; new row owner, or full on the existing collection. A reader can 
 | [`system__put_document`](reference/tools/system/put_document) | none | needs full; inspect any live operator-added policy |
 | [`collections_api__import_collection_zip`](reference/tools/collections_api/import_collection_zip) | required | stamped live approver or admin; check collection, parent, conflict policy and archive size before approval |
 
-For an import, the worker turn parks until approval; do not retry while parked. A rejected or unapproved call has no requested import effect. The handler still checks full access after approval. The generated tool translates base64 bytes into its multipart file; it is not a JSON document-body endpoint.
+For an import, while its gate is enabled (it seeds disabled), the worker turn parks until approval; do not retry while parked. A rejected or unapproved call has no requested import effect. The handler still checks full access after approval. The generated tool translates base64 bytes into its multipart file; it is not a JSON document-body endpoint.
 
 ## Steps
 

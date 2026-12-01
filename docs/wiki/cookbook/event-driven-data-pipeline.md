@@ -16,7 +16,7 @@ A scheduled trigger fires every five minutes. Each fire starts a fresh agent ses
 - A workspace template and provider to materialise a workspace from. The inbox directory lives in the workspace.
 - An upstream that writes event files into the workspace's `inbox/` directory: a gateway, a log shipper or a cron pull. A scheduled fire carries no request body, so the fire context holds no upstream payload: the agent drains the inbox.
 - A ModelProfile for the agent's model, such as `anthropic-1--claude-sonnet-4-6` ([model profiles](providers/model-profiles)).
-- `system__create_agent` and `trigger__create` are approval-gated by default: in a session each call parks until a person approves it; over MCP the call is refused unless an operator retunes the gate ([roles and approvals](start-here/roles-and-approvals)).
+- `system__create_agent` and `trigger__create` ship an approval gate, seeded disabled (no tool is approval-gated by default): while the operator has enabled it, a session call parks until a person approves it, and over MCP the call is refused ([roles and approvals](start-here/roles-and-approvals)).
 
 ## Steps
 
@@ -50,7 +50,7 @@ Response:
 {"id": "ingestion"}
 ```
 
-The call parks for approval in a session. The workspace file tools (including `workspace__exec`, which moves the drained files) compose onto the agent automatically.
+While the gate it ships is enabled, the call parks for approval in a session. The workspace file tools (including `workspace__exec`, which moves the drained files) compose onto the agent automatically.
 
 ### 3. Materialise the workspace
 

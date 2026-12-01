@@ -27,10 +27,12 @@ from primer.bootstrap.seeded_agents_v1 import (
 
 #: The sha256 of each definition the current factories build (the operator is
 #: v5's wiki-first W6 role text; the tool-runner names the call_tool scoped id
-#: rather than the legacy toolset_id / tool_name pair; the rest are v4).
+#: rather than the legacy toolset_id / tool_name pair; the builder's gate
+#: sentence says a write may be gated only when the operator enabled its
+#: policy; the rest are v4).
 CURRENT_DIGESTS = {
     "operator": "8fbae26627078ac161ebcbe81f8d7fbac22bc8029f51a0cb631a1d435b706494",
-    "builder": "b6fc3fe467e62801e6892ce55eab103532d70f7cfb18593cb5a070de8a4bdabf",
+    "builder": "a8d2e0b2d4e0665917c5d082aa28518a8115fa8b814d25859d1a9d18f072fca1",
     "planner": "40f5bf20f0a6cc4e815ff50b626f5b465312ca5fdfa075f69daf3dabdb04b10b",
     "explorer": "50f932123849c0e47f83139fe7c8aeebdb5b7038606ac5954b1e5f1068f6413e",
     "tool-runner": "a2100b755f92655091ee10c2abdc93138e0f061a847cbd6048bbc07e61baaa22",

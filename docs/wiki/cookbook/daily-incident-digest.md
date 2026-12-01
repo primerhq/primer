@@ -16,7 +16,7 @@ Every weekday at 09:00 in the trigger's time zone, a scheduled trigger starts a 
 - A channel provider already configured, for the ops Slack channel.
 - An embedding provider id and a semantic search provider id (`vector_store_provider_id`), for the collection.
 - A ModelProfile for the agent's model, such as `anthropic-1--claude-sonnet-4-6` ([model profiles](providers/model-profiles)).
-- `system__create_agent` and `trigger__create` are approval-gated by default: in a session each call parks until a person approves it; over MCP the call is refused unless an operator retunes the gate ([roles and approvals](start-here/roles-and-approvals)).
+- `system__create_agent` and `trigger__create` ship an approval gate, seeded disabled (no tool is approval-gated by default): while the operator has enabled it, a session call parks until a person approves it, and over MCP the call is refused ([roles and approvals](start-here/roles-and-approvals)).
 
 ## Steps
 
@@ -50,7 +50,7 @@ Response:
 {"id": "incident-digest"}
 ```
 
-The call parks for approval in a session. The `tools` list names the knowledge tools the run uses; everything else the agent needs in a workspace comes from the workspace file tools.
+While the gate it ships is enabled, the call parks for approval in a session. The `tools` list names the knowledge tools the run uses; everything else the agent needs in a workspace comes from the workspace file tools.
 
 ### 3. Create the Slack channel row
 
@@ -82,7 +82,7 @@ Response:
 {"id": "tr-7c2e9d4f1a60", "slug": "incident-digest"}
 ```
 
-`0 9 * * 1-5` is 09:00 on weekdays in `Asia/Dubai`. A time without a zone is read as UTC, so write the zone you mean. The call parks for approval in a session.
+`0 9 * * 1-5` is 09:00 on weekdays in `Asia/Dubai`. A time without a zone is read as UTC, so write the zone you mean. While the gate it ships is enabled, the call parks for approval in a session.
 
 ### 5. Attach the fresh-session subscription
 

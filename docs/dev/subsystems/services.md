@@ -116,8 +116,9 @@ An administrator in a workspace session can call `system__publish_service`
 with `{"name": "status-app", "path": "apps/status", "bundle_digest": "..."}`.
 The handler resolves the
 initiating person, verifies read access to the workspace supplied by the turn,
-and requires service-management authority. Its shipped gate requires admin
-approval on fresh installs and via migration35 on existing installs.
+and requires service-management authority. Its shipped gate (admin approval
+only) seeds disabled: the fresh-install seed writes it off, and on existing
+installs migration 35 creates it and migration 36 switches it off.
 
 The approval is bound to the content, not just the name and path
 (review 2026-11-23, 5.8). The approval gate parks the call before the handler

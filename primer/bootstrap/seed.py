@@ -67,7 +67,7 @@ async def ensure_workspace_publisher_policy(storage_provider) -> None:
     policy_id = default_policy_id("system", "publish_service")
     try:
         await store.create(ToolApprovalPolicy(
-            id=policy_id, toolset_id="system", tool_name="publish_service", enabled=True,
+            id=policy_id, toolset_id="system", tool_name="publish_service", enabled=False,
             approval=shipped_gate("system", "publish_service"),
             approvers=shipped_approvers("system", "publish_service"),
         ))
@@ -95,20 +95,23 @@ async def require_workspace_publisher_policy(storage_provider) -> None:
 async def ensure_crud_approval_policies(storage_provider) -> list[str]:
     """Ensure one approval policy per default-gated tool (``DEFAULT_GATED_TOOLS``), the gate ``shipped_gate`` names.
 
-    Platform mutations are approval-gated by default; the approval system
-    is the safety net that makes a user-editable builder agent safe. The
+    No tool is approval-gated by default: every row this pass creates is
+    seeded ``enabled=False``, so every call is approved until an operator
+    turns a row on (the Approvals page, or ``system__update_tool_approval_policy``);
+    the stored gate is the tuned one (``shipped_gate``), so an operator who
+    enables a row gets the gate the platform tuned for that write. The
     gated tools are the crud writes (every crud tool but the read
     ``list_python_tools``, ``CRUD_GATED_TOOL_NAMES``) AND their twins (``CRUD_TWINS``: the
     system and trigger tools that make the same writes, and delete
     agents, graphs and triggers), because ``system__call_tool`` reaches
     every one of them (audit G6-1), and the admin-tier writes a run at an
-    admin's rank could otherwise make ungated (``admin_gates``: the tool
+    admin's rank could otherwise make (``admin_gates``: the tool
     approval policy writes, the toolset writes whose body runs code on the
     server host, the harness install, sync and uninstall; ticket
     01a16a29). Every gate is ``required`` but the toolset writes', a Rego
     policy that lets an http, sse or internal toolset through, and the
     admin-tier gates are decided by an admin only (``shipped_approvers``). The rows
-    are ordinary storage rows, so an operator can disable or retune any
+    are ordinary storage rows, so an operator can enable or retune any
     of them and this pass will leave that choice alone; a tool that
     already has a policy under another id (an operator's own) gets no
     second one.
@@ -129,7 +132,7 @@ async def ensure_crud_approval_policies(storage_provider) -> list[str]:
                     id=policy_id,
                     toolset_id=toolset_id,
                     tool_name=tool_name,
-                    enabled=True,
+                    enabled=False,
                     approval=shipped_gate(toolset_id, tool_name),
                     approvers=shipped_approvers(toolset_id, tool_name),
                 )

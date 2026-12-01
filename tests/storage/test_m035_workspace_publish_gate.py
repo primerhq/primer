@@ -1,4 +1,4 @@
-"""Upgrade from the pre-publisher version must gate publication without reseeding."""
+"""Upgrade from the pre-publisher version must gate publication without reseeding (the following migration, m036, switches the seeded gate off)."""
 from __future__ import annotations
 
 import pytest
@@ -16,13 +16,14 @@ from tests.storage.test_m016_admin_run_gates import sp  # noqa: F401 - isolated 
 async def test_forward_upgrade_gates_publisher_without_bootstrap_and_is_idempotent(sp):
     await sp.set_schema_version(34)
     assert isinstance(MIGRATIONS[34], migration.M035WorkspacePublishGate)
-    assert await run_migrations(sp, is_fresh_install=False) == LATEST_VERSION == 35
+    assert await run_migrations(sp, is_fresh_install=False) == LATEST_VERSION == 36
     store = sp.get_storage(ToolApprovalPolicy)
     rows = (await store.list(OffsetPage(offset=0, length=100))).items
     assert len(rows) == 1
     row = rows[0]
     assert row.id == default_policy_id('system', 'publish_service') == migration._POLICY_ID
-    assert (row.toolset_id, row.tool_name, row.enabled, row.approval.type.value) == ('system', 'publish_service', True, 'required')
+    # m035 seeds the gate on; the following m036 switches the shipped row off, so the chain's end state is disabled.
+    assert (row.toolset_id, row.tool_name, row.enabled, row.approval.type.value) == ('system', 'publish_service', False, 'required')
     assert row.approvers.model_dump() == ADMIN_ONLY_SPEC == migration._ADMIN_ONLY
     assert row.timeout_seconds is None and row.preview_args is None
     before = row.model_dump()
@@ -30,7 +31,7 @@ async def test_forward_upgrade_gates_publisher_without_bootstrap_and_is_idempote
     await ensure_crud_approval_policies(sp)
     assert (await store.get(row.id)).model_dump() == before
     assert len((await store.find(None, OffsetPage(offset=0, length=200))).items) > 1
-    assert await run_migrations(sp, is_fresh_install=False) == 35
+    assert await run_migrations(sp, is_fresh_install=False) == 36
 
 
 @pytest.mark.parametrize('spelling', ['system', '_system'])
@@ -87,8 +88,8 @@ async def test_failed_create_does_not_advance_version_and_retry_repairs(sp, monk
     assert (await sp.get_system_state()).schema_version == 34
     assert await store.get(migration._POLICY_ID) is None
     assert store.create == create
-    assert await run_migrations(sp, is_fresh_install=False) == 35
-    assert (await store.get(migration._POLICY_ID)).enabled is True
+    assert await run_migrations(sp, is_fresh_install=False) == 36
+    assert (await store.get(migration._POLICY_ID)).enabled is False
 
 
 @pytest.mark.parametrize('spelling', ['system', '_system'])
@@ -105,12 +106,12 @@ async def test_custom_semantic_policy_precedes_unrelated_seed_id_collision(sp, s
     await store.create(unrelated)
     await store.create(custom)
     await sp.set_schema_version(34)
-    assert await run_migrations(sp, is_fresh_install=False) == 35
+    assert await run_migrations(sp, is_fresh_install=False) == 36
     await ensure_crud_approval_policies(sp)
     await require_workspace_publisher_policy(sp)
     assert (await store.get(unrelated.id)).model_dump() == unrelated.model_dump()
     assert (await store.get(custom.id)).model_dump() == custom.model_dump()
-    assert (await sp.get_system_state()).schema_version == 35
+    assert (await sp.get_system_state()).schema_version == 36
 
 
 async def test_startup_policy_verification_read_failure_propagates(sp, monkeypatch):
@@ -139,6 +140,6 @@ async def test_valid_canonical_writer_between_semantic_reads_and_id_read(sp, mon
         return await get(ident)
     monkeypatch.setattr(store, 'get', late_get)
     await sp.set_schema_version(34)
-    assert await run_migrations(sp, is_fresh_install=False) == 35
+    assert await run_migrations(sp, is_fresh_install=False) == 36
     assert writes == [migration._POLICY_ID]
     assert (await get(winner.id)).model_dump() == winner.model_dump()

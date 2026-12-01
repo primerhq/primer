@@ -20,7 +20,7 @@ You write a graph as one JSON body (nodes, edges and caps) and store it with a g
 - Two filters help: `fromjson` parses JSON text (`{{ (nodes.search.text | fromjson)[0].url }}`), and `strip_fences` takes code out of markdown fences.
 - In a `tool_call` node, each string leaf of `arguments` is rendered and stays a string; numbers, booleans and nulls pass through unchanged. For a computed number or list, use `arguments_template`, which must render a JSON object.
 - One reusable graph can take its instructions from the input: send `{"document": "...", "instructions": {"extract": "...", "summarise": "..."}}` and let each node read `{{ initial_input.instructions.extract }}`. Pin the shape with the `begin` node's `input_schema`.
-- Two doors make the same write with the same checks: the `crud` pair (`crud__create_graph`, `crud__update_graph`) and the `system` set, which adds list, get, find and delete. All graph writes, through either door, are approval-gated by default: in a session the call parks until a person approves it ([approval policies](approvals/policies)). The reads ship ungated.
+- Two doors make the same write with the same checks: the `crud` pair (`crud__create_graph`, `crud__update_graph`) and the `system` set, which adds list, get, find and delete. All graph writes, through either door, ship an approval gate, seeded disabled (no tool is approval-gated by default): while the gate is on, a session call parks until a person approves it ([approval policies](approvals/policies)). The reads ship ungated.
 - An update replaces the whole graph. Read it, change it, and send the full body back.
 - A new graph's `id` is optional: omitted, the server assigns `graph-<hex>`. A given id must match `[a-z0-9._-]+` and not be `.` or `..`. It never changes.
 
