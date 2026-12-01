@@ -274,6 +274,70 @@ function SW_probeFailure(err, type, apiKey) {
   }
   return { field: null, message: "", title: "Could not reach that provider", detail: SW_tidy(raw) };
 }
+
+// ---- the agent-runtime path of step 1 -------------------------------------------------------------------------------
+//
+// An agent runtime (claude_code, codex; AGENT_RUNTIME_TYPES in
+// primer/model/providers/llm.py) is an LLM provider row that runs the operator's
+// own logged-in CLI. It carries no credential, so its step-1 fields are the CLI's
+// own (binary_path, codex_home for Codex, pass_env), and the model discovery IS
+// the live host check (primer/api/routers/providers.py): the probe answers the
+// CLI's aliases / served models only when it is installed, meets the minimum and
+// is logged in, and refuses with a plain-word 400 naming what is missing. These
+// are JSX-free, run for real in tests/ui, and reuse SW_tidy for the reason text.
+
+// The two runtimes the wizard can seed the install on.
+function SW_runtimeTypes() {
+  return [
+    { id: "claude_code", label: "Claude Code" },
+    { id: "codex", label: "Codex" },
+  ];
+}
+
+function SW_isRuntimeType(type) {
+  return SW_runtimeTypes().some((t) => t.id === type);
+}
+
+// The runtime's step-1 fields, per type (no URL, no key): binary_path is always
+// there (its default is the CLI's own name); codex_home is Codex-only; pass_env
+// is optional on both.
+function SW_runtimeFields(type) {
+  const fields = [{ key: "binary_path", required: true }];
+  if (type === "codex") fields.push({ key: "codex_home", required: false });
+  fields.push({ key: "pass_env", required: false });
+  return fields;
+}
+
+// The runtime draft config: binary_path is always sent (a blank falls back to
+// the CLI's name); codex_home (Codex only) and pass_env are sent only when
+// non-blank. A runtime row carries no credential, so there is no url or key.
+function SW_runtimeDraftConfig(type, values) {
+  const v = values || {};
+  const config = { binary_path: String(v.binaryPath || "").trim() || (type === "codex" ? "codex" : "claude") };
+  if (type === "codex") {
+    const home = String(v.codexHome || "").trim();
+    if (home) config.codex_home = home;
+  }
+  const passEnv = String(v.passEnv || "").trim();
+  if (passEnv) config.pass_env = passEnv;
+  return config;
+}
+
+// The host check, as a gate on the probe's answer: a 200 with models means the
+// CLI is installed, meets the minimum and is logged in, and the answer carries
+// the models plus the runtime facts (installed, version, logged_in,
+// meets_minimum, host). A refusal is the check failing; its detail already says
+// what is missing in plain words (not installed / below the minimum / not logged
+// in), so that text, cleaned, is the reason. tests/ui feeds it the real
+// backend's wording.
+function SW_runtimeCheck(answer, error) {
+  if (error) {
+    return { passed: false, reason: SW_tidy((error && (error.detail || error.message)) || "") || "The host check failed and gave no reason." };
+  }
+  const models = (answer && answer.models) || [];
+  if (models.length) return { passed: true, models: models, runtime: (answer && answer.runtime) || null };
+  return { passed: false, reason: "The runtime answered but listed no models." };
+}
 // ---- end of the resume helpers
 
 function SetupWizardSteps({ onComplete, initialStep, initialModels }) {
@@ -300,20 +364,30 @@ function SetupWizardSteps({ onComplete, initialStep, initialModels }) {
   // The docs harness starts a capture at a given step and never reads the server; the console reads what is already saved first.
   const [ready, setReady] = React.useState(!!initialStep);
   const [resumed, setResumed] = React.useState(false);
+  // The agent-runtime step-1 fields (no url, no key: the CLI path, Codex's home
+  // and the pass-through env), and the last live host check on this path.
+  const [runtimeCfg, setRuntimeCfg] = React.useState({ binaryPath: "", codexHome: "", passEnv: "" });
+  const [hostCheck, setHostCheck] = React.useState(null); // null | {status:"checking"} | {status:"passed",models,runtime} | {status:"failed",reason}
 
   React.useEffect(() => {
     if (initialStep) return undefined;
     let cancelled = false;
     SW_loadResume(window.primerApi.apiFetch).then((plan) => {
       if (cancelled) return;
+      // Land back on the provider's own path: an agent-runtime row must not resume
+      // onto the LLM form (its "Change provider" would show the wrong fields).
+      const setTypeFromServer = (t) => {
+        if (SETUP_PROVIDER_TYPES.some((x) => x.id === t) || SW_isRuntimeType(t)) setType(t);
+      };
       if (plan.step === 2) {
+        setTypeFromServer(String(plan.providerId).slice("llm-".length));
         setProviderId(plan.providerId);
         setDiscovered(plan.models);
-        setPicked(plan.models[0].name);
+        setPicked((plan.models && plan.models[0] && plan.models[0].name) || "");
         setStep(2);
         setResumed(true);
       } else if (plan.prefill) {
-        if (SETUP_PROVIDER_TYPES.some((t) => t.id === plan.prefill.type)) setType(plan.prefill.type);
+        setTypeFromServer(plan.prefill.type);
         setUrl(plan.prefill.url || "");
       }
       if (plan.notice) setErr({ title: "The saved provider did not answer", detail: plan.notice });
@@ -332,12 +406,75 @@ function SetupWizardSteps({ onComplete, initialStep, initialModels }) {
     setErr(null);
   };
 
+  // Editing a runtime field makes the last host check stale (a different CLI path, home
+  // or env changes what is checked), so the stored result goes and the banner that named
+  // it does; the check re-runs on the next press.
+  const _updateRuntimeField = (key, value) => {
+    setRuntimeCfg((c) => ({ ...c, [key]: value }));
+    setHostCheck(null);
+    setErr(null);
+  };
+
+  // The agent-runtime step 1: the probe IS the live host check (installed, meets the minimum and logged in), the same one the
+  // register form runs for the agent_runtime class. A pass lists the CLI's models; a refusal names what is missing in plain words.
+  const _saveAndAdvance = async (config, models) => {
+    const id = SW_providerId(type);
+    setBusy(true);
+    try {
+      await SW_saveProvider(window.primerApi.apiFetch, { id, provider: type, config, limits: { max_concurrency: 4 } });
+    } catch (e3) {
+      setBusy(false);
+      setErr({ title: "Could not save the provider", detail: SW_tidy(e3 && (e3.detail || e3.message)) });
+      return;
+    }
+    setProviderId(id);
+    setDiscovered(models || []);
+    setPicked((models && models[0] && models[0].name) || "");
+    setStep(2);
+    setBusy(false);
+  };
+
+  // Run the live host check; on a pass the CLI's models are the step-2 list, so the provider is
+  // saved and the wizard advances in the same press. A refusal holds the operator on step 1 and
+  // names what is missing; the button is then disabled and a re-check offered.
+  const _checkAndAdvance = async (config) => {
+    setBusy(true);
+    setHostCheck({ status: "checking" });
+    let check;
+    try {
+      const probe = await window.primerApi.apiFetch("POST", "/llm_providers/_discover_models", { provider: type, config }, {});
+      check = SW_runtimeCheck(probe, null);
+    } catch (e2) {
+      check = SW_runtimeCheck(null, e2);
+    }
+    // busy holds across the save, so the button does not re-enable between the probe and the save; a refusal is the only
+    // path that re-enables it here (the re-check is offered on that one).
+    if (!check.passed) {
+      setBusy(false);
+      setHostCheck({ status: "failed", reason: check.reason });
+      setErr({ title: "The host check did not pass", detail: check.reason });
+      return;
+    }
+    setHostCheck({ status: "passed", models: check.models, runtime: check.runtime });
+    await _saveAndAdvance(config, check.models);
+  };
+
   // Step 1: a successful draft probe IS the proof that the provider works, so the provider row is only persisted once the probe
   // returns models. The save is idempotent (an existing row is updated), and each phase reports under its own title.
   const submitProvider = async (e) => {
     e.preventDefault();
     setErr(null);
     setFieldErr({});
+    if (SW_isRuntimeType(type)) {
+      const config = SW_runtimeDraftConfig(type, runtimeCfg);
+      // A check that already passed for these exact fields (its save failed): retry the save, not the probe.
+      if (hostCheck && hostCheck.status === "passed") {
+        await _saveAndAdvance(config, hostCheck.models);
+        return;
+      }
+      await _checkAndAdvance(config);
+      return;
+    }
     // A required field left empty is named here, not by a disabled button and not by a round trip.
     const missing = SW_missingField(type, url, apiKey);
     if (missing) {
@@ -443,48 +580,110 @@ function SetupWizardSteps({ onComplete, initialStep, initialModels }) {
               id="setup-type"
               className="mono"
               value={type}
-              onChange={(e) => { setType(e.target.value); clearFieldFailure(); }}
+              onChange={(e) => { setType(e.target.value); clearFieldFailure(); setHostCheck(null); }}
             >
-              {SETUP_PROVIDER_TYPES.map((t) => (
-                <option key={t.id} value={t.id}>{t.label}</option>
-              ))}
+              <optgroup label="LLM provider">
+                {SETUP_PROVIDER_TYPES.map((t) => (
+                  <option key={t.id} value={t.id}>{t.label}</option>
+                ))}
+              </optgroup>
+              <optgroup label="Agent runtime">
+                {SW_runtimeTypes().map((t) => (
+                  <option key={t.id} value={t.id}>{t.label}</option>
+                ))}
+              </optgroup>
             </select>
           </div>
-          {spec && spec.needsUrl && (
-            <div className={"auth-field" + (fieldErr.url ? " has-err" : "")}>
-              <label htmlFor="setup-url">Base URL</label>
-              <input
-                id="setup-url"
-                className="mono"
-                value={url}
-                onChange={(e) => { setUrl(e.target.value); clearFieldFailure(); }}
-                placeholder={SW_urlHint(type)}
-                aria-invalid={!!fieldErr.url}
-                autoFocus
-              />
-              {fieldErr.url && <div className="field-err" data-testid="setup-url-error">{fieldErr.url}</div>}
-            </div>
+          {SW_isRuntimeType(type) ? (
+            <React.Fragment>
+              <div className="auth-field">
+                <label htmlFor="setup-cli-path">CLI path</label>
+                <input
+                  id="setup-cli-path"
+                  className="mono"
+                  value={runtimeCfg.binaryPath}
+                  placeholder={type === "codex" ? "codex" : "claude"}
+                  autoFocus
+                  onChange={(e) => _updateRuntimeField("binaryPath", e.target.value)}
+                />
+                <div className="field-help">Path or name of the {type === "codex" ? "codex" : "claude"} CLI on each worker host; it runs under that host's own login.</div>
+              </div>
+              {type === "codex" && (
+                <div className="auth-field">
+                  <label htmlFor="setup-codex-home">Codex home (optional)</label>
+                  <input
+                    id="setup-codex-home"
+                    className="mono"
+                    value={runtimeCfg.codexHome}
+                    placeholder="~/.codex"
+                    onChange={(e) => _updateRuntimeField("codexHome", e.target.value)}
+                  />
+                  <div className="field-help">Directory holding Codex's auth.json; defaults to the host's CODEX_HOME or ~/.codex.</div>
+                </div>
+              )}
+              <div className="auth-field">
+                <label htmlFor="setup-pass-env">Pass through env (optional)</label>
+                <input
+                  id="setup-pass-env"
+                  className="mono"
+                  value={runtimeCfg.passEnv}
+                  placeholder="HTTPS_PROXY"
+                  onChange={(e) => _updateRuntimeField("passEnv", e.target.value)}
+                />
+                <div className="field-help">Comma-separated env var names copied to the CLI; a name that looks like a credential is refused.</div>
+              </div>
+            </React.Fragment>
+          ) : (
+            <React.Fragment>
+              {spec && spec.needsUrl && (
+                <div className={"auth-field" + (fieldErr.url ? " has-err" : "")}>
+                  <label htmlFor="setup-url">Base URL</label>
+                  <input
+                    id="setup-url"
+                    className="mono"
+                    value={url}
+                    onChange={(e) => { setUrl(e.target.value); clearFieldFailure(); }}
+                    placeholder={SW_urlHint(type)}
+                    aria-invalid={!!fieldErr.url}
+                    autoFocus
+                  />
+                  {fieldErr.url && <div className="field-err" data-testid="setup-url-error">{fieldErr.url}</div>}
+                </div>
+              )}
+              <div className={"auth-field" + (fieldErr.apiKey ? " has-err" : "")}>
+                <label htmlFor="setup-key">API key</label>
+                <input
+                  id="setup-key"
+                  className="mono"
+                  type="password"
+                  value={apiKey}
+                  onChange={(e) => { setApiKey(e.target.value); clearFieldFailure(); }}
+                  placeholder={SW_keyHint(type)}
+                  aria-invalid={!!fieldErr.apiKey}
+                />
+                {fieldErr.apiKey && <div className="field-err" data-testid="setup-key-error">{fieldErr.apiKey}</div>}
+              </div>
+            </React.Fragment>
           )}
-          <div className={"auth-field" + (fieldErr.apiKey ? " has-err" : "")}>
-            <label htmlFor="setup-key">API key</label>
-            <input
-              id="setup-key"
-              className="mono"
-              type="password"
-              value={apiKey}
-              onChange={(e) => { setApiKey(e.target.value); clearFieldFailure(); }}
-              placeholder={SW_keyHint(type)}
-              aria-invalid={!!fieldErr.apiKey}
-            />
-            {fieldErr.apiKey && <div className="field-err" data-testid="setup-key-error">{fieldErr.apiKey}</div>}
-          </div>
           <button
             type="submit"
             className="auth-submit touch-target"
-            disabled={busy}
+            disabled={busy || (SW_isRuntimeType(type) && !!hostCheck && hostCheck.status === "failed")}
           >
-            {busy ? (<><span className="spinner" /><span>Checking…</span></>) : <span>Connect and list models</span>}
+            {busy
+              ? (<><span className="spinner" /><span>{SW_isRuntimeType(type) ? "Checking this host…" : "Checking…"}</span></>)
+              : (SW_isRuntimeType(type) ? <span>Check this host and list models</span> : <span>Connect and list models</span>)}
           </button>
+          {SW_isRuntimeType(type) && hostCheck && hostCheck.status === "failed" && (
+            <Btn
+              kind="ghost"
+              data-testid="setup-runtime-recheck"
+              busy={busy}
+              onClick={() => { _checkAndAdvance(SW_runtimeDraftConfig(type, runtimeCfg)); }}
+            >
+              Re-check this host
+            </Btn>
+          )}
         </form>
       )}
       {step === 2 && (

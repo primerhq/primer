@@ -593,7 +593,7 @@ def test_connect_is_not_disabled_by_an_empty_field() -> None:
 
     button = re.search(r'<button\s+type="submit"[\s\S]*?>\s*\{busy \?', body)
     assert button, "the step 1 submit button is gone"
-    assert "disabled={busy}" in button.group(0)
+    assert "disabled={busy" in button.group(0)
     assert "needsUrl && !url" not in button.group(0), "an empty required field must be named on press, not silently disable the button"
 
 

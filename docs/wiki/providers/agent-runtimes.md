@@ -27,6 +27,9 @@ An agent runtime is an LLM provider that runs on a locally installed CLI instead
 4. Ask which models it serves: the same check runs, and the answer is the models with the status alongside.
 5. Register a model profile per model you will use, and point agents at the profiles: [create and edit an agent](agents/create-and-edit).
 
+## Set up on a runtime at first run
+The setup wizard can seed the install on a runtime. Step 1 offers "LLM provider" and "Agent runtime"; the runtime asks only for the CLI path (and `codex_home` for Codex). The connect step is the live host check: closed until the CLI on that host is installed, meets the minimum and is logged in, saying what is missing (for example "not logged in (run `claude` on that host once)"). The check is the model discovery: step 2 lists the models and the finish step creates the default profile. A runtime seeded at first run is a one-person install, so the profile is published like any seed profile.
+
 ## Tool calls
 ### Check the host
 `llm_providers__get_llm_provider_runtime_status` checks the CLI on the host that serves the call: `claude --version` and `claude auth status` for a `claude_code` row, `codex --version` and `codex login status` (in a throwaway staged home) for a `codex` row, and `agy --version` plus a bounded `agy models` probe (in a throwaway staged home) for an `antigravity` row. All answer with `{host, installed, version, logged_in, meets_minimum}` and never return account details (the email, the org, the plan). It 404s for a row that is missing or not an agent-runtime provider.
