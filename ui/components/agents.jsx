@@ -361,7 +361,7 @@ function AG_Toggle({ checked, onChange, label, help, disabled, testid }) {
             }}
           />
         </button>
-        <span data-testid={testid ? testid + "-label" : undefined} style={{ fontSize: 12.5, lineHeight: 1.4 }}>{label}</span>
+        <span data-testid={testid ? testid + "-label" : undefined} style={{ fontSize: 13, lineHeight: 1.4 }}>{label}</span>
       </label>
       {help && (
         <div className="field-help" id={helpId} data-testid={testid ? testid + "-help" : undefined} style={{ marginLeft: 44 }}>{help}</div>
@@ -417,7 +417,7 @@ function AG_SessionsPanel({ agentId }) {
               {items.slice(0, 10).map((s) => (
                 <div key={s.id || s.session_id}
                   onClick={() => navigate("/sessions/" + (s.id || s.session_id), { workspace_id: s.workspace_id })}
-                  style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 11.5 }}>
+                  style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 12}}>
                   <StatusPill status={s.status} />
                   <span className="mono muted" style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {s.id || s.session_id}
@@ -1418,7 +1418,7 @@ function AG_NewAgentModal({ onClose, onCreate, pushToast, existing, status, onDe
       )}
       {otherErrors.length > 0 && (
         <div role="alert" data-testid="agent-form-error" className="field-help" style={{ color: "var(--red)" }}>
-          <Icon name="x-circle" size={11} style={{ verticalAlign: -1, marginRight: 3 }} />
+          <Icon name="x-circle" size={11} style={{ verticalAlign: -1, marginRight: 4}} />
           {otherErrors.join("; ")}
         </div>
       )}
@@ -1649,7 +1649,7 @@ function AG_StatusPanel({ id, status }) {
             : "oklch(0.7 0.2 25 / 0.3)",
       }}
     >
-      <div className="panel-body" style={{ display: "flex", alignItems: "flex-start", gap: 14, padding: "14px 18px" }}>
+      <div className="panel-body" style={{ display: "flex", alignItems: "flex-start", gap: 14, padding: "14px 16px" }}>
         <Icon
           name={ok ? "check-circle" : status.data == null ? "info" : "x-circle"}
           size={28}

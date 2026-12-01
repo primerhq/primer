@@ -319,7 +319,7 @@ function PC_LimitsSection({ fields, value, onChange, problems, testid, classKey 
     );
   };
   return (
-    <PK_Section title={shown.indexOf("max_retries") >= 0 ? "LIMITS AND RETRIES" : "LIMITS"} cols={2} testid={testid}>
+    <PK_Section title={shown.indexOf("max_retries") >= 0 ? "Limits and retries" : "Limits"} cols={2} testid={testid}>
       {main.map(box)}
       {more.length ? (
         <PK_Fold label="More timeouts" testid={testid + "-more"}>

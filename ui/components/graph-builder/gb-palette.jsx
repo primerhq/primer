@@ -148,8 +148,8 @@ function GB_AddStepPalette(props) {
             {groups.map((g) => (
               <div key={g.name}>
                 <div style={{
-                  padding: "8px 12px 4px", fontSize: 10, letterSpacing: ".08em",
-                  color: "var(--text-4)", textTransform: "uppercase",
+                  padding: "8px 12px 4px", fontSize: 11,
+                  color: "var(--text-4)",
                 }}
                 >
                   {g.name}
@@ -179,7 +179,7 @@ function GB_AddStepPalette(props) {
                       {p.note ? (
                         <span style={{ marginLeft: "auto", fontSize: "var(--fs-11)", color: "var(--accent)" }}>{p.note}</span>
                       ) : null}
-                      {active ? <span className="mono" style={{ marginLeft: p.note ? 8 : "auto", fontSize: 10, color: "var(--violet)" }}>↵</span> : null}
+                      {active ? <span className="mono" style={{ marginLeft: p.note ? 8 : "auto", fontSize: 11, color: "var(--violet)" }}>↵</span> : null}
                     </div>
                   );
                 })}
@@ -276,8 +276,8 @@ function GB_PaletteReference({ purpose, draft, tools, catalogue, afterNodeId, on
         <GB_ToolPicker tools={tools} catalogue={catalogue} value={ref} onChange={setRef} />
       ) : null}
 
-      <label className="col" style={{ gap: 5 }}>
-        <span style={{ fontSize: 10.5, fontWeight: 600, letterSpacing: ".07em", color: "var(--text-3)", textTransform: "uppercase" }}>
+      <label className="col" style={{ gap: 4}}>
+        <span style={{ fontSize: 11, fontWeight: 600, color: "var(--text-3)" }}>
           Name this step
         </span>
         <input
@@ -299,7 +299,7 @@ function GB_PaletteReference({ purpose, draft, tools, catalogue, afterNodeId, on
         onClick={commit}
         disabled={!ref}
         style={{
-          padding: "9px 14px", borderRadius: 9, border: "none", cursor: ref ? "pointer" : "not-allowed",
+          padding: "8px 14px", borderRadius: 9, border: "none", cursor: ref ? "pointer" : "not-allowed",
           background: ref ? "var(--accent)" : "var(--bg-2)", color: ref ? "var(--accent-fg)" : "var(--text-4)",
           fontWeight: 600, fontSize: "var(--fs-12)",
         }}
@@ -349,7 +349,7 @@ function GB_ToolPicker({ tools, value, onChange, catalogue, readOnly }) {
             value={value || ""}
             onChange={(e) => onChange(e.target.value.replace(/\s+/g, ""))}
             placeholder="e.g. workspaces__list_workspace_files"
-            style={{ width: "100%", background: "var(--bg-1)", border: "1px solid var(--border)", borderRadius: 6, padding: "7px 9px", color: "var(--text)", fontSize: "var(--fs-12)" }}
+            style={{ width: "100%", background: "var(--bg-1)", border: "1px solid var(--border)", borderRadius: 6, padding: "8px 8px", color: "var(--text)", fontSize: "var(--fs-12)" }}
           />
         ) : value ? (
           <div data-testid="gb-tool-id-text" className="mono" style={{ fontSize: "var(--fs-12)", wordBreak: "break-all" }}>{value}</div>
@@ -386,7 +386,7 @@ function GB_ToolPicker({ tools, value, onChange, catalogue, readOnly }) {
             onClick={() => onChange(t.id)}
             className="col"
             style={{
-              gap: 2, padding: "8px 11px", cursor: "pointer",
+              gap: 2, padding: "8px 12px", cursor: "pointer",
               background: t.id === value ? "var(--accent-dim)" : "transparent",
               borderLeft: t.id === value ? "2px solid var(--accent)" : "2px solid transparent",
             }}

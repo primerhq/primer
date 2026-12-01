@@ -169,8 +169,8 @@ function SH_ActivityPanel() {
         <table className="sh-activity-table">
           <thead>
             <tr>
-              <th>id</th><th>type</th><th>entity</th><th>actor</th>
-              <th>session</th><th>occurred</th>
+              <th>ID</th><th>Type</th><th>Entity</th><th>Actor</th>
+              <th>Session</th><th>Occurred</th>
             </tr>
           </thead>
           <tbody>
@@ -329,8 +329,8 @@ function SH_EventSubscriptionsTable() {
         <table className="sh-activity-table">
           <thead>
             <tr>
-              <th>description</th><th>events</th><th>sink</th>
-              <th>state</th><th>managed</th><th></th>
+              <th>Description</th><th>Events</th><th>Sink</th>
+              <th>State</th><th>Managed</th><th></th>
             </tr>
           </thead>
           <tbody>

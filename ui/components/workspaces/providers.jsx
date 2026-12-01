@@ -831,7 +831,7 @@ function WorkspaceProviderDetail({ providerId, pushToast, onBack = null, onDelet
   };
 
   if (detail.loading && !detail.data) {
-    return <div className="panel"><div className="panel-body" style={{ padding: 18 }}><span className="muted text-sm">Loading provider…</span></div></div>;
+    return <div className="panel"><div className="panel-body" style={{ padding: 16}}><span className="muted text-sm">Loading provider…</span></div></div>;
   }
   if (detail.error && !detail.data) {
     return <Banner kind="error" title={detail.error.title || `Couldn't load ${providerId}`} detail={detail.error.detail || detail.error.message} actions={<Btn size="sm" icon="refresh" onClick={detail.refetch}>Retry</Btn>} />;
@@ -858,7 +858,7 @@ function WorkspaceProviderDetail({ providerId, pushToast, onBack = null, onDelet
         </button>
       </div>
       <div className="panel">
-        <div className="panel-body" style={{ padding: "14px 18px", display: "flex", alignItems: "center", gap: 14 }}>
+        <div className="panel-body" style={{ padding: "14px 16px", display: "flex", alignItems: "center", gap: 14 }}>
           <window.WorkspaceBackendBadge kind={p.provider} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <div className="mono" style={{ fontSize: 16, fontWeight: 600 }}>{p.id}</div>
@@ -889,15 +889,15 @@ function WorkspaceProviderDetail({ providerId, pushToast, onBack = null, onDelet
             </Btn>
           )}
         </div>
-        <div style={{ padding: 18, display: "flex", flexDirection: "column", gap: 18 }}>
-          <PK_Section title="OVERVIEW" testid="wp-section-overview" cols={1}>
+        <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 16}}>
+          <PK_Section title="Overview" testid="wp-section-overview" cols={1}>
             <dl className="kv" style={{ gridTemplateColumns: "200px 1fr" }}>
               <dt>id</dt><dd className="mono">{p.id}</dd>
               <dt>backend</dt><dd><window.WorkspaceBackendBadge kind={p.provider} /></dd>
               <dt>summary</dt><dd className="mono">{_wpSummary(p)}</dd>
             </dl>
           </PK_Section>
-          <PK_Section title="CONFIGURATION" testid="wp-section-config" cols={1}>
+          <PK_Section title="Configuration" testid="wp-section-config" cols={1}>
             <div>
               <div className="muted text-sm mb-2">Raw provider config (server-redacted secrets, where applicable).</div>
               <div className="code-block" style={{ maxHeight: 420, overflow: "auto", whiteSpace: "pre", fontFamily: "var(--font-mono, monospace)", fontSize: 12 }}>
@@ -905,7 +905,7 @@ function WorkspaceProviderDetail({ providerId, pushToast, onBack = null, onDelet
               </div>
             </div>
           </PK_Section>
-          <PK_Section title="TEMPLATES" testid="wp-section-templates" cols={1}>
+          <PK_Section title="Templates" testid="wp-section-templates" cols={1}>
             {templatesState === "loading" ? (
               <div className="muted text-sm" role="status" data-testid="wp-templates-loading">Loading templates...</div>
             ) : templatesState === "stuck" ? (

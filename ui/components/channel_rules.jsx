@@ -276,7 +276,7 @@ function ChannelRulesPage({ pushToast }) {
           </thead>
           <tbody>
             {shownTrigs.length === 0 ? (
-              <tr><td colSpan={7} className="muted text-sm" style={{ textAlign: "center", padding: 18 }}>No rules yet. Add one to route a channel event to an action.</td></tr>
+              <tr><td colSpan={7} className="muted text-sm" style={{ textAlign: "center", padding: 16}}>No rules yet. Add one to route a channel event to an action.</td></tr>
             ) : shownTrigs.map((t) => (
               <CR_TriggerRows key={t.id} trigger={t} provider={provById[(t.config && t.config.provider_id)]} pushToast={pushToast} roomStartsSessions={roomStartsSessionsById((t.config && t.config.channel_id) || null)} onChanged={() => { triggers.refetch(); }} />
             ))}

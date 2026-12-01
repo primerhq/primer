@@ -185,7 +185,7 @@ function GB_RefPicker({ draft, nodeId, onPick, onClose, sampleByExpr }) {
         borderRadius: 11, overflow: "hidden", boxShadow: "0 24px 50px -24px rgba(0,0,0,.9)",
       }}
     >
-      <div style={{ padding: "9px 12px", borderBottom: "1px solid var(--border)" }}>
+      <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
         <input aria-label="Insert a value from"
           autoFocus
           value={q}
@@ -206,12 +206,12 @@ function GB_RefPicker({ draft, nodeId, onPick, onClose, sampleByExpr }) {
               <div
                 className="row"
                 style={{
-                  gap: 6, padding: "8px 12px", fontSize: 10.5, color: "var(--text-4)",
+                  gap: 6, padding: "8px 12px", fontSize: 11, color: "var(--text-4)",
                   background: "var(--bg-1)", alignItems: "center",
                 }}
               >
                 <span>{g.title}</span>
-                {g.laterLoop ? <span style={{ marginLeft: "auto", fontSize: 10 }}>{g.note}</span> : null}
+                {g.laterLoop ? <span style={{ marginLeft: "auto", fontSize: 11}}>{g.note}</span> : null}
               </div>
               {rows.map((r) => {
                 const sample = sampleByExpr && sampleByExpr[r.expr];
@@ -223,7 +223,7 @@ function GB_RefPicker({ draft, nodeId, onPick, onClose, sampleByExpr }) {
                     onClick={() => onPick(r.expr)}
                     className="row"
                     style={{
-                      gap: 10, alignItems: "center", padding: "9px 12px", cursor: "pointer",
+                      gap: 10, alignItems: "center", padding: "8px 12px", cursor: "pointer",
                       opacity: g.laterLoop ? 0.5 : 1,
                     }}
                   >
@@ -234,7 +234,7 @@ function GB_RefPicker({ draft, nodeId, onPick, onClose, sampleByExpr }) {
                     >
                       {sample != null ? String(sample) : (r.label || "")}
                     </span>
-                    <span style={{ marginLeft: "auto", fontSize: 10, color: "var(--text-4)", flex: "0 0 auto" }}>{r.type}</span>
+                    <span style={{ marginLeft: "auto", fontSize: 11, color: "var(--text-4)", flex: "0 0 auto" }}>{r.type}</span>
                   </div>
                 );
               })}
@@ -245,7 +245,7 @@ function GB_RefPicker({ draft, nodeId, onPick, onClose, sampleByExpr }) {
       <div
         className="row"
         style={{
-          padding: "8px 12px", borderTop: "1px solid var(--border)", fontSize: 10.5,
+          padding: "8px 12px", borderTop: "1px solid var(--border)", fontSize: 11,
           color: "var(--text-4)", gap: 12,
         }}
       >

@@ -75,7 +75,7 @@ function AS_ActiveStoreField() {
 
   if (!loaded) {
     return (
-      <PK_Section title="DEFAULT STORE" testid="as-active-store" cols={1}>
+      <PK_Section title="Default store" testid="as-active-store" cols={1}>
         {loadError ? (
           <PK_Field label={AS_LABEL} error={loadWords}>{retryButton}</PK_Field>
         ) : (
@@ -122,7 +122,7 @@ function AS_ActiveStoreField() {
   };
 
   return (
-    <PK_Section title="DEFAULT STORE" testid="as-active-store" cols={1}>
+    <PK_Section title="Default store" testid="as-active-store" cols={1}>
       <PK_Field label={AS_LABEL} help={help} error={refusal || loadWords}>
         <select data-testid="as-active-store-select" value={saving ? pending : stored} aria-busy={saving ? "true" : undefined}
           disabled={readOnly || undefined} title={readOnly ? "Only an admin can change this" : undefined}

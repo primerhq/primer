@@ -598,7 +598,7 @@ function GR_GraphStatusPanel({ id, status, onRefresh, onDelete, onShare, harness
           ? "oklch(0.7 0.2 25 / 0.3)"
           : "var(--border)",
     }}>
-      <div className="panel-body" style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 18px" }}>
+      <div className="panel-body" style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 16px" }}>
         <Icon
           name={ok === true ? "check-circle" : ok === false ? "x-circle" : "info"}
           size={20}

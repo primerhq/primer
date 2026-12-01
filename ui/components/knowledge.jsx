@@ -758,7 +758,7 @@ function KN_IndexingStrip({ collection, status, embedProviders, sspProviders, pu
       data-testid="kn-indexing-strip">
       <div className="row" style={{ gap: 10, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
         <div className="row" style={{ gap: 8, alignItems: "center" }}>
-          <span className="muted text-sm" style={{ textTransform: "uppercase", fontSize: 10.5, letterSpacing: "0.06em" }}>
+          <span className="muted text-sm" style={{ fontSize: 11}}>
             Semantic indexing
           </span>
           {st ? <StatusPill status={ready ? "ok" : st.state === "error" ? "error" : "paused"} /> : null}

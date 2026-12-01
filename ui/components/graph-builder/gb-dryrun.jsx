@@ -39,7 +39,7 @@ function GB_DryRunDrawer(props) {
             placeholder='{"topic": "…"}'
             className="mono"
             style={{
-              padding: "4px 9px", borderRadius: 7, background: "var(--bg-2)", border: "1px solid var(--border)",
+              padding: "4px 8px", borderRadius: 7, background: "var(--bg-2)", border: "1px solid var(--border)",
               color: "var(--text-2)", fontSize: "var(--fs-11)", width: 220, outline: "none",
             }}
           />
@@ -49,7 +49,7 @@ function GB_DryRunDrawer(props) {
             onClick={onRecheck}
             disabled={loading}
             style={{
-              padding: "5px 11px", borderRadius: 7, cursor: "pointer", background: "var(--bg-2)",
+              padding: "4px 12px", borderRadius: 7, cursor: "pointer", background: "var(--bg-2)",
               border: "1px solid var(--border-strong)", color: "var(--text)", fontSize: "var(--fs-11)",
             }}
           >
@@ -60,7 +60,7 @@ function GB_DryRunDrawer(props) {
       </div>
 
       <div className="row" style={{ flex: 1, minHeight: 0 }}>
-        <div className="col" style={{ flex: 1, minWidth: 0, overflow: "auto", padding: "12px 14px", gap: 7 }}>
+        <div className="col" style={{ flex: 1, minWidth: 0, overflow: "auto", padding: "12px 14px", gap: 8}}>
           {!nodes.length && !loading ? (
             <span className="muted" style={{ fontSize: "var(--fs-12)" }}>Nothing to resolve yet - add a step that takes input.</span>
           ) : null}
@@ -81,7 +81,7 @@ function GB_DryRunDrawer(props) {
               >
                 <span
                   style={{
-                    width: 15, height: 15, borderRadius: "50%", flex: "0 0 auto", fontSize: 9,
+                    width: 15, height: 15, borderRadius: "50%", flex: "0 0 auto", fontSize: 11,
                     display: "flex", alignItems: "center", justifyContent: "center",
                     background: bad ? "color-mix(in oklab, var(--red) 18%, transparent)" : "var(--accent-dim)",
                     color: bad ? "var(--red)" : "var(--accent)",
@@ -106,7 +106,7 @@ function GB_DryRunDrawer(props) {
                     type="button"
                     onClick={() => onFix(blocker)}
                     style={{
-                      marginLeft: "auto", flex: "0 0 auto", padding: "3px 9px", borderRadius: 6, cursor: "pointer",
+                      marginLeft: "auto", flex: "0 0 auto", padding: "4px 8px", borderRadius: 6, cursor: "pointer",
                       background: "var(--bg-2)", border: "1px solid var(--border-strong)", color: "var(--text)", fontSize: "var(--fs-11)",
                     }}
                   >
@@ -115,7 +115,7 @@ function GB_DryRunDrawer(props) {
                 ) : (
                   <span
                     onClick={() => onSelectNode(n.node_id)}
-                    style={{ marginLeft: "auto", fontSize: 10.5, color: "var(--text-4)", flex: "0 0 auto", cursor: "pointer" }}
+                    style={{ marginLeft: "auto", fontSize: 11, color: "var(--text-4)", flex: "0 0 auto", cursor: "pointer" }}
                   >
                     step {n.superstep ?? "?"}
                   </span>
@@ -127,9 +127,9 @@ function GB_DryRunDrawer(props) {
 
         <div
           className="col"
-          style={{ width: 300, flex: "0 0 auto", borderLeft: "1px solid var(--border)", padding: "12px 14px", gap: 9 }}
+          style={{ width: 300, flex: "0 0 auto", borderLeft: "1px solid var(--border)", padding: "12px 14px", gap: 8}}
         >
-          <div style={{ fontSize: 10.5, fontWeight: 600, letterSpacing: ".07em", color: "var(--text-3)", textTransform: "uppercase" }}>
+          <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-3)" }}>
             Shape check
           </div>
           <div style={{ fontSize: "var(--fs-11)", color: "var(--text-2)", lineHeight: 1.6 }}>
@@ -137,7 +137,7 @@ function GB_DryRunDrawer(props) {
               ? `${blockers.length} thing${blockers.length === 1 ? "" : "s"} still block the run.`
               : "Every reference resolves."}
           </div>
-          <div className="col" style={{ gap: 5, fontSize: "var(--fs-11)", color: "var(--text-3)" }}>
+          <div className="col" style={{ gap: 4, fontSize: "var(--fs-11)", color: "var(--text-3)" }}>
             <div>Longest path · {shape.longest_path ?? "?"} steps</div>
             <div>Runs in parallel · {shape.parallel_groups ? `${shape.parallel_groups} group(s)` : "none in this graph"}</div>
             <div>Loops · {shape.loops || 0}</div>

@@ -268,7 +268,7 @@ function WorkersPage({ pushToast }) {
               }}
             >
               {c}
-              <span className="mono muted" style={{ fontSize: 10 }}>{chipCount(c)}</span>
+              <span className="mono muted" style={{ fontSize: 11}}>{chipCount(c)}</span>
             </span>
           ))}
         </div>
@@ -347,7 +347,7 @@ function WorkersPage({ pushToast }) {
           </tbody>
         </table>
         {filtered.length === 0 && (
-          <div className="empty" style={{ padding: "18px 14px" }} data-testid="workers-empty">
+          <div className="empty" style={{ padding: "16px 14px" }} data-testid="workers-empty">
             {workers.length === 0
               ? "No workers registered."
               : "No workers match the current filter."}
@@ -484,7 +484,7 @@ function WorkerDetail({ w }) {
 function DetailRow({ label, children }) {
   return (
     <div style={{ display: "flex", gap: 12, alignItems: "baseline" }}>
-      <div className="muted text-sm mono" style={{ width: 120, flex: "0 0 120px", textTransform: "uppercase", letterSpacing: "0.05em", fontSize: 10.5 }}>{label}</div>
+      <div className="muted text-sm mono" style={{ width: 120, flex: "0 0 120px", fontSize: 11}}>{label}</div>
       <div style={{ flex: 1, minWidth: 0 }}>{children}</div>
     </div>
   );
@@ -534,7 +534,7 @@ function WorkerRow({ w, onSelect, selected, onDrain, onDelete, draining, deletin
         </div>
       </td>
       <td className={heartbeatBad ? "mono" : "mono muted"} style={{ color: heartbeatBad ? "var(--red)" : undefined }}>
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 4}}>
           <span style={{
             width: 6, height: 6, borderRadius: "50%",
             background: heartbeatBad ? "var(--red)" : "var(--green)",
@@ -602,8 +602,8 @@ function SummaryStat({ label, value, sub, accent, title }) {
   return (
     <div className="panel" title={title}>
       <div className="panel-body" style={{ padding: "12px 14px" }}>
-        <div className="muted text-sm mono" style={{ textTransform: "uppercase", letterSpacing: "0.06em", fontSize: 10.5 }}>{label}</div>
-        <div className="mono tabular" style={{ fontSize: 22, fontWeight: 600, marginTop: 4, letterSpacing: "-0.02em", color }}>{value}</div>
+        <div className="muted text-sm mono" style={{ fontSize: 11}}>{label}</div>
+        <div className="mono tabular" style={{ fontSize: 20, fontWeight: 600, marginTop: 4, color }}>{value}</div>
         <div className="muted text-sm" style={{ marginTop: 2 }}>{sub}</div>
       </div>
     </div>

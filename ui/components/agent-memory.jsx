@@ -255,7 +255,7 @@ function AGM_Items({ title, items }) {
   return (
     <div>
       <div className="muted text-sm" style={{ fontWeight: 600 }}>{title}</div>
-      <ul style={{ margin: "2px 0 6px 18px" }}>{items.map((i) => <li key={i.id}>{i.text}</li>)}</ul>
+      <ul style={{ margin: "2px 0 6px 16px" }}>{items.map((i) => <li key={i.id}>{i.text}</li>)}</ul>
     </div>
   );
 }
@@ -379,7 +379,7 @@ function AGM_Activity({ activity }) {
   const items = (activity.data && activity.data.items) || [];
   if (!items.length) return <div className="muted text-sm" data-testid="memory-empty">No memory activity yet.</div>;
   return (
-    <ul style={{ margin: 0, paddingLeft: 18 }} data-testid="memory-activity">
+    <ul style={{ margin: 0, paddingLeft: 16}} data-testid="memory-activity">
       {items.map((e) => (
         <li key={e.id} data-testid={"memory-activity-item:" + e.id}>
           <span>{e.type.replace("memory.", "")}</span>{" "}

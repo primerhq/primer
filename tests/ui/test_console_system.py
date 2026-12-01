@@ -84,7 +84,7 @@ def test_health_cards_match_notes_not_the_old_scheduler_dump():
     # notes section 4: scheduler / worker pool / sessions active /
     # attention count - NOT the old platform/in-flight/claims/missed-
     # heartbeats scheduler-internals dump.
-    for k in ("scheduler", "worker pool", "sessions active", "attention"):
+    for k in ("Scheduler", "Worker pool", "Sessions active", "Attention"):
         assert f'"{k}"' in SYS, k
     assert "session_state=running" in SYS, "sessions-active reads GET /sessions?session_state=running (a turn in flight, not every session marked running)"
     assert "status=running" not in SYS, "status=running also counts a parked session and a queued one"

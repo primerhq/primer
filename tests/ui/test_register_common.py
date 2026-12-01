@@ -296,7 +296,7 @@ def _mount_limits(ctx, fields: str, value: str = "null", problems: str = "undefi
 def test_limits_section_titles_and_fold(ctx) -> None:
     _mount_limits(ctx, "PC_LIMIT_FIELDS.llm", "PC_initialLimits(PC_LIMIT_FIELDS.llm)")
     assert ctx.eval('MR.find("pc-limits").props.role') == "group"
-    assert ctx.eval('textOf(MR.find("pc-limits"))').startswith("LIMITS AND RETRIES")
+    assert ctx.eval('textOf(MR.find("pc-limits"))').startswith("Limits and retries")
     shown = [e["testid"] for e in js(ctx, 'MR.findAll("pc-limit:").map(function (n) { return { testid: n.props["data-testid"] }; })')]
     assert shown == ["pc-limit:max_concurrency", "pc-limit:request_timeout_seconds", "pc-limit:max_retries", "pc-limit:retry_backoff_seconds"]
     assert ctx.eval('MR.find("pc-limits-more") !== null') is True
@@ -329,8 +329,8 @@ def test_limits_section_titles_and_fold(ctx) -> None:
 
 def test_a_class_that_reads_only_max_concurrency_gets_one_box_and_no_fold(ctx) -> None:
     _mount_limits(ctx, "PC_limitFieldsFor('embedding', 'huggingface')")
-    assert ctx.eval('textOf(MR.find("pc-limits"))').startswith("LIMITS")
-    assert "RETRIES" not in ctx.eval('textOf(MR.find("pc-limits"))')
+    assert ctx.eval('textOf(MR.find("pc-limits"))').startswith("Limits")
+    assert "Retries" not in ctx.eval('textOf(MR.find("pc-limits"))')
     assert js(ctx, 'MR.findAll("pc-limit:").length') == 1
     assert ctx.eval('MR.find("pc-limits-more") === null') is True
     assert ctx.eval('MR.find("pc-limit:max_concurrency").props.value') == "1", "an unset box shows the initial value it will send"

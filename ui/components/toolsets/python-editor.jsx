@@ -95,8 +95,8 @@ function PY_IsolationBadge({ level }) {
       data-level={level}
       className="col"
       style={{
-        gap: 3,
-        padding: "8px 11px",
+        gap: 4,
+        padding: "8px 12px",
         borderRadius: 8,
         border: "1px solid var(" + copy.tone + ")",
         background: "var(" + copy.tone + "-dim)",
@@ -129,9 +129,9 @@ function PY_DerivedTools({ tools }) {
             key={t.id}
             data-testid={"python-tool-row:" + t.id}
             className="col"
-            style={{ gap: 3, padding: "9px 11px", borderBottom: "1px solid var(--bg-active)" }}
+            style={{ gap: 4, padding: "8px 12px", borderBottom: "1px solid var(--bg-active)" }}
           >
-            <div className="row" style={{ gap: 7, alignItems: "center" }}>
+            <div className="row" style={{ gap: 8, alignItems: "center" }}>
               <span className="mono" style={{ fontSize: "var(--fs-12)", fontWeight: 600 }}>{t.id}</span>
               <CapabilityBadges tool={t} testid={"python-tool-badges-" + t.id} />
               <span className="muted mono" style={{ marginLeft: "auto", fontSize: "var(--fs-11)" }}>
@@ -195,14 +195,14 @@ function PY_Outline({ tools, error, onJump }) {
             className="row"
             onClick={function () { if (onJump) onJump(t.lineno); }}
             style={{
-              gap: 7, alignItems: "flex-start", cursor: "pointer",
-              padding: "6px 11px", borderBottom: "1px solid var(--border)",
+              gap: 8, alignItems: "flex-start", cursor: "pointer",
+              padding: "6px 12px", borderBottom: "1px solid var(--border)",
             }}
           >
             <Icon name={refused ? "x-circle" : (t.yields ? "clock" : "tools")} size={12}
               style={{ marginTop: 2, color: refused ? "var(--red)" : undefined }} />
             <div className="col" style={{ gap: 2, minWidth: 0, flex: 1 }}>
-              <div className="row" style={{ gap: 7, alignItems: "center" }}>
+              <div className="row" style={{ gap: 8, alignItems: "center" }}>
                 <span className="mono" style={{ fontSize: "var(--fs-12)", color: refused ? "var(--red)" : undefined }}>
                   {t.id || t.fn_name}
                 </span>
@@ -267,7 +267,7 @@ function PY_AddFunction({ onInsert }) {
           className="col"
           style={{
             position: "absolute", top: 30, left: 0, zIndex: 40, width: 290,
-            gap: 0, background: "var(--bg-elev)", padding: 5,
+            gap: 0, background: "var(--bg-elev)", padding: 4,
             border: "1px solid var(--border-strong)", borderRadius: 9,
             boxShadow: "var(--shadow)",
           }}
@@ -279,7 +279,7 @@ function PY_AddFunction({ onInsert }) {
                 data-testid={"python-scaffold-" + s.id}
                 className="col"
                 onClick={function () { setOpen(false); if (onInsert) onInsert(s.source); }}
-                style={{ gap: 2, padding: "7px 9px", borderRadius: 6, cursor: "pointer" }}
+                style={{ gap: 2, padding: "8px 8px", borderRadius: 6, cursor: "pointer" }}
                 onMouseEnter={function (e) { e.currentTarget.style.background = "var(--bg-hover)"; }}
                 onMouseLeave={function (e) { e.currentTarget.style.background = "transparent"; }}
               >
@@ -452,7 +452,7 @@ function PythonToolsetEditor({ toolsetId, pushToast }) {
     <div className="row" data-testid="python-editor" style={{ gap: 14, alignItems: "stretch" }}>
       <div className="col" style={{ flex: "1 1 60%", gap: 8, minWidth: 0 }}>
         <div className="row" style={{ gap: 8, alignItems: "center" }}>
-          <span className="muted" style={{ fontSize: "var(--fs-11)", fontWeight: 600, letterSpacing: "0.04em" }}>
+          <span className="muted" style={{ fontSize: "var(--fs-11)", fontWeight: 600 }}>
             SOURCE
           </span>
           <PY_AddFunction
@@ -510,7 +510,7 @@ function PythonToolsetEditor({ toolsetId, pushToast }) {
             data-testid="python-registration-error"
             className="col"
             style={{
-              gap: 3, padding: "9px 11px", borderRadius: 8,
+              gap: 4, padding: "8px 12px", borderRadius: 8,
               border: "1px solid var(--red)", background: "var(--red-dim)",
             }}
           >
@@ -562,7 +562,7 @@ function PythonToolsetEditor({ toolsetId, pushToast }) {
           <div
             className="row"
             style={{
-              padding: "7px 11px", gap: 7, alignItems: "center",
+              padding: "8px 12px", gap: 8, alignItems: "center",
               background: "var(--bg-elev)", borderBottom: "1px solid var(--border)",
             }}
           >
@@ -590,7 +590,7 @@ function PythonToolsetEditor({ toolsetId, pushToast }) {
           <div
             className="row"
             style={{
-              padding: "7px 11px", gap: 7, alignItems: "center",
+              padding: "8px 12px", gap: 8, alignItems: "center",
               background: "var(--bg-elev)", borderBottom: "1px solid var(--border)",
             }}
           >

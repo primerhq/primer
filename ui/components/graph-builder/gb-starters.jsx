@@ -201,13 +201,13 @@ function GB_Starters({ onApply, onBlank, tools, catalogue }) {
     return (
       <div className="col" style={{ gap: 16, padding: "24px 28px", overflow: "auto" }} data-testid="gb-starters">
         <div className="col" style={{ gap: 4 }}>
-          <div style={{ fontSize: 17, fontWeight: 600 }}>{chosen.title}</div>
+          <div style={{ fontSize: 16, fontWeight: 600 }}>{chosen.title}</div>
           <div className="muted" style={{ fontSize: "var(--fs-12)" }}>{chosen.blurb} Choose who does the work - everything else is wired already.</div>
         </div>
         <div className="col" style={{ gap: 12, maxWidth: 460 }}>
           {chosen.slots.map((s, i) => (
             <div key={s.key} className="col" style={{ gap: 6 }}>
-              <span style={{ fontSize: 10.5, fontWeight: 600, letterSpacing: ".07em", color: "var(--text-3)", textTransform: "uppercase" }}>{s.label}</span>
+              <span style={{ fontSize: 11, fontWeight: 600, color: "var(--text-3)" }}>{s.label}</span>
               {s.kind === "agent" && EntityPickerC ? (
                 <EntityPickerC path="/agents" value={picks[s.key] || ""} onChange={(v) => setPicks({ ...picks, [s.key]: v })} placeholder="Search agents…" />
               ) : (
@@ -243,8 +243,8 @@ function GB_Starters({ onApply, onBlank, tools, catalogue }) {
 
   return (
     <div className="col" style={{ gap: 20, padding: "28px 32px", overflow: "auto" }} data-testid="gb-starters">
-      <div className="col" style={{ gap: 5 }}>
-        <div style={{ fontSize: 19, fontWeight: 600 }}>Start from a shape</div>
+      <div className="col" style={{ gap: 4}}>
+        <div style={{ fontSize: 20, fontWeight: 600 }}>Start from a shape</div>
         <div className="muted" style={{ fontSize: "var(--fs-12)" }}>
           Six shapes cover almost everything people build. Each one arrives complete and runnable - swap in your agents and go.
         </div>
@@ -264,7 +264,7 @@ function GB_Starters({ onApply, onBlank, tools, catalogue }) {
           >
             <div style={{ fontSize: "var(--fs-13)", fontWeight: 600 }}>{s.title}</div>
             <div className="muted" style={{ fontSize: "var(--fs-11)" }}>{s.blurb}</div>
-            <div className="mono" style={{ fontSize: 10, color: "var(--text-4)" }}>
+            <div className="mono" style={{ fontSize: 11, color: "var(--text-4)" }}>
               {s.spec.nodes.length} steps{s.spec.max_iterations ? ` · loops ≤${s.spec.max_iterations}` : ""}
             </div>
           </div>

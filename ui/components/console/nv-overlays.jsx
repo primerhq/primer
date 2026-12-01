@@ -792,7 +792,7 @@ function NV_CreateWorkspaceOverlay() {
           </PK_Field>
         </PK_Grid>
         {fields.length ? (
-          <PK_Section title="SIZE" cols={3} testid="nv-nw-size">
+          <PK_Section title="Size" cols={3} testid="nv-nw-size">
             <PK_Field label="CPU cores" error={fieldError("cpu")}>{sizeInput("cpu", "nv-nw-cpu")}</PK_Field>
             <PK_Field label="Memory (GiB)" error={fieldError("memoryGiB")}>{sizeInput("memoryGiB", "nv-nw-memory")}</PK_Field>
             {fields.indexOf("diskGiB") >= 0 ? (

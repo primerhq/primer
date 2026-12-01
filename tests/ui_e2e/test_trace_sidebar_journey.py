@@ -155,8 +155,8 @@ def test_trace_rows_are_one_line_and_maximize_overlay_expands(
     tool_toggle.click()
     detail = overlay.locator(".nv-trace-detail").first
     expect(detail).to_be_visible(timeout=10_000)
-    # .nv-trace-detail-sec is CSS text-transform: uppercase - inner_text
-    # returns the rendered (uppercased) text, not the lowercase JSX literal.
+    # The section labels are sentence-case JSX text (no CSS transform since
+    # unslop task 1); lowercase the text so the assertion stays case-proof.
     detail_text = detail.inner_text().lower()
     assert "arguments" in detail_text
     assert "result" in detail_text

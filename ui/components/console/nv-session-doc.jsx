@@ -1195,12 +1195,12 @@ function NV_ToolBlock(props) {
       </button>
       {open ? (
         <div className="nv-toolblock-body">
-          <div className="nv-toolblock-sec">arguments</div>
+          <div className="nv-toolblock-sec">Arguments</div>
           <pre className="nv-toolblock-pre">
             {JSON.stringify(args, null, 2)}
           </pre>
           <div className="nv-toolblock-sec">
-            <span>result</span>
+            <span>Result</span>
             <span style={{ flex: 1 }} />
             {info.path ? (
               <button type="button" className="nv-artifact-verb"
@@ -2292,11 +2292,11 @@ function NV_TraceRow(props) {
       </Line>
       {open && n.kind === "tool_call" ? (
         <div className="nv-trace-detail">
-          <div className="nv-trace-detail-sec">arguments</div>
+          <div className="nv-trace-detail-sec">Arguments</div>
           <pre className="nv-trace-args">
             {JSON.stringify(n.arguments || {}, null, 2)}
           </pre>
-          <div className="nv-trace-detail-sec">result</div>
+          <div className="nv-trace-detail-sec">Result</div>
           {n.result ? (
             <pre className="nv-trace-args" data-error={n.result.error ? "true" : "false"}>
               {n.result.output}
@@ -4371,11 +4371,11 @@ function NV_SessionDoc(props) {
                     <span className="nv-thought-mark">▾</span>
                     <span className="nv-chip-icon">{NV_CHIP_ICONS.other}</span>
                     <span className="nv-toolblock-label">forming a tool call…</span>
-                    <span className="nv-toolblock-streaming">streaming</span>
+                    <span className="nv-toolblock-streaming">Streaming</span>
                     <span className="nv-toolblock-elapsed">{ltp.elapsedS}s</span>
                   </div>
                   <div className="nv-toolblock-body">
-                    <div className="nv-toolblock-sec">arguments</div>
+                    <div className="nv-toolblock-sec">Arguments</div>
                     <pre className="nv-toolblock-pre nv-toolblock-pre-live">
                       {shownText}
                     </pre>
@@ -4397,7 +4397,7 @@ function NV_SessionDoc(props) {
                 <div key={row.id} className="nv-steer-chip-wrap">
                   <div className="nv-steer-chip"
                     data-testid={"nv-queued:" + row.id}>
-                    <span className="nv-steer-mark">queued</span>
+                    <span className="nv-steer-mark">Queued</span>
                     <span>{text}</span>
                     <button type="button"
                       title="Dismiss — a failed turn leaves this queued forever"
@@ -4500,7 +4500,7 @@ function NV_SessionDoc(props) {
             <div className="nv-graph-overlay"
               onClick={function (ev) { ev.stopPropagation(); }}>
               <div className="nv-trace-head">
-                <span>graph view</span>
+                <span>Graph view</span>
                 <span style={{ flex: 1 }} />
                 <button type="button" className="nv-rail-iconbtn"
                   title="Close"

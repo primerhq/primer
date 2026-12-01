@@ -116,7 +116,7 @@ function GB_SchemaBuilder(props) {
           data-field={r.name}
           className="row"
           style={{
-            gap: 8, alignItems: "center", padding: "7px 9px", background: "var(--bg-1)",
+            gap: 8, alignItems: "center", padding: "8px 8px", background: "var(--bg-1)",
             border: "1px solid var(--border)", borderRadius: 7,
           }}
         >
@@ -135,7 +135,7 @@ function GB_SchemaBuilder(props) {
             onChange={(e) => { const n = [...rows]; n[i] = { ...r, type: e.target.value }; setRows(n); }}
             style={{
               background: "var(--bg-2)", border: "1px solid var(--border)", borderRadius: 5,
-              color: "var(--text-2)", fontSize: 10, padding: "1px 6px",
+              color: "var(--text-2)", fontSize: 11, padding: "1px 6px",
             }}
           >
             {GB_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
@@ -167,7 +167,7 @@ function GB_SchemaBuilder(props) {
               name: n, type: i === 0 ? "boolean" : "string", required: i === 0,
             })))}
             style={{
-              flex: 1, padding: 7, borderRadius: 7, cursor: "pointer",
+              flex: 1, padding: 8, borderRadius: 7, cursor: "pointer",
               background: "var(--accent-dim)", border: "1px solid var(--accent-border)",
               color: "var(--accent)", fontSize: "var(--fs-11)",
             }}
@@ -179,7 +179,7 @@ function GB_SchemaBuilder(props) {
           type="button"
           onClick={() => setRows([...rows, { name: "", type: "string", required: false }])}
           style={{
-            padding: "7px 10px", borderRadius: 7, cursor: "pointer", background: "var(--bg-2)",
+            padding: "8px 10px", borderRadius: 7, cursor: "pointer", background: "var(--bg-2)",
             border: "1px solid var(--border)", color: "var(--text-2)", fontSize: "var(--fs-11)",
           }}
         >

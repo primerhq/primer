@@ -1086,7 +1086,7 @@ function ToolsetDetail({ toolsetId, pushToast }) {
                 padding: "10px 14px",
                 cursor: "pointer",
                 color: tab === t.id ? "var(--text)" : "var(--text-3)",
-                fontSize: 12.5,
+                fontSize: 13,
                 fontWeight: tab === t.id ? 600 : 400,
                 borderBottom: tab === t.id ? "2px solid var(--accent)" : "2px solid transparent",
                 marginBottom: -1,
@@ -1333,10 +1333,10 @@ function TS_ToolsTab({ id, ts, pushToast, onInvalidate }) {
       <table className="tbl">
         <thead>
           <tr>
-            <th>name</th>
-            <th>description</th>
-            <th>capabilities</th>
-            <th>approval</th>
+            <th>Name</th>
+            <th>Description</th>
+            <th>Capabilities</th>
+            <th>Approval</th>
           </tr>
         </thead>
         <tbody>

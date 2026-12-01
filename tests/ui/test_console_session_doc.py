@@ -926,20 +926,20 @@ def test_queued_steers_render_with_dismiss():
     assert "dismissQueuedSteer" in DOC
 
 
-def test_queued_badge_is_uppercase_and_styled_not_just_text_transform():
-    """Audit A item 9: nv-steer-mark already had text-transform: uppercase
-    (a paint-only change - the DOM text stays "queued"), but none of the
-    badge chrome (border/padding/radius) the reference shows. Reuses the
-    established small-mono-badge treatment (.nv-filedoc-dirty) and the
-    already-established "queued/waiting" amber tone (.pill-paused) rather
-    than inventing a new one - pin both so a future edit cannot silently
-    drop back to plain muted text."""
+def test_queued_badge_is_sentence_case_and_styled_not_plain_muted_text():
+    """Audit A item 9: nv-steer-mark reuses the established small-mono-badge
+    treatment (.nv-filedoc-dirty) and the already-established "queued/waiting"
+    amber tone (.pill-paused) rather than inventing a new one. Unslop task 1
+    moved the casing into the source text (the DOM now says "Queued" and the
+    rule has no text-transform), so pin the chrome and the sentence-case
+    text so a future edit cannot silently drop back to plain muted text."""
     rule = STYLES[STYLES.index(".nv-steer-mark {"):]
     rule = rule[:rule.index("}") + 1]
-    assert "text-transform: uppercase" in rule
+    assert "text-transform" not in rule
     assert "border" in rule and "var(--amber)" in rule
     assert "border-radius" in rule
     assert "padding" in rule
+    assert ">Queued</span>" in DOC
 
 
 def test_composer_wait_note_uses_the_shared_parked_status_line():

@@ -109,7 +109,7 @@ function GB_Canvas(props) {
                   className="mono"
                   style={{
                     position: "absolute", top: 8, left: 10, fontSize: "var(--fs-11)",
-                    color: "var(--text-4)", letterSpacing: ".06em", whiteSpace: "nowrap",
+                    color: "var(--text-4)", whiteSpace: "nowrap",
                   }}
                 >
                   STEP {i + 1}

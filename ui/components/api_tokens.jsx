@@ -686,7 +686,7 @@ function AT_PlaintextOneTimeDialog({ token, onClose }) {
                     <span
                       key={s}
                       className="pill pill-paused"
-                      style={{ fontSize: 10.5, marginRight: 4 }}
+                      style={{ fontSize: 11, marginRight: 4 }}
                     >
                       {s}
                     </span>

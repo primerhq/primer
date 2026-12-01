@@ -51,7 +51,7 @@
   function CapabilityBadges(props) {
     const flags = props.flags || capabilityFlags(props.tool);
     return (
-      <span style={{ display: "flex", gap: 3, flexShrink: 0 }} data-testid={props.testid || "cap-badges"}>
+      <span style={{ display: "flex", gap: 4, flexShrink: 0 }} data-testid={props.testid || "cap-badges"}>
         {["y", "w", "r", "n"].map((k) => {
           const on = flags.indexOf(k) >= 0;
           const meta = FLAG_META[k];
@@ -64,7 +64,7 @@
               style={{
                 width: 15, height: 15, display: "grid", placeItems: "center",
                 border: "1px solid " + (on ? "var(--border-strong)" : "var(--border)"),
-                borderRadius: 3, fontFamily: "var(--font-mono)", fontSize: 8.5,
+                borderRadius: 3, fontFamily: "var(--font-mono)", fontSize: 11,
                 color: on ? meta.color : "var(--text-4)",
                 opacity: on ? 1 : 0.35,
               }}

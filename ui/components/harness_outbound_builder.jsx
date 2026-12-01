@@ -528,13 +528,13 @@ function HOB_Step2Entities({ tracked, onTrackedChange, dupTemplate }) {
                       aria-label={`Track ${row.id}`}
                     />
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 12.5, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      <div style={{ fontSize: 13, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {row.name || row.slug || row.id}
                       </div>
-                      <div className="mono muted text-sm" style={{ fontSize: 10.5 }}>{row.id}</div>
+                      <div className="mono muted text-sm" style={{ fontSize: 11}}>{row.id}</div>
                     </div>
                     {managed && (
-                      <span className="pill pill-paused" style={{ fontSize: 10 }} title={"managed by harness " + row.harness_id}>
+                      <span className="pill pill-paused" style={{ fontSize: 11}} title={"managed by harness " + row.harness_id}>
                         managed
                       </span>
                     )}
@@ -544,7 +544,7 @@ function HOB_Step2Entities({ tracked, onTrackedChange, dupTemplate }) {
                         value={te.template_name}
                         onChange={(e) => setTemplateName(kind, row.id, e.target.value)}
                         placeholder="template_name"
-                        style={{ width: 180, fontSize: 11.5 }}
+                        style={{ width: 180, fontSize: 12}}
                         aria-label={`template_name for ${row.id}`}
                       />
                     )}
@@ -697,7 +697,7 @@ function HOB_JsonTree({ data, parentPath, depth, overrides, onTemplatize, onRemo
         {mapping ? (
           <span
             className="pill pill-claimed"
-            style={{ fontSize: 10, textDecoration: "line-through", cursor: "pointer", background: "var(--blue-dim)" }}
+            style={{ fontSize: 11, textDecoration: "line-through", cursor: "pointer", background: "var(--blue-dim)" }}
             onClick={() => onRemoveMapping(path)}
             title={`override_path=${mapping.override_path} · click to remove`}
           >
@@ -895,7 +895,7 @@ function HOB_Step4Link({ name, slug, description, ref_, subpath, gitUrl, tracked
             <div key={te.kind + ":" + te.source_id} style={{ padding: "6px 14px", borderBottom: "1px solid var(--border)", display: "flex", gap: 8, fontSize: 12 }}>
               <span className="mono" style={{ minWidth: 90 }}>{te.kind}</span>
               <span className="mono">{te.template_name}</span>
-              <span className="mono muted text-sm" style={{ marginLeft: "auto", fontSize: 10.5 }}>
+              <span className="mono muted text-sm" style={{ marginLeft: "auto", fontSize: 11}}>
                 {(te.overrides || []).length} mappings
               </span>
             </div>
@@ -903,7 +903,7 @@ function HOB_Step4Link({ name, slug, description, ref_, subpath, gitUrl, tracked
         </div>
       </div>
 
-      <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5 }}>
+      <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13}}>
         <input
           type="checkbox"
           checked={pushNow && !!gitUrl}

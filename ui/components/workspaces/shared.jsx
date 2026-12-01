@@ -9,8 +9,8 @@ function WS_FieldRow(props) {
 function WS_Section({ label, sub }) {
   return (
     <div style={{ borderBottom: "1px dashed var(--border)", marginBottom: 12, paddingBottom: 4, marginTop: 6 }}>
-      <span className="mono" style={{ fontSize: 10.5, fontWeight: 600, color: "var(--text-3)", textTransform: "uppercase", letterSpacing: "0.06em" }}>{label}</span>
-      {sub && <span className="muted text-sm" style={{ marginLeft: 8, fontSize: 11 }}>· {sub}</span>}
+      <span className="mono" style={{ fontSize: 11, fontWeight: 600, color: "var(--text-3)" }}>{label}</span>
+      {sub && <span className="muted text-sm" style={{ marginLeft: 8, fontSize: 11}}>· {sub}</span>}
     </div>
   );
 }

@@ -33,8 +33,7 @@ function WTP_ClassChip({ cls }) {
         borderColor: "var(--border)",
         background: "var(--bg-2)",
         fontFamily: "IBM Plex Mono, monospace",
-        fontSize: 10,
-        letterSpacing: "0.04em",
+        fontSize: 11,
       }}
     >
       {cls || "unknown"}
@@ -401,8 +400,7 @@ function WorkspaceTap({ wid, sessionId, fillHeight }) {
                 cursor: "pointer",
                 color: active ? color : "var(--text-3)",
                 fontFamily: "IBM Plex Mono, monospace",
-                fontSize: 10,
-                letterSpacing: "0.04em",
+                fontSize: 11,
                 opacity: active ? 1 : 0.5,
               }}
             >
@@ -447,7 +445,7 @@ function WorkspaceTap({ wid, sessionId, fillHeight }) {
             (a live frame, its own earlier page) - the error is the backfill's
             state, not the empty list's. */}
         {historyError ? (
-          <div data-testid="tap-history-error" className="muted text-sm" style={{ padding: "6px 18px" }}>
+          <div data-testid="tap-history-error" className="muted text-sm" style={{ padding: "6px 16px" }}>
             Could not load event history - {historyError}. The live tap still tails for in-flight runs.
             <button type="button" className="nv-btn-secondary" style={{ marginLeft: 8 }}
               data-testid="tap-history-retry"
@@ -455,7 +453,7 @@ function WorkspaceTap({ wid, sessionId, fillHeight }) {
           </div>
         ) : null}
         {events.length === 0 && (
-          <div className="muted text-sm" style={{ padding: "20px 18px", textAlign: "center" }}>
+          <div className="muted text-sm" style={{ padding: "20px 16px", textAlign: "center" }}>
             {connState === "connecting"
               ? "Connecting to tap stream…"
               : connState === "error"
@@ -492,7 +490,7 @@ function WorkspaceTap({ wid, sessionId, fillHeight }) {
                   display: "flex",
                   flexDirection: "column",
                   gap: 2,
-                  padding: "5px 18px",
+                  padding: "4px 16px",
                   cursor: "pointer",
                   background: isOpen ? "var(--bg-2)" : "transparent",
                 }}
@@ -502,18 +500,18 @@ function WorkspaceTap({ wid, sessionId, fillHeight }) {
                   <span
                     aria-hidden="true"
                     className="mono muted"
-                    style={{ fontSize: 9, flexShrink: 0, width: 8, color: "var(--text-4)" }}
+                    style={{ fontSize: 11, flexShrink: 0, width: 8, color: "var(--text-4)" }}
                   >{isOpen ? "▾" : "▸"}</span>
                   <span
                     className="mono muted"
-                    style={{ fontSize: 10, flexShrink: 0, minWidth: 56 }}
+                    style={{ fontSize: 11, flexShrink: 0, minWidth: 56 }}
                     title={ts ? ts.toISOString() : ""}
                   >{tsLabel}</span>
                   <WTP_ClassChip cls={ev.class} />
                   {sid && (
                     <span
                       className="mono muted"
-                      style={{ fontSize: 10, flexShrink: 0, cursor: "pointer" }}
+                      style={{ fontSize: 11, flexShrink: 0, cursor: "pointer" }}
                       title={sid}
                       data-testid="tap-event-session"
                       onClick={function (e) {
@@ -523,14 +521,14 @@ function WorkspaceTap({ wid, sessionId, fillHeight }) {
                     >{sidShort}</span>
                   )}
                   {ev.seq != null && (
-                    <span className="mono muted" style={{ fontSize: 10, flexShrink: 0, marginLeft: "auto" }}>#{ev.seq}</span>
+                    <span className="mono muted" style={{ fontSize: 11, flexShrink: 0, marginLeft: "auto" }}>#{ev.seq}</span>
                   )}
                 </div>
                 {/* Payload preview — variable height, class-tuned line clamp. */}
                 {(content.label || content.text) && (
                   <div
                     data-testid="tap-event-preview"
-                    style={{ display: "flex", gap: 6, paddingLeft: 26, minWidth: 0 }}
+                    style={{ display: "flex", gap: 6, paddingLeft: 24, minWidth: 0 }}
                   >
                     {content.label && (
                       <span
@@ -561,7 +559,7 @@ function WorkspaceTap({ wid, sessionId, fillHeight }) {
               {isOpen && (
                 <div
                   data-testid="activity-event-detail"
-                  style={{ padding: "2px 18px 10px 34px", background: "var(--bg-2)" }}
+                  style={{ padding: "2px 16px 10px 32px", background: "var(--bg-2)" }}
                 >
                   <pre
                     className="mono"

@@ -144,7 +144,7 @@ function InactiveCard({ onRefresh, pushToast }) {
   return (
     <>
       <div className="panel">
-        <div className="panel-body" style={{ display: "flex", alignItems: "center", gap: 24, padding: "30px 24px" }}>
+        <div className="panel-body" style={{ display: "flex", alignItems: "center", gap: 24, padding: "32px 24px" }}>
           <div style={{
             width: 72, height: 72, borderRadius: 14, background: "var(--bg-2)",
             display: "grid", placeItems: "center",
@@ -153,7 +153,7 @@ function InactiveCard({ onRefresh, pushToast }) {
             <Icon name="subsystem" size={32} className="muted" />
           </div>
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 16, fontWeight: 600, letterSpacing: "-0.01em" }}>Internal Collections is not configured</div>
+            <div style={{ fontSize: 16, fontWeight: 600 }}>Internal Collections is not configured</div>
             <div className="muted text-sm" style={{ marginTop: 4, lineHeight: 1.55 }}>
               Semantic search over your agents, graphs, collections and tools is off until you configure it.
             </div>
@@ -405,7 +405,7 @@ function ActiveCard({ config, onRefresh, pushToast }) {
         background: "linear-gradient(90deg, var(--green-dim) 0%, var(--bg-1) 60%)",
         borderColor: "oklch(0.75 0.15 145 / 0.3)",
       }}>
-        <div className="panel-body" style={{ display: "flex", alignItems: "center", gap: 16, padding: "18px 22px" }}>
+        <div className="panel-body" style={{ display: "flex", alignItems: "center", gap: 16, padding: "16px 24px" }}>
           <div style={{
             width: 56, height: 56, borderRadius: 12, background: "var(--green)",
             display: "grid", placeItems: "center",
@@ -414,7 +414,7 @@ function ActiveCard({ config, onRefresh, pushToast }) {
             <Icon name="check" size={28} style={{ color: "var(--accent-fg)" }} />
           </div>
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 18, fontWeight: 600, letterSpacing: "-0.01em" }}>Internal Collections is active</div>
+            <div style={{ fontSize: 20, fontWeight: 600 }}>Internal Collections is active</div>
             <div className="muted text-sm" style={{ marginTop: 2 }}>
               Last bootstrap: {bootstrapAgo}
               {" · "}<span className="mono">{config.embedding_provider_id}</span>/<span className="mono">{config.embedding_model}</span>
@@ -695,7 +695,7 @@ function ConfigureModal({ existing, onClose, onSaved, pushToast }) {
         <label htmlFor="ic-mmr" className="field-label" style={{ margin: 0, cursor: "pointer" }}>MMR diversification</label>
       </div>
       {useMmr && (
-        <div className="field" style={{ paddingLeft: 22 }}>
+        <div className="field" style={{ paddingLeft: 24}}>
           <label className="field-label">lambda (0–1)</label>
           <input className="input" type="number" min={0} max={1} step={0.05} value={mmrLambda} onChange={(e) => setMmrLambda(e.target.value)} style={{ width: 100 }} />
         </div>
@@ -706,7 +706,7 @@ function ConfigureModal({ existing, onClose, onSaved, pushToast }) {
       </div>
       {useReranker && (
         <>
-          <div className="field" style={{ paddingLeft: 22 }}>
+          <div className="field" style={{ paddingLeft: 24}}>
             <label className="field-label">Reranker provider</label>
             <select className="select" value={rerankerProviderId} onChange={(e) => setRerankerProviderId(e.target.value)} style={{ width: "100%" }}>
               <option value="">-- pick a reranker --</option>
@@ -719,7 +719,7 @@ function ConfigureModal({ existing, onClose, onSaved, pushToast }) {
               </div>
             )}
           </div>
-          <div className="field" style={{ paddingLeft: 22 }}>
+          <div className="field" style={{ paddingLeft: 24}}>
             <label className="field-label" htmlFor="ic-reranker-model">Reranker model</label>
             <select id="ic-reranker-model" className="select" value={rerankerModel} onChange={(e) => setRerankerModel(e.target.value)} style={{ width: "100%" }}>
               <option value="">-- pick a model --</option>

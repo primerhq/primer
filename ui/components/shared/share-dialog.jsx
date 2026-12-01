@@ -443,7 +443,7 @@ function SHR_ShareDialog({ plural, id, title, allowPublicTools, tools, useOnly, 
           {!useOnly && (
             <div>
               <div className="muted text-sm">Owners</div>
-              <ul style={{ margin: "4px 0 0", paddingLeft: 18 }} data-testid="shr-owners">
+              <ul style={{ margin: "4px 0 0", paddingLeft: 16}} data-testid="shr-owners">
                 {(a.owners || []).map(function (o) {
                   return (
                     <li key={o.id} style={{ display: "flex", gap: 6, alignItems: "center" }}>

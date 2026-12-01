@@ -5,12 +5,12 @@
 
 function GB_Section({ title, hint, children }) {
   return (
-    <div className="col" style={{ gap: 7 }}>
+    <div className="col" style={{ gap: 8}}>
       <div className="row" style={{ gap: 8, alignItems: "center" }}>
-        <div style={{ fontSize: 10.5, fontWeight: 600, letterSpacing: ".07em", color: "var(--text-3)", textTransform: "uppercase" }}>
+        <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-3)" }}>
           {title}
         </div>
-        {hint ? <span style={{ marginLeft: "auto", fontSize: 10.5, color: "var(--text-4)" }}>{hint}</span> : null}
+        {hint ? <span style={{ marginLeft: "auto", fontSize: 11, color: "var(--text-4)" }}>{hint}</span> : null}
       </div>
       {children}
     </div>
@@ -133,7 +133,7 @@ function GB_Inspector(props) {
     return (
       <div className="col" style={{ minHeight: 0, flex: 1 }} data-testid="gb-inspector">
         <div className="col" style={{ gap: 8, padding: 14, borderBottom: "1px solid var(--border)" }}>
-          <div className="row" style={{ gap: 9, alignItems: "center" }}>
+          <div className="row" style={{ gap: 8, alignItems: "center" }}>
             <div data-testid="gb-inspector-title" style={{ fontSize: "var(--fs-13)", fontWeight: 600 }}>
               What happens after “{(source || {}).description || edge.from_node}”
             </div>
@@ -173,7 +173,7 @@ function GB_Inspector(props) {
                     type: "UPDATE_EDGE", idx: edgeIdx,
                     patch: { kind: "conditional", to_node: undefined, router: { kind: "json_path", branches: [{ conditions: [{ path: "", op: "eq", value: "" }], to_node: edge.to_node }], default_to: edge.to_node } },
                   })}
-                  style={{ alignSelf: "flex-start", padding: "7px 11px", borderRadius: 8, background: "var(--bg-2)", border: "1px solid var(--border)", color: "var(--text)", fontSize: "var(--fs-11)", cursor: "pointer" }}
+                  style={{ alignSelf: "flex-start", padding: "8px 12px", borderRadius: 8, background: "var(--bg-2)", border: "1px solid var(--border)", color: "var(--text)", fontSize: "var(--fs-11)", cursor: "pointer" }}
                 >
                   Make this a choice between paths
                 </button>
@@ -209,7 +209,7 @@ function GB_Inspector(props) {
   return (
     <div className="col" style={{ minHeight: 0, flex: 1 }} data-testid="gb-inspector">
       <div className="col" style={{ gap: 8, padding: 14, borderBottom: "1px solid var(--border)" }}>
-        <div className="row" style={{ gap: 9, alignItems: "center" }}>
+        <div className="row" style={{ gap: 8, alignItems: "center" }}>
           <GB_KindDot kind={node.kind} size={26} />
           <input aria-label="Step name"
             className="gb-title-input"
@@ -223,7 +223,7 @@ function GB_Inspector(props) {
               color: "var(--text)", flex: 1, minWidth: 0, padding: 0,
             }}
           />
-          <span className="mono" style={{ marginLeft: "auto", fontSize: 10, color: "var(--text-4)", flex: "0 0 auto" }}>{node.id}</span>
+          <span className="mono" style={{ marginLeft: "auto", fontSize: 11, color: "var(--text-4)", flex: "0 0 auto" }}>{node.id}</span>
         </div>
         <div className="muted" style={{ fontSize: "var(--fs-11)" }}>
           {meta.label}{problems && problems.length ? ` · ${problems[0].message}` : ""}
@@ -348,7 +348,7 @@ function GB_Inspector(props) {
           onClick={() => setAdvanced(!advanced)}
           className="row"
           style={{
-            gap: 4, alignItems: "center", padding: "10px 11px", background: "var(--bg-elev)",
+            gap: 4, alignItems: "center", padding: "10px 12px", background: "var(--bg-elev)",
             border: "1px solid var(--border)", borderRadius: 9, color: "var(--text-3)",
             fontSize: "var(--fs-11)", cursor: "pointer", textAlign: "left", width: "100%",
           }}
@@ -357,7 +357,7 @@ function GB_Inspector(props) {
         </button>
         {advanced ? (
           <div className="col" style={{ gap: 10 }}>
-            <label className="col" style={{ gap: 5 }}>
+            <label className="col" style={{ gap: 4}}>
               <span className="muted" style={{ fontSize: "var(--fs-11)" }}>Step id (renaming rewrites every reference)</span>
               <input
                 className="mono"
@@ -367,18 +367,18 @@ function GB_Inspector(props) {
                   const v = e.target.value.trim();
                   if (v && v !== node.id) dispatch({ type: "RENAME_NODE", id: node.id, newId: v });
                 }}
-                style={{ background: "var(--bg-1)", border: "1px solid var(--border)", borderRadius: 6, padding: "6px 9px", color: "var(--text)", fontSize: "var(--fs-11)" }}
+                style={{ background: "var(--bg-1)", border: "1px solid var(--border)", borderRadius: 6, padding: "6px 8px", color: "var(--text)", fontSize: "var(--fs-11)" }}
               />
             </label>
             {(window.GB_TEMPLATE_FIELDS[node.kind] || []).map((f) => (
-              <label key={f} className="col" style={{ gap: 5 }}>
+              <label key={f} className="col" style={{ gap: 4}}>
                 <span className="muted mono" style={{ fontSize: "var(--fs-11)" }}>{f}</span>
                 <textarea
                   value={node[f] || ""}
                   readOnly={readOnly}
                   onChange={(e) => patch({ [f]: e.target.value })}
                   rows={4}
-                  style={{ background: "var(--bg-1)", border: "1px solid var(--border)", borderRadius: 6, padding: "7px 9px", color: "var(--text-2)", fontSize: "var(--fs-11)", fontFamily: "var(--font-mono)" }}
+                  style={{ background: "var(--bg-1)", border: "1px solid var(--border)", borderRadius: 6, padding: "8px 8px", color: "var(--text-2)", fontSize: "var(--fs-11)", fontFamily: "var(--font-mono)" }}
                 />
               </label>
             ))}
@@ -405,11 +405,11 @@ function GB_ToolArguments({ node, tools, draft, patch, readOnly, sampleByExpr })
     <GB_Section title="What it runs with">
       <div className="col" style={{ gap: 8 }}>
         <div className="row" style={{ gap: 12, alignItems: "center", fontSize: "var(--fs-11)" }}>
-          <label className="row" style={{ gap: 5, alignItems: "center", cursor: "pointer" }}>
+          <label className="row" style={{ gap: 4, alignItems: "center", cursor: "pointer" }}>
             <input type="radio" checked={!useTemplate} readOnly={readOnly} onChange={() => patch({ arguments_template: null })} />
             <span>Fill in the fields</span>
           </label>
-          <label className="row" style={{ gap: 5, alignItems: "center", cursor: "pointer" }}>
+          <label className="row" style={{ gap: 4, alignItems: "center", cursor: "pointer" }}>
             <input type="radio" checked={useTemplate} readOnly={readOnly} onChange={() => patch({ arguments_template: node.arguments_template || "{}" })} />
             <span>Build the whole argument object</span>
           </label>
@@ -421,7 +421,7 @@ function GB_ToolArguments({ node, tools, draft, patch, readOnly, sampleByExpr })
             readOnly={readOnly}
             onChange={(e) => patch({ arguments_template: e.target.value })}
             rows={5}
-            style={{ background: "var(--bg-1)", border: "1px solid var(--border)", borderRadius: 8, padding: 9, color: "var(--text-2)", fontSize: "var(--fs-11)", fontFamily: "var(--font-mono)" }}
+            style={{ background: "var(--bg-1)", border: "1px solid var(--border)", borderRadius: 8, padding: 8, color: "var(--text-2)", fontSize: "var(--fs-11)", fontFamily: "var(--font-mono)" }}
           />
         ) : !tool ? (
           <span className="muted" style={{ fontSize: "var(--fs-11)" }}>
@@ -436,8 +436,8 @@ function GB_ToolArguments({ node, tools, draft, patch, readOnly, sampleByExpr })
             <div key={name} className="col" style={{ gap: 4 }}>
               <div className="row" style={{ gap: 6, alignItems: "center" }}>
                 <span className="mono" style={{ fontSize: "var(--fs-11)" }}>{name}</span>
-                <span style={{ fontSize: 10, color: "var(--text-4)" }}>{(props[name] || {}).type || "string"}</span>
-                {required.indexOf(name) >= 0 ? <span style={{ fontSize: 10, color: "var(--accent)" }}>required</span> : null}
+                <span style={{ fontSize: 11, color: "var(--text-4)" }}>{(props[name] || {}).type || "string"}</span>
+                {required.indexOf(name) >= 0 ? <span style={{ fontSize: 11, color: "var(--accent)" }}>required</span> : null}
               </div>
               <GB_RefEditor
                 value={(node.arguments || {})[name] == null ? "" : String((node.arguments || {})[name])}
@@ -496,7 +496,7 @@ function GB_FanOutBody({ node, draft, dispatch, readOnly }) {
                 })}
                 className="row"
                 style={{
-                  gap: 10, alignItems: "flex-start", padding: 11, borderRadius: 9, cursor: "pointer",
+                  gap: 10, alignItems: "flex-start", padding: 12, borderRadius: 9, cursor: "pointer",
                   background: on ? "var(--bg-1)" : "var(--bg-elev)",
                   border: `1px solid ${on ? "var(--accent-border)" : "var(--border)"}`,
                 }}
@@ -519,7 +519,7 @@ function GB_FanOutBody({ node, draft, dispatch, readOnly }) {
               value={spec.source_node_id || ""}
               disabled={readOnly}
               onChange={(e) => setSpec({ source_node_id: e.target.value })}
-              style={{ padding: "6px 9px", borderRadius: 7, background: "var(--bg-1)", border: "1px solid var(--border)", color: "var(--text)", fontSize: "var(--fs-11)" }}
+              style={{ padding: "6px 8px", borderRadius: 7, background: "var(--bg-1)", border: "1px solid var(--border)", color: "var(--text)", fontSize: "var(--fs-11)" }}
             >
               <option value="">which step…</option>
               {candidates.map((n) => <option key={n.id} value={n.id}>{label(n.id)}</option>)}
@@ -530,7 +530,7 @@ function GB_FanOutBody({ node, draft, dispatch, readOnly }) {
               placeholder="field holding the list, e.g. items"
               onChange={(e) => setSpec({ source_path: e.target.value })}
               className="mono"
-              style={{ flex: 1, padding: "6px 9px", borderRadius: 7, background: "var(--bg-1)", border: "1px solid var(--border)", color: "var(--text)", fontSize: "var(--fs-11)" }}
+              style={{ flex: 1, padding: "6px 8px", borderRadius: 7, background: "var(--bg-1)", border: "1px solid var(--border)", color: "var(--text)", fontSize: "var(--fs-11)" }}
             />
           </div>
         </GB_Section>
@@ -544,14 +544,14 @@ function GB_FanOutBody({ node, draft, dispatch, readOnly }) {
             value={spec.count || 1}
             disabled={readOnly}
             onChange={(e) => setSpec({ count: Number(e.target.value) })}
-            style={{ width: 90, padding: "6px 9px", borderRadius: 7, background: "var(--bg-1)", border: "1px solid var(--border)", color: "var(--text)", fontSize: "var(--fs-11)" }}
+            style={{ width: 90, padding: "6px 8px", borderRadius: 7, background: "var(--bg-1)", border: "1px solid var(--border)", color: "var(--text)", fontSize: "var(--fs-11)" }}
           />
         </GB_Section>
       ) : null}
 
       <GB_Section title="Who does the work">
         {spec.kind === "tee" ? (
-          <div className="col" style={{ gap: 5 }}>
+          <div className="col" style={{ gap: 4}}>
             {candidates.map((n) => {
               const on = (spec.target_node_ids || []).indexOf(n.id) >= 0;
               return (
@@ -576,7 +576,7 @@ function GB_FanOutBody({ node, draft, dispatch, readOnly }) {
             value={spec.target_node_id || ""}
             disabled={readOnly}
             onChange={(e) => setSpec({ target_node_id: e.target.value })}
-            style={{ padding: "6px 9px", borderRadius: 7, background: "var(--bg-1)", border: "1px solid var(--border)", color: "var(--text)", fontSize: "var(--fs-11)" }}
+            style={{ padding: "6px 8px", borderRadius: 7, background: "var(--bg-1)", border: "1px solid var(--border)", color: "var(--text)", fontSize: "var(--fs-11)" }}
           >
             <option value="">which step…</option>
             {candidates.map((n) => <option key={n.id} value={n.id}>{label(n.id)}</option>)}
@@ -596,7 +596,7 @@ function GB_FanOutBody({ node, draft, dispatch, readOnly }) {
                 key={f.id}
                 onClick={() => !readOnly && setSpec({ on_failure: f.id })}
                 style={{
-                  flex: 1, padding: "9px 8px", borderRadius: 8, textAlign: "center", cursor: "pointer",
+                  flex: 1, padding: "8px 8px", borderRadius: 8, textAlign: "center", cursor: "pointer",
                   fontSize: "var(--fs-11)", fontWeight: on ? 500 : 400,
                   background: on ? "var(--accent-dim)" : "var(--bg-elev)",
                   border: `1px solid ${on ? "var(--accent-border)" : "var(--border)"}`,

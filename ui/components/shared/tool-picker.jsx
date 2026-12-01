@@ -81,7 +81,7 @@ function TP_Row({ tool, checked, onToggle, open, onToggleOpen, single }) {
           type={single ? "radio" : "checkbox"}
           checked={checked}
           onChange={() => onToggle(tool.scoped_id)}
-          style={{ marginTop: 3 }}
+          style={{ marginTop: 4}}
         />
         <button
           type="button"
@@ -105,7 +105,7 @@ function TP_Row({ tool, checked, onToggle, open, onToggleOpen, single }) {
         </div>
       </label>
       {open && (
-        <div style={{ padding: "4px 14px 12px 46px" }}>
+        <div style={{ padding: "4px 14px 12px 44px" }}>
           {tool.input_schema && Object.keys(tool.input_schema).length ? (
             hl
               ? <div className="code-block" dangerouslySetInnerHTML={{ __html: hl(JSON.stringify(tool.input_schema, null, 2)) }} />
@@ -298,8 +298,8 @@ function ToolPicker({ selected, onChange, pageSize, mode }) {
                         disabled={entry.tools.length === 0}
                         data-testid={`tool-picker-group-${entry.id}`} />
                     )}
-                    <span className="mono" style={{ fontSize: 12.5, fontWeight: 600 }}>{entry.id}</span>
-                    {entry.builtin && <span className="muted text-sm" style={{ fontSize: 10.5 }}>· built-in</span>}
+                    <span className="mono" style={{ fontSize: 13, fontWeight: 600 }}>{entry.id}</span>
+                    {entry.builtin && <span className="muted text-sm" style={{ fontSize: 11}}>· built-in</span>}
                     <span className="muted text-sm" style={{ marginLeft: "auto" }}>
                       {entry.tools.length} tool{entry.tools.length === 1 ? "" : "s"}
                     </span>
@@ -321,7 +321,7 @@ function ToolPicker({ selected, onChange, pageSize, mode }) {
         </div>
       )}
       {flatTools.length > 0 && (
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 8, fontSize: 11.5, color: "var(--text-3)" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 8, fontSize: 12, color: "var(--text-3)" }}>
           <span className="tabular">
             {flatTools.length === 0 ? 0 : pageStart + 1}–{pageEnd} of {flatTools.length}
           </span>

@@ -189,7 +189,7 @@ function MPS_SettingsForm(props) {
   var customError = (choice === "custom") ? MP_customReasoningError(custom) : null;
 
   return (
-    <PK_Section title="MODEL SETTINGS" testid={props.sectionTestid} cols={1}>
+    <PK_Section title="Model settings" testid={props.sectionTestid} cols={1}>
       <PK_Field label="Reasoning" help={MP_REASONING_HELP}>
         <PK_Segmented testid="mp-single-reasoning" ariaLabel="Reasoning" options={MP_REASONING_OPTIONS} value={choice} onChange={pick} />
       </PK_Field>

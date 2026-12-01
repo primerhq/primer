@@ -102,7 +102,7 @@ function PC_SttActiveSelector({ rows, reload }) {
   const options = PC_activeSpeechRows(rows);
   const value = state.row.stt_provider_id || "";
   return (
-    <window.PK_Section title="DEFAULT TRANSCRIPTION" testid="pc-active-stt" cols={1}>
+    <window.PK_Section title="Default transcription" testid="pc-active-stt" cols={1}>
       <window.PK_Field label="Transcribe with">
         <select data-testid="pc-active-stt-provider" aria-label="Transcribe with" value={value} disabled={state.saving || readOnly}
           title={readOnly ? "Only an admin can change this" : undefined}
@@ -132,7 +132,7 @@ function PC_TtsActiveSelector({ rows, reload }) {
   const options = PC_activeSpeechRows(rows);
   const voiceNames = voices.data && Array.isArray(voices.data.voices) ? voices.data.voices : [];
   return (
-    <window.PK_Section title="DEFAULT VOICE OUTPUT" testid="pc-active-tts" cols={2}>
+    <window.PK_Section title="Default voice output" testid="pc-active-tts" cols={2}>
       <window.PK_Field label="Speak with">
         <select data-testid="pc-active-tts-provider" aria-label="Speak with" value={state.row.tts_provider_id || ""} disabled={state.saving || readOnly}
           title={readOnly ? "Only an admin can change this" : undefined}

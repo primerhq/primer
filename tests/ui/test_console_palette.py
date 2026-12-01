@@ -189,7 +189,7 @@ def test_session_rows_carry_an_agent_at_workspace_sub_label():
 
 
 def test_frequent_tag_reflects_in_session_frecency_not_invented():
-    assert 'con.frecency.scoreFor(verb.id) > 0 ? "frequent" : null' in SRC
+    assert 'con.frecency.scoreFor(verb.id) > 0 ? "Frequent" : null' in SRC
 
 
 def test_open_palette_filters_itself_from_its_own_results():

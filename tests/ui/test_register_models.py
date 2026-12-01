@@ -343,7 +343,7 @@ def test_limits_follow_the_kind(ctx) -> None:
     _open(ctx)
     for kind in ("openai", "gemini"):
         _type(ctx, "pc-field:type", kind)
-        assert "LIMITS" in ctx.eval("textOf(MR.find('pc-limits'))") and "RETRIES" not in ctx.eval("textOf(MR.find('pc-limits'))")
+        assert "Limits" in ctx.eval("textOf(MR.find('pc-limits'))") and "Retries" not in ctx.eval("textOf(MR.find('pc-limits'))")
         assert [t for t in js(ctx, "testids('pc-limits')") if t.startswith("pc-limit:")] == ["pc-limit:max_concurrency"], kind
         assert ctx.eval("MR.find('pc-limits-more') !== null") is True, "the connect timeout is folded away"
         _click(ctx, "pc-limits-more:toggle")
