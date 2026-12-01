@@ -5205,7 +5205,9 @@ button.nv-trace-line { cursor: pointer; }
 .pk-card:hover { background: var(--bg-hover); border-color: var(--border-strong); }
 .pk-card:focus-within { border-color: var(--border-strong); }
 .pk-card:has(.pk-card-open:focus-visible) { border-color: var(--border-strong); outline: 2px solid var(--accent); outline-offset: 1px; }
-.pk-card-top { display: flex; align-items: center; gap: 6px; min-height: 32px; margin-bottom: 2px; }
+.pk-card-top { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
+/* The tile (32px) keeps the row even on pages that carry one; a card with no tile lets the row size to its content (unslop task 4). */
+.pk-card-top:has(.pk-card-icon) { min-height: 32px; }
 .pk-card-icon {
   flex-shrink: 0;
   width: 32px;

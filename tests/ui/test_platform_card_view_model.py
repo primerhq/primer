@@ -79,7 +79,8 @@ def test_old_chips_become_badges_or_status(page_ctx) -> None:
     assert "badge" not in card(page_ctx, "tools", '{ id: "loose" }'), "a tool without a toolset has no badge"
     tr = card(page_ctx, "triggers", '{ id: "t1", enabled: false }')
     assert tr["status"] == {"label": "disabled", "tone": "muted"}
-    assert card(page_ctx, "triggers", '{ id: "t1" }')["status"] == {"label": "enabled", "tone": "ok"}
+    # The normal state says nothing: only a disabled trigger carries a pill (unslop task 4)
+    assert card(page_ctx, "triggers", '{ id: "t1" }')["status"] is None
 
 
 @pytest.mark.parametrize(("nav", "row", "expected"), [
@@ -94,7 +95,8 @@ def test_old_chips_become_badges_or_status(page_ctx) -> None:
     ("services", '{ id: "s", state: "running" }', {"label": "running", "tone": "ok"}),
     ("services", '{ id: "s", state: "stopped" }', {"label": "stopped", "tone": "muted"}),
     ("services", '{ id: "s" }', None),
-    ("approvals", '{ id: "p", enabled: true }', {"label": "active", "tone": "ok"}),
+    # The normal state says nothing: only a disabled policy carries a pill (unslop task 4)
+    ("approvals", '{ id: "p", enabled: true }', None),
     ("approvals", '{ id: "p", enabled: false }', {"label": "disabled", "tone": "muted"}),
     ("profiles", '{ id: "p" }', None),
     ("graphs", '{ id: "g" }', None),
@@ -118,12 +120,17 @@ def test_each_entry_names_its_badge(page_ctx, nav, row, expected) -> None:
     assert card(page_ctx, nav, row).get("badge") == expected
 
 
-def test_agents_and_graphs_carry_their_type_icon_in_their_own_tone(page_ctx) -> None:
+def test_agents_and_graphs_carry_their_type_icon(page_ctx) -> None:
+    # The page's glyph, one per kind, on every card of the page that keeps it; no tone of its own
+    # (unslop task 4: the kit's tile is the one neutral surface, unslop task 3)
     agent = card(page_ctx, "agents", '{ id: "operator" }')
-    assert agent["icon"] == {"path": page_ctx.eval("NV_PLAT_ICONS.agents"), "tone": "var(--teal)"}, "the agent's identity colour"
+    assert agent["icon"] == {"path": page_ctx.eval("NV_PLAT_ICONS.agents")}, "the page's glyph, no tone"
     graph = card(page_ctx, "graphs", '{ id: "g" }')
-    assert graph["icon"] == {"path": page_ctx.eval("NV_PLAT_ICONS.graphs"), "tone": "var(--text-3)"}
-    assert "icon" not in card(page_ctx, "collections", '{ id: "c" }'), "the page's own icon is the default (the kit's card props)"
+    assert graph["icon"] == {"path": page_ctx.eval("NV_PLAT_ICONS.graphs")}
+    # The pages without a kind-drawing icon give every card the page's one glyph; a null path
+    # suppresses the tile instead of repeating the glyph (unslop task 4)
+    for nav in ("tools", "collections", "triggers", "channels", "harnesses", "services", "approvals"):
+        assert card(page_ctx, nav, '{ id: "c" }')["icon"] == {"path": None}, nav
     # Platform revamp Plan 03, Task 4: a profile's card draws its kind's icon (a single profile's chip, an aggregate's link), so the profiles page is no
     # longer the example of the default (tests/ui/test_llm_profiles_page.py pins the two paths). The icons are kind-drawing, so they stay; the tone is gone
     # (the kit's tile is the one neutral surface, unslop task 3).
