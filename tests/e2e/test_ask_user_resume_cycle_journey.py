@@ -57,7 +57,7 @@ from contextlib import AsyncExitStack
 import httpx
 import pytest
 
-from tests._support.runs import wait_completed
+from tests._support.runs import enable_gate, wait_completed
 from tests._support.smk import smk
 from tests._support.yield_journeys import drive_park_on_tool, wait_for_resume
 
@@ -96,8 +96,9 @@ async def _edit_park_over_mcp(client, suffix, detail, generation):
         })
         await put(exposure_path, {"enabled": True, "mode": "allowlist", "allowed_tools": [tool]})
         policy_path = "/v1/tool_approval_policies/" + default_policy_id("sessions", "set_parked_session_priority")
-        policy = await client.get(policy_path)
-        assert policy.status_code == 200 and policy.json()["enabled"] is True, policy.text
+        # No tool is gated by default; the gate is real on this journey (the MCP refusal leg), so it is put on here
+        # and restored on the way out, and switched off mid-test before the unrefused call.
+        cleanup.push_async_callback(await enable_gate(client, "sessions", "set_parked_session_priority"))
         token = await client.post("/v1/auth/tokens", json={"name": f"park-{suffix}", "scopes": ["mcp"]})
         assert token.status_code == 201, token.text
         cleanup.push_async_callback(revoke, token.json()["id"])
@@ -108,8 +109,9 @@ async def _edit_park_over_mcp(client, suffix, detail, generation):
                     await session.initialize()
                     refused = await session.call_tool("call_tool", arguments=arguments)
                     assert refused.is_error and content(refused)["error"]["code"] == "tool_unavailable"
-                    cleanup.push_async_callback(put, policy_path, policy.json())
-                    await put(policy_path, {**policy.json(), "enabled": False})
+                    current = await client.get(policy_path)
+                    assert current.status_code == 200, current.text
+                    await put(policy_path, {**current.json(), "enabled": False})
                     called = await session.call_tool("call_tool", arguments=arguments)
                     result = content(called)
                     assert not called.is_error and result["ok"] is True, result

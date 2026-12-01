@@ -165,7 +165,7 @@ async def test_publish_directory_from_an_approved_workspace_turn(authed_client, 
     """The public run binds the workspace and approval, creates the service and serves its file."""
     from primer.model.storage import FieldRef, Op, Predicate, Value
     from tests._support.mock_llm import Rule
-    from tests._support.runs import enable_shipped_gate, make_local_workspace, make_scripted_agent, start_agent_session, wait_completed_approving
+    from tests._support.runs import enable_gate, make_local_workspace, make_scripted_agent, start_agent_session, wait_completed_approving
 
     registry, base = mock_llm
     suffix = f"wpub-{unique_suffix}"
@@ -199,9 +199,8 @@ async def test_publish_directory_from_an_approved_workspace_turn(authed_client, 
     )
     wid = await make_local_workspace(authed_client, suffix=suffix, root=tmp_path)
     sid = None
-    # The publish_service gate ships disabled (no tool is gated by default);
-    # the approval this journey proves is put on first and restored below.
-    restore_gate = await enable_shipped_gate(authed_client, "system", "publish_service")
+    # No tool is gated by default; the approval this journey proves is put on first and restored below.
+    restore_gate = await enable_gate(authed_client, "system", "publish_service")
     try:
         response = await authed_client.put(f"/v1/workspaces/{wid}/files", params={"path": "web/index.html"},
                                            json={"content": suffix, "encoding": "text"})

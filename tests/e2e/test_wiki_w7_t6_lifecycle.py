@@ -25,6 +25,7 @@ import pytest
 
 from tests._support.mock_llm import Rule
 from tests._support.model_profiles import profile_id_for
+from tests._support.runs import enable_gate
 from tests.e2e.test_wiki_w7_t1_lifecycle import _share, isolated_config, mcp_http_client
 from tests.e2e.test_wiki_w7_t2_lifecycle import stage_answer
 
@@ -265,6 +266,10 @@ async def test_admin_installs_syncs_uninstalls_bundle_and_proves_artifact_byte_r
                     response = await admin.post("/v1/" + plural, json=body);assert response.status_code == 201, response.text
                     await _share(admin, plural, body["id"])
                 assert (await admin.post("/v1/setup/seed")).status_code == 200
+                # No tool is gated by default; every approval this journey proves is real, so the gates it exercises are
+                # put on here. The instance is disposable (its own SQLite under tmp_path), so the rows need no restoring.
+                for operation in ("install", "sync", "uninstall"):
+                    await enable_gate(admin, "harness", operation)
                 clients = {"approver": admin};trace["identities"] = {};defaults = {}
                 for label, role in (("runner", "admin"), ("reader", "user"), ("stranger", "user")):
                     response = await admin.post("/v1/admin/users", json={"username": "w7-" + label, "password": "private-w7-user-password-123", "role": role})

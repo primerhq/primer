@@ -45,6 +45,7 @@ import pytest
 from tests._support.default_workspace import default_workspace_id
 from tests._support.mock_llm import Rule
 from tests._support.model_profiles import profile_id_for
+from tests._support.runs import enable_gate
 
 #: The S6 core kit as the seeded agents carry it (source:
 #: primer/toolset/core_kit.py; grants: primer/bootstrap/operator_defaults.py).
@@ -244,6 +245,9 @@ async def test_operator_delegates_construction_and_invokes_the_result(
     originals: dict[str, dict] = {}
     session_id: str | None = None
     try:
+        # No tool is gated by default; the park this journey proves (the builder's create_agent tripping the gate)
+        # is put on first, then restored.
+        restore_gate = await enable_gate(client, "crud", "create_agent")
         for agent_id in ("operator", "builder"):
             got = await client.get(f"/v1/agents/{agent_id}")
             assert got.status_code == 200, got.text
@@ -312,6 +316,7 @@ async def test_operator_delegates_construction_and_invokes_the_result(
         created = await client.get(f"/v1/agents/{new_agent_id}")
         assert created.status_code == 200, created.text
     finally:
+        await restore_gate()
         for agent_id, row in originals.items():
             await client.put(f"/v1/agents/{agent_id}", json=row)
         await client.delete(f"/v1/agents/{new_agent_id}")

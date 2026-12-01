@@ -52,7 +52,7 @@ import pytest
 
 from tests._support.mock_llm import Rule
 from tests._support.runs import (
-    enable_shipped_gate,
+    enable_gate,
     make_local_workspace,
     make_scripted_agent,
     wait_completed_approving,
@@ -150,11 +150,10 @@ async def test_app_builder_provisions_and_runs_mini_app(
     trigger_id: str | None = None
     restores: list = []
     try:
-        # No write is gated by default (the shipped gate rows seed disabled);
-        # the three parks this journey proves are put on first and restored
+        # No write is gated by default; the three parks this journey proves are put on first and restored
         # in the cleanup below.
         restores = [
-            await enable_shipped_gate(authed_client, toolset_id, tool_name)
+            await enable_gate(authed_client, toolset_id, tool_name)
             for toolset_id, tool_name in (
                 ("system", "create_agent"),
                 ("system", "create_graph"),

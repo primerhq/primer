@@ -171,17 +171,16 @@ def test_generated_raw_body_schemas(app):
 
 async def test_raw_body_tools_keep_default_approval_requirements(app, fake_storage_provider):
     from primer.agent.approval import ApprovalResolver
-    from primer.bootstrap.seed import default_policy_id, ensure_crud_approval_policies
+    from primer.bootstrap.seed import ensure_crud_approval_policies
     from primer.model.tool_approval import ToolApprovalPolicy
+    from tests._support.approval_gates import ensure_policy_enabled
 
     await ensure_crud_approval_policies(fake_storage_provider)
-    # No tool is approval-gated by default (the seeded rows are disabled); the gate
-    # these tools keep is the stored row, put on here as an operator would.
+    # No tool is approval-gated by default; the gate these tools keep is the stored row, put on here as an
+    # operator would.
     store = fake_storage_provider.get_storage(ToolApprovalPolicy)
     for toolset, tool in (("harnesses", "put_harness_overrides"), ("svc", "svc_gateway_function"), ("webhooks", "receive_webhook")):
-        row = await store.get(default_policy_id(toolset, tool))
-        assert row is not None
-        await store.update(row.model_copy(update={"enabled": True}))
+        await ensure_policy_enabled(fake_storage_provider, toolset, tool)
     resolver = ApprovalResolver(store)
     for toolset, tool in (("harnesses", "put_harness_overrides"), ("svc", "svc_gateway_function"), ("webhooks", "receive_webhook")):
         policy = await resolver.find(toolset_id=toolset, tool_name=tool)

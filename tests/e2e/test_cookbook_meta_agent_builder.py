@@ -28,7 +28,7 @@ import pytest
 
 from tests._support.mock_llm import Rule
 from tests._support.runs import (
-    enable_shipped_gate,
+    enable_gate,
     make_local_workspace,
     make_scripted_agent,
     start_agent_session,
@@ -142,9 +142,8 @@ async def test_meta_agent_builds_from_use_case(
         )
 
         wid = await make_local_workspace(authed_client, suffix=f"meta{sfx}", root=tmp_path)
-        # No write is gated by default (the shipped row seeds disabled); the
-        # park this journey proves is put on first and restored below.
-        restore_gate = await enable_shipped_gate(authed_client, "system", "create_agent")
+        # No write is gated by default; the park this journey proves is put on first and restored below.
+        restore_gate = await enable_gate(authed_client, "system", "create_agent")
         sid = await start_agent_session(
             authed_client, workspace_id=wid, agent_id=meta["agent_id"],
             instructions="Use case: build an agent that returns the current date and time.",

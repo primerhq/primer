@@ -37,6 +37,7 @@ from primer.model.yield_ import ToolContext
 from primer.toolset._system_crud import _describe_tool_tool, _live_approval_gate
 from primer.toolset.system import build_system_toolset
 from primer.toolset.tool_catalog import ToolEntry, collect_tool_entries
+from tests._support.approval_gates import ensure_policy_enabled
 from tests._support.toolset_rows import seed_public_toolset_rows
 from tests.mcp.test_required_role_completeness import reserved_provider_registry  # noqa: F401  (the fixture: a registry with every built-in toolset wired)
 from tests.toolset._scripted_toolset import Registry, Scripted, scripted_tool
@@ -96,9 +97,8 @@ def _policy(policy_id: str, toolset_id: str, tool_name: str, **fields: Any) -> T
 
 async def test_describe_a_gated_crud_tool(system_toolset, sp):
     await ensure_crud_approval_policies(sp)
-    # The shipped row seeds disabled; the gate this test describes is the operator's choice, put on first.
-    row = await sp.get_storage(ToolApprovalPolicy).get(crud_policy_id("create_agent"))
-    await sp.get_storage(ToolApprovalPolicy).update(row.model_copy(update={"enabled": True}))
+    # No tool is gated by default; the gate this test describes is the operator's choice, put on first.
+    await ensure_policy_enabled(sp, "crud", "create_agent")
     out = await _described(system_toolset, "crud", "create_agent")
     assert out["scoped_id"] == "crud__create_agent" and out["call"]["via"] == "call_tool"
     assert out["approval"] == {"gated": True, "type": "required", "policy_id": crud_policy_id("create_agent")}
