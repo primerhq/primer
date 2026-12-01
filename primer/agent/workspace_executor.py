@@ -101,6 +101,7 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         memory_index: str = "",
         memory_lookup: "Callable[[str], Awaitable[Message | None]] | None" = None,
         session_base_prompt: str | None = None,
+        autonomous: bool = False,
     ) -> None:
         # The session's launch-time base prompt (Wiki First W4) comes FIRST
         # in the composite: it is standing material for this session's own
@@ -141,6 +142,10 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
             tool_calls_as_claims_enabled=tool_calls_as_claims_enabled,
         )
         self._session = session
+        # The row's interactive-vs-autonomous signal for this turn (the builder reads it from the
+        # session row via primer.session.autonomy; the runtime session slot carries no such flag).
+        # ``_turn_is_autonomous`` reports it to the loop's turn-continuation gate.
+        self._autonomous = autonomous
         # Agent memory's per-turn lookup (``None`` unless the agent opted in): asked with the user's message, it answers the notes to show or None.
         self._memory_lookup = memory_lookup
         self._execution_context = build_execution_context(
@@ -621,6 +626,14 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         # continue the conversation.
 
     # ---- Internals -------------------------------------------------------
+
+    def _turn_is_autonomous(self) -> bool:
+        # The session row's interactive-vs-autonomous signal (primer/session/
+        # autonomy.py, read at build time: one executor is built per turn): the
+        # turn-continuation gate (primer/agent/loop.py) applies to self-driving
+        # turns only - with a user present, the model ending the turn is the
+        # correct thing.
+        return self._autonomous
 
     def _append_only(self) -> bool:
         """Whether this session's log is written by appending (``WorkerConfig.session_log_append_only``, stage 2). A duck-typed session says no."""

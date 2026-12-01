@@ -290,7 +290,8 @@ class SessionInfo(BaseModel):
         description="Current lifecycle state of the session.",
     )
     ended_reason: Literal[
-        "completed", "failed", "cancelled", "workspace_lost", "force_deleted", "tool_turn_cap", "turn_wall_clock"
+        "completed", "failed", "cancelled", "workspace_lost", "force_deleted", "tool_turn_cap", "turn_wall_clock",
+        "continuation_exhausted"
     ] | None = Field(
         default=None,
         description=(
@@ -299,9 +300,12 @@ class SessionInfo(BaseModel):
             "an unrecoverable error, ``cancelled`` when the user "
             "requested the end, ``tool_turn_cap`` when an autonomous "
             "session's turn was stopped by the agent's ``max_tool_turns`` "
-            "(an interactive session rests WAITING instead), and "
+            "(an interactive session rests WAITING instead), "
             "``turn_wall_clock`` when it was stopped by the agent's "
-            "``max_turn_seconds`` between tool rounds."
+            "``max_turn_seconds`` between tool rounds, and "
+            "``continuation_exhausted`` when an autonomous session's "
+            "turn ended on the model's word after the agent's "
+            "``turn_continuation_steps`` budget was spent."
         ),
     )
     ended_detail: str | None = Field(
@@ -713,7 +717,8 @@ class WorkspaceSession(Identifiable):
     last_turn_at: datetime | None = Field(default=None)
     ended_at: datetime | None = Field(default=None)
     ended_reason: Literal[
-        "completed", "failed", "cancelled", "workspace_lost", "force_deleted", "tool_turn_cap", "turn_wall_clock"
+        "completed", "failed", "cancelled", "workspace_lost", "force_deleted", "tool_turn_cap", "turn_wall_clock",
+        "continuation_exhausted"
     ] | None = Field(
         default=None,
     )

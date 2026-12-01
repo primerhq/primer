@@ -24,6 +24,7 @@ An agent is a stored row that binds an LLM to a job: the model profile that runs
 - A session returns text only. Structured output is set on a graph node's `output_schema` or on the session's response format, not on the agent's run.
 - Compaction is a session mechanism. When a session's prompt nears the model's context window, the session compacts its own history; the agent's `compaction_prompt` and `compaction_tool_access` steer how. See [Compaction](agents/compaction).
 - The turn warns the model about its last rounds. When the agent's `max_tool_turns` is set, the model receives one system note on the round at `max_tool_turns - 1` that the turn ends after the next round, so it commits to its final answer with the evidence it has instead of starting a search the cap would cut off.
+- An autonomous turn's final message is checked before the turn ends. When the agent's `turn_continuation_steps` is set, the model is asked (in the outgoing prompt only) for the task's completion condition and the evidence in the conversation that it is met before the turn may end on a final message; when the steps are spent and it still ends the turn, the session records the turn as ended by `continuation_exhausted`.
 
 ## Related
 

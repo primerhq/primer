@@ -154,6 +154,23 @@ class Agent(Owned, Describeable):
             "park and a resume. None (default) means no wall-clock cap."
         ),
     )
+    turn_continuation_steps: NonNegativeInt = Field(
+        default=0,
+        description=(
+            "Budget of turn-continuation steps for an autonomous turn: when "
+            "the model ends the turn with a final message (no tool calls) and "
+            "steps remain, the loop makes one more model call in the SAME "
+            "turn with one outgoing-only system notice asking which "
+            "completion condition the task requires and what evidence in the "
+            "conversation establishes it, instead of letting the turn end. "
+            "A step is a normal round of the turn (it cannot extend any cap "
+            "and a Stop or the wall-clock deadline still wins), and the "
+            "notice is never persisted. When the steps are spent and the "
+            "model still ends the turn, the turn's terminal record says "
+            "``continuation_exhausted``. Interactive turns are never gated. "
+            "0 (default) disables the gate entirely."
+        ),
+    )
     max_output_tokens: PositiveInt | None = Field(
         default=None,
         description=(

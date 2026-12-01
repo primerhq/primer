@@ -57,6 +57,41 @@ class TestCompleted:
         assert isinstance(re_parsed, TurnLogCompleted)
         assert re_parsed.duration_ms == 4218
 
+    def test_gate_off_record_serializes_without_the_continuations_key(self):
+        # The durable turn log (writer's model_dump_json) must be
+        # byte-identical for a turn the gate does not touch - the pre-existing
+        # optional fields keep their null shape, but no NEW "continuations"
+        # key is emitted when the gate never fired.
+        ev = TurnLogCompleted(
+            seq=3,
+            ts=_utc("2026-11-30T12:00:00"),
+            turn_no=1,
+            duration_ms=5,
+            finish_reason="stop",
+        )
+        line = ev.model_dump_json()
+        assert line == (
+            '{"seq":3,"ts":"2026-11-30T12:00:00Z","node_id":null,"iteration":null,'
+            '"superstep_id":null,"turn_no":1,"kind":"completed","duration_ms":5,'
+            '"input_tokens":null,"output_tokens":null,"finish_reason":"stop"}'
+        )
+        assert '"continuations"' not in line
+        # python mode keeps the field (None is the absent sentinel there).
+        assert ev.model_dump()["continuations"] is None
+        # A fired gate emits the key with its count, and it round-trips.
+        on = TurnLogCompleted(
+            seq=3,
+            ts=_utc("2026-11-30T12:00:00"),
+            turn_no=1,
+            duration_ms=5,
+            finish_reason="continuation_exhausted",
+            continuations=2,
+        )
+        assert '"continuations":2' in on.model_dump_json()
+        re_parsed = parse_turn_log_event(on.model_dump(mode="json"))
+        assert re_parsed.continuations == 2
+        assert parse_turn_log_event(ev.model_dump(mode="json")).continuations is None
+
 
 class TestFailed:
     def test_carries_problem_details(self):

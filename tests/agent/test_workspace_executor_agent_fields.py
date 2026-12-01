@@ -30,6 +30,7 @@ def _non_default_agent() -> Agent:
         max_tool_turns=3,
         reasoning_only_retries=5,
         max_turn_seconds=3600,
+        turn_continuation_steps=2,
         max_output_tokens=777,
         tools=["toolset__a", "toolset__b"],
         system_prompt=["base prompt"],

@@ -190,6 +190,9 @@ function NV_endedLine(session) {
   } else if (reason === "turn_wall_clock") {
     out.why = "The turn ran past its time limit before it finished.";
     out.next = "Send a message to continue, or raise the agent's turn limit.";
+  } else if (reason === "continuation_exhausted") {
+    out.why = "The model ended the turn on its own words after the agent's continuation checks ran out.";
+    out.next = "Send a message to continue, or raise the agent's turn-continuation steps.";
   }
   return out;
 }

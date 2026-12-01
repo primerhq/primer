@@ -909,6 +909,7 @@ StopReason = Literal[
     "error",
     "other",
     "tool_turn_cap",
+    "continuation_exhausted",
 ]
 """Normalised stop reason emitted on :class:`Done`.
 
@@ -917,9 +918,12 @@ original string in :attr:`Done.raw_reason` for callers that need full
 fidelity (Google in particular has 16 distinct finish reasons that collapse
 into the 7 values below that adapters produce).
 
-``tool_turn_cap`` is the one value no adapter produces: the agent loop sets it
-on the Done of the round that tripped ``max_tool_turns`` (the model's own
-reason, ``tool_use``, stays in ``raw_reason``).
+``tool_turn_cap`` and ``continuation_exhausted`` are the two values no
+adapter produces: the agent loop sets ``tool_turn_cap`` on the Done of the
+round that tripped ``max_tool_turns``, and ``continuation_exhausted`` on the
+final Done of an autonomous turn that ended on the model's word after the
+agent's ``turn_continuation_steps`` budget was spent (the model's own reason
+stays in ``raw_reason`` either way).
 """
 
 

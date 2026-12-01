@@ -270,6 +270,10 @@ class _BaseAgentExecutor(ABC):
         # that is mid-chain without this flag. Reset like ``was_interrupted``.
         self.hit_tool_turn_cap: bool = False
         self.hit_turn_wall_clock: bool = False
+        # The continuation steps the LATEST invoke() spent (the turn-continuation gate,
+        # ``Agent.turn_continuation_steps``, primer/agent/loop.py): the dispatch reads it for the
+        # turn log's terminal record. 0 when the gate never fired (or is off).
+        self.last_continuations: int = 0
         # Ambient run context exposed to the system prompt as ``ctx``. Base is
         # surface-agnostic -> memory default; subclasses override with the real
         # surface (AgentExecutor -> "chat", WorkspaceAgentExecutor -> "workspace").
@@ -429,6 +433,7 @@ class _BaseAgentExecutor(ABC):
             self.stopped_calls = []
             self.hit_tool_turn_cap = False
             self.hit_turn_wall_clock = False
+            self.last_continuations = 0
             return
         fixed_overhead = await self.fixed_overhead_tokens(tools)
         snapshot = await self._open_compaction_window()
@@ -1032,11 +1037,13 @@ class _BaseAgentExecutor(ABC):
         self.stopped_calls = []
         self.hit_tool_turn_cap = False
         self.hit_turn_wall_clock = False
+        self.last_continuations = 0
         interrupted_holder: list[bool] = []
         capped_holder: list[bool] = []
         wall_capped_holder: list[bool] = []
         stopped_park_holder: list[Any] = []
         stopped_calls_holder: list[Any] = []
+        continuations_holder: list[int] = []
 
         # Shared helper handles the LLM+tool dispatch loop. We tap
         # every event into our subscriber fan-out + caller stream;
@@ -1068,6 +1075,8 @@ class _BaseAgentExecutor(ABC):
                 budget=budget,
                 initial_tool_round=initial_tool_round,
                 intercept_context_overflow=True,
+                autonomous=self._turn_is_autonomous(),
+                continuations_out=continuations_holder,
             ):
                 await self._emit(event)
                 yield event
@@ -1108,6 +1117,9 @@ class _BaseAgentExecutor(ABC):
         self.stopped_calls = list(stopped_calls_holder)
         self.hit_tool_turn_cap = bool(capped_holder)
         self.hit_turn_wall_clock = bool(wall_capped_holder)
+        # The gate's count for this turn (0 when it never fired): the dispatch reads it for the
+        # turn log's terminal record, the way it reads ``last_done_reason``.
+        self.last_continuations = continuations_holder[-1] if continuations_holder else 0
 
         # Persist only when the loop actually produced an assistant
         # message (helper appends it on the first non-tool stop or
@@ -1148,6 +1160,13 @@ class _BaseAgentExecutor(ABC):
             parts.append(self._turn_notes)
         parts.extend(new_messages)
         return parts
+
+    def _turn_is_autonomous(self) -> bool:
+        """Whether this executor's turns are self-driving (the turn-continuation gate applies to
+        autonomous turns only: with a user present, the model ending the turn is the correct
+        thing). Base is surface-agnostic and defaults to False - a turn with no known session
+        (a nested subagent's) is never gated. Subclasses with a session override it."""
+        return False
 
     # ---- Event fan-out ---------------------------------------------------
 
