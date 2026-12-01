@@ -203,3 +203,42 @@ async def test_a_single_emit_tool_rule_is_unchanged(monkeypatch):
 
     assert [(e.index, e.id) for e in events if isinstance(e, ToolCallStart)] == [(0, "call_0")]
     assert [e.arguments for e in events if isinstance(e, ToolCallEnd)] == [{"q": "x"}]
+
+
+@pytest.mark.asyncio
+async def test_a_gateway_that_omits_every_call_id_still_yields_three_calls_with_their_own_arguments(monkeypatch):
+    """The worst wire shape: every call on index 0 AND no id on any header chunk (a self-hosted gateway
+    that numbers and identifies neither). The new-call signal is the header's function.name only; before the
+    fix the second call's header was swallowed into the first (an existing entry with a different id or name
+    was the only new-call trigger), the second and third calls' arguments glued onto the first, and only ONE
+    call survived the stream. The adapter now recognizes the new call by the name change and mints a
+    correlation id the persistence layer can key its per-id maps on."""
+    registry = ScriptRegistry()
+    registry.register("scripted:batch", parallel_tool_batch(BATCH, chunking="same_index_no_id"))
+    llm = _llm_over(registry, monkeypatch)
+    try:
+        events = await _events(llm, _user())
+    finally:
+        await llm.aclose()
+
+    starts = [e for e in events if isinstance(e, ToolCallStart)]
+    ends = [e for e in events if isinstance(e, ToolCallEnd)]
+    assert [e.name for e in starts] == ["lookup", "fetch", "write"]
+    assert [e.arguments for e in ends] == [
+        {"q": "alpha", "limit": 3},
+        {},
+        {"path": "docs/été.md", "body": {"nested": [1, 2, {"deep": True}]}},
+    ], "each call carries its OWN arguments - none glued, none emptied"
+    # One Start per End, paired by the minted id (the wire sent none).
+    assert [e.id for e in starts] == [e.id for e in ends]
+    assert len({e.id for e in starts}) == 3, "the minted ids are unique"
+    assert all(e.index == 0 for e in starts + ends)
+    # The second and third calls' argument fragments landed on the right call:
+    # no end's arguments parse to another call's JSON prefix-glued shape.
+    for e in ends:
+        assert e.arguments is not None
+    done = next(e for e in events if isinstance(e, Done))
+    assert done.stop_reason == "tool_use"
+    position = {id(e): i for i, e in enumerate(events)}
+    for start, end in zip(starts, ends):
+        assert position[id(start)] < position[id(end)] < position[id(done)]

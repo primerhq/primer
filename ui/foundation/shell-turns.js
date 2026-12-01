@@ -74,6 +74,46 @@ function SH_canvasChanged(resultRow) {
   };
 }
 
+// The operator's core-kit meta-tools wrap every other tool: call_tool RUNS a
+// tool of any toolset by naming it ({toolset_id, tool_name, arguments}), and
+// describe_tool DOCUMENTS one. Their own arguments are none of SH_CHIP_ARGS's,
+// so a chip that read the wrap's arguments rendered "ran call_tool" for every
+// step of an operator turn, with the target tool and its object unnamed. The
+// chip names the tool the wrap RUNS instead: call_tool takes the inner tool's
+// own verb and arguments (write_file reads "wrote src/x.ts", everything else
+// "ran {tool}" plus the inner object, as the direct call would), and
+// describe_tool keeps its own verb with the target named - "ran describe_tool
+// create_agent". A wrap without a usable tool_name (a malformed call) or an
+// inner arguments that is not an object reads as the bare meta-tool, as
+// before. null = no wrap to unwrap.
+function SH_metaToolChip(bare, args) {
+  var a = args || {};
+  if (bare === "call_tool") {
+    var tool = typeof a.tool_name === "string" ? a.tool_name : "";
+    if (!tool) return null;
+    var inner = (a.arguments && typeof a.arguments === "object"
+      && !Array.isArray(a.arguments)) ? a.arguments : {};
+    var innerBare = String(tool).split("__").pop();
+    var spec = SH_TOOL_VERBS[innerBare] || null;
+    var verb = spec ? spec.verb : "ran " + innerBare;
+    var tone = spec ? spec.tone : "other";
+    // The inner arguments are what the inner tool would have shown: the
+    // file a write touched (and the chip must open), the query a search
+    // asked - never the wrapper's {toolset_id, tool_name, arguments}.
+    var object = SH_chipObject(inner);
+    var path = spec && spec.tone === "write" && typeof inner.path === "string"
+      ? inner.path
+      : null;
+    return { verb: verb, tone: tone, object: object, path: path };
+  }
+  if (bare === "describe_tool") {
+    var target = typeof a.tool_name === "string" ? a.tool_name : "";
+    if (!target) return null;
+    return { verb: "ran describe_tool", tone: "other", object: target, path: null };
+  }
+  return null;
+}
+
 // UX reconcile wave 7 (audit A items 4/6, render half): resultRow is the
 // paired tool_result row (NV_ToolBlock's props.result), optional and
 // absent while the call is still running - the args-only label below is
@@ -83,16 +123,23 @@ function SH_canvasChanged(resultRow) {
 function SH_toolChipLabel(row, resultRow) {
   var payload = (row && row.payload) || {};
   var bare = window.SH_bareToolName(payload.name);
+  var args = payload.arguments || {};
+  // The meta-wrap (above): the chip speaks for the tool the wrap runs, with
+  // the wrap's INNER arguments - "wrote src/x.ts" / "ran create_agent", not
+  // "ran call_tool". tone follows the inner tool, so a wrapped write keeps
+  // the write prominence.
+  var meta = SH_metaToolChip(bare, args);
   var spec = SH_TOOL_VERBS[bare] || { verb: "ran " + bare, tone: "other" };
-  var object = SH_chipObject(payload.arguments);
-  var label = spec.verb;
+  var object = meta ? meta.object : SH_chipObject(args);
+  var label = meta ? meta.verb : spec.verb;
+  var tone = meta ? meta.tone : spec.tone;
   // A write chip names the file it touched, and clicking it must open
   // that file rather than re-deriving the path from the rendered label.
   // Lifted only for writes: a read chip's object is already the answer.
-  var args = payload.arguments || {};
-  var path = spec.tone === "write" && typeof args.path === "string"
-    ? args.path
-    : null;
+  // For a wrap, the file is the INNER arguments' path (meta.path).
+  var path = meta
+    ? meta.path
+    : (spec.tone === "write" && typeof args.path === "string" ? args.path : null);
   var argForm = object ? label + " " + object : label;
   // Once a result carries wave 5's exact server metadata, prefer a
   // result-aware label over the args-only guess above - "searched 42
@@ -121,7 +168,7 @@ function SH_toolChipLabel(row, resultRow) {
   }
   return {
     label: resultLabel,
-    tone: spec.tone,
+    tone: tone,
     path: path,
   };
 }
@@ -580,6 +627,7 @@ function SH_collapseTurns(rows, opts) {
 }
 
 window.SH_TOOL_VERBS = SH_TOOL_VERBS;
+window.SH_metaToolChip = SH_metaToolChip;
 window.SH_toolChipLabel = SH_toolChipLabel;
 window.SH_nestSubagentRows = SH_nestSubagentRows;
 window.SH_nestWithResults = SH_nestWithResults;

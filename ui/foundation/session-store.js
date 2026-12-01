@@ -156,6 +156,68 @@ function SS_finalizePart(store, partId, finalText) {
   return true;
 }
 
+// Python truthiness of a JSON value (the mirror of shell-turns.js's
+// SH_pyTruthy, duplicated here because this file must load without it -
+// ui/index.html orders the foundation scripts and the store is one of the
+// first to load): an empty list or object is falsy to the writers that
+// stamp these payloads (terminals.py's own checks), truthy to a bare JS
+// test, and the two must agree on what a "delegated" or "node" record is.
+function SS_pyTruthyLike(v) {
+  if (v === null || v === undefined || v === false || v === 0 || v === "") return false;
+  if (Array.isArray(v)) return v.length > 0;
+  if (typeof v === "object") return Object.keys(v).length > 0;
+  return true;
+}
+
+// Whether a durable record ends the SESSION's turn, the mirror of
+// shell-turns.js's SH_closesTurn (which the timeline numbering and this
+// store's own status leg both apply to the same records): a graph node's
+// terminal ends that node's stream only (its node_id says so - the
+// scanner's own "a graph node's record is inside" rule), a subagent's
+// terminal ends the subagent's turn (payload.delegated), an error that
+// says it is not fatal is a notice inside the turn, and a done that ended
+// in a tool call ends a ROUND, not the turn. Everything else terminal
+// (done, cancelled, the fatal errors) closes it.
+function SS_closesTurnRecord(frame) {
+  var kind = frame && (frame["class"] || frame.kind);
+  if (kind !== "done" && kind !== "cancelled" && kind !== "error") return false;
+  if (SS_pyTruthyLike(frame.node_id)) return false;
+  var payload = frame.payload && typeof frame.payload === "object" ? frame.payload : {};
+  if (SS_pyTruthyLike(payload.delegated)) return false;
+  if (kind === "error" && payload.fatal === false) return false;
+  if (kind === "done" && payload.stop_reason === "tool_use") return false;
+  return true;
+}
+
+// Whether `seq` is the newest record the store now holds: the tail. A
+// terminal read from the log is applied in seq order by every feeder
+// (the tap replays in order, the REST seed and the catch-up apply their
+// pages in order), so a terminal that is NOT the tail has a newer record
+// behind it already - the session moved on past that turn and its
+// lingering-parts cleanup must not run for a stale terminal.
+function SS_isAtTail(store, seq) {
+  var last = store.recordsBySeq[store.recordsBySeq.length - 1];
+  return !!last && last.seq === seq;
+}
+
+// Finalize every live part that is not final yet: the durable record it
+// waits for did not land (a dropped tool call, an abandoned write batch),
+// and the turn is over, so it will not. Same shape SS_finalizePart gives
+// a part it replaces (final + done, no text change - the record, when it
+// exists, already supplied the text).
+function SS_finalizeLingeringParts(store) {
+  var changed = false;
+  for (var pid in store.parts) {
+    if (!Object.prototype.hasOwnProperty.call(store.parts, pid)) continue;
+    var part = store.parts[pid];
+    if (part.final) continue;
+    part.final = true;
+    part.state = "done";
+    changed = true;
+  }
+  if (changed) SS_markDirty(store, "transcript");
+}
+
 // Derive the turn status from the latest frame, mirroring the 3-source merge
 // (correction C4): tap-derived live + optimistic "sending". The polled
 // session row's turn_status is merged by the consumer (it is a separate REST
@@ -348,13 +410,33 @@ function SS_apply(store, frame) {
     var inserted = SS_insertRecord(store, frame);
     // Reconcile a part_id-bearing durable record: it replaces the live part
     // (A4). The durable record's part_id is in payload.part_id for
-    // text/reasoning and is payload.id for a tool call.
+    // text/reasoning and is payload.id for a tool call. The KIND read must
+    // fall back to `kind`: a tap durable frame names it `class`, but a REST
+    // history / SS_catchUp record names it `kind` - on those, `class` is
+    // undefined and the tool_call branch never fired, so a tool part whose
+    // durable record arrived over REST stayed non-final forever (the live
+    // "forming a tool call... streaming" card rendered alongside the real
+    // row, and never went away). SS_applyRecordStatus's own recordKind
+    // read is the precedent.
+    var recordKind = frame["class"] || frame.kind;
     var reconcileId = (frame.payload && frame.payload.part_id)
-      || (kind === "tool_call" && frame.payload && frame.payload.id)
+      || (recordKind === "tool_call" && frame.payload && frame.payload.id)
       || null;
     if (reconcileId) {
       var finalText = (frame.payload && frame.payload.text) || null;
       SS_finalizePart(store, reconcileId, finalText);
+    }
+    // A turn-closing terminal that is the NEWEST record finalizes whatever
+    // live parts never got their durable record (a tool call the stream
+    // dropped before ToolCallEnd, a text part whose batch the writer
+    // abandoned): without this they render as still-streaming forever on a
+    // session that has long been idle. A terminal that is not the tail (a
+    // newer record already applied - the session moved on), or one that
+    // does not close the SESSION's turn (a round-ending done, a graph
+    // node's or a subagent's terminal, a non-fatal error notice) leaves
+    // the parts alone: healthy siblings and live rounds keep streaming.
+    if (inserted && SS_closesTurnRecord(frame) && SS_isAtTail(store, frame.seq)) {
+      SS_finalizeLingeringParts(store);
     }
     // SEV-2 fix: a real record superseding an earlier legacy `{role,
     // parts}` placeholder (see the branch above) must drop that
