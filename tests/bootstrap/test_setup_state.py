@@ -74,6 +74,23 @@ async def _seed_everything(sp):
     )
 
 
+async def test_a_runtime_provider_counts_as_an_llm_provider(fake_storage_provider):
+    """An agent runtime (claude_code) row is an ordinary LLMProvider, so it satisfies the llm_provider
+    predicate: a one-person install seeded on a runtime is set up for provider purposes."""
+    fake_storage_provider.get_storage(ModelProfile)._data.clear()
+    fake_storage_provider.get_storage(LLMProvider)._data.clear()
+    await fake_storage_provider.get_storage(LLMProvider).create(
+        LLMProvider(
+            id="llm-claude_code",
+            provider="claude_code",
+            config={"binary_path": "claude"},
+            limits={"max_concurrency": 2},
+        )
+    )
+    state = await evaluate_setup_state(fake_storage_provider)
+    assert MISSING_LLM_PROVIDER not in state.missing
+
+
 async def test_empty_install_reports_every_missing_piece(fake_storage_provider):
     fake_storage_provider.get_storage(ModelProfile)._data.clear()
     state = await evaluate_setup_state(fake_storage_provider)

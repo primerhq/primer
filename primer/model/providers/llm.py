@@ -43,9 +43,13 @@ class LLMProviderType(str, Enum):
 
 # Provider types that run an external, logged-in agent CLI as the model
 # backend (the claude_code plan, task 1). The child runs with the
-# operator's own CLI login, so a profile resolving to one of these must
-# stay private: publishing it would let any session spend the operator's
-# own credentials. bootstrap/seed.py checks this before publishing.
+# operator's own CLI login. A runtime chosen at first-run setup is
+# published like any seed profile: an install seeded on a runtime is a
+# one-person install, so its operator owns the CLI login the plan belongs
+# to and no other session can spend a plan that is not its own. A runtime
+# added later, like every new provider, stays private until an admin opts
+# it in (publish_default_profile runs only during the install's setup,
+# primer/bootstrap/seed.py).
 AGENT_RUNTIME_TYPES: frozenset[LLMProviderType] = frozenset(
     {LLMProviderType.CLAUDE_CODE, LLMProviderType.CODEX}
 )

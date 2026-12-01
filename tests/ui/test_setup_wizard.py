@@ -407,3 +407,118 @@ def test_a_whitespace_only_key_counts_as_blank_and_carries_the_stored_mask() -> 
     ctx, out = _save_with_a_stored_row('{url: "http://right", api_key: "   "}', stored)
     assert "ok" in out, out
     assert ctx.eval("put.config.api_key") == "**********1234"
+
+
+# ---------------------------------------------------------------------------
+# The agent-runtime path of step 1: the wizard can seed the install on an agent
+# runtime (claude_code, codex). Its step-1 fields are the CLI's own (no url, no
+# key), and the model discovery IS the live host check. The pure helpers are run
+# for real in V8, fed the backend's own wording.
+# ---------------------------------------------------------------------------
+
+_RUNTIME_ROW = '{id: "llm-claude_code", provider: "claude_code", config: {binary_path: "claude"}}'
+_RUNTIME_MODELS = "[{name: 'sonnet', context_length: 200000}, {name: 'opus', context_length: 200000}]"
+_RUNTIME_FACTS = "{installed: true, version: '2.1.322', logged_in: true, meets_minimum: true, host: 'h'}"
+
+
+def test_step_one_offers_the_agent_runtime_path() -> None:
+    """The provider select offers two paths: the six LLM types and the agent runtimes."""
+    src = _src()
+    assert '<optgroup label="Agent runtime">' in src
+    assert "SW_runtimeTypes().map" in src
+    assert "SW_isRuntimeType(" in src
+    # The runtime fields replace the url/key fields on the runtime path, and a credential field is never offered for a runtime.
+    assert '"setup-cli-path"' in src and '"setup-codex-home"' in src and '"setup-pass-env"' in src
+    # The host check is the same draft probe the LLM path uses, read through the runtime gate.
+    body = src[src.index("function SetupWizardSteps("): src.index("function SetupPredicatesList(")]
+    assert "SW_runtimeDraftConfig(" in body and "SW_runtimeCheck(" in body
+
+
+def test_the_two_agent_runtimes_are_offered() -> None:
+    types = _run(_helpers(), "SW_runtimeTypes()")["ok"]
+    assert [t["id"] for t in types] == ["claude_code", "codex"]
+
+
+def test_is_runtime_type_recognises_only_the_runtimes() -> None:
+    ctx = _helpers()
+    assert ctx.eval('SW_isRuntimeType("claude_code")') is True
+    assert ctx.eval('SW_isRuntimeType("codex")') is True
+    assert ctx.eval('SW_isRuntimeType("openchat")') is False
+    assert ctx.eval('SW_isRuntimeType("anthropic")') is False
+
+
+def test_runtime_fields_are_the_clis_own_and_differ_per_type() -> None:
+    assert [f["key"] for f in _run(_helpers(), 'SW_runtimeFields("claude_code")')["ok"]] == ["binary_path", "pass_env"]
+    assert [f["key"] for f in _run(_helpers(), 'SW_runtimeFields("codex")')["ok"]] == ["binary_path", "codex_home", "pass_env"]
+
+
+def test_runtime_draft_config_omits_blank_optionals_and_never_a_credential() -> None:
+    # A blank binary_path falls back to the CLI's own name; blank optionals are omitted.
+    assert _run(_helpers(), 'SW_runtimeDraftConfig("claude_code", {binaryPath: "", passEnv: ""})')["ok"] == {"binary_path": "claude"}
+    # A typed CLI path, a Codex home and a pass-through env are all carried; codex_home is Codex-only.
+    assert _run(
+        _helpers(),
+        'SW_runtimeDraftConfig("codex", {binaryPath: "/opt/codex", codexHome: "~/.cx", passEnv: "A, B"})',
+    )["ok"] == {"binary_path": "/opt/codex", "codex_home": "~/.cx", "pass_env": "A, B"}
+    # claude_code never sends a codex_home, and no config carries a url or an api key.
+    out = _run(_helpers(), 'SW_runtimeDraftConfig("claude_code", {codexHome: "~/.cx", passEnv: "X"})')["ok"]
+    assert "codex_home" not in out and "url" not in out and "api_key" not in out
+
+
+def test_runtime_check_passes_on_a_probe_that_lists_models() -> None:
+    out = _run(_helpers(), f"SW_runtimeCheck({{models: {_RUNTIME_MODELS}, runtime: {_RUNTIME_FACTS}}}, null)")["ok"]
+    assert out["passed"] is True
+    assert out["models"] == [{"name": "sonnet", "context_length": 200000}, {"name": "opus", "context_length": 200000}]
+    assert out["runtime"]["logged_in"] is True and out["runtime"]["meets_minimum"] is True
+
+
+def test_runtime_check_fails_on_each_host_check_result() -> None:
+    """A 400 is the check failing; its detail already names what is missing in plain words, so that is the reason."""
+    for detail, word in (
+        ("claude CLI on h: not installed (looked for 'claude')", "not installed"),
+        ("claude CLI on h: version 1.0.0 is below the minimum 2.1.322", "below the minimum"),
+        ("claude CLI on h: not logged in (run `claude` on that host once)", "not logged in"),
+        ("codex CLI on h: not logged in (run `codex login` on that host once)", "not logged in"),
+    ):
+        out = _run(_helpers(), f"SW_runtimeCheck(null, {{detail: {json.dumps(detail)}}})")["ok"]
+        assert out["passed"] is False, detail
+        assert word in out["reason"], (detail, out["reason"])
+
+
+def test_runtime_check_fails_on_an_answer_with_no_models() -> None:
+    out = _run(_helpers(), "SW_runtimeCheck({models: []}, null)")["ok"]
+    assert out["passed"] is False and "no models" in out["reason"]
+
+
+def test_the_resume_plan_with_a_runtime_row_resumes_at_step_two() -> None:
+    plan = _run(_helpers(), f"SW_resumePlan([{_RUNTIME_ROW}], [])")["ok"]
+    assert plan["step"] == 2 and plan["providerId"] == "llm-claude_code"
+
+
+def test_step_two_models_come_from_the_saved_runtime_probe() -> None:
+    """A reload past step 1 for a runtime row lists the CLI's models from the SAVED-provider probe (like the LLM path)."""
+    ctx = _helpers()
+    probe_answer = f"{{models: {_RUNTIME_MODELS}, runtime: {_RUNTIME_FACTS}}}"
+    ctx.eval(
+        "var calls = []; function api(method, path) { calls.push(method + ' ' + path);"
+        f" if (path.indexOf('/llm_providers?') === 0) return Promise.resolve({{items: [{_RUNTIME_ROW}]}});"
+        " if (path.indexOf('/model_profiles?') === 0) return Promise.resolve({items: []});"
+        f" if (path === '/llm_providers/llm-claude_code/discovered_models') return Promise.resolve({probe_answer});"
+        " return Promise.reject({status: 404}); }"
+    )
+    plan = _run(ctx, "SW_loadResume(api)")["ok"]
+    assert plan["step"] == 2 and plan["providerId"] == "llm-claude_code"
+    assert [m["name"] for m in plan["models"]] == ["sonnet", "opus"]
+    assert not any("_discover_models" in c for c in json.loads(ctx.eval("JSON.stringify(calls)")))
+
+
+def test_the_runtime_gate_gates_advance_on_a_failed_check() -> None:
+    """Advance to step 2 only on a passing check; a failed check names what is missing and holds the operator on step 1."""
+    src = _src()
+    body = src[src.index("function SetupWizardSteps("): src.index("function SetupPredicatesList(")]
+    # The button is held off while the last check failed, and re-enabled by the re-check.
+    assert 'hostCheck.status === "failed"' in body
+    assert "setup-runtime-recheck" in body
+    # A passing check is what saves the provider and advances; a refusal is what shows the reason.
+    assert "The host check did not pass" in body
+    assert "_saveAndAdvance(" in body and "_checkAndAdvance(" in body

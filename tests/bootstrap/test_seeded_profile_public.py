@@ -11,7 +11,7 @@ from pydantic import SecretStr
 from primer.bootstrap.seed import default_profile_id, ensure_seeded_agents, publish_default_profile
 from primer.model.access import Access
 from primer.model.model_profile import ModelProfile
-from primer.model.provider import AnthropicConfig, Limits, LLMProvider, LLMProviderType
+from primer.model.provider import AnthropicConfig, ClaudeCodeConfig, Limits, LLMProvider, LLMProviderType
 
 
 async def _world(sp, profile_access: Access | None = None) -> None:
@@ -34,6 +34,33 @@ async def test_the_default_profile_and_its_provider_become_public(fake_storage_p
     published = await sp.get_storage(ModelProfile).get(default.id)
     assert published.access.public
     assert (await sp.get_storage(LLMProvider).get(published.provider_id)).access.public
+
+
+async def test_a_runtime_backed_profile_is_bound_and_published(fake_storage_provider):
+    """An install seeded on an agent runtime publishes the runtime-backed profile like any seed profile
+    (a one-person install): the seeded agents bind to it and it, and the runtime provider it resolves to,
+    become public."""
+    sp = fake_storage_provider
+    sp.get_storage(ModelProfile)._data.clear()
+    sp.get_storage(LLMProvider)._data.clear()
+    await sp.get_storage(LLMProvider).create(
+        LLMProvider(
+            id="llm-claude_code",
+            provider=LLMProviderType.CLAUDE_CODE,
+            config=ClaudeCodeConfig(binary_path="claude"),
+            limits=Limits(max_concurrency=2),
+        )
+    )
+    await sp.get_storage(ModelProfile).create(
+        ModelProfile(id="llm-claude_code--sonnet", description="default", provider_id="llm-claude_code", model_name="sonnet", context_length=200000)
+    )
+    default = await sp.get_storage(ModelProfile).get(await default_profile_id(sp))
+    assert default.id == "llm-claude_code--sonnet" and not default.access.public
+
+    await ensure_seeded_agents(sp)
+
+    assert (await sp.get_storage(ModelProfile).get("llm-claude_code--sonnet")).access.public
+    assert (await sp.get_storage(LLMProvider).get("llm-claude_code")).access.public
 
 
 async def test_an_aggregate_publishes_its_members_and_their_providers(fake_storage_provider):
