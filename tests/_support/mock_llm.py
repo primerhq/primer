@@ -36,7 +36,10 @@ class ToolEmit:
 #   same_index every call numbered with index 0 (a gateway that does not number parallel calls), streamed one
 #              after the other: header (id + name, first half of the arguments), then the rest of the arguments
 #              as a fragment with no id, before the next call's header
-ToolChunking = Literal["per_call", "batched", "fragmented", "same_index"]
+#   same_index_no_id the same_index wire shape minus the call ids: the gateway numbers every call with index 0 AND
+#              omits the id of every header chunk. The only new-call signal left is function.name on the header
+#              (the adapter must recognize the new call by it and mint its own correlation id)
+ToolChunking = Literal["per_call", "batched", "fragmented", "same_index", "same_index_no_id"]
 
 
 @dataclass
@@ -185,6 +188,17 @@ def _multi_tool_chunks(rule: Rule) -> list[list[dict[str, Any]]]:
         return json.dumps(rule.emit_tools[i].args)
 
     n = len(rule.emit_tools)
+    if rule.emit_tools_chunking == "same_index_no_id":
+        chunks = []
+        for i in range(n):
+            text = args_json(i)
+            half = len(text) // 2
+            chunks.append([{
+                "index": 0, "type": "function",
+                "function": {"name": rule.emit_tools[i].name, "arguments": text[:half]},
+            }])
+            chunks.append([{"index": 0, "function": {"arguments": text[half:]}}])
+        return chunks
     if rule.emit_tools_chunking == "same_index":
         chunks: list[list[dict[str, Any]]] = []
         for i in range(n):

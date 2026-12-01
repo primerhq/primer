@@ -67,7 +67,7 @@ def _build_sampling_params(
 ) -> dict[str, Any]:
     """Forward sampling knobs to the Chat Completions wire format.
 
-    Delegates to the shared builder with ``target="chat_completions"`` —
+    Delegates to the shared builder with ``target="chat_completions"`` -
     ``max_tokens`` is the cap key, ``stop`` is passed through natively.
     """
     return _build_sampling_params_impl(
@@ -287,7 +287,7 @@ def _tool_to_chat(tool: Tool) -> dict[str, Any]:
     """Translate a universal :class:`Tool` into one Chat Completions tool dict.
 
     The Chat Completions envelope nests the function-spec fields under
-    ``function:`` — unlike the Responses envelope which inlines them.
+    ``function:`` - unlike the Responses envelope which inlines them.
     ``tool.toolset_id`` is caller-side correlation only and is not
     transmitted.
     """
@@ -366,6 +366,12 @@ class _StreamState:
     tool_calls: dict[int, _ToolCallInProgress] = field(default_factory=dict)
     request_id: str | None = None
     model: str = ""
+    # A header chunk that names a tool but carries no id (self-hosted servers
+    # that repeat index 0 and omit the id of every call but the first) still
+    # needs a unique correlation id, or the persistence layer's per-raw-id
+    # maps (persistence.py's tool_names / scoped_call_ids) collide. The prefix
+    # a server never sends keeps the synthesis from shadowing a real id.
+    synth_call_count: int = 0
 
 
 def _build_usage(usage_obj: Any) -> Usage | None:
@@ -484,18 +490,30 @@ def _translate_chunk(  # noqa: C901
                 fn_args = getattr(fn, "arguments", None) if fn is not None else None
 
                 existing = state.tool_calls.get(tc_index)
-                if existing is not None and tc_id and fn_name and tc_id != existing.call_id:
-                    # A NEW call (another id) on an index already in progress: a gateway that numbers EVERY call with the same
-                    # index (parallel calls are streamed one after the other, each with its own id, and arguments chunks that
-                    # carry no id belong to the call before them). The one in progress is complete; ending it here is what keeps
-                    # it from swallowing the new call's arguments (it ended with ``{}``) and from losing the new call's header
-                    # (the second call vanished). A chunk that repeats the SAME id is a continuation, not a new call.
+                if existing is not None and (
+                    (tc_id is not None and tc_id != existing.call_id)
+                    or (fn_name is not None and fn_name != existing.name)
+                ):
+                    # A NEW call on an index already in progress. A gateway that numbers EVERY call with the same index
+                    # streams parallel calls one after the other: the next call's header is recognizable by a DIFFERENT id,
+                    # or - when the server omits ids entirely - by a DIFFERENT name (the header is the only chunk of a call
+                    # that carries function.name, and two sequential calls of one round never share one). Ending the call
+                    # in progress here is what keeps it from swallowing the new call's arguments (it would end with ``{}``,
+                    # or with BOTH calls' JSON glued into one record) and from losing the new call's header (the second
+                    # call vanished). A chunk that repeats the SAME id and name is a continuation, not a new call.
                     out.append(_end_tool_call(existing))
                     del state.tool_calls[tc_index]
                     existing = None
-                if existing is None and tc_id and fn_name:
+                if existing is None and fn_name:
+                    if tc_id:
+                        call_id = tc_id
+                    else:
+                        # The header named a tool but no id (see _StreamState.synth_call_count): mint one the
+                        # persistence layer can correlate by.
+                        state.synth_call_count += 1
+                        call_id = f"primer_synth_call_{state.synth_call_count}"
                     in_progress = _ToolCallInProgress(
-                        call_id=tc_id, name=fn_name, index=tc_index,
+                        call_id=call_id, name=fn_name, index=tc_index,
                     )
                     if fn_args:
                         in_progress.arguments_buffer = fn_args

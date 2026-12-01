@@ -1,4 +1,4 @@
-"""Session message persistence — buffered jsonl appender.
+"""Session message persistence - buffered jsonl appender.
 
 ``WorkspaceMessageWriter`` serialises :class:`SessionMessageRecord` objects
 to newline-delimited JSON and appends them to
@@ -70,7 +70,7 @@ logger = logging.getLogger(__name__)
 # Reusable validator for the discriminated ``StreamEvent`` union.  Used to
 # reconstruct the inner StreamEvent carried by a forwarded ``_GraphNodeEvent``
 # from its json dump (``inner_payload`` already includes the ``type``
-# discriminator — see primer.model.chat._GraphNodeEvent).  Built once at import
+# discriminator - see primer.model.chat._GraphNodeEvent).  Built once at import
 # time so per-event reconstruction is cheap.
 _STREAM_EVENT_ADAPTER: TypeAdapter[StreamEvent] = TypeAdapter(StreamEvent)
 
@@ -508,7 +508,7 @@ class _CoalesceState:
     coalesce into a single assistant_token record on Done/ToolCallEnd.
 
     Also accumulates the most-recent Usage event so that the DONE record
-    can carry a ``usage`` envelope — the LLM adapters emit Usage mid-stream
+    can carry a ``usage`` envelope - the LLM adapters emit Usage mid-stream
     (Anthropic/Google: cumulative on every chunk; OpenAI/Ollama: terminal
     only) and Done itself carries no token counts.
 
@@ -523,7 +523,7 @@ class _CoalesceState:
     Cosmetic note (F4): a node's ``graph_transition`` record is emitted
     immediately (it never buffers), so it can interleave seq-wise with a
     *concurrent* sibling node's still-buffered text. This is accepted as
-    cosmetic — seqs stay monotonic and nothing is lost; flush ordering is
+    cosmetic - seqs stay monotonic and nothing is lost; flush ordering is
     unchanged.
     """
 
@@ -538,30 +538,30 @@ class _CoalesceState:
     last_usage_by: dict[str | None, Usage] = field(default_factory=dict)
     # Tool name carried from ToolCallStart (which has it) to the paired
     # ToolCallEnd (same id, but no name field), keyed by (node_id, tool_call
-    # id) — so the TOOL_CALL record can persist the real name instead of the
+    # id) - so the TOOL_CALL record can persist the real name instead of the
     # UI's generic "tool" fallback. Popped on ToolCallEnd. The LLM adapters
     # synthesize call ids from a per-stream counter (e.g. "call_0"), so bare
-    # ids restart at the same value on every stream — concurrent graph
+    # ids restart at the same value on every stream - concurrent graph
     # fan-out siblings can legitimately share an id. Keying by node_id too
     # (mirroring text_buffers/last_usage_by above) keeps siblings isolated.
     # An unmatched ToolCallStart (turn cancelled before its ToolCallEnd)
     # leaves a dangling entry, but it's bounded to this _CoalesceState's
-    # lifetime (one run) — not worth cleanup machinery.
+    # lifetime (one run) - not worth cleanup machinery.
     tool_names: dict[tuple[str | None, str], str] = field(default_factory=dict)
     # 01a0518f: per-node monotonic counter, incremented once per
     # ToolCallStart, feeding the scoped tool-call id below. node_id alone
     # disambiguates SIBLINGS sharing a raw id within the same tool-round,
     # but not two DIFFERENT tool-rounds on the SAME node (loop.py issues a
     # fresh llm.stream() per round, and each adapter's id counter resets
-    # every stream call — see persistence.py's module comment / the
-    # tool_names note above) — the seq closes that gap too.
+    # every stream call - see persistence.py's module comment / the
+    # tool_names note above) - the seq closes that gap too.
     tool_call_seq: dict[str | None, int] = field(default_factory=dict)
     # Raw provider id -> scoped id ("<node>:tool:<turn_no>:<seq>", mirrors
     # part_id()'s node:kind:turn_no convention with a seq appended since,
     # unlike text/reasoning, more than one tool call can happen per node
     # per turn). Minted at ToolCallStart (before ToolCallDelta needs it),
     # read (not popped) through ToolCallEnd, and popped at the matching
-    # _ExecutorToolResult — the one guaranteed-last consumer, since
+    # _ExecutorToolResult - the one guaranteed-last consumer, since
     # loop.py's tool-rounds are strictly sequential (every round's
     # _ExecutorToolResult events land before the NEXT round's
     # ToolCallStart can reuse the same raw id). Keyed by (node_id, raw_id)
@@ -575,11 +575,11 @@ class _CoalesceState:
     # as scoped_call_ids above (== TOOL_CALL payload["id"] ==
     # ToolCallTask.id). The eventual seam-split dispatch reads this map
     # SYNCHRONOUSLY instead of threading a return value back through
-    # run_agent_turn's yield chain — safe on this surface because the
+    # run_agent_turn's yield chain - safe on this surface because the
     # chat/workspace path is a pull-based async-generator chain with no
     # fan-out queue in between: by the time run_agent_turn's frame resumes
     # after yielding a ToolCallEnd event, the consumer has already run
-    # translate_stream_event + awaited append() for it. Never popped —
+    # translate_stream_event + awaited append() for it. Never popped -
     # bounded to this _CoalesceState's lifetime (one turn) like every
     # other field here.
     tool_call_record_seq: dict[str, int] = field(default_factory=dict)
@@ -621,6 +621,12 @@ class _CoalesceState:
     # replace ``last_assistant_token``; it must not make a later top-level End
     # look like the run's sole pass-through result. Nested Ends never set this.
     top_level_graph_end_emitted_turn_no: int | None = None
+    # Multi-round text/reasoning part ids (see _round_part_id): how many times
+    # this node's text/reasoning buffers have already been flushed into a
+    # durable record. 0 keeps the legacy, round-less part_id, so the first
+    # round of every turn is byte-identical to before; every later round gets
+    # the id with its 1-based round number appended.
+    part_rounds: dict[str | None, int] = field(default_factory=dict)
 
 
 class _DeltaSink(Protocol):
@@ -637,6 +643,31 @@ class _DeltaSink(Protocol):
     def on_delta(self, pid: str, kind: str, delta: str) -> None: ...
 
     def close(self, pid: str) -> None: ...
+
+
+def _round_part_id(
+    state: _CoalesceState, node_id: str | None, kind: str, turn_no: int,
+) -> str:
+    """The live/durable part_id of this node's CURRENT text/reasoning round.
+
+    ``part_id(node_id, kind, turn_no)`` is stable across the WHOLE turn, but a
+    turn makes one stream round per tool round and the coalesce buffers flush
+    into a durable record at every round's end (``ToolCallEnd``) and at
+    ``Done``. The frontend keeps ``store.parts`` alive for the whole session,
+    and a durable record finalizes its part (ui/foundation/session-store.js):
+    round 2's deltas and record on the same id would land on round 1's already
+    final part and be dropped, so every round after the first carries its own
+    id - the base id with the node's 1-based round number appended (round 1
+    keeps the legacy id, so single-round turns are byte-identical to before).
+    """
+    base = part_id(node_id, kind, turn_no)
+    round_no = state.part_rounds.get(node_id, 0)
+    return base if round_no == 0 else f"{base}:{round_no + 1}"
+
+
+def _advance_part_round(state: _CoalesceState, node_id: str | None) -> None:
+    """A flush point passed: the node's next text/reasoning round gets the next part_id."""
+    state.part_rounds[node_id] = state.part_rounds.get(node_id, 0) + 1
 
 
 def translate_stream_event(
@@ -668,18 +699,18 @@ def translate_stream_event(
     | _GraphErrorEvent     | flush every node's buffers, then ERROR          |
     | _GraphTransitionEvent | GRAPH_TRANSITION (node enter/exit boundary)    |
     | _GraphEndOutputEvent | ASSISTANT_TOKEN (graph End-node output)         |
-    | (others)             | None — silently dropped                         |
+    | (others)             | None - silently dropped                         |
 
     ``node_id`` attributes every produced record to its originating graph
     node. The default ``None`` is the plain agent-only path and is preserved
     byte-for-byte (records carry ``node_id=None``, coalescing uses the
     ``None`` bucket). Forwarded per-node agent events arrive wrapped in an
     ``ExtendedEvent(_GraphNodeEvent)``; that branch reconstructs the inner
-    StreamEvent and recurses, supplying the wrapper's ``node_id`` — so the
+    StreamEvent and recurses, supplying the wrapper's ``node_id`` - so the
     caller (session dispatch) never passes ``node_id`` itself.
 
     Worker code is responsible for synthetic kinds (USER_INPUT, CANCELLED,
-    YIELDED, RESUMED) — not produced by this translator from LLM events.
+    YIELDED, RESUMED) - not produced by this translator from LLM events.
 
     ``turn_no`` (01a04e02) rides into every ``part_id()`` call below - the
     caller's current turn (``session.turn_no``, stable for the whole of
@@ -710,13 +741,13 @@ def translate_stream_event(
     # already includes the ``type`` discriminator, so the union adapter can
     # re-validate it directly. NOTE the nesting case: a node's tool result
     # arrives as _GraphNodeEvent wrapping an ExtendedEvent(_ExecutorToolResult)
-    # — reconstruction yields that ExtendedEvent and the recursion lands on the
+    # - reconstruction yields that ExtendedEvent and the recursion lands on the
     # TOOL_RESULT branch below.
     if isinstance(event, ExtendedEvent) and isinstance(event.extended, _GraphNodeEvent):
         try:
             inner = _STREAM_EVENT_ADAPTER.validate_python(event.extended.inner_payload)
         except Exception:
-            # Inner event isn't a reconstructable StreamEvent — drop, exactly
+            # Inner event isn't a reconstructable StreamEvent - drop, exactly
             # as an unhandled event would be dropped on the agent path.
             return None
         return translate_stream_event(
@@ -731,7 +762,7 @@ def translate_stream_event(
         #
         # F4 (cosmetic interleave): this record is emitted immediately and never
         # buffers, so its seq may land between a *concurrent* sibling node's
-        # buffered TextDeltas and that sibling's flush. Accepted as cosmetic —
+        # buffered TextDeltas and that sibling's flush. Accepted as cosmetic -
         # seqs stay monotonic and nothing is lost; flush ordering is unchanged.
         return SessionMessageRecord(
             seq=1,  # WorkspaceMessageWriter overwrites
@@ -879,7 +910,9 @@ def translate_stream_event(
         # Keyed by node_id so interleaved sibling-node text never mixes.
         state.text_buffers[node_id] = state.text_buffers.get(node_id, "") + event.text
         if delta_sink is not None:
-            delta_sink.on_delta(part_id(node_id, KIND_TEXT, turn_no), KIND_TEXT, event.text)
+            delta_sink.on_delta(
+                _round_part_id(state, node_id, KIND_TEXT, turn_no), KIND_TEXT, event.text,
+            )
         return None
 
     if isinstance(event, ReasoningDelta):
@@ -890,7 +923,7 @@ def translate_stream_event(
         )
         if delta_sink is not None:
             delta_sink.on_delta(
-                part_id(node_id, KIND_REASONING, turn_no), KIND_REASONING, event.text
+                _round_part_id(state, node_id, KIND_REASONING, turn_no), KIND_REASONING, event.text,
             )
         return None
 
@@ -937,7 +970,7 @@ def translate_stream_event(
                     kind=SessionMessageKind.REASONING,
                     payload={
                         "text": thought,
-                        "part_id": part_id(node_id, KIND_REASONING, turn_no),
+                        "part_id": _round_part_id(state, node_id, KIND_REASONING, turn_no),
                     },
                     node_id=node_id,
                     created_at=now,
@@ -952,7 +985,7 @@ def translate_stream_event(
                     kind=SessionMessageKind.ASSISTANT_TOKEN,
                     payload={
                         "text": buffered,
-                        "part_id": part_id(node_id, KIND_TEXT, turn_no),
+                        "part_id": _round_part_id(state, node_id, KIND_TEXT, turn_no),
                     },
                     node_id=node_id,
                     created_at=now,
@@ -1002,9 +1035,13 @@ def translate_stream_event(
         # (its part_id is the SCOPED tool call id, matching what ToolCallDelta
         # opened it under above). A part with no deltas is a no-op.
         if delta_sink is not None:
-            delta_sink.close(part_id(node_id, KIND_TEXT, turn_no))
-            delta_sink.close(part_id(node_id, KIND_REASONING, turn_no))
+            delta_sink.close(_round_part_id(state, node_id, KIND_TEXT, turn_no))
+            delta_sink.close(_round_part_id(state, node_id, KIND_REASONING, turn_no))
             delta_sink.close(scoped_id)
+        # The round's buffers became records: the node's NEXT round (the
+        # model is called again after the tools run) streams into a fresh
+        # part_id, not this round's already-finalized one.
+        _advance_part_round(state, node_id)
         if len(records) == 1:
             return records[0]
         return records
@@ -1129,7 +1166,7 @@ def translate_stream_event(
                     kind=SessionMessageKind.REASONING,
                     payload={
                         "text": thought,
-                        "part_id": part_id(node_id, KIND_REASONING, turn_no),
+                        "part_id": _round_part_id(state, node_id, KIND_REASONING, turn_no),
                     },
                     node_id=node_id,
                     created_at=now,
@@ -1144,7 +1181,7 @@ def translate_stream_event(
                     kind=SessionMessageKind.ASSISTANT_TOKEN,
                     payload={
                         "text": buffered,
-                        "part_id": part_id(node_id, KIND_TEXT, turn_no),
+                        "part_id": _round_part_id(state, node_id, KIND_TEXT, turn_no),
                     },
                     node_id=node_id,
                     created_at=now,
@@ -1184,8 +1221,9 @@ def translate_stream_event(
         state.reasoning_buffers.pop(node_id, None)
         state.last_usage_by.pop(node_id, None)
         if delta_sink is not None:
-            delta_sink.close(part_id(node_id, KIND_TEXT, turn_no))
-            delta_sink.close(part_id(node_id, KIND_REASONING, turn_no))
+            delta_sink.close(_round_part_id(state, node_id, KIND_TEXT, turn_no))
+            delta_sink.close(_round_part_id(state, node_id, KIND_REASONING, turn_no))
+        _advance_part_round(state, node_id)
         if records:
             records.append(done_record)
             return records
@@ -1209,7 +1247,7 @@ def translate_stream_event(
         return _after_the_partial_output(error_record, state, delta_sink, turn_no, node_id=node_id if node_id is not None else _EVERY_NODE)
 
     # All other events (StreamStart, ToolCallDelta, MediaDelta,
-    # ExtendedEvent without _ExecutorToolResult / _GraphNodeEvent) — silently
+    # ExtendedEvent without _ExecutorToolResult / _GraphNodeEvent) - silently
     # dropped. (ToolCallStart is handled above: it records the tool name.)
     return None
 
@@ -1281,7 +1319,7 @@ def flush_partial_output(
                     kind=SessionMessageKind.REASONING,
                     payload={
                         "text": thought,
-                        "part_id": part_id(node_id, KIND_REASONING, turn_no),
+                        "part_id": _round_part_id(state, node_id, KIND_REASONING, turn_no),
                     },
                     node_id=node_id,
                     created_at=now,
@@ -1295,15 +1333,16 @@ def flush_partial_output(
                     kind=SessionMessageKind.ASSISTANT_TOKEN,
                     payload={
                         "text": buffered,
-                        "part_id": part_id(node_id, KIND_TEXT, turn_no),
+                        "part_id": _round_part_id(state, node_id, KIND_TEXT, turn_no),
                     },
                     node_id=node_id,
                     created_at=now,
                 )
             )
         if delta_sink is not None:
-            delta_sink.close(part_id(node_id, KIND_TEXT, turn_no))
-            delta_sink.close(part_id(node_id, KIND_REASONING, turn_no))
+            delta_sink.close(_round_part_id(state, node_id, KIND_TEXT, turn_no))
+            delta_sink.close(_round_part_id(state, node_id, KIND_REASONING, turn_no))
+        _advance_part_round(state, node_id)
     return records
 
 
@@ -1358,14 +1397,14 @@ def stash_graph_scoped_ids(
 ) -> dict[str, int]:
     """Stash node-qualified scoped tool-call ids into a graph checkpoint's
     pending entries, at the moment a ``_CoalesceState`` that minted them is
-    still in scope (01a0690a — the graph-path sibling of 0b4e8bfc's
+    still in scope (01a0690a - the graph-path sibling of 0b4e8bfc's
     ``ParkedState.scoped_tool_call_id`` for the agent path).
 
     Two call sites share this: dispatch.py's top-level ``except
     YieldToWorker`` catch (a fresh park, ``coalesce_state`` populated by the
     live turn's own ``translate_stream_event`` calls via the
     ``_GraphNodeEvent`` unwrap), and the graph-resume drain's own repark
-    catch (worker/graph_resume.py — a FRESH ``_CoalesceState`` seeded from
+    catch (worker/graph_resume.py - a FRESH ``_CoalesceState`` seeded from
     the checkpoint's prior mints, see ``ParkedState.node_tool_call_seq``).
 
     Mutates ``pending_toolcalls``/``pending_agent_yields`` entries IN PLACE,
@@ -1386,7 +1425,7 @@ def stash_graph_scoped_ids(
     resume drain writes their results under the ids of their call rows.
 
     Returns a snapshot of ``coalesce_state.tool_call_seq`` (the per-node
-    monotonic mint counters) for ``ParkedState.node_tool_call_seq`` — {} for
+    monotonic mint counters) for ``ParkedState.node_tool_call_seq`` - {} for
     an agent-bound park (``graph_checkpoint is None``, nothing to stash).
     """
     if graph_checkpoint is None:
@@ -1715,7 +1754,7 @@ def infer_agent_phase(event: StreamEvent) -> str | None:
     Deliberately operates on the RAW event, before translate_stream_event's
     coalescing: TextDelta/ReasoningDelta only produce a durable record at a
     flush point (ToolCallEnd or Done), which would tell a live phase signal
-    about "responding" started far too late — the whole point of the phase
+    about "responding" started far too late - the whole point of the phase
     field is to be true WHILE the tokens are streaming, not after they've
     already been buffered into a record. A pure function, no side effects,
     so the caller (dispatch.run_one_session_turn) decides what to do with a

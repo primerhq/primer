@@ -13,6 +13,7 @@ and a stable getSnapshot across a no-op frame.
 from __future__ import annotations
 
 import json
+import pytest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -886,3 +887,205 @@ def test_records_are_kept_sorted_without_sorting_per_insert() -> None:
     assert out["sorted"] is True and out["n"] == 3000 + 4 and out["first"] == 1
     assert out["has"] == [True, True, True, True]
     assert out["sorts"] <= 1, "inserting a record must not sort the array (the transcript derivation may sort once per commit)"
+
+# ---------------------------------------------------------------------------
+# Console stream fixes: the REST-shape tool_call reconcile, the multi-round
+# part ids, and the lingering-parts cleanup a turn-closing terminal brings
+# ---------------------------------------------------------------------------
+
+
+def test_a_rest_tool_call_record_finalizes_the_live_tool_part_it_scoped() -> None:
+    """The REST history and the SS_catchUp records name the kind `kind` (a tap
+    frame names it `class`). Before the kind fallback the reconcile's
+    tool_call branch never fired for them, so a tool part whose durable record
+    arrived over REST stayed non-final forever (a stuck "forming a tool
+    call... streaming" card beside the real row, never going away)."""
+    ctx = _ctx()
+    out = json.loads(ctx.eval(
+        """
+        (function () {
+          var s = SS_getStore("w9", "s-rest-tool");
+          SS_apply(s, {"class": "part_start", session_id: "s-rest-tool",
+            part_id: "c1", kind: "tool"});
+          SS_apply(s, {"class": "tool_input_delta", session_id: "s-rest-tool",
+            part_id: "c1", kind: "tool", delta: '{"path": "src/x.ts"}'});
+          // the record exactly as the REST history page serves it: kind, no class
+          SS_apply(s, {seq: 40, kind: "tool_call", session_id: "s-rest-tool",
+            payload: {id: "c1", raw_id: "r1", name: "workspace__write_file",
+                      arguments: {path: "src/x.ts"}}});
+          var live = 0, rec = null;
+          var rows = SS_getSnapshot(s, "transcript");
+          for (var i = 0; i < rows.length; i++) {
+            if (rows[i].kind === "part" && rows[i].partId === "c1") live++;
+            if (rows[i].kind === "record" && rows[i].seq === 40) rec = rows[i];
+          }
+          var part = s.parts["c1"];
+          return JSON.stringify({
+            liveParts: live,
+            recordLanded: !!rec,
+            partFinal: part ? part.final : null,
+            partState: part ? part.state : null,
+            partText: part ? part.text : null
+          });
+        })()
+        """
+    ))
+    assert out["liveParts"] == 0, "the durable record supersedes the live tool part"
+    assert out["recordLanded"] is True
+    assert out["partFinal"] is True and out["partState"] == "done"
+    assert out["partText"] == '{"path": "src/x.ts"}', "the tool record carries no text: the part keeps its streamed args"
+
+
+def test_the_tap_shaped_tool_call_record_still_finalizes_the_live_tool_part() -> None:
+    """The `class`-shaped frame the tap streams is the branch that worked before;
+    the `kind` fallback must not have shadowed it."""
+    ctx = _ctx()
+    out = json.loads(ctx.eval(
+        """
+        (function () {
+          var s = SS_getStore("w9", "s-tap-tool");
+          SS_apply(s, {"class": "part_start", session_id: "s-tap-tool",
+            part_id: "c2", kind: "tool"});
+          SS_apply(s, {"class": "tool_call", session_id: "s-tap-tool", seq: 41,
+            payload: {id: "c2", name: "workspace__write_file"}});
+          var part = s.parts["c2"];
+          return JSON.stringify({ final: part ? part.final : null,
+            state: part ? part.state : null });
+        })()
+        """
+    ))
+    assert out == {"final": True, "state": "done"}, out
+
+
+def test_a_rounds_part_start_opens_a_fresh_part_after_the_previous_round_finalized() -> None:
+    """A multi-round turn flushes its text/reasoning into a durable record at the
+    end of each round, and the writer gives every round its own part_id
+    (persistence.py's _round_part_id: round 1 the legacy id, later rounds the
+    id with the round number appended), so round 2's part_start names a NEW id.
+    The store opens a fresh part for it and round 1's finalized part stands
+    with its own text; a repeated start for the finalized id resets nothing."""
+    ctx = _ctx()
+    out = json.loads(ctx.eval(
+        """
+        (function () {
+          var s = SS_getStore("w9", "s-rounds");
+          SS_apply(s, {"class": "part_start", session_id: "s-rounds", part_id: "n:text:1", kind: "text"});
+          SS_apply(s, {"class": "text_delta", session_id: "s-rounds", part_id: "n:text:1", delta: "first round "});
+          SS_apply(s, {"class": "text_delta", session_id: "s-rounds", part_id: "n:text:1", delta: "text"});
+          SS_apply(s, {seq: 10, class: "assistant_token", session_id: "s-rounds",
+            payload: {part_id: "n:text:1", text: "first round text"}});
+          // round 2: the writer streams into the fresh part id and the tap announces it
+          SS_apply(s, {"class": "part_start", session_id: "s-rounds", part_id: "n:text:2", kind: "text"});
+          SS_apply(s, {"class": "text_delta", session_id: "s-rounds", part_id: "n:text:2", delta: "second round "});
+          SS_apply(s, {"class": "text_delta", session_id: "s-rounds", part_id: "n:text:2", delta: "text"});
+          // a late duplicate of round 1's start (a tap replay) must not reset the finalized part
+          SS_apply(s, {"class": "part_start", session_id: "s-rounds", part_id: "n:text:1", kind: "text"});
+          var p1 = s.parts["n:text:1"], p2 = s.parts["n:text:2"];
+          return JSON.stringify({
+            p1: { final: p1.final, state: p1.state, text: p1.text },
+            p2: { final: p2.final, state: p2.state, text: p2.text }
+          });
+        })()
+        """
+    ))
+    assert out["p1"] == {"final": True, "state": "done", "text": "first round text"}
+    assert out["p2"] == {"final": False, "state": "streaming", "text": "second round text"}
+
+
+def _terminal_cleanup_case(terminal: dict) -> dict:
+    """Two live parts (a text, a tool) whose durable records never land, then the
+    terminal; what the store does to the parts."""
+    ctx = _ctx()
+    frames = [
+        {"class": "part_start", "session_id": "s-term", "part_id": "t1", "kind": "text"},
+        {"class": "text_delta", "session_id": "s-term", "part_id": "t1", "delta": "half of it"},
+        {"class": "part_start", "session_id": "s-term", "part_id": "c1", "kind": "tool"},
+        {"class": "tool_input_delta", "session_id": "s-term", "part_id": "c1", "kind": "tool", "delta": "{}"},
+    ]
+    js = (
+        """
+        (function () {
+          var s = SS_getStore("w9", "s-term");
+          var frames = """
+        + json.dumps(frames)
+        + """;
+          frames.forEach(function (f) { SS_apply(s, f); });
+          SS_apply(s, """
+        + json.dumps(terminal)
+        + """);
+          var t1 = s.parts["t1"], c1 = s.parts["c1"];
+          var live = SS_getSnapshot(s, "transcript")
+            .filter(function (r) { return r.kind === "part"; }).length;
+          return JSON.stringify({ t1: t1 ? t1.final : null, c1: c1 ? c1.final : null,
+            t1state: t1 ? t1.state : null, liveParts: live });
+        })()
+        """
+    )
+    return json.loads(ctx.eval(js))
+
+
+@pytest.mark.parametrize(
+    "terminal",
+    [
+        pytest.param({"seq": 50, "class": "done", "payload": {}, "session_id": "s-term"}, id="done"),
+        pytest.param({"seq": 50, "class": "done", "payload": {"stop_reason": "stop"}, "session_id": "s-term"},
+                     id="done_naming_its_reason"),
+        pytest.param({"seq": 50, "class": "cancelled", "payload": {}, "session_id": "s-term"}, id="cancelled"),
+        pytest.param({"seq": 50, "class": "error", "payload": {"fatal": True, "text": "it refused"},
+                     "session_id": "s-term"}, id="fatal_error"),
+        pytest.param({"seq": 50, "class": "error", "payload": {"text": "it refused"},
+                     "session_id": "s-term"}, id="unmarked_error"),
+    ],
+)
+def test_a_terminal_that_closes_the_turn_finalizes_the_live_parts_its_records_never_landed(terminal) -> None:
+    """The durable records of the two live parts never land (a tool call the
+    stream dropped before ToolCallEnd, a text batch the writer abandoned). The
+    turn's end is the store's only signal that they will not: without it both
+    render as still streaming on a session that has long been idle."""
+    out = _terminal_cleanup_case(terminal)
+    assert out == {"t1": True, "c1": True, "t1state": "done", "liveParts": 0}, out
+
+
+@pytest.mark.parametrize(
+    "terminal",
+    [
+        pytest.param({"seq": 50, "class": "done", "payload": {"stop_reason": "tool_use"},
+                     "session_id": "s-term"}, id="round_ending_done"),
+        pytest.param({"seq": 50, "class": "error", "payload": {"fatal": False, "text": "a notice"},
+                     "session_id": "s-term"}, id="non_fatal_error"),
+        pytest.param({"seq": 50, "class": "done", "node_id": "n1", "payload": {}, "session_id": "s-term"},
+                     id="graph_node_terminal"),
+        pytest.param({"seq": 50, "class": "done", "payload": {"delegated": "sub-1"}, "session_id": "s-term"},
+                     id="subagent_terminal"),
+    ],
+)
+def test_a_terminal_that_does_not_close_the_session_turn_leaves_the_live_parts_streaming(terminal) -> None:
+    """A done that ends a round (the tools run next, the model is called again),
+    a non-fatal error notice, a graph node's own end and a subagent's end do not
+    end the session's turn: the healthy siblings and the live round keep
+    streaming, so the cleanup must not touch them."""
+    out = _terminal_cleanup_case(terminal)
+    assert out == {"t1": False, "c1": False, "t1state": "streaming", "liveParts": 2}, out
+
+
+def test_a_terminal_that_is_not_the_newest_record_leaves_the_live_parts_alone() -> None:
+    """The feeders apply in seq order, so a terminal that is not the tail has a
+    newer record behind it already: the session moved on past that turn, and the
+    stale terminal must not clean up the live parts the newer turn is
+    streaming."""
+    ctx = _ctx()
+    out = json.loads(ctx.eval(
+        """
+        (function () {
+          var s = SS_getStore("w9", "s-stale");
+          SS_apply(s, {"class": "part_start", session_id: "s-stale", part_id: "t1", kind: "text"});
+          SS_apply(s, {"class": "text_delta", session_id: "s-stale", part_id: "t1", delta: "next turn"});
+          // the newer record (the next turn's user_input) already landed when the older done arrives
+          SS_apply(s, {seq: 60, class: "user_input", session_id: "s-stale", payload: {text: "again"}});
+          SS_apply(s, {seq: 50, class: "done", session_id: "s-stale", payload: {}});
+          var p = s.parts["t1"];
+          return JSON.stringify({ final: p ? p.final : null, state: p ? p.state : null });
+        })()
+        """
+    ))
+    assert out == {"final": False, "state": "streaming"}, out

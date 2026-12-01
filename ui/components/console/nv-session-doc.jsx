@@ -323,13 +323,22 @@ var NV_CALM_POLL_MS = 15000;
 var NV_CALM_AFTER_MS = 5000;
 
 // True when an open session document can poll slowly: the live tap is connected (it delivers every change, and a frame, a Stop or a send
-// brings the fast cadence back at once), no live status is showing, no send or Stop is waiting for the row, and the row itself says it is
-// at rest. A row that does not say so (no turn_status, not loaded yet) says nothing, so the answer is no.
+// brings the fast cadence back at once), no live status is showing, no send or Stop is waiting for the row, no gate is waiting on the
+// operator (the row's park, or the count the gates poll last served), and the row itself says it is at rest. A row that does not say so
+// (no turn_status, not loaded yet) says nothing, so the answer is no.
 function NV_sessionIsCalm(o) {
   if (!o.tapLive || o.live || o.optimistic || o.stopPending) return false;
   var row = o.row;
   if (!row || row.turn_status !== "idle") return false;
   if (row.status === "running") return false;
+  // A parked session is, by definition, waiting on the operator: "parked" holds the claim (a decision or an answer is outstanding)
+  // and "resumable" has the wake armed but is still waiting on it. While such a gate is out, the pending-yield poll must stay fast
+  // (5s, not the 15s slow cadence): a decision the worker clears between polls would otherwise wait out the slow interval before the
+  // document notices the pending row is gone.
+  if (row.parked_status) return false;
+  // The pending-yield count the document's own gates poll last served (o.pendingGates, default 0): the same gate the row's park
+  // names, read a beat earlier (the poll beats the row's next refresh), or a gate the row has not flipped to yet.
+  if (o.pendingGates > 0) return false;
   // An ENDED row is at rest until a reopen (the optimistic/live/stopPending legs above already cover the in-flight cases): a surviving Stop/Pause/Cancel
   // flag is stale bookkeeping - a Cancel that landed on a row that ended first, or the workspace-lost reconcile, whose patch leaves the flag set. An OPEN row with
   // a flag still keeps the fast cadence (the row is about to move), except a PAUSED row's pause flag: the pause is honoured (a pause that lands mid-turn rests the
@@ -1259,6 +1268,25 @@ function NV_DecisionCard(props) {
   var reasonState = React.useState("");
   var reason = reasonState[0];
   var setReason = reasonState[1];
+  // The in-flight decision (the stuck-dialog race): a second click - a
+  // double-click, or a second press before the first answer's refetch
+  // redrew the card - used to fire a second request at a gate that the
+  // first one had already decided, and read back a 404 "This approval has
+  // moved on" as if nothing had happened. True from the click until the
+  // request settles; the card is unmounted by the next render anyway (the
+  // pending list dropped the gate, or the document's optimistic decided
+  // mark hides it), so the flag only has to cover the in-flight beats.
+  // Approve also folds the reject form: an Approve pressed with the form
+  // open leaves no half-open box on a card that is about to go.
+  var submittingState = React.useState(false);
+  var submitting = submittingState[0];
+  var setSubmitting = submittingState[1];
+  // The guard consults the flag the request itself moves (the ref), not
+  // the render-time `submitting`: the in-flight render's buttons carry
+  // its closure, and a press landing before the settle's re-render
+  // would still read that old beat. The state is the same beat rendered
+  // (aria-busy); the ref is the same beat consulted.
+  var submittingLive = React.useRef(false);
   // Wave 6 (audit A item 14-routing): SH_routingLine (shell-attention.js)
   // mirrors primer/model/tool_approval.py's ApproverSpec.allows() exactly
   // and is viewer-aware ("who may decide: {spec} — you qualify") -
@@ -1268,6 +1296,7 @@ function NV_DecisionCard(props) {
   return (
     <div className="nv-card nv-card-attention" data-kind="approval"
       role={props.live && !props.ended ? "alert" : undefined}
+      aria-busy={submitting || undefined}
       data-testid={"nv-decision:" + item.toolCallId}>
       <div className="nv-card-head">
         <span className="nv-dot-attention" />
@@ -1300,19 +1329,36 @@ function NV_DecisionCard(props) {
           <div className="nv-card-actions">
             <button type="button" className="nv-btn-primary"
               data-testid="nv-approve" disabled={!!props.ended}
+              aria-busy={submitting || undefined}
               onClick={function () {
+                if (submittingLive.current) return;
+                submittingLive.current = true;
+                setSubmitting(true);
+                setRej(false);
                 SH_api.approve(item.sessionId, item.toolCallId, item.gateId).then(
-                  props.onResolved,
+                  function () {
+                    // The request settled: the in-flight beat is over (the
+                    // card's own dismissal is on the refetched lists, and
+                    // the document's decided mark hides it meanwhile).
+                    submittingLive.current = false;
+                    setSubmitting(false);
+                    props.onResolved && props.onResolved();
+                    props.onDecided && props.onDecided(item);
+                  },
                   function (err) {
+                    submittingLive.current = false;
+                    setSubmitting(false);
                     // A gate replaced since this card was drawn (C-033: 409 "replaced"), or one that has moved on (404 gate_not_pending, "moved on": the first gate of a node that re-parked, a gate decided
-                    // elsewhere): say so as a warning, the same words and kind as the banner and the mobile Inbox, and reload; nothing was decided. Any other 404 is the error it is.
-                    if (SH_isMovedOnGate(err)) { con.toast(SH_movedOnGateWords(err, "approval"), { kind: "warning" }); props.onResolved(); return; }
+                    // elsewhere): say so as a warning, the same words and kind as the banner and the mobile Inbox, and reload; nothing was decided. A moved-on gate is decided as far as THIS view is concerned (the
+                    // decision happened elsewhere): mark it so the optimistic dismissal applies while the refetch lands. Any other 404 is the error it is.
+                    if (SH_isMovedOnGate(err)) { con.toast(SH_movedOnGateWords(err, "approval"), { kind: "warning" }); props.onResolved && props.onResolved(); props.onDecided && props.onDecided(item); return; }
                     con.toast("Approve failed: " + (err.detail || err.message));
                   }
                 );
               }}>Approve</button>
             <button type="button" className="nv-btn-reject"
               data-testid="nv-reject" data-armed={rejOpen ? "true" : undefined}
+              aria-busy={submitting || undefined}
               // uiv2 Wave 3 (a-14 fold): this card is now the ONLY reject
               // path (the records-sheet's AP_RecordRow, which explicitly
               // disabled its own Send-rejection until reason.trim(), is
@@ -1320,11 +1366,31 @@ function NV_DecisionCard(props) {
               // not just the first-click "open the reason box" step.
               disabled={!!props.ended || (rejOpen && !reason.trim())}
               onClick={function () {
+                // The in-flight beat first: a second press while the first
+                // request is out neither reopens the form nor sends (the
+                // card is about to go; a press after the settle can open
+                // the form again, as before). The live flag, not the
+                // render-time state, is the beat a late press consults.
+                if (submittingLive.current) return;
                 if (!rejOpen) { setRej(true); return; }
+                submittingLive.current = true;
+                setSubmitting(true);
+                setRej(false);
                 SH_api.reject(item.sessionId, item.toolCallId, reason, item.gateId).then(
-                  props.onResolved,
+                  function () {
+                    // The request settled: the in-flight beat is over (the
+                    // card's own dismissal is on the refetched lists, and
+                    // the document's decided mark hides it meanwhile).
+                    submittingLive.current = false;
+                    setSubmitting(false);
+                    props.onResolved && props.onResolved();
+                    props.onDecided && props.onDecided(item);
+                  },
                   function (err) {
-                    if (SH_isMovedOnGate(err)) { con.toast(SH_movedOnGateWords(err, "approval"), { kind: "warning" }); props.onResolved(); return; }
+                    submittingLive.current = false;
+                    setSubmitting(false);
+                    setRej(true);
+                    if (SH_isMovedOnGate(err)) { con.toast(SH_movedOnGateWords(err, "approval"), { kind: "warning" }); props.onResolved && props.onResolved(); props.onDecided && props.onDecided(item); return; }
                     con.toast("Reject failed: " + (err.detail || err.message));
                   }
                 );
@@ -1615,18 +1681,46 @@ function NV_AskCard(props) {
   var errState = React.useState(null);
   var err = errState[0];
   var setErr = errState[1];
+  // The in-flight answer (the same double-press race the decision card
+  // had): Enter in the textarea and the Answer button are two ways to
+  // press, and a second press before the first answer settled fired a
+  // second request at a gate the first one had already answered (a
+  // "moved on" inline note on an answer that went through). True from
+  // the press until the request settles.
+  var answeringState = React.useState(false);
+  var answering = answeringState[0];
+  var setAnswering = answeringState[1];
+  // The same live-flag guard the decision card uses: Enter and the
+  // button share the race, and a press landing before the settle's
+  // re-render would still read the render-time beat. The state is the
+  // same beat rendered (aria-busy); the ref is the same beat consulted.
+  var answeringLive = React.useRef(false);
   function submit() {
     setErr(null);
+    if (answeringLive.current) return;
+    answeringLive.current = true;
+    setAnswering(true);
     SH_api.answer(item.sessionId, item.toolCallId, val, item.gateId).then(
-      props.onResolved,
+      function () {
+        // The request settled: the in-flight beat is over (the card's own
+        // dismissal is on the refetched lists, and the document's decided
+        // mark hides it meanwhile).
+        answeringLive.current = false;
+        setAnswering(false);
+        props.onResolved && props.onResolved();
+        props.onDecided && props.onDecided(item);
+      },
       // INLINE, never a toast: the operator sees the failure exactly
       // where the submission happened, and the card stays to retry.
       function (e) {
+        answeringLive.current = false;
+        setAnswering(false);
         // A question replaced since this card was drawn (C-033: 409 "replaced"), or one that has moved on (404 gate_not_pending: answered elsewhere, the
         // graph asked again under a fresh id): say so inline in the shared words and reload; the answer went nowhere. Any other 404 is the error it is.
         if (SH_isMovedOnGate(e)) {
           setErr(SH_movedOnGateWords(e, "question"));
-          props.onResolved();
+          props.onResolved && props.onResolved();
+          props.onDecided && props.onDecided(item);
           return;
         }
         setErr(e.detail || e.title || e.message || "Respond failed");
@@ -1635,6 +1729,7 @@ function NV_AskCard(props) {
   }
   return (
     <div className="nv-card nv-card-attention" data-kind="question"
+      aria-busy={answering || undefined}
       data-testid={"nv-ask:" + item.toolCallId}>
       <div className="nv-card-head">
         <span className="nv-dot-attention" />
@@ -1688,6 +1783,7 @@ function NV_AskCard(props) {
           <div className="nv-card-actions">
             <button type="button" className="nv-btn-primary"
               data-testid="nv-ask-submit" disabled={!!props.ended}
+              aria-busy={answering || undefined}
               onClick={submit}>Answer & resume</button>
           </div>
         ) : null}
@@ -1716,6 +1812,105 @@ function NV_scopeToNode(rows, nodeId) {
     var n = row && (row.node_id || row.node);
     return !n || n === nodeId;
   });
+}
+
+// The call ids a transcript row names for gate anchoring: a tool_call row
+// carries the scoped id (payload.id), the provider id (payload.raw_id) and,
+// on a raw record that names it, payload.tool_call_id. The pending route
+// serves the provider's raw id (item.toolCallId), so the match reads all
+// three. Rows that are not call rows name nothing.
+function NV_rowToolCallIds(row) {
+  var out = [];
+  if (!row || !row.payload || typeof row.payload !== "object") return out;
+  var p = row.payload;
+  var seen = {};
+  var candidates = [p.id, p.raw_id, p.tool_call_id];
+  for (var i = 0; i < candidates.length; i++) {
+    var v = candidates[i];
+    if (typeof v === "string" && v && !seen[v]) { seen[v] = true; out.push(v); }
+  }
+  return out;
+}
+
+// Inline gate placement (the cards pinned to the bottom of the transcript,
+// out of conversation order): a gate item that names a tool_call_id matching
+// a VISIBLE row's call id (pending items and resolved records both carry
+// toolCallId) is drawn directly after that row, where the decision belongs;
+// an item that matches nothing (no id served - a park from before tool_call_id
+// existed, the call row outside the current node scope, or rewound away)
+// keeps the legacy bottom placement, so a card is never dropped, only
+// misplaced. Several rows naming the same id (the provider repeats
+// tool_call ids across rounds; persistence scopes the durable id so a
+// collision here is the raw-id leg) anchor to the LAST one: the pending
+// gate is the newest call the id names.
+function NV_gateInlineAnchors(gateItems, rows) {
+  var byRow = {};   // row seq -> [item, ...]
+  var inline = {};  // item.id -> true (the trailing map skips it)
+  var items = gateItems || [];
+  for (var i = 0; i < items.length; i++) {
+    var item = items[i];
+    if (!item || !item.toolCallId || !item.id) continue;
+    var matchedSeq = null;
+    for (var j = 0; j < rows.length; j++) {
+      var row = rows[j];
+      if (!row) continue;
+      // A finished turn folds its call traffic into a section row (the
+      // call row is one of its children); a live turn's calls sit at the
+      // top level. The anchor is the TOP-LEVEL row either way - the card
+      // draws after the call row itself, or after the section that holds
+      // it - never inside the fold, and never twice for one call.
+      var callRows = row.kind === "tool_call"
+        ? [row]
+        : (row.kind === "section" ? (row.rows || []) : []);
+      for (var c = 0; c < callRows.length; c++) {
+        if (callRows[c].kind !== "tool_call") continue;
+        var ids = NV_rowToolCallIds(callRows[c]);
+        for (var k = 0; k < ids.length; k++) {
+          if (ids[k] === item.toolCallId) matchedSeq = row.seq;
+        }
+      }
+    }
+    if (matchedSeq == null) continue;
+    if (!byRow[matchedSeq]) byRow[matchedSeq] = [];
+    byRow[matchedSeq].push(item);
+    inline[item.id] = true;
+  }
+  return { byRow: byRow, inline: inline };
+}
+
+// Legacy park rows (a graph park from before the park's resume_metadata
+// carried original_call) serve no call name or arguments: the card's tool
+// chip and preview would both be blank. Fill original_call from the
+// transcript's own tool_call record (matched by the pending route's
+// tool_call_id against the record's payload.raw_id / payload.id /
+// payload.tool_call_id) so the card shows the call it gates - the same
+// match NV_gateInlineAnchors makes for that row. Rows that already name a
+// call pass through untouched, and the input rows are never mutated (new
+// objects for the ones that change; the resource's data is left as served).
+function NV_enrichGateRows(rows, records) {
+  var out = rows || [];
+  var recs = records || [];
+  for (var i = 0; i < out.length; i++) {
+    var row = out[i];
+    if (!row || !row.tool_call_id) continue;
+    var meta = row.resume_metadata || {};
+    if (meta.original_call && typeof meta.original_call.name === "string" && meta.original_call.name) continue;
+    var found = null;
+    for (var j = 0; j < recs.length; j++) {
+      var rec = recs[j];
+      if (!rec || rec.kind !== "tool_call") continue;
+      var p = (rec.payload && typeof rec.payload === "object") ? rec.payload : {};
+      if (p.raw_id === row.tool_call_id || p.id === row.tool_call_id || p.tool_call_id === row.tool_call_id) {
+        found = p;
+        break;
+      }
+    }
+    if (!found) continue;
+    var call = { id: row.tool_call_id, name: found.name, arguments: found.arguments };
+    if (out === rows) out = rows.slice();
+    out[i] = Object.assign({}, row, { resume_metadata: Object.assign({}, meta, { original_call: call }) });
+  }
+  return out;
 }
 
 function NV_Lightbox(props) {
@@ -2992,7 +3187,35 @@ function NV_SessionDoc(props) {
   // interrupt_requested flag (SH_isStopping) once the next poll carries it.
   var stopPendingState = React.useState(false);
   var stopPending = stopPendingState[0];
+  // A state (not a ref) so a gate that appears or clears in the gates poll
+  // below flips atRest (NV_sessionIsCalm's pendingGates leg) on its own
+  // render and restarts or clears the calm timer: a ref read during render
+  // would lag the data by one render and the timer would never hear the
+  // change. Zero until the first gates read lands (a gate cannot outpace
+  // the row's park, which the parked_status leg covers).
+  var pendingGatesCountState = React.useState(0);
+  var pendingGatesCount = pendingGatesCountState[0];
+  var setPendingGatesCount = pendingGatesCountState[1];
   var setStopPending = stopPendingState[1];
+  // The gates the operator just decided from this view: the optimistic
+  // dismissal a pending card gets the moment it acts (its own submitting
+  // state covers the in-flight beat) - until the refetched pending list
+  // drops the gate, a card re-rendered from the still-served data would
+  // come back to life under the click. Pruned (below the resources) once
+  // that list no longer carries the id; the resolved record's card then
+  // takes the gate's inline spot (NV_gateInlineAnchors anchors it to the
+  // same call row).
+  var decidedState = React.useState({});
+  var decided = decidedState[0];
+  var setDecided = decidedState[1];
+  function markGateDecided(item) {
+    if (!item || !item.id) return;
+    setDecided(function (cur) {
+      var next = Object.assign({}, cur);
+      next[item.id] = true;
+      return next;
+    });
+  }
   // Computed BEFORE the resources: the tap knows a reopened session is
   // running before the (stale, still "ended") detail row does, so the
   // poll gate must consult it - gating on the stale row alone froze
@@ -3019,7 +3242,7 @@ function NV_SessionDoc(props) {
   goneRef.current = NV_isSessionGone(detail.error);
   var atRest = NV_sessionIsCalm({
     tapLive: !!(gatesSnap && gatesSnap.connState === "live"), live: !!live, optimistic: !!optimistic,
-    stopPending: stopPending, row: detail.data,
+    stopPending: stopPending, row: detail.data, pendingGates: pendingGatesCount,
   });
   React.useEffect(function () {
     if (!atRest) { setCalm(false); return undefined; }
@@ -3043,6 +3266,38 @@ function NV_SessionDoc(props) {
     },
     { pollMs: calm ? NV_CALM_POLL_MS : 5000, deps: [con.wid, sid] }
   );
+  // The calm leg reads the pending count ABOVE the resource (the atRest
+  // computation must sit before resolvedRecords - see the polling tests),
+  // so it gets it through this state: the effect runs after every render
+  // whose gates data changed, and a count change re-renders with a new
+  // atRest, restarting or clearing the calm timer on the next commit.
+  React.useEffect(function () {
+    var items = (gates.data && gates.data.items) || [];
+    setPendingGatesCount(items.length);
+  }, [gates.data]);
+  // Prune the optimistic decided marks the refetched pending list no longer
+  // carries (a decision that settled, answered elsewhere included): the
+  // card is gone from the pending leg, and the resolved leg - once its
+  // refetch lands - re-draws it at the call row as the terminal card.
+  React.useEffect(function () {
+    var items = (gates.data && gates.data.items) || [];
+    var stale = null;
+    for (var di in decided) {
+      if (!Object.prototype.hasOwnProperty.call(decided, di)) continue;
+      var stillPending = false;
+      for (var pi = 0; pi < items.length; pi++) {
+        if (window.SH_pendingId(items[pi].session_id, items[pi].gate_id, items[pi].tool_call_id) === di) {
+          stillPending = true;
+          break;
+        }
+      }
+      if (!stillPending) {
+        if (!stale) stale = Object.assign({}, decided);
+        delete stale[di];
+      }
+    }
+    if (stale) setDecided(stale);
+  }, [gates.data, decided]);
   // uiv2 Wave 3 (resolved-card renderer): this session's own resolved
   // approval history - a park's pending yield disappears the moment a
   // human decides it, so without this the card just vanishes instead
@@ -3367,6 +3622,29 @@ function NV_SessionDoc(props) {
   var pipeline = React.useMemo(function () {
     var nested = SH_nestWithResults(window.SA_toTranscript(records, session));
     var flat = nested.flat;
+    // The part ids a durable record already carries: an assistant_token /
+    // reasoning record names payload.part_id (the live part it supersedes),
+    // a tool_call record names payload.id (the scoped id the live tool part
+    // streams under) and payload.raw_id (the provider id). A live part one
+    // of these already names has been durably recorded: it renders as the
+    // record's own row, and showing the part again - still "streaming"
+    // when the record failed to finalize it (an id the stream and the
+    // writer disagreed on, the pre-fix multi-round part id, or a tool_call
+    // record that arrived over REST before the class/kind read was fixed) -
+    // is a duplicate or a stuck "forming a tool call... STREAMING" card,
+    // never new content.
+    var recordedPartIds = { text: {}, tool: {} };
+    for (var rpI = 0; rpI < records.length; rpI++) {
+      var rpRec = records[rpI];
+      var rpKind = rpRec && (rpRec.kind || rpRec["class"]);
+      var rpPayload = (rpRec && rpRec.payload && typeof rpRec.payload === "object") ? rpRec.payload : {};
+      if (rpKind === "assistant_token" || rpKind === "reasoning") {
+        if (rpPayload.part_id) recordedPartIds.text[rpPayload.part_id] = true;
+      } else if (rpKind === "tool_call") {
+        if (rpPayload.id) recordedPartIds.tool[rpPayload.id] = true;
+        if (rpPayload.raw_id) recordedPartIds.tool[rpPayload.raw_id] = true;
+      }
+    }
     // SEV-2 fix: a legacy `{role, parts}` placeholder (session-store.js's
     // SS_apply/store.legacyMessages - see its own comment) stands in for an
     // instruction not yet backed by a durable SessionMessageRecord - without
@@ -3410,6 +3688,10 @@ function NV_SessionDoc(props) {
         var lp = store.parts[lpId];
         if (lp.final || !lp.text) continue;
         if (lp.kind !== "text" && lp.kind !== "reasoning") continue;
+        // A part whose durable record already landed under this id renders
+        // as the record's own row; the part would duplicate the text (and,
+        // un-finalized, sit on it labelled "streaming" - the stuck tail).
+        if (recordedPartIds.text[lpId]) continue;
         liveSeq += 1;
         flat.push({
           seq: liveSeq,
@@ -3479,12 +3761,14 @@ function NV_SessionDoc(props) {
     return {
       flat: flat, rows: rows,
       resultsByCallId: resultsByCallId, turnOfSeq: turnOfSeq,
+      recordedPartIds: recordedPartIds,
     };
   }, [transcriptSnap, session, shownActive, effectivePhase]);
   var flat = pipeline.flat;
   var rows = pipeline.rows;
   var resultsByCallId = pipeline.resultsByCallId;
   var turnOfSeq = pipeline.turnOfSeq;
+  var recordedPartIds = pipeline.recordedPartIds;
   // 01a052a5: computed once per render (not per row inside renderTurn's
   // .map) so every eligible user_message's icon is an O(1) Set lookup -
   // NV_rewindCandidates itself is O(records), too costly to re-run once
@@ -3541,6 +3825,13 @@ function NV_SessionDoc(props) {
       if (!Object.prototype.hasOwnProperty.call(store.parts, ltPid)) continue;
       var ltPart = store.parts[ltPid];
       if (ltPart.kind !== "tool" || ltPart.final || !ltPart.text) continue;
+      // A part the store already marked done (its part_end frame landed:
+      // the call is over, it is no longer FORMING) or a part whose durable
+      // tool_call record already landed under this id (scoped payload.id or
+      // provider payload.raw_id) renders as the real tool row; a second,
+      // still-"streaming" card on top of it is the stuck "forming a tool
+      // call... STREAMING" card the record's own row replaced.
+      if (ltPart.state === "done" || recordedPartIds.tool[ltPid]) continue;
       if (!liveToolStartRef.current[ltPid]) {
         liveToolStartRef.current[ltPid] = Date.now();
       }
@@ -3575,10 +3866,18 @@ function NV_SessionDoc(props) {
     }
   }, [flat.length, voiceOn, ttsOk]);
   var pending = (session && session.pending_messages) || [];
+  // Legacy parks carry no original_call (above); fill it from the
+  // transcript's own tool_call record before the attention model reads
+  // the row, or the card's tool chip and preview come up blank. Anchors
+  // are computed on the NODE-SCOPED rows the transcript actually draws: a
+  // card whose call row is outside the scope keeps the bottom placement
+  // (it is never dropped, only misplaced).
+  var gatePendingRows = (gates.data && gates.data.items) || [];
   var gateItems = window.SH_toAttentionItems({
-    pending: (gates.data && gates.data.items) || [],
+    pending: NV_enrichGateRows(gatePendingRows, records),
     records: (resolvedRecords.data && resolvedRecords.data.items) || [],
   });
+  var gateAnchors = NV_gateInlineAnchors(gateItems, NV_scopeToNode(rows, nodeFilter));
   // What the first load of the history and of the pending gates brought is not announced; what arrives after it is.
   var historyFirstLoad = NV_useFirstLoadKeys(!!history.data, ((history.data && history.data.items) || []).map(function (it) { return it.seq; }));
   var gatesFirstLoad = NV_useFirstLoadKeys(!!gates.data, gateItems.map(function (it) { return it.id; }));
@@ -3631,6 +3930,11 @@ function NV_SessionDoc(props) {
     detail.refetch();
     history.refetch();
     gates.refetch();
+    // A decide clears the pending gate AND lands a resolved record: the
+    // pending card's dismissal rides gates.refetch, the resolved card's
+    // appearance rides this (no poll of its own - a resolved record can
+    // never change again, so nothing refreshes it while it sits).
+    resolvedRecords.refetch();
   }
 
   function exportTranscript() {
@@ -3655,6 +3959,32 @@ function NV_SessionDoc(props) {
       detail.refetch();
       history.refetch();
     }, function (err) { NV_failToast(con.toast, "Retry", err); });
+  }
+
+  // One gate card, from either placement site (inline after its call row,
+  // or the trailing fallback for the unmatched): the same decision both
+  // make, so the card cannot drift between the two.
+  function renderGateCard(item) {
+    // A pending card the operator just decided is hidden by the inline
+    // anchored.map(renderGateCard) site too (the trailing fallback already
+    // checked the decided map; without this the inline card stayed on
+    // screen until the refetched lists settled it).
+    if (!item.resolved && decided[item.id]) return null;
+    // Live finding 01a064d3: a park can outlive its session (a
+    // sweep/timeout continuation that then fails ends the session
+    // without clearing parked_status): the ended state must win.
+    var ended = NV_sessionIsOver(session);
+    if (item.resolved) {
+      return <NV_ResolvedDecisionCard key={item.id} item={item} />;
+    }
+    return item.kind === "approval" ? (
+      <NV_DecisionCard key={item.id} item={item} ended={ended} session={session}
+        live={NV_arrivedLive(gatesFirstLoad, item.id)}
+        onResolved={refetchAll} onDecided={markGateDecided} />
+    ) : (
+      <NV_AskCard key={item.id} item={item} ended={ended} session={session}
+        onResolved={refetchAll} onDecided={markGateDecided} />
+    );
   }
 
   function renderTurn(row, depth) {
@@ -4012,7 +4342,17 @@ function NV_SessionDoc(props) {
               }}
             />
             {NV_scopeToNode(rows, nodeFilter).map(function (r) {
-              return renderTurn(r, 0);
+              // The gate cards this row owns (drawn after it: after the
+              // call row itself, or after the section that holds the
+              // call) - inline, in conversation order. The trailing map
+              // below draws only what matched nothing.
+              var anchored = gateAnchors.byRow[r.seq];
+              return (
+                <React.Fragment key={"nv-gate-row:" + r.seq}>
+                  {renderTurn(r, 0)}
+                  {anchored ? anchored.map(renderGateCard) : null}
+                </React.Fragment>
+              );
             })}
             {liveToolParts.map(function (ltp) {
               var parsedLive = typeof window.parsePartialJson === "function"
@@ -4066,29 +4406,23 @@ function NV_SessionDoc(props) {
                 </div>
               );
             })}
+            {/* The gate cards no VISIBLE row anchors: no tool_call_id served, the call row outside the node scope, or rewound away (see NV_gateInlineAnchors). A card the operator just decided (the decided map) is held out of BOTH sites until the refetched lists settle it. */}
             {gateItems.map(function (item) {
-              // Live finding 01a064d3: a park can outlive its session (a
-              // sweep/timeout continuation that then fails ends the
-              // session without clearing parked_status - the gate item
-              // is still here, but acting on it now would just 404/error
-              // against a dead session). The ended state must win: keep
-              // the card for historical context, but it can no longer be
-              // actionable.
+              if (gateAnchors.inline[item.id] || decided[item.id]) return null;
               var ended = NV_sessionIsOver(session);
               // uiv2 Wave 3: a resolved record (item.resolved) is
-              // already terminal - it gets the static digest-tier
-              // card regardless of `ended`, never the pending
-              // approve/reject/ask actions.
+              // already terminal - the static digest-tier card, never
+              // the pending approve/reject/ask actions.
               if (item.resolved) {
                 return <NV_ResolvedDecisionCard key={item.id} item={item} />;
               }
               return item.kind === "approval" ? (
                 <NV_DecisionCard key={item.id} item={item} ended={ended} session={session}
                   live={NV_arrivedLive(gatesFirstLoad, item.id)}
-                  onResolved={refetchAll} />
+                  onResolved={refetchAll} onDecided={markGateDecided} />
               ) : (
                 <NV_AskCard key={item.id} item={item} ended={ended} session={session}
-                  onResolved={refetchAll} />
+                  onResolved={refetchAll} onDecided={markGateDecided} />
               );
             })}
             {endedLine ? (

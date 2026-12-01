@@ -707,3 +707,78 @@ def test_the_trace_ordinal_of_a_turn_after_a_rewind_is_the_servers():
     assert {seq: console[seq] for seq in console if seq in server} == {seq: server[seq] for seq in console if seq in server}, (server, console)
     assert console[6] == 2 and console[7] == 2 and console[8] == 3 and console[9] == 3, console
 
+# ---------------------------------------------------------------------------
+# The operator's core-kit meta-tools: the chip speaks for the tool the wrap
+# runs (call_tool / describe_tool), never for the wrapper itself
+# ---------------------------------------------------------------------------
+
+
+def _chip(payload: dict) -> dict:
+    return json.loads(_ctx().eval(
+        "JSON.stringify(SH_toolChipLabel({kind: 'tool_call', payload: "
+        + json.dumps(payload) + "}))"
+    ))
+
+
+def test_a_call_tool_wrap_reads_as_the_inner_tool_it_runs() -> None:
+    """The wrap's arguments are {toolset_id, tool_name, arguments}, none of
+    SH_CHIP_ARGS, so a chip that read the wrap's own arguments rendered
+    "ran call_tool" for every step of an operator turn, target and object
+    unnamed. The chip speaks for the tool the wrap runs: the inner tool's
+    verb, tone and object, from the INNER arguments."""
+    out = _chip({
+        "name": "meta__call_tool",
+        "arguments": {
+            "toolset_id": "crud", "tool_name": "write_file",
+            "arguments": {"path": "src/x.ts"},
+        },
+    })
+    assert out["label"] == "wrote src/x.ts"
+    assert out["tone"] == "write"
+    assert out["path"] == "src/x.ts", "the write chip opens the INNER file, not the wrapper's args"
+
+
+def test_a_call_tool_wrap_of_an_unlisted_tool_keeps_the_inner_object() -> None:
+    """An inner tool without a verb spec reads "ran {tool}" plus the inner
+    object, as a direct call would; the model's scoped spelling of the
+    meta-tool (system__call_tool) unwraps the same."""
+    out = _chip({
+        "name": "system__call_tool",
+        "arguments": {"tool_name": "create_agent", "arguments": {"agent_id": "a1"}},
+    })
+    assert out["label"] == "ran create_agent a1"
+    assert out["tone"] == "other"
+    assert out["path"] is None
+
+
+def test_a_describe_tool_wrap_names_its_target() -> None:
+    """describe_tool keeps its own verb with the target named, the way the
+    direct call would have named it."""
+    out = _chip({
+        "name": "meta__describe_tool",
+        "arguments": {"tool_name": "create_agent"},
+    })
+    assert out["label"] == "ran describe_tool create_agent"
+    assert out["tone"] == "other"
+    assert out["path"] is None
+
+
+def test_a_wrap_without_a_usable_target_reads_as_the_bare_meta_tool() -> None:
+    """A malformed wrap (no usable tool_name) is not a wrap: it reads as the
+    meta-tool itself, exactly as before the unwrap."""
+    out = _chip({"name": "meta__call_tool", "arguments": {"toolset_id": "crud"}})
+    assert out["label"] == "ran call_tool"
+    assert out["tone"] == "other"
+    out = _chip({"name": "meta__describe_tool", "arguments": {}})
+    assert out["label"] == "ran describe_tool"
+    assert out["tone"] == "other"
+
+
+def test_a_wrap_whose_inner_arguments_are_not_an_object_still_names_the_inner_tool() -> None:
+    out = _chip({
+        "name": "meta__call_tool",
+        "arguments": {"tool_name": "write_file", "arguments": "a string, not an object"},
+    })
+    assert out["label"] == "wrote"
+    assert out["tone"] == "write"
+    assert out["path"] is None, "no INNER path to open: a write chip without a file is not a file opener"

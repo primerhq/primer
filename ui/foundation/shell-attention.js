@@ -35,13 +35,44 @@ function SH_tierFor(item) {
   return "ambient";
 }
 
+// The meta-tool wrap (the operator's core kit): a gate raised while the
+// model was calling call_tool / describe_tool names THAT call - the model's
+// own scoped spelling of the meta-tool (e.g. "system__call_tool") - with the
+// wrap's arguments {toolset_id, tool_name, arguments}. The human is deciding
+// the tool the wrap RUNS, so every reader unwraps it: the gated tool reads
+// as the toolset-scoped id the wrap names ("crud__create_agent" - the same
+// id the transcript's call row carries, which is how an inline anchor by
+// that id finds the call), and the preview reads as the inner call with the
+// INNER arguments, not the wrapper's {toolset_id, tool_name, arguments}
+// triple. A wrap without a usable tool_name (a malformed call) is not a
+// wrap: it reads as the meta-tool itself, exactly as before. The inner name
+// is taken as the wrap names it - scoped or bare - so a wrap of a
+// directly-named tool ("create_agent") unwraps to that name.
+function SH_metaToolUnwrap(call) {
+  if (!call || typeof call.name !== "string") return call;
+  var bare = String(call.name).split("__").pop();
+  if (bare !== "call_tool" && bare !== "describe_tool") return call;
+  var args = (call.arguments && typeof call.arguments === "object") ? call.arguments : {};
+  var toolName = typeof args.tool_name === "string" && args.tool_name ? args.tool_name : "";
+  if (!toolName) return call;
+  var scoped = (typeof args.toolset_id === "string" && args.toolset_id)
+    ? args.toolset_id + "__" + toolName
+    : toolName;
+  var inner = (args.arguments && typeof args.arguments === "object")
+    ? args.arguments
+    : call.arguments;
+  return { id: call.id, name: scoped, arguments: inner };
+}
+
 // The literal command or diff the human is judging. A card without it is
-// a free-text question, which section 8 forbids.
+// a free-text question, which section 8 forbids. A call_tool / describe_tool
+// wrap is unwrapped first (SH_metaToolUnwrap): the human reads the tool the
+// wrap runs, with the wrap's inner arguments - not the wrapper's.
 function SH_previewOf(meta) {
   var m = meta || {};
   if (m.preview) return String(m.preview);
   if (m.prompt) return String(m.prompt);
-  var call = m.original_call || {};
+  var call = SH_metaToolUnwrap(m.original_call || {}) || {};
   if (call.name) {
     var args = call.arguments || {};
     var parts = [];
@@ -76,7 +107,7 @@ function SH_yieldKind(row) {
 // toolName for a purpose it was never named for.
 function SH_gatedToolOf(row) {
   if (SH_yieldKind(row) === "ask_user") return "ask_user";
-  var call = ((row && row.resume_metadata) || {}).original_call || {};
+  var call = SH_metaToolUnwrap(((row && row.resume_metadata) || {}).original_call || {});
   return call.name || null;
 }
 
@@ -355,6 +386,7 @@ function SH_movedOnGateWords(err, kind) {
 window.SH_TIERS = SH_TIERS;
 window.SH_tierFor = SH_tierFor;
 window.SH_yieldKind = SH_yieldKind;
+window.SH_metaToolUnwrap = SH_metaToolUnwrap;
 window.SH_toAttentionItems = SH_toAttentionItems;
 window.SH_pendingId = SH_pendingId;
 window.SH_askOptionsOf = SH_askOptionsOf;
