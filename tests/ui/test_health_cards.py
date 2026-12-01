@@ -180,6 +180,14 @@ def test_the_worker_and_sessions_dots_go_red_when_their_reads_are_stuck(cards) -
     assert tones["Sessions active"] == "var(--red)"
 
 
+def test_the_worker_and_sessions_dots_stay_muted_while_their_reads_load(cards) -> None:
+    """A green dot before the read answers claims healthy; the scheduler's loading branch, now shared: muted."""
+    cards(None, None)
+    tones = cards.tones()
+    assert tones["Worker pool"] == "var(--text-4)"
+    assert tones["Sessions active"] == "var(--text-4)"
+
+
 def test_the_attention_dot_is_muted_when_nothing_waits_and_the_attention_color_when_it_does(cards) -> None:
     """The attention colour means 'needs a person': muted while nothing waits, the token the moment the aggregate says one does."""
     cards(_HEALTH_OK, {"total": 0})
