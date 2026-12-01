@@ -96,19 +96,16 @@ async def test_generated_shipped_write_gates_park_before_dispatch_and_bind_exact
     from primer.model.tool_approval import ToolApprovalPolicy
     from primer.model.yield_ import YieldToWorker
     from primer.bootstrap.seed import default_policy_id, ensure_crud_approval_policies
+    from tests._support.approval_gates import ensure_policy_enabled
     from tests.e2e.test_wiki_w7_t3_lifecycle import action_arguments
     from tests.toolset.test_approval_twins import _Session
 
     provider = await owned(app, cast)
     app.state.provider_registry.install_generated_api_toolsets({"collections_api": provider})
     await ensure_crud_approval_policies(app.state.storage_provider)
-    # The shipped row seeds disabled (no tool is approval-gated by default); the park this
-    # journey proves is put on first.
+    # No tool is approval-gated by default; the park this journey proves is put on first.
     store = app.state.storage_provider.get_storage(ToolApprovalPolicy)
-    row = await store.get(default_policy_id("collections_api", name))
-    assert row is not None and row.enabled is False
-    row.enabled = True
-    await store.update(row)
+    await ensure_policy_enabled(app.state.storage_provider, "collections_api", name)
     resolver = ApprovalResolver(storage=store)
     manager = ToolExecutionManager.for_workspace(
         toolset_providers={"system": app.state.system_toolset, "collections_api": provider}, session=_Session(),

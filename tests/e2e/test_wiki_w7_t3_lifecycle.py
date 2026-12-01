@@ -25,6 +25,7 @@ import pytest
 from tests._support.mock_embeddings import EmbeddingScript, embedding_server
 from tests._support.mock_llm import Rule
 from tests._support.model_profiles import profile_id_for
+from tests._support.runs import enable_gate
 from tests.e2e.test_wiki_w7_t1_lifecycle import _share, isolated_config, mcp_http_client
 from tests.e2e.test_wiki_w7_t2_lifecycle import stage_answer
 
@@ -209,6 +210,10 @@ async def test_user_ingests_and_searches_collection_with_real_gates_and_access(m
                         assert response.status_code == 201, response.text
                         await _share(admin, plural, body["id"])
                     assert (await admin.post("/v1/setup/seed")).status_code == 200
+                    # No tool is gated by default; every approval this journey proves is real, so the gates it exercises are
+                    # put on here. The instance is disposable (its own SQLite under tmp_path), so the rows need no restoring.
+                    for name in ("enable_collection_search", "disable_collection_search", "import_collection_zip"):
+                        await enable_gate(admin, "collections_api", name)
                     clients, workspaces = {}, {}
                     for role in ("owner", "peer", "reader"):
                         username, password = "w7-t3-" + role, "w7-temporary-password-123"

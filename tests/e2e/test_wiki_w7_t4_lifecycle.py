@@ -24,6 +24,7 @@ from primer.model.workspace_session import SessionInfo
 from tests._support.mock_llm import Rule
 from tests._support.mock_slack_wire import SlackWire, slack_server
 from tests._support.model_profiles import profile_id_for
+from tests._support.runs import enable_gate
 from tests.e2e.test_wiki_w7_t1_lifecycle import _share, isolated_config, mcp_http_client, transcript_records
 from tests.e2e.test_wiki_w7_t2_lifecycle import stage_answer
 
@@ -202,6 +203,10 @@ async def test_user_onboards_channel_and_receives_real_worker_replies(mock_llm, 
                         assert response.status_code == 201, response.text
                         await _share(admin, plural, body["id"])
                     assert (await admin.post("/v1/setup/seed")).status_code == 200
+                    # No tool is gated by default; every approval this journey proves is real, so the gates it exercises are
+                    # put on here. The instance is disposable (its own SQLite under tmp_path), so the rows need no restoring.
+                    for name in ("create", "delete"):
+                        await enable_gate(admin, "trigger", name)
                     clients, defaults = {"admin": admin}, {}
                     for role in ("owner", "reader", "stranger"):
                         username, password = "w7-" + role, "private-w7-user-password-123"

@@ -42,6 +42,7 @@ from primer.toolset.system import build_system_toolset
 from primer.toolset.tool_catalog import default_gate
 from primer.toolset.trigger import build_trigger_toolset_provider
 from tests._support.agent_check_rows import agent_body
+from tests._support.approval_gates import ensure_policy_enabled
 from tests._support.storage_rows import all_storage_rows
 
 USER = PrincipalRef(type="user", id="u-1", display="user", role="user", source="local")
@@ -127,12 +128,9 @@ async def _world(tmp_path: Path, kind: str):
 async def test_every_door_to_a_platform_write_parks_on_its_seeded_gate(tmp_path, kind, toolset_id, tool_name, arguments, door):
     sp, registry, toolsets, resolver = await _world(tmp_path, kind)
     try:
-        # No tool is approval-gated by default (the shipped rows seed disabled); the park this test
-        # proves is put on first, on the row of the write under test.
-        store = sp.get_storage(ToolApprovalPolicy)
-        row = await store.get(default_policy_id(toolset_id, tool_name))
-        assert row is not None and row.enabled is False
-        await store.update(row.model_copy(update={"enabled": True}))
+        # No tool is approval-gated by default; the park this test proves is put on first, on the row of the
+        # write under test (the tool's existing policy if any, else a fresh one at the default id).
+        await ensure_policy_enabled(sp, toolset_id, tool_name)
         manager = ToolExecutionManager.for_workspace(
             toolset_providers=toolsets, session=_Session(), approval_resolver=resolver, provider_registry=registry,
             tools=["system__call_tool", *(f"{t}__{n}" for t, n, _ in WRITES)], initiated_by=USER,

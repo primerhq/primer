@@ -54,6 +54,7 @@ from primer.toolset.harness import build_harness_toolset_provider
 from primer.toolset.system import build_system_toolset
 from primer.toolset.toolset_checks import launches_a_command, runs_python
 from primer.toolset.trigger import build_trigger_toolset_provider
+from tests._support.approval_gates import ensure_policy_enabled
 from tests._support.storage_rows import all_storage_rows
 
 ADMIN = PrincipalRef(type="user", id="u-admin", display="admin", role="admin", source="local")
@@ -187,13 +188,10 @@ async def _state(sp) -> dict[str, list[dict[str, Any]]]:
     return out
 
 
-async def _enable(sp, policy_id: str) -> None:
-    """The shipped rows seed disabled (no tool is approval-gated by default); a test that parks, or is refused over
-    MCP, puts its own row back on first."""
-    store = sp.get_storage(ToolApprovalPolicy)
-    row = await store.get(policy_id)
-    assert row is not None and row.enabled is False, (policy_id, row)
-    await store.update(row.model_copy(update={"enabled": True}))
+async def _enable(sp, toolset_id: str, tool_name: str, policy_id: str) -> None:
+    """No tool is approval-gated by default; a test that parks, or is refused over MCP, enables the gate itself: the tool's existing
+    policy row if any, else a fresh one at ``policy_id`` (the id the test then asserts the park bound to)."""
+    await ensure_policy_enabled(sp, toolset_id, tool_name, policy_id)
 
 
 def _cases():
@@ -212,8 +210,8 @@ async def test_an_admin_run_parks_on_the_seeded_gate_before_anything_is_written(
             # An upgraded harness lifecycle row keeps the id migration 16 gave it under the scoped name; migration 20
             # moves the key, not the id (the approval records reference it).
             expected_id = default_policy_id(toolset_id, m020._PREFIX + tool_name)
-        # No tool is approval-gated by default (the shipped rows seed disabled); the park this test proves is put on first.
-        await _enable(sp, expected_id)
+        # No tool is approval-gated by default; the park this test proves is put on first.
+        await _enable(sp, toolset_id, tool_name, expected_id)
         before = await _state(sp)
 
         with pytest.raises(YieldToWorker) as parked:
@@ -250,7 +248,7 @@ async def test_only_an_admin_may_decide_an_admin_tier_gate(tmp_path, toolset_id,
 
     sp, registry, toolsets, resolver = await _world(tmp_path, "fresh")
     try:
-        await _enable(sp, default_policy_id(toolset_id, tool_name))
+        await _enable(sp, toolset_id, tool_name, default_policy_id(toolset_id, tool_name))
         with pytest.raises(YieldToWorker) as parked:
             await _manager(toolsets, resolver, registry).execute(_call("through-call-tool", toolset_id, tool_name, arguments))
     finally:
@@ -476,7 +474,7 @@ async def test_over_mcp_every_gated_write_is_refused_as_approval_required(tmp_pa
 
     sp, registry, _toolsets, resolver = await _world(tmp_path, "fresh")
     try:
-        await _enable(sp, default_policy_id(toolset_id, tool_name))
+        await _enable(sp, toolset_id, tool_name, default_policy_id(toolset_id, tool_name))
         deps = SimpleNamespace(approval_resolver=resolver, provider_registry=registry)
         with pytest.raises(NotExposed) as refused:
             await _enforce_approval_gate(
@@ -509,21 +507,20 @@ async def test_every_gated_tool_declares_a_card_that_names_the_row_and_the_code_
         assert not segments & {"source", "env", "url", "headers", "oauth", "prompt"}, (toolset_id, tool_name, paths)
 
 
-async def _card(tmp_path, toolset_id: str, tool_name: str, arguments: dict, put_on: str | None = None) -> dict:
+async def _card(tmp_path, toolset_id: str, tool_name: str, arguments: dict, put_on: tuple[str, str] | None = None) -> dict:
     """The approval card of the call as the pending-yields route draws it: from the park's own stamp, through ``system__call_tool``.
 
-    ``put_on`` is another stored row the card's diff draws against (a policy row the call would update), left enabled as an
-    operator who turned the gate on would have it.
+    ``put_on`` is another (toolset, tool) whose stored row the card's diff draws against (a policy row the call would update), left
+    enabled as an operator who turned the gate on would have it.
     """
     from primer.api.routers.workspaces import _approval_preview, _preview_stamp
 
     sp, registry, toolsets, resolver = await _world(tmp_path, "fresh")
     try:
-        # No tool is approval-gated by default (the shipped rows seed disabled); the card this test draws
-        # needs the park the gate under test provides.
-        await _enable(sp, default_policy_id(toolset_id, tool_name))
+        # No tool is approval-gated by default; the card this test draws needs the park the gate under test provides.
+        await _enable(sp, toolset_id, tool_name, default_policy_id(toolset_id, tool_name))
         if put_on is not None:
-            await _enable(sp, put_on)
+            await _enable(sp, *put_on, default_policy_id(*put_on))
         with pytest.raises(YieldToWorker) as parked:
             await _manager(toolsets, resolver, registry).execute(_call("through-call-tool", toolset_id, tool_name, arguments))
     finally:
@@ -587,7 +584,7 @@ def _policy_entity(rego: str, *, enabled: bool = True) -> dict:
 async def _policy_card(tmp_path, name: str, entity: dict) -> dict:
     (tmp_path / name).mkdir()
     # The card diffs against the stored create_toolset policy row; an operator who turned its gate on stored it enabled.
-    return await _card(tmp_path / name, "system", "update_tool_approval_policy", {"id": _PID, "entity": entity}, put_on=_PID)
+    return await _card(tmp_path / name, "system", "update_tool_approval_policy", {"id": _PID, "entity": entity}, put_on=("system", "create_toolset"))
 
 
 async def test_disabling_the_toolset_gate_never_reads_like_a_no_op(tmp_path):
@@ -654,7 +651,7 @@ async def test_call_tool_with_no_context_evaluates_the_gate_like_the_direct_door
 
     sp, _registry, toolsets, _resolver = await _world(tmp_path, "fresh")
     try:
-        await _enable(sp, default_policy_id("system", "create_toolset"))
+        await _enable(sp, "system", "create_toolset", default_policy_id("system", "create_toolset"))
         result = await invoke_one(
             provider=toolsets["system"], tool_name="call_tool", principal=None,
             arguments={"tool": "system__create_toolset", "arguments": {"entity": body}},
@@ -680,7 +677,7 @@ async def test_over_the_mcp_endpoint_an_admin_caller_is_refused_every_gated_writ
     sp, registry, _toolsets, resolver = await _world(tmp_path, "fresh")
     try:
         for ts, tn in {(t, n) for _c, t, n, _a, _g in GATED}:
-            await _enable(sp, default_policy_id(ts, tn))
+            await _enable(sp, ts, tn, default_policy_id(ts, tn))
         deps = ExposureDeps(storage_provider=sp, provider_registry=registry, approval_resolver=resolver)
         scoped = f"{toolset_id}__{tool_name}"
         await update_exposure(enabled=True, allowed_tools=[scoped, "system__create_toolset"], updated_by="admin", deps=deps)

@@ -13,7 +13,7 @@ import pytest
 
 from tests._support.mock_llm import Rule
 from tests._support.runs import (
-    enable_shipped_gate,
+    enable_gate,
     make_local_workspace,
     make_scripted_agent,
     start_agent_session,
@@ -84,9 +84,8 @@ async def test_call_tool_dispatch(authed_client, mock_llm, unique_suffix, tmp_pa
         ],
     )
     wid = await make_local_workspace(authed_client, suffix=unique_suffix, root=tmp_path)
-    # No tool is gated by default (the shipped rows seed disabled); the
-    # park this test proves is put on first, then restored.
-    restore = await enable_shipped_gate(authed_client, "system", "create_agent")
+    # No tool is gated by default; the park this test proves is put on first, then restored.
+    restore = await enable_gate(authed_client, "system", "create_agent")
     try:
         sid = await start_agent_session(authed_client, workspace_id=wid, agent_id=agent["agent_id"])
         # The inner system.create_agent meets the gate the test enabled (audit G6-1): call_tool parks on
@@ -174,9 +173,8 @@ async def test_system_tools_manage_entities(authed_client, mock_llm, unique_suff
         ],
     )
     wid = await make_local_workspace(authed_client, suffix=unique_suffix, root=tmp_path)
-    # system__create_agent is not gated by default; the park this test
-    # proves is put on first, then restored.
-    restore = await enable_shipped_gate(authed_client, "system", "create_agent")
+    # system__create_agent is not gated by default; the park this test proves is put on first, then restored.
+    restore = await enable_gate(authed_client, "system", "create_agent")
     try:
         sid = await start_agent_session(authed_client, workspace_id=wid, agent_id=agent["agent_id"])
         # The call meets the gate the test enabled (audit G6-1): it parks

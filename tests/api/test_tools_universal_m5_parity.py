@@ -52,6 +52,7 @@ from primer.model.principal import Principal
 from primer.model.workspace import Workspace, WorkspaceRuntimeMeta
 from primer.model.tool_approval import ToolApprovalPolicy
 from primer.bootstrap.seed import default_policy_id
+from tests._support.approval_gates import ensure_policy_enabled
 
 MANIFEST_PATH = Path("scripts/data/tools_universal_m0_manifest.json")
 
@@ -304,13 +305,10 @@ async def test_row6_agents_create_lists_both_twins_same_refusal(client, user2, m
     r = await user2.get("/v1/tools/catalogue")
     ids = {item["id"] for item in r.json()["items"]}
     assert {"crud__create_agent", "system__create_agent"} <= ids
-    # No tool is approval-gated by default (the shipped rows seed disabled); the shared
-    # CRUD_TWINS refusal this row proves is put on first, on both twins' rows.
-    policies = mcp.storage_provider.get_storage(ToolApprovalPolicy)
+    # No tool is approval-gated by default; the shared CRUD_TWINS refusal this row proves is put on first, on
+    # both twins' rows.
     for toolset in ("crud", "system"):
-        policy = await policies.get(default_policy_id(toolset, "create_agent"))
-        assert policy is not None and policy.enabled is False
-        await policies.update(policy.model_copy(update={"enabled": True}))
+        await ensure_policy_enabled(mcp.storage_provider, toolset, "create_agent")
     mcp.approval_resolver.invalidate()
     # The shared CRUD_TWINS approval gate applies at call time on both twins:
     # the wire envelope and the audit channel are identical.
@@ -349,8 +347,8 @@ async def test_curated_agent_twins_call_the_same_write_when_the_gate_is_disabled
     policies = app.state.storage_provider.get_storage(ToolApprovalPolicy)
     for toolset in ("crud", "system"):
         policy = await policies.get(default_policy_id(toolset, "create_agent"))
-        assert policy is not None
-        await policies.update(policy.model_copy(update={"enabled": False}))
+        if policy is not None:
+            await policies.update(policy.model_copy(update={"enabled": False}))
     app.state.approval_resolver.invalidate()
     tokens = _set_context(role="user", user_id=await _user_id(user2))
     try:
@@ -452,12 +450,8 @@ async def test_row8_internal_collections_role_floor_and_approval_gate(client, us
         assert call_tool_rejection.get() is None
     finally:
         _reset(toks)
-    # No tool is approval-gated by default (the shipped row seeds disabled); the approval
-    # refusal this row proves is put on first.
-    policies = app.state.storage_provider.get_storage(ToolApprovalPolicy)
-    policy = await policies.get(default_policy_id("internal_collections", "put_config"))
-    assert policy is not None and policy.enabled is False
-    await policies.update(policy.model_copy(update={"enabled": True}))
+    # No tool is approval-gated by default; the approval refusal this row proves is put on first.
+    await ensure_policy_enabled(app.state.storage_provider, "internal_collections", "put_config")
     app.state.approval_resolver.invalidate()
     # The admin caller is visible but the M4 approval gate refuses the call
     # with the existing v1 refusal: no MCP-only continuation.

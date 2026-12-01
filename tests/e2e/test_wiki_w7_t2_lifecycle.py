@@ -21,6 +21,7 @@ import pytest
 
 from tests._support.mock_llm import Rule
 from tests._support.model_profiles import profile_id_for
+from tests._support.runs import enable_gate
 from tests.e2e.test_wiki_w7_t1_lifecycle import (
     _share,
     assistant_text,
@@ -224,6 +225,11 @@ async def test_user_authors_and_runs_agent_and_graph_with_real_approvals(mock_ll
                     await _share(admin, plural, body["id"])
                 response = await admin.post("/v1/setup/seed")
                 assert response.status_code == 200, response.text
+                # No tool is gated by default; every approval this journey proves is real, so the gates it exercises are
+                # put on here. The instance is disposable (its own SQLite under tmp_path), so the rows need no restoring.
+                for toolset, names in (("system", GATED), ("crud", GATED[:4])):
+                    for name in names:
+                        await enable_gate(admin, toolset, name)
                 response = await admin.post("/v1/admin/users", json={"username": "w7-t2-user", "password": "w7-temporary-password-123", "role": "user"})
                 assert response.status_code == 201, response.text
                 uid = response.json()["id"]

@@ -10,12 +10,12 @@ import pytest
 from primer.auth.tokens import sign_session
 from primer.model.except_ import ServerError
 from primer.model.user import User
-from primer.bootstrap.seed import default_policy_id
 from primer.mcp.exposure import ExposureDeps, update_exposure
 from primer.mcp.meta_tools import call_tool, call_tool_rejection
 from primer.mcp.server import current_actor, current_api_token_scopes, current_principal
 from primer.model.principal import Principal
 from primer.model.tool_approval import ToolApprovalPolicy
+from tests._support.approval_gates import ensure_policy_enabled
 
 
 async def person(app, name, role):
@@ -55,11 +55,9 @@ async def test_generated_mcp_write_has_standard_default_gate_and_same_owner_stat
     try:
         arguments = {"scoped_id": "auth__" + action + "_welcome", "arguments": {"body": {"role": "user"}}}
         policies = app.state.storage_provider.get_storage(ToolApprovalPolicy)
-        policy = await policies.get(default_policy_id("auth", action + "_welcome"))
-        assert policy is not None
-        # No tool is approval-gated by default (the seeded row is disabled); the MCP refusal
-        # this test proves is put on first, the way an operator turns a row on.
-        await policies.update(policy.model_copy(update={"enabled": True}))
+        # No tool is approval-gated by default; the MCP refusal this test proves is put on first, the way an
+        # operator turns a row on (the tool's existing policy if any, else a fresh one at the default id).
+        policy = await ensure_policy_enabled(app.state.storage_provider, "auth", action + "_welcome")
         app.state.approval_resolver.invalidate()
         refused = await call_tool(deps, arguments)
         assert refused["ok"] is False and call_tool_rejection.get() == "approval_required"

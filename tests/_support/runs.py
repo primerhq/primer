@@ -323,7 +323,7 @@ async def wait_completed_approving(
     """:func:`wait_completed`, approving every approval gate the session parks on meanwhile; returns the last row and how many gates it approved.
 
     A journey whose scripted agent makes a write whose approval policy is enabled parks on its gate before the write runs (the shipped gate rows
-    seed disabled; ``enable_shipped_gate`` or an operator's own policy is what puts one on). A gate is approved through the respond route with its
+    seed disabled; ``enable_gate`` or an operator's own policy is what puts one on). A gate is approved through the respond route with its
     ``gate_id``; a respond that finds the gate already decided (404, or 409 for a gate replaced meanwhile) is not counted.
 
     A gate is answered once: the poller keeps the gates it answered (``tool_call_id`` with ``gate_id``: the provider id alone repeats across
@@ -360,27 +360,45 @@ async def wait_completed_approving(
     return last, approvals
 
 
-async def enable_shipped_gate(client: httpx.AsyncClient, toolset_id: str, tool_name: str):
-    """Turn the shipped approval policy row of a default-gated tool back on; return an async restore.
+async def enable_gate(client: httpx.AsyncClient, toolset_id: str, tool_name: str):
+    """Turn a tool's approval gate on; return an async restore.
 
-    The shipped rows seed disabled (no tool is approval-gated by default), so a journey that needs the
-    write to park enables the deterministic shipped row (at most one policy per tool: a second row is a
-    conflict, and the operator's own row is restored instead of created) and invalidates the resolver's
-    cache. ``await restore()`` puts the stored row back and invalidates again.
+    No tool is gated by default, so a test that needs the write to park, be refused over MCP, or an approval
+    decided enables the gate itself: the tool's existing policy row, whatever its id and enabled state, is
+    put on with a ``required`` gate, and if no row exists one is created at the default id. The resolver cache
+    is invalidated either way. ``await restore()`` puts the previous row body back (or deletes the created
+    row) and invalidates again.
     """
     from primer.bootstrap.seed import default_policy_id
+    from primer.common.toolset_ids import toolset_id_spellings
 
-    policy_id = default_policy_id(toolset_id, tool_name)
-    got = await client.get(f"/v1/tool_approval_policies/{policy_id}")
-    assert got.status_code == 200, got.text
-    body = got.json()
-    put = await client.put(f"/v1/tool_approval_policies/{policy_id}", json={**body, "enabled": True})
-    assert put.status_code == 200, put.text
-    assert (await client.post("/v1/tool_approval_policies/invalidate")).status_code == 202
+    base = "/v1/tool_approval_policies"
+    listed = await client.get(base, params={"limit": 200})
+    assert listed.status_code == 200, listed.text
+    matches = [
+        row for row in listed.json().get("items", [])
+        if row["tool_name"] == tool_name and row["toolset_id"] in toolset_id_spellings(toolset_id)
+    ]
+    matches.sort(key=lambda row: (row["toolset_id"] != toolset_id, row["id"]))
+    if matches:
+        previous = matches[0]
+        put = await client.put(f"{base}/{previous['id']}", json={**previous, "enabled": True, "approval": {"type": "required"}})
+        assert put.status_code == 200, put.text
+        policy_id, created = previous["id"], False
+    else:
+        policy_id = default_policy_id(toolset_id, tool_name)
+        post = await client.post(base, json={"id": policy_id, "toolset_id": toolset_id, "tool_name": tool_name,
+                                             "enabled": True, "approval": {"type": "required"}})
+        assert post.status_code in (200, 201), post.text
+        previous, created = None, True
+    assert (await client.post(base + "/invalidate")).status_code == 202
 
     async def restore() -> None:
-        await client.put(f"/v1/tool_approval_policies/{policy_id}", json=body)
-        await client.post("/v1/tool_approval_policies/invalidate")
+        if created:
+            await client.delete(f"{base}/{policy_id}")
+        else:
+            await client.put(f"{base}/{policy_id}", json=previous)
+        await client.post(base + "/invalidate")
 
     return restore
 
