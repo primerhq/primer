@@ -37,6 +37,7 @@ _FENCED_RE = re.compile(r"^[ \t]{0,3}(`{3,})([^\n]*)\n(.*?)^[ \t]*\1[ \t]*$", re
 _INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
 
 _CALL_KEYS = {"toolset_id", "tool_name", "arguments"}
+_SCOPED_KEYS = {"tool", "arguments"}
 _DIRECT_KEYS = {"name", "arguments"}
 
 
@@ -84,13 +85,22 @@ def _entry_schemas() -> dict[str, dict[str, Any]]:
     return {entry.scoped_id: entry.tool.args_schema for entry in tool_entries()}
 
 
+def _scoped_split(scoped: str) -> tuple[str, str] | None:
+    """The ``(toolset id, tool name)`` of ``scoped``, split at the LAST ``__`` (a toolset id may contain it); ``None`` when it cannot be split."""
+    head, sep, tail = scoped.rpartition("__")
+    return (head, tail) if sep and head and tail else None
+
+
 def _call_objects() -> Iterator[tuple[str, str, dict[str, Any]]]:
     """(page path, kind, object) for every call example of a json block.
 
     Kind ``call`` is an object that carries the three ``call_tool`` keys as a
-    string toolset id, a string tool name and an argument object; kind
-    ``direct`` is an object whose ``name`` is a scoped id and whose
-    ``arguments`` is an object.
+    string toolset id, a string tool name and an argument object (the shape
+    the pages used to show); kind ``scoped`` is an object whose ``tool`` splits
+    on a ``__`` into a non-empty toolset id and a non-empty tool name (the
+    handler's own split, at the LAST separator, since a toolset id may contain
+    it) and whose ``arguments`` is an object; kind ``direct`` is an object
+    whose ``name`` is a scoped id and whose ``arguments`` is an object.
     """
     for path, page in sorted(repo_wiki().pages.items()):
         if page.kind not in ("guide", "section", "toc", "reference"):
@@ -104,6 +114,13 @@ def _call_objects() -> Iterator[tuple[str, str, dict[str, Any]]]:
                     and isinstance(obj["arguments"], dict)
                 ):
                     yield path, "call", obj
+                elif (
+                    _SCOPED_KEYS <= set(obj)
+                    and isinstance(obj["tool"], str)
+                    and _scoped_split(obj["tool"]) is not None
+                    and isinstance(obj["arguments"], dict)
+                ):
+                    yield path, "scoped", obj
                 elif (
                     _DIRECT_KEYS <= set(obj)
                     and isinstance(obj["name"], str)
@@ -133,6 +150,20 @@ def _invalid_calls() -> list[str]:
                 jsonschema.validate(obj["arguments"], inner)
             except jsonschema.ValidationError as exc:
                 invalid.append(f"{path}: the arguments for {inner_id} do not validate: {exc.message}")
+        elif kind == "scoped":
+            try:
+                jsonschema.validate(obj, schemas["system__call_tool"])
+            except jsonschema.ValidationError as exc:
+                invalid.append(f"{path}: the call_tool wrapper does not validate: {exc.message}")
+                continue
+            inner = schemas.get(obj["tool"])
+            if inner is None:
+                invalid.append(f"{path}: call_tool names the unknown tool {obj['tool']}")
+                continue
+            try:
+                jsonschema.validate(obj["arguments"], inner)
+            except jsonschema.ValidationError as exc:
+                invalid.append(f"{path}: the arguments for {obj['tool']} do not validate: {exc.message}")
         else:
             schema = schemas.get(obj["name"])
             if schema is None:

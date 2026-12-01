@@ -98,7 +98,7 @@ class CollectionActionRule(Rule):
         else:
             self.emit_text = None
             self.emit_tool, self.emit_tool_call_id = "system__call_tool", self.name
-            self.emit_args = {"toolset_id": "collections_api", "tool_name": SPECS[self.name][0], "arguments": self.arguments}
+            self.emit_args = {"tool": f"collections_api__{SPECS[self.name][0]}", "arguments": self.arguments}
         return True
 
 
@@ -448,7 +448,7 @@ def require_evidence(trace: dict, source_sha: str, runbook_hashes: dict) -> None
         calls = [p for row in stage["items"] if "kind" not in row
                  for p in Message.model_validate(row).parts if isinstance(p, ToolCallPart)]
         assert len(calls) == 1 and calls[0].id == name and calls[0].name == "system__call_tool"
-        assert calls[0].arguments == {"toolset_id": "collections_api", "tool_name": operation, "arguments": actions[name]}
+        assert calls[0].arguments == {"tool": f"collections_api__{operation}", "arguments": actions[name]}
         records, answer, result = read_stage(stage["items"], name)
         assert stage["records"] == records and stage["answer"] == answer and stage["result"] == result
         if name in {"reject_enable", "peer_enable", "reader_import"}:

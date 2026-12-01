@@ -6,8 +6,9 @@ the agents or sessions the plan names in it; the bookkeeper flow: survey
 every readable workspace and its sessions' running/parked state via
 ``list_workspaces`` + ``find_sessions``), each pointing at its wiki runbook
 (``runbooks/moderate-a-request``, ``runbooks/workspace-status``). The other
-four seeded agents are unchanged; their v4 rows already equal the current
-definition and are left alone. A row that still equals a previously shipped
+four seeded agents were unchanged in v5 proper; the tool-runner's call_tool
+sentence now names the scoped id, so its row moves to the current one like
+any unedited row. A row that still equals a previously shipped
 definition (the freezes in ``primer.bootstrap.seeded_agents_v1``, now
 including v4) is moved to the current one; an edited row is left as it is.
 

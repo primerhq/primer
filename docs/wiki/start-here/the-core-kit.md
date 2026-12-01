@@ -33,7 +33,7 @@ The five kit tools are called directly by their scoped id.
 The door, shown in its direct form around an inner call: any tool of any toolset you can reach.
 
 ```json
-{"name": "system__call_tool", "arguments": {"toolset_id": "misc", "tool_name": "get_datetime", "arguments": {}}}
+{"name": "system__call_tool", "arguments": {"tool": "misc__get_datetime", "arguments": {}}}
 ```
 
 Reference: [`system__call_tool`](reference/tools/system/call_tool)
@@ -77,7 +77,7 @@ Reference: [`misc__inform_user`](reference/tools/misc/inform_user)
 Everything else goes through the door:
 
 ```json
-{"toolset_id": "crud", "tool_name": "create_agent", "arguments": {"entity": {"description": "A builder agent.", "model": {"profile_id": "my-profile"}}}}
+{"tool": "crud__create_agent", "arguments": {"entity": {"description": "A builder agent.", "model": {"profile_id": "my-profile"}}}}
 ```
 
 ## Gotchas

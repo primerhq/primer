@@ -105,7 +105,7 @@ async def test_call_tool_reaches_the_same_refusal(door, principal: PrincipalRef,
     sp, toolset, _ = door
 
     result = await toolset.call(tool_name="call_tool", ctx=_ctx(principal), arguments={
-        "toolset_id": "system", "tool_name": "create_collection", "arguments": {"entity": {"id": cid, "description": "mine"}}})
+        "tool": "system__create_collection", "arguments": {"entity": {"id": cid, "description": "mine"}}})
 
     assert result.is_error, result.output
     _assert_reserved(result.output, cid)
@@ -121,7 +121,7 @@ async def test_system_call_tool_through_the_tool_manager_is_refused_too(door) ->
     )
 
     part = await mgr.execute(ToolCallPart(id="c1", name="system__call_tool", arguments={
-        "toolset_id": "system", "tool_name": "create_collection", "arguments": {"entity": {"id": "_internal_agents", "description": "x"}}}))
+        "tool": "system__create_collection", "arguments": {"entity": {"id": "_internal_agents", "description": "x"}}}))
 
     assert part.error is True, part.output
     _assert_reserved(part.output, "_internal_agents")

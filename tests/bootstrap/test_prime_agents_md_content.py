@@ -30,7 +30,7 @@ def _invalid_calls(text: str) -> list[str]:
     entries = {entry.scoped_id: entry for entry in tool_entries()}
     invalid: list[str] = []
     for call in _calls(text):
-        scoped = call["toolset_id"] + "__" + call["tool_name"] if "toolset_id" in call else call["name"]
+        scoped = call["tool"] if "tool" in call else call["name"]
         entry = entries.get(scoped)
         if entry is None:
             invalid.append(f"{scoped}: not registered")
@@ -62,7 +62,7 @@ def test_every_tool_it_names_exists():
 
 
 def test_every_call_it_shows_validates_against_the_live_schema():
-    # the five call_tool blocks and the one direct block: resolve the entry (toolset_id + "__" + tool_name, or name),
+    # the five call_tool blocks and the one direct block: resolve the entry (the ``tool`` scoped id, or the ``name``),
     # run jsonschema.Draft202012Validator(entry.tool.args_schema) over "arguments"; no undeclared top-level argument
     assert _invalid_calls(TEXT) == [] and len(_calls(TEXT)) == 6
 

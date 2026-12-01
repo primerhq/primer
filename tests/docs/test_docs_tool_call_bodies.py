@@ -10,7 +10,9 @@ Three shapes of documented call are read:
 * a JSON block with ``{"tool": "<toolset>::<tool>", "arguments": {...}}`` (``channels.md`` and others);
 * the cookbook shape, an inline-code line ``<toolset>::<tool>`` followed immediately by a JSON block, which is the arguments;
 * the wiki shape, a JSON block with ``{"toolset_id": "<toolset>", "tool_name": "<tool>", "arguments": {...}}``: a ``call_tool`` call, the way the
-  ``docs/wiki/`` pages and cookbooks show every call.
+  ``docs/wiki/`` pages and cookbooks used to show every call (the shape is still read: old transcripts and pages spell it);
+* the scoped shape, a JSON block with ``{"tool": "<toolset>__<tool>", "arguments": {...}}``: the ``call_tool`` call the ``docs/wiki/`` pages and
+  cookbooks show since the scoped name (feat/call-tool-scoped-name), split at the LAST ``__`` (a toolset id may contain it).
 
 Every fenced block is paired with its own closing fence whatever its language, so a ``text`` or ``bash`` block cannot hide the calls after it.
 
@@ -65,7 +67,7 @@ def _objects(value: Any):
 
 
 def calls_in(text: str) -> list[Call]:
-    """Every documented call to a tool of a built-in toolset, in the three shapes the docs use."""
+    """Every documented call to a tool of a built-in toolset, in the shapes the docs use."""
     found: list[Call] = []
     for match in _PROSE_CALL.finditer(text):
         try:
@@ -81,8 +83,10 @@ def calls_in(text: str) -> list[Call]:
             continue
         for obj in _objects(block):
             tool = obj.get("tool")
-            if isinstance(tool, str) and "::" in tool and isinstance(obj.get("arguments"), dict):
-                toolset, _, name = tool.partition("::")
+            if isinstance(tool, str) and ("::" in tool or "__" in tool) and isinstance(obj.get("arguments"), dict):
+                # A ``tool`` with the scoped id the wiki shows since the scoped name (feat/call-tool-scoped-name): split at the LAST
+                # separator (a toolset id may contain it), as the ``call_tool`` handler does.
+                toolset, _, name = tool.partition("::") if "::" in tool else tool.rpartition("__")
                 found.append(Call(toolset, name, obj["arguments"]))
             elif (
                 isinstance(obj.get("toolset_id"), str)
@@ -155,6 +159,17 @@ def test_the_call_tool_shape_is_read() -> None:
     )
 
     assert [(c.toolset, c.tool) for c in calls_in(text)] == [("web", "web_search"), ("workspaces", "create_workspace")]
+
+
+def test_the_scoped_id_shape_is_read() -> None:
+    """The wiki's shape since the scoped name: a json object with a ``tool`` scoped id and an ``arguments`` object is a ``call_tool``
+    call, split at the LAST separator (a toolset id may contain it), as the handler does."""
+    text = (
+        '```json\n{"tool": "workspaces__create_workspace", "arguments": {"template_id": "py-base"}}\n```\n'
+        '```json\n{"tool": "a__b__inner_tool", "arguments": {}}\n```\n'
+    )
+
+    assert [(c.toolset, c.tool) for c in calls_in(text)] == [("workspaces", "create_workspace"), ("a__b", "inner_tool")]
 
 
 def test_a_fence_in_another_language_does_not_hide_the_calls_after_it() -> None:

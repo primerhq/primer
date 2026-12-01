@@ -112,7 +112,7 @@ async def test_no_internal_tool_raises_anything_but_a_primer_error_or_a_yield_on
 @pytest.mark.parametrize(
     ("call", "expected_type"),
     [
-        (ToolCallPart(id="c1", name="system__call_tool", arguments={"toolset_id": "harness", "tool_name": "get", "arguments": {}}), "validation-error"),
+        (ToolCallPart(id="c1", name="system__call_tool", arguments={"tool": "harness__get", "arguments": {}}), "validation-error"),
         (ToolCallPart(id="c2", name="crud__list_python_tools", arguments={"id": "ts-1"}), "validation-error"),
     ],
 )

@@ -24,7 +24,7 @@ Every weekday at 09:00 in the trigger's time zone, a scheduled trigger starts a 
 Store the agent with `system__create_agent`. The workspace file tools compose onto the agent automatically when a session attaches to the workspace; the rest comes from its `tools` list.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_agent", "arguments": {"entity": {"id": "log-summariser", "description": "Summarises yesterday's workspace logs every weekday", "model": {"profile_id": "anthropic-1--claude-sonnet-4-6"}, "system_prompt": ["Read the log files under logs/ that changed in the 24 hours before now. Write a short summary grouped by area of the system, with errors and repeated failures flagged."], "tools": ["misc__get_datetime"]}}}
+{"tool": "system__create_agent", "arguments": {"entity": {"id": "log-summariser", "description": "Summarises yesterday's workspace logs every weekday", "model": {"profile_id": "anthropic-1--claude-sonnet-4-6"}, "system_prompt": ["Read the log files under logs/ that changed in the 24 hours before now. Write a short summary grouped by area of the system, with errors and repeated failures flagged."], "tools": ["misc__get_datetime"]}}}
 ```
 
 Response:
@@ -40,7 +40,7 @@ The call parks for approval in a session. The agent reads the current date with 
 Store a reusable materialisation recipe with `workspaces__create_workspace_template`.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace_template", "arguments": {"entity": {"id": "log-reader", "description": "Log workspace for the weekday summariser", "provider_id": "local-1", "backend": {"kind": "local"}}}}
+{"tool": "workspaces__create_workspace_template", "arguments": {"entity": {"id": "log-reader", "description": "Log workspace for the weekday summariser", "provider_id": "local-1", "backend": {"kind": "local"}}}}
 ```
 
 Response:
@@ -56,7 +56,7 @@ A local backend runs on the server itself; it has no image and no size. A file w
 Build the live workspace from the template with `workspaces__create_workspace`.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace", "arguments": {"id": "ws-logs", "template_id": "log-reader"}}
+{"tool": "workspaces__create_workspace", "arguments": {"id": "ws-logs", "template_id": "log-reader"}}
 ```
 
 Response:
@@ -72,7 +72,7 @@ Response:
 Create the trigger with `trigger__create` and a `scheduled` config: a five-field cron read in an explicit time zone.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "create", "arguments": {"slug": "weekday-log-digest", "name": "Weekday log digest", "config": {"kind": "scheduled", "cron": "0 9 * * 1-5", "timezone": "Europe/London", "catchup": "one"}}}
+{"tool": "trigger__create", "arguments": {"slug": "weekday-log-digest", "name": "Weekday log digest", "config": {"kind": "scheduled", "cron": "0 9 * * 1-5", "timezone": "Europe/London", "catchup": "one"}}}
 ```
 
 Response:
@@ -88,7 +88,7 @@ Response:
 Say what each fire does with `trigger__create_subscription`: start a fresh session of the agent. The rendered `payload_template` is the session's first message.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "create_subscription", "arguments": {"trigger_id": "tr-9d3f0a1b2c4e", "config": {"kind": "agent_fresh_session", "workspace_id": "ws-logs", "agent_id": "log-summariser"}, "payload_template": "Summarise yesterday's logs. The fire ran at {{ fired_at }}. Read the files under logs/ in the workspace, cover the 24 hours before this fire, and end with the summary as your final answer.", "parallelism": "skip"}}
+{"tool": "trigger__create_subscription", "arguments": {"trigger_id": "tr-9d3f0a1b2c4e", "config": {"kind": "agent_fresh_session", "workspace_id": "ws-logs", "agent_id": "log-summariser"}, "payload_template": "Summarise yesterday's logs. The fire ran at {{ fired_at }}. Read the files under logs/ in the workspace, cover the 24 hours before this fire, and end with the summary as your final answer.", "parallelism": "skip"}}
 ```
 
 Response:
@@ -104,7 +104,7 @@ A trigger-fired session is autonomous: it ends after its turn. `parallelism` `sk
 Run the dispatch while you wait with `trigger__fire_now`, as the console's Fire now does.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "fire_now", "arguments": {"id": "tr-9d3f0a1b2c4e"}}
+{"tool": "trigger__fire_now", "arguments": {"id": "tr-9d3f0a1b2c4e"}}
 ```
 
 Response:
@@ -120,7 +120,7 @@ Response:
 Enumerate the sessions on the workspace with `workspaces__list_workspace_sessions`.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "list_workspace_sessions", "arguments": {"workspace_id": "ws-logs"}}
+{"tool": "workspaces__list_workspace_sessions", "arguments": {"workspace_id": "ws-logs"}}
 ```
 
 Response:
@@ -136,7 +136,7 @@ The fired session also carries `trigger_id`, `subscription_id`, `fire_id` and `f
 Read one session's state with `workspaces__get_workspace_session`; it answers `{info, status}`.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "get_workspace_session", "arguments": {"workspace_id": "ws-logs", "session_id": "sess-8f2a1c6d4e90"}}
+{"tool": "workspaces__get_workspace_session", "arguments": {"workspace_id": "ws-logs", "session_id": "sess-8f2a1c6d4e90"}}
 ```
 
 Response:

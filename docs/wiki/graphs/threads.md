@@ -30,7 +30,7 @@ Graph runs in sessions do not write threads. A graph session, and a graph starte
 `system__find_graph_threads` filters rows by field; this one keeps the runs of one graph that ended `failed`. A run the cap stopped ended `max_iterations_exceeded` instead: filter on that value to find those.
 
 ```json
-{"toolset_id": "system", "tool_name": "find_graph_threads", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "predicate", "left": {"kind": "field", "name": "graph_id"}, "op": "=", "right": {"kind": "value", "value": "triage-and-route"}}, "op": "and", "right": {"kind": "predicate", "left": {"kind": "field", "name": "ended_reason"}, "op": "=", "right": {"kind": "value", "value": "failed"}}}}}
+{"tool": "system__find_graph_threads", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "predicate", "left": {"kind": "field", "name": "graph_id"}, "op": "=", "right": {"kind": "value", "value": "triage-and-route"}}, "op": "and", "right": {"kind": "predicate", "left": {"kind": "field", "name": "ended_reason"}, "op": "=", "right": {"kind": "value", "value": "failed"}}}}}
 ```
 
 Reference: [`system__find_graph_threads`](reference/tools/system/find_graph_threads)
@@ -39,7 +39,7 @@ Reference: [`system__find_graph_threads`](reference/tools/system/find_graph_thre
 `system__list_graph_threads` pages through every row.
 
 ```json
-{"toolset_id": "system", "tool_name": "list_graph_threads", "arguments": {"limit": 20}}
+{"tool": "system__list_graph_threads", "arguments": {"limit": 20}}
 ```
 
 Reference: [`system__list_graph_threads`](reference/tools/system/list_graph_threads)
@@ -48,7 +48,7 @@ Reference: [`system__list_graph_threads`](reference/tools/system/list_graph_thre
 `system__get_graph_thread` returns one row whole, with its `node_states`.
 
 ```json
-{"toolset_id": "system", "tool_name": "get_graph_thread", "arguments": {"id": "gt-5b1e09c4d7a2"}}
+{"tool": "system__get_graph_thread", "arguments": {"id": "gt-5b1e09c4d7a2"}}
 ```
 
 Reference: [`system__get_graph_thread`](reference/tools/system/get_graph_thread)
@@ -57,7 +57,7 @@ Reference: [`system__get_graph_thread`](reference/tools/system/get_graph_thread)
 `system__delete_graph_thread` removes the row.
 
 ```json
-{"toolset_id": "system", "tool_name": "delete_graph_thread", "arguments": {"id": "gt-5b1e09c4d7a2"}}
+{"tool": "system__delete_graph_thread", "arguments": {"id": "gt-5b1e09c4d7a2"}}
 ```
 
 Reference: [`system__delete_graph_thread`](reference/tools/system/delete_graph_thread)
@@ -66,7 +66,7 @@ Reference: [`system__delete_graph_thread`](reference/tools/system/delete_graph_t
 `system__create_graph_thread` stores a new row. The `id` is optional: omitted, the server assigns `gt-<hex>`. A given id is used as it is.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_graph_thread", "arguments": {"entity": {"id": "gt-nightly-2026-10-24", "graph_id": "triage-and-route", "title": "Nightly triage", "created_at": "2026-10-24T02:00:00Z", "last_activity_at": "2026-10-24T02:00:00Z"}}}
+{"tool": "system__create_graph_thread", "arguments": {"entity": {"id": "gt-nightly-2026-10-24", "graph_id": "triage-and-route", "title": "Nightly triage", "created_at": "2026-10-24T02:00:00Z", "last_activity_at": "2026-10-24T02:00:00Z"}}}
 ```
 
 Reference: [`system__create_graph_thread`](reference/tools/system/create_graph_thread)
@@ -75,7 +75,7 @@ Reference: [`system__create_graph_thread`](reference/tools/system/create_graph_t
 `system__update_graph_thread` replaces the whole row: send every field you want to keep.
 
 ```json
-{"toolset_id": "system", "tool_name": "update_graph_thread", "arguments": {"id": "gt-nightly-2026-10-24", "entity": {"id": "gt-nightly-2026-10-24", "graph_id": "triage-and-route", "title": "Nightly triage", "created_at": "2026-10-24T02:00:00Z", "last_activity_at": "2026-10-24T02:04:10Z", "iteration": 3, "status": "ended", "ended_reason": "completed"}}}
+{"tool": "system__update_graph_thread", "arguments": {"id": "gt-nightly-2026-10-24", "entity": {"id": "gt-nightly-2026-10-24", "graph_id": "triage-and-route", "title": "Nightly triage", "created_at": "2026-10-24T02:00:00Z", "last_activity_at": "2026-10-24T02:04:10Z", "iteration": 3, "status": "ended", "ended_reason": "completed"}}}
 ```
 
 Reference: [`system__update_graph_thread`](reference/tools/system/update_graph_thread)

@@ -82,37 +82,37 @@ Some things are not shared like your own entities: an admin decides who may **us
 Read who an agent is shared with:
 
 ```json
-{"toolset_id": "system", "tool_name": "get_entity_access", "arguments": {"kind": "agent", "id": "agent-3f9a1c8d"}}
+{"tool": "system__get_entity_access", "arguments": {"kind": "agent", "id": "agent-3f9a1c8d"}}
 ```
 
 Find a user to share with:
 
 ```json
-{"toolset_id": "system", "tool_name": "lookup_users", "arguments": {"q": "ali"}}
+{"tool": "system__lookup_users", "arguments": {"q": "ali"}}
 ```
 
 Share the agent with that user at `read`, keeping yourself as owner:
 
 ```json
-{"toolset_id": "system", "tool_name": "set_entity_access", "arguments": {"kind": "agent", "id": "agent-3f9a1c8d", "owners": ["user-1"], "grants": {"user-2": "read"}, "rev": 0}}
+{"tool": "system__set_entity_access", "arguments": {"kind": "agent", "id": "agent-3f9a1c8d", "owners": ["user-1"], "grants": {"user-2": "read"}, "rev": 0}}
 ```
 
 Share a collection with a teammate who may edit its documents:
 
 ```json
-{"toolset_id": "system", "tool_name": "set_entity_access", "arguments": {"kind": "collection", "id": "kb-onboarding", "owners": ["user-1"], "grants": {"user-2": "full"}, "rev": 0}}
+{"tool": "system__set_entity_access", "arguments": {"kind": "collection", "id": "kb-onboarding", "owners": ["user-1"], "grants": {"user-2": "full"}, "rev": 0}}
 ```
 
 Share your default workspace with that user at `full`, so they can steer its sessions:
 
 ```json
-{"toolset_id": "system", "tool_name": "set_entity_access", "arguments": {"kind": "workspace", "id": "ws-user-1", "owners": ["user-1"], "grants": {"user-2": "full"}, "rev": 0}}
+{"tool": "system__set_entity_access", "arguments": {"kind": "workspace", "id": "ws-user-1", "owners": ["user-1"], "grants": {"user-2": "full"}, "rev": 0}}
 ```
 
 Make two tools of a toolset public without sharing the rest:
 
 ```json
-{"toolset_id": "system", "tool_name": "set_entity_access", "arguments": {"kind": "toolset", "id": "toolset-9", "owners": ["user-1"], "public_tools": ["lookup", "summarise"], "rev": 2}}
+{"tool": "system__set_entity_access", "arguments": {"kind": "toolset", "id": "toolset-9", "owners": ["user-1"], "public_tools": ["lookup", "summarise"], "rev": 2}}
 ```
 
 ## Gotchas

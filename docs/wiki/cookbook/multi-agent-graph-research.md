@@ -26,25 +26,25 @@ Why `verdict` is its own step: a `json_path` router reads only a node's `parsed`
 Create each role with `system__create_agent`. The researcher searches and reads the web:
 
 ```json
-{"toolset_id": "system", "tool_name": "create_agent", "arguments": {"entity": {"id": "researcher", "description": "Finds authoritative sources for a research question.", "system_prompt": ["Find authoritative sources for the question. Return a list of source URLs with short summaries. If the input lists sources that failed validation, treat them as off-limits and do not propose them again."], "model": {"profile_id": "anthropic-1--claude-sonnet-4-6"}, "tools": ["web__web_search", "web__web_fetch"]}}}
+{"tool": "system__create_agent", "arguments": {"entity": {"id": "researcher", "description": "Finds authoritative sources for a research question.", "system_prompt": ["Find authoritative sources for the question. Return a list of source URLs with short summaries. If the input lists sources that failed validation, treat them as off-limits and do not propose them again."], "model": {"profile_id": "anthropic-1--claude-sonnet-4-6"}, "tools": ["web__web_search", "web__web_fetch"]}}}
 ```
 
 The fact-checker searches the collection that step 2 creates:
 
 ```json
-{"toolset_id": "system", "tool_name": "create_agent", "arguments": {"entity": {"id": "fact-checker", "description": "Checks research sources against the internal-knowledge collection.", "system_prompt": ["For each source in the input, search the internal-knowledge collection for contradictions. Say which sources hold up and which are contradicted or cannot be verified, with a line of evidence each. Plain text."], "model": {"profile_id": "anthropic-1--claude-sonnet-4-6"}, "tools": ["collections__search", "collections__read_document"]}}}
+{"tool": "system__create_agent", "arguments": {"entity": {"id": "fact-checker", "description": "Checks research sources against the internal-knowledge collection.", "system_prompt": ["For each source in the input, search the internal-knowledge collection for contradictions. Say which sources hold up and which are contradicted or cannot be verified, with a line of evidence each. Plain text."], "model": {"profile_id": "anthropic-1--claude-sonnet-4-6"}, "tools": ["collections__search", "collections__read_document"]}}}
 ```
 
 The verdict agent gets no tools. Its graph node has a `response_format`, and such a node is offered none:
 
 ```json
-{"toolset_id": "system", "tool_name": "create_agent", "arguments": {"entity": {"id": "verdict", "description": "Turns fact-check findings into a JSON verdict on each source.", "system_prompt": ["Read the fact-checker's findings. Reply with JSON only, no prose: {\"good_sources\": [the sources that hold up], \"bad_sources\": [the sources that were contradicted or could not be verified]}. Use empty lists where none apply."], "model": {"profile_id": "anthropic-1--claude-sonnet-4-6"}, "tools": []}}}
+{"tool": "system__create_agent", "arguments": {"entity": {"id": "verdict", "description": "Turns fact-check findings into a JSON verdict on each source.", "system_prompt": ["Read the fact-checker's findings. Reply with JSON only, no prose: {\"good_sources\": [the sources that hold up], \"bad_sources\": [the sources that were contradicted or could not be verified]}. Use empty lists where none apply."], "model": {"profile_id": "anthropic-1--claude-sonnet-4-6"}, "tools": []}}}
 ```
 
 The writer needs no tools either:
 
 ```json
-{"toolset_id": "system", "tool_name": "create_agent", "arguments": {"entity": {"id": "writer", "description": "Writes a short research report from validated sources.", "system_prompt": ["Write a 500-word report that answers the question and cites only the validated sources passed in. Use plain Markdown."], "model": {"profile_id": "anthropic-1--claude-sonnet-4-6"}, "tools": []}}}
+{"tool": "system__create_agent", "arguments": {"entity": {"id": "writer", "description": "Writes a short research report from validated sources.", "system_prompt": ["Write a 500-word report that answers the question and cites only the validated sources passed in. Use plain Markdown."], "model": {"profile_id": "anthropic-1--claude-sonnet-4-6"}, "tools": []}}}
 ```
 
 Each call answers the stored agent. The ids are the `agent_id` values of step 3.
@@ -54,7 +54,7 @@ Each call answers the stored agent. The ids are the `agent_id` values of step 3.
 Create the collection the fact-checker reads with `system__create_collection`:
 
 ```json
-{"toolset_id": "system", "tool_name": "create_collection", "arguments": {"entity": {"id": "internal-knowledge", "description": "Known-good reference material for fact-checking research sources."}}}
+{"tool": "system__create_collection", "arguments": {"entity": {"id": "internal-knowledge", "description": "Known-good reference material for fact-checking research sources."}}}
 ```
 
 Response:
@@ -70,7 +70,7 @@ With no `search` block the collection is grep-only: `collections__search` in `au
 Store the graph with `system__create_graph`:
 
 ```json
-{"toolset_id": "system", "tool_name": "create_graph", "arguments": {
+{"tool": "system__create_graph", "arguments": {
   "entity": {
     "id": "research-pipeline",
     "description": "researcher, fact-checker, verdict, writer",
@@ -128,7 +128,7 @@ The conditional edge sends the run back to `researcher` while the verdict's `bad
 Read it back with `system__get_graph`:
 
 ```json
-{"toolset_id": "system", "tool_name": "get_graph", "arguments": {"id": "research-pipeline"}}
+{"tool": "system__get_graph", "arguments": {"id": "research-pipeline"}}
 ```
 
 Response:
@@ -144,7 +144,7 @@ Check the nodes, the conditional edge and `max_iterations`. Saving does not prov
 Create a workspace for the run with `workspaces__create_workspace`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace", "arguments": {"id": "slo-research", "template_id": "py-base"}}
+{"tool": "workspaces__create_workspace", "arguments": {"id": "slo-research", "template_id": "py-base"}}
 ```
 
 Response:
@@ -160,7 +160,7 @@ The row starts `pending` and is usable at once. Thread its `id` into the next st
 Bind a session to the graph and pass the question with `workspaces__create_workspace_session`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace_session", "arguments": {"workspace_id": "slo-research", "binding": {"kind": "graph", "graph_id": "research-pipeline"}, "graph_input": {"question": "How did the SLO methodology evolve from 2018 to 2025?"}}}
+{"tool": "workspaces__create_workspace_session", "arguments": {"workspace_id": "slo-research", "binding": {"kind": "graph", "graph_id": "research-pipeline"}, "graph_input": {"question": "How did the SLO methodology evolve from 2018 to 2025?"}}}
 ```
 
 Response:
@@ -176,7 +176,7 @@ Pass the question as `graph_input.question`. The templates read `initial_input.q
 Read the session with `workspaces__get_workspace_session`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "get_workspace_session", "arguments": {"workspace_id": "slo-research", "session_id": "sess-5d1e9a"}}
+{"tool": "workspaces__get_workspace_session", "arguments": {"workspace_id": "slo-research", "session_id": "sess-5d1e9a"}}
 ```
 
 Response:

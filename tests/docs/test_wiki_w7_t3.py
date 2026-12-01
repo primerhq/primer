@@ -33,6 +33,11 @@ def calls(path):
     return [json.loads(block) for block in re.findall(r"```json\n(.*?)\n```", repo_wiki().pages[path].body, re.S)]
 
 
+def _name(call: dict) -> str:
+    """The bare tool name a ``call_tool`` envelope runs (its ``tool`` scoped id after the last ``__``)."""
+    return call["tool"].rsplit("__", 1)[1]
+
+
 @pytest.mark.parametrize("path", FLOWS)
 def test_t3_runbooks_follow_conventions_and_link_every_exact_tool(path):
     pages = repo_wiki().pages
@@ -56,7 +61,7 @@ def test_all_worked_meta_calls_and_inner_arguments_match_current_schemas(path):
     described = set()
     for call in calls(path):
         jsonschema.validate(call, entries["system__call_tool"].tool.args_schema)
-        scoped = call["toolset_id"] + "__" + call["tool_name"]
+        scoped = call["tool"]
         assert scoped in FLOWS[path]
         jsonschema.validate(call["arguments"], entries[scoped].tool.args_schema)
         seen.add(scoped)
@@ -80,7 +85,7 @@ def test_role_floor_and_shipped_gate_are_pinned_per_exact_tool(scoped):
 
 
 def test_search_body_has_no_client_lifecycle_state_and_is_not_a_provider_create():
-    worked = next(c["arguments"]["body"] for c in calls("runbooks/enable-collection-search") if c["tool_name"] == "enable_collection_search")
+    worked = next(c["arguments"]["body"] for c in calls("runbooks/enable-collection-search") if _name(c) == "enable_collection_search")
     body = _SearchEnableBody.model_validate(worked)
     assert body.embedder.provider_id == "team-embedder" and body.embedder.model == "team-embedding"
     assert body.vector_store_provider_id == "team-ssp" and body.cross_encoder is None
@@ -89,7 +94,7 @@ def test_search_body_has_no_client_lifecycle_state_and_is_not_a_provider_create(
 
 
 def test_zip_example_decodes_to_actual_utf8_tree_content_and_uses_generated_multipart_shape():
-    worked = next(c["arguments"] for c in calls("runbooks/ingest-a-knowledge-base") if c["tool_name"] == "import_collection_zip")
+    worked = next(c["arguments"] for c in calls("runbooks/ingest-a-knowledge-base") if _name(c) == "import_collection_zip")
     raw = base64.b64decode(worked["body"]["file"], validate=True)
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         assert z.namelist() == ["Guides/Oncall.md"]

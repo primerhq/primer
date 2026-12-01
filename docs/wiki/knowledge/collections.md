@@ -29,7 +29,7 @@ A collection is a named tree of documents, optionally searchable by meaning. Thi
 `system__list_collections` pages the Collection rows.
 
 ```json
-{"toolset_id": "system", "tool_name": "list_collections", "arguments": {"offset": 0, "limit": 20}}
+{"tool": "system__list_collections", "arguments": {"offset": 0, "limit": 20}}
 ```
 
 Reference: [`system__list_collections`](reference/tools/system/list_collections)
@@ -38,7 +38,7 @@ Reference: [`system__list_collections`](reference/tools/system/list_collections)
 `system__get_collection` fetches a row by id and returns the full entity.
 
 ```json
-{"toolset_id": "system", "tool_name": "get_collection", "arguments": {"id": "kb-1"}}
+{"tool": "system__get_collection", "arguments": {"id": "kb-1"}}
 ```
 
 Reference: [`system__get_collection`](reference/tools/system/get_collection)
@@ -47,7 +47,7 @@ Reference: [`system__get_collection`](reference/tools/system/get_collection)
 `system__create_collection` stores a new row from the full `entity` body; the `id` is optional and must be unique.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_collection", "arguments": {"entity": {"id": "kb-1", "description": "Engineering on-call runbooks"}}}
+{"tool": "system__create_collection", "arguments": {"entity": {"id": "kb-1", "description": "Engineering on-call runbooks"}}}
 ```
 
 Reference: [`system__create_collection`](reference/tools/system/create_collection)
@@ -56,7 +56,7 @@ Reference: [`system__create_collection`](reference/tools/system/create_collectio
 `system__update_collection` replaces the whole row; send the `id` and the full entity you read first.
 
 ```json
-{"toolset_id": "system", "tool_name": "update_collection", "arguments": {"id": "kb-1", "entity": {"id": "kb-1", "description": "Engineering on-call runbooks"}}}
+{"tool": "system__update_collection", "arguments": {"id": "kb-1", "entity": {"id": "kb-1", "description": "Engineering on-call runbooks"}}}
 ```
 
 Reference: [`system__update_collection`](reference/tools/system/update_collection)
@@ -65,7 +65,7 @@ Reference: [`system__update_collection`](reference/tools/system/update_collectio
 `system__delete_collection` removes the row, its documents, their content and its vector chunks.
 
 ```json
-{"toolset_id": "system", "tool_name": "delete_collection", "arguments": {"id": "kb-1"}}
+{"tool": "system__delete_collection", "arguments": {"id": "kb-1"}}
 ```
 
 Reference: [`system__delete_collection`](reference/tools/system/delete_collection)
@@ -74,7 +74,7 @@ Reference: [`system__delete_collection`](reference/tools/system/delete_collectio
 `system__find_collections` matches rows by a predicate tree; a `predicate` of null matches all rows.
 
 ```json
-{"toolset_id": "system", "tool_name": "find_collections", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "id"}, "op": "=", "right": {"kind": "value", "value": "kb-1"}}}}
+{"tool": "system__find_collections", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "id"}, "op": "=", "right": {"kind": "value", "value": "kb-1"}}}}
 ```
 
 Reference: [`system__find_collections`](reference/tools/system/find_collections)
@@ -83,7 +83,7 @@ Reference: [`system__find_collections`](reference/tools/system/find_collections)
 `system__refresh_collection` re-embeds every document; today a stub that answers `type=not-implemented` until the SearchService ingestion pipeline lands.
 
 ```json
-{"toolset_id": "system", "tool_name": "refresh_collection", "arguments": {"collection_id": "kb-1"}}
+{"tool": "system__refresh_collection", "arguments": {"collection_id": "kb-1"}}
 ```
 
 Reference: [`system__refresh_collection`](reference/tools/system/refresh_collection)

@@ -20,7 +20,7 @@ One or two sentences: the result, and who it is for.
 One sentence on what the call does, then the call:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace", "arguments": {"template_id": "py-base"}}
+{"tool": "workspaces__create_workspace", "arguments": {"template_id": "py-base"}}
 ```
 
 Response:

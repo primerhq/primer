@@ -44,7 +44,7 @@ Four read-only tools tell you what a session is doing: `workspaces__list_workspa
 One page of the workspace's sessions, with the total count.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "list_workspace_sessions", "arguments": {"workspace_id": "ws-docs", "limit": 20, "offset": 0}}
+{"tool": "workspaces__list_workspace_sessions", "arguments": {"workspace_id": "ws-docs", "limit": 20, "offset": 0}}
 ```
 
 Reference: [`workspaces__list_workspace_sessions`](reference/tools/workspaces/list_workspace_sessions)
@@ -53,7 +53,7 @@ Reference: [`workspaces__list_workspace_sessions`](reference/tools/workspaces/li
 The status, the end reason and the last turn's failure, if any.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "get_workspace_session", "arguments": {"workspace_id": "ws-docs", "session_id": "sess-3f9a1c8d2b7e"}}
+{"tool": "workspaces__get_workspace_session", "arguments": {"workspace_id": "ws-docs", "session_id": "sess-3f9a1c8d2b7e"}}
 ```
 
 Reference: [`workspaces__get_workspace_session`](reference/tools/workspaces/get_workspace_session)
@@ -62,13 +62,13 @@ Reference: [`workspaces__get_workspace_session`](reference/tools/workspaces/get_
 Only the records after the last `seq` you saw.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "read_workspace_session_messages", "arguments": {"workspace_id": "ws-docs", "session_id": "sess-3f9a1c8d2b7e", "after_seq": 42}}
+{"tool": "workspaces__read_workspace_session_messages", "arguments": {"workspace_id": "ws-docs", "session_id": "sess-3f9a1c8d2b7e", "after_seq": 42}}
 ```
 
 Read the newest records instead:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "read_workspace_session_messages", "arguments": {"workspace_id": "ws-docs", "session_id": "sess-3f9a1c8d2b7e", "tail": true, "limit": 20}}
+{"tool": "workspaces__read_workspace_session_messages", "arguments": {"workspace_id": "ws-docs", "session_id": "sess-3f9a1c8d2b7e", "tail": true, "limit": 20}}
 ```
 
 Reference: [`workspaces__read_workspace_session_messages`](reference/tools/workspaces/read_workspace_session_messages)
@@ -77,7 +77,7 @@ Reference: [`workspaces__read_workspace_session_messages`](reference/tools/works
 The tool calls of one session, waiting up to 10 seconds when nothing is new. Pass the returned `next_cursor` as `cursor` next time.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "workspace_tap", "arguments": {"workspace_id": "ws-docs", "selector": {"sessions": {"left": {"kind": "field", "name": "id"}, "op": "=", "right": {"kind": "value", "value": "sess-3f9a1c8d2b7e"}}, "events": {"left": {"kind": "field", "name": "class"}, "op": "=", "right": {"kind": "value", "value": "tool_call"}}}, "limit": 50, "wait_seconds": 10}}
+{"tool": "workspaces__workspace_tap", "arguments": {"workspace_id": "ws-docs", "selector": {"sessions": {"left": {"kind": "field", "name": "id"}, "op": "=", "right": {"kind": "value", "value": "sess-3f9a1c8d2b7e"}}, "events": {"left": {"kind": "field", "name": "class"}, "op": "=", "right": {"kind": "value", "value": "tool_call"}}}, "limit": 50, "wait_seconds": 10}}
 ```
 
 Reference: [`workspaces__workspace_tap`](reference/tools/workspaces/workspace_tap)

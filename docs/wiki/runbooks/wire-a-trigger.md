@@ -14,17 +14,17 @@ Wire an owned trigger to a readable responder in a separate workspace, prove the
 Confirm an existing non-default workspace you can write and a responder you may use. Create a missing prerequisite through [manage a workspace](runbooks/manage-a-workspace) or [create an agent](runbooks/create-an-agent); do not guess ids or alter the default workspace. Read [`workspaces__get_workspace`](reference/tools/workspaces/get_workspace) and [`system__get_agent`](reference/tools/system/get_agent).
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "get_workspace", "arguments": {"id": "team-work"}}
+{"tool": "workspaces__get_workspace", "arguments": {"id": "team-work"}}
 ```
 
 ```json
-{"toolset_id": "system", "tool_name": "get_agent", "arguments": {"id": "team-helper"}}
+{"tool": "system__get_agent", "arguments": {"id": "team-helper"}}
 ```
 
 Read live policy with [`system__describe_tool`](reference/tools/system/describe_tool) for every write. Create, update and delete of the trigger ship required gates; subscription writes and fire_now ship no gate. Policy can be retuned. These defaults are not permission to bypass a parked call through another surface.
 
 ```json
-{"toolset_id": "system", "tool_name": "describe_tool", "arguments": {"toolset_id": "trigger", "tool_name": "create"}}
+{"tool": "system__describe_tool", "arguments": {"toolset_id": "trigger", "tool_name": "create"}}
 ```
 
 ## Roles and gates
@@ -48,19 +48,19 @@ The approval card shows the exact create config or the named row and update/dele
 1. Choose the source. The worked source is delayed with a confirmed far-future instant so the manual acceptance fire cannot race its clock. Replace the example time deliberately before a real scheduled use. Creating the source alone delivers nothing.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "create", "arguments": {"slug": "team-reminder", "name": "Team reminder", "config": {"kind": "delayed", "fire_at": "2099-01-01T09:00:00Z"}}}
+{"tool": "trigger__create", "arguments": {"slug": "team-reminder", "name": "Team reminder", "config": {"kind": "delayed", "fire_at": "2099-01-01T09:00:00Z"}}}
 ```
 
 For a recurring source instead, use a valid cron, IANA timezone and explicit catchup policy. A kind cannot be changed later; create a different trigger. Delayed/scheduled configs reject interactive.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "create", "arguments": {"slug": "team-weekday", "name": "Weekday reminder", "config": {"kind": "scheduled", "cron": "0 9 * * 1-5", "timezone": "Asia/Dubai", "catchup": "one"}}}
+{"tool": "trigger__create", "arguments": {"slug": "team-weekday", "name": "Weekday reminder", "config": {"kind": "scheduled", "cron": "0 9 * * 1-5", "timezone": "Asia/Dubai", "catchup": "one"}}}
 ```
 
 For a webhook source, omit token: the server mints it. The owner or an admin can read the real credential; another reader sees a mask. Keep the URL/token private, never reuse the mask, and provision an optional HMAC secret privately before giving an outside sender access. A webhook URL is a credential, not a logged-in user. See [webhook requests and signatures](triggers/fire-now). This runbook's manual delayed-source proof does not prove an external webhook sender or a clock tick.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "create", "arguments": {"slug": "team-webhook", "name": "Team webhook", "config": {"kind": "webhook"}}}
+{"tool": "trigger__create", "arguments": {"slug": "team-webhook", "name": "Team webhook", "config": {"kind": "webhook"}}}
 ```
 
 Channel sources require the actual provider/room, event matcher and listener activation in [onboard a channel](runbooks/onboard-a-channel); do not use this non-channel subscription example as a channel binding.
@@ -68,33 +68,33 @@ Channel sources require the actual provider/room, event matcher and listener act
 2. Retain the returned opaque trigger id, not its slug. Reread it with [`trigger__get`](reference/tools/trigger/get), and check its config, enabled flag, owner and access. [`trigger__list`](reference/tools/trigger/list) lists only visible triggers.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "get", "arguments": {"id": "tr-42"}}
+{"tool": "trigger__get", "arguments": {"id": "tr-42"}}
 ```
 
 ```json
-{"toolset_id": "trigger", "tool_name": "list", "arguments": {"kind": "delayed"}}
+{"tool": "trigger__list", "arguments": {"kind": "delayed"}}
 ```
 
 3. Create the delivery initially disabled, inspect it, then enable it. The subscription write is ungated by default, but requires full on the trigger and target. The fresh session runs as the saved subscription owner, capped by the trigger owner's current role; approval never substitutes the approver's authority. The rendered fire context becomes its actual initial instructions.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "create_subscription", "arguments": {"trigger_id": "tr-42", "config": {"kind": "agent_fresh_session", "workspace_id": "team-work", "agent_id": "team-helper"}, "payload_template": "Report fire {{ fire_id }} from {{ trigger_id }}.", "parallelism": "queue", "enabled": false}}
+{"tool": "trigger__create_subscription", "arguments": {"trigger_id": "tr-42", "config": {"kind": "agent_fresh_session", "workspace_id": "team-work", "agent_id": "team-helper"}, "payload_template": "Report fire {{ fire_id }} from {{ trigger_id }}.", "parallelism": "queue", "enabled": false}}
 ```
 
 Read the returned subscription id with [`trigger__get_subscription`](reference/tools/trigger/get_subscription) and compare it with [`trigger__list_subscriptions`](reference/tools/trigger/list_subscriptions).
 
 ```json
-{"toolset_id": "trigger", "tool_name": "get_subscription", "arguments": {"trigger_id": "tr-42", "subscription_id": "sb-42"}}
+{"tool": "trigger__get_subscription", "arguments": {"trigger_id": "tr-42", "subscription_id": "sb-42"}}
 ```
 
 ```json
-{"toolset_id": "trigger", "tool_name": "list_subscriptions", "arguments": {"trigger_id": "tr-42"}}
+{"tool": "trigger__list_subscriptions", "arguments": {"trigger_id": "tr-42"}}
 ```
 
 An enabled trigger with no enabled subscriptions can report a fire_id and zero deliveries. That is not a worker answer. Enable the exact inspected subscription with [`trigger__update_subscription`](reference/tools/trigger/update_subscription).
 
 ```json
-{"toolset_id": "trigger", "tool_name": "update_subscription", "arguments": {"trigger_id": "tr-42", "subscription_id": "sb-42", "enabled": true}}
+{"tool": "trigger__update_subscription", "arguments": {"trigger_id": "tr-42", "subscription_id": "sb-42", "enabled": true}}
 ```
 
 The subscription config is immutable: delete/recreate to change targets. Omitted update fields are retained; explicit null clears a nullable payload_template or description. queue allows a fresh session for every fire; skip suppresses a fresh run while its previous session is busy. Do not promise exactly-once delivery.
@@ -102,7 +102,7 @@ The subscription config is immutable: delete/recreate to change targets. Omitted
 4. Make one deliberate real fire. This does not wait for the worker's answer; inspect every result's ok/skipped/error_code and follow the returned artefact_id. Failed or skipped dispatch is not successful execution.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "fire_now", "arguments": {"id": "tr-42"}}
+{"tool": "trigger__fire_now", "arguments": {"id": "tr-42"}}
 ```
 
 ## Verification
@@ -110,11 +110,11 @@ The subscription config is immutable: delete/recreate to change targets. Omitted
 List the actual target sessions with [`workspaces__list_workspace_sessions`](reference/tools/workspaces/list_workspace_sessions) and read the returned session id with [`workspaces__get_workspace_session`](reference/tools/workspaces/get_workspace_session). list_workspace_sessions items and get_workspace_session.info are SessionInfo objects: their identifier is session_id; the get answer also has status. Require the same workspace/agent, saved ordinary initiator, actual rendered fire_id/trigger_id instructions, a completed turn and a real input-derived assistant answer. A metadata row or fire_id alone is not acceptance.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "list_workspace_sessions", "arguments": {"workspace_id": "team-work", "limit": 20}}
+{"tool": "workspaces__list_workspace_sessions", "arguments": {"workspace_id": "team-work", "limit": 20}}
 ```
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "get_workspace_session", "arguments": {"workspace_id": "team-work", "session_id": "sess-42"}}
+{"tool": "workspaces__get_workspace_session", "arguments": {"workspace_id": "team-work", "session_id": "sess-42"}}
 ```
 
 Observe the actual transcript through [the session observation flow](sessions/observe-a-session). Reread the subscription: last_fired_at must be set and last_fire_error must be clear after the successful delivery. A read-only non-owner should still be refused writes, and another reader of a webhook trigger must receive a masked token while its owner/admin receives the real one.
@@ -122,17 +122,17 @@ Observe the actual transcript through [the session observation flow](sessions/ob
 For deliberate rollback, first disable the trigger with the required approval and verify fire_now returns skipped=true, fire_id=null, results=[] with no new session. Disabling retains subscriptions.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "update", "arguments": {"id": "tr-42", "enabled": false}}
+{"tool": "trigger__update", "arguments": {"id": "tr-42", "enabled": false}}
 ```
 
 Remove only the owned subscription and verify get/list no longer return it, then approve deletion of the exact owned trigger and check trigger__list no longer contains it. Preserve the default workspace and unrelated subscriptions.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "delete_subscription", "arguments": {"trigger_id": "tr-42", "subscription_id": "sb-42"}}
+{"tool": "trigger__delete_subscription", "arguments": {"trigger_id": "tr-42", "subscription_id": "sb-42"}}
 ```
 
 ```json
-{"toolset_id": "trigger", "tool_name": "delete", "arguments": {"id": "tr-42"}}
+{"tool": "trigger__delete", "arguments": {"id": "tr-42"}}
 ```
 
 ## Refusal and failure

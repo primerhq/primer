@@ -139,11 +139,10 @@ def test_the_put_config_call_carries_the_nested_body() -> None:
     import json
 
     body = _page().body
-    line = next((ln for ln in body.splitlines() if '"tool_name": "put_config"' in ln), None)
+    line = next((ln for ln in body.splitlines() if '"tool": "internal_collections__put_config"' in ln), None)
     assert line is not None, "the runbook must show the config write's call body"
     assert json.loads(line) == {
-        "toolset_id": "internal_collections",
-        "tool_name": "put_config",
+        "tool": "internal_collections__put_config",
         "arguments": {
             "body": {
                 "embedding_provider_id": "huggingface",
@@ -156,9 +155,9 @@ def test_the_put_config_call_carries_the_nested_body() -> None:
 
 def test_the_bootstrap_and_search_calls_are_the_exact_zero_and_behavior_calls() -> None:
     body = _page().body
-    assert '{"toolset_id": "internal_collections", "tool_name": "bootstrap", "arguments": {}}' in body
+    assert '{"tool": "internal_collections__bootstrap", "arguments": {}}' in body
     assert (
-        '{"toolset_id": "collections", "tool_name": "search", '
+        '{"tool": "collections__search", '
         '"arguments": {"collection": "system", "query": "enable the internal collections subsystem", "limit": 5}}'
     ) in body
 

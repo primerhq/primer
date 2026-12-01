@@ -78,7 +78,7 @@ Reference: [`system__wiki_search`](reference/tools/system/wiki_search)
 Shows a tool's live schema, role and approval gate; the live answer for a tool you are about to call.
 
 ```json
-{"toolset_id": "system", "tool_name": "describe_tool", "arguments": {"toolset_id": "misc", "tool_name": "inform_user"}}
+{"tool": "system__describe_tool", "arguments": {"toolset_id": "misc", "tool_name": "inform_user"}}
 ```
 
 Reference: [`system__describe_tool`](reference/tools/system/describe_tool)

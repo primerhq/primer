@@ -7,8 +7,8 @@
    closed-set default) from the descriptor the handler's lookup listed. An inner TOOLSET that cannot be found is refused ``not-found`` before the gate (pivot P1: the
    handler resolves the provider first, to check the inner tool's role), and so is an inner TOOL the toolset does not list, while a toolset that fails to list is a
    ``provider-error`` (audit G6-8: the lookup comes before the role check and the gate), so none of them parks.
-2. A policy on ``call_tool`` itself, gated by the tool manager: its arguments are ``{toolset_id, tool_name, arguments}``. Its own declaration shows the first
-   two; the inner ``arguments`` are shown by the inner tool's paths (``arguments.<path>``) when the manager holds the inner descriptor, and withheld otherwise. An operator's
+2. A policy on ``call_tool`` itself, gated by the tool manager: its arguments are ``{tool, arguments}`` (the scoped name the call runs). Its own declaration shows the
+   first; the inner ``arguments`` are shown by the inner tool's paths (``arguments.<path>``) when the manager holds the inner descriptor, and withheld otherwise. An operator's
    list on the ``call_tool`` policy is taken as it is.
 """
 
@@ -108,7 +108,7 @@ async def _park_inner(providers: dict[str, _Provider], policy: ToolApprovalPolic
     _, (_, handler) = _call_tool_tool(_Registry(providers), _Resolver(policy))  # type: ignore[arg-type]
     ctx = ToolContext(tool_call_id="call-1", session_id="sess-1", workspace_id="ws-1", chat_id=None)
     with pytest.raises(YieldToWorker) as parked:
-        await handler({"toolset_id": policy.toolset_id, "tool_name": tool_name, "arguments": ARGS}, ctx=ctx)
+        await handler({"tool": f"{policy.toolset_id}__{tool_name}", "arguments": ARGS}, ctx=ctx)
     return parked.value.yielded.resume_metadata
 
 
@@ -141,7 +141,7 @@ async def test_the_operators_list_on_the_inner_policy_wins() -> None:
 async def _refused_before_the_gate(providers: dict[str, _Provider], policy: ToolApprovalPolicy) -> dict:
     _, (_, handler) = _call_tool_tool(_Registry(providers), _Resolver(policy))  # type: ignore[arg-type]
     ctx = ToolContext(tool_call_id="call-1", session_id="sess-1", workspace_id="ws-1", chat_id=None)
-    result = await handler({"toolset_id": policy.toolset_id, "tool_name": policy.tool_name, "arguments": ARGS}, ctx=ctx)
+    result = await handler({"tool": f"{policy.toolset_id}__{policy.tool_name}", "arguments": ARGS}, ctx=ctx)
     assert result.is_error
     return json.loads(result.output)
 
@@ -169,7 +169,7 @@ async def test_an_unknown_inner_toolset_is_refused_before_the_gate_and_draws_no_
     _, (_, handler) = _call_tool_tool(_Registry({}), _Resolver(_policy("pv", "inner")))  # type: ignore[arg-type]
     ctx = ToolContext(tool_call_id="call-1", session_id="sess-1", workspace_id="ws-1", chat_id=None)
 
-    result = await handler({"toolset_id": "pv", "tool_name": "inner", "arguments": ARGS}, ctx=ctx)
+    result = await handler({"tool": "pv__inner", "arguments": ARGS}, ctx=ctx)
 
     assert result.is_error and json.loads(result.output)["type"] == "not-found"
 
@@ -177,10 +177,10 @@ async def test_an_unknown_inner_toolset_is_refused_before_the_gate_and_draws_no_
 # ---- the declaration of call_tool itself ------------------------------------------------------------------------------------------------------------------
 
 
-def test_call_tool_declares_the_two_arguments_that_say_which_tool_it_runs() -> None:
+def test_call_tool_declares_the_scoped_name_it_runs() -> None:
     _, (tool, _) = _call_tool_tool(_Registry({}), None)  # type: ignore[arg-type]
 
-    assert tool.preview_args == ("toolset_id", "tool_name"), "the inner arguments are not named: they are filtered by the inner tool's list or withheld"
+    assert tool.preview_args == ("tool",), "the inner arguments are not named: they are filtered by the inner tool's list or withheld"
 
 
 # ---- 2. a policy on call_tool itself: the tool manager gates it -------------------------------------------------------------------------------------------
@@ -214,7 +214,7 @@ def _outer_manager(policy: ToolApprovalPolicy, *, inner: Any = _DECLARED) -> Too
 async def _park_outer(manager: ToolExecutionManager, inner_tool: str = "inner") -> dict:
     call = ToolCallPart(
         id="c1", name="system__call_tool",
-        arguments={"toolset_id": "pv", "tool_name": inner_tool, "arguments": ARGS, "principal": "someone"},
+        arguments={"tool": f"pv__{inner_tool}", "arguments": ARGS, "principal": "someone"},
     )
     with pytest.raises(YieldToWorker) as parked:
         await manager.execute(call)
@@ -225,7 +225,7 @@ async def _park_outer(manager: ToolExecutionManager, inner_tool: str = "inner") 
 async def test_a_policy_on_call_tool_shows_which_tool_and_the_inner_tools_own_paths() -> None:
     meta = await _park_outer(_outer_manager(_policy("system", "call_tool")))
 
-    assert meta["preview"] == {"paths": ["toolset_id", "tool_name", "arguments.path", "arguments.mode"], "source": "tool"}
+    assert meta["preview"] == {"paths": ["tool", "arguments.path", "arguments.mode"], "source": "tool"}
     assert meta["original_call"]["arguments"]["principal"] == "someone", "the parked call keeps everything; only the card is limited"
 
 
@@ -233,18 +233,18 @@ async def test_a_policy_on_call_tool_shows_which_tool_and_the_inner_tools_own_pa
 async def test_an_inner_tool_the_manager_does_not_hold_has_its_arguments_withheld() -> None:
     meta = await _park_outer(_outer_manager(_policy("system", "call_tool"), inner=None))
 
-    assert meta["preview"] == {"paths": ["toolset_id", "tool_name"], "source": "tool"}
+    assert meta["preview"] == {"paths": ["tool"], "source": "tool"}
 
 
 @pytest.mark.asyncio
 async def test_an_inner_tool_with_no_declaration_adds_only_its_closed_set_paths() -> None:
     meta = await _park_outer(_outer_manager(_policy("system", "call_tool"), inner=_inner()))
 
-    assert meta["preview"] == {"paths": ["toolset_id", "tool_name", "arguments.mode", "arguments.force"], "source": "tool"}
+    assert meta["preview"] == {"paths": ["tool", "arguments.mode", "arguments.force"], "source": "tool"}
 
 
 @pytest.mark.asyncio
 async def test_the_operators_list_on_the_call_tool_policy_is_taken_as_it_is() -> None:
-    meta = await _park_outer(_outer_manager(_policy("system", "call_tool", preview_args=["toolset_id"])))
+    meta = await _park_outer(_outer_manager(_policy("system", "call_tool", preview_args=["tool"])))
 
-    assert meta["preview"] == {"paths": ["toolset_id"], "source": "policy"}
+    assert meta["preview"] == {"paths": ["tool"], "source": "policy"}

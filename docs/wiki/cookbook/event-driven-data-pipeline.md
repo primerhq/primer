@@ -25,7 +25,7 @@ A scheduled trigger fires every five minutes. Each fire starts a fresh agent ses
 Create the searchable collection with `system__create_collection`.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_collection", "arguments": {"entity": {"id": "ingestion-buffer", "description": "Normalised inbound event payloads", "search": {"embedder": {"provider_id": "hf-embed-1", "model": "all-MiniLM-L6-v2"}, "vector_store_provider_id": "ssp-1"}}}}
+{"tool": "system__create_collection", "arguments": {"entity": {"id": "ingestion-buffer", "description": "Normalised inbound event payloads", "search": {"embedder": {"provider_id": "hf-embed-1", "model": "all-MiniLM-L6-v2"}, "vector_store_provider_id": "ssp-1"}}}}
 ```
 
 Response:
@@ -41,7 +41,7 @@ The collection reads `state: indexing` until its documents are indexed.
 Store the agent with `system__create_agent`.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_agent", "arguments": {"entity": {"id": "ingestion", "description": "Drains the inbox and ingests normalised events", "model": {"profile_id": "anthropic-1--claude-sonnet-4-6"}, "system_prompt": ["Drain the inbox. For each event file under inbox/, derive a stable document path from the payload's id field (events/<id>.md), normalise the payload to clean markdown, write it into the ingestion-buffer collection with system__put_document, and move the file to inbox/done/. Writing the same path replaces the document: the path is the idempotency key, so a catch-up fire does not duplicate."], "tools": ["system__put_document", "system__list_documents"]}}}
+{"tool": "system__create_agent", "arguments": {"entity": {"id": "ingestion", "description": "Drains the inbox and ingests normalised events", "model": {"profile_id": "anthropic-1--claude-sonnet-4-6"}, "system_prompt": ["Drain the inbox. For each event file under inbox/, derive a stable document path from the payload's id field (events/<id>.md), normalise the payload to clean markdown, write it into the ingestion-buffer collection with system__put_document, and move the file to inbox/done/. Writing the same path replaces the document: the path is the idempotency key, so a catch-up fire does not duplicate."], "tools": ["system__put_document", "system__list_documents"]}}}
 ```
 
 Response:
@@ -57,7 +57,7 @@ The call parks for approval in a session. The workspace file tools (including `w
 Build the live workspace from the template with `workspaces__create_workspace`.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace", "arguments": {"id": "ws-ingest", "template_id": "ingest-template"}}
+{"tool": "workspaces__create_workspace", "arguments": {"id": "ws-ingest", "template_id": "ingest-template"}}
 ```
 
 Response:
@@ -73,7 +73,7 @@ Response:
 Create the trigger with `trigger__create` and a `scheduled` config: a five-field cron read in an explicit time zone.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "create", "arguments": {"slug": "inbound-ingest", "name": "Inbound ingest", "config": {"kind": "scheduled", "cron": "*/5 * * * *", "timezone": "UTC", "catchup": "one"}}}
+{"tool": "trigger__create", "arguments": {"slug": "inbound-ingest", "name": "Inbound ingest", "config": {"kind": "scheduled", "cron": "*/5 * * * *", "timezone": "UTC", "catchup": "one"}}}
 ```
 
 Response:
@@ -89,7 +89,7 @@ Response:
 Say what each fire does with `trigger__create_subscription`: start a fresh session of the agent. The rendered `payload_template` is the session's first message.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "create_subscription", "arguments": {"trigger_id": "tr-1f4a8c3d6e92", "config": {"kind": "agent_fresh_session", "workspace_id": "ws-ingest", "agent_id": "ingestion"}, "payload_template": "Drain the inbox. The fire ran at {{ fired_at }}. Process every file under inbox/, ingest each one, and move the files you ingest to inbox/done/.", "parallelism": "skip"}}
+{"tool": "trigger__create_subscription", "arguments": {"trigger_id": "tr-1f4a8c3d6e92", "config": {"kind": "agent_fresh_session", "workspace_id": "ws-ingest", "agent_id": "ingestion"}, "payload_template": "Drain the inbox. The fire ran at {{ fired_at }}. Process every file under inbox/, ingest each one, and move the files you ingest to inbox/done/.", "parallelism": "skip"}}
 ```
 
 Response:
@@ -105,7 +105,7 @@ A trigger-fired session is autonomous: it ends after its turn. `parallelism` `sk
 Run the dispatch while you wait with `trigger__fire_now`, as the console's Fire now does.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "fire_now", "arguments": {"id": "tr-1f4a8c3d6e92"}}
+{"tool": "trigger__fire_now", "arguments": {"id": "tr-1f4a8c3d6e92"}}
 ```
 
 Response:
@@ -121,7 +121,7 @@ Response:
 Read one session's state with `workspaces__get_workspace_session`; it answers `{info, status}`.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "get_workspace_session", "arguments": {"workspace_id": "ws-ingest", "session_id": "sess-3e7a5b1c9d04"}}
+{"tool": "workspaces__get_workspace_session", "arguments": {"workspace_id": "ws-ingest", "session_id": "sess-3e7a5b1c9d04"}}
 ```
 
 Response:
@@ -137,7 +137,7 @@ Re-call on an interval until `status` is `ended`.
 List a collection's documents by path with `system__list_documents`.
 
 ```json
-{"toolset_id": "system", "tool_name": "list_documents", "arguments": {"collection_id": "ingestion-buffer", "prefix": "events/"}}
+{"tool": "system__list_documents", "arguments": {"collection_id": "ingestion-buffer", "prefix": "events/"}}
 ```
 
 Response:

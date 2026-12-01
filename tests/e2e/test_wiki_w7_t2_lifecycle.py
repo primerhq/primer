@@ -72,9 +72,8 @@ class ActionRule(Rule):
             self.emit_tool, self.emit_args = None, {}
             self.emit_text = "RESULT:" + json.dumps(result, ensure_ascii=False, sort_keys=True)
         else:
-            toolset, name = self.scoped.split("__")
             self.emit_text, self.emit_tool = None, "system__call_tool"
-            self.emit_args = {"toolset_id": toolset, "tool_name": name, "arguments": self.arguments}
+            self.emit_args = {"tool": self.scoped, "arguments": self.arguments}
             self.emit_tool_call_id = self.label
         return True
 

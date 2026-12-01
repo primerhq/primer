@@ -137,7 +137,7 @@ class GateRule(Rule):
             self.emit_tool, self.emit_text = None, "RESULT:" + json.dumps(value)
         else:
             self.emit_text = None;self.emit_tool, self.emit_tool_call_id = "system__call_tool", self.name
-            self.emit_args = {"toolset_id": "harness", "tool_name": SPECS[self.name][0], "arguments": self.arguments}
+            self.emit_args = {"tool": f"harness__{SPECS[self.name][0]}", "arguments": self.arguments}
         return True
 
 
@@ -398,7 +398,7 @@ async def test_admin_installs_syncs_uninstalls_bundle_and_proves_artifact_byte_r
                         "reader_http": refused.status_code, "reader_body": refused.json(), "reader_pending": reader_pending.json(),
                         "stranger_http": hidden.status_code, "stranger_body": hidden.json()})
                     records, answer, value, actual_args = capture_stage(trace, name, started=started, before=before, row=row, items=items)
-                    assert actual_args == {"toolset_id": "harness", "tool_name": operation, "arguments": actions[name]}
+                    assert actual_args == {"tool": f"harness__{operation}", "arguments": actions[name]}
                     return value
 
                 await stage("reject_install")
@@ -581,7 +581,7 @@ def require_evidence(trace, source, hashes):
         assert stage["row"]["ended_reason"] == "completed" and stage["row"]["turn_status"] == "idle"
         records, answer, value, arguments = read_gate(stage["items"], name)
         assert records == stage["records"] and answer == stage["answer"] and value == stage["result"]
-        assert arguments == {"toolset_id": "harness", "tool_name": operation, "arguments": trace["actions"][name]}
+        assert arguments == {"tool": f"harness__{operation}", "arguments": trace["actions"][name]}
         assert trace["actions"][name]["id"] == identifier
     assert trace["rejected_after"] == trace["stages"]["reject_install"]["before"]
     assert trace["rejection_missing"] == {"agent": 404, "graph": 404}

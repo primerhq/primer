@@ -22,7 +22,7 @@ Run a stored graph headlessly in a fresh workspace, wait until the run ends and 
 Browse the stored graphs with `system__list_graphs`:
 
 ```json
-{"toolset_id": "system", "tool_name": "list_graphs", "arguments": {}}
+{"tool": "system__list_graphs", "arguments": {}}
 ```
 
 Response:
@@ -38,7 +38,7 @@ Thread the chosen graph's `id` into the next step.
 Fetch the graph with `system__get_graph` and read its `begin` node:
 
 ```json
-{"toolset_id": "system", "tool_name": "get_graph", "arguments": {"id": "summarise-ticket"}}
+{"tool": "system__get_graph", "arguments": {"id": "summarise-ticket"}}
 ```
 
 Response:
@@ -54,7 +54,7 @@ If the `begin` node sets an `input_schema`, step 4 validates `graph_input` again
 Create the live workspace from a template with `workspaces__create_workspace`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace", "arguments": {"template_id": "py-base"}}
+{"tool": "workspaces__create_workspace", "arguments": {"template_id": "py-base"}}
 ```
 
 Response:
@@ -70,7 +70,7 @@ The row starts `pending` and is usable at once; the health probe turns it `runni
 Bind the graph and start its run with `workspaces__create_workspace_session`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "binding": {"kind": "graph", "graph_id": "summarise-ticket"}, "graph_input": {"ticket": "INC-42"}}}
+{"tool": "workspaces__create_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "binding": {"kind": "graph", "graph_id": "summarise-ticket"}, "graph_input": {"ticket": "INC-42"}}}
 ```
 
 Response:
@@ -86,7 +86,7 @@ A graph session is autonomous: it ends when the run ends and does not rest betwe
 Read the session state with `workspaces__get_workspace_session`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "get_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "session_id": "sess-3f9a1c"}}
+{"tool": "workspaces__get_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "session_id": "sess-3f9a1c"}}
 ```
 
 Response:
@@ -102,7 +102,7 @@ Poll while `status` is `running`. A clean run ends `completed`; a run that fails
 Read the transcript tail with `workspaces__read_workspace_session_messages`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "read_workspace_session_messages", "arguments": {"workspace_id": "ws-9f2c", "session_id": "sess-3f9a1c", "tail": true, "limit": 20}}
+{"tool": "workspaces__read_workspace_session_messages", "arguments": {"workspace_id": "ws-9f2c", "session_id": "sess-3f9a1c", "tail": true, "limit": 20}}
 ```
 
 Response:

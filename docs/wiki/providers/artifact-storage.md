@@ -30,13 +30,13 @@ An `ArtifactStorageProvider` row is a store for message media and service bundle
 `system__create_artifact_storage_provider` registers a store. Needs an admin.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_artifact_storage_provider", "arguments": {"entity": {"id": "fs-1", "provider": "filesystem", "config": {"root": "/var/lib/primer/artifacts"}}}}
+{"tool": "system__create_artifact_storage_provider", "arguments": {"entity": {"id": "fs-1", "provider": "filesystem", "config": {"root": "/var/lib/primer/artifacts"}}}}
 ```
 
 An `s3` row, with the keys masked on read:
 
 ```json
-{"toolset_id": "system", "tool_name": "create_artifact_storage_provider", "arguments": {"entity": {"id": "s3-1", "provider": "s3", "config": {"bucket": "primer-artifacts", "prefix": "outputs/", "access_key": "AKIA-REPLACE", "secret_key": "REPLACE"}}}}
+{"tool": "system__create_artifact_storage_provider", "arguments": {"entity": {"id": "s3-1", "provider": "s3", "config": {"bucket": "primer-artifacts", "prefix": "outputs/", "access_key": "AKIA-REPLACE", "secret_key": "REPLACE"}}}}
 ```
 
 Reference: [`system__create_artifact_storage_provider`](reference/tools/system/create_artifact_storage_provider)
@@ -45,7 +45,7 @@ Reference: [`system__create_artifact_storage_provider`](reference/tools/system/c
 `system__test_artifact_storage_provider` probes a saved row with a live round trip.
 
 ```json
-{"toolset_id": "system", "tool_name": "test_artifact_storage_provider", "arguments": {"id": "fs-1"}}
+{"tool": "system__test_artifact_storage_provider", "arguments": {"id": "fs-1"}}
 ```
 
 Reference: [`system__test_artifact_storage_provider`](reference/tools/system/test_artifact_storage_provider)
@@ -54,7 +54,7 @@ Reference: [`system__test_artifact_storage_provider`](reference/tools/system/tes
 `system__get_active_artifact_store` reads which store new writes go to.
 
 ```json
-{"toolset_id": "system", "tool_name": "get_active_artifact_store", "arguments": {}}
+{"tool": "system__get_active_artifact_store", "arguments": {}}
 ```
 
 Reference: [`system__get_active_artifact_store`](reference/tools/system/get_active_artifact_store)
@@ -63,7 +63,7 @@ Reference: [`system__get_active_artifact_store`](reference/tools/system/get_acti
 `system__set_active_artifact_store` probes the named provider and selects it for new writes; existing artifacts stay where they were written.
 
 ```json
-{"toolset_id": "system", "tool_name": "set_active_artifact_store", "arguments": {"provider_id": "fs-1"}}
+{"tool": "system__set_active_artifact_store", "arguments": {"provider_id": "fs-1"}}
 ```
 
 Reference: [`system__set_active_artifact_store`](reference/tools/system/set_active_artifact_store)
@@ -72,7 +72,7 @@ Reference: [`system__set_active_artifact_store`](reference/tools/system/set_acti
 `system__get_artifact_storage_provider` fetches one row by id, the keys masked.
 
 ```json
-{"toolset_id": "system", "tool_name": "get_artifact_storage_provider", "arguments": {"id": "fs-1"}}
+{"tool": "system__get_artifact_storage_provider", "arguments": {"id": "fs-1"}}
 ```
 
 Reference: [`system__get_artifact_storage_provider`](reference/tools/system/get_artifact_storage_provider)
@@ -81,7 +81,7 @@ Reference: [`system__get_artifact_storage_provider`](reference/tools/system/get_
 `system__update_artifact_storage_provider` replaces the whole row: pass the id and the full entity.
 
 ```json
-{"toolset_id": "system", "tool_name": "update_artifact_storage_provider", "arguments": {"id": "fs-1", "entity": {"id": "fs-1", "provider": "filesystem", "config": {"root": "/var/lib/primer/artifacts"}}}}
+{"tool": "system__update_artifact_storage_provider", "arguments": {"id": "fs-1", "entity": {"id": "fs-1", "provider": "filesystem", "config": {"root": "/var/lib/primer/artifacts"}}}}
 ```
 
 Reference: [`system__update_artifact_storage_provider`](reference/tools/system/update_artifact_storage_provider)
@@ -90,7 +90,7 @@ Reference: [`system__update_artifact_storage_provider`](reference/tools/system/u
 `system__find_artifact_storage_providers` filters rows by field values.
 
 ```json
-{"toolset_id": "system", "tool_name": "find_artifact_storage_providers", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "provider"}, "op": "=", "right": {"kind": "value", "value": "db"}}}}
+{"tool": "system__find_artifact_storage_providers", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "provider"}, "op": "=", "right": {"kind": "value", "value": "db"}}}}
 ```
 
 Reference: [`system__find_artifact_storage_providers`](reference/tools/system/find_artifact_storage_providers)
@@ -99,7 +99,7 @@ Reference: [`system__find_artifact_storage_providers`](reference/tools/system/fi
 `system__delete_artifact_storage_provider` removes the row; refused while the store is the active store or still holds artifacts.
 
 ```json
-{"toolset_id": "system", "tool_name": "delete_artifact_storage_provider", "arguments": {"id": "fs-1"}}
+{"tool": "system__delete_artifact_storage_provider", "arguments": {"id": "fs-1"}}
 ```
 
 Reference: [`system__delete_artifact_storage_provider`](reference/tools/system/delete_artifact_storage_provider)
@@ -108,7 +108,7 @@ Reference: [`system__delete_artifact_storage_provider`](reference/tools/system/d
 `system__list_artifact_storage_providers` browses the rows as a page.
 
 ```json
-{"toolset_id": "system", "tool_name": "list_artifact_storage_providers", "arguments": {"limit": 20}}
+{"tool": "system__list_artifact_storage_providers", "arguments": {"limit": 20}}
 ```
 
 Reference: [`system__list_artifact_storage_providers`](reference/tools/system/list_artifact_storage_providers)

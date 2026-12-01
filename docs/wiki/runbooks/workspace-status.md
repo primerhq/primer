@@ -23,7 +23,7 @@ Answer, from live state, which workspaces and sessions exist for your user, whic
 Call `workspaces__list_workspaces` ([reference](reference/tools/workspaces/list_workspaces)):
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "list_workspaces", "arguments": {"limit": 20}}
+{"tool": "workspaces__list_workspaces", "arguments": {"limit": 20}}
 ```
 
 Expected: a page of `Workspace` rows. This lists exactly the workspaces the person behind the run may read (an admin sees every one). While the page reports more rows than it served, continue with `offset`.
@@ -32,11 +32,11 @@ Expected: a page of `Workspace` rows. This lists exactly the workspaces the pers
 Two cross-workspace reads answer the bookkeeper question in one call each: `workspaces__find_sessions` ([reference](reference/tools/workspaces/find_sessions)) with the derived state as the filter:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "find_sessions", "arguments": {"state": "parked", "limit": 20}}
+{"tool": "workspaces__find_sessions", "arguments": {"state": "parked", "limit": 20}}
 ```
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "find_sessions", "arguments": {"state": "running", "limit": 20}}
+{"tool": "workspaces__find_sessions", "arguments": {"state": "running", "limit": 20}}
 ```
 
 Expected: the full session rows across every readable workspace, newest first. A session blocked on a yielding tool carries `parked_event_key`, whose prefix names what the park waits on: `ask_user:` a person's answer; `tool_approval:` an approval decision; `evwait:` `system__wait_for_event`; `timer:` `workspace_ext__sleep`; `watch:` `workspace_ext__watch_files`; `trigger:` `workspace_ext__subscribe_to_trigger`. The derived `parked` state also includes sessions resting after a completed turn or paused after work; those can be without a park key. Report them as resting or paused, without inventing a wait reason.
@@ -47,7 +47,7 @@ Expected: the full session rows across every readable workspace, newest first. A
 Call `workspaces__list_workspace_sessions` ([reference](reference/tools/workspaces/list_workspace_sessions)):
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "list_workspace_sessions", "arguments": {"workspace_id": "<the workspace id>", "limit": 20}}
+{"tool": "workspaces__list_workspace_sessions", "arguments": {"workspace_id": "<the workspace id>", "limit": 20}}
 ```
 
 Expected: `SessionInfo` items with the raw lifecycle `status` (`created`, `running`, `waiting`, `paused`, `ended`), the `agent_id`, the `binding`, and - for an ended one - the `ended_reason`. A `waiting` status is a parked or rested session: the reason is the `parked_event_key` from step 2, not in this row.
@@ -56,7 +56,7 @@ Expected: `SessionInfo` items with the raw lifecycle `status` (`created`, `runni
 Call `workspaces__get_workspace_session` ([reference](reference/tools/workspaces/get_workspace_session)):
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "get_workspace_session", "arguments": {"workspace_id": "<the workspace id>", "session_id": "<the session id>"}}
+{"tool": "workspaces__get_workspace_session", "arguments": {"workspace_id": "<the workspace id>", "session_id": "<the session id>"}}
 ```
 
 Expected: `{info, status}` - the `SessionInfo` plus the current lifecycle state. The answer carries no `parked_event_key`: the park's reason comes from the step 2 row for that session (or from `workspaces__list_my_sessions` for your own workspace, which names the wait in words in `parked_on`).

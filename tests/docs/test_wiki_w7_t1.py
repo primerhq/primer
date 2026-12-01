@@ -37,6 +37,11 @@ FLOW = (
 WRITES = ("create_workspace", "write_workspace_file", "create_workspace_session", "delete_workspace")
 
 
+def _name(call: dict) -> str:
+    """The bare tool name a ``call_tool`` envelope runs (its ``tool`` scoped id after the last ``__``)."""
+    return call["tool"].rsplit("__", 1)[1]
+
+
 @pytest.mark.parametrize("scoped", FLOW)
 def test_flow_tools_keep_the_documented_floor_and_shipped_gate(scoped):
     entry = {entry.scoped_id: entry for entry in tool_entries()}[scoped]
@@ -66,21 +71,21 @@ def test_every_example_is_complete_json_and_validates_including_the_live_gate_re
     blocks = re.findall(r"```json\n(.*?)\n```", body, re.S)
     assert blocks
     calls = [json.loads(block) for block in blocks]
-    assert {call["toolset_id"] + "__" + call["tool_name"] for call in calls} == set(FLOW)
+    assert {call["tool"] for call in calls} == set(FLOW)
     for call in calls:
         # No invalid JSON block or unrecognised envelope can evade validation.
         jsonschema.validate(call, entries["system__call_tool"].tool.args_schema)
-        scoped = call["toolset_id"] + "__" + call["tool_name"]
+        scoped = call["tool"]
         jsonschema.validate(call["arguments"], entries[scoped].tool.args_schema)
         assert "<" not in json.dumps(call)  # worked values, not placeholders
-    described = [call["arguments"]["tool_name"] for call in calls if call["tool_name"] == "describe_tool"]
+    described = [call["arguments"]["tool_name"] for call in calls if _name(call) == "describe_tool"]
     assert sorted(described) == sorted(WRITES)
     for name in WRITES:
-        gate_index = next(i for i, call in enumerate(calls) if call["tool_name"] == "describe_tool" and call["arguments"]["tool_name"] == name)
-        write_index = next(i for i, call in enumerate(calls) if call["tool_name"] == name)
+        gate_index = next(i for i, call in enumerate(calls) if _name(call) == "describe_tool" and call["arguments"]["tool_name"] == name)
+        write_index = next(i for i, call in enumerate(calls) if _name(call) == name)
         assert gate_index < write_index
         assert f"| `workspaces__{name}` | none |" in body
-    assert calls[-1]["tool_name"] == "list_workspaces"
+    assert _name(calls[-1]) == "list_workspaces"
 
 
 def test_creation_readback_uses_pending_snapshot_and_known_creator_ownership():

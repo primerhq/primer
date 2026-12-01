@@ -35,7 +35,7 @@ A subscription says what a trigger's fire does. Every enabled subscription of a 
 `trigger__list_subscriptions` returns every subscription of one trigger.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "list_subscriptions", "arguments": {"trigger_id": "tr-3f9a1c0b7d42"}}
+{"tool": "trigger__list_subscriptions", "arguments": {"trigger_id": "tr-3f9a1c0b7d42"}}
 ```
 
 Reference: [`trigger__list_subscriptions`](reference/tools/trigger/list_subscriptions)
@@ -44,7 +44,7 @@ Reference: [`trigger__list_subscriptions`](reference/tools/trigger/list_subscrip
 `trigger__get_subscription` needs both ids.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "get_subscription", "arguments": {"trigger_id": "tr-3f9a1c0b7d42", "subscription_id": "sb-5e8d2a6c9b10"}}
+{"tool": "trigger__get_subscription", "arguments": {"trigger_id": "tr-3f9a1c0b7d42", "subscription_id": "sb-5e8d2a6c9b10"}}
 ```
 
 Reference: [`trigger__get_subscription`](reference/tools/trigger/get_subscription)
@@ -53,7 +53,7 @@ Reference: [`trigger__get_subscription`](reference/tools/trigger/get_subscriptio
 `trigger__create_subscription` with `agent_fresh_session`.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "create_subscription", "arguments": {"trigger_id": "tr-3f9a1c0b7d42", "config": {"kind": "agent_fresh_session", "workspace_id": "ws-ops", "agent_id": "alert-summariser"}, "payload_template": "Summarise the overnight alerts. Fired at {{ fired_at }}.", "parallelism": "skip"}}
+{"tool": "trigger__create_subscription", "arguments": {"trigger_id": "tr-3f9a1c0b7d42", "config": {"kind": "agent_fresh_session", "workspace_id": "ws-ops", "agent_id": "alert-summariser"}, "payload_template": "Summarise the overnight alerts. Fired at {{ fired_at }}.", "parallelism": "skip"}}
 ```
 
 Reference: [`trigger__create_subscription`](reference/tools/trigger/create_subscription)
@@ -62,21 +62,21 @@ Reference: [`trigger__create_subscription`](reference/tools/trigger/create_subsc
 The template renders a JSON object, so the graph gets it as `graph_input`.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "create_subscription", "arguments": {"trigger_id": "tr-8c41d2e07a5b", "config": {"kind": "graph_fresh_session", "workspace_id": "ws-ops", "graph_id": "incident-pipeline"}, "payload_template": "{\"body\": {{ webhook_body | tojson }}}", "parallelism": "queue"}}
+{"tool": "trigger__create_subscription", "arguments": {"trigger_id": "tr-8c41d2e07a5b", "config": {"kind": "graph_fresh_session", "workspace_id": "ws-ops", "graph_id": "incident-pipeline"}, "payload_template": "{\"body\": {{ webhook_body | tojson }}}", "parallelism": "queue"}}
 ```
 
 ### Steer one session on every fire
 `session_append` with `queue` holds a message the session cannot take yet.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "create_subscription", "arguments": {"trigger_id": "tr-3f9a1c0b7d42", "config": {"kind": "session_append", "session_id": "sess-3f9a1c8d2b7e"}, "payload_template": "A new build finished at {{ fired_at }}. Read reports/build.md.", "parallelism": "queue"}}
+{"tool": "trigger__create_subscription", "arguments": {"trigger_id": "tr-3f9a1c0b7d42", "config": {"kind": "session_append", "session_id": "sess-3f9a1c8d2b7e"}, "payload_template": "A new build finished at {{ fired_at }}. Read reports/build.md.", "parallelism": "queue"}}
 ```
 
 ### Change or disable a subscription
 `trigger__update_subscription` changes `payload_template`, `parallelism`, `enabled` and `description`; an explicit `null` clears the template.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "update_subscription", "arguments": {"trigger_id": "tr-3f9a1c0b7d42", "subscription_id": "sb-5e8d2a6c9b10", "enabled": false}}
+{"tool": "trigger__update_subscription", "arguments": {"trigger_id": "tr-3f9a1c0b7d42", "subscription_id": "sb-5e8d2a6c9b10", "enabled": false}}
 ```
 
 Reference: [`trigger__update_subscription`](reference/tools/trigger/update_subscription)
@@ -85,7 +85,7 @@ Reference: [`trigger__update_subscription`](reference/tools/trigger/update_subsc
 `trigger__delete_subscription` keeps the trigger and its other subscriptions.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "delete_subscription", "arguments": {"trigger_id": "tr-3f9a1c0b7d42", "subscription_id": "sb-5e8d2a6c9b10"}}
+{"tool": "trigger__delete_subscription", "arguments": {"trigger_id": "tr-3f9a1c0b7d42", "subscription_id": "sb-5e8d2a6c9b10"}}
 ```
 
 Reference: [`trigger__delete_subscription`](reference/tools/trigger/delete_subscription)

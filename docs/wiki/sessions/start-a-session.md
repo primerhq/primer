@@ -41,7 +41,7 @@ The workspace slot list (`workspaces__list_workspace_sessions`) can show a runni
 Start the agent on a one-shot brief; `autonomous: true` makes the session end after its turn.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace_session", "arguments": {"workspace_id": "ws-docs", "binding": {"kind": "agent", "agent_id": "code-reviewer"}, "initial_instructions": "Review src/parser.py for error handling. Write your findings to reports/parser-review.md, then stop.", "autonomous": true}}
+{"tool": "workspaces__create_workspace_session", "arguments": {"workspace_id": "ws-docs", "binding": {"kind": "agent", "agent_id": "code-reviewer"}, "initial_instructions": "Review src/parser.py for error handling. Write your findings to reports/parser-review.md, then stop.", "autonomous": true}}
 ```
 
 Reference: [`workspaces__create_workspace_session`](reference/tools/workspaces/create_workspace_session)
@@ -50,21 +50,21 @@ Reference: [`workspaces__create_workspace_session`](reference/tools/workspaces/c
 Run a graph on a structured input; the graph session ends when the run ends.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace_session", "arguments": {"workspace_id": "ws-docs", "binding": {"kind": "graph", "graph_id": "incident-pipeline"}, "graph_input": {"ticket": "INC-1042"}}}
+{"tool": "workspaces__create_workspace_session", "arguments": {"workspace_id": "ws-docs", "binding": {"kind": "graph", "graph_id": "incident-pipeline"}, "graph_input": {"ticket": "INC-1042"}}}
 ```
 
 ### Create a session without running it
 `auto_start: false` creates the session and leaves it inert until a message reaches it.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace_session", "arguments": {"workspace_id": "ws-docs", "binding": {"kind": "agent", "agent_id": "code-reviewer"}, "initial_instructions": "Wait for the go-ahead before you start.", "auto_start": false}}
+{"tool": "workspaces__create_workspace_session", "arguments": {"workspace_id": "ws-docs", "binding": {"kind": "agent", "agent_id": "code-reviewer"}, "initial_instructions": "Wait for the go-ahead before you start.", "auto_start": false}}
 ```
 
 ### Wait for the session to end
 From inside your own session, park your turn until the child ends. Use the `id` the create call returned.
 
 ```json
-{"toolset_id": "system", "tool_name": "wait_for_event", "arguments": {"event_types": ["session.ended"], "fields": [{"path": "session_id", "op": "eq", "value": "sess-3f9a1c8d2b7e"}], "timeout_seconds": 1800}}
+{"tool": "system__wait_for_event", "arguments": {"event_types": ["session.ended"], "fields": [{"path": "session_id", "op": "eq", "value": "sess-3f9a1c8d2b7e"}], "timeout_seconds": 1800}}
 ```
 
 ## Gotchas

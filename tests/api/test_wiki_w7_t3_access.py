@@ -113,7 +113,7 @@ async def test_generated_shipped_write_gates_park_before_dispatch_and_bind_exact
     args = samples[{"enable_collection_search": "enable", "disable_collection_search": "disable", "import_collection_zip": "import"}[name]]
     call = ToolCallPart(id="one", name="collections_api__" + name, arguments=args)
     if door == "meta":
-        call = ToolCallPart(id="one", name="system__call_tool", arguments={"toolset_id": "collections_api", "tool_name": name, "arguments": args})
+        call = ToolCallPart(id="one", name="system__call_tool", arguments={"tool": f"collections_api__{name}", "arguments": args})
     with pytest.raises(YieldToWorker) as parked:
         await manager.execute(call)
     meta = parked.value.yielded.resume_metadata

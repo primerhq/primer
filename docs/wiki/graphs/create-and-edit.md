@@ -38,7 +38,7 @@ You write a graph as one JSON body (nodes, edges and caps) and store it with a g
 `crud__create_graph` stores an extract-then-summarise graph. The first agent answers JSON, the second reads it, and a `tool_call` node saves the summary to the run's folder; `force` passes through as a boolean.
 
 ```json
-{"toolset_id": "crud", "tool_name": "create_graph", "arguments": {"entity": {"id": "extract-then-summarise", "description": "Extract the entities of a document, then summarise around them.",
+{"tool": "crud__create_graph", "arguments": {"entity": {"id": "extract-then-summarise", "description": "Extract the entities of a document, then summarise around them.",
 "nodes": [
 {"kind": "begin", "id": "start", "input_schema": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}},
 {"kind": "agent", "id": "extract", "agent_id": "entity-extractor", "input_template": "List the entities in this text:\n{{ initial_input.text }}", "response_format": {"type": "object", "properties": {"entities": {"type": "array", "items": {"type": "string"}}}, "required": ["entities"]}},
@@ -58,7 +58,7 @@ Reference: [`crud__create_graph`](reference/tools/crud/create_graph)
 `system__create_graph` stores a triage graph. The `json_path` router reads `parsed.category` of the triage node, and the `end` node guards the branch that did not run.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_graph", "arguments": {"entity": {"id": "triage-and-route", "description": "Triage an inbound message, then hand it to the bug or the question handler.",
+{"tool": "system__create_graph", "arguments": {"entity": {"id": "triage-and-route", "description": "Triage an inbound message, then hand it to the bug or the question handler.",
 "nodes": [
 {"kind": "begin", "id": "start"},
 {"kind": "agent", "id": "triage", "agent_id": "triager", "input_template": "Classify this message:\n{{ initial_input.text }}", "response_format": {"type": "object", "properties": {"category": {"enum": ["bug", "question"]}}, "required": ["category"]}},
@@ -78,7 +78,7 @@ Reference: [`system__create_graph`](reference/tools/system/create_graph)
 `crud__update_graph` replaces `draft-and-refine` with a write and critique loop. The writer tests `nodes.critique is defined` to tell its first pass, not `iteration`. At the cap, `on_max_iterations` lands on `done` instead of failing.
 
 ```json
-{"toolset_id": "crud", "tool_name": "update_graph", "arguments": {"id": "draft-and-refine", "entity": {"id": "draft-and-refine", "description": "Draft, critique and revise up to a cap.", "max_iterations": 6, "on_max_iterations": "done",
+{"tool": "crud__update_graph", "arguments": {"id": "draft-and-refine", "entity": {"id": "draft-and-refine", "description": "Draft, critique and revise up to a cap.", "max_iterations": 6, "on_max_iterations": "done",
 "nodes": [
 {"kind": "begin", "id": "start"},
 {"kind": "agent", "id": "write", "agent_id": "writer", "input_template": "{% if nodes.critique is defined %}Revise your draft using this critique:\n{{ nodes.critique.text }}\n\nDraft:\n{{ nodes.write.text }}{% else %}Write a first draft about: {{ initial_input.topic }}{% endif %}"},
@@ -96,7 +96,7 @@ Reference: [`crud__update_graph`](reference/tools/crud/update_graph)
 `system__update_graph` makes the same replace. Here it moves one agent node of a small graph to another model profile with `profile_id`.
 
 ```json
-{"toolset_id": "system", "tool_name": "update_graph", "arguments": {"id": "summarise-ticket", "entity": {"id": "summarise-ticket", "description": "Summarise one support ticket.",
+{"tool": "system__update_graph", "arguments": {"id": "summarise-ticket", "entity": {"id": "summarise-ticket", "description": "Summarise one support ticket.",
 "nodes": [
 {"kind": "begin", "id": "start"},
 {"kind": "agent", "id": "summarise", "agent_id": "summariser", "profile_id": "fast-local", "input_template": "Summarise this ticket in three lines:\n{{ nodes.start.text }}"},
@@ -112,7 +112,7 @@ Reference: [`system__update_graph`](reference/tools/system/update_graph)
 `system__get_graph` returns the full body: the starting point of every update.
 
 ```json
-{"toolset_id": "system", "tool_name": "get_graph", "arguments": {"id": "draft-and-refine"}}
+{"tool": "system__get_graph", "arguments": {"id": "draft-and-refine"}}
 ```
 
 Reference: [`system__get_graph`](reference/tools/system/get_graph)
@@ -121,7 +121,7 @@ Reference: [`system__get_graph`](reference/tools/system/get_graph)
 `system__find_graphs` filters by field. This finds graphs whose description mentions summaries, in any case.
 
 ```json
-{"toolset_id": "system", "tool_name": "find_graphs", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "description"}, "op": "~=*", "right": {"kind": "value", "value": "%summar%"}}}}
+{"tool": "system__find_graphs", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "description"}, "op": "~=*", "right": {"kind": "value", "value": "%summar%"}}}}
 ```
 
 Reference: [`system__find_graphs`](reference/tools/system/find_graphs)
@@ -130,7 +130,7 @@ Reference: [`system__find_graphs`](reference/tools/system/find_graphs)
 `system__list_graphs` pages through every graph.
 
 ```json
-{"toolset_id": "system", "tool_name": "list_graphs", "arguments": {"limit": 20}}
+{"tool": "system__list_graphs", "arguments": {"limit": 20}}
 ```
 
 Reference: [`system__list_graphs`](reference/tools/system/list_graphs)
@@ -139,7 +139,7 @@ Reference: [`system__list_graphs`](reference/tools/system/list_graphs)
 `system__delete_graph` removes a graph that nothing uses any more.
 
 ```json
-{"toolset_id": "system", "tool_name": "delete_graph", "arguments": {"id": "summarise-ticket"}}
+{"tool": "system__delete_graph", "arguments": {"id": "summarise-ticket"}}
 ```
 
 Reference: [`system__delete_graph`](reference/tools/system/delete_graph)

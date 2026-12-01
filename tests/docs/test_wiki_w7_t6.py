@@ -19,6 +19,11 @@ def calls(page):
     return [json.loads(b) for b in re.findall(r"```json\n(.*?)\n```", repo_wiki().pages[page].body, re.S)]
 
 
+def _name(call: dict) -> str:
+    """The bare tool name a ``call_tool`` envelope runs (its ``tool`` scoped id after the last ``__``)."""
+    return call["tool"].rsplit("__", 1)[1]
+
+
 @pytest.mark.parametrize("page", PAGES)
 def test_runbook_calls_citations_structure_and_index_rows(page):
     pages = repo_wiki().pages;guide = pages[page];entries = {e.scoped_id: e for e in tool_entries()}
@@ -26,7 +31,7 @@ def test_runbook_calls_citations_structure_and_index_rows(page):
     assert re.findall(r"^## (.+)$", guide.body, re.M) == ["Goal", "Preconditions", "Roles and gates", "Steps", "Verification", "Refusal and failure", "Related"]
     seen = set()
     for call in calls(page):
-        scoped = call["toolset_id"] + "__" + call["tool_name"]
+        scoped = call["tool"]
         assert scoped in TOOLS[page];seen.add(scoped)
         jsonschema.validate(call, entries["system__call_tool"].tool.args_schema)
         jsonschema.validate(call["arguments"], entries[scoped].tool.args_schema)
@@ -53,7 +58,7 @@ def test_current_roles_and_only_three_required_admin_only_gates(scoped):
 def test_harness_preparation_exact_overrides_and_async_effects_are_explicit():
     values = calls(PAGES[0]);body = repo_wiki().pages[PAGES[0]].body
     for operation in ("install", "sync"):
-        action = next(c for c in values if c["tool_name"] == operation)
+        action = next(c for c in values if _name(c) == operation)
         assert action["arguments"]["id"] == "hns-42" and action["arguments"]["overrides"]["profile_id"] == "team-profile"
     for text in ("pending_operation", "last_operation_error", "resolved_commit", "slug__template_name", "harness_id", "admin-only",
                  "do not retry", "original caller", "off by default", "overrides-schema-missing", "default workspace", "not a pause"):
@@ -62,8 +67,8 @@ def test_harness_preparation_exact_overrides_and_async_effects_are_explicit():
 
 def test_artifact_test_before_selection_and_byte_routing_recovery_are_explicit():
     values = calls(PAGES[1]);body = repo_wiki().pages[PAGES[1]].body
-    assert next(i for i, c in enumerate(values) if c["tool_name"] == "test_artifact_storage_provider") < next(i for i, c in enumerate(values) if c["tool_name"] == "set_active_artifact_store")
-    provider = next(c["arguments"]["entity"] for c in values if c["tool_name"] == "create_artifact_storage_provider")
+    assert next(i for i, c in enumerate(values) if _name(c) == "test_artifact_storage_provider") < next(i for i, c in enumerate(values) if _name(c) == "set_active_artifact_store")
+    provider = next(c["arguments"]["entity"] for c in values if _name(c) == "create_artifact_storage_provider")
     assert provider["provider"] == "filesystem" and provider["config"] == {"root": "/srv/primer-artifacts"}
     for text in ("every API and worker", ".primer-artifact-root", "does not migrate", "byte-for-byte", "cascade_blocked",
                  "artifact_provider_holds_artifacts", "original provider_id", "both access_key/secret_key or neither", "no generic artifact-upload tool", "default workspace"):

@@ -97,7 +97,7 @@ def _outer(tool_name: str, arguments: dict[str, Any]) -> ToolCallPart:
     return ToolCallPart(
         id="call-outer",
         name="system__call_tool",
-        arguments={"toolset_id": "canvas", "tool_name": tool_name, "arguments": arguments},
+        arguments={"tool": f"canvas__{tool_name}", "arguments": arguments},
     )
 
 

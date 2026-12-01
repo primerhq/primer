@@ -100,7 +100,7 @@ def test_render_frontmatter_round_trips_through_the_page_parser():
 
 
 def test_the_order_rule_flags_a_session_started_before_its_workspace():
-    body = "".join(f'```json\n{{"toolset_id": "workspaces", "tool_name": "{t}", "arguments": {{}}}}\n```\n'
+    body = "".join(f'```json\n{{"tool": "workspaces__{t}", "arguments": {{}}}}\n```\n'
                    for t in ("create_workspace_session", "create_workspace"))
     assert order_violations(body) == [("workspaces__create_workspace", "workspaces__create_workspace_session")]
 

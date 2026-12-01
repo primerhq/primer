@@ -9,7 +9,7 @@ related: [start-here/calling-tools, toolsets/builtin-toolsets, knowledge/the-pla
 Three `system` tools take you from a tool's name to its result: `system__list_toolset_tools` lists a toolset's tools, `system__describe_tool` reads one tool's schema, role and live gate, and `system__call_tool` runs it. Every seeded agent holds `system__call_tool` directly; the other two are reached through it.
 
 ## Concepts
-- `system__call_tool` takes a `toolset_id`, a `tool_name` and an `arguments` object (empty when you leave it out). It reaches any toolset the platform resolves: the [built-in toolsets](toolsets/builtin-toolsets) and the stored [MCP](toolsets/mcp-toolsets) and [Python](toolsets/python-toolsets) toolsets.
+- `system__call_tool` takes a `tool` (the scoped id a tool is listed under) and an `arguments` object (empty when you leave it out). It reaches any toolset the platform resolves: the [built-in toolsets](toolsets/builtin-toolsets) and the stored [MCP](toolsets/mcp-toolsets) and [Python](toolsets/python-toolsets) toolsets.
 - `tool_name` is the tool's wire id inside its toolset: `create_agent`, not `crud__create_agent`; for the harness tools, `list`, not `harness__list`.
 - The checks run in this order:
   1. The toolset must exist, else `not-found`.
@@ -41,7 +41,7 @@ Three `system` tools take you from a tool's name to its result: `system__list_to
 `system__describe_tool` answers the schema, role, live approval gate and the call to send.
 
 ```json
-{"toolset_id": "system", "tool_name": "describe_tool", "arguments": {"toolset_id": "crud", "tool_name": "create_agent"}}
+{"tool": "system__describe_tool", "arguments": {"toolset_id": "crud", "tool_name": "create_agent"}}
 ```
 
 Reference: [`system__describe_tool`](reference/tools/system/describe_tool)
@@ -50,7 +50,7 @@ Reference: [`system__describe_tool`](reference/tools/system/describe_tool)
 `system__list_toolset_tools` lists every tool a toolset offers now.
 
 ```json
-{"toolset_id": "system", "tool_name": "list_toolset_tools", "arguments": {"toolset_id": "misc"}}
+{"tool": "system__list_toolset_tools", "arguments": {"toolset_id": "misc"}}
 ```
 
 Reference: [`system__list_toolset_tools`](reference/tools/system/list_toolset_tools)
@@ -59,7 +59,7 @@ Reference: [`system__list_toolset_tools`](reference/tools/system/list_toolset_to
 `system__call_tool` runs the inner tool as your run and passes its result through. Here it is called directly, around an inner call.
 
 ```json
-{"name": "system__call_tool", "arguments": {"toolset_id": "misc", "tool_name": "get_datetime", "arguments": {"timezone": "Asia/Dubai"}}}
+{"name": "system__call_tool", "arguments": {"tool": "misc__get_datetime", "arguments": {"timezone": "Asia/Dubai"}}}
 ```
 
 Reference: [`system__call_tool`](reference/tools/system/call_tool)

@@ -85,7 +85,7 @@ def call_example(entry: ToolEntryView) -> dict[str, Any]:
     examples = entry.tool.examples
     arguments = copy.deepcopy(examples[0].args) if examples else _minimal_arguments(entry.tool.args_schema)
     if entry.via_call_tool:
-        return {"toolset_id": entry.toolset_id, "tool_name": entry.tool.id, "arguments": arguments}
+        return {"tool": entry.scoped_id, "arguments": arguments}
     return {"name": entry.scoped_id, "arguments": arguments}
 
 

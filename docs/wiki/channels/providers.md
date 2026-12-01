@@ -33,7 +33,7 @@ A channel provider is one messaging integration: one Slack app, one Telegram bot
 `system__create_channel_provider` stores the integration. Needs an admin.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_channel_provider", "arguments": {"entity": {"id": "cp-slack", "provider": "slack", "config": {"app_token": "xapp-REPLACE", "bot_token": "xoxb-REPLACE"}}}}
+{"tool": "system__create_channel_provider", "arguments": {"entity": {"id": "cp-slack", "provider": "slack", "config": {"app_token": "xapp-REPLACE", "bot_token": "xoxb-REPLACE"}}}}
 ```
 
 Reference: [`system__create_channel_provider`](reference/tools/system/create_channel_provider)
@@ -42,21 +42,21 @@ Reference: [`system__create_channel_provider`](reference/tools/system/create_cha
 A Telegram bot token holds a colon. Needs an admin.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_channel_provider", "arguments": {"entity": {"id": "cp-telegram", "provider": "telegram", "config": {"bot_token": "123456:REPLACE-WITH-THE-BOT-TOKEN", "poll_timeout_seconds": 25}}}}
+{"tool": "system__create_channel_provider", "arguments": {"entity": {"id": "cp-telegram", "provider": "telegram", "config": {"bot_token": "123456:REPLACE-WITH-THE-BOT-TOKEN", "poll_timeout_seconds": 25}}}}
 ```
 
 ### Create a Discord provider
 Send the bare token, without `Bot `. Needs an admin.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_channel_provider", "arguments": {"entity": {"id": "cp-discord", "provider": "discord", "config": {"bot_token": "REPLACE-WITH-THE-DISCORD-BOT-TOKEN", "enable_dms": false}}}}
+{"tool": "system__create_channel_provider", "arguments": {"entity": {"id": "cp-discord", "provider": "discord", "config": {"bot_token": "REPLACE-WITH-THE-DISCORD-BOT-TOKEN", "enable_dms": false}}}}
 ```
 
 ### Read a provider
 `system__get_channel_provider` returns the row with its tokens masked. Needs an admin.
 
 ```json
-{"toolset_id": "system", "tool_name": "get_channel_provider", "arguments": {"id": "cp-telegram"}}
+{"tool": "system__get_channel_provider", "arguments": {"id": "cp-telegram"}}
 ```
 
 Reference: [`system__get_channel_provider`](reference/tools/system/get_channel_provider)
@@ -65,7 +65,7 @@ Reference: [`system__get_channel_provider`](reference/tools/system/get_channel_p
 `system__list_channel_providers` pages through every provider. Needs an admin.
 
 ```json
-{"toolset_id": "system", "tool_name": "list_channel_providers", "arguments": {"limit": 20}}
+{"tool": "system__list_channel_providers", "arguments": {"limit": 20}}
 ```
 
 Reference: [`system__list_channel_providers`](reference/tools/system/list_channel_providers)
@@ -74,7 +74,7 @@ Reference: [`system__list_channel_providers`](reference/tools/system/list_channe
 `system__find_channel_providers` filters rows by a field. Needs an admin.
 
 ```json
-{"toolset_id": "system", "tool_name": "find_channel_providers", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "provider"}, "op": "=", "right": {"kind": "value", "value": "slack"}}}}
+{"tool": "system__find_channel_providers", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "provider"}, "op": "=", "right": {"kind": "value", "value": "slack"}}}}
 ```
 
 Reference: [`system__find_channel_providers`](reference/tools/system/find_channel_providers)
@@ -83,7 +83,7 @@ Reference: [`system__find_channel_providers`](reference/tools/system/find_channe
 `system__update_channel_provider` replaces the whole row. Send back the masked token exactly as the read showed it, and it is kept. Needs an admin.
 
 ```json
-{"toolset_id": "system", "tool_name": "update_channel_provider", "arguments": {"id": "cp-telegram", "entity": {"id": "cp-telegram", "provider": "telegram", "config": {"bot_token": "**********", "poll_timeout_seconds": 50}}}}
+{"tool": "system__update_channel_provider", "arguments": {"id": "cp-telegram", "entity": {"id": "cp-telegram", "provider": "telegram", "config": {"bot_token": "**********", "poll_timeout_seconds": 50}}}}
 ```
 
 Reference: [`system__update_channel_provider`](reference/tools/system/update_channel_provider)
@@ -92,7 +92,7 @@ Reference: [`system__update_channel_provider`](reference/tools/system/update_cha
 `system__delete_channel_provider` removes the row and answers `{deleted, id}`. Needs an admin.
 
 ```json
-{"toolset_id": "system", "tool_name": "delete_channel_provider", "arguments": {"id": "cp-discord"}}
+{"tool": "system__delete_channel_provider", "arguments": {"id": "cp-discord"}}
 ```
 
 Reference: [`system__delete_channel_provider`](reference/tools/system/delete_channel_provider)

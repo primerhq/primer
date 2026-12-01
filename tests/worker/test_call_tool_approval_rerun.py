@@ -296,7 +296,7 @@ async def _park_through_call_tool(  # noqa: F811
     ctx = ToolContext(tool_call_id="call-outer", session_id="s-1", workspace_id="ws-1", initiated_by=initiated_by)
     with pytest.raises(YieldToWorker) as parked:
         await system_toolset.call(tool_name="call_tool", ctx=ctx, arguments={
-            "toolset_id": "rec", "tool_name": tool_name, "arguments": {"a": 1}})
+            "tool": f"rec__{tool_name}", "arguments": {"a": 1}})
     return {"yielded": parked.value.yielded.to_jsonable()}
 
 
@@ -349,7 +349,7 @@ def _subagent_frame(initiated_by: PrincipalRef | None = USER) -> AgentFrame:
     the id the park carries) waits for the approval. ``initiated_by`` is what the frame stored, and it stores a principal STRING too (``mallory``):
     a park can hold any, and no re-run below may hand it to a provider (each asserts the provider's principal and its context's are ``None``)."""
     asked = Message(role="assistant", parts=[ToolCallPart(
-        id="call-outer", name="system__call_tool", arguments={"toolset_id": "rec", "tool_name": "user_x", "arguments": {"a": 1}},
+        id="call-outer", name="system__call_tool", arguments={"tool": "rec__user_x", "arguments": {"a": 1}},
     )])
     return AgentFrame(
         agent_id="sub", llm_messages=[asked.model_dump(mode="json")], tool_call_id="call-invoke", depth=1,

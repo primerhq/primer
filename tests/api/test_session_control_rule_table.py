@@ -940,7 +940,7 @@ async def _call(
             call = ToolCallPart(id="call-1", name=f"{toolset}__{tool}", arguments=arguments)
         else:
             call = ToolCallPart(
-                id="call-1", name="system__call_tool", arguments={"toolset_id": toolset, "tool_name": tool, "arguments": arguments},
+                id="call-1", name="system__call_tool", arguments={"tool": f"{toolset}__{tool}", "arguments": arguments},
             )
         part = await manager.execute(call)
         output, is_error = part.output, part.error
@@ -1546,7 +1546,7 @@ async def test_the_tools_of_a_graph_session_with_no_holder_slot_act_as_the_run_s
         call = ToolCallPart(id="call-1", name="workspaces__delete_workspace", arguments={"id": "ws-2"})
     else:
         call = ToolCallPart(
-            id="call-1", name="system__call_tool", arguments={"toolset_id": "workspaces", "tool_name": "delete_workspace", "arguments": {"id": "ws-2"}},
+            id="call-1", name="system__call_tool", arguments={"tool": "workspaces__delete_workspace", "arguments": {"id": "ws-2"}},
         )
     part = await asyncio.wait_for(manager.execute(call), 30)
 

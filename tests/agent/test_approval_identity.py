@@ -121,7 +121,7 @@ async def test_call_tool_gate_sees_the_direct_identity(sp, recorder, system_tool
     manager = _manager({"rec": recorder, "system": system_toolset}, sp)
     direct = await manager.execute(ToolCallPart(id="c1", name="rec__user_x", arguments={}))
     door = await manager.execute(ToolCallPart(
-        id="c2", name="system__call_tool", arguments={"toolset_id": "rec", "tool_name": "user_x", "arguments": {}},
+        id="c2", name="system__call_tool", arguments={"tool": "rec__user_x", "arguments": {}},
     ))
     assert direct.error is False and door.error is False, (direct.output, door.output)
     assert [doc["identity"] for doc in captured.inputs] == [USER_IDENTITY, USER_IDENTITY]
@@ -140,7 +140,7 @@ async def test_mcp_gate_identity_is_the_token_user(sp, recorder, system_toolset,
 
     reset = current_actor.set(token)
     try:
-        r = await system_toolset.call(tool_name="call_tool", arguments={"toolset_id": "rec", "tool_name": "user_x", "arguments": {}})
+        r = await system_toolset.call(tool_name="call_tool", arguments={"tool": "rec__user_x", "arguments": {}})
     finally:
         current_actor.reset(reset)
     assert not r.is_error, r.output

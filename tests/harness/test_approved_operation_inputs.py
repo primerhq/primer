@@ -145,7 +145,7 @@ def _digests(row: Harness) -> dict[str, str]:
 
 
 def _via_call_tool(call_id: str, tool: str, arguments: dict) -> ToolCallPart:
-    return ToolCallPart(id=call_id, name="system__call_tool", arguments={"toolset_id": "harness", "tool_name": tool, "arguments": arguments})
+    return ToolCallPart(id=call_id, name="system__call_tool", arguments={"tool": f"harness__{tool}", "arguments": arguments})
 
 
 async def _park_and_approve(world: _World, call_id: str, tool: str, arguments: dict, *, refused: bool = False) -> dict:

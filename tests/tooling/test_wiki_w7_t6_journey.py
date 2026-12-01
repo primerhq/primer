@@ -23,7 +23,7 @@ def message_items(name, arguments, value):
         return SessionMessageRecord(seq=1, kind=kind, payload=payload, created_at=datetime(2026, 11, 15, tzinfo=UTC)).model_dump(mode="json")
     failed = journey.SPECS[name][1] == "rejected"
     output = json.dumps(value);answer = "RESULT:" + output
-    args = {"toolset_id": "harness", "tool_name": journey.SPECS[name][0], "arguments": arguments}
+    args = {"tool": f"harness__{journey.SPECS[name][0]}", "arguments": arguments}
     state = _CoalesceState()
     translate_stream_event(ToolCallStart(id=name, name="system__call_tool", index=0), state)
     call = translate_stream_event(ToolCallEnd(id=name, arguments=args, index=0), state)
@@ -168,7 +168,7 @@ def test_gate_model_uses_exact_native_operation_and_actual_result(name):
     trace = valid_evidence();rule = journey.GateRule(name, trace["actions"][name])
     request = {"messages": [{"role": "user", "content": name}]}
     assert rule.matches(request) and rule.emit_tool == "system__call_tool"
-    assert rule.emit_args == {"toolset_id": "harness", "tool_name": journey.SPECS[name][0], "arguments": trace["actions"][name]}
+    assert rule.emit_args == {"tool": f"harness__{journey.SPECS[name][0]}", "arguments": trace["actions"][name]}
     request["messages"].append({"role": "tool", "tool_call_id": name, "content": json.dumps(trace["stages"][name]["result"])})
     assert rule.matches(request) and rule.emit_tool is None and rule.emit_text == trace["stages"][name]["answer"]
 
@@ -190,7 +190,7 @@ def test_production_scoped_event_ids_bridge_to_the_original_wire_messages(name):
     result = next(r for r in stage["items"] if r.get("kind") == "tool_result")["payload"]
     assert call["id"] == result["call_id"] and call["id"] != name and call["raw_id"] == name
     _, answer, value, arguments = journey.read_gate(stage["items"], name)
-    assert answer == stage["answer"] and value == stage["result"] and arguments["toolset_id"] == "harness"
+    assert answer == stage["answer"] and value == stage["result"] and arguments["tool"].startswith("harness__")
 
 
 @pytest.mark.parametrize("name", journey.SPECS)

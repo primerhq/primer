@@ -21,7 +21,7 @@ Numbered steps for the common task.
 One json block per call, with concrete values that validate against the live schemas. A tool reached through call_tool:
 
 ```json
-{"toolset_id": "misc", "tool_name": "get_datetime", "arguments": {}}
+{"tool": "misc__get_datetime", "arguments": {}}
 ```
 
 ## Gotchas

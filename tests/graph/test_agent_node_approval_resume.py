@@ -390,7 +390,7 @@ def world(sp, pr) -> _World:  # noqa: F811 - the re-exported fixtures
 
 
 def _call_tool(toolset_id: str, tool_name: str, arguments: dict[str, Any] | None = None) -> list[StreamEvent]:
-    return _asks("system__call_tool", {"toolset_id": toolset_id, "tool_name": tool_name, "arguments": arguments or {}})
+    return _asks("system__call_tool", {"tool": f"{toolset_id}__{tool_name}", "arguments": arguments or {}})
 
 
 @pytest.mark.asyncio

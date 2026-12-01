@@ -73,7 +73,7 @@ def _ctx(who: PrincipalRef) -> ToolContext:
 
 async def _call(registry, who: PrincipalRef, tool: str) -> tuple[bool, dict]:
     _, (_, handler) = _call_tool_tool(registry)
-    result = await handler({"toolset_id": "box", "tool_name": tool, "arguments": {}}, ctx=_ctx(who))
+    result = await handler({"tool": f"box__{tool}", "arguments": {}}, ctx=_ctx(who))
     return result.is_error, json.loads(result.output)
 
 

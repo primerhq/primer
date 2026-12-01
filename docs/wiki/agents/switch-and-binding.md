@@ -32,7 +32,7 @@ A session is bound to what runs its turns: an agent or a graph, under a model pr
 ### system__switch_to_agent
 
 ```json
-{"toolset_id": "system", "tool_name": "switch_to_agent", "arguments": {"agent_id": "agent-coder", "prompt": "Implement the plan above."}}
+{"tool": "system__switch_to_agent", "arguments": {"agent_id": "agent-coder", "prompt": "Implement the plan above."}}
 ```
 
 Reference: [`system__switch_to_agent`](reference/tools/system/switch_to_agent).
@@ -40,7 +40,7 @@ Reference: [`system__switch_to_agent`](reference/tools/system/switch_to_agent).
 ### system__switch_binding
 
 ```json
-{"toolset_id": "system", "tool_name": "switch_binding", "arguments": {"kind": "agent", "agent_id": "agent-coder", "reason": "implementation work from here"}}
+{"tool": "system__switch_binding", "arguments": {"kind": "agent", "agent_id": "agent-coder", "reason": "implementation work from here"}}
 ```
 
 Reference: [`system__switch_binding`](reference/tools/system/switch_binding).

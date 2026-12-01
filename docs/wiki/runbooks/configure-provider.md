@@ -27,7 +27,7 @@ Call `system__describe_tool` ([reference](reference/tools/system/describe_tool))
 Call `system__create_llm_provider` ([reference](reference/tools/system/create_llm_provider)). The provider type and its config fields are documented on [providers/llm](providers/llm); the body:
 
 ```json
-{"toolset_id": "system", "tool_name": "create_llm_provider", "arguments": {"id": "<provider id>", "provider": "<the backend type>", "config": {"<the backend's connection fields: url and api_key where the type carries them>"}, "limits": {"max_concurrency": 1}}}
+{"tool": "system__create_llm_provider", "arguments": {"id": "<provider id>", "provider": "<the backend type>", "config": {"<the backend's connection fields: url and api_key where the type carries them>"}, "limits": {"max_concurrency": 1}}}
 ```
 
 Expected: the row. `limits.max_concurrency` 1 is the right setting for a single-request backend (a local model server); raise it for a gateway that takes load.
@@ -39,7 +39,7 @@ Call `system__fetch_llm_provider_models` ([reference](reference/tools/system/fet
 Call `system__create_model_profile` ([reference](reference/tools/system/create_model_profile)):
 
 ```json
-{"toolset_id": "system", "tool_name": "create_model_profile", "arguments": {"id": "<profile id>", "description": "<what the model is for>", "provider_id": "<the provider id>", "model_name": "<the model name from step 2>", "context_length": <the context length>}}
+{"tool": "system__create_model_profile", "arguments": {"id": "<profile id>", "description": "<what the model is for>", "provider_id": "<the provider id>", "model_name": "<the model name from step 2>", "context_length": <the context length>}}
 ```
 
 Expected: the profile row. A profile is the unit an agent, graph or trigger binds to (its `model.profile_id`).

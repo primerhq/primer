@@ -72,7 +72,7 @@ class GateRule(Rule):
         else:
             self.emit_text = None
             self.emit_tool, self.emit_tool_call_id = "system__call_tool", self.name
-            self.emit_args = {"toolset_id": "trigger", "tool_name": SPECS[self.name][0], "arguments": self.arguments}
+            self.emit_args = {"tool": f"trigger__{SPECS[self.name][0]}", "arguments": self.arguments}
         return True
 
 
@@ -458,7 +458,7 @@ def require_evidence(trace: dict, source: str, page_hash: str) -> None:
         assert s["records"] == records and s["answer"] == answer and s["result"] == value
         calls = [p for row in s["items"] if "kind" not in row for p in Message.model_validate(row).parts if isinstance(p, ToolCallPart)]
         assert len(calls) == 1 and calls[0].id == name and calls[0].name == "system__call_tool"
-        assert calls[0].arguments == {"toolset_id": "trigger", "tool_name": operation, "arguments": trace["actions"][name]}
+        assert calls[0].arguments == {"tool": f"trigger__{operation}", "arguments": trace["actions"][name]}
         if name in {"reject_create", "denied_update"}:
             assert s["before"] == s["after"]
         if name in {"create", "webhook"}:

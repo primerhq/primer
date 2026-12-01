@@ -106,7 +106,7 @@ async def test_call_tool_refuses_an_admin_tool_for_a_user_run(authed_client, bas
         rules=[
             Rule(when_tool_offered="call_tool", when_tool_result=False,
                  emit_tool="system__call_tool",
-                 emit_args={"toolset_id": "system", "tool_name": "list_llm_providers", "arguments": {}}),
+                 emit_args={"tool": "system__list_llm_providers", "arguments": {}}),
             Rule(when_tool_result=True, emit_text="done"),
         ],
     )

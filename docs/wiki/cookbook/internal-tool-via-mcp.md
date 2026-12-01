@@ -22,7 +22,7 @@ Bring an internal service's tools into this install. Register its MCP server as 
 Store the toolset with `system__create_toolset`:
 
 ```json
-{"toolset_id": "system", "tool_name": "create_toolset", "arguments": {"entity": {"id": "internal-kb", "provider": "mcp", "config": {"transport": "http", "config": {"url": "https://kb.internal.example.com/mcp", "headers": {"Authorization": "Bearer kb-token-REPLACE"}}}}}}
+{"tool": "system__create_toolset", "arguments": {"entity": {"id": "internal-kb", "provider": "mcp", "config": {"transport": "http", "config": {"url": "https://kb.internal.example.com/mcp", "headers": {"Authorization": "Bearer kb-token-REPLACE"}}}}}}
 ```
 
 Response:
@@ -38,7 +38,7 @@ The id is the toolset's name in every scoped id, so pick a short, stable one; th
 Fetch the stored row with `system__get_toolset`:
 
 ```json
-{"toolset_id": "system", "tool_name": "get_toolset", "arguments": {"id": "internal-kb"}}
+{"tool": "system__get_toolset", "arguments": {"id": "internal-kb"}}
 ```
 
 Response:
@@ -54,7 +54,7 @@ The row is the connection, not the tools: it holds no tool list. A set `oauth` b
 Ask the live server for its tools with `system__list_toolset_tools`:
 
 ```json
-{"toolset_id": "system", "tool_name": "list_toolset_tools", "arguments": {"toolset_id": "internal-kb"}}
+{"tool": "system__list_toolset_tools", "arguments": {"toolset_id": "internal-kb"}}
 ```
 
 Response:
@@ -71,7 +71,7 @@ The answer tells you three things:
 
 ### 4. Give an agent the tool
 
-Add the scoped id `internal-kb__search_kb` to the agent's `tools` list. `system__update_agent` replaces the whole agent: read it with `system__get_agent`, add the id, and send the full body back. The update is approval-gated by default, so it parks until a person approves it ([create and edit agents](agents/create-and-edit), [tool grants](agents/tools-and-grants)). An agent that holds `system__call_tool` reaches the tool without a grant: name `internal-kb` as the `toolset_id` and `search_kb` as the `tool_name`.
+Add the scoped id `internal-kb__search_kb` to the agent's `tools` list. `system__update_agent` replaces the whole agent: read it with `system__get_agent`, add the id, and send the full body back. The update is approval-gated by default, so it parks until a person approves it ([create and edit agents](agents/create-and-edit), [tool grants](agents/tools-and-grants)). An agent that holds `system__call_tool` reaches the tool without a grant: name it `internal-kb__search_kb` as the `tool`.
 
 ### 5. Publish built-in tools to outside MCP clients (a person)
 

@@ -25,6 +25,11 @@ def calls():
     return [json.loads(block) for block in re.findall(r"```json\n(.*?)\n```", repo_wiki().pages[PAGE].body, re.S)]
 
 
+def _name(call: dict) -> str:
+    """The bare tool name a ``call_tool`` envelope runs (its ``tool`` scoped id after the last ``__``)."""
+    return call["tool"].rsplit("__", 1)[1]
+
+
 def test_channel_runbook_cites_current_tools_and_follows_the_authoring_contract():
     pages = repo_wiki().pages
     page = pages[PAGE]
@@ -44,7 +49,7 @@ def test_every_worked_call_and_inner_argument_validates_against_the_current_sche
     entries = {e.scoped_id: e for e in tool_entries()}
     seen = set()
     for call in calls():
-        scoped = call["toolset_id"] + "__" + call["tool_name"]
+        scoped = call["tool"]
         jsonschema.validate(call, entries["system__call_tool"].tool.args_schema)
         assert scoped in TOOLS
         jsonschema.validate(call["arguments"], entries[scoped].tool.args_schema)
@@ -64,14 +69,14 @@ def test_channel_roles_and_the_two_required_trigger_gates_are_current(scoped):
 
 
 def test_worked_subscription_consumes_actual_event_text_and_separates_reply_scopes():
-    sample = next(c["arguments"] for c in calls() if c["tool_name"] == "create_channel_binding")
+    sample = next(c["arguments"] for c in calls() if _name(c) == "create_channel_binding")
     assert sample["config"] == {"kind": "agent_fresh_session", "workspace_id": "team-work", "agent_id": "team-helper"}
     assert sample["event_matcher"] == {"event_type": "message.posted", "text_pattern": "^help:"}
     assert sample["reply_target"] == "source_thread"
     assert render_payload(sample["payload_template"], {"event": {"text": "help: Cedar request"}}) == "help: Cedar request"
-    standing = next(c["arguments"] for c in calls() if c["tool_name"] == "set_reply_binding")
+    standing = next(c["arguments"] for c in calls() if _name(c) == "set_reply_binding")
     assert standing == {"workspace_id": "team-work", "channel_id": "team-room"}
-    room = next(c["arguments"]["entity"] for c in calls() if c["tool_name"] == "create_channel")
+    room = next(c["arguments"]["entity"] for c in calls() if _name(c) == "create_channel")
     assert room["provider"] == "slack" and room["config"]["chats"]["enabled"] is True
 
 

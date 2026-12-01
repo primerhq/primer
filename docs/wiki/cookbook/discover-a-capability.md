@@ -69,7 +69,7 @@ A reference page is generated from the tool's own descriptor: what it does, a va
 Ask for the live facts with `system__describe_tool`:
 
 ```json
-{"toolset_id": "system", "tool_name": "describe_tool", "arguments": {"toolset_id": "workspaces", "tool_name": "create_workspace_session"}}
+{"tool": "system__describe_tool", "arguments": {"toolset_id": "workspaces", "tool_name": "create_workspace_session"}}
 ```
 
 Response (abridged):
@@ -85,7 +85,7 @@ Response (abridged):
 Before you build an agent, find one with `system__find_agents`. This matches a description that mentions review, in any case:
 
 ```json
-{"toolset_id": "system", "tool_name": "find_agents", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "description"}, "op": "~=*", "right": {"kind": "value", "value": "%review%"}}, "limit": 10}}
+{"tool": "system__find_agents", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "description"}, "op": "~=*", "right": {"kind": "value", "value": "%review%"}}, "limit": 10}}
 ```
 
 Response:
@@ -101,7 +101,7 @@ Response:
 Find a multi-step workflow with `system__find_graphs`:
 
 ```json
-{"toolset_id": "system", "tool_name": "find_graphs", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "description"}, "op": "~=*", "right": {"kind": "value", "value": "%review%"}}, "limit": 10}}
+{"tool": "system__find_graphs", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "description"}, "op": "~=*", "right": {"kind": "value", "value": "%review%"}}, "limit": 10}}
 ```
 
 Response:

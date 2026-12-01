@@ -29,7 +29,7 @@ Search finds the documents in a collection: by meaning when the collection's sem
 `collections__search` runs one search over every rung; `mode` defaults to `auto` and the answer states `mode_used`.
 
 ```json
-{"toolset_id": "collections", "tool_name": "search", "arguments": {"collection": "kb", "query": "how refunds work"}}
+{"tool": "collections__search", "arguments": {"collection": "kb", "query": "how refunds work"}}
 ```
 
 Reference: [`collections__search`](reference/tools/collections/search)
@@ -38,7 +38,7 @@ Reference: [`collections__search`](reference/tools/collections/search)
 `system__search_collection` runs the semantic rung alone over a collection's indexed contents.
 
 ```json
-{"toolset_id": "system", "tool_name": "search_collection", "arguments": {"collection_id": "kb-1", "query": "onboarding"}}
+{"tool": "system__search_collection", "arguments": {"collection_id": "kb-1", "query": "onboarding"}}
 ```
 
 Reference: [`system__search_collection`](reference/tools/system/search_collection)

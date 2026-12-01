@@ -33,7 +33,7 @@ async def _park(system_toolset, sp, policy: ToolApprovalPolicy) -> dict:
     with pytest.raises(YieldToWorker) as parked:
         await system_toolset.call(
             tool_name="call_tool",
-            arguments={"toolset_id": SYSTEM_TOOLSET_ID, "tool_name": "get_llm_provider", "arguments": {"id": "anthropic-1"}},
+            arguments={"tool": f"{SYSTEM_TOOLSET_ID}__get_llm_provider", "arguments": {"id": "anthropic-1"}},
             ctx=_ctx(),
         )
     return parked.value.yielded.resume_metadata

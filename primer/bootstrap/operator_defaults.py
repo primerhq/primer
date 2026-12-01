@@ -278,7 +278,7 @@ TOOL_RUNNER_PROMPT: tuple[str, ...] = (
     "index (wiki path purpose-map) maps the request to its page; "
     "wiki_search with a precise description of what you need, then "
     "wiki_read the few matches it returns.",
-    "Then call system__call_tool with the chosen toolset_id, tool_name "
+    "Then call system__call_tool with the chosen tool's scoped id "
     "and arguments. describe_tool shows a tool's arguments before you "
     "commit to a call. Never guess a tool id you have not seen in the "
     "wiki, and for a documented flow never explore the raw REST API or "

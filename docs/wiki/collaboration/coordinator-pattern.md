@@ -38,7 +38,7 @@ Reference: [`workspace__write`](reference/tools/workspace/write)
 Parks the turn until the file changes or the timeout passes:
 
 ```json
-{"toolset_id": "workspace_ext", "tool_name": "watch_files", "arguments": {"paths": [".state/shared/collab/agent-researcher.status.md"], "timeout_seconds": 600, "batch_window_ms": 500}}
+{"tool": "workspace_ext__watch_files", "arguments": {"paths": [".state/shared/collab/agent-researcher.status.md"], "timeout_seconds": 600, "batch_window_ms": 500}}
 ```
 
 Reference: [`workspace_ext__watch_files`](reference/tools/workspace_ext/watch_files)

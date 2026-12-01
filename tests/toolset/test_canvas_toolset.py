@@ -639,7 +639,7 @@ async def test_canvas_toolset_is_visible_and_resolvable_by_default(client, app, 
     sys_ts = build_system_toolset(storage_provider=fake_storage_provider, provider_registry=app.state.provider_registry)
     desc = await sys_ts.call(tool_name="describe_tool", arguments={"toolset_id": "canvas", "tool_name": "canvas_get"})
     assert not desc.is_error, "canvas_get is described: the toolset is on"
-    called = await sys_ts.call(tool_name="call_tool", arguments={"toolset_id": "canvas", "tool_name": "canvas_get", "arguments": {}})
+    called = await sys_ts.call(tool_name="call_tool", arguments={"tool": "canvas__canvas_get", "arguments": {}})
     assert not (called.is_error and json.loads(called.output).get("type") == "not-found"), "a canvas tool is reached, not reported deleted"
 
     missing = await missing_toolset_ids(

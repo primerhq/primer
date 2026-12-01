@@ -48,7 +48,7 @@ curl -X POST "https://primer.example.com/v1/webhooks/$TOKEN" -H "Content-Type: a
 `trigger__fire_now` runs the dispatch and answers one result per enabled subscription.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "fire_now", "arguments": {"id": "tr-3f9a1c0b7d42"}}
+{"tool": "trigger__fire_now", "arguments": {"id": "tr-3f9a1c0b7d42"}}
 ```
 
 Reference: [`trigger__fire_now`](reference/tools/trigger/fire_now)

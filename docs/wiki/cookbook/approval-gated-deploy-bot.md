@@ -23,7 +23,7 @@ A deploy agent whose `deploy_prod` call is gated. The turn plans the deploy, the
 `system__create_channel_provider` stores the app's tokens. Needs an admin.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_channel_provider", "arguments": {"entity": {"id": "slack-deploys", "provider": "slack", "config": {"app_token": "xapp-REPLACE", "bot_token": "xoxb-REPLACE"}}}}
+{"tool": "system__create_channel_provider", "arguments": {"entity": {"id": "slack-deploys", "provider": "slack", "config": {"app_token": "xapp-REPLACE", "bot_token": "xoxb-REPLACE"}}}}
 ```
 
 Response (the stored provider, tokens masked):
@@ -38,7 +38,7 @@ Thread the `id` into the channel below.
 `system__create_channel` names the Slack channel the workspace posts to.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_channel", "arguments": {"entity": {"id": "deploys", "provider_id": "slack-deploys", "provider": "slack", "external_id": "C0999DEPLOY", "label": "#deploys", "config": {"chats": {"enabled": true}}}}}
+{"tool": "system__create_channel", "arguments": {"entity": {"id": "deploys", "provider_id": "slack-deploys", "provider": "slack", "external_id": "C0999DEPLOY", "label": "#deploys", "config": {"chats": {"enabled": true}}}}}
 ```
 
 Response:
@@ -53,7 +53,7 @@ Response:
 `workspaces__create_workspace` materialises the workspace the deploy sessions run in.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace", "arguments": {"template_id": "py-base"}}
+{"tool": "workspaces__create_workspace", "arguments": {"template_id": "py-base"}}
 ```
 
 Response:
@@ -68,7 +68,7 @@ Thread the workspace `id` into the steps below.
 `system__create_agent` stores the deploy coordinator.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_agent", "arguments": {"entity": {"id": "deploy-bot", "description": "Plans a deploy then calls deploy_prod, reporting the outcome", "model": {"profile_id": "anthropic-1--claude-sonnet-4-6"}, "tools": ["deploy-tools__deploy_prod"], "system_prompt": ["You are a deploy coordinator. Given a deploy target, produce a concise plan (services, migrations, cache flushes), then call deploy_prod with the target. End the turn by stating the outcome, or the rejection, plainly."]}}}
+{"tool": "system__create_agent", "arguments": {"entity": {"id": "deploy-bot", "description": "Plans a deploy then calls deploy_prod, reporting the outcome", "model": {"profile_id": "anthropic-1--claude-sonnet-4-6"}, "tools": ["deploy-tools__deploy_prod"], "system_prompt": ["You are a deploy coordinator. Given a deploy target, produce a concise plan (services, migrations, cache flushes), then call deploy_prod with the target. End the turn by stating the outcome, or the rejection, plainly."]}}}
 ```
 
 Response:
@@ -83,7 +83,7 @@ The agent needs no posting tool: the workspace's reply binding posts its questio
 `system__set_reply_binding` makes the workspace's sessions reach people through the channel.
 
 ```json
-{"toolset_id": "system", "tool_name": "set_reply_binding", "arguments": {"workspace_id": "ws-9f2c", "channel_id": "deploys"}}
+{"tool": "system__set_reply_binding", "arguments": {"workspace_id": "ws-9f2c", "channel_id": "deploys"}}
 ```
 
 Response:
@@ -98,7 +98,7 @@ Every session in the workspace posts its questions, approval requests, updates a
 `system__create_tool_approval_policy` parks every `deploy_prod` call for a manual decision. Needs an admin.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_tool_approval_policy", "arguments": {"entity": {"id": "gate-deploy-prod", "toolset_id": "deploy-tools", "tool_name": "deploy_prod", "approval": {"type": "required"}, "timeout_seconds": 900}}}
+{"tool": "system__create_tool_approval_policy", "arguments": {"entity": {"id": "gate-deploy-prod", "toolset_id": "deploy-tools", "tool_name": "deploy_prod", "approval": {"type": "required"}, "timeout_seconds": 900}}}
 ```
 
 Response (the stored policy):
@@ -113,7 +113,7 @@ A call parked past `timeout_seconds` (900 s here) auto-rejects; a park holds no 
 `workspaces__create_workspace_session` binds the agent and starts its first turn.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "binding": {"kind": "agent", "agent_id": "deploy-bot"}, "initial_instructions": "Deploy the payments service to prod.", "auto_start": true}}
+{"tool": "workspaces__create_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "binding": {"kind": "agent", "agent_id": "deploy-bot"}, "initial_instructions": "Deploy the payments service to prod.", "auto_start": true}}
 ```
 
 Response:
@@ -126,7 +126,7 @@ Response:
 Poll the session with `workspaces__get_workspace_session` until it parks on the gated call:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "get_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "session_id": "sess-a1b2"}}
+{"tool": "workspaces__get_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "session_id": "sess-a1b2"}}
 ```
 
 Response while it parks:

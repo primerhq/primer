@@ -32,7 +32,7 @@ related: [agents/switch-and-binding, agents/compaction]
 ### system__invoke_agent
 
 ```json
-{"toolset_id": "system", "tool_name": "invoke_agent", "arguments": {"agent_id": "agent-researcher", "prompt": "Summarise the RFC."}}
+{"tool": "system__invoke_agent", "arguments": {"agent_id": "agent-researcher", "prompt": "Summarise the RFC."}}
 ```
 
 Reference: [`system__invoke_agent`](reference/tools/system/invoke_agent).

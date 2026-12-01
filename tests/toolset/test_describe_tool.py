@@ -118,8 +118,8 @@ async def test_describe_the_client_tool_shows_a_direct_call(system_toolset):
 async def test_the_output_keys_are_exactly_the_contract(system_toolset):
     out = await _described(system_toolset, "misc", "get_datetime")
     assert set(out) == KEYS
-    assert set(out["call"]) == {"via", "example"} and set(out["call"]["example"]) == {"toolset_id", "tool_name", "arguments"}
-    assert out["call"]["example"] == {"toolset_id": "misc", "tool_name": "get_datetime", "arguments": out["examples"][0]["args"]}
+    assert set(out["call"]) == {"via", "example"} and set(out["call"]["example"]) == {"tool", "arguments"}
+    assert out["call"]["example"] == {"tool": "misc__get_datetime", "arguments": out["examples"][0]["args"]}
     assert all(set(example) == {"args", "returns", "note"} for example in out["examples"])
     direct = await _described(system_toolset, "workspace", "write")
     assert set(direct) == KEYS and set(direct["call"]["example"]) == {"name", "arguments"}
@@ -171,7 +171,7 @@ async def test_every_builtin_tool_is_described_as_the_catalog_has_it(system_tool
 async def test_a_user_made_toolset_is_described_by_its_provider(system_toolset, rec):
     out = await _described(system_toolset, "rec", "go")
     assert (out["scoped_id"], out["required_role"], out["pauses_turn"], out["call"]["via"]) == ("rec__go", "user", False, "call_tool")
-    assert out["call"]["example"] == {"toolset_id": "rec", "tool_name": "go", "arguments": {}}, "a tool with no example gets an empty argument object"
+    assert out["call"]["example"] == {"tool": "rec__go", "arguments": {}}, "a tool with no example gets an empty argument object"
     assert (await _described(system_toolset, "rec", "wait"))["pauses_turn"] is True
     assert (await _described(system_toolset, "rec", "locked"))["required_role"] == "admin", "an undeclared tool fails closed, as call_tool ranks it"
     assert rec.calls == [], "describing a tool never runs it"

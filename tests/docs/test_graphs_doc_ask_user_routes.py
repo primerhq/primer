@@ -39,7 +39,7 @@ def _workflow_7() -> dict[str, Any]:
     match = re.search(r"```json\n(?P<body>.*?)```", text, re.DOTALL)
     assert match is not None, "the human-routed graph has no JSON example"
     call = json.loads(match["body"])
-    assert (call["toolset_id"], call["tool_name"]) == ("crud", "create_graph")
+    assert call["tool"] == "crud__create_graph"
     return call["arguments"]["entity"]
 
 

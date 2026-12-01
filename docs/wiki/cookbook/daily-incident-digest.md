@@ -25,7 +25,7 @@ Every weekday at 09:00 in the trigger's time zone, a scheduled trigger starts a 
 Create the searchable collection with `system__create_collection`.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_collection", "arguments": {"entity": {"id": "incidents", "description": "Overnight incident write-ups", "search": {"embedder": {"provider_id": "hf-embed-1", "model": "all-MiniLM-L6-v2"}, "vector_store_provider_id": "ssp-1"}}}}
+{"tool": "system__create_collection", "arguments": {"entity": {"id": "incidents", "description": "Overnight incident write-ups", "search": {"embedder": {"provider_id": "hf-embed-1", "model": "all-MiniLM-L6-v2"}, "vector_store_provider_id": "ssp-1"}}}}
 ```
 
 Response:
@@ -41,7 +41,7 @@ The collection reads `state: indexing` until its documents are indexed. Put each
 Store the agent with `system__create_agent`.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_agent", "arguments": {"entity": {"id": "incident-digest", "description": "Posts a severity-grouped overnight incident digest", "model": {"profile_id": "anthropic-1--claude-sonnet-4-6"}, "system_prompt": ["You post an overnight incident digest. Search the incidents collection for the write-ups the message names, group them by severity, and end with the digest: a count per severity, the notable incidents, and each one's document path."], "tools": ["system__search_collection", "system__list_collection_documents"]}}}
+{"tool": "system__create_agent", "arguments": {"entity": {"id": "incident-digest", "description": "Posts a severity-grouped overnight incident digest", "model": {"profile_id": "anthropic-1--claude-sonnet-4-6"}, "system_prompt": ["You post an overnight incident digest. Search the incidents collection for the write-ups the message names, group them by severity, and end with the digest: a count per severity, the notable incidents, and each one's document path."], "tools": ["system__search_collection", "system__list_collection_documents"]}}}
 ```
 
 Response:
@@ -57,7 +57,7 @@ The call parks for approval in a session. The `tools` list names the knowledge t
 Register the channel row with `system__create_channel`. The row names the provider and the channel's external id.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_channel", "arguments": {"entity": {"id": "ops-incidents", "provider_id": "cp-slack-1", "provider": "slack", "external_id": "C09AB12CD"}}}
+{"tool": "system__create_channel", "arguments": {"entity": {"id": "ops-incidents", "provider_id": "cp-slack-1", "provider": "slack", "external_id": "C09AB12CD"}}}
 ```
 
 Response:
@@ -73,7 +73,7 @@ Point the workspace's reply binding at the new row with `system__set_reply_bindi
 Create the trigger with `trigger__create` and a `scheduled` config: a five-field cron read in an explicit time zone.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "create", "arguments": {"slug": "incident-digest", "name": "Incident digest weekday", "config": {"kind": "scheduled", "cron": "0 9 * * 1-5", "timezone": "Asia/Dubai", "catchup": "one"}}}
+{"tool": "trigger__create", "arguments": {"slug": "incident-digest", "name": "Incident digest weekday", "config": {"kind": "scheduled", "cron": "0 9 * * 1-5", "timezone": "Asia/Dubai", "catchup": "one"}}}
 ```
 
 Response:
@@ -89,7 +89,7 @@ Response:
 Say what each fire does with `trigger__create_subscription`: start a fresh session of the agent. The rendered `payload_template` is the session's first message.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "create_subscription", "arguments": {"trigger_id": "tr-7c2e9d4f1a60", "config": {"kind": "agent_fresh_session", "workspace_id": "ws-ops", "agent_id": "incident-digest"}, "payload_template": "Post the overnight incident digest. The fire ran at {{ fired_at }}. Search the incidents collection for write-ups that started since 22:00 the day before this fire, group them by severity, and end with the digest.", "parallelism": "skip"}}
+{"tool": "trigger__create_subscription", "arguments": {"trigger_id": "tr-7c2e9d4f1a60", "config": {"kind": "agent_fresh_session", "workspace_id": "ws-ops", "agent_id": "incident-digest"}, "payload_template": "Post the overnight incident digest. The fire ran at {{ fired_at }}. Search the incidents collection for write-ups that started since 22:00 the day before this fire, group them by severity, and end with the digest.", "parallelism": "skip"}}
 ```
 
 Response:
@@ -105,7 +105,7 @@ A trigger-fired session is autonomous: it ends after its turn. `parallelism` `sk
 Run the dispatch while you wait with `trigger__fire_now`, as the console's Fire now does.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "fire_now", "arguments": {"id": "tr-7c2e9d4f1a60"}}
+{"tool": "trigger__fire_now", "arguments": {"id": "tr-7c2e9d4f1a60"}}
 ```
 
 Response:
@@ -121,7 +121,7 @@ Response:
 Enumerate the sessions on the workspace with `workspaces__list_workspace_sessions`.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "list_workspace_sessions", "arguments": {"workspace_id": "ws-ops"}}
+{"tool": "workspaces__list_workspace_sessions", "arguments": {"workspace_id": "ws-ops"}}
 ```
 
 Response:
@@ -137,7 +137,7 @@ The fired session also carries `trigger_id`, `subscription_id`, `fire_id` and `f
 Read one session's state with `workspaces__get_workspace_session`; it answers `{info, status}`.
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "get_workspace_session", "arguments": {"workspace_id": "ws-ops", "session_id": "sess-1b4d7e9f2a60"}}
+{"tool": "workspaces__get_workspace_session", "arguments": {"workspace_id": "ws-ops", "session_id": "sess-1b4d7e9f2a60"}}
 ```
 
 Response:

@@ -30,7 +30,7 @@ Web search and web fetch each route through one active setting per deployment. T
 `system__get_web_search_active_config` reads where searches go, and the provider ids a `set_` may name. Needs an admin.
 
 ```json
-{"toolset_id": "system", "tool_name": "get_web_search_active_config", "arguments": {}}
+{"tool": "system__get_web_search_active_config", "arguments": {}}
 ```
 
 Reference: [`system__get_web_search_active_config`](reference/tools/system/get_web_search_active_config)
@@ -39,13 +39,13 @@ Reference: [`system__get_web_search_active_config`](reference/tools/system/get_w
 `system__set_web_search_active_config` chooses one provider, or an ordered list.
 
 ```json
-{"toolset_id": "system", "tool_name": "set_web_search_active_config", "arguments": {"config": {"mode": "aggregated", "provider_ids": ["tavily-1", "DuckDuckGo"]}}}
+{"tool": "system__set_web_search_active_config", "arguments": {"config": {"mode": "aggregated", "provider_ids": ["tavily-1", "DuckDuckGo"]}}}
 ```
 
 A single-provider choice:
 
 ```json
-{"toolset_id": "system", "tool_name": "set_web_search_active_config", "arguments": {"config": {"mode": "single", "provider_id": "DuckDuckGo"}}}
+{"tool": "system__set_web_search_active_config", "arguments": {"config": {"mode": "single", "provider_id": "DuckDuckGo"}}}
 ```
 
 Reference: [`system__set_web_search_active_config`](reference/tools/system/set_web_search_active_config)
@@ -54,7 +54,7 @@ Reference: [`system__set_web_search_active_config`](reference/tools/system/set_w
 `system__get_web_fetch_active_config` reads where page fetches go, and the fetcher ids a `set_` may name.
 
 ```json
-{"toolset_id": "system", "tool_name": "get_web_fetch_active_config", "arguments": {}}
+{"tool": "system__get_web_fetch_active_config", "arguments": {}}
 ```
 
 Reference: [`system__get_web_fetch_active_config`](reference/tools/system/get_web_fetch_active_config)
@@ -63,7 +63,7 @@ Reference: [`system__get_web_fetch_active_config`](reference/tools/system/get_we
 `system__set_web_fetch_active_config` chooses one fetcher, or an ordered list.
 
 ```json
-{"toolset_id": "system", "tool_name": "set_web_fetch_active_config", "arguments": {"config": {"mode": "single", "provider_id": "local"}}}
+{"tool": "system__set_web_fetch_active_config", "arguments": {"config": {"mode": "single", "provider_id": "local"}}}
 ```
 
 Reference: [`system__set_web_fetch_active_config`](reference/tools/system/set_web_fetch_active_config)

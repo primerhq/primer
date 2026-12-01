@@ -69,7 +69,7 @@ def _outer(toolset_id: str, tool_name: str, arguments: dict[str, Any]) -> ToolCa
     return ToolCallPart(
         id="call-outer",
         name="system__call_tool",
-        arguments={"toolset_id": toolset_id, "tool_name": tool_name, "arguments": arguments},
+        arguments={"tool": f"{toolset_id}__{tool_name}", "arguments": arguments},
     )
 
 

@@ -23,7 +23,7 @@ Run one task from the management plane. The user's side is two sentences: they a
 List the workspace templates with `workspaces__list_workspace_templates`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "list_workspace_templates", "arguments": {}}
+{"tool": "workspaces__list_workspace_templates", "arguments": {}}
 ```
 
 Response:
@@ -39,7 +39,7 @@ Pick the one that fits the work. Create a template only when none does ([templat
 Create one workspace for the task, named after it, with `workspaces__create_workspace`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace", "arguments": {"id": "invoice-parser", "template_id": "py-base"}}
+{"tool": "workspaces__create_workspace", "arguments": {"id": "invoice-parser", "template_id": "py-base"}}
 ```
 
 Response:
@@ -55,7 +55,7 @@ An id is lowercase letters, digits and hyphens. The workspace is usable at once,
 Start a builder on a brief that stands alone with `workspaces__create_workspace_session`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace_session", "arguments": {"workspace_id": "invoice-parser", "binding": {"kind": "agent", "agent_id": "builder"}, "initial_instructions": "Goal: turn the PDF invoices in inbox/ into invoices.csv. Write the script as parse.py. Done means parse.py runs clean and invoices.csv has one row per PDF.", "autonomous": true, "parent_session_id": "sess-0p3r8a"}}
+{"tool": "workspaces__create_workspace_session", "arguments": {"workspace_id": "invoice-parser", "binding": {"kind": "agent", "agent_id": "builder"}, "initial_instructions": "Goal: turn the PDF invoices in inbox/ into invoices.csv. Write the script as parse.py. Done means parse.py runs clean and invoices.csv has one row per PDF.", "autonomous": true, "parent_session_id": "sess-0p3r8a"}}
 ```
 
 Response:
@@ -81,7 +81,7 @@ One file per task, under `tasks/` in prime. Keep it current with `workspace__edi
 When the user asks how it is going, read the ledger, then list the sessions of the task's workspace with `workspaces__find_sessions`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "find_sessions", "arguments": {"workspace_id": "invoice-parser"}}
+{"tool": "workspaces__find_sessions", "arguments": {"workspace_id": "invoice-parser"}}
 ```
 
 Response:
@@ -97,7 +97,7 @@ Read `session_state` (`waiting`, `running`, `parked` or `ended`). A `parked_even
 Read the latest records with `workspaces__read_workspace_session_messages`:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "read_workspace_session_messages", "arguments": {"workspace_id": "invoice-parser", "session_id": "sess-8b2f4e", "tail": true, "limit": 20}}
+{"tool": "workspaces__read_workspace_session_messages", "arguments": {"workspace_id": "invoice-parser", "session_id": "sess-8b2f4e", "tail": true, "limit": 20}}
 ```
 
 Response:
@@ -132,7 +132,7 @@ An idle session starts its next turn with the message (`woken`); a busy one read
 Wait without polling with `system__wait_for_event`:
 
 ```json
-{"toolset_id": "system", "tool_name": "wait_for_event", "arguments": {"event_types": ["session.ended"], "fields": [{"path": "session_id", "op": "eq", "value": "sess-8b2f4e"}], "timeout_seconds": 3600}}
+{"tool": "system__wait_for_event", "arguments": {"event_types": ["session.ended"], "fields": [{"path": "session_id", "op": "eq", "value": "sess-8b2f4e"}], "timeout_seconds": 3600}}
 ```
 
 Response:

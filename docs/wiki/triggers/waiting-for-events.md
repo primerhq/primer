@@ -55,7 +55,7 @@ A pausing tool parks your turn until something happens. Use one instead of polli
 `system__wait_for_event` on `session.ended`, matched on the session's id. Only an autonomous session ends by itself ([start a session](sessions/start-a-session)).
 
 ```json
-{"toolset_id": "system", "tool_name": "wait_for_event", "arguments": {"event_types": ["session.ended"], "fields": [{"path": "session_id", "op": "eq", "value": "sess-3f9a1c8d2b7e"}], "timeout_seconds": 1800}}
+{"tool": "system__wait_for_event", "arguments": {"event_types": ["session.ended"], "fields": [{"path": "session_id", "op": "eq", "value": "sess-3f9a1c8d2b7e"}], "timeout_seconds": 1800}}
 ```
 
 Reference: [`system__wait_for_event`](reference/tools/system/wait_for_event)
@@ -64,21 +64,21 @@ Reference: [`system__wait_for_event`](reference/tools/system/wait_for_event)
 `trigger.fired` names the trigger in `entity_id`, and the answer is the event itself.
 
 ```json
-{"toolset_id": "system", "tool_name": "wait_for_event", "arguments": {"event_types": ["trigger.fired"], "fields": [{"path": "entity_id", "op": "eq", "value": "tr-3f9a1c0b7d42"}], "timeout_seconds": 3600}}
+{"tool": "system__wait_for_event", "arguments": {"event_types": ["trigger.fired"], "fields": [{"path": "entity_id", "op": "eq", "value": "tr-3f9a1c0b7d42"}], "timeout_seconds": 3600}}
 ```
 
 ### Wait for a document push (needs an admin)
 `collection.document_pushed` is not open to a run that is not an admin's.
 
 ```json
-{"toolset_id": "system", "tool_name": "wait_for_event", "arguments": {"event_types": ["collection.document_pushed"], "fields": [{"path": "payload.collection_id", "op": "eq", "value": "kb"}]}}
+{"tool": "system__wait_for_event", "arguments": {"event_types": ["collection.document_pushed"], "fields": [{"path": "payload.collection_id", "op": "eq", "value": "kb"}]}}
 ```
 
 ### Subscribe to a trigger's next fire
 `workspace_ext__subscribe_to_trigger` parks until the trigger fires.
 
 ```json
-{"toolset_id": "workspace_ext", "tool_name": "subscribe_to_trigger", "arguments": {"trigger_id": "tr-3f9a1c0b7d42"}}
+{"tool": "workspace_ext__subscribe_to_trigger", "arguments": {"trigger_id": "tr-3f9a1c0b7d42"}}
 ```
 
 Reference: [`workspace_ext__subscribe_to_trigger`](reference/tools/workspace_ext/subscribe_to_trigger)
@@ -87,7 +87,7 @@ Reference: [`workspace_ext__subscribe_to_trigger`](reference/tools/workspace_ext
 `workspace_ext__subscribe_to_channel_event` parks until someone runs `/approve` on the channel trigger.
 
 ```json
-{"toolset_id": "workspace_ext", "tool_name": "subscribe_to_channel_event", "arguments": {"trigger_id": "tr-9b2e5f1a7c3d", "event_matcher": {"event_type": "command.invoked", "command_name": "approve"}}}
+{"tool": "workspace_ext__subscribe_to_channel_event", "arguments": {"trigger_id": "tr-9b2e5f1a7c3d", "event_matcher": {"event_type": "command.invoked", "command_name": "approve"}}}
 ```
 
 Reference: [`workspace_ext__subscribe_to_channel_event`](reference/tools/workspace_ext/subscribe_to_channel_event)

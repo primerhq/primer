@@ -439,7 +439,7 @@ async def test_an_approved_call_tool_inner_gate_in_a_round_re_runs_its_inner_too
     tools = ["rec__user_a", "system__call_tool", "rec__user_b"]
     session = _Session(tmp_path, providers={"rec": rec, "system": system}, tools=tools, policies=[], monkeypatch=monkeypatch, registry=registry)
     await session.start()
-    inner = {"toolset_id": "rec", "tool_name": "user_x", "arguments": {"k": 1}}
+    inner = {"tool": "rec__user_x", "arguments": {"k": 1}}
     parked = await session.first_turn(_asks_many([("call-a", "rec__user_a", {}), ("call-c", "system__call_tool", inner), ("call-b", "rec__user_b", {})]))
     assert parked.park is not None and parked.park.parked_state["yielded"]["resume_metadata"]["via_call_tool"]["toolset_id"] == "rec"
     assert _ran(rec) == ["call-a"]

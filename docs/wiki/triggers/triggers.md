@@ -40,7 +40,7 @@ A trigger is a source of fires: a time, a schedule, a webhook call or a channel 
 `trigger__list` returns every trigger, filtered by `kind` (any of the four) and `enabled` when you send them.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "list", "arguments": {"kind": "scheduled", "enabled": true}}
+{"tool": "trigger__list", "arguments": {"kind": "scheduled", "enabled": true}}
 ```
 
 Reference: [`trigger__list`](reference/tools/trigger/list)
@@ -49,7 +49,7 @@ Reference: [`trigger__list`](reference/tools/trigger/list)
 `trigger__get` returns the whole row: `next_fire_at`, `last_fired_at` and `last_fire_error` included.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "get", "arguments": {"id": "tr-3f9a1c0b7d42"}}
+{"tool": "trigger__get", "arguments": {"id": "tr-3f9a1c0b7d42"}}
 ```
 
 Reference: [`trigger__get`](reference/tools/trigger/get)
@@ -58,7 +58,7 @@ Reference: [`trigger__get`](reference/tools/trigger/get)
 `trigger__create` with a `scheduled` config fires every day at 06:00 in Dubai.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "create", "arguments": {"slug": "morning-digest", "name": "Morning digest", "config": {"kind": "scheduled", "cron": "0 6 * * *", "timezone": "Asia/Dubai", "catchup": "one"}}}
+{"tool": "trigger__create", "arguments": {"slug": "morning-digest", "name": "Morning digest", "config": {"kind": "scheduled", "cron": "0 6 * * *", "timezone": "Asia/Dubai", "catchup": "one"}}}
 ```
 
 Reference: [`trigger__create`](reference/tools/trigger/create)
@@ -67,28 +67,28 @@ Reference: [`trigger__create`](reference/tools/trigger/create)
 A `delayed` trigger fires once, at `fire_at`.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "create", "arguments": {"slug": "release-reminder", "name": "Release reminder", "config": {"kind": "delayed", "fire_at": "2026-11-02T09:00:00Z"}}}
+{"tool": "trigger__create", "arguments": {"slug": "release-reminder", "name": "Release reminder", "config": {"kind": "delayed", "fire_at": "2026-11-02T09:00:00Z"}}}
 ```
 
 ### Create a signed webhook trigger
 A `webhook` trigger gets its `token` from the server; the answer shows it to you.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "create", "arguments": {"slug": "github-push", "name": "GitHub push", "config": {"kind": "webhook", "hmac_secret": "REPLACE-WITH-A-LONG-RANDOM-SECRET"}}}
+{"tool": "trigger__create", "arguments": {"slug": "github-push", "name": "GitHub push", "config": {"kind": "webhook", "hmac_secret": "REPLACE-WITH-A-LONG-RANDOM-SECRET"}}}
 ```
 
 ### Create a channel trigger
 A `channel` trigger listens to one channel of a channel provider.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "create", "arguments": {"slug": "oncall-room", "name": "On-call room", "config": {"kind": "channel", "provider_id": "cp-slack", "channel_id": "ch-slack-oncall"}}}
+{"tool": "trigger__create", "arguments": {"slug": "oncall-room", "name": "On-call room", "config": {"kind": "channel", "provider_id": "cp-slack", "channel_id": "ch-slack-oncall"}}}
 ```
 
 ### Disable a trigger
 `trigger__update` changes only the fields you send. A disabled trigger does not fire and keeps its subscriptions.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "update", "arguments": {"id": "tr-3f9a1c0b7d42", "enabled": false}}
+{"tool": "trigger__update", "arguments": {"id": "tr-3f9a1c0b7d42", "enabled": false}}
 ```
 
 Reference: [`trigger__update`](reference/tools/trigger/update)
@@ -97,14 +97,14 @@ Reference: [`trigger__update`](reference/tools/trigger/update)
 Send the whole `config`: it replaces the old one.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "update", "arguments": {"id": "tr-3f9a1c0b7d42", "config": {"kind": "scheduled", "cron": "0 6 * * 1-5", "timezone": "Asia/Dubai", "catchup": "one"}}}
+{"tool": "trigger__update", "arguments": {"id": "tr-3f9a1c0b7d42", "config": {"kind": "scheduled", "cron": "0 6 * * 1-5", "timezone": "Asia/Dubai", "catchup": "one"}}}
 ```
 
 ### Delete a trigger
 `trigger__delete` removes the trigger and every subscription of it, and answers `{ok: true}`.
 
 ```json
-{"toolset_id": "trigger", "tool_name": "delete", "arguments": {"id": "tr-3f9a1c0b7d42"}}
+{"tool": "trigger__delete", "arguments": {"id": "tr-3f9a1c0b7d42"}}
 ```
 
 Reference: [`trigger__delete`](reference/tools/trigger/delete)
@@ -113,7 +113,7 @@ Reference: [`trigger__delete`](reference/tools/trigger/delete)
 `crud__create_trigger` takes the same arguments as `trigger__create`.
 
 ```json
-{"toolset_id": "crud", "tool_name": "create_trigger", "arguments": {"slug": "nightly-digest", "name": "Nightly digest", "config": {"kind": "scheduled", "cron": "0 2 * * *"}}}
+{"tool": "crud__create_trigger", "arguments": {"slug": "nightly-digest", "name": "Nightly digest", "config": {"kind": "scheduled", "cron": "0 2 * * *"}}}
 ```
 
 Reference: [`crud__create_trigger`](reference/tools/crud/create_trigger)
@@ -122,7 +122,7 @@ Reference: [`crud__create_trigger`](reference/tools/crud/create_trigger)
 `crud__update_trigger` takes the same arguments as `trigger__update`.
 
 ```json
-{"toolset_id": "crud", "tool_name": "update_trigger", "arguments": {"id": "tr-3f9a1c0b7d42", "enabled": true}}
+{"tool": "crud__update_trigger", "arguments": {"id": "tr-3f9a1c0b7d42", "enabled": true}}
 ```
 
 Reference: [`crud__update_trigger`](reference/tools/crud/update_trigger)

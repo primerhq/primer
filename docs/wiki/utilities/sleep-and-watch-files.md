@@ -28,7 +28,7 @@ related: [triggers/waiting-for-events, workspaces/files-and-log]
 `workspace_ext__sleep` parks the turn for the given seconds.
 
 ```json
-{"toolset_id": "workspace_ext", "tool_name": "sleep", "arguments": {"seconds": 30}}
+{"tool": "workspace_ext__sleep", "arguments": {"seconds": 30}}
 ```
 
 Reference: [`workspace_ext__sleep`](reference/tools/workspace_ext/sleep)
@@ -37,7 +37,7 @@ Reference: [`workspace_ext__sleep`](reference/tools/workspace_ext/sleep)
 `workspace_ext__watch_files` parks the turn until a watched path changes or the timeout passes.
 
 ```json
-{"toolset_id": "workspace_ext", "tool_name": "watch_files", "arguments": {"paths": ["out/report.md"], "timeout_seconds": 300, "batch_window_ms": 500}}
+{"tool": "workspace_ext__watch_files", "arguments": {"paths": ["out/report.md"], "timeout_seconds": 300, "batch_window_ms": 500}}
 ```
 
 Reference: [`workspace_ext__watch_files`](reference/tools/workspace_ext/watch_files)

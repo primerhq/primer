@@ -31,7 +31,7 @@ A workspace's reply binding is the [channel](channels/channels) its sessions use
 `system__set_reply_binding` stores the binding on the workspace and answers `{ok, workspace_id, channel_id, anchor}`.
 
 ```json
-{"toolset_id": "system", "tool_name": "set_reply_binding", "arguments": {"workspace_id": "ws-ops", "channel_id": "ch-slack-oncall"}}
+{"tool": "system__set_reply_binding", "arguments": {"workspace_id": "ws-ops", "channel_id": "ch-slack-oncall"}}
 ```
 
 Reference: [`system__set_reply_binding`](reference/tools/system/set_reply_binding)
@@ -40,7 +40,7 @@ Reference: [`system__set_reply_binding`](reference/tools/system/set_reply_bindin
 `system__clear_reply_binding` removes it and answers `{ok, workspace_id}`. It is safe when nothing is bound.
 
 ```json
-{"toolset_id": "system", "tool_name": "clear_reply_binding", "arguments": {"workspace_id": "ws-ops"}}
+{"tool": "system__clear_reply_binding", "arguments": {"workspace_id": "ws-ops"}}
 ```
 
 Reference: [`system__clear_reply_binding`](reference/tools/system/clear_reply_binding)

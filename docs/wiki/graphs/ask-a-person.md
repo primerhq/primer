@@ -25,8 +25,7 @@ A graph can ask a person in the middle of a run. The question is a yielding tool
 
 ```json
 {
-  "toolset_id": "crud",
-  "tool_name": "create_graph",
+  "tool": "crud__create_graph",
   "arguments": {
     "entity": {
       "id": "deploy-with-approval",

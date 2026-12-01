@@ -16,21 +16,21 @@ Runner: admin. Confirm capacity, backups and access to the actual destination. F
 Read [`system__get_active_artifact_store`](reference/tools/system/get_active_artifact_store), [`system__list_artifact_storage_providers`](reference/tools/system/list_artifact_storage_providers) and [`system__get_artifact_storage_provider`](reference/tools/system/get_artifact_storage_provider). Record the original provider_id and retain artifact-storage-default as DB. These are reads, before any write.
 
 ```json
-{"toolset_id": "system", "tool_name": "get_active_artifact_store", "arguments": {}}
+{"tool": "system__get_active_artifact_store", "arguments": {}}
 ```
 
 ```json
-{"toolset_id": "system", "tool_name": "list_artifact_storage_providers", "arguments": {"limit": 20}}
+{"tool": "system__list_artifact_storage_providers", "arguments": {"limit": 20}}
 ```
 
 ```json
-{"toolset_id": "system", "tool_name": "get_artifact_storage_provider", "arguments": {"id": "artifact-storage-default"}}
+{"tool": "system__get_artifact_storage_provider", "arguments": {"id": "artifact-storage-default"}}
 ```
 
 Read live policy with [`system__describe_tool`](reference/tools/system/describe_tool) for each write. A default policy is not a guarantee that a live call is ungated.
 
 ```json
-{"toolset_id": "system", "tool_name": "describe_tool", "arguments": {"toolset_id": "system", "tool_name": "set_active_artifact_store"}}
+{"tool": "system__describe_tool", "arguments": {"toolset_id": "system", "tool_name": "set_active_artifact_store"}}
 ```
 
 ## Roles and gates
@@ -48,7 +48,7 @@ An ordinary user must be refused these tools. If a live gate parks, wait for its
 1. Create a named provider with [`system__create_artifact_storage_provider`](reference/tools/system/create_artifact_storage_provider). This filesystem example requires the confirmed shared mount. Creation prepares a new root and its .primer-artifact-root marker; it does not select the provider. Updating an unchanged root checks rather than recreates a missing marker.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_artifact_storage_provider", "arguments": {"entity": {"id": "team-artifacts", "provider": "filesystem", "config": {"root": "/srv/primer-artifacts"}}}}
+{"tool": "system__create_artifact_storage_provider", "arguments": {"entity": {"id": "team-artifacts", "provider": "filesystem", "config": {"root": "/srv/primer-artifacts"}}}}
 ```
 
 For S3 instead, use provider=s3 and its current config: bucket and optional prefix, endpoint_url, region, addressing_style, and both access_key/secret_key or neither for ambient credentials. Do not log credentials. The local filesystem sample does not prove an external S3 deployment.
@@ -56,21 +56,21 @@ For S3 instead, use provider=s3 and its current config: bucket and optional pref
 2. Read the saved provider and use [`system__test_artifact_storage_provider`](reference/tools/system/test_artifact_storage_provider) before activation. Require ok=true; a failing step or redacted error is a stop. The probe performs initialize/put/read/delete and does not activate.
 
 ```json
-{"toolset_id": "system", "tool_name": "get_artifact_storage_provider", "arguments": {"id": "team-artifacts"}}
+{"tool": "system__get_artifact_storage_provider", "arguments": {"id": "team-artifacts"}}
 ```
 
 ```json
-{"toolset_id": "system", "tool_name": "test_artifact_storage_provider", "arguments": {"id": "team-artifacts"}}
+{"tool": "system__test_artifact_storage_provider", "arguments": {"id": "team-artifacts"}}
 ```
 
 3. Select the inspected id with [`system__set_active_artifact_store`](reference/tools/system/set_active_artifact_store). This re-probes and commits only if still valid. Unknown/unusable/raced destinations must leave the prior selection unchanged. Require the returned provider_id and provider type, then reread active selection.
 
 ```json
-{"toolset_id": "system", "tool_name": "set_active_artifact_store", "arguments": {"provider_id": "team-artifacts"}}
+{"tool": "system__set_active_artifact_store", "arguments": {"provider_id": "team-artifacts"}}
 ```
 
 ```json
-{"toolset_id": "system", "tool_name": "get_active_artifact_store", "arguments": {}}
+{"tool": "system__get_active_artifact_store", "arguments": {}}
 ```
 
 ## Verification
@@ -82,13 +82,13 @@ Use the normal attachment/media flow or the human [service publication surface](
 For deliberate rollback select the original provider_id recorded in Preconditions. The worked original is the default DB provider; use the actual captured id on a real deployment.
 
 ```json
-{"toolset_id": "system", "tool_name": "set_active_artifact_store", "arguments": {"provider_id": "artifact-storage-default"}}
+{"tool": "system__set_active_artifact_store", "arguments": {"provider_id": "artifact-storage-default"}}
 ```
 
 Delete the sample through the surface that owns its bytes, verify those bytes are gone, then use [`system__delete_artifact_storage_provider`](reference/tools/system/delete_artifact_storage_provider) only on the owned inactive provider. Read/list must no longer contain it. Preserve the reserved DB provider, original active selection, unrelated artifacts and default workspace.
 
 ```json
-{"toolset_id": "system", "tool_name": "delete_artifact_storage_provider", "arguments": {"id": "team-artifacts"}}
+{"tool": "system__delete_artifact_storage_provider", "arguments": {"id": "team-artifacts"}}
 ```
 
 The delete acknowledgement names deleted=true and the exact id; reread/list must confirm absence.

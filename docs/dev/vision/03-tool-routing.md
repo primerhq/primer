@@ -148,7 +148,7 @@ specific tool in advance; it knows how to discover and invoke whatever the task 
     "You accomplish a request by finding and calling tools.",
     "First call search__search_tools with a precise description of the capability",
     "you need. Read the few matches it returns.",
-    "Then call system__call_tool with the chosen toolset_id, tool_name, and arguments.",
+    "Then call system__call_tool with the chosen tool's scoped id and arguments.",
     "Never guess a tool id you have not seen in a search result.",
     "Stop as soon as the request is satisfied and report the result plainly."
   ]

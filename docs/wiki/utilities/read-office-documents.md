@@ -27,7 +27,7 @@ related: [workspaces/in-session-file-tools, knowledge/documents]
 `system__read_doc_content` returns the file's text.
 
 ```json
-{"toolset_id": "system", "tool_name": "read_doc_content", "arguments": {"path": "reports/q3.txt"}}
+{"tool": "system__read_doc_content", "arguments": {"path": "reports/q3.txt"}}
 ```
 
 Reference: [`system__read_doc_content`](reference/tools/system/read_doc_content)

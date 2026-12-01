@@ -55,7 +55,7 @@ An inbound binding routes messages from a room to work: it starts an agent or a 
 `system__create_channel_binding` starts the `deployer` agent on `/deploy`, with the command's arguments in its message.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_channel_binding", "arguments": {"trigger_id": "tr-5c1e8a2b9d07", "event_matcher": {"event_type": "command.invoked", "command_name": "deploy"}, "config": {"kind": "agent_fresh_session", "workspace_id": "ws-ops", "agent_id": "deployer"}, "payload_template": "Deploy request: {{ event.command.args }}", "description": "/deploy runs the deployer"}}
+{"tool": "system__create_channel_binding", "arguments": {"trigger_id": "tr-5c1e8a2b9d07", "event_matcher": {"event_type": "command.invoked", "command_name": "deploy"}, "config": {"kind": "agent_fresh_session", "workspace_id": "ws-ops", "agent_id": "deployer"}, "payload_template": "Deploy request: {{ event.command.args }}", "description": "/deploy runs the deployer"}}
 ```
 
 Reference: [`system__create_channel_binding`](reference/tools/system/create_channel_binding)
@@ -64,28 +64,28 @@ Reference: [`system__create_channel_binding`](reference/tools/system/create_chan
 A thread message that ends with a question mark starts the `helpdesk` agent with the text alone.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_channel_binding", "arguments": {"trigger_id": "tr-7a4d2e9c1b36", "event_matcher": {"event_type": "message.posted", "surface": ["thread"], "text_pattern": "\\?\\s*$"}, "config": {"kind": "agent_fresh_session", "workspace_id": "ws-docs", "agent_id": "helpdesk"}, "payload_template": "{{ event.text }}"}}
+{"tool": "system__create_channel_binding", "arguments": {"trigger_id": "tr-7a4d2e9c1b36", "event_matcher": {"event_type": "message.posted", "surface": ["thread"], "text_pattern": "\\?\\s*$"}, "config": {"kind": "agent_fresh_session", "workspace_id": "ws-docs", "agent_id": "helpdesk"}, "payload_template": "{{ event.text }}"}}
 ```
 
 ### Start a graph for two people
 A graph binding renders a JSON object as the graph's input.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_channel_binding", "arguments": {"trigger_id": "tr-5c1e8a2b9d07", "event_matcher": {"event_type": "message.posted", "sender_ids_any": ["111222333", "444555666"]}, "config": {"kind": "graph_fresh_session", "workspace_id": "ws-ops", "graph_id": "triage-and-route"}, "payload_template": "{\"report\": {{ event.text | tojson }}}"}}
+{"tool": "system__create_channel_binding", "arguments": {"trigger_id": "tr-5c1e8a2b9d07", "event_matcher": {"event_type": "message.posted", "sender_ids_any": ["111222333", "444555666"]}, "config": {"kind": "graph_fresh_session", "workspace_id": "ws-ops", "graph_id": "triage-and-route"}, "payload_template": "{\"report\": {{ event.text | tojson }}}"}}
 ```
 
 ### Feed a running session
 `session_append` sends every DM to one session. `queue` keeps a message that arrives during a turn.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_channel_binding", "arguments": {"trigger_id": "tr-5c1e8a2b9d07", "event_matcher": {"event_type": "message.posted", "surface": ["dm"]}, "config": {"kind": "session_append", "session_id": "sess-3f9a1c8d2b7e"}, "payload_template": "{{ event.text }}", "parallelism": "queue"}}
+{"tool": "system__create_channel_binding", "arguments": {"trigger_id": "tr-5c1e8a2b9d07", "event_matcher": {"event_type": "message.posted", "surface": ["dm"]}, "config": {"kind": "session_append", "session_id": "sess-3f9a1c8d2b7e"}, "payload_template": "{{ event.text }}", "parallelism": "queue"}}
 ```
 
 ### List a trigger's bindings
 `system__list_channel_bindings` returns the bindings with their `last_fired_at` and `last_fire_error`.
 
 ```json
-{"toolset_id": "system", "tool_name": "list_channel_bindings", "arguments": {"trigger_id": "tr-5c1e8a2b9d07"}}
+{"tool": "system__list_channel_bindings", "arguments": {"trigger_id": "tr-5c1e8a2b9d07"}}
 ```
 
 Reference: [`system__list_channel_bindings`](reference/tools/system/list_channel_bindings)
@@ -94,7 +94,7 @@ Reference: [`system__list_channel_bindings`](reference/tools/system/list_channel
 `system__delete_channel_binding` removes one binding and answers `{ok: true}`. The trigger stays.
 
 ```json
-{"toolset_id": "system", "tool_name": "delete_channel_binding", "arguments": {"trigger_id": "tr-5c1e8a2b9d07", "subscription_id": "sb-0d4e7a91c2f3"}}
+{"tool": "system__delete_channel_binding", "arguments": {"trigger_id": "tr-5c1e8a2b9d07", "subscription_id": "sb-0d4e7a91c2f3"}}
 ```
 
 Reference: [`system__delete_channel_binding`](reference/tools/system/delete_channel_binding)

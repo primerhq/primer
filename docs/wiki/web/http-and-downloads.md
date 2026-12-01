@@ -27,7 +27,7 @@ related: [web/search-and-fetch, approvals/policies]
 `web__http_request` performs the request and returns the status, headers and the capped body.
 
 ```json
-{"toolset_id": "web", "tool_name": "http_request", "arguments": {"url": "https://api.github.com/repos/python/cpython", "method": "GET"}}
+{"tool": "web__http_request", "arguments": {"url": "https://api.github.com/repos/python/cpython", "method": "GET"}}
 ```
 
 Reference: [`web__http_request`](reference/tools/web/http_request)
@@ -36,7 +36,7 @@ Reference: [`web__http_request`](reference/tools/web/http_request)
 `web__download` streams the file under the byte cap and writes it into the session's workspace.
 
 ```json
-{"toolset_id": "web", "tool_name": "download", "arguments": {"url": "https://example.com/a.pdf", "path": "docs/a.pdf"}}
+{"tool": "web__download", "arguments": {"url": "https://example.com/a.pdf", "path": "docs/a.pdf"}}
 ```
 
 Reference: [`web__download`](reference/tools/web/download)

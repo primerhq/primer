@@ -28,7 +28,7 @@ A `CrossEncoderProvider` row is a reranker: it re-scores and re-orders the candi
 `system__test_cross_encoder_provider` checks the draft's models on the Hub; it stores nothing.
 
 ```json
-{"toolset_id": "system", "tool_name": "test_cross_encoder_provider", "arguments": {"config": {}, "models": [{"name": "BAAI/bge-reranker-v2-m3", "max_pair_length": 512}]}}
+{"tool": "system__test_cross_encoder_provider", "arguments": {"config": {}, "models": [{"name": "BAAI/bge-reranker-v2-m3", "max_pair_length": 512}]}}
 ```
 
 Reference: [`system__test_cross_encoder_provider`](reference/tools/system/test_cross_encoder_provider)
@@ -37,7 +37,7 @@ Reference: [`system__test_cross_encoder_provider`](reference/tools/system/test_c
 `system__create_cross_encoder_provider` registers the reranker with its models. Needs an admin.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_cross_encoder_provider", "arguments": {"entity": {"id": "ce-1", "provider": "huggingface", "models": [{"name": "BAAI/bge-reranker-v2-m3"}], "config": {"token": "hf-REPLACE"}, "limits": {"max_concurrency": 4}}}}
+{"tool": "system__create_cross_encoder_provider", "arguments": {"entity": {"id": "ce-1", "provider": "huggingface", "models": [{"name": "BAAI/bge-reranker-v2-m3"}], "config": {"token": "hf-REPLACE"}, "limits": {"max_concurrency": 4}}}}
 ```
 
 Reference: [`system__create_cross_encoder_provider`](reference/tools/system/create_cross_encoder_provider)
@@ -46,7 +46,7 @@ Reference: [`system__create_cross_encoder_provider`](reference/tools/system/crea
 `system__fetch_cross_encoder_provider_models` lists what the server serves now; it differs from the row's permitted models.
 
 ```json
-{"toolset_id": "system", "tool_name": "fetch_cross_encoder_provider_models", "arguments": {"provider_id": "ce-1"}}
+{"tool": "system__fetch_cross_encoder_provider_models", "arguments": {"provider_id": "ce-1"}}
 ```
 
 Reference: [`system__fetch_cross_encoder_provider_models`](reference/tools/system/fetch_cross_encoder_provider_models)
@@ -55,7 +55,7 @@ Reference: [`system__fetch_cross_encoder_provider_models`](reference/tools/syste
 `system__update_cross_encoder_provider` replaces the whole row: pass the id and the full entity.
 
 ```json
-{"toolset_id": "system", "tool_name": "update_cross_encoder_provider", "arguments": {"id": "ce-1", "entity": {"id": "ce-1", "provider": "huggingface", "models": [{"name": "BAAI/bge-reranker-v2-m3"}], "config": {"token": "hf-REPLACE"}, "limits": {"max_concurrency": 4}}}}
+{"tool": "system__update_cross_encoder_provider", "arguments": {"id": "ce-1", "entity": {"id": "ce-1", "provider": "huggingface", "models": [{"name": "BAAI/bge-reranker-v2-m3"}], "config": {"token": "hf-REPLACE"}, "limits": {"max_concurrency": 4}}}}
 ```
 
 Reference: [`system__update_cross_encoder_provider`](reference/tools/system/update_cross_encoder_provider)
@@ -64,7 +64,7 @@ Reference: [`system__update_cross_encoder_provider`](reference/tools/system/upda
 `system__find_cross_encoder_providers` filters rows by field values.
 
 ```json
-{"toolset_id": "system", "tool_name": "find_cross_encoder_providers", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "id"}, "op": "=", "right": {"kind": "value", "value": "ce-1"}}}}
+{"tool": "system__find_cross_encoder_providers", "arguments": {"predicate": {"kind": "predicate", "left": {"kind": "field", "name": "id"}, "op": "=", "right": {"kind": "value", "value": "ce-1"}}}}
 ```
 
 Reference: [`system__find_cross_encoder_providers`](reference/tools/system/find_cross_encoder_providers)
@@ -73,7 +73,7 @@ Reference: [`system__find_cross_encoder_providers`](reference/tools/system/find_
 `system__get_cross_encoder_provider` fetches one row by id, the token masked.
 
 ```json
-{"toolset_id": "system", "tool_name": "get_cross_encoder_provider", "arguments": {"id": "ce-1"}}
+{"tool": "system__get_cross_encoder_provider", "arguments": {"id": "ce-1"}}
 ```
 
 Reference: [`system__get_cross_encoder_provider`](reference/tools/system/get_cross_encoder_provider)
@@ -82,7 +82,7 @@ Reference: [`system__get_cross_encoder_provider`](reference/tools/system/get_cro
 `system__delete_cross_encoder_provider` removes the row and drops its cached adapter at once.
 
 ```json
-{"toolset_id": "system", "tool_name": "delete_cross_encoder_provider", "arguments": {"id": "ce-1"}}
+{"tool": "system__delete_cross_encoder_provider", "arguments": {"id": "ce-1"}}
 ```
 
 Reference: [`system__delete_cross_encoder_provider`](reference/tools/system/delete_cross_encoder_provider)
@@ -91,7 +91,7 @@ Reference: [`system__delete_cross_encoder_provider`](reference/tools/system/dele
 `system__list_cross_encoder_providers` browses the rows as a page.
 
 ```json
-{"toolset_id": "system", "tool_name": "list_cross_encoder_providers", "arguments": {"limit": 20}}
+{"tool": "system__list_cross_encoder_providers", "arguments": {"limit": 20}}
 ```
 
 Reference: [`system__list_cross_encoder_providers`](reference/tools/system/list_cross_encoder_providers)

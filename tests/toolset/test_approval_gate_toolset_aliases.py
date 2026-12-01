@@ -93,11 +93,11 @@ def _sees_toolset(toolset_id: str) -> PolicyApprovalConfig:
 
 
 def _call_tool_arguments(spelling: str, tool_name: str) -> dict:
-    return {"toolset_id": spelling, "tool_name": tool_name, "arguments": {}}
+    return {"tool": f"{spelling}__{tool_name}", "arguments": {}}
 
 
 async def _parks(system_toolset, spelling: str, tool_name: str):
-    """The park of ``call_tool(toolset_id=spelling, tool_name=...)``; a call that is NOT parked for approval fails the test."""
+    """The park of ``call_tool(tool=spelling__tool_name)``; a call that is NOT parked for approval fails the test."""
     with pytest.raises(YieldToWorker) as parked:
         await system_toolset.call(tool_name="call_tool", ctx=_ctx(), arguments=_call_tool_arguments(spelling, tool_name))
     assert parked.value.yielded.tool_name == "_approval"

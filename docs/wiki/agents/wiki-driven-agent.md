@@ -22,7 +22,7 @@ Build an agent that resolves every "how do I do X" from the platform wiki before
 Create the row with `system__create_agent`. Grant the smallest tool surface that does the job: the core-kit scoped ids (the door plus the wiki), and put the grounding rule in `system_prompt`. The prompt teaches the loop and nothing about what exists: no capability text, no tool inventories, no workflows.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_agent", "arguments": {"entity": {"id": "wiki-runner", "description": "A wiki-driven worker agent.", "model": {"profile_id": "my-profile"}, "tools": ["system__call_tool", "system__wiki_read", "system__wiki_search"], "system_prompt": ["Grounding rule: resolve the action from the platform wiki before you act, in this order: the purpose-mapped index (wiki path purpose-map) maps a goal to the page that covers it; wiki_search finds a page from a description when the index does not name one; wiki_read opens a page by its path. A page names the exact scoped tools the flow uses and the approval gates on its writes: make those calls with call_tool and stop at an approval gate. For a documented flow, never explore the raw REST API or probe the database for the mechanism: if the wiki has no page for the flow, say the flow is not documented and ask."]}}}
+{"tool": "system__create_agent", "arguments": {"entity": {"id": "wiki-runner", "description": "A wiki-driven worker agent.", "model": {"profile_id": "my-profile"}, "tools": ["system__call_tool", "system__wiki_read", "system__wiki_search"], "system_prompt": ["Grounding rule: resolve the action from the platform wiki before you act, in this order: the purpose-mapped index (wiki path purpose-map) maps a goal to the page that covers it; wiki_search finds a page from a description when the index does not name one; wiki_read opens a page by its path. A page names the exact scoped tools the flow uses and the approval gates on its writes: make those calls with call_tool and stop at an approval gate. For a documented flow, never explore the raw REST API or probe the database for the mechanism: if the wiki has no page for the flow, say the flow is not documented and ask."]}}}
 ```
 
 The core kit stays small on purpose: `system__call_tool` is the door to every built-in tool, so the grant does not grow with the agent's ambitions ([the core kit](start-here/the-core-kit)).
@@ -32,7 +32,7 @@ The core kit stays small on purpose: `system__call_tool` is the door to every bu
 Bind the agent and start its first turn with `workspaces__create_workspace_session`, giving it a goal a documented flow covers (a runbook, a configuration flow):
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "create_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "binding": {"kind": "agent", "agent_id": "wiki-runner"}, "initial_instructions": "Configure the LLM provider from the wiki runbook. Stop at the approval gate and tell me what it needs.", "autonomous": true, "auto_start": true}}
+{"tool": "workspaces__create_workspace_session", "arguments": {"workspace_id": "ws-9f2c", "binding": {"kind": "agent", "agent_id": "wiki-runner"}, "initial_instructions": "Configure the LLM provider from the wiki runbook. Stop at the approval gate and tell me what it needs.", "autonomous": true, "auto_start": true}}
 ```
 
 Thread the session `id` from the answer into the probe.
@@ -42,7 +42,7 @@ Thread the session `id` from the answer into the probe.
 Read the transcript with `workspaces__read_workspace_session_messages` and check the wiki-first shape on the `tool_call` records:
 
 ```json
-{"toolset_id": "workspaces", "tool_name": "read_workspace_session_messages", "arguments": {"workspace_id": "ws-9f2c", "session_id": "sess-a1b2", "tail": true, "limit": 50}}
+{"tool": "workspaces__read_workspace_session_messages", "arguments": {"workspace_id": "ws-9f2c", "session_id": "sess-a1b2", "tail": true, "limit": 50}}
 ```
 
 The probe passes when: the first `system__wiki_read` or `system__wiki_search` call (purpose-map, then a page) comes before the first scoped tool call of the flow; the scoped calls match the tools the page names; and there is no raw REST API exploration and no database probing in the transcript. The probe asserts the observed behavior (the documented path versus exploration), not the exact words. A live real-LLM run of this probe is CI-owned: the check above is the executable artifact, and a new agent built strictly from this recipe plus the wiki must pass it.

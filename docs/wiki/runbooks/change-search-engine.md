@@ -28,7 +28,7 @@ Call `system__list_semantic_search_providers` ([reference](reference/tools/syste
 Call `system__create_semantic_search_provider` ([reference](reference/tools/system/create_semantic_search_provider)) with the target backend:
 
 ```json
-{"toolset_id": "system", "tool_name": "create_semantic_search_provider", "arguments": {"id": "<new provider id>", "provider": "<pgvector|pgvectorscale|lance>", "config": {"<the backend's connection fields>"}}}
+{"tool": "system__create_semantic_search_provider", "arguments": {"id": "<new provider id>", "provider": "<pgvector|pgvectorscale|lance>", "config": {"<the backend's connection fields>"}}}
 ```
 
 Expected: the row. (The per-backend config shape is documented on the generated reference page for the tool and the [knowledge](knowledge) concept page.)

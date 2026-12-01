@@ -65,7 +65,7 @@ async def test_an_approved_call_tool_gate_inside_a_subagent_runs_the_inner_tool_
                 Rule(when_tool_result=True, emit_text=f"SUB-GOT-AN-ERROR-{unique_suffix}"),
                 Rule(
                     emit_tool="system__call_tool",
-                    emit_args={"toolset_id": "system", "tool_name": "list_toolset_tools", "arguments": inner_arguments},
+                    emit_args={"tool": "system__list_toolset_tools", "arguments": inner_arguments},
                     emit_tool_call_id="call_sub_ct",
                 ),
             ],

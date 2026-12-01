@@ -35,7 +35,7 @@ The setup wizard can seed the install on a runtime. Step 1 offers "LLM provider"
 `llm_providers__get_llm_provider_runtime_status` checks the CLI on the host that serves the call: `claude --version` and `claude auth status` for a `claude_code` row, `codex --version` and `codex login status` (in a throwaway staged home) for a `codex` row, and `agy --version` plus a bounded `agy models` probe (in a throwaway staged home) for an `antigravity` row. All answer with `{host, installed, version, logged_in, meets_minimum}` and never return account details (the email, the org, the plan). It 404s for a row that is missing or not an agent-runtime provider.
 
 ```json
-{"toolset_id": "llm_providers", "tool_name": "get_llm_provider_runtime_status", "arguments": {"provider_id": "claude-1"}}
+{"tool": "llm_providers__get_llm_provider_runtime_status", "arguments": {"provider_id": "claude-1"}}
 ```
 
 Reference: [`llm_providers__get_llm_provider_runtime_status`](reference/tools/llm_providers/get_llm_provider_runtime_status)
@@ -44,11 +44,11 @@ Reference: [`llm_providers__get_llm_provider_runtime_status`](reference/tools/ll
 `system__create_llm_provider` registers the runtime; the [LLM providers](providers/llm) page shows the rest of the lifecycle.
 
 ```json
-{"toolset_id": "system", "tool_name": "create_llm_provider", "arguments": {"entity": {"id": "claude-1", "provider": "claude_code", "config": {"binary_path": "claude", "pass_env": ["HTTPS_PROXY"]}, "limits": {"max_concurrency": 2}}}}
+{"tool": "system__create_llm_provider", "arguments": {"entity": {"id": "claude-1", "provider": "claude_code", "config": {"binary_path": "claude", "pass_env": ["HTTPS_PROXY"]}, "limits": {"max_concurrency": 2}}}}
 ```
 
 ```json
-{"toolset_id": "system", "tool_name": "create_llm_provider", "arguments": {"entity": {"id": "codex-1", "provider": "codex", "config": {"binary_path": "codex", "codex_home": "/home/worker/.codex", "pass_env": ["HTTPS_PROXY"]}, "limits": {"max_concurrency": 2}}}}
+{"tool": "system__create_llm_provider", "arguments": {"entity": {"id": "codex-1", "provider": "codex", "config": {"binary_path": "codex", "codex_home": "/home/worker/.codex", "pass_env": ["HTTPS_PROXY"]}, "limits": {"max_concurrency": 2}}}}
 ```
 
 ```json
@@ -61,7 +61,7 @@ Reference: [`system__create_llm_provider`](reference/tools/system/create_llm_pro
 `system__fetch_llm_provider_models` probes a stored provider with its own config. For a `claude_code` row it runs the host check and answers with the aliases when it passes. For a `codex` row it runs the host check and then the app-server's `model/list`, and answers with the available models and their context lengths. For an `antigravity` row it runs the host check and then the `agy models` probe, and answers with the model ids and the status alongside (no context lengths: the CLI reports none, so set them on the profiles). The answer always carries the `runtime` status alongside the models.
 
 ```json
-{"toolset_id": "system", "tool_name": "fetch_llm_provider_models", "arguments": {"provider_id": "codex-1"}}
+{"tool": "system__fetch_llm_provider_models", "arguments": {"provider_id": "codex-1"}}
 ```
 
 Reference: [`system__fetch_llm_provider_models`](reference/tools/system/fetch_llm_provider_models)
