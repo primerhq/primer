@@ -1,4 +1,4 @@
-/* global React, SH_api, NV_useConsole, NV_identity, NV_GRAPH_GLYPH, PK_PageHeader, PK_CardGrid, PK_Card, PK_usePagedFilter, PR_fetchAllPages,
+/* global React, SH_api, NV_useConsole, PK_PageHeader, PK_CardGrid, PK_Card, PK_usePagedFilter, PR_fetchAllPages,
    PR_usePagedResource, PR_PagedNote */
 // The Platform view (wiring plan P4 T10): grouped left nav + one
 // config-driven card page per entity, ported from the prototype's
@@ -414,10 +414,10 @@ var NV_PLAT_PAGES = {
       return PR_fetchAllPages("/agents", { signal: signal, apiFetch: apiFetch });
     },
     card: function (row, con) {
-      var ident = NV_identity({ kind: "agent", agent_id: row.id });
       return {
         id: row.id, name: row.id, sub: row.description || "",
-        icon: { path: NV_PLAT_ICONS.agents, tone: ident.color },
+        // the page's glyph, one per kind, not the repeated identity hue (unslop task 4: the tone is gone, the kit's tile is the one neutral surface)
+        icon: { path: NV_PLAT_ICONS.agents },
         facts: [
           NV_fact("profile", row.model && row.model.profile_id),
           NV_fact("tools", NV_countOf(row.tools)),
@@ -439,7 +439,7 @@ var NV_PLAT_PAGES = {
     card: function (row, con) {
       return {
         id: row.id, name: row.id, sub: row.description || "No description",
-        icon: { path: NV_PLAT_ICONS.graphs, tone: NV_GRAPH_GLYPH.color },
+        icon: { path: NV_PLAT_ICONS.graphs },
         facts: [
           NV_fact("nodes", NV_countOf(row.nodes)),
           NV_fact("edges", NV_countOf(row.edges)),
@@ -507,6 +507,8 @@ var NV_PLAT_PAGES = {
         // the scoped id is the card's id and the name of its controls ("Open web__search"): two toolsets may each have a "search" (audit G1-21)
         id: scoped, name: bare, label: scoped, sub: desc,
         badge: toolset || undefined,
+        // no tile: the page's glyph would repeat on every tool (unslop task 4)
+        icon: { path: null },
         facts: [
           NV_fact("scoped id", scoped), NV_fact("origin", row.origin),
           NV_fact("operation", row.operation ? row.operation.method + " " + row.operation.path : null),
@@ -534,6 +536,8 @@ var NV_PLAT_PAGES = {
       return {
         id: row.id, name: row.id, sub: row.description || "",
         badge: row.system ? "system" : undefined,
+        // no tile: the page's glyph would repeat on every card (unslop task 4)
+        icon: { path: null },
         facts: [
           NV_fact("documents", NV_countOf(row.documents || row.doc_count)),
           NV_fact("search", row.search
@@ -556,8 +560,10 @@ var NV_PLAT_PAGES = {
     card: function (row, con) {
       return {
         id: row.id, name: row.id, sub: row.description || row.schedule || "",
-        status: row.enabled === false
-          ? { label: "disabled", tone: "muted" } : { label: "enabled", tone: "ok" },
+        // no tile: the page's glyph would repeat on every card (unslop task 4)
+        icon: { path: null },
+        // the normal state says nothing: only a disabled trigger carries a pill (unslop task 4)
+        status: row.enabled === false ? { label: "disabled", tone: "muted" } : null,
         facts: [
           NV_fact("kind", row.kind),
           NV_fact("schedule", row.schedule),
@@ -577,6 +583,8 @@ var NV_PLAT_PAGES = {
     card: function (row, con) {
       return {
         id: row.id, name: row.id, sub: row.provider_id || row.kind || "",
+        // no tile: the page's glyph would repeat on every card (unslop task 4)
+        icon: { path: null },
         status: row.status ? {
           label: row.status, tone: row.status === "ok" ? "ok" : "warn",
         } : undefined,
@@ -600,6 +608,8 @@ var NV_PLAT_PAGES = {
       return {
         id: row.id, name: row.slug || row.id, sub: row.description || "",
         badge: row.kind || undefined,
+        // no tile: the page's glyph would repeat on every card (unslop task 4)
+        icon: { path: null },
         facts: [
           NV_fact("agent", row.agent_id),
           NV_fact("workspace", row.workspace_id),
@@ -623,6 +633,8 @@ var NV_PLAT_PAGES = {
     card: function (row, con) {
       return {
         id: row.id, name: row.id, sub: row.description || "",
+        // no tile: the page's glyph would repeat on every card (unslop task 4)
+        icon: { path: null },
         status: row.state ? {
           label: row.state, tone: row.state === "running" ? "ok" : "muted",
         } : undefined,
@@ -650,9 +662,11 @@ var NV_PLAT_PAGES = {
         id: row.id,
         name: NV_approvalToolPattern(row),
         sub: "strategy: " + NV_approvalStrategyLabel(row),
-        // Whether the policy is in force is the card's status (seam I-8).
-        status: row.enabled
-          ? { label: "active", tone: "ok" } : { label: "disabled", tone: "muted" },
+        // no tile: the page's glyph would repeat on every card (unslop task 4)
+        icon: { path: null },
+        // Whether the policy is in force is the card's status (seam I-8); the normal state says
+        // nothing: only a disabled policy carries a pill (unslop task 4).
+        status: row.enabled ? null : { label: "disabled", tone: "muted" },
         facts: NV_approvalFacts(row),
       };
     },
