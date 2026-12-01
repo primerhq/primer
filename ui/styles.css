@@ -1980,20 +1980,6 @@ input, textarea, select { font: inherit; color: inherit; }
   overflow: hidden;
   background: var(--bg);
 }
-.auth-shell::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  background-image:
-    radial-gradient(circle at 20% 30%, var(--accent-dim), transparent 50%),
-    radial-gradient(circle at 80% 70%, oklch(0.7 0.18 240 / 0.06), transparent 50%),
-    linear-gradient(var(--border) 1px, transparent 1px),
-    linear-gradient(90deg, var(--border) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 32px 32px, 32px 32px;
-  opacity: 0.55;
-  pointer-events: none;
-  mask-image: radial-gradient(circle at 50% 50%, black 30%, transparent 75%);
-}
 .auth-wrap {
   width: 380px;
   max-width: calc(100vw - 32px);
@@ -3499,12 +3485,14 @@ input, textarea, select { font: inherit; color: inherit; }
   color: var(--text-3);
   flex-shrink: 0;
 }
-.nv-rail-count { font-family: var(--font-mono, monospace); color: var(--attention); }
+/* Muted by default; the inline style in nv-rail.jsx bumps it to the
+   attention color only when the count is above 0. */
+.nv-rail-count { font-family: var(--font-mono, monospace); color: var(--text-4); }
 /* uiv2 Wave 1 (01a06431): the Files header's workspace name escapes the
    section head's inherited uppercase transform - "FILES payments-revamp",
    not "FILES PAYMENTS-REVAMP" - and reads dim/accent-tinted per the
    mockup rather than the plain label color. */
-.nv-rail-section-ws { text-transform: none; color: var(--accent); font-size: 11px; opacity: 0.85; }
+.nv-rail-section-ws { text-transform: none; color: var(--accent); font-size: 11px; opacity: 0.85; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nv-rail-inbox-row {
   display: flex;
   align-items: flex-start;
@@ -4088,7 +4076,9 @@ input, textarea, select { font: inherit; color: inherit; }
 }
 .nv-turn-main { flex: 1; min-width: 0; }
 .nv-turn-byline { display: flex; align-items: baseline; gap: 8px; }
-.nv-turn-name { font-weight: 600; font-size: 12px; }
+/* Author names are plain text (the agent identity hue is the avatar
+   mark's, not the name's - unslop task 2): primary text, weight 500. */
+.nv-turn-name { font-weight: 500; font-size: 12px; color: var(--text); }
 /* Audit A item 2: a muted short-time label next to the byline name. */
 .nv-turn-time { font-size: 11px; color: var(--text-4); }
 /* Audit A item 1: compaction/rewind/invocation markers - a horizontal
@@ -5758,13 +5748,19 @@ button.nv-trace-line { cursor: pointer; }
   font-size: 11px;
   font-weight: 600;
   color: var(--text-3);
-  margin: 16px 0 8px;
+  margin: 0 0 8px;
 }
+/* One 16px gap between every dashboard section (health row, Setup,
+   Workers, Needs a human): the sections used to carry their own
+   asymmetric top margins, so the health row touched the Setup card
+   and the gaps between the rest were uneven. */
+.nv-sys-dash > * + * { margin-top: 16px; }
 .nv-sys-row-head { display: flex; align-items: center; gap: 10px; }
-.nv-sys-row-head .nv-sys-subtitle { margin: 16px 0 8px; }
+.nv-sys-row-head .nv-sys-subtitle { margin: 0; }
+.nv-sys-row-head + .nv-worker-list { margin-top: 8px; }
 .nv-health-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  grid-template-columns: repeat(4, 1fr);
   gap: 10px;
 }
 .nv-health-card {
@@ -5820,7 +5816,6 @@ button.nv-trace-line { cursor: pointer; }
   font-size: 11px;
   color: var(--text-4);
 }
-.nv-sys-attn-title { color: var(--attention); }
 .nv-attn-list {
   border: 1px solid var(--attention-border);
   border-radius: var(--r-8);

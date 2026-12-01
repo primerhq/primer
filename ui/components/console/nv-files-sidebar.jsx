@@ -275,7 +275,7 @@ function NV_FilesSidebar() {
     <div className="nv-files-panel" data-testid="nv-files-panel" role="complementary" aria-label="Files">
       <div className="nv-rail-section-head">
         <span>Files</span>
-        <span className="nv-rail-section-ws mono">{(ws && (ws.name || ws.id)) || con.wid}</span>
+        <span className="nv-rail-section-ws mono" title={(ws && (ws.name || ws.id)) || con.wid}>{(ws && (ws.name || ws.id)) || con.wid}</span>
         <div style={{ flex: 1 }} />
         <button type="button" className="nv-rail-iconbtn" title={wsRo ? con.wsRoNote : "New file"}
           data-testid="nv-file-new"
@@ -325,7 +325,7 @@ function NV_FilesSidebar() {
         {history ? (
           <React.Fragment>
             <div className="nv-band-head">
-              <span>History — turn commits</span>
+              <span>History: turn commits</span>
             </div>
             {commitRows.map(function (c) {
               return (
@@ -348,7 +348,7 @@ function NV_FilesSidebar() {
             })}
             {!commitRows.length ? (
               <div className="nv-rail-empty">
-                <div>No turn commits yet.</div>
+                <div>No turn commits yet</div>
               </div>
             ) : null}
           </React.Fragment>
@@ -364,7 +364,7 @@ function NV_FilesSidebar() {
             ) : null}
             {!treeErr && !items.length ? (
               <div className="nv-rail-empty">
-                <div>This workspace has no files yet.</div>
+                <div>This workspace has no files yet</div>
                 <button type="button" className="nv-btn-secondary"
                   data-testid="nv-files-empty-new"
                   onClick={function () {

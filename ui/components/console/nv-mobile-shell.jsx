@@ -323,7 +323,7 @@ function NV_MobileInboxPanel(props) {
   } else if (!props.loaded && props.error) {
     body = (
       <div className="nv-mob-ib-empty" data-testid="nv-mob-ib-error" role="alert">
-        <p className="nv-mob-ib-empty-h">Couldn't load your Inbox.</p>
+        <p className="nv-mob-ib-empty-h">Couldn't load your Inbox</p>
         <p className="nv-mob-ib-empty-sub">{NV_errText(props.error)}</p>
         {props.onRetry ? (
           <button type="button" className="nv-mob-ib-start touch-target" data-testid="nv-mob-ib-retry" onClick={props.onRetry}>
@@ -338,7 +338,7 @@ function NV_MobileInboxPanel(props) {
     // A first-time user lands here with nothing else on the screen: say what the Inbox is for and offer the next step (console review C-040).
     body = (
       <div className="nv-mob-ib-empty" data-testid="nv-mob-ib-empty">
-        <p className="nv-mob-ib-empty-h">Nothing needs you right now.</p>
+        <p className="nv-mob-ib-empty-h">Nothing needs you right now</p>
         <p className="nv-mob-ib-empty-sub">Approvals and questions from your agents wait here. Start a session to put one to work.</p>
         {props.onStart ? (
           <button type="button" className="nv-mob-ib-start touch-target" data-testid="nv-mob-ib-start" onClick={props.onStart}>
@@ -636,14 +636,14 @@ function NV_MobileSpaces(props) {
         {con.workspacesError ? (
           workspaces.length ? null : (
             <div className="card-list-empty" role="alert" data-testid="nv-mob-ws-error">
-              <div>Couldn't load the workspaces.</div>
+              <div>Couldn't load the workspaces</div>
               <div>{NV_errText(con.workspacesError)}</div>
               <button type="button" className="nv-btn-secondary touch-target"
                 data-testid="nv-mob-ws-retry" onClick={con.refetchWorkspaces}>Retry</button>
             </div>
           )
         ) : !workspaces.length ? (
-          <div className="card-list-empty">No workspaces yet.</div>
+          <div className="card-list-empty">No workspaces yet</div>
         ) : null}
         {wsGroups.map(function (g) {
           var rows = workspaces.filter(function (w) { return window.NV_wsGroupOf(w, viewerId) === g[0]; });
@@ -688,7 +688,7 @@ function NV_MobileSpaces(props) {
                   <NV_Mobile_WsSessions key={"wss:" + w.id} wid={w.id} tick={sessTick} fallback={wsSessions} count={sessionCount}
                     render={function (rows) { return (<React.Fragment>
                   {!rows.length ? (
-                    <div className="card-list-empty">No sessions yet.</div>
+                    <div className="card-list-empty">No sessions yet</div>
                   ) : null}
                   {rows.map(function (s) {
                     var sid = s.session_id;
@@ -890,14 +890,14 @@ function NV_MobileCreateSessionSheet(props) {
           {props.workspacesError ? (
             (props.workspaces || []).length ? null : (
               <div className="card-list-empty" role="alert" data-testid="nv-mob-ns-workspaces-error">
-                <div>Couldn't load the workspaces.</div>
+                <div>Couldn't load the workspaces</div>
                 <div>{NV_errText(props.workspacesError)}</div>
                 <button type="button" className="nv-btn-secondary touch-target"
                   data-testid="nv-mob-ns-workspaces-retry" onClick={props.refetchWorkspaces}>Retry</button>
               </div>
             )
           ) : !(props.workspaces || []).length ? (
-            <div className="card-list-empty">No workspaces yet.</div>
+            <div className="card-list-empty">No workspaces yet</div>
           ) : null}
           {(props.workspaces || []).map(function (w) {
             return (
@@ -915,7 +915,7 @@ function NV_MobileCreateSessionSheet(props) {
         <React.Fragment>
           <input className="nv-input" autoFocus value={q}
             data-testid="nv-mob-ns-search"
-            placeholder="Search agents & graphs…"
+            placeholder="Search agents & graphs"
             onChange={function (ev) { setQ(ev.target.value); }} />
           <div className="card-list" data-testid="nv-mob-ns-bind-list">
             <button type="button" className="card card-interactive"
@@ -941,7 +941,7 @@ function NV_MobileCreateSessionSheet(props) {
             })}
             {agents.error || graphs.error ? (
               <div className="card-list-empty" role="alert" data-testid="nv-mob-ns-bind-error">
-                <div>Couldn't load the agents and graphs.</div>
+                <div>Couldn't load the agents and graphs</div>
                 <div>{NV_errText(agents.error || graphs.error)}</div>
                 <button type="button" className="nv-btn-secondary touch-target"
                   data-testid="nv-mob-ns-bind-retry"
@@ -1139,13 +1139,13 @@ function NV_MobileFiles() {
         ) : null}
       </div>
       {!wid ? (
-        <div className="card-list-empty">Pick a workspace to browse its files.</div>
+        <div className="card-list-empty">Pick a workspace to browse its files</div>
       ) : history ? (
         <div className="card-list" data-testid="nv-mob-files-history-list">
           {commits.error && !commits.data ? (
             <NV_MobileReadError testid="nv-mob-commits-error" what="Couldn't load the turn commits." error={commits.error} onRetry={commits.refetch} />
           ) : !commitRows.length ? (
-            <div className="card-list-empty">No turn commits yet.</div>
+            <div className="card-list-empty">No turn commits yet</div>
           ) : null}
           {commitRows.map(function (c) {
             return (
@@ -1167,7 +1167,7 @@ function NV_MobileFiles() {
           {tree.error && !tree.data ? (
             <NV_MobileReadError testid="nv-mob-tree-error" what="Couldn't load the files." error={tree.error} onRetry={tree.refetch} />
           ) : !items.length ? (
-            <div className="card-list-empty">This workspace has no files yet.</div>
+            <div className="card-list-empty">This workspace has no files yet</div>
           ) : null}
           {items.map(function (entry) { return row(entry, 0); })}
           {window.NV_filesTruncatedNote ? window.NV_filesTruncatedNote(tree.data, "nv-mob-files-truncated") : null}
@@ -1180,14 +1180,14 @@ function NV_MobileFiles() {
           {con.workspacesError ? (
             workspaces.length ? null : (
               <div className="card-list-empty" role="alert" data-testid="nv-mob-files-ws-error">
-                <div>Couldn't load the workspaces.</div>
+                <div>Couldn't load the workspaces</div>
                 <div>{NV_errText(con.workspacesError)}</div>
                 <button type="button" className="nv-btn-secondary touch-target"
                   data-testid="nv-mob-files-ws-retry" onClick={con.refetchWorkspaces}>Retry</button>
               </div>
             )
           ) : !workspaces.length ? (
-            <div className="card-list-empty">No workspaces yet.</div>
+            <div className="card-list-empty">No workspaces yet</div>
           ) : null}
           {workspaces.map(function (w) {
             return (
@@ -1590,7 +1590,7 @@ function NV_MobilePlatform(props) {
         onBack={function () { setNav(null); }} />
       <input className="nv-input" data-testid="nv-mob-plat-filter"
         aria-label={"Filter " + page.title.toLowerCase()}
-        placeholder={"Filter " + page.title.toLowerCase() + "…"}
+        placeholder={"Filter " + page.title.toLowerCase()}
         value={q} onChange={function (ev) { setQ(ev.target.value); }} />
       {/* A section that does not poll reloads on this tap, as the desktop header's Refresh does; while a load is on its way it says so and a tap
           does nothing (aria-disabled, never disabled, so the focus stays on it). */}

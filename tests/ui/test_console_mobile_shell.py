@@ -158,7 +158,7 @@ def test_stub_panels_are_named_for_their_own_later_phase() -> None:
 def test_inbox_panel_renders_cards_or_an_empty_state() -> None:
     assert "function NV_MobileInboxPanel(props)" in MOBILE
     assert '"nv-mobile-panel:inbox"' in MOBILE
-    assert "Nothing needs you right now." in MOBILE
+    assert "Nothing needs you right now" in MOBILE
 
 
 def test_inbox_cards_are_their_own_full_width_markup() -> None:

@@ -263,7 +263,7 @@ function NV_DiffDoc(props) {
           </div>
         ) : null}
         {commit.data != null && !files.length && !(commit.data && commit.data.files_hidden) ? (
-          <div className="nv-rail-empty"><div>Empty commit.</div></div>
+          <div className="nv-rail-empty"><div>Empty commit</div></div>
         ) : null}
       </div>
     </div>

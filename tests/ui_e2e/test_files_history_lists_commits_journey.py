@@ -61,7 +61,7 @@ def test_the_history_lists_the_workspace_commits_and_a_click_opens_its_diff(
     commit = page.get_by_test_id(f"nv-commit:{SHA}")
     expect(commit).to_be_visible(timeout=10_000)
     expect(commit).to_contain_text("turn[1] write notes.md")
-    expect(page.get_by_text("No turn commits yet.")).to_have_count(0)
+    expect(page.get_by_text("No turn commits yet")).to_have_count(0)
 
     commit.click()
     expect(page.get_by_test_id(f"nv-tg-tab:diff:{SHA}")).to_be_visible(timeout=10_000)
@@ -81,4 +81,4 @@ def test_the_mobile_files_tab_history_lists_the_commits_too(
     page.get_by_test_id("nv-mob-files-history").click()
 
     expect(page.get_by_test_id(f"nv-mob-commit:{SHA}")).to_be_visible(timeout=10_000)
-    expect(page.get_by_text("No turn commits yet.")).to_have_count(0)
+    expect(page.get_by_text("No turn commits yet")).to_have_count(0)

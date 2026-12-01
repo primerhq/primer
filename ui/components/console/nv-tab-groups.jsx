@@ -271,7 +271,13 @@ function NV_TabGroups(props) {
                     ) : null}
                     <button type="button" className="nv-tg-tab-close"
                       data-testid={"nv-tg-tab-close:" + tab.id}
-                      onClick={function (ev) { closeTab(tab, ev); }}>x</button>
+                      aria-label="Close tab"
+                      onClick={function (ev) { closeTab(tab, ev); }}>
+                      <svg width="12" height="12" viewBox="0 0 12 12" fill="none"
+                        stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+                        <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" />
+                      </svg>
+                    </button>
                   </div>
                 );
               })}

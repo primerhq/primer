@@ -751,7 +751,7 @@ function NV_BindingChip(props) {
             Switching mid-run queues to the turn boundary.
           </div>
           <div className="nv-bind-search">
-            <input autoFocus value={q} placeholder="Search agents & graphs…"
+            <input autoFocus value={q} placeholder="Search agents & graphs"
               onChange={function (ev) { setQ(ev.target.value); }} />
           </div>
           <div className="nv-bind-rows">
@@ -764,7 +764,7 @@ function NV_BindingChip(props) {
                     setOpen(false);
                     SH_api.switchBinding(con.wid, props.sid, r.binding)
                       .then(function () {
-                        con.toast("Binding switched — applies at the turn boundary");
+                        con.toast("Binding switched: applies at the turn boundary");
                         props.onChanged();
                       }, function (err) {
                         con.toast("Switch failed: " + (err.detail || err.message));
@@ -931,7 +931,7 @@ function NV_SessionHeader(props) {
       ) : null}
       {props.ttsOk ? (
         <button type="button" className="nv-head-iconbtn"
-          title="Voice replies — final answers only"
+          title="Voice replies: final answers only"
           data-testid="nv-voice-toggle"
           data-active={props.voiceOn ? "true" : "false"}
           onClick={props.onToggleVoice}>
@@ -1764,7 +1764,7 @@ function NV_AskCard(props) {
         ) : (
           <textarea className="nv-card-reason" value={val}
             data-testid="nv-ask-answer" disabled={!!props.ended}
-            placeholder="Your answer — the agent resumes with it"
+            placeholder="Your answer: the agent resumes with it"
             onChange={function (ev) { setVal(ev.target.value); }}
             onKeyDown={function (ev) {
               // Enter submits, like the composer; Shift+Enter breaks a line.
@@ -2193,7 +2193,7 @@ function NV_TraceSplit(props) {
             agentName={props.agentName} isGraph={props.isGraph} />;
         })}
         <div className="nv-trace-foot">
-          Maximize for full arguments and results — the sidebar stays a
+          Maximize for full arguments and results. The sidebar stays a
           quick one-line scan.
         </div>
       </div>
@@ -2241,7 +2241,7 @@ function NV_TraceMaximize(props) {
             return <NV_TraceRow key={i} index={i} node={r.node} depth={r.depth}
               agentName={props.agentName} isGraph={props.isGraph} />;
           }) : (
-            <div className="nv-rewind-empty">No entries in this turn.</div>
+            <div className="nv-rewind-empty">No entries in this turn</div>
           )}
         </div>
       </div>
@@ -2573,7 +2573,7 @@ function NV_SessionWelcome(props) {
       <h2 id={"nv-welcome-title-" + props.sid} ref={heading} tabIndex={-1}>Welcome, {con.username || "there"}</h2>
       <button type="button" className="nv-btn-secondary nv-welcome-quiet" aria-disabled={pending || needsAck ? "true" : undefined} onClick={dismiss}>Dismiss welcome</button>
     </div>
-    <p className="nv-welcome-intro">Choose a starting point, or write your own message below.</p>
+    <p className="nv-welcome-intro">Choose a starting point, or write your own message below</p>
     <div className="nv-welcome-chips">{NV_welcomeChips(role).map(function (chip) {
       return <button type="button" className="nv-btn-secondary nv-welcome-chip" key={chip.label}
         aria-disabled={pending || needsAck || con.wsReadonly ? "true" : undefined} onClick={function () {
@@ -2597,10 +2597,10 @@ function NV_Composer(props) {
   // What the composer says it will do, as its placeholder AND its accessible name: the placeholder changes with state and is not a name,
   // so a screen reader met an unlabelled text area (console review C-029).
   var composerHint = props.terminal
-    ? "Send to reopen this session…"
+    ? "Send to reopen this session"
     : props.running && !props.waitNote
       ? "Steer mid-run - queues to the turn boundary"
-      : "Message " + (props.agentName || "agent") + "…";
+      : "Message " + (props.agentName || "agent");
   var con = NV_useConsole();
   // ACL-P2-T10: a read-level viewer's composer stays drawn but disabled, with the reason as its words.
   var wsRo = con && con.wsReadonly;
@@ -4210,7 +4210,7 @@ function NV_SessionDoc(props) {
         </div>
         <div className="nv-turn-main">
           <div className="nv-turn-byline">
-            <span className="nv-turn-name" style={{ color: ident.color }}>
+            <span className="nv-turn-name">
               {(row.payload && row.payload.agent_id) || agentId || "agent"}
             </span>
             {row.createdAt ? (
@@ -4400,7 +4400,7 @@ function NV_SessionDoc(props) {
                     <span className="nv-steer-mark">Queued</span>
                     <span>{text}</span>
                     <button type="button"
-                      title="Dismiss — a failed turn leaves this queued forever"
+                      title="Dismiss: a failed turn leaves this queued forever"
                       onClick={function () {
                         SH_api.dismissQueuedSteer(con.wid, sid, row.id)
                           .then(refetchAll);

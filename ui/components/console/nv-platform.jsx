@@ -790,12 +790,12 @@ function NV_approvalDecidedBy(r, status) {
     return "elapsed → rejected";
   }
   if (status === "cancelled") {
-    return r.reason && r.reason !== "cancelled" ? `cancelled — "${NV_ellipsize(r.reason, 40)}"` : "cancelled";
+    return r.reason && r.reason !== "cancelled" ? `cancelled: "${NV_ellipsize(r.reason, 40)}"` : "cancelled";
   }
   if (r.decided_by) {
-    return r.reason ? `${r.decided_by} — "${NV_ellipsize(r.reason, 40)}"` : r.decided_by;
+    return r.reason ? `${r.decided_by}: "${NV_ellipsize(r.reason, 40)}"` : r.decided_by;
   }
-  return "—";
+  return "-";
 }
 
 function NV_approvalAt(iso) {

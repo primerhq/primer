@@ -101,7 +101,7 @@ def test_decided_by_quotes_the_reason_for_an_explicit_reject() -> None:
     ctx = _ctx()
     r = {"decision": "rejected", "decided_by": "usman", "reason": "use the test runner"}
     assert _call(ctx, "NV_approvalDecidedBy", r, "rejected") == (
-        '"usman — \\"use the test runner\\""'
+        '"usman: \\"use the test runner\\""'
     )
 
 
@@ -129,7 +129,7 @@ def test_cancelled_decided_by_quotes_a_real_cancel_reason() -> None:
     ctx = _ctx()
     r = {"decision": "rejected", "decided_by": None, "reason": "operator abandoned chat"}
     assert _call(ctx, "NV_approvalDecidedBy", r, "cancelled") == (
-        '"cancelled — \\"operator abandoned chat\\""'
+        '"cancelled: \\"operator abandoned chat\\""'
     )
 
 
