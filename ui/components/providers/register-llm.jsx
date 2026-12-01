@@ -299,6 +299,11 @@ function PC_LlmSettings({ s }) {
           {"Codex runs with Primer's system prompt and tools (Codex's built-in prompt and tools are disabled), using the login in Codex home on each worker host."}
         </div>
       ) : null}
+      {s.kind === "antigravity" ? (
+        <div className="field-help" data-testid="pc-antigravity-help">
+          {"Antigravity runs with Primer's system prompt and tools (Antigravity's built-in prompt and tools are disabled); the agy CLI must be installed and signed in (agy) on each worker host, with OS keyring access on Linux/macOS."}
+        </div>
+      ) : null}
       {s.loadingShape ? (
         <div className="muted text-sm" role="status" data-testid="pc-register-loading">Loading the fields for this kind…</div>
       ) : null}

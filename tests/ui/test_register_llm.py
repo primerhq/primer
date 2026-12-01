@@ -214,9 +214,11 @@ def test_page_one_shows_url_only_for_kinds_that_have_one(ctx, kind: str, has_url
 
 
 def test_the_type_select_lists_the_llm_kinds_in_the_designs_order_and_never_the_agent_runtimes(ctx) -> None:
-    """claude_code and codex are the agent runtimes class's kinds, not the LLM class's (the claude_code plan, task 8): the LLM wizard excludes both."""
+    """claude_code, codex and antigravity are the agent runtimes class's kinds, not the LLM class's (the claude_code plan, task 8, and the antigravity
+    plan): the LLM wizard excludes all three."""
     _open(ctx)
-    assert js(ctx, "options('pc-field:type')") == ["openchat", "openresponses", "anthropic", "gemini", "ollama", "openrouter"]
+    assert js(ctx, "options('pc-field:type')") == ["openchat", "openresponses", "anthropic", "gemini", "ollama", "openrouter"], \
+        "the LLM wizard offers the LLM kinds only: antigravity, claude_code and codex are the agent runtimes'"""
     assert ctx.eval("value('pc-field:type')") == "openchat"
     labels = js(ctx, "ALL('pc-field:type').filter(function (n) { return n.type === 'option'; }).map(function (n) { return textOf(n); })")
     assert labels == ["OpenAI (completions)", "OpenAI (responses)", "Anthropic", "Gemini", "Ollama", "OpenRouter"]
@@ -1183,19 +1185,43 @@ def test_a_discovery_answer_for_a_connection_that_has_since_changed_is_not_used(
 
 def test_the_kinds_a_caller_excludes_are_not_offered(ctx) -> None:
     _open(ctx, excludeKinds=["ollama", "anthropic"])
-    # the class's own exclusion (claude_code and codex, the agent runtimes kinds) rides on top of the caller's
+    # the class's own exclusion (claude_code, codex and antigravity, the agent runtimes kinds) rides on top of the caller's
     assert js(ctx, "options('pc-field:type')") == ["openchat", "openresponses", "gemini", "openrouter"]
 
 
 # ---- agent runtimes (the claude_code plan, task 8) -------------------------------------------------------------------
 
 def test_the_agent_runtime_wizard_offers_its_kinds(ctx) -> None:
-    """The agent runtimes class is the LLM plural's wizard narrowed to its own kinds: the Type select offers exactly claude_code and codex, under the console's names."""
+    """The agent runtimes class is the LLM plural's wizard narrowed to its own kinds: the Type select offers exactly claude_code, codex and antigravity,
+    under the console's names."""
     _open(ctx, initialClass="agent_runtime")
-    assert js(ctx, "options('pc-field:type')") == ["claude_code", "codex"]
+    assert js(ctx, "options('pc-field:type')") == ["claude_code", "codex", "antigravity"]
     assert ctx.eval("value('pc-field:type')") == "claude_code"
     labels = js(ctx, "ALL('pc-field:type').filter(function (n) { return n.type === 'option'; }).map(function (n) { return textOf(n); })")
-    assert labels == ["Claude Code", "Codex"]
+    assert labels == ["Claude Code", "Codex", "Antigravity"]
+
+
+def test_the_antigravity_wizard_shows_its_help_and_fields_and_discovery(ctx) -> None:
+    """Selecting antigravity in the agent runtimes wizard: the connection page carries the antigravity disclosure and antigravity's fields
+    (binary_path, gemini_home, pass_env), and the discovery pre-fills the context window and shows the runtime status."""
+    runtime = {"host": "worker-7", "installed": True, "version": "1.2.3", "logged_in": True, "meets_minimum": True}
+    _route(ctx, {"POST /llm_providers/_discover_models": {"answer": {"models": [{"name": "agy-sonnet", "context_length": 100000}], "runtime": runtime}}})
+    _open(ctx, initialClass="agent_runtime")
+    _type(ctx, "pc-field:type", "antigravity")
+    assert ctx.eval("value('pc-field:type')") == "antigravity"
+    assert ctx.eval("MR.find('pc-antigravity-help') !== null") is True, "the antigravity disclosure is on the connection page"
+    text = js(ctx, "textOf(MR.find('pc-antigravity-help'))")
+    assert "the agy CLI must be installed and signed in (agy)" in text
+    assert "with OS keyring access on Linux/macOS" in text
+    assert ctx.eval("MR.find('pc-codex-help') === null") is True, "the codex disclosure is not shown for antigravity"
+    assert ctx.eval("MR.find('pc-cc-disclosure') === null") is True, "the claude_code disclosure is not shown for antigravity"
+    for key in ("binary_path", "gemini_home", "pass_env"):
+        assert ctx.eval(f"MR.find('pc-field:{key}') !== null") is True, key
+    _type(ctx, "pc-field:id", "ag")
+    assert _press(ctx, "pc-register-next") == "fulfilled"
+    assert ctx.eval("MR.find('pc-llm-models') !== null") is True
+    assert ctx.eval("value('pc-import-context:agy-sonnet')") == "100000", "the discovery's context_length pre-fills the context window"
+    assert ctx.eval("MR.find('pc-cc-runtime') !== null") is True, "the discovery's runtime status is shown"
 
 
 def test_the_codex_wizard_shows_its_help_and_fields_and_discovery(ctx) -> None:
@@ -1223,8 +1249,18 @@ def test_the_agent_runtime_connection_page_carries_the_disclosure(ctx) -> None:
     _open(ctx, initialClass="agent_runtime")
     assert ctx.eval("MR.find('pc-cc-disclosure') !== null") is True, "the disclosure is on the connection page"
     assert "uses the login on each worker host" in js(ctx, "textOf(MR.find('pc-cc-disclosure'))")
+    _open(ctx, initialClass="agent_runtime")
+    _type(ctx, "pc-field:type", "codex")
+    assert ctx.eval("MR.find('pc-codex-help') !== null") is True, "the codex disclosure is on the connection page"
+    assert ctx.eval("MR.find('pc-cc-disclosure') === null") is True, "and the claude_code one is not"
+    _open(ctx, initialClass="agent_runtime")
+    _type(ctx, "pc-field:type", "antigravity")
+    assert ctx.eval("MR.find('pc-antigravity-help') !== null") is True, "the antigravity disclosure is on the connection page"
+    assert "the agy CLI must be installed and signed in (agy)" in js(ctx, "textOf(MR.find('pc-antigravity-help'))")
     _open(ctx)
     assert ctx.eval("MR.find('pc-cc-disclosure') === null") is True, "an LLM connection page carries no such line"
+    assert ctx.eval("MR.find('pc-codex-help') === null") is True
+    assert ctx.eval("MR.find('pc-antigravity-help') === null") is True
 
 
 def test_the_models_page_shows_the_discovery_runtime_block(ctx) -> None:

@@ -96,6 +96,9 @@ async def test_discoverable_flag_matches_the_probe_helper(client) -> None:
         # The codex agent-runtime twin: its CLI-based probe is live
         # (the app-server's model/list on this host).
         LLMProviderType.CODEX.value,
+        # The antigravity agent-runtime twin: its CLI-based probe is live
+        # (the agy CLI's own models table on this host).
+        LLMProviderType.ANTIGRAVITY.value,
     }
     for kind, meta in body.items():
         assert meta["discoverable"] is (kind in discoverable_kinds), kind
@@ -118,6 +121,18 @@ async def test_llm_types_lists_codex(client) -> None:
         "pass_env",
     ]
     assert body["codex"]["discoverable"] is True
+
+
+@pytest.mark.asyncio
+async def test_llm_types_lists_antigravity(client) -> None:
+    body = (await client.get("/v1/llm_providers/_types")).json()
+    assert body["antigravity"]["label"] == "Antigravity"
+    assert [f["key"] for f in body["antigravity"]["config_fields"]] == [
+        "binary_path",
+        "gemini_home",
+        "pass_env",
+    ]
+    assert body["antigravity"]["discoverable"] is True
 
 
 @pytest.mark.asyncio

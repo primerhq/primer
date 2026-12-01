@@ -622,6 +622,21 @@ _CATALOGUES: dict[str, Catalogue] = {
         body_passthrough=False,
         custom_reasoning_key="effort",
     ),
+    "antigravity": Catalogue(
+        wire="antigravity",
+        settings=(
+            _s(
+                "effort",
+                "enum",
+                "Reasoning effort for the CLI --effort flag; any effort the model takes passes.",
+                values=("low", "medium", "high", "xhigh", "max"),
+                open_=True,
+                set_by_reasoning=True,
+            ),
+        ),
+        body_passthrough=False,
+        custom_reasoning_key="effort",
+    ),
 }
 
 

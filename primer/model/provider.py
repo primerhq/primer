@@ -67,6 +67,7 @@ from primer.model.providers.embedding import (  # noqa: F401
 )
 from primer.model.providers.llm import (  # noqa: F401
     AGENT_RUNTIME_TYPES,
+    AntigravityConfig,
     AnthropicConfig,
     ClaudeCodeConfig,
     CodexConfig,
@@ -125,6 +126,7 @@ from primer.model.providers.vector import (  # noqa: F401
 
 __all__ = [
     "AGENT_RUNTIME_TYPES",
+    "AntigravityConfig",
     "AnthropicConfig",
     "ArtifactStorageProvider",
     "ArtifactStorageProviderType",

@@ -180,6 +180,7 @@ WIRE_KEYS: dict[str, frozenset[str]] = {
     ),
     "claude_code": frozenset({"effort"}),
     "codex": frozenset({"effort", "summary"}),
+    "antigravity": frozenset({"effort"}),
 }
 
 CUSTOM_KEYS: dict[str, str] = {
@@ -200,6 +201,7 @@ CUSTOM_KEYS: dict[str, str] = {
     "openrouter": "reasoning.effort",
     "claude_code": "effort",
     "codex": "effort",
+    "antigravity": "effort",
 }
 
 
@@ -207,6 +209,9 @@ def test_wire_of():
     assert wire_of("openchat", "vllm") == "openchat/vllm"
     assert wire_of("anthropic", None) == "anthropic"
     assert wire_of("openresponses", "openai") == "openresponses/openai"
+    assert wire_of("claude_code", None) == "claude_code"
+    assert wire_of("codex", None) == "codex"
+    assert wire_of("antigravity", None) == "antigravity"
 
 
 def test_every_wire_has_a_catalogue():

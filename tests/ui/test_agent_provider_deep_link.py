@@ -103,6 +103,8 @@ def test_the_class_table_resolves_the_class_of_a_provider_row(reg_ctx) -> None:
         "a claude_code provider is an agent runtime"
     assert reg_js(reg_ctx, 'PC_classOf("llm_providers", { provider: "codex" })') == "agent_runtime", \
         "a codex provider is an agent runtime"
+    assert reg_js(reg_ctx, 'PC_classOf("llm_providers", { provider: "antigravity" })') == "agent_runtime", \
+        "an antigravity provider is an agent runtime"
     assert reg_js(reg_ctx, 'PC_classOf("llm_providers", { provider: "anthropic" })') == "llm"
     assert reg_js(reg_ctx, 'PC_classOf("llm_providers", { provider: null })') == "llm", "a row without a kind the rules on is the first class'"
     assert reg_js(reg_ctx, 'PC_classOf("embedding_providers", { provider: "openai" })') == "embedding"
@@ -122,6 +124,13 @@ def test_the_provider_deep_link_navigates_the_path_form_of_the_providers_overlay
     ctx.eval(f"mountPanel({json.dumps(AGENT)});")
     ctx.eval("clickProviderLink();")
     assert js(ctx, "NAVS") == [], "no navigate call while provider.data is absent"
+
+    # an antigravity row is the agent runtimes class, like claude_code and codex
+    ctx.eval(f"serve('model-profile:pf-1', {json.dumps({'id': 'pf-1', 'provider_id': 'ag-lp'})});")
+    ctx.eval(f"serve('llm-provider:ag-lp', {json.dumps({'id': 'ag-lp', 'provider': 'antigravity'})});")
+    ctx.eval(f"mountPanel({json.dumps(AGENT)});")
+    ctx.eval("clickProviderLink();")
+    assert js(ctx, "NAVS") == [["/providers/agent_runtime/ag-lp", None]]
 
     # a non-claude_code row stays under the llm class
     ctx.eval(f"serve('model-profile:pf-1', {json.dumps({'id': 'pf-1', 'provider_id': 'other'})});")
