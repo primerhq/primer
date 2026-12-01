@@ -65,6 +65,20 @@ class TestConstructor:
         llm = GeminiLLM(provider)
         assert llm._client is None
 
+    def test_the_generation_client_is_pinned_to_the_v1beta_api(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The model list is served from /v1beta (GEMINI_BASE_URL), which offers
+        the -latest aliases and preview models that v1 does not serve; the
+        generation client must target the same API version, or a picked model
+        404s at generation time (google-genai 3.x defaults to v1)."""
+        cls_mock = MagicMock()
+        monkeypatch.setattr("primer.llm.gemini.genai.Client", cls_mock)
+        llm = GeminiLLM(_make_provider())
+        llm._get_client()
+        http_options = cls_mock.call_args.kwargs["http_options"]
+        assert http_options.api_version == "v1beta"
+
     def test_rejects_wrong_provider_type(self) -> None:
         provider = _make_provider()
         # Tamper with the validated provider for the test.

@@ -344,7 +344,12 @@ def configure_logging(
     # logger explicitly elsewhere if you really want the firehose.
     # botocore and aiobotocore (the S3 artifact store) also write, at DEBUG,
     # every request's SigV4 signature, the access key id (Credential=) and
-    # the metadata headers, an artifact's filename among them.
-    _noisy_loggers = ("aiosqlite", "asyncio", "httpcore", "httpx", "botocore", "aiobotocore")
+    # the metadata headers, an artifact's filename among them. httpx2 and
+    # httpcore2 are google-genai 3.x's transport and log every request at
+    # INFO; without the floor a Gemini call prints every request URL.
+    _noisy_loggers = (
+        "aiosqlite", "asyncio", "httpcore", "httpx",
+        "botocore", "aiobotocore", "httpcore2", "httpx2",
+    )
     for name in _noisy_loggers:
         logging.getLogger(name).setLevel(max(level, logging.INFO))

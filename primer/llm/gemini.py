@@ -83,7 +83,13 @@ from primer.observability import tracing as _tracing
 import primer.observability.metrics as _metrics
 
 
-GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+# One value drives both endpoints: the model list reads
+# ``GEMINI_BASE_URL`` and the genai clients are pinned to
+# ``GEMINI_API_VERSION`` (google-genai 3.x defaults the Developer API to
+# ``v1``, which does not serve the ``-latest`` aliases and preview models
+# the list offers - a picked model would 404 at generation time).
+GEMINI_API_VERSION = "v1beta"
+GEMINI_BASE_URL = f"https://generativelanguage.googleapis.com/{GEMINI_API_VERSION}"
 
 
 async def _discover_gemini_models(
@@ -933,7 +939,10 @@ class GeminiLLM(LLM):
                 if self._config.api_key is not None
                 else ""
             )
-            self._client = genai.Client(api_key=key)
+            self._client = genai.Client(
+                api_key=key,
+                http_options=gtypes.HttpOptions(api_version=GEMINI_API_VERSION),
+            )
         return self._client
 
     async def aclose(self) -> None:

@@ -19,6 +19,7 @@ from google.genai import types as gtypes
 from primer.common.google_errors import classify_google_exception
 from primer.int.coordinator import RateLimiter
 from primer.int.embedder import Embedder
+from primer.llm.gemini import GEMINI_API_VERSION
 from primer.model.chat import (
     AudioPart,
     DocumentPart,
@@ -207,7 +208,12 @@ class GeminiEmbedder(Embedder):
                 if self._config.api_key is not None
                 else ""
             )
-            self._client = genai.Client(api_key=key)
+            # Same v1beta pin as the LLM's client (one shared constant, so the
+            # list and generation endpoints cannot drift apart).
+            self._client = genai.Client(
+                api_key=key,
+                http_options=gtypes.HttpOptions(api_version=GEMINI_API_VERSION),
+            )
         return self._client
 
     async def embed(  # type: ignore[override]

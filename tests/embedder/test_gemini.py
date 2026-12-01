@@ -73,6 +73,18 @@ class TestConstructor:
         embedder = GeminiEmbedder(provider)
         assert embedder._client is None
 
+    def test_the_generation_client_is_pinned_to_the_v1beta_api(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The embedder's client must target the same v1beta API version as the
+        LLM's model list, or a picked model 404s at embed time (google-genai
+        3.x defaults to v1)."""
+        cls_mock, _ = _patched_client(monkeypatch)
+        embedder = GeminiEmbedder(_make_provider())
+        embedder._get_client()
+        http_options = cls_mock.call_args.kwargs["http_options"]
+        assert http_options.api_version == "v1beta"
+
     def test_rejects_wrong_provider_type(self) -> None:
         provider = _make_provider()
         object.__setattr__(provider, "provider", "openai")  # type: ignore[arg-type]

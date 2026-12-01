@@ -37,6 +37,7 @@ from typing import Any
 
 import aiohttp
 import httpx
+import httpx2
 
 from primer.common.google_errors import classify_google_exception
 from primer.llm._tokenizer._errors import promote_unclassified_4xx
@@ -57,13 +58,15 @@ MessagesToContents = Callable[[list[Message]], "tuple[str | None, list[Any]]"]
 
 
 def _map_error(exc: Exception) -> PrimerError:
-    """google-genai 2.x makes its async calls through aiohttp (a core dependency),
-    so a stalled count raises the builtin ``TimeoutError`` (or an aiohttp subclass
-    of it) and an unreachable host raises ``aiohttp.ClientConnectorError``, neither of
-    which ``classify_google_exception`` (httpx only) knows. Left alone both became a
-    bare ``ProviderError``: outcome ``fallback_bug``, an ERROR with a traceback, and
+    """google-genai 2.x made its async calls through aiohttp (a core dependency),
+    so a stalled count raised the builtin ``TimeoutError`` (or an aiohttp subclass
+    of it) and an unreachable host raised ``aiohttp.ClientConnectorError``; 3.x
+    calls through httpx2 and raises ``httpx2.TimeoutException`` / ``httpx2``
+    network errors instead. ``classify_google_exception`` knew only plain httpx,
+    so both the aiohttp and the httpx2 families fell through to a bare
+    ``ProviderError``: outcome ``fallback_bug``, an ERROR with a traceback, and
     never negative-cached, so every count re-stalled for the full timeout."""
-    if isinstance(exc, (asyncio.TimeoutError, TimeoutError, httpx.TimeoutException)):
+    if isinstance(exc, (asyncio.TimeoutError, TimeoutError, httpx.TimeoutException, httpx2.TimeoutException)):
         return ProviderTimeoutError(
             f"gemini count_tokens timed out ({type(exc).__name__})", cause=exc,
         )
