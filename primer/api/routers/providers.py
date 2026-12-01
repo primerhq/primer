@@ -20,7 +20,7 @@ adapter in the per-request ProviderRegistry via the CRUD callbacks.
 
 The ``_discover_models`` endpoints accept a draft provider config
 (provider type + config block) and live-probe the upstream API to
-return the list of available models — used by the console's "Fetch
+return the list of available models -- used by the console's "Fetch
 Models" button. They build a transient adapter, call its
 ``list_models()``, then dispose. They do NOT persist anything.
 """
@@ -47,6 +47,11 @@ from primer.access.policy import catalogue_predicate, level_of, require, visible
 from primer.common.hf_hub import MAX_MODELS_PER_CHECK, check_hf_models
 from primer.llm._failure import describe_failure, scrubbed_event_text
 from primer.llm.anthropic import _discover_anthropic_models
+from primer.llm.antigravity.status import (
+    MINIMUM_VERSION as ANTIGRAVITY_MINIMUM_VERSION,
+    discover_models as discover_antigravity_models,
+    runtime_status as antigravity_runtime_status,
+)
 from primer.llm.claude_code.process import child_env
 from primer.llm.claude_code.status import CLAUDE_CODE_ALIASES, MINIMUM_VERSION, runtime_status
 from primer.llm.codex.process import child_env as codex_child_env
@@ -105,6 +110,7 @@ from primer.toolset.toolset_checks import (
     toolset_admin_reason,
 )
 from primer.model.provider import (
+    AntigravityConfig,
     AnthropicConfig,
     ClaudeCodeConfig,
     CodexConfig,
@@ -180,7 +186,7 @@ def _make_reserved_delete_guard(reserved_ids: frozenset[str], kind: str):
 class _DiscoverModelsBody(BaseModel):
     """Body for ``POST /v1/<entity>/_discover_models``.
 
-    A draft provider config — same shape as a real provider entry but
+    A draft provider config -- same shape as a real provider entry but
     without ``id``, ``models``, or ``limits`` (the endpoint synthesizes
     those to satisfy the model validator before constructing the
     transient adapter).
@@ -238,7 +244,7 @@ def _build_stub_provider(
     Validates the draft via the canonical Pydantic model so config-
     shape errors surface as a 400 with the field path, instead of an
     obscure 500 from inside the adapter constructor. The id and limits
-    are synthesized — neither matters for ``list_models()``.
+    are synthesized -- neither matters for ``list_models()``.
     """
     try:
         return model_cls.model_validate({
@@ -530,6 +536,33 @@ async def list_llm_provider_types() -> dict[str, dict[str, Any]]:
                     "text",
                     placeholder="~/.codex",
                     help_="Directory holding Codex auth.json on worker hosts; defaults to CODEX_HOME or ~/.codex",
+                ),
+                _form_field(
+                    "pass_env",
+                    "Pass-through variables",
+                    "text",
+                    help_="Comma-separated environment variable names, for example HTTPS_PROXY",
+                ),
+            ],
+            "row_fields": [],
+            "discoverable": True,
+        },
+        LLMProviderType.ANTIGRAVITY.value: {
+            "label": "Antigravity",
+            "config_fields": [
+                _form_field(
+                    "binary_path",
+                    "CLI path",
+                    "text",
+                    placeholder="agy",
+                    help_="Path or name of the agy CLI on every worker host",
+                ),
+                _form_field(
+                    "gemini_home",
+                    "Gemini home (optional)",
+                    "text",
+                    placeholder="~/.gemini",
+                    help_="Directory holding antigravity-cli state on worker hosts; defaults to ~/.gemini",
                 ),
                 _form_field(
                     "pass_env",
@@ -899,8 +932,8 @@ async def get_llm_provider_runtime_status(
 ) -> dict:
     """Live-check the CLI an agent-runtime provider drives, on THIS host.
 
-    The row must exist and be a claude_code or codex provider (404
-    otherwise). The answer is ``runtime_status``' five fields (host,
+    The row must exist and be an agent-runtime provider (claude_code,
+    codex or antigravity; 404 otherwise). The answer is ``runtime_status``' five fields (host,
     installed, version, logged_in, meets_minimum): the CLI's auth output
     carries account details (email, org) and none of them are read, so none
     can come back here. The child env is Task 5's scrubbed child_env
@@ -918,6 +951,12 @@ async def get_llm_provider_runtime_status(
             row.config.binary_path,
             codex_home=row.config.codex_home,
             env=codex_child_env(row.config.pass_env),
+        )
+    elif row.provider is LLMProviderType.ANTIGRAVITY:
+        st = await antigravity_runtime_status(
+            row.config.binary_path,
+            gemini_home=row.config.gemini_home,
+            pass_env=row.config.pass_env,
         )
     else:
         raise NotFoundError(
@@ -1208,12 +1247,51 @@ async def _dispatch_llm_probe(provider: str, config: dict[str, Any]) -> dict:
                 f"codex CLI on {st.host}: model discovery returned no models",
             )
         result = {"models": models, "runtime": asdict(st)}
+    elif provider == "antigravity":
+        # Agent-runtime provider: nothing to list upstream. The check IS the
+        # probe -- the CLI on THIS worker host must exist, be new enough and
+        # be logged in -- and its "model list" is the CLI's own ``models``
+        # table. The child env is the scrubbed child env, so the CLI sees
+        # only the allowlist plus the operator-named pass_env (controller
+        # ruling).
+        try:
+            ag_draft = AntigravityConfig.model_validate(config)
+        except ValidationError as exc:
+            raise _probe_failure(
+                f"invalid antigravity config: {_validation_detail(exc)}",
+            ) from exc
+        models, st = await discover_antigravity_models(
+            ag_draft.binary_path,
+            gemini_home=ag_draft.gemini_home,
+            pass_env=ag_draft.pass_env,
+        )
+        if not st.installed:
+            raise _probe_failure(
+                f"agy CLI on {st.host}: not installed (looked for "
+                f"{ag_draft.binary_path!r})",
+            )
+        if not st.meets_minimum:
+            raise _probe_failure(
+                f"agy CLI on {st.host}: version {st.version} is below the "
+                f"minimum {'.'.join(str(p) for p in ANTIGRAVITY_MINIMUM_VERSION)}",
+            )
+        if not st.logged_in:
+            raise _probe_failure(
+                f"agy CLI on {st.host}: not logged in (run `agy` on "
+                f"that host once)",
+            )
+        if not models:
+            raise _probe_failure(
+                f"agy CLI on {st.host}: model discovery returned no models",
+            )
+        result = {"models": models, "runtime": asdict(st)}
     else:
         # 01a06918: unreachable today. _build_stub_provider above already
         # validated `provider` against LLMProvider's own LLMProviderType
-        # field, so by this point it is one of the 8 current members --
+        # field, so by this point it is one of the 9 current members --
         # ollama/openresponses/openchat/openrouter/anthropic/gemini/
-        # claude_code/codex -- every one of which has its own elif above. The old
+        # claude_code/codex/antigravity -- every one of which has its own
+        # elif above. The old
         # reachable case was "aggregated" (an LLMProviderType member with no
         # live probe of its own); it moved off LLMProvider entirely onto
         # ModelProfile (01a067c4) and no longer exists as a value this
@@ -1439,7 +1517,7 @@ async def _probe_ollama_models_unbounded(config: dict[str, Any]) -> dict:
 async def _ollama_models_of(client: Any) -> dict:
     try:
         resp = await client.list()
-    except Exception as exc:  # pragma: no cover — network paths
+    except Exception as exc:  # pragma: no cover -- network paths
         raise _probe_failure(
             f"ollama probe failed: {type(exc).__name__}: {exc}",
         ) from exc
@@ -1473,7 +1551,7 @@ async def _ollama_model_context_length(client: Any, name: str) -> int | None:
     """
     try:
         info = await client.show(name)
-    except Exception:  # noqa: BLE001 — network/SDK paths, one model at a time
+    except Exception:  # noqa: BLE001 -- network/SDK paths, one model at a time
         return None
     model_info = getattr(info, "modelinfo", None) or {}
     for key, value in model_info.items():
@@ -1494,7 +1572,7 @@ async def _probe_openai_compatible_models(config: dict[str, Any]) -> dict:
             r = await client.get(f"{url}/models", headers=headers)
             r.raise_for_status()
             data = r.json()
-    except Exception as exc:  # pragma: no cover — network paths
+    except Exception as exc:  # pragma: no cover -- network paths
         raise _probe_failure(
             f"openai-compatible probe failed: {type(exc).__name__}: {exc}",
         ) from exc
@@ -2292,7 +2370,7 @@ async def get_toolset_with_builtin_shim(
     """GET /v1/toolsets/{id}.
 
     Reserved (built-in) toolsets don't have rows in the ``Toolset``
-    storage backend — they're singletons on the ProviderRegistry — so
+    storage backend -- they're singletons on the ProviderRegistry -- so
     a naive CRUD .get() returns 404 for them, breaking the console's
     detail page. This shim synthesises a Toolset-shaped response for
     every id in ``RESERVED_TOOLSET_IDS`` and falls back to the
@@ -2363,7 +2441,7 @@ async def list_all_tools(
     """Fan out across every reachable toolset and return a single
     flat catalogue keyed by toolset.
 
-    Powers the operator console's per-tool agent picker — without
+    Powers the operator console's per-tool agent picker -- without
     this, the UI would have to issue one ``/toolsets/{id}/tools``
     request per toolset to populate the search box.
 

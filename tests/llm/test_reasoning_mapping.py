@@ -17,6 +17,7 @@ import pytest
 from primer.llm import _reasoning
 from primer.llm._reasoning import (
     anthropic_extended,
+    antigravity_extended,
     claude_code_extended,
     codex_extended,
     gemini_extended,
@@ -55,7 +56,7 @@ class TestNoLevelIsInert:
     @pytest.mark.parametrize("fn", [
         openresponses_extended, openchat_extended,
         anthropic_extended, gemini_extended, ollama_extended,
-        openrouter_extended, codex_extended,
+        openrouter_extended, codex_extended, antigravity_extended,
     ])
     def test_returns_only_the_passthrough(self, fn) -> None:
         assert fn(_cfg(None)) == {}
@@ -257,7 +258,7 @@ class TestExhaustiveMapping:
         assert isinstance(gemini_extended(_cfg(level), model=model), dict)
 
     @pytest.mark.parametrize("level", list(ReasoningLevel))
-    @pytest.mark.parametrize("fn", [ollama_extended, openrouter_extended, claude_code_extended, codex_extended])
+    @pytest.mark.parametrize("fn", [ollama_extended, openrouter_extended, claude_code_extended, codex_extended, antigravity_extended])
     def test_the_modelless_wires(self, level, fn) -> None:
         assert isinstance(fn(_cfg(level)), dict)
 
@@ -329,6 +330,10 @@ class TestXHighAndMax:
         assert claude_code_extended(_cfg(ReasoningLevel.XHIGH)) == {"effort": "xhigh"}
         assert claude_code_extended(_cfg(ReasoningLevel.MAX)) == {"effort": "max"}
 
+    def test_antigravity_sends_xhigh_and_max(self) -> None:
+        assert antigravity_extended(_cfg(ReasoningLevel.XHIGH)) == {"effort": "xhigh"}
+        assert antigravity_extended(_cfg(ReasoningLevel.MAX)) == {"effort": "max"}
+
 
 class TestCodex:
     """The codex wire: "none" is a true off; every preset has a name of its
@@ -349,6 +354,36 @@ class TestCodex:
     def test_no_level_is_inert(self) -> None:
         assert codex_extended(_cfg(None)) == {}
         assert codex_extended(_cfg(None, summary="detailed")) == {"summary": "detailed"}
+
+
+class TestAntigravity:
+    """The antigravity wire: the agy CLI's --effort takes low/medium/high/
+    xhigh/max; OFF omits the flag so the CLI's default applies, and MINIMAL
+    and LOW both send "low" (the CLI has no lower verified effort)."""
+
+    @pytest.mark.parametrize("level, effort", [
+        (ReasoningLevel.MINIMAL, "low"),
+        (ReasoningLevel.LOW, "low"),
+        (ReasoningLevel.MEDIUM, "medium"),
+        (ReasoningLevel.HIGH, "high"),
+        (ReasoningLevel.XHIGH, "xhigh"),
+        (ReasoningLevel.MAX, "max"),
+    ])
+    def test_maps_to_effort(self, level, effort) -> None:
+        assert antigravity_extended(_cfg(level)) == {"effort": effort}
+
+    def test_off_sends_no_effort(self) -> None:
+        assert antigravity_extended(_cfg(ReasoningLevel.OFF)) == {}
+
+    def test_off_keeps_an_effort_the_passthrough_already_sets(self) -> None:
+        assert antigravity_extended(_cfg(ReasoningLevel.OFF, effort="high")) == {"effort": "high"}
+
+    def test_no_level_is_inert(self) -> None:
+        assert antigravity_extended(_cfg(None)) == {}
+        assert antigravity_extended(_cfg(None, effort="low")) == {"effort": "low"}
+
+    def test_a_model_argument_is_accepted(self) -> None:
+        assert antigravity_extended(_cfg(ReasoningLevel.HIGH), model="agy-model") == {"effort": "high"}
 
 
 class TestCustom:
@@ -391,6 +426,9 @@ class TestCustom:
 
     def test_codex_gets_the_effort(self) -> None:
         assert codex_extended(_custom("ultra")) == {"effort": "ultra"}
+
+    def test_antigravity_gets_the_effort(self) -> None:
+        assert antigravity_extended(_custom("ultra")) == {"effort": "ultra"}
 
 
 class TestStrata:

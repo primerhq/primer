@@ -426,6 +426,41 @@ def codex_extended(config: ModelProfileConfig) -> dict[str, Any]:
     return _merge(config, {"effort": _CODEX_EFFORT[level]})
 
 
+# The antigravity (agy) CLI's --effort takes low/medium/high/xhigh/max; OFF
+# omits the flag so the CLI's default applies (an effort the profile's
+# passthrough already set survives), and MINIMAL and LOW both send "low"
+# (the CLI has no lower verified effort).
+_ANTIGRAVITY_EFFORT: dict[ReasoningLevel, str | None] = {
+    ReasoningLevel.OFF: None,
+    ReasoningLevel.MINIMAL: "low",
+    ReasoningLevel.LOW: "low",
+    ReasoningLevel.MEDIUM: "medium",
+    ReasoningLevel.HIGH: "high",
+    ReasoningLevel.XHIGH: "xhigh",
+    ReasoningLevel.MAX: "max",
+}
+
+
+def antigravity_extended(config: ModelProfileConfig, *, model: str | None = None) -> dict[str, Any]:
+    """Reasoning knobs for the antigravity runtime: the CLI's ``--effort`` level.
+
+    The adapter reads ``effort`` from ``extended`` and passes it to the
+    ``agy`` child; a profile without a reasoning level sends none, and the
+    CLI's default applies. OFF sends none too (the CLI's default applies),
+    MINIMAL and LOW both send "low", and every level above has a name of its
+    own. A custom value is sent verbatim.
+    """
+    level = config.reasoning
+    if level is None:
+        return dict(config.extended or {})
+    if isinstance(level, CustomReasoning):
+        return _custom_knobs(config, level, "antigravity")
+    effort = _ANTIGRAVITY_EFFORT[level]
+    if effort is None:
+        return dict(config.extended or {})
+    return _merge(config, {"effort": effort})
+
+
 def debug_once(
     key: tuple[str, ...],
     message: str,
@@ -1014,6 +1049,7 @@ async def _stream_with_fallback(
 __all__ = [
     "ClaudeTraits",
     "anthropic_extended",
+    "antigravity_extended",
     "claude_code_extended",
     "claude_traits",
     "codex_extended",

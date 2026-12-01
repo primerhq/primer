@@ -17,6 +17,7 @@ from uuid import uuid4
 
 import pytest
 
+from primer.llm.antigravity import AntigravityLLM
 from primer.llm.anthropic import _extract_extended_kwargs as _anthropic_extract
 from primer.llm.claude_code import ClaudeCodeLLM
 from primer.llm.codex import CodexLLM
@@ -28,6 +29,7 @@ from primer.llm.ollama import _build_options_and_kwargs
 from primer.llm.settings_catalogue import Setting, catalogue_for
 from primer.model.chat import Done, Message, TextPart
 from primer.model.provider import (
+    AntigravityConfig,
     ClaudeCodeConfig,
     CodexConfig,
     Limits,
@@ -36,6 +38,7 @@ from primer.model.provider import (
     OpenChatFlavor,
 )
 
+from tests.llm.antigravity.fake_agy import fake_agy  # noqa: F401  (fixture)
 from tests.llm.claude_code.fake_claude import fake_claude  # noqa: F401  (fixture)
 from tests.llm.codex.fake_codex import fake_codex  # noqa: F401  (fixture)
 
@@ -336,6 +339,42 @@ async def test_codex_warns_on_unknown(
     )
     assert rec["turn_start"]["effort"] == "high"
     assert _dropped_keys(caplog, "cx-t2") == {"foo"}
+
+
+async def test_antigravity_warns_on_unknown(
+    fake_agy: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING)
+    record = tmp_path / "record.jsonl"
+    monkeypatch.setenv("FAKE_AGY_RECORD", str(record))
+    llm = AntigravityLLM(_ag_provider(fake_agy, tmp_path))
+    events = [
+        e
+        async for e in llm.stream(
+            model="gemini-4-neon-high",
+            messages=[Message(role="user", parts=[TextPart(text="hi")])],
+            extended={"effort": "high", "foo": 1},
+        )
+    ]
+    assert isinstance(events[-1], Done)
+    rec = json.loads(
+        record.read_text(encoding="utf-8").splitlines()[0]
+    )
+    assert rec["argv"][rec["argv"].index("--effort") + 1] == "high"
+    assert _dropped_keys(caplog, "ag-t2") == {"foo"}
+
+
+def _ag_provider(binary: str, home_root: Path) -> LLMProvider:
+    return LLMProvider(
+        id="ag-t2",
+        provider=LLMProviderType.ANTIGRAVITY,
+        config=AntigravityConfig(
+            binary_path=binary,
+            gemini_home=str(home_root / "aghome"),
+            pass_env=["FAKE_AGY_RECORD"],
+        ),
+        limits=Limits(max_concurrency=2),
+    )
 
 
 def _cx_provider(binary: str, home_root: Path) -> LLMProvider:

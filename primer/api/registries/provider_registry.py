@@ -49,11 +49,11 @@ _agent_runtime_sweep_task: asyncio.Task | None = None
 def _sweep_agent_runtime_orphans_once() -> None:
     """The agent-runtime crash sweep, once per process, at first build.
 
-    A crashed worker leaves its ``primer-cc-<pid>-*`` and ``primer-cx-<pid>-*``
-    temp directories; the sweep kills any process group they record and
-    removes them. It runs off the running loop as a detached task; a build
-    with no running loop (a sync construction in a test) defers to the next
-    build that has one.
+    A crashed worker leaves its ``primer-cc-<pid>-*``, ``primer-cx-<pid>-*``
+    and ``primer-ag-<pid>-*`` temp directories; the sweep kills any process
+    group they record and removes them. It runs off the running loop as a
+    detached task; a build with no running loop (a sync construction in a
+    test) defers to the next build that has one.
     """
     global _agent_runtime_sweep_done, _agent_runtime_sweep_task
     if _agent_runtime_sweep_done:
@@ -63,14 +63,18 @@ def _sweep_agent_runtime_orphans_once() -> None:
     except RuntimeError:
         return
     _agent_runtime_sweep_done = True
+    from primer.llm.antigravity.process import (
+        sweep_orphans as _sweep_antigravity_orphans,
+    )
     from primer.llm.claude_code.process import sweep_orphans as cc_sweep
     from primer.llm.codex.process import sweep_orphans as cx_sweep
 
-    async def _sweep_both() -> None:
+    async def _sweep_all() -> None:
         await cc_sweep()
         await cx_sweep()
+        await _sweep_antigravity_orphans()
 
-    _agent_runtime_sweep_task = loop.create_task(_sweep_both())
+    _agent_runtime_sweep_task = loop.create_task(_sweep_all())
 
 
 def _build_default_llm_factory(
@@ -127,6 +131,12 @@ def _build_default_llm_factory(
                 from primer.llm.codex import CodexLLM
                 _sweep_agent_runtime_orphans_once()
                 return CodexLLM(
+                    provider, rate_limiter=rate_limiter, trace_llm_io=trace_llm_io,
+                )
+            case LLMProviderType.ANTIGRAVITY:
+                from primer.llm.antigravity import AntigravityLLM
+                _sweep_agent_runtime_orphans_once()
+                return AntigravityLLM(
                     provider, rate_limiter=rate_limiter, trace_llm_io=trace_llm_io,
                 )
             case _:
@@ -350,7 +360,7 @@ RESERVED_SSP_IDS: frozenset[str] = frozenset({"lance", "pgvector"})
 # Cross-encoder providers: id "huggingface-ce" is the local reranker.
 RESERVED_CROSS_ENCODER_IDS: frozenset[str] = frozenset({"huggingface-ce"})
 
-# LLM providers: no reserved ids — LLMs always require explicit operator
+# LLM providers: no reserved ids -- LLMs always require explicit operator
 # provisioning (API keys); the set is defined here for symmetry so
 # router guards can import a uniform name.
 RESERVED_LLM_IDS: frozenset[str] = frozenset()
@@ -907,7 +917,7 @@ class ProviderRegistry:
                     exc,
                 )
 
-    # ---- Invalidation (public — routes through bus when bound) -----------
+    # ---- Invalidation (public -- routes through bus when bound) -----------
 
     async def invalidate_llm(self, provider_id: str) -> None:
         if self._invalidation_bus is not None:

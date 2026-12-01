@@ -69,4 +69,6 @@ def test_codex_row_round_trips():
 
 def test_codex_is_an_agent_runtime_type():
     assert LLMProviderType.CODEX in AGENT_RUNTIME_TYPES
-    assert AGENT_RUNTIME_TYPES == frozenset({LLMProviderType.CLAUDE_CODE, LLMProviderType.CODEX})
+    assert AGENT_RUNTIME_TYPES == frozenset(
+        {LLMProviderType.ANTIGRAVITY, LLMProviderType.CLAUDE_CODE, LLMProviderType.CODEX}
+    )

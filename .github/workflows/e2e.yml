@@ -1,6 +1,6 @@
 name: E2E
 
-# Live-server e2e + Playwright UI journeys — the suites ci.yml's fast unit
+# Live-server e2e + Playwright UI journeys -- the suites ci.yml's fast unit
 # gate excludes (they need a running server, Postgres, and a browser).
 #
 # ADVISORY / NON-BLOCKING: this workflow is intentionally NOT a required
@@ -10,9 +10,9 @@ name: E2E
 # checks in the branch-protection settings.
 #
 # Both jobs reuse the harness-proven bring-up scripts (scripts/e2e/*.sh):
-# `docker compose up -d postgres` (just the DB — no app image build), then a
+# `docker compose up -d postgres` (just the DB -- no app image build), then a
 # host `uv run primer api`. The server serves /console too, so ui-e2e needs
-# no separate app container. Real LLMs are never required — tests/e2e uses a
+# no separate app container. Real LLMs are never required -- tests/e2e uses a
 # mock-LLM fixture and tests/ui_e2e seeds a provider pointing at an
 # unreachable URL (it exercises the UI, never the model).
 on:
@@ -33,7 +33,7 @@ permissions:
   contents: read
 
 env:
-  # GitHub-hosted runners ship podman, but its socket isn't running — and the
+  # GitHub-hosted runners ship podman, but its socket isn't running -- and the
   # bring-up/teardown scripts autodetect podman first. Pin docker (the daemon
   # that IS running on ubuntu-latest) so `compose up -d postgres` connects.
   PRIMER_E2E_CONTAINER_RUNTIME: docker
@@ -66,6 +66,8 @@ jobs:
       FAKE_CLAUDE_RECORD: ${{ github.workspace }}/tests/.e2e/claude_code/record.json
       FAKE_CODEX_FIXTURE_SEQ: ${{ github.workspace }}/tests/.e2e/codex/step1.jsonl,${{ github.workspace }}/tests/.e2e/codex/step2.jsonl
       FAKE_CODEX_RECORD: ${{ github.workspace }}/tests/.e2e/codex/record.jsonl
+      FAKE_AGY_FIXTURE_SEQ: ${{ github.workspace }}/tests/.e2e/antigravity/step1.jsonl,${{ github.workspace }}/tests/.e2e/antigravity/step2.jsonl
+      FAKE_AGY_RECORD: ${{ github.workspace }}/tests/.e2e/antigravity/record.jsonl
     # The e2e suite runs serially (-n0, shared live server + DB) and has grown
     # past the old 30-min budget (already borderline on main); --timeout=300
     # (pyproject addopts) still fails any genuinely-hung test, so a job-level
@@ -131,10 +133,10 @@ jobs:
         run: docker build -t primer/workspace-runtime:1.1 runtime/
       - name: Run tests/e2e
         # -n0: the e2e suite shares one live server + DB and must run serially
-        # (AGENTS.md — "saturates all cores and must run EXCLUSIVELY"); the
+        # (AGENTS.md -- "saturates all cores and must run EXCLUSIVELY"); the
         # default `-n auto` addopts would make it flaky. The marker expr keeps
         # the addopts' `not distributed` AND deselects the markers needing real
-        # external systems (a live LLM, a Kubernetes cluster, live channels) —
+        # external systems (a live LLM, a Kubernetes cluster, live channels) --
         # a CLI `-m` replaces the addopts `-m`, so `not distributed` is repeated.
         run: |
           set -o pipefail

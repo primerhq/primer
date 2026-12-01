@@ -39,6 +39,7 @@ class LLMProviderType(str, Enum):
     OPENROUTER = "openrouter"
     CLAUDE_CODE = "claude_code"
     CODEX = "codex"
+    ANTIGRAVITY = "antigravity"
 
 
 # Provider types that run an external, logged-in agent CLI as the model
@@ -47,7 +48,7 @@ class LLMProviderType(str, Enum):
 # stay private: publishing it would let any session spend the operator's
 # own credentials. bootstrap/seed.py checks this before publishing.
 AGENT_RUNTIME_TYPES: frozenset[LLMProviderType] = frozenset(
-    {LLMProviderType.CLAUDE_CODE, LLMProviderType.CODEX}
+    {LLMProviderType.ANTIGRAVITY, LLMProviderType.CLAUDE_CODE, LLMProviderType.CODEX}
 )
 
 
@@ -66,7 +67,7 @@ class OpenResponsesFlavor(str, Enum):
 
     Use :attr:`OTHER` for any OpenAI-compatible endpoint that is not
     explicitly modelled (Ollama, vLLM, llama.cpp, Together, OpenRouter,
-    etc.) — the adapter will treat it conservatively and apply no
+    etc.) -- the adapter will treat it conservatively and apply no
     flavor-specific optimisations.
     """
 
@@ -85,7 +86,7 @@ class OpenChatFlavor(str, Enum):
     The legacy ``/v1/chat/completions`` surface is the dominant one for
     non-OpenAI servers (LM Studio, Ollama's OpenAI shim, vLLM,
     OpenRouter, Together, Fireworks). Distinguishing the flavor lets the
-    adapter apply server-specific defaults — chiefly whether an
+    adapter apply server-specific defaults -- chiefly whether an
     ``api_key`` is required at construction time.
 
     Use :attr:`OTHER` for any OpenAI-compatible Chat Completions
@@ -120,7 +121,7 @@ class OpenChatConfig(_HttpApiKeyConfig):
     """Connection settings for the ``openchat`` LLM provider.
 
     Targets the legacy OpenAI Chat Completions wire format
-    (``/v1/chat/completions``) — the surface every OpenAI-compatible
+    (``/v1/chat/completions``) -- the surface every OpenAI-compatible
     third party (LM Studio, Ollama-OpenAI shim, vLLM, OpenRouter, …)
     supports.
     """
@@ -140,7 +141,7 @@ class OpenChatConfig(_HttpApiKeyConfig):
 class GoogleConfig(BaseModel):
     """Connection settings for the Gemini LLM provider.
 
-    Targets the Gemini API (Google AI Studio) — single api_key auth.
+    Targets the Gemini API (Google AI Studio) -- single api_key auth.
     Vertex AI uses a different auth model (GCP application default
     credentials + project/location) and warrants its own provider type
     if needed.
@@ -153,7 +154,7 @@ class GoogleConfig(BaseModel):
     api_key: ApiKeySecret | None = Field(
         default=None,
         description=(
-            "Gemini API key from Google AI Studio. Optional — leave "
+            "Gemini API key from Google AI Studio. Optional -- leave "
             "unset only when the endpoint is fronted by something that "
             "supplies auth."
         ),
@@ -163,7 +164,7 @@ class GoogleConfig(BaseModel):
 class AnthropicConfig(BaseModel):
     """Connection settings for the Anthropic LLM provider.
 
-    Targets the Anthropic API — single api_key auth. AWS Bedrock and
+    Targets the Anthropic API -- single api_key auth. AWS Bedrock and
     GCP Vertex variants warrant their own provider types if needed.
 
     ``api_key`` is optional at the schema level so operators can wire a
@@ -173,7 +174,7 @@ class AnthropicConfig(BaseModel):
     api_key: ApiKeySecret | None = Field(
         default=None,
         description=(
-            "Anthropic API key. Optional — leave unset only when the "
+            "Anthropic API key. Optional -- leave unset only when the "
             "endpoint is fronted by something that supplies auth."
         ),
     )
@@ -183,7 +184,7 @@ class OllamaConfig(BaseModel):
     """Connection settings for the Ollama LLM provider.
 
     Targets a local or remote Ollama HTTP server. ``api_key`` is
-    optional — Ollama has no authentication by default but users may
+    optional -- Ollama has no authentication by default but users may
     deploy it behind a reverse proxy that enforces its own auth.
     """
     url: MaskedUserinfoUrl = Field(
@@ -373,6 +374,63 @@ class CodexConfig(BaseModel):
         return _split_and_screen_pass_env(value)
 
 
+class AntigravityConfig(BaseModel):
+    """Connection settings for the ``antigravity`` LLM provider.
+
+    Drives the operator's logged-in ``agy`` CLI as a model backend, so
+    the row carries no credential of its own: just where the CLI lives on
+    each worker host, which gemini home the child authenticates from, and
+    which environment variables the adapter may pass through to the child.
+    ``pass_env`` arrives from the console form as a comma-separated string;
+    the before-validator splits it and refuses a name that looks like a
+    credential or primer-internal plumbing (same rule as claude_code and
+    codex).
+    """
+
+    binary_path: str = Field(
+        default="agy",
+        description="Path or name of the agy CLI on every worker host.",
+    )
+    gemini_home: str | None = Field(
+        default=None,
+        description=(
+            "Optional .gemini parent directory holding antigravity-cli "
+            "state on worker hosts; defaults to ~/.gemini."
+        ),
+    )
+    pass_env: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Extra environment variable names the adapter passes through "
+            "to the child, only when set in the worker. A name that starts "
+            "with PRIMER_ or contains KEY, TOKEN, SECRET, PASSWORD or "
+            "DATABASE (case-insensitive) is refused."
+        ),
+    )
+
+    @field_validator("binary_path")
+    @classmethod
+    def _binary_path_not_blank(cls, value: str) -> str:
+        """A blank path would spawn the worker's shell default; refuse it."""
+        if not value.strip():
+            raise ValueError("binary_path must not be blank")
+        return value
+
+    @field_validator("gemini_home", mode="before")
+    @classmethod
+    def _blank_gemini_home_is_none(cls, value: object) -> object:
+        """An empty or whitespace-only gemini_home means "use the default"."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("pass_env", mode="before")
+    @classmethod
+    def _screen_pass_env(cls, value: object) -> object:
+        """Split the form's comma-separated string and refuse denied names."""
+        return _split_and_screen_pass_env(value)
+
+
 class LLMProvider(Grantable, Identifiable):
     """A configured LLM provider entry.
 
@@ -404,6 +462,7 @@ class LLMProvider(Grantable, Identifiable):
         | OpenRouterConfig
         | ClaudeCodeConfig
         | CodexConfig
+        | AntigravityConfig
     ) = Field(
         ...,
         description="Backend-specific connection configuration; must match ``provider``.",
@@ -491,6 +550,7 @@ class LLMProvider(Grantable, Identifiable):
             LLMProviderType.OPENROUTER: OpenRouterConfig,
             LLMProviderType.CLAUDE_CODE: ClaudeCodeConfig,
             LLMProviderType.CODEX: CodexConfig,
+            LLMProviderType.ANTIGRAVITY: AntigravityConfig,
         }.get(provider_enum)
         if config_cls is None:
             return data
