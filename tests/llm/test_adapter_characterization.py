@@ -209,8 +209,15 @@ def _route(monkeypatch, kind: str, replies: list[tuple[int, bytes, dict]]) -> _W
     if kind == "gemini":
         wire = _Wire(httpx, replies)
         real_genai = genai.Client
-        monkeypatch.setattr(gemini_mod.genai, "Client", lambda **kw: real_genai(**kw, http_options=gtypes.HttpOptions(
-            httpx_async_client=httpx.AsyncClient(transport=httpx.MockTransport(wire.handle)))))
+
+        def _client(**kw):
+            # The adapter builds its own http_options (the v1beta pin); keep it
+            # and only swap the transport on top, or Client() gets the kwarg twice.
+            opts = kw.pop("http_options") or gtypes.HttpOptions()
+            return real_genai(**kw, http_options=opts.model_copy(
+                update={"httpx_async_client": httpx.AsyncClient(transport=httpx.MockTransport(wire.handle))}))
+
+        monkeypatch.setattr(gemini_mod.genai, "Client", _client)
         return wire
     if kind == "ollama":
         wire = _Wire(httpx, replies)

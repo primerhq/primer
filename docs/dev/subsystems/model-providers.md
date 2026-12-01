@@ -92,7 +92,7 @@ Nine LLM backends ship today (`primer/model/provider.py` `LLMProviderType`): `op
 | `primer/model/except_.py` | `PrimerError` hierarchy every classifier maps into. |
 | `primer/llm/__init__.py` | Re-exports the five named LLM adapters. |
 | `primer/llm/anthropic.py` | `AnthropicLLM` over `anthropic.AsyncAnthropic` Messages API. |
-| `primer/llm/gemini.py` | `GeminiLLM` over `google.genai` `generate_content_stream`. |
+| `primer/llm/gemini.py` | `GeminiLLM` over `google.genai` `generate_content_stream`. Both the LLM and embedder clients are pinned to `v1beta` (one shared constant behind `GEMINI_BASE_URL`; google-genai 3.x otherwise defaults to `v1`, which does not serve the list's `-latest` and preview models), and both httpx and httpx2 (google-genai 3.x's transport) timeout/network errors classify to the retryable `NetworkError`. |
 | `primer/llm/ollama.py` | `OllamaLLM` over `ollama.AsyncClient` chat. |
 | `primer/llm/openresponses.py` | `OpenResponsesLLM` over the OpenAI Responses API. |
 | `primer/llm/openchat.py` | `OpenChatLLM` over the OpenAI Chat Completions API. |

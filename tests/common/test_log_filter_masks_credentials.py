@@ -171,3 +171,13 @@ def test_the_masked_json_line_stays_valid_and_loses_only_the_secret(json_stream)
         "headers": ["Authorization: Bearer [REDACTED]", "plain"],
         "query": "GET /v1/x?api_key=[REDACTED]&page=2 -> 401",
     }
+
+
+def test_the_httpx2_family_is_quieted_like_httpx() -> None:
+    """google-genai 3.x sends requests through the httpx2 package and logs every
+    request at INFO under ``httpx2`` (transport ``httpcore2``); without the noise
+    floor, Gemini calls would print every request URL even when the app is at
+    DEBUG. The httpx family stays quieted as the control."""
+    configure_logging(level=logging.DEBUG)
+    for name in ("httpx", "httpcore", "httpx2", "httpcore2"):
+        assert logging.getLogger(name).level >= logging.INFO, name

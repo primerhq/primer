@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock
 
 import aiohttp
 import httpx
+import httpx2
 import pytest
 from aiohttp.client_reqrep import ConnectionKey
 from google.genai import errors as gerrors
@@ -165,12 +166,16 @@ class TestFailuresRaiseMappedErrors:
             await _count(client)
 
     @pytest.mark.parametrize(
-        "exc", [TimeoutError(), httpx.ReadTimeout("slow"), aiohttp.ServerTimeoutError("slow")],
-        ids=["builtin", "httpx", "aiohttp-server-timeout"],
+        "exc", [
+            TimeoutError(), httpx.ReadTimeout("slow"),
+            aiohttp.ServerTimeoutError("slow"), httpx2.ReadTimeout("slow"),
+        ],
+        ids=["builtin", "httpx", "aiohttp-server-timeout", "httpx2"],
     )
     async def test_a_timeout_is_a_provider_timeout(self, exc) -> None:
         """google-genai 2.x calls through aiohttp, so a stalled count raises the
-        builtin TimeoutError; the httpx-only classifier left it a bare ProviderError."""
+        builtin TimeoutError; 3.x raises httpx2 timeouts; the httpx-only
+        classifier left all of them a bare ProviderError."""
         client, _ = _fake_client(exc=exc)
         with pytest.raises(ProviderTimeoutError):
             await _count(client)

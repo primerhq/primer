@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import httpx
+import httpx2
 import pytest
 from google.genai import errors as gerrors
 
 from primer.common.google_errors import classify_google_exception
+from primer.llm._retry import is_retryable
 from primer.model.except_ import (
     AuthenticationError,
     BadRequestError,
@@ -93,6 +95,32 @@ class TestClassifyGoogleException:
         result = classify_google_exception(sdk_exc)
         assert isinstance(result, NetworkError)
         assert result.code == "network_error"
+
+    def test_httpx2_timeout_maps_to_network_error(self) -> None:
+        """google-genai 3.x sends requests through the httpx2 package, whose
+        exceptions share no ancestry with httpx (a refused connection under
+        3.6.1 raises httpx2.ConnectError); it must map the same way."""
+        sdk_exc = httpx2.ReadTimeout("read timeout")
+        result = classify_google_exception(sdk_exc)
+        assert isinstance(result, NetworkError)
+        assert result.cause is sdk_exc
+        assert result.code == "network_error"
+
+    def test_httpx2_connect_error_maps_to_network_error(self) -> None:
+        sdk_exc = httpx2.ConnectError("connection refused")
+        result = classify_google_exception(sdk_exc)
+        assert isinstance(result, NetworkError)
+        assert result.code == "network_error"
+
+    @pytest.mark.parametrize(
+        "exc", [httpx2.ConnectError("refused"), httpx2.ReadTimeout("slow")],
+        ids=["httpx2-connect", "httpx2-read-timeout"],
+    )
+    def test_httpx2_network_errors_are_retryable(self, exc) -> None:
+        """The classifier output for the httpx2 family must land in RETRYABLE:
+        a Gemini network blip under 3.x should replay the turn, not fail it."""
+        result = classify_google_exception(exc)
+        assert is_retryable(result)
 
     def test_arbitrary_exception_maps_to_provider_error(self) -> None:
         sdk_exc = RuntimeError("totally unexpected")

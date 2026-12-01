@@ -14,13 +14,15 @@ primer cares about — auth vs rate-limit vs bad-request — live in the
 HTTP code).
 
 Network failures from the underlying httpx transport (``TimeoutException``,
-``NetworkError``, ``ConnectError``) are caught and mapped to
-``primer.NetworkError``.
+``NetworkError``, ``ConnectError``), or from the httpx2 package (google-genai
+3.x's transport, whose exception classes share no ancestry with httpx's),
+are caught and mapped to ``primer.NetworkError``.
 """
 
 from __future__ import annotations
 
 import httpx
+import httpx2
 from google.genai import errors as gerrors
 
 from primer.model.except_ import (
@@ -31,6 +33,20 @@ from primer.model.except_ import (
     ProviderError,
     RateLimitError,
     ServerError,
+)
+
+# google-genai 2.x's async calls ran over httpx/aiohttp, 3.x runs over the
+# httpx2 package, whose exception classes share NO ancestry with plain httpx
+# (isinstance(httpx2.ConnectError(), httpx.ConnectError) is False). A network
+# blip under either major raises the family of the version installed, so the
+# classifier matches both - the same pattern as primer/common/mcp_errors.py.
+# httpx2 is a hard dependency of mcp (always installed), so the unconditional
+# import fails loudly if the dependency tree ever breaks.
+_NETWORK_ERRORS = (
+    httpx.TimeoutException,
+    httpx.NetworkError,
+    httpx2.TimeoutException,
+    httpx2.NetworkError,
 )
 
 
@@ -46,7 +62,7 @@ def classify_google_exception(exc: Exception) -> PrimerError:
     | ``APIError`` with code in 4xx (other) | ``BadRequestError`` |
     | ``APIError`` with code in 5xx | ``ServerError`` |
     | Any other ``APIError`` | ``ProviderError`` |
-    | ``httpx.TimeoutException`` / ``httpx.NetworkError`` | ``NetworkError`` |
+    | ``httpx.TimeoutException`` / ``httpx.NetworkError``, and the ``httpx2`` twins (google-genai 3.x's transport) | ``NetworkError`` |
     | Anything else | ``ProviderError`` |
     """
     if isinstance(exc, gerrors.APIError):
@@ -85,7 +101,7 @@ def classify_google_exception(exc: Exception) -> PrimerError:
             status_code=code if code else None,
             cause=exc,
         )
-    if isinstance(exc, (httpx.TimeoutException, httpx.NetworkError)):
+    if isinstance(exc, _NETWORK_ERRORS):
         return NetworkError(
             f"Google network failure: {type(exc).__name__}",
             code="network_error",
