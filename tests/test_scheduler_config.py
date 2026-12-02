@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import pytest
 from pydantic import ValidationError
 
@@ -109,10 +111,32 @@ def test_postgres_config_out_of_range_value_is_rejected():
         )
 
 
-def test_in_memory_config_carrying_a_postgres_field_is_an_error():
-    """The in_memory scheduler has no knobs: a config that carries postgres fields is a
-    clear error, not a silently-wrong PostgresSchedulerConfig under an in_memory provider."""
-    with pytest.raises(ValidationError, match="in_memory"):
-        SchedulerProviderConfig.model_validate(
+def test_unknown_config_keys_are_dropped_with_a_warning(caplog):
+    """An upgrade must not break a config that worked: stray keys (like the dsn
+    tests/workspace/test_local_workspace_policy.py passes) are dropped with a
+    warning naming the provider and the keys, not an error."""
+    with caplog.at_level(logging.WARNING, logger="primer.model.scheduler"):
+        cfg = SchedulerProviderConfig.model_validate(
+            {"provider": "postgres", "config": {"dsn": "postgresql://x/y"}}
+        )
+    assert isinstance(cfg.config, PostgresSchedulerConfig)
+    assert cfg.config.listen_reconnect_seconds == 2.0  # dsn dropped, default kept
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert any(
+        "postgres" in r.message and "dsn" in r.message for r in warnings
+    ), [r.message for r in caplog.records]
+
+
+def test_in_memory_config_carrying_a_postgres_field_is_dropped_with_a_warning(caplog):
+    """The in_memory scheduler has no knobs: a postgres key under it is dropped with
+    a warning, not a silently-wrong PostgresSchedulerConfig and not an error."""
+    with caplog.at_level(logging.WARNING, logger="primer.model.scheduler"):
+        cfg = SchedulerProviderConfig.model_validate(
             {"provider": "in_memory", "config": {"listen_reconnect_seconds": 5}}
         )
+    assert isinstance(cfg.config, InMemorySchedulerConfig)
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert any(
+        "in_memory" in r.message and "listen_reconnect_seconds" in r.message
+        for r in warnings
+    ), [r.message for r in caplog.records]
