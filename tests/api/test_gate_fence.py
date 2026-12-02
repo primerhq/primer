@@ -271,6 +271,31 @@ async def test_the_session_yields_lister_and_the_inbox_serve_the_gate_id(app, cl
     assert rows["f-list2"]["gate_id"] == G1          # the primary gate's, same as its tool_call_id
 
 
+@pytest.mark.asyncio
+async def test_the_session_yields_lister_serves_the_choices_fields(app, client):
+    # 01a2371f: the per-session lister's hand-built resume_metadata carries a
+    # choices question's fields the way the aggregated route does, so the
+    # console card built from either list can draw the options.
+    await app.state.storage_provider.get_storage(Workspace).create(
+        Workspace(id="ws-g", template_id="tpl-1", provider_id="local-1", created_at=datetime.now(UTC),
+                  runtime_meta=WorkspaceRuntimeMeta(url="ws://127.0.0.1:5959", token=SecretStr("stub-token")),
+                  access=Access()),
+    )
+    sess = _ask_user_session(session_id="f-choices", tool_call_id="call_c", gate_id=G1)
+    meta = sess.parked_state["yielded"]["resume_metadata"]
+    meta["choices"] = [{"label": "Blue"}, {"label": "Green", "description": None}]
+    meta["multiple"] = True
+    meta["allow_other"] = False
+    await app.state.storage_provider.get_storage(WorkspaceSession).create(sess)
+
+    resp = await client.get("/v1/workspaces/ws-g/sessions/f-choices/yields/pending")
+    assert resp.status_code == 200, resp.text
+    m = resp.json()["items"][0]["resume_metadata"]
+    assert m["choices"] == [{"label": "Blue"}, {"label": "Green", "description": None}]
+    assert m["multiple"] is True
+    assert m["allow_other"] is False
+
+
 # ---- ask_user --------------------------------------------------------------------------------------------------------------------------
 
 

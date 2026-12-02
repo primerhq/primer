@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from primer.channel.adapter import PromptEnvelope, format_tool_args, split_text
+from primer.channel.adapter import (
+    PromptEnvelope,
+    ask_choices_listing,
+    format_tool_args,
+    split_text,
+)
 from primer.channel.gate_tag import attach_gate_suffix
 
 
@@ -35,13 +40,18 @@ def _metadata(envelope: PromptEnvelope) -> dict[str, Any]:
 def build_ask_user_message(
     *, channel_id: str, envelope: PromptEnvelope,
 ) -> dict[str, Any]:
+    text = envelope.prompt
+    if envelope.ask_choices:
+        # Numbered options: the person replies with the number(s); the inbox
+        # (primer.channel.inbox) reads the reply into the {choices, other} answer.
+        text += "\n\n" + "\n".join(ask_choices_listing(envelope))
     return {
         "channel": channel_id,
-        "text": envelope.prompt,
+        "text": text,
         "metadata": _metadata(envelope),
         "blocks": [
             *({"type": "section", "text": {"type": "mrkdwn", "text": part}}
-              for part in split_text(envelope.prompt, _SECTION_MAX)),
+              for part in split_text(text, _SECTION_MAX)),
             {"type": "context",
              "elements": [
                 {"type": "mrkdwn",

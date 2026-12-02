@@ -13,7 +13,7 @@ from primer.channel.telegram.render import (
 )
 
 
-def _env(kind: str = "ask_user") -> PromptEnvelope:
+def _env(kind: str = "ask_user", **ask_kw) -> PromptEnvelope:
     return PromptEnvelope(
         kind=kind, workspace_id="ws1", session_id="s1",
         tool_call_id="tc1", prompt="please answer",
@@ -22,6 +22,7 @@ def _env(kind: str = "ask_user") -> PromptEnvelope:
         timeout_at_iso=None,
         tool_name="write" if kind == "tool_approval" else None,
         tool_args={"path": "a.txt", "content": "hi"} if kind == "tool_approval" else None,
+        **ask_kw,
     )
 
 
@@ -41,6 +42,30 @@ def test_ask_user_message_is_html_and_tokenless():
     assert "please answer" in body["text"]
     assert "Reply to this message" in body["text"]
     assert body.get("reply_markup") is None  # no inline keyboard
+
+
+def test_ask_user_message_lists_the_numbered_choices():
+    body = build_ask_user_message(
+        chat_id="-100123",
+        envelope=_env("ask_user", ask_choices=[
+            {"label": "Blue", "description": "the safe one"},
+            {"label": "Green", "description": None},
+        ], ask_allow_other=True,
+    ),
+    )
+    text = body["text"]
+    assert "1. Blue - the safe one" in text
+    assert "2. Green" in text
+    assert "Or reply with your own answer." in text
+
+
+def test_ask_user_message_omits_the_other_line_when_not_allowed():
+    body = build_ask_user_message(
+        chat_id="-100123",
+        envelope=_env("ask_user", ask_choices=[{"label": "Blue"}], ask_allow_other=False),
+    )
+    assert "1. Blue" in body["text"]
+    assert "Or reply with your own answer." not in body["text"]
 
 
 def test_ask_user_escapes_html_special_chars():

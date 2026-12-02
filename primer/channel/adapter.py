@@ -145,16 +145,35 @@ BUTTON_EXPIRED_NOTICE = "This button has expired; decide it in the console."
 QUESTION_STALE_NOTICE = "This question was replaced by a newer one, so your reply was not sent. Reply to the newest question in this chat."
 
 
+def ask_choices_listing(env: "PromptEnvelope") -> list[str]:
+    """The numbered lines of a choices question, for the channel adapters to draw under the prompt.
+
+    The person answers with the number(s); a reply that is no answer is kept open by the inbox (primer.channel.inbox) with a short notice.
+    """
+    lines: list[str] = []
+    for i, choice in enumerate(env.ask_choices or (), 1):
+        line = f"{i}. {choice.get('label')}"
+        if choice.get("description"):
+            line += f" - {choice['description']}"
+        lines.append(line)
+    if env.ask_allow_other:
+        lines.append("Or reply with your own answer.")
+    return lines
+
+
 class DecisionRefused:
     """What :meth:`ChannelAdapter._handle_decision` returns for a decision that was NOT accepted: falsy, and ``notice`` is what to tell the clicker.
 
     A caller that only asks ``if not accepted`` keeps working; one that tells the clicker why reads ``refusal_notice(accepted)``.
+    ``keep_open`` marks a refusal where the question is STILL pending (a reply that could not be read as an answer): the caller tells the
+    person and must NOT clear the reply's correlation, so the next reply still reaches the open question. A replaced question is cleared.
     """
 
-    __slots__ = ("notice",)
+    __slots__ = ("notice", "keep_open")
 
-    def __init__(self, notice: str) -> None:
+    def __init__(self, notice: str, keep_open: bool = False) -> None:
         self.notice = notice
+        self.keep_open = keep_open
 
     def __bool__(self) -> bool:
         return False
@@ -287,6 +306,7 @@ class ChannelAdapter(ABC):
         prompt that has since been replaced is refused by the inbox (:class:`primer.session.gate_token.StaleGateError`) and answers nothing: this
         returns a falsy :class:`DecisionRefused` whose notice says so, for the caller to tell the person who replied. ``True`` otherwise.
         """
+        from primer.model.ask_choices import ChoicesAnswerRefusedError
         from primer.session.gate_token import StaleGateError
 
         try:
@@ -303,6 +323,9 @@ class ChannelAdapter(ABC):
             ))
         except StaleGateError:
             return DecisionRefused(QUESTION_STALE_NOTICE)    # the inbox already logged the refusal
+        except ChoicesAnswerRefusedError as refused:
+            # The question is still open: the reply was not an answer, so the correlation must stay.
+            return DecisionRefused(refused.notice, keep_open=True)
         return True
 
     async def _map_session_thread(self, anchor: str, *, workspace_id: str, session_id: str) -> None:
@@ -375,6 +398,7 @@ class ChannelAdapter(ABC):
 
 
 __all__ = [
+    "ask_choices_listing",
     "attribution_header",
     "BoundedDict",
     "ChannelAdapter",

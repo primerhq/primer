@@ -992,6 +992,9 @@ def _build_prompt_envelope(
             workspace_name=workspace_name,
             session_label=session_label,
             gate_id=gate_id_of(metadata),
+            ask_choices=metadata.get("choices"),
+            ask_multiple=bool(metadata.get("multiple", False)),
+            ask_allow_other=bool(metadata.get("allow_other", True)),
         )
     if kind == "_approval":
         original = metadata.get("original_call") or {}

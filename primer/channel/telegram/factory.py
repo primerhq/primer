@@ -230,6 +230,10 @@ def _install_handlers(provider_id: str, app: Any) -> None:
                         )
                     except Exception:
                         logger.exception("telegram: could not send the stale-question notice")
+                    if getattr(relayed, "keep_open", False):
+                        # The reply was not an answer (a choices question): the question is still
+                        # open, so the reply's correlation stays and the next reply reaches it.
+                        return
                 try:
                     await CorrelationStore(sp).clear(
                         adapter._channel.id, str(replied_mid),

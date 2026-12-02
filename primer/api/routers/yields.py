@@ -347,6 +347,21 @@ class AskUserPendingResponse(BaseModel):
     tool_call_id: str = Field(...)
     prompt: str = Field(...)
     response_schema: dict[str, Any] | None = Field(default=None)
+    choices: list[dict[str, Any]] | None = Field(
+        default=None,
+        description=(
+            "The options when the question was asked with ``choices`` (each ``{label, description}``); the answer is then "
+            "``{choices: [<label>, ...], other: <text> | null}``, validated at POST. None for a free-text or schema question."
+        ),
+    )
+    multiple: bool = Field(
+        default=False,
+        description="With ``choices``: whether several options may be picked (else exactly one answer).",
+    )
+    allow_other: bool = Field(
+        default=True,
+        description="With ``choices``: whether a write-your-own answer is allowed alongside the options.",
+    )
     gate_id: str | None = Field(
         default=None,
         description=(
@@ -365,6 +380,16 @@ class AskUserPendingResponse(BaseModel):
     )
 
 
+def _choices_fields(metadata: dict[str, Any] | None) -> dict[str, Any]:
+    """The choices-question fields of a pending response, straight off the park's resume_metadata."""
+    meta = metadata or {}
+    return {
+        "choices": meta.get("choices") or None,
+        "multiple": bool(meta.get("multiple", False)),
+        "allow_other": bool(meta.get("allow_other", True)),
+    }
+
+
 def _build_task_ask_pending_response(
     match: TaskAskUserGate,
 ) -> AskUserPendingResponse:
@@ -375,6 +400,7 @@ def _build_task_ask_pending_response(
         response_schema=metadata.get("response_schema"),
         gate_id=match.gate.occurrence_token,
         parked_at=match.gate.parked_at.isoformat(),
+        **_choices_fields(metadata),
     )
 
 
@@ -432,6 +458,7 @@ async def get_ask_user_pending(
                     if sess.parked_at is not None
                     else gmeta.get("parked_at_iso", "")
                 ),
+                **_choices_fields(gmeta),
             )
         raise NotFoundError(
             f"Session {session_id!r} is parked on a different tool"
@@ -461,6 +488,7 @@ async def get_ask_user_pending(
         response_schema=metadata.get("response_schema"),
         gate_id=gate_id_of(metadata),
         parked_at=parked_at_iso,
+        **_choices_fields(metadata),
     )
 
 
@@ -528,6 +556,32 @@ async def _validate_response_against_schema(
         raise ValidationError(
             f"response_schema is invalid: its $ref {getattr(exc, 'ref', None)!r} does not resolve "
             "(a $ref must point inside the schema; other documents are not fetched)"
+        ) from exc
+
+
+def _validate_choices_answer(
+    *, response: Any, metadata: dict[str, Any] | None,
+) -> None:
+    """A choices question's answer is the ``{choices: [...], other: ...}`` object (primer.model.ask_choices), not whatever the question's prompt says.
+
+    A park without ``choices`` (a free-text or schema question) answers exactly as before. Called where the schema is validated: the same
+    rule, a 422 naming it, for a bad-shape answer.
+    """
+    from primer.model.ask_choices import validate_choices_answer
+
+    meta = metadata or {}
+    choices = meta.get("choices")
+    if not choices:
+        return
+    try:
+        validate_choices_answer(
+            response, choices,
+            multiple=bool(meta.get("multiple", False)),
+            allow_other=bool(meta.get("allow_other", True)),
+        )
+    except ValueError as exc:
+        raise ValidationError(
+            f"the answer to a choices question must be {{choices: [...], other: ...}}: {exc}"
         ) from exc
 
 
@@ -611,6 +665,7 @@ async def post_ask_user_respond(
         await _validate_response_against_schema(
             response=body.response, schema=metadata.get("response_schema"),
         )
+        _validate_choices_answer(response=body.response, metadata=metadata)
         if engine is None:
             raise PrimerError(
                 "claim_engine is required to resolve a task ask_user gate"
@@ -701,6 +756,7 @@ async def post_ask_user_respond(
             await _validate_response_against_schema(
                 response=body.response, schema=ay_meta.get("response_schema"),
             )
+            _validate_choices_answer(response=body.response, metadata=ay_meta)
             ay_event_key = ay.get("event_key")
             if not ay_event_key:
                 raise NotFoundError(
@@ -746,6 +802,7 @@ async def post_ask_user_respond(
         await _validate_response_against_schema(
             response=body.response, schema=disp_meta.get("response_schema"),
         )
+        _validate_choices_answer(response=body.response, metadata=disp_meta)
         tc_event_key = tc.get("parked_event_key")
         if not tc_event_key:
             raise NotFoundError(
@@ -784,6 +841,7 @@ async def post_ask_user_respond(
     await _validate_response_against_schema(
         response=body.response, schema=metadata.get("response_schema"),
     )
+    _validate_choices_answer(response=body.response, metadata=metadata)
     event_key = yielded.get("event_key")
     if not event_key:
         # Defensive — every park has one in current code.

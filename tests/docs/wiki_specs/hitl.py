@@ -10,11 +10,11 @@ from tests.docs._wiki_specs import PageSpec, scoped
 
 SPECS = (
     PageSpec("human-in-the-loop/ask-user", "Ask the user",
-             "Pause the turn and ask a person a question, with an optional answer schema and timeout.",
+             "Pause the turn and ask a person a question, with optional multiple-choice options, an answer schema, and timeout.",
              "feature", 1,
              tools=scoped("system", "ask_user"),
              related=("human-in-the-loop/inform-user", "channels/reply-binding", "sessions/control-a-session"),
-             must=("response_schema",)),
+             must=("response_schema", "choices")),
     PageSpec("human-in-the-loop/inform-user", "Inform the user",
              "Send a person a one-way update and keep working.",
              "feature", 2,

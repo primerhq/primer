@@ -8,7 +8,8 @@ from typing import Any
 
 from primer.channel.adapter import (
     BoundedDict, ChannelAdapter, PromptEnvelope,
-    attribution_header, format_tool_args, session_thread_label, split_text,
+    ask_choices_listing, attribution_header, format_tool_args,
+    session_thread_label, split_text,
 )
 from primer.channel.discord.connection import DISCORD_CONNECTIONS
 from primer.channel.discord.views import ApprovalView
@@ -138,7 +139,12 @@ class DiscordChannelAdapter(ChannelAdapter):
             )
             return {"message_id": getattr(msg, "id", 0), "thread_id": thread.id}
         elif envelope.kind == "ask_user":
-            msg = await thread.send(content=header + envelope.prompt)
+            content = header + envelope.prompt
+            if envelope.ask_choices:
+                # Numbered options: the person replies with the number(s); the inbox
+                # (primer.channel.inbox) reads the reply into the {choices, other} answer.
+                content += "\n\n" + "\n".join(ask_choices_listing(envelope))
+            msg = await thread.send(content=content)
             # Persist the correlation so inbound reply routing is durable.
             if self._sp is not None:
                 from primer.channel.correlation import CorrelationStore

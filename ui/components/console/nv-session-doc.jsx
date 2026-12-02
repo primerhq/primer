@@ -1480,6 +1480,22 @@ function NV_ResolvedDecisionCard(props) {
 // primer/toolset/_system_tools.py) parsing to exactly one of three
 // terminal forms: {response} | {timed_out, elapsed_seconds} |
 // {cancelled, reason, elapsed_seconds}.
+// The answer's own words for the resolved line: a plain answer reads as
+// itself, and a choices answer (the {choices, other} object,
+// primer/model/ask_choices.py) reads as the picked labels joined with
+// commas and the write-your-own text after a separator - never
+// [object Object].
+function NV_answerText(response) {
+  if (response && typeof response === "object" && !Array.isArray(response)
+      && (Array.isArray(response.choices) || response.other != null)) {
+    var labels = Array.isArray(response.choices) ? response.choices.join(", ") : "";
+    var other = typeof response.other === "string" ? response.other.trim() : "";
+    var text = [labels, other].filter(Boolean).join(" · ");
+    if (text) return text;
+  }
+  return String(response);
+}
+
 function NV_askAnsweredLine(output) {
   var parsed;
   try {
@@ -1489,7 +1505,10 @@ function NV_askAnsweredLine(output) {
   }
   if (parsed && typeof parsed === "object") {
     if (parsed.response !== undefined) {
-      return { status: "answered", title: "Answered", text: String(parsed.response) };
+      return {
+        status: "answered", title: "Answered",
+        text: NV_answerText(parsed.response),
+      };
     }
     if (parsed.timed_out) {
       var secs = parsed.elapsed_seconds != null ? Math.round(parsed.elapsed_seconds) : null;
@@ -1687,6 +1706,33 @@ function NV_AskCard(props) {
     options && options.length ? String(options[0].value) : "");
   var val = valState[0];
   var setVal = valState[1];
+  // A choices question (ask_user with `choices`, 01a2371f): the options as
+  // asked render as radios (single) or checkboxes (multiple) with a
+  // write-your-own box when allow_other (default true). The posted answer
+  // is the {choices, other} object the respond route validates
+  // (primer/model/ask_choices.py), not free text. The tool refuses
+  // choices + response_schema, so this path and the schema-enum radio
+  // path below never contend for the same question.
+  var askChoices = Array.isArray(item.choices) && item.choices.length
+    ? item.choices
+    : null;
+  var askMultiple = !!item.askMultiple;
+  var askAllowOther = item.askAllowOther !== false;
+  var pickedState = React.useState([]);
+  var picked = pickedState[0];
+  var setPicked = pickedState[1];
+  var otherOnState = React.useState(false);
+  var otherOn = otherOnState[0];
+  var setOtherOn = otherOnState[1];
+  var otherTextState = React.useState("");
+  var otherText = otherTextState[0];
+  var setOtherText = otherTextState[1];
+  // A choices answer is ready when one (single) / some (multiple) option
+  // is picked, or the write-your-own box is on with text in it.
+  var choicesReady = askChoices != null && (
+    (askMultiple ? picked.length > 0 : picked.length === 1)
+    || (otherOn && otherText.trim() !== "")
+  );
   var errState = React.useState(null);
   var err = errState[0];
   var setErr = errState[1];
@@ -1707,9 +1753,22 @@ function NV_AskCard(props) {
   function submit() {
     setErr(null);
     if (answeringLive.current) return;
+    // A choices question posts the {choices, other} object (labels in
+    // presentation order, primer/model/ask_choices.py); the button and
+    // this guard (Enter bypasses the button's disabled state) keep it
+    // from posting before an answer is ready.
+    var payload = val;
+    if (askChoices) {
+      if (!choicesReady) return;
+      payload = {
+        choices: askChoices.map(function (c) { return c.label; })
+          .filter(function (l) { return picked.indexOf(l) >= 0; }),
+        other: otherOn ? otherText : null,
+      };
+    }
     answeringLive.current = true;
     setAnswering(true);
-    SH_api.answer(item.sessionId, item.toolCallId, val, item.gateId).then(
+    SH_api.answer(item.sessionId, item.toolCallId, payload, item.gateId).then(
       function () {
         // The request settled: the in-flight beat is over (the card's own
         // dismissal is on the refetched lists, and the document's decided
@@ -1755,6 +1814,83 @@ function NV_AskCard(props) {
           <div className="nv-card-note" data-testid="nv-ask-rank-note">
             {SH_accessDecisionWords()}
           </div>
+        ) : askChoices ? (
+          // Radios when single, checkboxes when multiple: a radio group
+          // makes "write your own" mutually exclusive with a pick, and a
+          // group lets it coexist with the picked options. The description
+          // sits under the label, the write-your-own box reveals (and takes
+          // focus) on select, and Answer stays disabled until an answer is
+          // ready (submit's own guard covers the Enter bypass).
+          <div className="nv-ask-options"
+            data-testid="nv-ask-choices"
+            role={askMultiple ? "group" : "radiogroup"}
+            aria-label="Answer options"
+            data-multiple={askMultiple ? "true" : "false"}>
+            {askChoices.map(function (choice, i) {
+              var isOn = picked.indexOf(choice.label) >= 0;
+              return (
+                <label key={i} className="nv-ask-option"
+                  data-testid={"nv-ask-choice:" + i}
+                  data-selected={isOn ? "true" : "false"}>
+                  <input type={askMultiple ? "checkbox" : "radio"}
+                    name={"nv-ask-" + item.toolCallId}
+                    checked={isOn} disabled={!!props.ended}
+                    onChange={function () {
+                      if (askMultiple) {
+                        setPicked(isOn
+                          ? picked.filter(function (l) { return l !== choice.label; })
+                          : picked.concat(choice.label));
+                      } else {
+                        setPicked([choice.label]);
+                        setOtherOn(false);
+                      }
+                    }} />
+                  <span className="nv-ask-option-main">
+                    <span className="nv-ask-option-label">{choice.label}</span>
+                    {choice.description ? (
+                      <span className="nv-ask-option-desc"
+                        data-testid={"nv-ask-choice-desc:" + i}>
+                        {choice.description}
+                      </span>
+                    ) : null}
+                  </span>
+                </label>
+              );
+            })}
+            {askAllowOther ? (
+              <label className="nv-ask-option nv-ask-option-other"
+                data-testid="nv-ask-choice-other"
+                data-selected={otherOn ? "true" : "false"}>
+                <input type={askMultiple ? "checkbox" : "radio"}
+                  name={"nv-ask-" + item.toolCallId}
+                  checked={otherOn} disabled={!!props.ended}
+                  onChange={function () {
+                    if (askMultiple) {
+                      setOtherOn(!otherOn);
+                    } else {
+                      setPicked([]);
+                      setOtherOn(!otherOn);
+                    }
+                  }} />
+                <span className="nv-ask-option-label">Write your own</span>
+              </label>
+            ) : null}
+            {otherOn ? (
+              <textarea className="nv-card-reason" value={otherText}
+                data-testid="nv-ask-other" autoFocus
+                aria-label="Write your own answer"
+                disabled={!!props.ended}
+                placeholder="Your answer: the agent resumes with it"
+                onChange={function (ev) { setOtherText(ev.target.value); }}
+                onKeyDown={function (ev) {
+                  // Enter submits (submit guards on choicesReady), Shift+Enter breaks a line.
+                  if (ev.key === "Enter" && !ev.shiftKey) {
+                    ev.preventDefault();
+                    submit();
+                  }
+                }} />
+            ) : null}
+          </div>
         ) : options ? (
           <div className="nv-ask-options" data-testid="nv-ask-options">
             {options.map(function (opt, i) {
@@ -1795,7 +1931,8 @@ function NV_AskCard(props) {
         {mayDecide ? (
           <div className="nv-card-actions">
             <button type="button" className="nv-btn-primary"
-              data-testid="nv-ask-submit" disabled={!!props.ended}
+              data-testid="nv-ask-submit"
+              disabled={!!props.ended || (askChoices ? !choicesReady : false)}
               aria-busy={answering || undefined}
               onClick={submit}>Answer & resume</button>
           </div>

@@ -796,7 +796,11 @@ def test_decision_and_ask_cards_disable_when_the_session_has_ended():
     assert "session ended before this could be resolved" in decision
 
     ask = DOC[DOC.index("function NV_AskCard"):]
-    assert 'data-testid="nv-ask-submit" disabled={!!props.ended}' in ask
+    # A choices question keeps Answer disabled until an answer is ready
+    # (01a2371f: the choices branch of NV_AskCard); an ended session still
+    # wins on every path, so the ended clause stays first.
+    assert 'data-testid="nv-ask-submit"' in ask
+    assert "disabled={!!props.ended || (askChoices ? !choicesReady : false)}" in ask
     assert 'data-testid="nv-ask-answer" disabled={!!props.ended}' in ask
     assert "session ended before this could be answered" in ask
 
@@ -1653,12 +1657,25 @@ def test_ask_answered_line_via_mini_racer():
 
     start = DOC.index("function NV_askAnsweredLine")
     end = DOC.index("\n}\n", start) + len("\n}\n")
+    helper_start = DOC.index("function NV_answerText")
+    helper_end = DOC.index("\n}\n", helper_start) + len("\n}\n")
     ctx = MiniRacer()
+    ctx.eval(DOC[helper_start:helper_end])
     ctx.eval(DOC[start:end])
 
     answered = ctx.call("NV_askAnsweredLine", '{"response": "yes, go ahead"}')
     assert answered["status"] == "answered"
     assert answered["text"] == "yes, go ahead"
+
+    # A choices question's {choices, other} object reads as its own words,
+    # never [object Object] (01a2371f).
+    choices_answered = ctx.call(
+        "NV_askAnsweredLine",
+        '{"response": {"choices": ["Blue", "Green"], "other": "teal"}}',
+    )
+    assert choices_answered["status"] == "answered"
+    assert choices_answered["text"] == "Blue, Green · teal"
+    assert "[object Object]" not in choices_answered["text"]
 
     timed_out = ctx.call(
         "NV_askAnsweredLine", '{"timed_out": true, "elapsed_seconds": 125.4}',

@@ -241,3 +241,106 @@ def test_ask_user_resume_hook_is_registered():
 
     hook = get_resume_hook("ask_user")
     assert callable(hook)
+
+
+@pytest.mark.asyncio
+class TestAskUserChoicesArgs:
+    """The optional ``choices`` / ``multiple`` / ``allow_other`` arguments."""
+
+    def _ctx(self):
+        return ToolContext(tool_call_id="tc-c", session_id="sess-c", workspace_id=None)
+
+    def _choices(self, n: int = 2) -> list[dict]:
+        return [
+            {"label": "Blue", "description": "the safe one"},
+            {"label": "Green", "description": None},
+            *[{"label": f"Extra {i}"} for i in range(n - 2)],
+        ]
+
+    async def test_a_valid_choices_question_yields_its_metadata(self, misc):
+        from primer.model.yield_ import YieldToWorker
+
+        with pytest.raises(YieldToWorker) as exc_info:
+            await misc.call(
+                tool_name="ask_user",
+                arguments={"prompt": "Which colour?", "choices": self._choices()},
+                ctx=self._ctx(),
+            )
+        meta = exc_info.value.yielded.resume_metadata
+        assert meta["choices"] == self._choices()
+        assert meta["multiple"] is False
+        assert meta["allow_other"] is True
+        assert meta["response_schema"] is None
+
+    async def test_multiple_and_allow_other_default(self, misc):
+        from primer.model.yield_ import YieldToWorker
+
+        with pytest.raises(YieldToWorker) as exc_info:
+            await misc.call(
+                tool_name="ask_user",
+                arguments={
+                    "prompt": "Pick any?",
+                    "choices": self._choices(),
+                    "multiple": True,
+                    "allow_other": False,
+                },
+                ctx=self._ctx(),
+            )
+        meta = exc_info.value.yielded.resume_metadata
+        assert meta["multiple"] is True
+        assert meta["allow_other"] is False
+
+    async def test_duplicate_labels_are_refused(self, misc):
+        result = await misc.call(
+            tool_name="ask_user",
+            arguments={
+                "prompt": "Pick",
+                "choices": [{"label": "Blue"}, {"label": "Blue"}],
+            },
+            ctx=self._ctx(),
+        )
+        assert result.is_error is True
+        body = json.loads(result.output)
+        assert body["type"] == "validation-error"
+        assert "unique" in body["message"]
+
+    async def test_more_than_twenty_choices_are_refused(self, misc):
+        result = await misc.call(
+            tool_name="ask_user",
+            arguments={
+                "prompt": "Pick",
+                "choices": [{"label": f"c{i}"} for i in range(21)],
+            },
+            ctx=self._ctx(),
+        )
+        assert result.is_error is True
+        assert json.loads(result.output)["type"] == "validation-error"
+
+    async def test_choices_with_response_schema_are_refused(self, misc):
+        result = await misc.call(
+            tool_name="ask_user",
+            arguments={
+                "prompt": "Pick",
+                "choices": self._choices(),
+                "response_schema": {"type": "string"},
+            },
+            ctx=self._ctx(),
+        )
+        assert result.is_error is True
+        body = json.loads(result.output)
+        assert body["type"] == "validation-error"
+        assert "mutually exclusive" in body["message"]
+
+    async def test_an_answered_choices_question_resumes_with_the_object(self):
+        # The resume hook passes the answer object through untouched: the model sees
+        # exactly {"choices": [...], "other": ...}.
+        from primer.toolset.system import ask_user_resume
+
+        meta = {"prompt": "Which colour?", "choices": self._choices()}
+        result = ask_user_resume(
+            meta,
+            {"response": {"choices": ["Blue"], "other": None}},
+            _RESUME_CTX,
+        )
+        body = json.loads(result.output)
+        assert body["response"] == {"choices": ["Blue"], "other": None}

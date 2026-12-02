@@ -15,6 +15,9 @@ Builds on the park-injection pattern from test_yields_with_injected_park.py
 * T0784 — POST /v1/sessions/{id}/yields/{tcid}/cancel on a valid
   parked session actually publishes the YieldCancelled marker into
   parked_state.resume_event_payload (verified via psql).
+* 01a2371f — a choices question (resume_metadata.choices) is answered
+  with the {choices, other} object: a plain text body is 422 (row stays
+  parked) and a valid object flips to 'resumable' stamped with the object.
 """
 
 from __future__ import annotations
@@ -152,6 +155,9 @@ async def _inject_park(
     event_key: str,
     prompt: str | None = None,
     response_schema: dict | None = None,
+    choices: list[dict] | None = None,
+    multiple: bool = False,
+    allow_other: bool = True,
 ) -> None:
     now = datetime.now(timezone.utc)
     parked_until = now + timedelta(seconds=600)
@@ -160,6 +166,10 @@ async def _inject_park(
         resume_metadata["prompt"] = prompt
     if response_schema is not None:
         resume_metadata["response_schema"] = response_schema
+    if choices is not None:
+        resume_metadata["choices"] = choices
+        resume_metadata["multiple"] = multiple
+        resume_metadata["allow_other"] = allow_other
     if tool_name == "sleep":
         resume_metadata["requested_seconds"] = 30.0
     parked_state = {
@@ -508,6 +518,75 @@ async def test_t0784_cancel_yielded_tool_publishes_cancelled_marker(
         )
         assert payload.get("reason") == reason, payload
         assert "cancelled_at" in payload, payload
+    finally:
+        await conn.close()
+        await _cleanup(client, cleanup_urls)
+
+
+# ===========================================================================
+# 01a2371f — a choices question is answered with the {choices, other} object
+# ===========================================================================
+
+
+@pytest.mark.asyncio
+async def test_ask_user_respond_choices_question_validates_and_resumes(
+    client: httpx.AsyncClient, unique_suffix: str, tmp_path,
+) -> None:
+    """01a2371f — a choices question (resume_metadata.choices) is
+    answered with the ``{choices: [...], other: ...}`` object
+    (primer/model/ask_choices.py), NOT the question's prompt text:
+
+    * a plain text body is 422 (the answer must be that object), and the
+      row stays parked (nothing is resumed or cleared)
+    * a valid object returns 202, flips parked_status to 'resumable',
+      and stamps resume_event_payload with {"response": <the object>}
+    """
+    sid, cleanup_urls = await _seed_ladder(client, unique_suffix, tmp_path)
+    tcid = f"tc-choices-{unique_suffix}"
+    choices = [
+        {"label": "Blue", "description": "the safe one"},
+        {"label": "Green", "description": None},
+    ]
+    # Open the poll connection before the inject so it is warm and ready
+    # for the tight-poll loop that follows the valid respond call.
+    conn = await _pg()
+    try:
+        await _inject_park(
+            sid, tool_name="ask_user",
+            tool_call_id=tcid,
+            event_key=f"ask_user:{sid}:{tcid}",
+            prompt="Which colour?",
+            choices=choices,
+        )
+
+        # Plain text is not an answer to a choices question: 422, stays parked.
+        r = await client.post(
+            f"/v1/sessions/{sid}/ask_user/respond",
+            json={"tool_call_id": tcid, "response": "Blue"},
+        )
+        assert r.status_code == 422, r.text
+        body = r.json()
+        assert body["status"] == 422
+        assert body["type"].endswith("/validation-error"), body
+        detail = (body.get("detail") or "").lower()
+        assert "object" in detail or "choices" in detail
+        fields = await _read_park_fields(sid)
+        assert fields["parked_status"] == "parked"
+
+        # The object answer is accepted and stamps the resume payload.
+        r = await client.post(
+            f"/v1/sessions/{sid}/ask_user/respond",
+            json={"tool_call_id": tcid,
+                  "response": {"choices": ["Green"], "other": None}},
+        )
+        assert r.status_code == 202, r.text
+        assert r.json().get("status") == "accepted"
+        fields = await _poll_for_resumable(conn, sid, timeout=5.0)
+        assert fields.get("parked_status") == "resumable", fields
+        payload = fields.get("resume_event_payload")
+        assert payload == {"response": {"choices": ["Green"], "other": None}}, (
+            f"unexpected payload stamped: {payload!r}"
+        )
     finally:
         await conn.close()
         await _cleanup(client, cleanup_urls)

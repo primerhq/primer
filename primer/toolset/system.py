@@ -1730,8 +1730,15 @@ def build_system_toolset(
             toolset_id=toolset_id,
             purpose=(
                 "Ask the human operator a question and pause the agent's "
-                "turn until they type a reply; returns ``{response: "
-                "<any>}`` (or ``{timed_out}`` / ``{cancelled}``)."
+                "turn until they answer; returns ``{response: <any>}`` "
+                "(or ``{timed_out}`` / ``{cancelled}``). Pass ``choices`` "
+                "(1..20 options with unique labels) to make it multiple "
+                "choice: ``multiple`` lets the operator pick any number, "
+                "and ``allow_other`` (default true) adds a write-your-own "
+                "option; the reply is then "
+                "``{response: {choices: [<label>, ...], other: <text> | "
+                "null}}``. Rich or custom interfaces belong on the canvas "
+                "(``canvas_apply`` + ``canvas_wait``), not here."
             ),
             when=(
                 "Use when you genuinely need human input (clarification, "
@@ -1745,6 +1752,18 @@ def build_system_toolset(
                     args={"prompt": "Proceed with deploy?"},
                     returns="operator's typed reply",
                     note="yielding; worker released",
+                ),
+                ToolExample(
+                    args={
+                        "prompt": "Which colour for the banner?",
+                        "choices": [
+                            {"label": "Blue"},
+                            {"label": "Green", "description": "matches the site"},
+                        ],
+                        "multiple": False,
+                    },
+                    returns='{"response": {"choices": ["Green"], "other": null}}',
+                    note="yielding; the operator picks a label or writes their own",
                 ),
             ],
             yields=True,
