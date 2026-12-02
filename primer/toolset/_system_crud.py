@@ -88,7 +88,12 @@ from primer.toolset._system_guards import (
     refuse_update,
 )
 from primer.toolset.internal import ToolHandler
-from primer.toolset.tool_catalog import ToolEntry, list_toolset_entries
+from primer.toolset.tool_catalog import (
+    ToolEntry,
+    list_toolset_entries,
+    search_tool_document,
+    search_tool_entries,
+)
 from primer.toolset.oauth.service import ToolsetAuthStatus
 
 
@@ -1595,6 +1600,21 @@ class _DescribeToolArgs(BaseModel):
     )
 
 
+class _SearchToolsArgs(BaseModel):
+    query: str = Field(
+        ...,
+        min_length=1,
+        max_length=200,
+        description="Words to match against every tool's call name and its description (plain words, no regex).",
+    )
+    limit: int = Field(
+        default=10,
+        ge=1,
+        le=50,
+        description="At most this many ranked tools to return; total still counts every match.",
+    )
+
+
 # How many of a toolset's tool names an unknown-tool answer lists.
 _DESCRIBE_TOOL_NAMES_LISTED = 30
 
@@ -1715,6 +1735,71 @@ def _describe_tool_tool(
                 ToolExample(
                     args={"toolset_id": "workspace", "tool_name": "read"},
                     returns="the same, with a direct call: the session file tools are not reachable through ``call_tool``",
+                ),
+            ],
+            required_role="user",
+        ),
+        _handler,
+    )
+
+
+def _search_tools_tool(
+    registry: "ProviderRegistry",
+) -> tuple[str, tuple[Tool, ToolHandler]]:
+    async def _handler(
+        arguments: dict[str, Any], *, ctx: ToolContext | None = None,
+    ) -> ToolCallResult:
+        try:
+            args = _SearchToolsArgs.model_validate(arguments)
+        except ValidationError as exc:
+            return _err_from_validation(exc)
+        # The catalogue read, as ``describe_tool`` reads it - but anonymous: the catalogue is the static
+        # built-in one the wiki documents, so no per-user OAuth state is touched and no consent can park the run.
+        # A toolset that cannot list (a sign-in required) is left out, as the wiki build leaves it out.
+        try:
+            matched = await search_tool_entries(registry, args.query)
+        except PrimerError as exc:
+            return _err_from_primer(exc, error_type="provider-error")
+        return _ok({
+            "tools": [search_tool_document(entry) for entry in matched[: args.limit]],
+            "total": len(matched),
+        })
+
+    return "search_tools", (
+        make_tool(
+            id="search_tools",
+            toolset_id=SYSTEM_TOOLSET_ID,
+            purpose=(
+                "Find the tools that do what you need: a few words of query, the best matches first."
+            ),
+            when=(
+                "Use when you do not know which tool does something and do not want to walk a whole toolset "
+                "(``list_toolset_tools``) or wiki-search the generated reference pages: the query words are "
+                "lower-cased and split on anything but letters and digits, a word longer than three letters "
+                "is also tried with one trailing ``s`` removed (``agents`` finds ``create_agent``), and a "
+                "word found in a tool's full call name ``<toolset>__<tool>`` (split on ``_``) scores 3 "
+                "against its description scoring 1; the tools that score zero are dropped, and the rest are "
+                "ranked by score, then call name. Plain words only: no regex from you here. The next step "
+                "is ``describe_tool`` on the tool you choose, then ``call_tool`` (or a direct call by "
+                "scoped id for the session file tools, toolset ``workspace``, and the client tool, toolset "
+                "``client``, which ``call_tool`` cannot reach). Every tool is listed, whatever the "
+                "caller's role: ``required_role`` says the role it needs, and ``call_tool`` refuses a tool "
+                "above this run's role with ``type=forbidden``. A toolset that "
+                "cannot list its tools (one that needs a sign-in) is left out "
+                "of the catalogue, as the wiki build leaves it out."
+            ),
+            args_schema=_SearchToolsArgs.model_json_schema(),
+            examples=[
+                ToolExample(
+                    args={"query": "agent memory"},
+                    returns=(
+                        "the ranked tools whose call name or description carries the words, each with "
+                        "its scoped id and a one-sentence summary"
+                    ),
+                ),
+                ToolExample(
+                    args={"query": "agents", "limit": 5},
+                    returns="at most five agent tools, best match first; total counts every match",
                 ),
             ],
             required_role="user",

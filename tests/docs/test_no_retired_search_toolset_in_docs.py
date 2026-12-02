@@ -26,7 +26,10 @@ DOCS = sorted([
 ])
 
 RETIRED_PREFIX = re.compile(r"(?<![A-Za-z0-9_])search(?:::|__)")
-RETIRED_NAMES = re.compile(r"\bsearch_(?:agents|graphs|collections|tools|ai_docs)\b")
+# ``search_tools`` matches the new ``system__search_tools`` reference path
+# (``reference/tools/system/search_tools``): the scoped id never matches (a word
+# character precedes it), so only the path form needs the carve-out.
+RETIRED_NAMES = re.compile(r"\bsearch_(?:agents|graphs|collections|ai_docs)\b|(?<!system/)\bsearch_tools\b")
 RETIRED_COLLECTION = "_internal_ai_docs"
 
 

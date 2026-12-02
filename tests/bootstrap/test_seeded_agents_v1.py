@@ -26,16 +26,17 @@ from primer.bootstrap.seeded_agents_v1 import (
 )
 
 #: The sha256 of each definition the current factories build (the operator is
-#: v5's wiki-first W6 role text; the tool-runner names the call_tool scoped id
-#: rather than the legacy toolset_id / tool_name pair; the builder's gate
-#: sentence says a write may be gated only when the operator enabled its
-#: policy; the rest are v4).
+#: v5's wiki-first W6 role text, with the core-kit paragraph naming
+#: search_tools as the discovery step before describe_tool; the tool-runner
+#: names the call_tool scoped id and the same search_tools step; the
+#: builder's gate sentence says a write may be gated only when the operator
+#: enabled its policy; the rest are v4).
 CURRENT_DIGESTS = {
-    "operator": "8fbae26627078ac161ebcbe81f8d7fbac22bc8029f51a0cb631a1d435b706494",
+    "operator": "998bbb44c05873236e514963130b7b98169f0a810a90768c8957ced70856183f",
     "builder": "a8d2e0b2d4e0665917c5d082aa28518a8115fa8b814d25859d1a9d18f072fca1",
     "planner": "40f5bf20f0a6cc4e815ff50b626f5b465312ca5fdfa075f69daf3dabdb04b10b",
     "explorer": "50f932123849c0e47f83139fe7c8aeebdb5b7038606ac5954b1e5f1068f6413e",
-    "tool-runner": "a2100b755f92655091ee10c2abdc93138e0f061a847cbd6048bbc07e61baaa22",
+    "tool-runner": "a9359ccaf4c26092159337cf3383b4cb4124f5209dd89909f59b6db772ab6d8c",
 }
 
 #: The v4 freeze (wiki-first M1's current shapes; migration 34 moves an
@@ -182,19 +183,21 @@ def test_v4_carries_the_wiki_loop_and_keeps_the_agents_md_part():
 
 
 def test_v5_adds_only_the_moderator_and_bookkeeper_role_text():
-    """W6: the operator's v4->v5 diff is exactly the two role paragraphs,
-    each naming its wiki runbook; the bookkeeper moves past the
+    """W6: the operator's v4->v5 diff is the two role paragraphs, each naming its wiki
+    runbook, plus the core-kit paragraph reworded to name ``search_tools`` as the
+    discovery step before ``describe_tool``; the bookkeeper moves past the
     own-workspace view."""
     v4 = SEEDED_AGENTS_V4["operator"]
     v5 = _current()["operator"]
     assert v5.description == v4.description
     assert v5.tools == v4.tools
     added = [p for p in v5.system_prompt if p not in v4.system_prompt]
-    assert len(added) == 2
+    assert len(added) == 3
     joined = "\n\n".join(added)
     assert "runbooks/moderate-a-request" in joined
     assert "runbooks/workspace-status" in joined
     assert "list_workspaces" in joined and "find_sessions" in joined
+    assert "search_tools" in joined  # the reworded core-kit paragraph names the discovery step
 
 
 def test_the_current_definitions_are_pinned():

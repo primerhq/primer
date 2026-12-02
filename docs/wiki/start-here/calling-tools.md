@@ -2,7 +2,7 @@
 title: "Calling tools"
 summary: "The call_tool contract: scoped ids, arguments, results, pausing tools, and the tools you call directly."
 order: 2
-tools: [system__call_tool, system__describe_tool, system__list_toolset_tools]
+tools: [system__call_tool, system__describe_tool, system__list_toolset_tools, system__search_tools]
 related: [start-here/roles-and-approvals, start-here/errors, toolsets/list-and-describe-tools]
 ---
 ## What it is
@@ -14,7 +14,7 @@ related: [start-here/roles-and-approvals, start-here/errors, toolsets/list-and-d
 - The result passes through unchanged: the dispatched tool's own output and error flag come back as the `call_tool` result, wrapped in nothing.
 - A pausing tool (one that parks the turn, like `system__ask_user`) parks the turn under the `call_tool` call's id, and the answer arrives as the `call_tool` result when the turn resumes: the outer turn does not continue until it does.
 - Reachable through the door: the built-in toolsets (the ten curated toolsets and the per-resource toolsets the app compiles at startup), and the stored MCP and Python toolsets. Name a stored toolset by its id. The `workspace` and `client` scopes are direct-only.
-- The decision order when you face a tool you have not called: `system__wiki_search` for the page, the tool's reference page for the exact call, `system__describe_tool` ([reference](reference/tools/system/describe_tool)) for the live answer (schema, role, gate), then `system__call_tool`.
+- The decision order when you face a tool you have not called: `system__search_tools` when you do not know which tool does the job, `system__wiki_search` for the page, the tool's reference page for the exact call, `system__describe_tool` ([reference](reference/tools/system/describe_tool)) for the live answer (schema, role, gate), then `system__call_tool`.
 
 ## How to
 1. Discover before you call: `system__describe_tool` shows a tool's schema and its live approval gate, and `system__list_toolset_tools` lists a toolset's tools. Both are reached through the door (they are not in the core kit).
@@ -30,6 +30,15 @@ related: [start-here/roles-and-approvals, start-here/errors, toolsets/list-and-d
 ```
 
 ## Tool calls
+### `system__search_tools`
+Ranks the tools whose full call name or description carries your query words, best match first (a plural word also matches the singular part, so `agents` finds `create_agent`); the next step is `system__describe_tool` on the one you choose. It is the agent-side discovery tool; the MCP meta tool `find_tools` is a separate lexical lookup that serves external MCP clients only.
+
+```json
+{"tool": "system__search_tools", "arguments": {"query": "agent memory"}}
+```
+
+Reference: [`system__search_tools`](reference/tools/system/search_tools)
+
 ### `system__list_toolset_tools`
 Lists a toolset's tools by their wire ids, the names the door wants; it is not in the kit, so the call goes through the door.
 

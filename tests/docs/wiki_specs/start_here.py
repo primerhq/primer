@@ -22,7 +22,7 @@ SPECS = (
     PageSpec("start-here/calling-tools", "Calling tools",
              "The call_tool contract: scoped ids, arguments, results, pausing tools, and the tools you call directly.",
              "feature", 2,
-             tools=scoped("system", "call_tool describe_tool list_toolset_tools"),
+             tools=scoped("system", "call_tool describe_tool list_toolset_tools search_tools"),
              related=("start-here/roles-and-approvals", "start-here/errors", "toolsets/list-and-describe-tools"),
              must=("describe_tool", "forbidden")),
     PageSpec("start-here/roles-and-approvals", "Roles and approvals",
