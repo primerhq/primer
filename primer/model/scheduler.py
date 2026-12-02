@@ -253,15 +253,53 @@ class InMemorySchedulerConfig(BaseModel):
     """No knobs — present only for the discriminated-union shape."""
 
 
+_PROVIDER_CONFIGS: dict[SchedulerProviderType, type[BaseModel]] = {
+    SchedulerProviderType.POSTGRES: PostgresSchedulerConfig,
+    SchedulerProviderType.IN_MEMORY: InMemorySchedulerConfig,
+}
+
+
 class SchedulerProviderConfig(BaseModel):
     """Discriminated config selecting the Scheduler impl.
 
     Mirrors the shape of :class:`primer.model.provider.StorageProviderConfig`
-    so the factory pattern is identical.
+    so the factory pattern is identical. ``config`` is optional in practice:
+    a missing or empty value defaults to the provider's own config model,
+    and a dict is validated as that model's fields (unknown fields are an
+    error, so a postgres knob under the in_memory provider fails loudly).
     """
 
     provider: SchedulerProviderType
     config: PostgresSchedulerConfig | InMemorySchedulerConfig
+
+    @model_validator(mode="before")
+    @classmethod
+    def _type_the_config_by_the_provider(cls, data):
+        if not isinstance(data, dict):
+            return data
+        try:
+            config_model = _PROVIDER_CONFIGS[SchedulerProviderType(data.get("provider"))]
+        except (TypeError, ValueError):
+            return data  # missing/invalid provider: the provider field reports it
+        config = data.get("config")
+        if config in (None, {}):
+            return {**data, "config": config_model()}
+        if isinstance(config, BaseModel):
+            if type(config) is not config_model:
+                raise ValueError(
+                    f"config model {type(config).__name__} does not match the "
+                    f"{data.get('provider')} provider"
+                )
+            return data
+        if not isinstance(config, dict):
+            return data
+        unknown = sorted(set(config) - set(config_model.model_fields))
+        if unknown:
+            raise ValueError(
+                f"unknown config fields for the {data.get('provider')} scheduler: "
+                f"{', '.join(unknown)}"
+            )
+        return {**data, "config": config_model(**config)}
 
 
 __all__ = [

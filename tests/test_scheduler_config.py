@@ -63,3 +63,56 @@ def test_scheduler_config_in_memory_round_trip():
 def test_postgres_scheduler_config_default_listen_reconnect():
     cfg = PostgresSchedulerConfig()
     assert cfg.listen_reconnect_seconds == 2.0
+
+
+def test_scheduler_config_defaults_the_config_from_the_provider():
+    """Naming the provider is enough: a missing config becomes the provider's own default."""
+    cfg = SchedulerProviderConfig(provider=SchedulerProviderType.POSTGRES)
+    assert isinstance(cfg.config, PostgresSchedulerConfig)
+    assert cfg.config.listen_reconnect_seconds == 2.0
+    cfg = SchedulerProviderConfig(provider=SchedulerProviderType.IN_MEMORY)
+    assert isinstance(cfg.config, InMemorySchedulerConfig)
+
+
+def test_scheduler_config_null_config_follows_the_provider():
+    cfg = SchedulerProviderConfig.model_validate(
+        {"provider": "postgres", "config": None}
+    )
+    assert isinstance(cfg.config, PostgresSchedulerConfig)
+    cfg = SchedulerProviderConfig.model_validate(
+        {"provider": "in_memory", "config": None}
+    )
+    assert isinstance(cfg.config, InMemorySchedulerConfig)
+
+
+def test_scheduler_config_empty_dict_follows_the_provider():
+    """docker's entrypoint renders config: {} for both providers; the type must follow
+    the provider, not the union's order."""
+    pg = SchedulerProviderConfig.model_validate({"provider": "postgres", "config": {}})
+    assert isinstance(pg.config, PostgresSchedulerConfig)
+    im = SchedulerProviderConfig.model_validate({"provider": "in_memory", "config": {}})
+    assert isinstance(im.config, InMemorySchedulerConfig)
+
+
+def test_postgres_config_dict_is_validated_as_the_postgres_config():
+    cfg = SchedulerProviderConfig.model_validate(
+        {"provider": "postgres", "config": {"listen_reconnect_seconds": 5}}
+    )
+    assert isinstance(cfg.config, PostgresSchedulerConfig)
+    assert cfg.config.listen_reconnect_seconds == 5
+
+
+def test_postgres_config_out_of_range_value_is_rejected():
+    with pytest.raises(ValidationError):
+        SchedulerProviderConfig.model_validate(
+            {"provider": "postgres", "config": {"listen_reconnect_seconds": 999}}
+        )
+
+
+def test_in_memory_config_carrying_a_postgres_field_is_an_error():
+    """The in_memory scheduler has no knobs: a config that carries postgres fields is a
+    clear error, not a silently-wrong PostgresSchedulerConfig under an in_memory provider."""
+    with pytest.raises(ValidationError, match="in_memory"):
+        SchedulerProviderConfig.model_validate(
+            {"provider": "in_memory", "config": {"listen_reconnect_seconds": 5}}
+        )
