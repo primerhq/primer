@@ -39,16 +39,18 @@ LLM_LIMITS = [
     "connect_timeout_seconds", "total_timeout_seconds", "retry_backoff_max_seconds",
 ]
 
-# What each class's adapters read (plan 02 Task 9; every LLM adapter is wrapped in RetryingLLM, primer/api/registries/provider_registry.py; the embedders,
-# the cross encoder and the speech adapters read only these).
+# What each class's adapters read (plan 02 Task 9; every LLM adapter is wrapped in RetryingLLM, primer/api/registries/provider_registry.py; the OpenAI and
+# Gemini embedders read max_concurrency, the connect timeout and the retry/backoff fields (their embed() loops retry the row's own way), the Hugging Face
+# embedder and the cross encoder read max_concurrency only (local in-process models open no network connection), and the speech adapters read the
+# timeouts, retries and backoffs).
 LIMIT_FIELDS = {
     "llm": LLM_LIMITS,
     "agent_runtime": LLM_LIMITS,
-    "embedding:openai": ["max_concurrency", "connect_timeout_seconds"],
-    "embedding:gemini": ["max_concurrency", "connect_timeout_seconds"],
+    "embedding:openai": ["max_concurrency", "connect_timeout_seconds", "max_retries", "retry_backoff_seconds", "retry_backoff_max_seconds"],
+    "embedding:gemini": ["max_concurrency", "connect_timeout_seconds", "max_retries", "retry_backoff_seconds", "retry_backoff_max_seconds"],
     "embedding:huggingface": ["max_concurrency"],
     "cross_encoder": ["max_concurrency"],
-    "stt": ["request_timeout_seconds", "connect_timeout_seconds"],
+    "stt": ["request_timeout_seconds", "connect_timeout_seconds", "max_retries", "retry_backoff_seconds", "retry_backoff_max_seconds"],
     "tts": ["request_timeout_seconds", "connect_timeout_seconds", "max_retries", "retry_backoff_seconds", "retry_backoff_max_seconds"],
 }
 
@@ -221,8 +223,10 @@ def test_limit_fields_match_what_the_adapters_read(ctx) -> None:
     assert js(ctx, "PC_limitFieldsFor('llm', 'openchat')") == LLM_LIMITS
     assert js(ctx, "PC_limitFieldsFor('agent_runtime', 'claude_code')") == LLM_LIMITS, "an agent runtime row carries the same limits as an LLM row (the claude_code plan, spec 6.1 and 7)"
     assert js(ctx, "PC_limitFieldsFor('agent_runtime', 'codex')") == LLM_LIMITS, "a codex row carries the same limits as an LLM row"
-    assert js(ctx, "PC_limitFieldsFor('embedding', 'openai')") == ["max_concurrency", "connect_timeout_seconds"]
+    assert js(ctx, "PC_limitFieldsFor('embedding', 'openai')") == LIMIT_FIELDS["embedding:openai"]
+    assert js(ctx, "PC_limitFieldsFor('embedding', 'gemini')") == LIMIT_FIELDS["embedding:gemini"]
     assert js(ctx, "PC_limitFieldsFor('embedding', 'huggingface')") == ["max_concurrency"]
+    assert js(ctx, "PC_limitFieldsFor('stt', 'openai')") == LIMIT_FIELDS["stt"]
     assert js(ctx, "PC_limitFieldsFor('cross_encoder', 'huggingface')") == ["max_concurrency"]
     assert js(ctx, "PC_limitFieldsFor('tts', 'openai')") == LIMIT_FIELDS["tts"]
     assert js(ctx, "PC_limitFieldsFor('web_search', 'tavily')") == []
@@ -242,9 +246,12 @@ def test_initial_limits_always_carry_max_concurrency(ctx) -> None:
     from primer.model.providers._shared import Limits
 
     assert js(ctx, "PC_initialLimits([])") == {"max_concurrency": 1}
-    assert js(ctx, "PC_initialLimits(PC_LIMIT_FIELDS.stt)") == {"max_concurrency": 1, "request_timeout_seconds": 300}
+    assert js(ctx, "PC_initialLimits(PC_LIMIT_FIELDS.stt)") == {
+        "max_concurrency": 1, "request_timeout_seconds": 300, "max_retries": 3,
+        "retry_backoff_seconds": 1, "retry_backoff_max_seconds": 16,
+    }
     full = js(ctx, "PC_initialLimits(PC_LIMIT_FIELDS.llm)")
-    assert full == {"max_concurrency": 1, "request_timeout_seconds": 300, "max_retries": 2, "retry_backoff_seconds": 0.5, "retry_backoff_max_seconds": 8}
+    assert full == {"max_concurrency": 1, "request_timeout_seconds": 300, "max_retries": 3, "retry_backoff_seconds": 1, "retry_backoff_max_seconds": 16}
     for field, value in full.items():
         if field != "max_concurrency":
             assert Limits.model_fields[field].default == value, f"{field}: the console's default is not the model's"
@@ -271,7 +278,7 @@ def test_limits_problems(ctx) -> None:
         "max_retries": "Enter a whole number of 0 or more",
     }
     # a field the class does not show is not checked: speech does not show max_concurrency
-    assert js(ctx, "PC_limitsProblems(PC_LIMIT_FIELDS.stt, { max_concurrency: 0, request_timeout_seconds: 60 })") == {}
+    assert js(ctx, "PC_limitsProblems(PC_LIMIT_FIELDS.stt, { max_concurrency: 0, request_timeout_seconds: 60, max_retries: 0, retry_backoff_seconds: 1, retry_backoff_max_seconds: 8 })") == {}
     # strings typed into a number box are read as numbers
     assert js(ctx, "PC_limitsProblems(['max_concurrency', 'request_timeout_seconds'], { max_concurrency: '4', request_timeout_seconds: '0.5' })") == {}
 
@@ -319,6 +326,8 @@ def test_limits_section_titles_and_fold(ctx) -> None:
         # G15R-02: the live copy now carries the single-slot queue-hold consequence (the pin moved with the copy).
         "connect_timeout_seconds": "Empty means no connect limit; with one concurrency slot, a black-holing connect holds the only slot indefinitely - set a value to fail fast.",
         "total_timeout_seconds": "Empty means no limit",
+        "max_retries": "Retries after the first attempt on a transport failure (connection dropped, timeout, upstream 5xx, 429). 0 makes one attempt total; a request the API rejected is never retried.",
+        "retry_backoff_seconds": "Base wait before a retry; the wait for retry n is drawn from [0.5 * min(base * 2^(n-1), max backoff), min(base * 2^(n-1), max backoff)].",
     }
     for field, text in help_text.items():
         row = js(ctx, f'fieldRow("pc-limits", "pc-limit:{field}")')
@@ -354,7 +363,7 @@ def test_an_emptied_timeout_writes_null(ctx) -> None:
     ctx.eval('setValue("pc-limit:max_concurrency", "")')
     last = js(ctx, "CHANGES[CHANGES.length - 1]")
     assert last["max_concurrency"] == "", "an emptied required box stays empty, for the check to name, rather than becoming null"
-    assert last["max_retries"] == 2 and last["retry_backoff_max_seconds"] == 8, "the other values are kept"
+    assert last["max_retries"] == 3 and last["retry_backoff_max_seconds"] == 16, "the other values are kept"
 
 
 def test_problems_render_under_their_box(ctx) -> None:

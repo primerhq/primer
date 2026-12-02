@@ -292,6 +292,20 @@ function SH_shortTime(createdAt) {
   return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
+// The full local date + time with seconds behind the short byline label:
+// the same parse-and-bail rule as SH_shortTime ("" for a missing or
+// unparsable createdAt so the tooltip stays empty rather than "Invalid
+// Date"), rendered with the OS locale's own date format.
+function SH_fullTime(createdAt) {
+  if (!createdAt) return "";
+  var d = new Date(createdAt);
+  if (isNaN(d.getTime())) return "";
+  return d.toLocaleString([], {
+    year: "numeric", month: "short", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit",
+  });
+}
+
 // UX reconcile wave 2 (audit A item 5): the trace split's header - "trace
 // · turn N" names the turn but says nothing about what happened in it.
 // Enrich to "trace · {calls} · {span}" using the SAME node list the trace
@@ -640,6 +654,7 @@ window.SH_windowsOfSeq = SH_windowsOfSeq;
 window.SH_newWindowScanner = SH_newWindowScanner;
 window.SH_retryInstruction = SH_retryInstruction;
 window.SH_shortTime = SH_shortTime;
+window.SH_fullTime = SH_fullTime;
 window.SH_traceHeaderLabel = SH_traceHeaderLabel;
 window.SH_thoughtLabel = SH_thoughtLabel;
 window.SH_diffLineTone = SH_diffLineTone;

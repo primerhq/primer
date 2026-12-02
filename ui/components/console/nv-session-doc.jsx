@@ -1,6 +1,6 @@
 /* global React, SH_api, NV_useConsole, NV_identity, SH_statusFromTap,
    SH_statusLine, SH_collapseTurns, SH_nestWithResults, SH_resultForCall, SH_callQuotesNotice, SH_toolChipLabel, SH_turnOfSeq, SH_windowsOfSeq,
-   SH_scrollDecision, SH_shortTime, SH_traceHeaderLabel, SH_thoughtLabel,
+   SH_scrollDecision, SH_shortTime, SH_fullTime, SH_traceHeaderLabel, SH_thoughtLabel,
    SH_diffLineTone, SH_looksLikeDiff, SH_routingLine, SH_askOptionsOf, PR_PagedNote */
 // The session tab (wiring plan P2 T7). DATA layer inherited from the
 // sh session doc (same resources, same pure modules); RENDER is the
@@ -1306,6 +1306,9 @@ function NV_DecisionCard(props) {
         <span className="nv-card-title">Approval required</span>
         <span className="nv-card-tool">{item.gatedTool}</span>
         <span style={{ flex: 1 }} />
+        {item.at ? (
+          <span className="nv-card-time" title={SH_fullTime(item.at)}>{SH_shortTime(item.at)}</span>
+        ) : null}
         <span className="nv-card-routing">{routing}</span>
       </div>
       <div className="nv-card-body">
@@ -1621,6 +1624,9 @@ function NV_subagentRows(row, resultFor, running) {
                       <span className="nv-turn-error-detail">{view.detail}</span>
                     ) : null}
                   </span>
+                  {child.createdAt ? (
+                    <span className="nv-turn-time nv-turn-time-error" title={SH_fullTime(child.createdAt)}>{SH_shortTime(child.createdAt)}</span>
+                  ) : null}
                 </div>
               ) : (
                 <div className="nv-turn-note nv-turn-note-nested" data-state={settled.noticeState}>
@@ -1738,6 +1744,10 @@ function NV_AskCard(props) {
         <span className="nv-dot-attention" />
         <span className="nv-card-title">The agent is asking</span>
         <span className="nv-card-tool">ask_user</span>
+        <span style={{ flex: 1 }} />
+        {item.at ? (
+          <span className="nv-card-time" title={SH_fullTime(item.at)}>{SH_shortTime(item.at)}</span>
+        ) : null}
       </div>
       <div className="nv-card-body">
         <div className="nv-ask-prompt">{item.preview || item.title}</div>
@@ -3702,7 +3712,11 @@ function NV_SessionDoc(props) {
           nodeId: null,
           label: lp.text,
           payload: { streaming: true, part_id: lpId },
-          createdAt: null,
+          // The part's own start stamp (session-store.js SS_apply: the
+          // frame's ts/created_at, else the client clock at first sight),
+          // so a streaming answer shows its time before the durable
+          // record lands.
+          createdAt: lp.startedAt || null,
         });
       }
     }
@@ -4032,7 +4046,7 @@ function NV_SessionDoc(props) {
             <div className="nv-turn-byline">
               <span className="nv-turn-name">{con.username}</span>
               {row.createdAt ? (
-                <span className="nv-turn-time">{SH_shortTime(row.createdAt)}</span>
+                <span className="nv-turn-time" title={SH_fullTime(row.createdAt)}>{SH_shortTime(row.createdAt)}</span>
               ) : null}
               <span style={{ flex: 1 }} />
               {rewindableSeqs[row.seq] ? (
@@ -4137,6 +4151,9 @@ function NV_SessionDoc(props) {
           {noticeView.detail ? (
             <span className="nv-turn-note-detail">{noticeView.detail}</span>
           ) : null}
+          {row.createdAt ? (
+            <span className="nv-turn-time" title={SH_fullTime(row.createdAt)}>{SH_shortTime(row.createdAt)}</span>
+          ) : null}
         </div>
       );
     }
@@ -4155,6 +4172,9 @@ function NV_SessionDoc(props) {
             ) : null}
           </span>
           <span style={{ flex: 1 }} />
+          {row.createdAt ? (
+            <span className="nv-turn-time nv-turn-time-error" title={SH_fullTime(row.createdAt)}>{SH_shortTime(row.createdAt)}</span>
+          ) : null}
           {retryText ? (
             <button type="button" className="nv-turn-error-retry"
               title="Send the failed instruction again"
@@ -4214,7 +4234,7 @@ function NV_SessionDoc(props) {
               {(row.payload && row.payload.agent_id) || agentId || "agent"}
             </span>
             {row.createdAt ? (
-              <span className="nv-turn-time">{SH_shortTime(row.createdAt)}</span>
+              <span className="nv-turn-time" title={SH_fullTime(row.createdAt)}>{SH_shortTime(row.createdAt)}</span>
             ) : null}
             <span style={{ flex: 1 }} />
             {row.seq != null ? (
@@ -4399,6 +4419,9 @@ function NV_SessionDoc(props) {
                     data-testid={"nv-queued:" + row.id}>
                     <span className="nv-steer-mark">Queued</span>
                     <span>{text}</span>
+                    {row.created_at ? (
+                      <span className="nv-turn-time" title={SH_fullTime(row.created_at)}>{SH_shortTime(row.created_at)}</span>
+                    ) : null}
                     <button type="button"
                       title="Dismiss: a failed turn leaves this queued forever"
                       onClick={function () {

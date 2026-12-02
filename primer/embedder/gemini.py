@@ -9,6 +9,7 @@ primer.common.google_errors.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Iterable
 from typing import Any
@@ -19,6 +20,7 @@ from google.genai import types as gtypes
 from primer.common.google_errors import classify_google_exception
 from primer.int.coordinator import RateLimiter
 from primer.int.embedder import Embedder
+from primer.llm._retry import _with_attempts_suffix, backoff_delay, is_retryable
 from primer.llm.gemini import GEMINI_API_VERSION
 from primer.model.chat import (
     AudioPart,
@@ -41,6 +43,7 @@ from primer.model.embedding import (
 from primer.model.except_ import (
     ConfigError,
     ModelNotFoundError,
+    ProviderTimeoutError,
     UnsupportedContentError,
 )
 from primer.model.provider import (
@@ -245,35 +248,77 @@ class GeminiEmbedder(Embedder):
             },
         )
 
-        async with await self._rate_limiter.acquire(
-            self._rate_limit_key, max_concurrency=self._max_concurrency,
-        ):
-            client = self._get_client()
-            from primer.llm._timeout import _open_with_connect_timeout
-            from primer.model.except_ import ProviderTimeoutError
-            try:
-                resp = await _open_with_connect_timeout(
-                    lambda: client.aio.models.embed_content(
-                        model=model,
-                        contents=texts,
-                        config=embed_config,
-                    ),
-                    self._connect_timeout_seconds,
-                    provider_id=self._provider.id,
-                    model=model,
-                )
-            except ProviderTimeoutError:
-                raise
-            except Exception as exc:
-                err = classify_google_exception(exc)
-                logger.error(
-                    "Gemini embed failed",
-                    extra={
-                        "provider_id": self._provider.id,
-                        "model": model,
-                        "exception": type(exc).__name__,
-                    },
-                )
-                raise err from exc
+        from primer.llm._timeout import _open_with_connect_timeout
 
-        return _translate_response(model, resp)
+        # The row's retry policy, replayed here: no wrapper sits above an
+        # embedder (RetryingLLM is the LLM side's). A concurrency slot is
+        # held ONLY for the attempt itself - released before the backoff
+        # sleep - so a max_concurrency=1 provider can retry on its own
+        # slot.
+        limits = self._provider.limits
+        max_retries = limits.max_retries
+        attempt = 0
+        while True:
+            attempt += 1
+            async with await self._rate_limiter.acquire(
+                self._rate_limit_key, max_concurrency=self._max_concurrency,
+            ):
+                client = self._get_client()
+                try:
+                    resp = await _open_with_connect_timeout(
+                        lambda: client.aio.models.embed_content(
+                            model=model,
+                            contents=texts,
+                            config=embed_config,
+                        ),
+                        self._connect_timeout_seconds,
+                        provider_id=self._provider.id,
+                        model=model,
+                    )
+                except Exception as exc:  # noqa: BLE001 -- classified below
+                    err = (
+                        exc
+                        if isinstance(exc, ProviderTimeoutError)
+                        else classify_google_exception(exc)
+                    )
+                    if not is_retryable(err) or attempt > max_retries:
+                        logger.error(
+                            "Gemini embed failed",
+                            extra={
+                                "provider_id": self._provider.id,
+                                "model": model,
+                                "exception": type(exc).__name__,
+                                "attempt": attempt,
+                            },
+                        )
+                        final = (
+                            _with_attempts_suffix(err, attempt)
+                            if attempt > 1
+                            else err
+                        )
+                        if final is exc:
+                            raise
+                        raise final from exc
+                    # A transport failure (connect, timeout, 5xx, 429):
+                    # replay it. The slot releases on the `async with` exit,
+                    # before the sleep below.
+                    logger.warning(
+                        "Gemini embed hit a transport error; retrying",
+                        extra={
+                            "provider_id": self._provider.id,
+                            "model": model,
+                            "exception": type(err).__name__,
+                            "attempt": attempt,
+                        },
+                    )
+                else:
+                    # No exception: the slot releases on the `async with`
+                    # exit while the response is translated.
+                    return _translate_response(model, resp)
+            await asyncio.sleep(
+                backoff_delay(
+                    attempt,
+                    base=limits.retry_backoff_seconds,
+                    cap=limits.retry_backoff_max_seconds,
+                )
+            )

@@ -141,37 +141,77 @@ class Limits(BaseModel):
         ),
     )
     max_retries: int = Field(
-        default=2,
+        default=3,
         ge=0,
         description=(
             "How many times to replay a stream that failed at the TRANSPORT "
-            "level (connection dropped, timeout, upstream 5xx, or a 429). A "
-            "request the API explicitly rejected -- bad request, unsupported "
-            "content, unknown model, bad credentials -- is never retried, "
-            "because replaying it reproduces the same rejection and only "
-            "delays the error. Retries stop at the first streamed event: "
-            "once output has reached the consumer, re-running the call would "
-            "duplicate tokens a user may already be reading. Set to 0 to "
-            "disable retries for this provider."
+            "level (connection dropped, timeout, upstream 5xx, or a 429). "
+            "With the default of 3, a call makes 4 attempts in all: the "
+            "initial attempt plus 3 retries. A request the API explicitly "
+            "rejected -- bad request, unsupported content, unknown model, "
+            "bad credentials -- is never retried, because replaying it "
+            "reproduces the same rejection and only delays the error. "
+            "Retries stop at the first streamed event: once output has "
+            "reached the consumer, re-running the call would duplicate "
+            "tokens a user may already be reading. Set to 0 to disable "
+            "retries for this provider. The input alias "
+            "``connection_attempts`` (attempts in total, minimum 1) is "
+            "accepted on write and stored as ``max_retries = "
+            "connection_attempts - 1``; it is not a field of its own."
         ),
     )
     retry_backoff_seconds: float = Field(
-        default=0.5,
+        default=1.0,
         ge=0.0,
         description=(
-            "Base delay for the exponential retry backoff. The actual wait is "
-            "jittered across [0, base * 2^(attempt-1)] and capped by "
-            "``retry_backoff_max_seconds``. Jitter is deliberate: when a "
-            "provider rate-limits, every in-flight turn hits the wall at the "
-            "same instant, and an unjittered backoff marches them all back in "
-            "lockstep."
+            "Base delay for the exponential retry backoff. The wait for "
+            "retry n is drawn from "
+            "[0.5 * ceiling, ceiling] where "
+            "``ceiling = min(base * 2^(n-1), retry_backoff_max_seconds)`` "
+            "(equal jitter, ``primer/llm/_retry.py``): the lower half of "
+            "the range is guaranteed, so a retry never fires in a few "
+            "milliseconds during an upstream restart, while the jitter "
+            "still keeps in-flight turns out of lockstep when a provider "
+            "rate-limits them at the same instant."
         ),
     )
     retry_backoff_max_seconds: float = Field(
-        default=8.0,
+        default=16.0,
         ge=0.0,
-        description="Ceiling for one retry backoff wait.",
+        description=(
+            "Ceiling for one retry backoff wait: it caps the ceiling the "
+            "equal-jitter draw [0.5 * ceiling, ceiling] is taken from, so "
+            "no single wait ever exceeds it and no wait is ever shorter "
+            "than half of it."
+        ),
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_connection_attempts_alias(cls, data: object) -> object:
+        # Optional write-path alias: an operator thinking in CONNECTION
+        # ATTEMPTS (initial attempt + retries) may send
+        # ``connection_attempts: N`` (N >= 1) instead of, or alongside,
+        # ``max_retries``. It is erased before field validation, so the
+        # serialized model keeps its exact seven fields (tests pin
+        # ``set(row["limits"])`` to the field set).
+        if not isinstance(data, dict):
+            return data
+        if "connection_attempts" not in data or data["connection_attempts"] is None:
+            return data
+        attempts = data["connection_attempts"]
+        if isinstance(attempts, bool) or not isinstance(attempts, int) or attempts < 1:
+            raise ValueError("connection_attempts must be an integer >= 1")
+        d = dict(data)
+        d.pop("connection_attempts")
+        if d.get("max_retries") is None:
+            d["max_retries"] = attempts - 1
+        elif d["max_retries"] != attempts - 1:
+            raise ValueError(
+                "connection_attempts and max_retries disagree "
+                "(connection_attempts must equal max_retries + 1)"
+            )
+        return d
 
     @model_validator(mode="after")
     def _a_generation_deadline_is_set(self, info: ValidationInfo) -> Limits:

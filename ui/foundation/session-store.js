@@ -106,19 +106,28 @@ function SS_getStore(wid, sid) {
 // Insert a durable record by seq (dedupe, keep sorted). Returns true if the
 // record was new.
 //
-// Tap durable frames name their kind field `class`; REST history records
-// name it `kind` (SA_toTranscript reads rec.kind, so a tap frame that
-// arrives over the tap would map to a blank lifecycle row). When kind is
-// missing but class is present, store a shallow clone with kind set from
-// class - the original is shared with the sidebar/status subscribers and
-// must not be mutated. Records that already carry kind are stored as-is.
+// Tap durable frames name their kind field `class` and their timestamp `ts`;
+// REST history records name them `kind` and `created_at` (SA_toTranscript
+// reads rec.kind and rec.created_at, so a tap frame that arrives over the
+// tap would map to a blank lifecycle row with no timestamp). When kind is
+// missing but class is present, or created_at is missing but ts is present,
+// store a shallow clone with the canonical names - the original is shared
+// with the sidebar/status subscribers and must not be mutated. Records that
+// already carry both are stored as-is.
 function SS_insertRecord(store, rec) {
   var seq = rec && rec.seq;
   if (typeof seq !== "number") return false;
   if (store.records[seq] != null) return false;
   var stored = rec;
-  if (rec.kind == null && rec["class"] != null) {
-    stored = Object.assign({}, rec, { kind: rec["class"] });
+  var needsKind = rec.kind == null && rec["class"] != null;
+  var needsCreatedAt = rec.created_at == null && rec.ts != null;
+  if (needsKind || needsCreatedAt) {
+    stored = Object.assign(
+      {},
+      rec,
+      needsKind ? { kind: rec["class"] } : null,
+      needsCreatedAt ? { created_at: rec.ts } : null
+    );
   }
   store.records[seq] = stored;
   // Keep the array sorted by seq without sorting it again per record (review 8.8: a catch-up of thousands of records was a full sort each): live
@@ -337,6 +346,7 @@ function SS_apply(store, frame) {
         text: "",
         state: "streaming",
         final: false,
+        startedAt: (frame && (frame.ts || frame.created_at)) || new Date().toISOString(),
       };
     }
     SS_markDirty(store, "transcript");
@@ -362,6 +372,7 @@ function SS_apply(store, frame) {
     if (!part && partId) {
       part = store.parts[partId] = {
         kind: frame.kind || "text", text: "", state: "streaming", final: false,
+        startedAt: (frame && (frame.ts || frame.created_at)) || new Date().toISOString(),
       };
     }
     if (part && !part.final) {
@@ -727,6 +738,7 @@ function SS_sendUserMessage(store, text, clientId, attachments) {
     clientId: clientId,
     text: text,
     state: "pending",
+    createdAt: new Date().toISOString(),
   };
   store.optimisticSendPending = clientId;
   // The newest record seen so far: a user_input up to it is history, not this send's (SS_applyRecordStatus).

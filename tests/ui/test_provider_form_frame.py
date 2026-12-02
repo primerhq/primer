@@ -408,18 +408,20 @@ def test_the_hand_off_is_rendered_inside_the_body_the_form_hands_to_the_frame(ct
 
 
 def test_the_framed_limits_show_only_what_the_class_reads(ctx) -> None:
-    """A wizard class whose own pages are not loaded falls back to this form: its limits box is today's three fields, cut to what the class's adapters read
-    (the Hugging Face embedder reads max_concurrency only)."""
+    """A wizard class whose own pages are not loaded falls back to this form: its limits box is the class's fields, cut to what the class's adapters read
+    (the Hugging Face embedder reads max_concurrency only; the OpenAI embedder reads max_concurrency, the connect timeout and the retry/backoff fields,
+    with the connect timeout and max backoff in the fold)."""
     _mount(ctx, plural="embedding_providers", classKey="embedding", kindSelect=True, value={"provider": "huggingface"})
     _serve(ctx, "embedding_providers")
     shown = js(ctx, "MR.findAll('pc-limit:').map(function (n) { return n.props['data-testid']; })")
     assert shown == ["pc-limit:max_concurrency"]
     ctx.eval("setValue('pc-field:type', 'openai')")
     shown = js(ctx, "MR.findAll('pc-limit:').map(function (n) { return n.props['data-testid']; })")
-    assert shown == ["pc-limit:max_concurrency"], "connect timeout sits in the fold"
+    assert shown == ["pc-limit:max_concurrency", "pc-limit:max_retries", "pc-limit:retry_backoff_seconds"], "connect timeout and max backoff sit in the fold"
     ctx.eval("MR.click('pc-limits-more:toggle')")
     shown = js(ctx, "MR.findAll('pc-limit:').map(function (n) { return n.props['data-testid']; })")
-    assert shown == ["pc-limit:max_concurrency", "pc-limit:connect_timeout_seconds"]
+    assert shown == ["pc-limit:max_concurrency", "pc-limit:max_retries", "pc-limit:retry_backoff_seconds",
+                     "pc-limit:connect_timeout_seconds", "pc-limit:retry_backoff_max_seconds"]
 
 
 def test_a_limits_problem_holds_the_submit(ctx) -> None:

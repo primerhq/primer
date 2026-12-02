@@ -7,6 +7,7 @@ import logging
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 import pytest
 from pydantic import SecretStr
 
@@ -28,8 +29,10 @@ from primer.model.embedding import (
 )
 from primer.model.except_ import (
     AuthenticationError,
+    BadRequestError,
     ConfigError,
     ModelNotFoundError,
+    NetworkError,
     UnsupportedContentError,
 )
 from primer.model.provider import (
@@ -46,7 +49,14 @@ def _make_provider(
     api_key: str = "api-key-test",
     models: list[str] | None = None,
     max_concurrency: int = 4,
+    max_retries: int | None = None,
+    **limits_overrides: object,
 ) -> EmbeddingProvider:
+    limits: dict = {
+        "max_concurrency": max_concurrency,
+        **({"max_retries": max_retries} if max_retries is not None else {}),
+        **limits_overrides,
+    }
     return EmbeddingProvider(
         id="gemini-emb-default",
         provider=EmbeddingProviderType.GEMINI,
@@ -55,7 +65,7 @@ def _make_provider(
             for name in (models or ["text-embedding-004"])
         ],
         config=GoogleConfig(api_key=SecretStr(api_key)),
-        limits=Limits(max_concurrency=max_concurrency),
+        limits=Limits(**limits),
     )
 
 
@@ -365,6 +375,135 @@ class TestConcurrency:
 
         await asyncio.gather(consume(), consume(), consume())
         assert peak == 1
+
+
+class TestRetryPolicy:
+    """The row's ``max_retries`` is the ONLY retry policy: ``embed`` replays
+    a transport failure with the row's backoff, and the concurrency slot is
+    held ONLY for the attempt itself, so a ``max_concurrency=1`` provider
+    can retry on its own slot."""
+
+    @staticmethod
+    def _record_sleeps(monkeypatch: pytest.MonkeyPatch) -> list:
+        """Swap the module's asyncio for a sleep recorder (the module uses
+        asyncio for the backoff sleep only)."""
+        delays: list[float] = []
+
+        class _Sleep:
+            @staticmethod
+            async def sleep(seconds: float) -> None:
+                delays.append(seconds)
+
+        monkeypatch.setattr("primer.embedder.gemini.asyncio", _Sleep)
+        return delays
+
+    @staticmethod
+    def _api_error(code: int):
+        from google.genai import errors as gerrors
+
+        return gerrors.APIError(
+            code, {"error": {"code": code, "message": "x", "status": "TEST"}}
+        )
+
+    async def test_a_transport_error_is_replayed_per_max_retries(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """max_concurrency=1: the slot releases across each backoff sleep, so
+        the retry is the one that succeeds."""
+        provider = _make_provider(models=["m1"], max_concurrency=1, max_retries=2)
+        embedder = GeminiEmbedder(provider)
+        _, instance = _patched_client(monkeypatch)
+        self._record_sleeps(monkeypatch)
+        instance.aio.models.embed_content.side_effect = [
+            httpx.ConnectError("connection refused"),
+            httpx.ConnectError("connection refused"),
+            _ok_response(),
+        ]
+
+        out = await embedder.embed(model="m1", inputs=[TextPart(text="hi")])
+
+        assert instance.aio.models.embed_content.call_count == 3
+        assert out.model == "m1"
+
+    async def test_a_5xx_is_replayed(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        provider = _make_provider(models=["m1"], max_concurrency=1, max_retries=1)
+        embedder = GeminiEmbedder(provider)
+        _, instance = _patched_client(monkeypatch)
+        self._record_sleeps(monkeypatch)
+        instance.aio.models.embed_content.side_effect = [
+            self._api_error(503),
+            _ok_response(),
+        ]
+
+        out = await embedder.embed(model="m1", inputs=[TextPart(text="hi")])
+
+        assert instance.aio.models.embed_content.call_count == 2
+        assert out.model == "m1"
+
+    async def test_a_persistent_transport_error_is_classified_after_every_attempt(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        provider = _make_provider(models=["m1"], max_concurrency=1, max_retries=2)
+        embedder = GeminiEmbedder(provider)
+        _, instance = _patched_client(monkeypatch)
+        self._record_sleeps(monkeypatch)
+        instance.aio.models.embed_content.side_effect = httpx.ConnectError(
+            "connection refused"
+        )
+
+        with pytest.raises(NetworkError) as info:
+            await embedder.embed(model="m1", inputs=[TextPart(text="hi")])
+
+        assert instance.aio.models.embed_content.call_count == 3
+        assert info.value.code == "network_error"
+        assert "after 3 attempts" in info.value.message
+        assert isinstance(info.value.__cause__, httpx.ConnectError)
+
+    async def test_a_rejection_is_not_replayed(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """BadRequestError and AuthenticationError are API answers: one attempt
+        only."""
+        for exc, expected in [
+            (self._api_error(400), BadRequestError),
+            (self._api_error(401), AuthenticationError),
+        ]:
+            provider = _make_provider(models=["m1"], max_concurrency=1, max_retries=3)
+            embedder = GeminiEmbedder(provider)
+            _, instance = _patched_client(monkeypatch)
+            sleeps = self._record_sleeps(monkeypatch)
+            instance.aio.models.embed_content.side_effect = exc
+
+            with pytest.raises(expected):
+                await embedder.embed(model="m1", inputs=[TextPart(text="hi")])
+
+            assert instance.aio.models.embed_content.call_count == 1
+            assert sleeps == []
+
+    async def test_the_backoff_follows_the_rows_limits(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The sleeps are the shared equal-jitter draw [0.5 * ceiling,
+        ceiling] with ceiling = min(base * 2^(n-1), cap)."""
+        provider = _make_provider(
+            models=["m1"], max_concurrency=1, max_retries=2,
+            retry_backoff_seconds=1.0, retry_backoff_max_seconds=4.0,
+        )
+        embedder = GeminiEmbedder(provider)
+        _, instance = _patched_client(monkeypatch)
+        sleeps = self._record_sleeps(monkeypatch)
+        instance.aio.models.embed_content.side_effect = [
+            httpx.ConnectError("connection refused"),
+            httpx.ConnectError("connection refused"),
+            _ok_response(),
+        ]
+
+        await embedder.embed(model="m1", inputs=[TextPart(text="hi")])
+
+        assert len(sleeps) == 2
+        for n, delay in enumerate(sleeps, start=1):
+            ceiling = min(1.0 * 2 ** (n - 1), 4.0)
+            assert 0.5 * ceiling <= delay <= ceiling, (n, delay)
 
 
 class TestPackageReexport:

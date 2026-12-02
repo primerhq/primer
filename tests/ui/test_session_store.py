@@ -1089,3 +1089,124 @@ def test_a_terminal_that_is_not_the_newest_record_leaves_the_live_parts_alone() 
         """
     ))
     assert out == {"final": False, "state": "streaming"}, out
+
+
+# ---- tap frame ts -> created_at normalization (message timestamps) ---------------------------------------
+
+ADAPTER = ROOT / "ui" / "components" / "session-adapter.jsx"
+
+
+def _ctx_with_adapter() -> "py_mini_racer.MiniRacer":
+    """The store plus the REAL record->transcript adapter (SA_toTranscript)
+    in one context, so the tap-shaped record is asserted through the
+    transcript row it becomes, not just the stored clone."""
+    ctx = _ctx()
+    ctx.eval(ADAPTER.read_text(encoding="utf-8"))
+    return ctx
+
+
+def test_a_live_tap_frame_inserted_via_ss_insertrecord_carries_its_ts_to_the_transcript() -> None:
+    """A live tap frame names its kind `class` and its timestamp `ts` (a REST
+    history record names them `kind`/`created_at`): the store normalizes both
+    on insert, so the record SA_toTranscript reads carries the frame's own
+    time - and a raw tap frame passed straight to SA_toTranscript (rec.ts)
+    keeps it too."""
+    ctx = _ctx_with_adapter()
+    out = json.loads(ctx.eval(
+        """
+        (function () {
+          var s = SS_getStore("w1", "s-tap");
+          var rec = {seq: 1, "class": "user_input", ts: "2026-12-01T13:48:43Z",
+                     payload: {text: "hi"}};
+          var inserted = SS_insertRecord(s, rec);
+          var stored = s.recordsBySeq[0];
+          var viaStore = window.SA_toTranscript([stored], {id: "s-tap"});
+          var viaRaw = window.SA_toTranscript([rec], {id: "s-tap"});
+          return JSON.stringify({
+            inserted: inserted,
+            storedKind: stored.kind,
+            storedCreatedAt: stored.created_at,
+            rawUntouched: rec.created_at === undefined && rec.kind === undefined,
+            storeCreatedAt: viaStore[0] && viaStore[0].createdAt,
+            rawCreatedAt: viaRaw[0] && viaRaw[0].createdAt
+          });
+        })()
+        """
+    ))
+    assert out["inserted"] is True
+    assert out["storedKind"] == "user_input"
+    assert out["storedCreatedAt"] == "2026-12-01T13:48:43Z"
+    assert out["rawUntouched"] is True, "the frame is shared with other subscribers: clone it, do not mutate it"
+    assert out["storeCreatedAt"] == "2026-12-01T13:48:43Z"
+    assert out["rawCreatedAt"] == "2026-12-01T13:48:43Z"
+
+
+def test_an_earlier_record_lacking_created_at_stays_blank_and_a_later_one_keeps_its_own() -> None:
+    """The normalization is per record: a record with no ts and no created_at
+    (an old log line) stays blank, and a later tap frame stamps only itself -
+    SA_toTranscript reads each record's own field."""
+    ctx = _ctx_with_adapter()
+    out = json.loads(ctx.eval(
+        """
+        (function () {
+          var s = SS_getStore("w1", "s-mixed");
+          SS_insertRecord(s, {seq: 1, kind: "user_input", payload: {text: "old"}});
+          SS_insertRecord(s, {seq: 2, "class": "user_input", ts: "2026-12-01T13:49:00Z", payload: {text: "new"}});
+          var rows = window.SA_toTranscript(s.recordsBySeq, {id: "s-mixed"});
+          return JSON.stringify({
+            first: rows[0] && rows[0].createdAt,
+            second: rows[1] && rows[1].createdAt
+          });
+        })()
+        """
+    ))
+    assert out["first"] is None
+    assert out["second"] == "2026-12-01T13:49:00Z"
+
+
+def test_live_parts_stamp_started_at_from_the_first_frame() -> None:
+    """A live text/reasoning part records when it STARTED streaming (the frame's
+    ts/created_at when it carries one, else the client clock at first sight):
+    the session document draws it as the row's createdAt before the durable
+    record lands, and a part that starts without a frame ts falls back to the
+    clock rather than to no time."""
+    ctx = _ctx()
+    out = json.loads(ctx.eval(
+        """
+        (function () {
+          var s = SS_getStore("w1", "s-parts");
+          SS_apply(s, {class: "part_start", session_id: "s-parts", part_id: "n1:text", kind: "text", ts: "2026-12-01T13:48:44Z"});
+          SS_apply(s, {class: "text_delta", session_id: "s-parts", part_id: "n1:text", delta: "hi"});
+          SS_apply(s, {class: "part_start", session_id: "s-parts", part_id: "n2:text", kind: "text"});
+          var withTs = s.parts["n1:text"];
+          var withoutTs = s.parts["n2:text"];
+          return JSON.stringify({
+            fromFrame: withTs && withTs.startedAt === "2026-12-01T13:48:44Z",
+            clockStamp: !!(withoutTs && withoutTs.startedAt) && !isNaN(Date.parse(withoutTs.startedAt))
+          });
+        })()
+        """
+    ))
+    assert out == {"fromFrame": True, "clockStamp": True}, out
+
+
+def test_optimistic_pending_sends_carry_a_created_at() -> None:
+    """The optimistic row a send appends BEFORE the POST stamps the client
+    time, so the pending user message shows when it was sent (the server's
+    user_input record supersedes it with its own time on reconcile)."""
+    ctx = _ctx()
+    out = json.loads(ctx.eval(
+        """
+        (function () {
+          window.primerApi = { apiFetch: function () { return Promise.resolve({}); } };
+          var s = SS_getStore("w1", "s-opt");
+          SS_sendUserMessage(s, "hello", "c1", null);
+          var opt = s.optimistic["c1"];
+          return JSON.stringify({
+            state: opt && opt.state,
+            created: !!(opt && opt.createdAt) && !isNaN(Date.parse(opt.createdAt))
+          });
+        })()
+        """
+    ))
+    assert out == {"state": "pending", "created": True}, out

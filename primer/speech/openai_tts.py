@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import random
 from collections.abc import AsyncIterator
 
 import httpx
@@ -24,6 +23,7 @@ from openai import AsyncOpenAI
 
 from primer.int.coordinator import RateLimiter
 from primer.int.tts import TTS
+from primer.llm._retry import backoff_delay
 from primer.model.except_ import ConfigError
 from primer.model.provider import (
     TextToSpeechProvider,
@@ -140,15 +140,14 @@ class OpenAITTS(TTS):
                     if not replayable:
                         yield speech_error_from_exception(exc, self._provider)
                         return
-                    await asyncio.sleep(
-                        random.uniform(
-                            0.0,
-                            min(
-                                limits.retry_backoff_seconds * (2 ** attempt),
-                                limits.retry_backoff_max_seconds,
-                            ),
-                        )
-                    )
+                    # The shared equal-jitter backoff (primer/llm/_retry.py,
+                    # the same draw OpenAIASR sleeps): [0.5 * ceiling,
+                    # ceiling], capped by the row's max backoff.
+                    await asyncio.sleep(backoff_delay(
+                        attempt + 1,
+                        base=limits.retry_backoff_seconds,
+                        cap=limits.retry_backoff_max_seconds,
+                    ))
 
     async def aclose(self) -> None:
         if self._client is not None:

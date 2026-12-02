@@ -560,7 +560,10 @@ function SA_toTranscript(records, session) {
           ? SA_canvasChipLabel(rec)
           : SA_rowText(rec),
       payload: rec.payload || {},
-      createdAt: rec.created_at,
+      // created_at for a REST history record, ts for a raw tap frame (the
+      // store normalizes the latter on insert, but a frame passed straight
+      // to the adapter - a test or a future caller - keeps its time too).
+      createdAt: rec.created_at || rec.ts || null,
       bare: bare,
     };
     out.push(row);

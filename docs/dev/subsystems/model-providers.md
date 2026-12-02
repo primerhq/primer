@@ -149,11 +149,11 @@ Nine LLM backends ship today (`primer/model/provider.py` `LLMProviderType`): `op
 | `request_timeout_seconds` | `float \| None` | `300.0` | Per-event inactivity (stall) timeout for LLM streaming calls. If no event arrives within this window the stream is aborted with `ProviderTimeoutError`. `None` disables it. See section 9 for enforcement details. |
 | `connect_timeout_seconds` | `float \| None` | `None` | Bound on ESTABLISHING the response after a concurrency slot is acquired (opening the stream; on a JIT backend a cold model load). `None` never aborts a slow cold load. Honoured by the LLM and embedding adapters that open a network request; not applicable to local backends. |
 | `total_timeout_seconds` | `float \| None` | `None` | Wall-clock ceiling for ONE full streamed generation, measured from the first wait after the stream opens: the runaway-generation backstop the per-event stall timeout cannot see. `None` sets no ceiling. The three timeouts compose: `connect_timeout_seconds` bounds opening the stream, `request_timeout_seconds` bounds each gap between events, this bounds the whole generation. |
-| `max_retries` | `int` | `2` | How many times a failed stream is replayed. Retried: transport failures (connection dropped, timeout, upstream 5xx) and 429 rate-limits, the one explicit API answer whose remedy is wait-and-retry (`RateLimitError` is deliberately in `RETRYABLE`, `primer/llm/_retry.py`). Never retried: any other explicit API rejection (bad request, unsupported content, unknown model, bad credentials). Retries stop at the first streamed event. `0` disables retries. |
-| `retry_backoff_seconds` | `float` | `0.5` | Base delay of the exponential retry backoff: the actual wait is jittered across `[0, base * 2^(attempt-1)]` and capped by `retry_backoff_max_seconds`. |
-| `retry_backoff_max_seconds` | `float` | `8.0` | Ceiling for one retry backoff wait. |
+| `max_retries` | `int` | `3` | How many times a failed stream is replayed. Retried: transport failures (connection dropped, timeout, upstream 5xx) and 429 rate-limits, the one explicit API answer whose remedy is wait-and-retry (`RateLimitError` is deliberately in `RETRYABLE`, `primer/llm/_retry.py`). Never retried: any other explicit API rejection (bad request, unsupported content, unknown model, bad credentials). Retries stop at the first streamed event. `0` disables retries. |
+| `retry_backoff_seconds` | `float` | `1.0` | Base delay of the exponential retry backoff: the actual wait is equal jitter - `random.uniform(0.5 * ceiling, ceiling)` with `ceiling = min(base * 2^(attempt-1), retry_backoff_max_seconds)` (`primer/llm/_retry.backoff_delay`) - so the first wait is at least half the base (a retry is never instant) and a capped ceiling keeps waiting at least half the cap. A zero ceiling waits zero. |
+| `retry_backoff_max_seconds` | `float` | `16.0` | Ceiling for one retry backoff wait. |
 
-A write refuses a `Limits` with BOTH `request_timeout_seconds` and `total_timeout_seconds` at `None` ("at least one generation deadline must be set"); the read path is tolerant, so a row stored before the rule stays readable.
+A write refuses a `Limits` with BOTH `request_timeout_seconds` and `total_timeout_seconds` at `None` ("at least one generation deadline must be set"); the read path is tolerant, so a row stored before the rule stays readable. The row also accepts `connection_attempts` as an INPUT ALIAS for the retry budget (an integer of at least 1, the TOTAL number of attempts the loop makes: `max_retries = connection_attempts - 1`, so `connection_attempts: 1` means a single attempt with no retry). The alias is input-only: a stored row keeps its canonical `max_retries` field and `model_dump` still holds exactly the seven fields above, and a body that sends both `connection_attempts` and `max_retries` must agree (the validator derives the missing one from the other and refuses a conflict) - `max_retries` is the field a consumer of the stored row always reads. The console provider forms (`ui/components/providers/register-common.jsx`) expose `max_retries`, `retry_backoff_seconds` and `retry_backoff_max_seconds` across every network-backed provider class (`llm`, `agent_runtime`, `embedding:openai`, `embedding:gemini`, `stt` and `tts`).
 
 ### Provider entities
 
@@ -577,8 +577,27 @@ replays a stream that failed at the TRANSPORT level (`NetworkError`,
 one the API explicitly rejected, because that reproduces the same rejection
 and only delays the error. Retries stop at the first streamed event: once
 output has reached the consumer, re-running would duplicate tokens.
-Backoff is exponential with full jitter, tuned by `Limits.max_retries` /
-`retry_backoff_seconds` / `retry_backoff_max_seconds`.
+Backoff is exponential with equal jitter (the `n`th attempt waits uniformly
+in `[0.5 * ceiling, ceiling]`, `ceiling = min(base * 2^(n-1), retry_backoff_max_seconds)`,
+`primer/llm/_retry.backoff_delay`), tuned by `Limits.max_retries` /
+`retry_backoff_seconds` / `retry_backoff_max_seconds` (defaults: 3 retries,
+a 1.0 s base, a 16.0 s cap). An exhausted stream says so: `stream_with_retry`
+appends "(after N attempts)" to the error it finally raises or yields (a
+`PrimerError` is rebuilt with its `code`, `status_code` and `cause` intact,
+so the C-024 resting and the session log read the same words), and a stream
+that made a single attempt keeps the bare message.
+
+The non-LLM transports use the same budget and the same shape. `OpenAIEmbedder`
+and `GeminiEmbedder` build their SDK clients without SDK-internal retries (`max_retries=0` on `AsyncOpenAI`) and own the
+retry loop in `embed` (`primer/embedder/openai.py`, `primer/embedder/gemini.py`):
+a transport failure (`NetworkError`, `ProviderTimeoutError`, `ServerError` 5xx, or a 429 `RateLimitError`) before a result is replayed
+with the provider's own `backoff_delay`, at most `max_retries` times, and an
+explicit API refusal (`BadRequestError`, `AuthenticationError`, `ModelNotFoundError`, `UnsupportedContentError`) is
+never replayed. The rate-limiter slot is released BEFORE each retry wait, so a
+single-slot provider can still back off and retry instead of holding its one
+slot open the whole time. `OpenAITTS` matches its ASR sibling (`OpenAIASR`):
+the SDK client is `max_retries=0`, `synthesize` owns the loop before the first yielded chunk, and transport
+failures replay through the shared `backoff_delay`.
 
 `aggregated` is excluded deliberately: it already fails over across
 members, and wrapping it would retry the whole pool before trying the next

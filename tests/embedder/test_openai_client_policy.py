@@ -1,4 +1,4 @@
-"""CV-2: the OpenAI embedder's SDK client follows the row's retry and timeout policy, not the SDK defaults (2 retries, 600 s)."""
+"""CV-2: the OpenAI embedder's SDK client follows the row's timeout policy, and the SDK itself never retries: the adapter's own loop (``OpenAIEmbedder.embed``) owns the row's ``max_retries``."""
 
 from __future__ import annotations
 
@@ -18,10 +18,16 @@ def _row(**limits) -> EmbeddingProvider:
     )
 
 
-def test_the_client_retries_as_the_row_says():
+def test_the_client_never_retries_on_its_own():
+    """The client is built with ``max_retries=0`` whatever the row says: the
+    row's ``max_retries`` is replayed by ``embed`` itself (with the slot
+    released across the backoff), and a second retry policy inside the SDK
+    would multiply the attempts (the TTS W50 finding)."""
     assert OpenAIEmbedder(_row(max_retries=0))._get_client().max_retries == 0
-    assert OpenAIEmbedder(_row(max_retries=5))._get_client().max_retries == 5
-    assert OpenAIEmbedder(_row())._get_client().max_retries == 2, "the row's default (2) is still 2, now as the row's own value"
+    assert OpenAIEmbedder(_row(max_retries=5))._get_client().max_retries == 0
+    assert OpenAIEmbedder(_row())._get_client().max_retries == 0, (
+        "the adapter owns the row's retry policy; the SDK is never the second one"
+    )
 
 
 def test_the_client_reads_for_the_rows_request_timeout():

@@ -71,14 +71,21 @@ def is_retryable(exc: BaseException) -> bool:
 
 
 def backoff_delay(attempt: int, *, base: float, cap: float) -> float:
-    """Exponential backoff with full jitter. ``attempt`` is 1-indexed.
+    """Exponential backoff with EQUAL jitter. ``attempt`` is 1-indexed.
 
-    Jitter matters more here than in the worker's lease backoff: when a
-    provider rate-limits, every in-flight turn hits the wall at the same
+    The draw is uniform over ``[0.5 * ceiling, ceiling]`` where
+    ``ceiling = min(base * 2^(attempt-1), cap)``. The guaranteed lower half
+    is the point: a full-jitter draw can land near zero, and a near-zero
+    retry burst once exhausted every attempt in under a second during an
+    upstream restart before the endpoint was back. The jitter above the
+    floor still matters here more than in the worker's lease backoff: when
+    a provider rate-limits, every in-flight turn hits the wall at the same
     instant, and an unjittered backoff marches them all back in lockstep.
     """
     ceiling = min(base * (2 ** (attempt - 1)), cap)
-    return random.uniform(0.0, ceiling)
+    if ceiling <= 0:
+        return 0.0
+    return random.uniform(0.5 * ceiling, ceiling)
 
 
 async def stream_with_retry(
@@ -112,6 +119,19 @@ async def stream_with_retry(
                     break
             except Exception as exc:  # noqa: BLE001 -- classified below
                 if not is_retryable(exc) or attempt > max_retries:
+                    if (
+                        isinstance(exc, PrimerError)
+                        and attempt > 1
+                        and attempt > max_retries
+                    ):
+                        # Retries spent: say so on the error itself
+                        # (_with_attempts_suffix), and when the message
+                        # needed the suffix the rebuilt error is raised
+                        # from the ORIGINAL cause so the traceback and the
+                        # SDK exception behind the classification survive.
+                        rebuilt = _with_attempts_suffix(exc, attempt)
+                        if rebuilt is not exc:
+                            raise rebuilt from exc.__cause__
                     raise
                 await _aclose(agen)
                 await _pause(exc, attempt, provider_id, provider_kind,
@@ -134,6 +154,22 @@ async def stream_with_retry(
                              base_backoff_seconds, max_backoff_seconds, sleep)
                 continue
 
+            # Retries spent on a transport failure that never produced output:
+            # say so on the error itself, so an operator reading the message
+            # knows every connection attempt already failed, not just one.
+            if (
+                isinstance(first, ChatError)
+                and getattr(first, "fatal", False)
+                and getattr(first, "code", None) in _RETRYABLE_CODES
+                and attempt > max_retries
+                and attempt > 1
+            ):
+                first = first.model_copy(
+                    update={
+                        "message": f"{first.message} (after {attempt} attempts)"
+                    }
+                )
+
             # Committed: forward the first event, then the rest verbatim. Any
             # failure from here is the consumer's to see -- retrying would
             # duplicate output already delivered.
@@ -143,6 +179,25 @@ async def stream_with_retry(
             return
         finally:
             await _aclose(agen)
+
+
+def _with_attempts_suffix(exc: PrimerError, attempt: int) -> PrimerError:
+    """Return ``exc`` with ``(after N attempts)`` in its message.
+
+    A rebuild only when the suffix is not already there (a classifier or
+    adapter may have added it); otherwise ``exc`` itself is returned
+    unchanged and the caller re-raises it as-is. The rebuild preserves the
+    code, status and cause so the error surface is otherwise untouched.
+    """
+    suffix = f"after {attempt} attempts"
+    if suffix in exc.message:
+        return exc
+    return type(exc)(
+        f"{exc.message} (after {attempt} attempts)",
+        code=exc.code,
+        status_code=exc.status_code,
+        cause=exc.cause,
+    )
 
 
 async def _aclose(agen: AsyncIterator[StreamEvent]) -> None:
