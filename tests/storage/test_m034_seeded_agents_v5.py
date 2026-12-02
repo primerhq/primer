@@ -6,7 +6,9 @@ the agents or sessions the plan names in it; the bookkeeper flow: survey
 every readable workspace and its sessions' running/parked state via
 ``list_workspaces`` + ``find_sessions``), each pointing at its wiki runbook.
 The other four seeded agents were unchanged in v5 proper; the tool-runner's
-call_tool sentence now names the scoped id. Rows are written as each earlier
+call_tool sentence now names the scoped id, and the operator's core-kit
+paragraph and the tool-runner's call paragraph now name ``search_tools`` as
+the discovery step before ``describe_tool``. Rows are written as each earlier
 build seeded them (the freezes in ``primer.bootstrap.seeded_agents_v1``, now
 including v4) and the upgrade runs through ``run_migrations`` from the
 schema version a deployed install was at, so the tests cover the chain an
@@ -147,7 +149,7 @@ async def test_v5_carries_the_moderator_and_bookkeeper_role_text(provider):
         assert row.description == v4.description, agent_id
     row, v4 = await agents.get("tool-runner"), SEEDED_AGENTS_V4["tool-runner"]
     assert [a for a, b in zip(row.system_prompt, v4.system_prompt) if a != b] == [
-        "Then call system__call_tool with the chosen tool's scoped id and arguments. describe_tool shows a tool's arguments before you commit to a call. Never guess a tool id you have not seen in the wiki, and for a documented flow never explore the raw REST API or probe the database for the mechanism.",
+        "When you do not know which tool does the job, search_tools finds it from a few words; then call system__call_tool with the chosen tool's scoped id and arguments. describe_tool shows a tool's arguments before you commit to a call. Never guess a tool id you have not seen in the wiki, and for a documented flow never explore the raw REST API or probe the database for the mechanism.",
     ]
     assert row.description == v4.description
 

@@ -30,6 +30,7 @@ an exhaustive count (some tools depend on optional build dependencies):
 * ``list_toolset_tools`` — enumerate the tools a toolset exposes.
 * ``call_tool`` — meta-dispatch: invoke any tool from any toolset.
 * ``describe_tool`` - one tool's schema, role, live approval gate and a call example.
+* ``search_tools`` - rank the whole tool catalogue for a few query words (the discovery first step).
 * Collection extras — ``list_collection_documents``,
   ``find_collection_documents_by_meta``, ``search_collection``,
   ``refresh_collection``.
@@ -241,6 +242,7 @@ from primer.toolset._system_crud import (
     _toolset_auth_status_tool,
     _call_tool_tool,
     _describe_tool_tool,
+    _search_tools_tool,
     _collection_extras,
     _MoveDocumentArgs,
     _ProviderIdArgs,
@@ -1369,6 +1371,10 @@ def build_system_toolset(
     registry[name] = entry
     # describe_tool reports the LIVE gate, so it reads the same resolver the meta-dispatch gate does (one cache, one /invalidate).
     name, entry = _describe_tool_tool(provider_registry, approval_resolver)
+    registry[name] = entry
+    # search_tools ranks the whole catalogue for a query (the discovery first step the seeded prompts name):
+    # it reads the same catalogue describe_tool reads, so no second provider path.
+    name, entry = _search_tools_tool(provider_registry)
     registry[name] = entry
     # wiki_read and wiki_search read and search the platform wiki (the system
     # collection, task 11): user-role and non-pausing, part of the core kit

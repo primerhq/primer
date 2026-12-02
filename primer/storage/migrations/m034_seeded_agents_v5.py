@@ -7,8 +7,10 @@ every readable workspace and its sessions' running/parked state via
 ``list_workspaces`` + ``find_sessions``), each pointing at its wiki runbook
 (``runbooks/moderate-a-request``, ``runbooks/workspace-status``). The other
 four seeded agents were unchanged in v5 proper; the tool-runner's call_tool
-sentence now names the scoped id, and the builder's gate sentence now says
-a write may be gated only when the operator enabled its policy, so their
+sentence now names the scoped id, the builder's gate sentence now says a
+write may be gated only when the operator enabled its policy, and the
+operator's core-kit paragraph and the tool-runner's call paragraph now name
+``search_tools`` as the discovery step before ``describe_tool``, so their
 rows move to the current one like any unedited row. A row that still equals
 a previously shipped
 definition (the freezes in ``primer.bootstrap.seeded_agents_v1``, now

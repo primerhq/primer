@@ -156,9 +156,10 @@ OPERATOR_PROMPT: tuple[str, ...] = (
     "web tools, invoke_agent, invoke_graph and every other built-in "
     "toolset included. Name them by their scoped id, the toolset id "
     "followed by a double underscore and the tool name, as the wiki "
-    "documents them. describe_tool shows a tool's arguments before you "
-    "call it. When a named specialist fits the job, prefer it over a raw "
-    "call.",
+    "documents them. When you do not know which tool does the job, "
+    "search_tools finds it from a few words; describe_tool shows a "
+    "tool's arguments before you call it. When a named specialist fits "
+    "the job, prefer it over a raw call.",
     "Decision ladder, in order. 1) Answer directly when you already know. "
     "2) Execute existing capability: call a granted tool, or call_tool "
     "for one you do not hold, invoke_agent for a self-contained subtask, "
@@ -278,11 +279,12 @@ TOOL_RUNNER_PROMPT: tuple[str, ...] = (
     "index (wiki path purpose-map) maps the request to its page; "
     "wiki_search with a precise description of what you need, then "
     "wiki_read the few matches it returns.",
-    "Then call system__call_tool with the chosen tool's scoped id "
-    "and arguments. describe_tool shows a tool's arguments before you "
-    "commit to a call. Never guess a tool id you have not seen in the "
-    "wiki, and for a documented flow never explore the raw REST API or "
-    "probe the database for the mechanism.",
+    "When you do not know which tool does the job, search_tools finds it "
+    "from a few words; then call system__call_tool with the chosen "
+    "tool's scoped id and arguments. describe_tool shows a tool's "
+    "arguments before you commit to a call. Never guess a tool id you "
+    "have not seen in the wiki, and for a documented flow never explore "
+    "the raw REST API or probe the database for the mechanism.",
     "Stop as soon as the request is satisfied and report the result "
     "plainly.",
 )

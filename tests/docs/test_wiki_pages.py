@@ -229,6 +229,12 @@ _RETIRED_NAMES = ("_internal_ai_docs", "_internal_agents", "_internal_graphs", "
                   "_internal_collections", "search_ai_docs", "search_tools", "search_agents",
                   "search_graphs", "search_collections")
 
+# The new system tool ``search_tools`` (the discovery first step) reuses the retired ``search`` toolset's wire name under
+# the ``system`` scope. Its scoped id ``system__search_tools`` and its reference path ``reference/tools/system/search_tools``
+# are the live tool, not the retired one, so scrub those two spellings before the retired-name scan; a bare ``search_tools``
+# (in prose or as the retired ``search__search_tools``) still fails the guard.
+_NEW_SEARCH_TOOL_SPELLINGS = re.compile(r"system__search_tools|reference/tools/system/search_tools")
+
 
 def _source_pages():
     return {path: page for path, page in PAGES.items() if page.kind in ("guide", "section", "toc")}
@@ -237,7 +243,7 @@ def _source_pages():
 def test_the_retired_notation_and_names_are_gone():
     hits: list[str] = []
     for path, page in sorted(_source_pages().items()):
-        body = page.body
+        body = _NEW_SEARCH_TOOL_SPELLINGS.sub("", page.body)
         hits += [f"{path}: {toolset}::{name}" for toolset, name in _RETIRED_TOOL_RE.findall(body)]
         hits += [f"{path}: {name}" for name in _RETIRED_NAMES if re.search(rf"\b{re.escape(name)}\b", body)]
     assert hits == []

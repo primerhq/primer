@@ -20,7 +20,7 @@ import asyncio
 import logging
 from collections import Counter
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 
 from primer.access.person import person_from_request
 from primer.access.policy import catalogue_predicate, level_of
@@ -38,7 +38,7 @@ from primer.mcp.exposure import ExposureDeps, get_exposure
 from primer.mcp.safety import is_exposable
 from primer.model.chat import tool_catalogue_flags
 from primer.model.storage import OffsetPage
-from primer.toolset.tool_catalog import default_gate
+from primer.toolset.tool_catalog import default_gate, search_tool_document, search_tool_entries
 
 logger = logging.getLogger(__name__)
 
@@ -231,6 +231,36 @@ async def list_tools(
         counts = Counter(row.state for row in projection)
         result["coverage_counts"] = {"operations": len(projection), **counts}
     return result
+
+
+@tools_router.get(
+    "/tools/search",
+    summary="Rank the tools whose call name or description carries the query words",
+    responses=common_responses(500),
+)
+@route_tool(mapping_state="curated", curated_tool_ids=("system__search_tools",))
+async def search_tools(
+    request: Request,
+    q: str = Query(..., min_length=1, max_length=200, description="Words to match (plain words, no regex)"),
+    limit: int = Query(default=10, ge=1, le=50),
+    registry: ProviderRegistry = Depends(get_provider_registry),
+) -> dict:
+    """The curated mapping of ``system__search_tools``: the tool's own answer over the live catalogue.
+
+    Each query word is matched against the tools' call names
+    (``<toolset>__<tool>`` split on ``_``, weight 3) and descriptions
+    (weight 1), with a plural word also tried as singular; the zero-score
+    tools are dropped and the rest ranked by score, then call name. The
+    body is ``{"tools": [...], "total": <matches before the limit>}`` with
+    the same rows the tool returns (scoped id, one-sentence summary,
+    required_role, pauses_turn, needs_workspace). A query outside 1..200
+    characters is a 422, as the argument model's own bounds say.
+    """
+    matched = await search_tool_entries(registry, q)
+    return {
+        "tools": [search_tool_document(entry) for entry in matched[:limit]],
+        "total": len(matched),
+    }
 
 
 __all__ = ["tools_router"]

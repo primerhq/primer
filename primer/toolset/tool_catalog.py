@@ -29,9 +29,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from primer.agent.tool_schemas import LIST_TIMEOUT_S, WORKSPACE_TOOL_ARGS, WORKSPACE_TOOLSET
 from primer.int.toolset import ToolsetProvider
@@ -234,6 +235,85 @@ async def find_tool_entry(
     return next((entry for entry in entries if entry.tool.id == tool_name), None)
 
 
+def _first_sentence(text: str) -> str:
+    """The first sentence of a tool's description (the ``search_tools`` summary).
+
+    A rendered description opens with the purpose, which is one sentence: the cut is the first period followed by a space or a line break (purpose and
+    when are joined with a blank line, not a space).
+    """
+    text = (text or "").strip()
+    for i, char in enumerate(text):
+        if char == "." and i + 1 < len(text) and text[i + 1] in " \n":
+            return text[: i + 1].strip()
+    return text
+
+
+def _query_words(query: str) -> list[str]:
+    """The query's words: lower-cased, split on anything that is not a letter or digit."""
+    return [word for word in re.split(r"[^0-9a-z]+", query.lower()) if word]
+
+
+def _score_entry(entry: ToolEntry, words: list[str]) -> int:
+    """One entry's score for the query words (zero means the entry is dropped).
+
+    A word found in the full call name ``<toolset>__<tool>`` split on ``_`` scores 3, a word found among the description's words scores 1; a word longer
+    than three letters is also tried with one trailing ``s`` removed, so ``agents`` finds a ``create_agent`` part. A word scores at most once per field,
+    whatever how many of its forms match.
+    """
+    name_parts = frozenset(part for part in entry.scoped_id.lower().split("_") if part)
+    description_words = frozenset(_query_words(entry.tool.description or ""))
+    score = 0
+    for word in words:
+        forms = {word}
+        if len(word) > 3 and word.endswith("s"):
+            forms.add(word[:-1])
+        if forms & name_parts:
+            score += 3
+        if forms & description_words:
+            score += 1
+    return score
+
+
+async def search_tool_entries(
+    provider_registry: "ProviderRegistry",
+    query: str,
+) -> list[ToolEntry]:
+    """The catalogue entries the query scores above zero, best score first (``system__search_tools``).
+
+    The query words (see :func:`_query_words`) are matched against each entry's full call name ``<toolset>__<tool>`` split on ``_`` (weight 3) and its
+    description (weight 1); the sum over the query words is the entry's score, entries that score zero are dropped, and ties sort by the scoped call
+    name. The catalogue is the one the wiki's reference pages document: the providers of every built-in toolset the install keeps on (the boot's own
+    ``builtin_toolset_providers`` seam, as the wiki build resolves it) plus the session and client scopes.
+    """
+    from primer.bootstrap.seed import builtin_toolset_providers
+
+    providers = await builtin_toolset_providers(provider_registry)
+    entries = await collect_tool_entries(providers)
+    words = _query_words(query)
+    scored: list[tuple[int, ToolEntry]] = []
+    for entry in entries:
+        score = _score_entry(entry, words)
+        if score:
+            scored.append((score, entry))
+    scored.sort(key=lambda pair: (-pair[0], pair[1].scoped_id))
+    return [entry for _, entry in scored]
+
+
+def search_tool_document(entry: ToolEntry) -> dict[str, Any]:
+    """One ``search_tools`` result row (the keys are a contract, as for ``describe_tool``).
+
+    ``tool`` is the scoped call name and ``summary`` the first sentence of the tool's description. Every tool is listed, whatever the caller's role:
+    ``required_role`` says the role it needs, and ``call_tool`` refuses one above the run's role.
+    """
+    return {
+        "tool": entry.scoped_id,
+        "summary": _first_sentence(entry.tool.description or ""),
+        "required_role": entry.required_role,
+        "pauses_turn": entry.pauses_turn,
+        "needs_workspace": entry.needs_workspace,
+    }
+
+
 __all__ = [
     "CLIENT_SCOPE_ID",
     "DIRECT_CALL_TOOLSETS",
@@ -244,5 +324,7 @@ __all__ = [
     "default_gate",
     "find_tool_entry",
     "list_toolset_entries",
+    "search_tool_document",
+    "search_tool_entries",
     "session_tool_descriptors",
 ]
