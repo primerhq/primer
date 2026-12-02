@@ -72,7 +72,7 @@ function PC_llmFill(draft, kind, configFields, limitFields) {
     ...draft,
     provider: kind,
     config: { ...PC_llmStartConfig(configFields), ...(draft.config || {}) },
-    limits: draft.limits || window.PC_initialLimits(limitFields),
+    limits: { ...window.PC_initialLimits(limitFields), ...(draft.limits || {}) },
   };
 }
 
