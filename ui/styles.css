@@ -4210,6 +4210,11 @@ input, textarea, select { font: inherit; color: inherit; }
 .nv-turn-error-retry:hover { background: var(--bg-hover); }
 .nv-mobile-chat .nv-turn-error-retry { min-height: var(--tap-min); padding-inline: 14px; font-size: 12px; }
 .nv-turn-error-detail { font-size: 11px; opacity: 0.75; overflow-wrap: anywhere; }
+/* The error/notice lines' own timestamp (where the record carries one): a muted, single-line label next to the words on desktop; the error line wraps on mobile so the time and buttons drop below the words instead of squeezing them. */
+.nv-turn-error .nv-turn-time,
+.nv-turn-note .nv-turn-time { font-size: 11px; white-space: nowrap; flex-shrink: 0; }
+.nv-mobile-chat .nv-turn-error { flex-wrap: wrap; }
+.nv-card-time { font-size: 11px; color: var(--text-3); white-space: nowrap; }
 /* The end divider's explanation: why a session ended and what to do next (a failed one used to say only "failed"). */
 .nv-fold-note { text-align: center; font-size: 12px; color: var(--text-2); padding: 2px 16px 10px; }
 .nv-fold-next { color: var(--text-3); margin-top: 2px; }

@@ -1,6 +1,6 @@
 """ASR and TTS through the real openai SDK with an in-process transport (Part 2 T50, W50).
 
-Characterization: what a successful call sends and returns, and the HTTP attempts the default policy (``max_retries: 2``)
+Characterization: what a successful call sends and returns, and the HTTP attempts the default policy (``max_retries: 3``)
 makes for a transient status that recovers, a status that does not, and a rejection. These hold before and after the SDK's
 own retries are switched off, because the row's loop then makes the replays the SDK used to make.
 """
@@ -103,11 +103,11 @@ class TestASR:
         assert await _transcribe(_asr()) == Transcription(text="hello there")
         assert len(wire.requests) == 2
 
-    async def test_a_503_that_persists_is_warming_up_after_three_attempts(self, monkeypatch) -> None:
+    async def test_a_503_that_persists_is_warming_up_after_four_attempts(self, monkeypatch) -> None:
         wire = _route(monkeypatch, asr_mod, [(503, b'{"error": "model still loading"}', _FAST)])
         out = await _transcribe(_asr())
         assert isinstance(out, SpeechError) and out.code == WARMING_UP_CODE and out.retriable
-        assert len(wire.requests) == 3
+        assert len(wire.requests) == 4
 
     async def test_a_rejection_is_one_attempt(self, monkeypatch) -> None:
         wire = _route(monkeypatch, asr_mod, [(400, b'{"error": {"message": "bad audio"}}', {})])
@@ -130,11 +130,11 @@ class TestTTS:
         assert b"".join(await _speak(_tts())) == _AUDIO[1]
         assert len(wire.requests) == 2
 
-    async def test_a_503_that_persists_is_warming_up_after_three_attempts(self, monkeypatch) -> None:
+    async def test_a_503_that_persists_is_warming_up_after_four_attempts(self, monkeypatch) -> None:
         wire = _route(monkeypatch, tts_mod, [(503, b'{"error": "model still loading"}', _FAST)])
         got = await _speak(_tts())
         assert len(got) == 1 and isinstance(got[0], SpeechError) and got[0].code == WARMING_UP_CODE
-        assert len(wire.requests) == 3
+        assert len(wire.requests) == 4
 
     async def test_a_rejection_is_one_attempt(self, monkeypatch) -> None:
         wire = _route(monkeypatch, tts_mod, [(400, b'{"error": {"message": "bad voice"}}', {})])

@@ -190,20 +190,20 @@ function PC_classOf(plural, row) {
 //
 // The Limits fields each class's adapters READ, so the limits box never shows a control the server ignores (design 2, anti-goal 1). Every LLM adapter is
 // wrapped in RetryingLLM (primer/api/registries/provider_registry.py), which reads all seven, as does the agent runtime's ClaudeCodeLLM; the OpenAI and
-// Gemini embedders read max_concurrency and
-// connect_timeout_seconds (primer/embedder/openai.py, gemini.py); the Hugging Face embedder and the cross encoder read max_concurrency only
-// (primer/embedder/huggingface.py, primer/cross_encoder/huggingface.py); the ASR adapter reads the two timeouts (primer/speech/openai_asr.py) and the TTS
-// adapter the timeouts, retries and backoffs (primer/speech/openai_tts.py). A "<class>:<kind>" entry wins over the class's own.
+// Gemini embedders read max_concurrency, connect_timeout_seconds and the retry/backoff fields (their embed() loops retry the row's own way,
+// primer/embedder/openai.py, gemini.py); the Hugging Face embedder and the cross encoder read max_concurrency only (local in-process models open no
+// network connection, primer/embedder/huggingface.py, primer/cross_encoder/huggingface.py); the ASR and TTS adapters read the timeouts, retries and
+// backoffs (primer/speech/openai_asr.py, primer/speech/openai_tts.py). A "<class>:<kind>" entry wins over the class's own.
 const PC_LIMIT_FIELDS = {
   llm: ["max_concurrency", "request_timeout_seconds", "max_retries", "retry_backoff_seconds", "connect_timeout_seconds", "total_timeout_seconds",
     "retry_backoff_max_seconds"],
   agent_runtime: ["max_concurrency", "request_timeout_seconds", "max_retries", "retry_backoff_seconds", "connect_timeout_seconds", "total_timeout_seconds",
     "retry_backoff_max_seconds"],
-  "embedding:openai": ["max_concurrency", "connect_timeout_seconds"],
-  "embedding:gemini": ["max_concurrency", "connect_timeout_seconds"],
+  "embedding:openai": ["max_concurrency", "connect_timeout_seconds", "max_retries", "retry_backoff_seconds", "retry_backoff_max_seconds"],
+  "embedding:gemini": ["max_concurrency", "connect_timeout_seconds", "max_retries", "retry_backoff_seconds", "retry_backoff_max_seconds"],
   "embedding:huggingface": ["max_concurrency"],
   cross_encoder: ["max_concurrency"],
-  stt: ["request_timeout_seconds", "connect_timeout_seconds"],
+  stt: ["request_timeout_seconds", "connect_timeout_seconds", "max_retries", "retry_backoff_seconds", "retry_backoff_max_seconds"],
   tts: ["request_timeout_seconds", "connect_timeout_seconds", "max_retries", "retry_backoff_seconds", "retry_backoff_max_seconds"],
 };
 
@@ -212,7 +212,7 @@ function PC_limitFieldsFor(classKey, kind) {
 }
 
 // The Limits model's own defaults (primer/model/providers/_shared.py). The two other timeouts default to none.
-const PC_LIMIT_DEFAULTS = { request_timeout_seconds: 300, max_retries: 2, retry_backoff_seconds: 0.5, retry_backoff_max_seconds: 8 };
+const PC_LIMIT_DEFAULTS = { request_timeout_seconds: 300, max_retries: 3, retry_backoff_seconds: 1, retry_backoff_max_seconds: 16 };
 
 // The limits a new provider starts with: max_concurrency 1 ALWAYS (the model requires it, and the speech adapters, which never read it, still have to send
 // one), plus the defaults of the fields the class shows.
@@ -275,6 +275,8 @@ const PC_LIMIT_HELP = {
   request_timeout_seconds: "Empty means no stall timeout",
   connect_timeout_seconds: "Empty means no connect limit; with one concurrency slot, a black-holing connect holds the only slot indefinitely - set a value to fail fast.",
   total_timeout_seconds: "Empty means no limit",
+  max_retries: "Retries after the first attempt on a transport failure (connection dropped, timeout, upstream 5xx, 429). 0 makes one attempt total; a request the API rejected is never retried.",
+  retry_backoff_seconds: "Base wait before a retry; the wait for retry n is drawn from [0.5 * min(base * 2^(n-1), max backoff), min(base * 2^(n-1), max backoff)].",
 };
 const PC_SPEECH_LIMIT_HELP = {
   request_timeout_seconds: "Empty means the default, 300 s",

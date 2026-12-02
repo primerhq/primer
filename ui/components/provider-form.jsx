@@ -467,7 +467,8 @@ function PC_typesKey(plural, typesPath) {
 
 // The limits the schema form shows inside the Register overlay's frame: the three it has always shown, cut to the ones the class's adapters read
 // (PC_limitFieldsFor, register-common.jsx). A wizard class's own pages show its full set.
-const PC_FORM_LIMIT_FIELDS = ["max_concurrency", "request_timeout_seconds", "connect_timeout_seconds"];
+const PC_FORM_LIMIT_FIELDS = ["max_concurrency", "request_timeout_seconds", "connect_timeout_seconds",
+  "max_retries", "retry_backoff_seconds", "retry_backoff_max_seconds"];
 
 const PC_SECRET_KEPT_HELP = "Stored secrets are shown masked; leave it as is to keep it.";
 

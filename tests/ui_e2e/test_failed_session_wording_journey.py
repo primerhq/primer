@@ -109,6 +109,13 @@ def test_a_failed_upstream_turn_is_one_card_in_words_and_the_session_rests(
     expect(cards.first).to_contain_text("The model provider had a server error.")
     expect(page.get_by_test_id("nv-ended-note")).to_have_count(0)   # the session did not end, so it has no end divider and no ended note
 
+    # Message timestamps: the failed turn and the operator's own message show WHEN they happened (the live tap frames carry
+    # `ts`, the store normalises it to `created_at`, and the row draws it beside the words).
+    card_time = cards.first.locator(".nv-turn-time")
+    expect(card_time).to_have_count(1)
+    expect(card_time.first).not_to_be_empty()
+    expect(page.locator(".nv-turn-user .nv-turn-time").first).not_to_be_empty()
+
     # A session that was never started has no usage: no meter at all, not an unlabelled empty bar.
     open_session_in_studio(page, console_url, ids["workspace"], unstarted)
     expect(page.get_by_test_id("nv-session-head")).to_be_visible(timeout=10_000)

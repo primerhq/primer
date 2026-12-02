@@ -226,13 +226,15 @@ def test_the_tts_page_asks_for_the_default_model_and_says_what_it_is(ctx) -> Non
 
 
 def test_speech_limits_show_only_what_the_adapter_reads(ctx) -> None:
-    """ASR reads the two timeouts, TTS the timeouts, the retries and the backoffs; no speech adapter reads max concurrency, which the model still requires, so it is sent
-    and never shown."""
+    """ASR and TTS read the timeouts, the retries and the backoffs (their adapters replay the row's own way); no speech
+    adapter reads max concurrency, which the model still requires, so it is sent and never shown."""
     _open(ctx, "stt")
-    assert js(ctx, "limitInputs()") == ["pc-limit:request_timeout_seconds"], "the connect timeout is folded away"
+    assert js(ctx, "limitInputs()") == ["pc-limit:request_timeout_seconds", "pc-limit:max_retries", "pc-limit:retry_backoff_seconds"], "the other two are folded away"
     _click(ctx, "pc-limits-more:toggle")
-    assert js(ctx, "limitInputs()") == ["pc-limit:request_timeout_seconds", "pc-limit:connect_timeout_seconds"]
-    assert "Limits" in ctx.eval("textOf(MR.find('pc-limits'))") and "Retries" not in ctx.eval("textOf(MR.find('pc-limits'))")
+    assert sorted(js(ctx, "limitInputs()")) == sorted([
+        "pc-limit:request_timeout_seconds", "pc-limit:max_retries", "pc-limit:retry_backoff_seconds",
+        "pc-limit:connect_timeout_seconds", "pc-limit:retry_backoff_max_seconds"])
+    assert "Limits and retries" in ctx.eval("textOf(MR.find('pc-limits'))")
     _open(ctx, "tts")
     assert "Limits and retries" in ctx.eval("textOf(MR.find('pc-limits'))")
     _click(ctx, "pc-limits-more:toggle")
@@ -337,7 +339,7 @@ def test_asr_page_two_picks_one_model_saved_as_default_model(ctx) -> None:
     (made,) = _calls(ctx, "POST", "/stt_providers")
     assert made["body"] == {
         "id": "sp", "provider": "openai", "default_model": "large-v3", "config": {"url": URLS["stt"]},
-        "limits": {"max_concurrency": 1, "request_timeout_seconds": 300},
+        "limits": {"max_concurrency": 1, "request_timeout_seconds": 300, "max_retries": 3, "retry_backoff_seconds": 1, "retry_backoff_max_seconds": 16},
     }
     _validate("stt", made["body"])
     assert js(ctx, "SAVED") == [answer] and ctx.eval("CLOSED") == 1
@@ -353,7 +355,7 @@ def test_tts_page_two_picks_one_voice_saved_as_default_voice(ctx) -> None:
     (made,) = _calls(ctx, "POST", "/tts_providers")
     assert made["body"] == {
         "id": "sp", "provider": "openai", "default_model": "kokoro", "default_voice": "af_heart", "config": {"url": URLS["tts"], "api_key": "sk-tts-1"},
-        "limits": {"max_concurrency": 1, "request_timeout_seconds": 300, "max_retries": 2, "retry_backoff_seconds": 0.5, "retry_backoff_max_seconds": 8},
+        "limits": {"max_concurrency": 1, "request_timeout_seconds": 300, "max_retries": 3, "retry_backoff_seconds": 1, "retry_backoff_max_seconds": 16},
     }
     _validate("tts", made["body"])
     assert ctx.eval("CLOSED") == 1
@@ -548,7 +550,7 @@ def test_the_default_model_of_a_tts_provider_can_change_without_testing_again(ct
 
 
 def _stt_row(provider_id: str = "asr") -> dict:
-    """An ASR provider as the server serves it: the key masked, and limits the page does not show (``max_concurrency`` 3, ``max_retries`` 5)."""
+    """An ASR provider as the server serves it: the key masked, and ``max_concurrency`` 3, the one limit the page does not show."""
     from primer.model.providers.speech import SpeechToTextProvider
 
     row = SpeechToTextProvider.model_validate({
@@ -569,20 +571,24 @@ def _tts_row(provider_id: str = "tts") -> dict:
 
 
 def test_edit_round_trips_every_unshown_field(ctx) -> None:
-    """Master Review Focus 1. An ASR row with ``max_concurrency`` 3 and ``max_retries`` 5 (neither is shown for ASR) keeps both after a URL edit; a field no version of the page
-    knows is kept too; the masked key goes back as served; only the URL differs."""
+    """Master Review Focus 1. An ASR row with the hidden ``max_concurrency`` 3 keeps it after a URL edit; ``max_retries`` is shown
+    for ASR now (the adapter replays the row's own way) and edits with the rest; a field no version of the page knows is kept
+    too; the masked key goes back as served; only the URL and the edited retries differ."""
     row = _stt_row()
     row["x_future"] = {"kept": True}
     row["config"]["x_future_knob"] = 7
     _open(ctx, "stt", editRow=row)
     assert ctx.eval("textOf(MR.find('pc-register-submit'))") == "Save"
+    assert ctx.eval("value('pc-limit:max_retries')") == "5", "the shown retries are the row's own"
     _type(ctx, "pc-field:url", "http://asr-2.test:8006/v1")
+    _type(ctx, "pc-limit:max_retries", "7")
     assert _press(ctx, "pc-register-submit") == "fulfilled"
     (call,) = [c for c in js(ctx, "CALLS") if c["method"] != "GET"]
     expected = json.loads(json.dumps(row))
     expected["config"]["url"] = "http://asr-2.test:8006/v1"
+    expected["limits"]["max_retries"] = 7
     assert call == {"method": "PUT", "path": "/stt_providers/asr", "body": expected}
-    assert call["body"]["limits"]["max_concurrency"] == 3 and call["body"]["limits"]["max_retries"] == 5
+    assert call["body"]["limits"]["max_concurrency"] == 3, "the hidden slot count survives the edit"
     assert ctx.eval("CLOSED") == 1 and js(ctx, "SAVED") == [expected]
 
 

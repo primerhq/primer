@@ -298,11 +298,11 @@ def test_the_key_help_follows_the_kind(ctx) -> None:
 def test_limits_and_retries_show_the_model_defaults(ctx) -> None:
     _open(ctx)
     assert "Limits and retries" in ctx.eval("textOf(MR.find('pc-limits'))")
-    assert [ctx.eval(f"value('pc-limit:{f}')") for f in ("max_concurrency", "request_timeout_seconds", "max_retries", "retry_backoff_seconds")] == ["1", "300", "2", "0.5"]
+    assert [ctx.eval(f"value('pc-limit:{f}')") for f in ("max_concurrency", "request_timeout_seconds", "max_retries", "retry_backoff_seconds")] == ["1", "300", "3", "1"]
     for field in ("connect_timeout_seconds", "total_timeout_seconds", "retry_backoff_max_seconds"):
         assert ctx.eval(f"MR.find('pc-limit:{field}') === null") is True, f"{field} is folded away until it is asked for"
     ctx.eval("MR.click('pc-limits-more:toggle')")
-    assert ctx.eval("value('pc-limit:retry_backoff_max_seconds')") == "8"
+    assert ctx.eval("value('pc-limit:retry_backoff_max_seconds')") == "16"
     assert ctx.eval("value('pc-limit:connect_timeout_seconds')") == "" and ctx.eval("value('pc-limit:total_timeout_seconds')") == ""
 
 
@@ -407,7 +407,7 @@ def test_register_without_models_posts_only_the_provider(ctx, envelopes) -> None
     body = _calls(ctx, "POST", "/llm_providers")[0]["body"]
     assert body == {
         "id": "lm", "provider": "openchat", "config": {"url": URL, "flavor": "other", "api_key": "sk-1"},
-        "limits": {"max_concurrency": 1, "request_timeout_seconds": 300, "max_retries": 2, "retry_backoff_seconds": 0.5, "retry_backoff_max_seconds": 8},
+        "limits": {"max_concurrency": 1, "request_timeout_seconds": 300, "max_retries": 3, "retry_backoff_seconds": 1, "retry_backoff_max_seconds": 16},
     }
     assert js(ctx, "TOASTS") == [{"kind": "success", "title": "Provider registered", "detail": "lm"}]
     assert js(ctx, "SAVED") == [body] and ctx.eval("CLOSED") == 1

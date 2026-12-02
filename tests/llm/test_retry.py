@@ -98,14 +98,25 @@ class TestClassification:
 
 
 class TestBackoff:
-    def test_grows_exponentially_within_the_jitter_ceiling(self) -> None:
+    def test_grows_exponentially_within_the_equal_jitter_range(self) -> None:
+        """Equal jitter: the draw is over [0.5 * ceiling, ceiling] - the
+        lower half is guaranteed (a near-zero draw once exhausted every
+        attempt in under a second during an upstream restart), and the
+        jitter above it keeps turns out of lockstep."""
         for attempt, ceiling in [(1, 1.0), (2, 2.0), (3, 4.0)]:
             for _ in range(50):
-                assert 0.0 <= backoff_delay(attempt, base=1.0, cap=60.0) <= ceiling
+                delay = backoff_delay(attempt, base=1.0, cap=60.0)
+                assert 0.5 * ceiling <= delay <= ceiling
 
     def test_respects_the_cap(self) -> None:
         for _ in range(50):
             assert backoff_delay(10, base=1.0, cap=3.0) <= 3.0
+            assert backoff_delay(10, base=1.0, cap=3.0) >= 1.5
+
+    def test_a_zero_base_or_cap_waits_nothing(self) -> None:
+        for attempt in (1, 2, 3):
+            assert backoff_delay(attempt, base=0.0, cap=8.0) == 0.0
+            assert backoff_delay(attempt, base=1.0, cap=0.0) == 0.0
 
 
 class TestRetryBehaviour:
@@ -132,6 +143,76 @@ class TestRetryBehaviour:
         with pytest.raises(NetworkError):
             await _drain(_run(open_stream, max_retries=0))
         assert attempts["n"] == 1
+
+
+class TestExhaustedRetryWording:
+    """Retries spent: the error says how many attempts ran, so an operator
+    does not think a single connect failed when four already did."""
+
+    async def test_an_exhausted_raised_error_counts_the_attempts(self) -> None:
+        open_stream, attempts = _make_source([NetworkError("dropped")])
+        with pytest.raises(NetworkError) as info:
+            await _drain(_run(open_stream, max_retries=3))
+        assert attempts["n"] == 4, "initial attempt plus 3 retries"
+        assert info.value.message == "dropped (after 4 attempts)"
+
+    async def test_an_exhausted_raised_error_keeps_its_cause(self) -> None:
+        cause = ValueError("tcp reset")
+
+        def _open():
+            async def _gen():
+                if False:
+                    yield  # an async generator that raises before any yield
+                raise NetworkError("dropped", cause=cause) from cause
+
+            return _gen()
+
+        with pytest.raises(NetworkError) as info:
+            await _drain(_run(_open, max_retries=1))
+        assert info.value.message == "dropped (after 2 attempts)"
+        assert info.value.__cause__ is cause
+
+    async def test_a_single_attempt_raises_without_the_suffix(self) -> None:
+        open_stream, attempts = _make_source([NetworkError("dropped")])
+        with pytest.raises(NetworkError) as info:
+            await _drain(_run(open_stream, max_retries=0))
+        assert attempts["n"] == 1
+        assert info.value.message == "dropped", (
+            "max_retries=0 made ONE attempt; '(after 1 attempts)' would lie"
+        )
+
+    async def test_a_suffix_already_in_the_message_is_not_doubled(self) -> None:
+        open_stream, _ = _make_source(
+            [NetworkError("dropped (after 3 attempts)")]
+        )
+        with pytest.raises(NetworkError) as info:
+            await _drain(_run(open_stream, max_retries=2))
+        assert info.value.message == "dropped (after 3 attempts)"
+
+    async def test_an_exhausted_yielded_terminal_error_counts_the_attempts(self) -> None:
+        open_stream, attempts = _make_source(
+            [[ChatError(message="dropped", fatal=True, code="network_error")]]
+        )
+        events = await _drain(_run(open_stream, max_retries=2))
+        assert attempts["n"] == 3, "initial attempt plus 2 retries"
+        assert [type(e).__name__ for e in events] == ["Error"]
+        assert events[0].message == "dropped (after 3 attempts)"
+
+    async def test_a_single_attempt_yielded_terminal_error_has_no_suffix(self) -> None:
+        open_stream, attempts = _make_source(
+            [[ChatError(message="dropped", fatal=True, code="network_error")]]
+        )
+        events = await _drain(_run(open_stream, max_retries=0))
+        assert attempts["n"] == 1
+        assert events[0].message == "dropped"
+
+    async def test_a_replayed_then_recovered_stream_never_gets_the_suffix(self) -> None:
+        """The suffix is an exhaustion marker: a retry that SUCCEEDS is just
+        a retry."""
+        open_stream, attempts = _make_source([NetworkError("dropped"), _ok_events()])
+        events = await _drain(_run(open_stream, max_retries=3))
+        assert attempts["n"] == 2
+        assert [type(e).__name__ for e in events] == ["StreamStart", "TextDelta", "Done"]
 
     async def test_terminal_error_as_first_event_is_replayed(self) -> None:
         """Nothing escaped yet, so this is still safe to replay."""

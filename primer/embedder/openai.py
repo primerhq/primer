@@ -14,6 +14,7 @@ details.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -25,6 +26,7 @@ from openai import AsyncOpenAI
 from primer.common.openai_errors import classify_openai_exception
 from primer.int.coordinator import RateLimiter
 from primer.int.embedder import Embedder
+from primer.llm._retry import _with_attempts_suffix, backoff_delay, is_retryable
 from primer.model.chat import (
     AudioPart,
     DocumentPart,
@@ -44,6 +46,7 @@ from primer.model.embedding import (
 from primer.model.except_ import (
     ConfigError,
     ModelNotFoundError,
+    ProviderTimeoutError,
     UnsupportedContentError,
 )
 from primer.model.provider import (
@@ -286,14 +289,16 @@ class OpenAIEmbedder(Embedder):
                 else ""
             ) or "no-key-required"
             limits = self._provider.limits
-            # The row's policy, not the SDK's defaults (2 retries, 600 s): its max_retries is the only retry policy (no wrapper sits above
-            # an embedder), and a stalled endpoint fails after the row's request timeout (None disables the read bound).
+            # The SDK never retries: embed() owns the row's retry policy
+            # (max_retries 0 here, the loop in embed), and a stalled
+            # endpoint fails after the row's request timeout (None
+            # disables the read bound).
             connect = limits.connect_timeout_seconds or _DEFAULT_CONNECT_SECONDS
             read = limits.request_timeout_seconds
             self._client = AsyncOpenAI(
                 base_url=str(self._config.url),
                 api_key=key,
-                max_retries=limits.max_retries,
+                max_retries=0,
                 timeout=httpx.Timeout(connect=connect, read=read, write=read, pool=connect),
             )
         return self._client
@@ -346,31 +351,73 @@ class OpenAIEmbedder(Embedder):
             },
         )
 
-        async with await self._rate_limiter.acquire(
-            self._rate_limit_key, max_concurrency=self._max_concurrency,
-        ):
-            client = self._get_client()
-            from primer.llm._timeout import _open_with_connect_timeout
-            from primer.model.except_ import ProviderTimeoutError
-            try:
-                resp = await _open_with_connect_timeout(
-                    lambda: client.embeddings.create(**request),
-                    self._connect_timeout_seconds,
-                    provider_id=self._provider.id,
-                    model=model,
-                )
-            except ProviderTimeoutError:
-                raise
-            except Exception as exc:
-                err = classify_openai_exception(exc)
-                logger.error(
-                    "OpenAI embed failed",
-                    extra={
-                        "provider_id": self._provider.id,
-                        "model": model,
-                        "exception": type(exc).__name__,
-                    },
-                )
-                raise err from exc
+        from primer.llm._timeout import _open_with_connect_timeout
 
-        return _translate_response(resp)
+        # The row's retry policy, replayed here: no wrapper sits above an
+        # embedder (RetryingLLM is the LLM side's). A concurrency slot is
+        # held ONLY for the attempt itself - released before the backoff
+        # sleep - so a max_concurrency=1 provider can retry on its own
+        # slot.
+        limits = self._provider.limits
+        max_retries = limits.max_retries
+        attempt = 0
+        while True:
+            attempt += 1
+            async with await self._rate_limiter.acquire(
+                self._rate_limit_key, max_concurrency=self._max_concurrency,
+            ):
+                client = self._get_client()
+                try:
+                    resp = await _open_with_connect_timeout(
+                        lambda: client.embeddings.create(**request),
+                        self._connect_timeout_seconds,
+                        provider_id=self._provider.id,
+                        model=model,
+                    )
+                except Exception as exc:  # noqa: BLE001 -- classified below
+                    err = (
+                        exc
+                        if isinstance(exc, ProviderTimeoutError)
+                        else classify_openai_exception(exc)
+                    )
+                    if not is_retryable(err) or attempt > max_retries:
+                        logger.error(
+                            "OpenAI embed failed",
+                            extra={
+                                "provider_id": self._provider.id,
+                                "model": model,
+                                "exception": type(exc).__name__,
+                                "attempt": attempt,
+                            },
+                        )
+                        final = (
+                            _with_attempts_suffix(err, attempt)
+                            if attempt > 1
+                            else err
+                        )
+                        if final is exc:
+                            raise
+                        raise final from exc
+                    # A transport failure (connect, timeout, 5xx, 429):
+                    # replay it. The slot releases on the `async with` exit,
+                    # before the sleep below.
+                    logger.warning(
+                        "OpenAI embed hit a transport error; retrying",
+                        extra={
+                            "provider_id": self._provider.id,
+                            "model": model,
+                            "exception": type(err).__name__,
+                            "attempt": attempt,
+                        },
+                    )
+                else:
+                    # No exception: the slot releases on the `async with`
+                    # exit while the response is translated.
+                    return _translate_response(resp)
+            await asyncio.sleep(
+                backoff_delay(
+                    attempt,
+                    base=limits.retry_backoff_seconds,
+                    cap=limits.retry_backoff_max_seconds,
+                )
+            )

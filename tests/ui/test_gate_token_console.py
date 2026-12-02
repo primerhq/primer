@@ -245,6 +245,8 @@ var NEXT = { fail: null };
 function NV_useConsole() { return { username: "reviewer", role: "admin", toast: function (m, extra) { TOASTS.push(m); KINDS.push((extra && extra.kind) || null); } }; }
 function SH_looksLikeDiff() { return false; }
 function SH_diffLineTone() { return "ctx"; }
+function SH_shortTime(ts) { return ts ? "10:00 AM" : ""; }
+function SH_fullTime(ts) { return ts ? "Oct 9, 2026, 10:00:00 AM" : ""; }
 function __settle(call) { return NEXT.fail ? Promise.reject(NEXT.fail) : Promise.resolve({}); }
 var SH_api = {
   approve: function (sid, tc, gate) { APPROVES.push([sid, tc, gate === undefined ? null : gate]); return __settle(); },

@@ -338,16 +338,20 @@ def test_the_cross_encoder_page_has_a_token_models_with_a_pair_length_and_one_li
 
 
 def test_limits_follow_the_kind(ctx) -> None:
-    """Only the limits the kind's adapters read (``PC_LIMIT_FIELDS``): max concurrency and the connect timeout for OpenAI and Gemini, max concurrency alone for Hugging Face, and
-    no Retries box anywhere (the embedders never retry)."""
+    """Only the limits the kind's adapters read (``PC_LIMIT_FIELDS``): max concurrency, the connect timeout and the retry/backoff
+    fields for OpenAI and Gemini (their ``embed`` loops retry the row's own way), max concurrency alone for Hugging Face (a local
+    in-process model opens no network connection)."""
     _open(ctx)
     for kind in ("openai", "gemini"):
         _type(ctx, "pc-field:type", kind)
-        assert "Limits" in ctx.eval("textOf(MR.find('pc-limits'))") and "Retries" not in ctx.eval("textOf(MR.find('pc-limits'))")
-        assert [t for t in js(ctx, "testids('pc-limits')") if t.startswith("pc-limit:")] == ["pc-limit:max_concurrency"], kind
-        assert ctx.eval("MR.find('pc-limits-more') !== null") is True, "the connect timeout is folded away"
+        assert "Limits and retries" in ctx.eval("textOf(MR.find('pc-limits'))"), kind
+        assert [t for t in js(ctx, "testids('pc-limits')") if t.startswith("pc-limit:")] == [
+            "pc-limit:max_concurrency", "pc-limit:max_retries", "pc-limit:retry_backoff_seconds"], kind
+        assert ctx.eval("MR.find('pc-limits-more') !== null") is True, "the other two are folded away"
         _click(ctx, "pc-limits-more:toggle")
-        assert [t for t in js(ctx, "testids('pc-limits')") if t.startswith("pc-limit:")] == ["pc-limit:max_concurrency", "pc-limit:connect_timeout_seconds"], kind
+        assert [t for t in js(ctx, "testids('pc-limits')") if t.startswith("pc-limit:")] == [
+            "pc-limit:max_concurrency", "pc-limit:max_retries", "pc-limit:retry_backoff_seconds",
+            "pc-limit:connect_timeout_seconds", "pc-limit:retry_backoff_max_seconds"], kind
         _click(ctx, "pc-limits-more:toggle")
     _type(ctx, "pc-field:type", "huggingface")
     assert [t for t in js(ctx, "testids('pc-limits')") if t.startswith("pc-limit:")] == ["pc-limit:max_concurrency"]
@@ -564,7 +568,8 @@ def test_register_saves_the_ticked_models_on_the_provider(ctx) -> None:
     (made,) = _calls(ctx, "POST", "/embedding_providers")
     assert made["body"] == {
         "id": "emb", "provider": "openai", "config": {"url": URL, "flavor": "other", "api_key": "sk-typed-1234"},
-        "models": [{"name": "text-embedding-3-small"}, {"name": "nomic-embed-text"}], "limits": {"max_concurrency": 1},
+        "models": [{"name": "text-embedding-3-small"}, {"name": "nomic-embed-text"}],
+        "limits": {"max_concurrency": 1, "max_retries": 3, "retry_backoff_seconds": 1, "retry_backoff_max_seconds": 16},
     }, "the ticked models, in the order shown, as {name}; limits are the ones the kind shows"
     _validate("embedding", made["body"])
     assert js(ctx, "SAVED") == [answer] and ctx.eval("CLOSED") == 1
@@ -621,7 +626,7 @@ def test_gemini_registers_with_its_key_and_no_url(ctx) -> None:
     _press(ctx, "pc-register-submit")
     (made,) = _calls(ctx, "POST", "/embedding_providers")
     assert made["body"] == {"id": "gem", "provider": "gemini", "config": {"api_key": "AIza-test-KEY-9876"}, "models": [{"name": "gemini-embedding-001"}],
-                            "limits": {"max_concurrency": 1}}
+                            "limits": {"max_concurrency": 1, "max_retries": 3, "retry_backoff_seconds": 1, "retry_backoff_max_seconds": 16}}
     _validate("embedding", made["body"])
 
 

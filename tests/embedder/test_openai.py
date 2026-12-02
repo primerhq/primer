@@ -40,8 +40,10 @@ from primer.model.except_ import (
     BadRequestError,
     ConfigError,
     ModelNotFoundError,
+    NetworkError,
     ProviderError,
     RateLimitError,
+    ServerError,
     UnsupportedContentError,
 )
 from primer.model.provider import (
@@ -65,7 +67,14 @@ def _make_provider(
     api_key: str = "sk-test",
     models: list[str] | None = None,
     max_concurrency: int = 4,
+    max_retries: int | None = None,
+    **limits_overrides: object,
 ) -> EmbeddingProvider:
+    limits: dict = {
+        "max_concurrency": max_concurrency,
+        **({"max_retries": max_retries} if max_retries is not None else {}),
+        **limits_overrides,
+    }
     return EmbeddingProvider(
         id="openai-default",
         provider=EmbeddingProviderType.OPENAI,
@@ -78,7 +87,7 @@ def _make_provider(
             api_key=SecretStr(api_key),
             flavor=flavor,
         ),
-        limits=Limits(max_concurrency=max_concurrency),
+        limits=Limits(**limits),
     )
 
 
@@ -571,7 +580,10 @@ class TestExceptionWrapping:
     async def test_rate_limit_exception_classified(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        provider = _make_provider()
+        # A 429 IS retryable: max_retries=0 keeps the classification under
+        # test from also running the adapter's retry loop (and its backoff
+        # sleeps); the replay is covered by TestRetryPolicy below.
+        provider = _make_provider(max_retries=0)
         embedder = OpenAIEmbedder(provider)
         client = _patched_client(monkeypatch)
         client.embeddings.create.side_effect = _make_openai_error(
@@ -658,6 +670,146 @@ class TestExtendedConfig:
         kwargs = client.embeddings.create.call_args.kwargs
         # Only model + input; nothing else slipped through
         assert set(kwargs.keys()) == {"model", "input"}
+
+
+class TestRetryPolicy:
+    """The row's ``max_retries`` is the ONLY retry policy (the SDK client is
+    built with ``max_retries=0`` - ``test_openai_client_policy.py``):
+    ``embed`` replays a transport failure with the row's backoff, and the
+    concurrency slot is held ONLY for the attempt itself, so a
+    ``max_concurrency=1`` provider can retry on its own slot."""
+
+    @staticmethod
+    def _record_sleeps(monkeypatch: pytest.MonkeyPatch) -> list:
+        """Swap the module's asyncio for a sleep recorder (the module uses
+        asyncio for the backoff sleep only)."""
+        delays: list[float] = []
+
+        class _Sleep:
+            @staticmethod
+            async def sleep(seconds: float) -> None:
+                delays.append(seconds)
+
+        monkeypatch.setattr("primer.embedder.openai.asyncio", _Sleep)
+        return delays
+
+    async def test_a_transport_error_is_replayed_per_max_retries(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """max_concurrency=1: the slot releases across each backoff sleep, so
+        the retry is the one that succeeds."""
+        provider = _make_provider(max_concurrency=1, max_retries=2)
+        embedder = OpenAIEmbedder(provider)
+        client = _patched_client(monkeypatch)
+        self._record_sleeps(monkeypatch)
+        conn_error = _make_openai_error(openai.APIConnectionError, status_code=0)
+        client.embeddings.create.side_effect = [
+            conn_error,
+            conn_error,
+            _ok_response(),
+        ]
+
+        out = await embedder.embed(
+            model="text-embedding-3-small",
+            inputs=[TextPart(text="hi")],
+        )
+
+        assert client.embeddings.create.call_count == 3, "one initial attempt + two retries"
+        assert out.model == "text-embedding-3-small"
+
+    async def test_a_5xx_is_replayed(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        provider = _make_provider(max_concurrency=1, max_retries=1)
+        embedder = OpenAIEmbedder(provider)
+        client = _patched_client(monkeypatch)
+        self._record_sleeps(monkeypatch)
+        client.embeddings.create.side_effect = [
+            _make_openai_error(openai.InternalServerError, status_code=503),
+            _ok_response(),
+        ]
+
+        out = await embedder.embed(
+            model="text-embedding-3-small",
+            inputs=[TextPart(text="hi")],
+        )
+
+        assert client.embeddings.create.call_count == 2
+        assert out.model == "text-embedding-3-small"
+
+    async def test_a_persistent_transport_error_is_classified_after_every_attempt(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """max_retries=2: three attempts in all, then the classified NetworkError
+        says how many attempts ran."""
+        provider = _make_provider(max_concurrency=1, max_retries=2)
+        embedder = OpenAIEmbedder(provider)
+        client = _patched_client(monkeypatch)
+        self._record_sleeps(monkeypatch)
+        client.embeddings.create.side_effect = _make_openai_error(
+            openai.APIConnectionError, status_code=0
+        )
+
+        with pytest.raises(NetworkError) as info:
+            await embedder.embed(
+                model="text-embedding-3-small",
+                inputs=[TextPart(text="hi")],
+            )
+
+        assert client.embeddings.create.call_count == 3
+        assert info.value.code == "network_error"
+        assert "after 3 attempts" in info.value.message
+        assert isinstance(info.value.__cause__, openai.APIConnectionError)
+
+    async def test_a_rejection_is_not_replayed(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """BadRequestError and AuthenticationError are API answers: replaying
+        reproduces the same rejection, so one attempt only."""
+        for exc, expected in [
+            (_make_openai_error(openai.BadRequestError, status_code=400), BadRequestError),
+            (_make_openai_error(openai.AuthenticationError, status_code=401), AuthenticationError),
+        ]:
+            provider = _make_provider(max_concurrency=1, max_retries=3)
+            embedder = OpenAIEmbedder(provider)
+            client = _patched_client(monkeypatch)
+            sleeps = self._record_sleeps(monkeypatch)
+            client.embeddings.create.side_effect = exc
+
+            with pytest.raises(expected):
+                await embedder.embed(
+                    model="text-embedding-3-small",
+                    inputs=[TextPart(text="hi")],
+                )
+
+            assert client.embeddings.create.call_count == 1, "no replay of an API answer"
+            assert sleeps == []
+
+    async def test_the_backoff_follows_the_rows_limits(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The sleeps are the shared equal-jitter draw [0.5 * ceiling,
+        ceiling] with ceiling = min(base * 2^(n-1), cap)."""
+        provider = _make_provider(
+            max_concurrency=1, max_retries=2,
+            retry_backoff_seconds=1.0, retry_backoff_max_seconds=4.0,
+        )
+        embedder = OpenAIEmbedder(provider)
+        client = _patched_client(monkeypatch)
+        sleeps = self._record_sleeps(monkeypatch)
+        client.embeddings.create.side_effect = [
+            _make_openai_error(openai.APIConnectionError, status_code=0),
+            _make_openai_error(openai.APIConnectionError, status_code=0),
+            _ok_response(),
+        ]
+
+        await embedder.embed(
+            model="text-embedding-3-small",
+            inputs=[TextPart(text="hi")],
+        )
+
+        assert len(sleeps) == 2
+        for n, delay in enumerate(sleeps, start=1):
+            ceiling = min(1.0 * 2 ** (n - 1), 4.0)
+            assert 0.5 * ceiling <= delay <= ceiling, (n, delay)
 
 
 class TestPackageReexport:

@@ -2040,3 +2040,118 @@ def test_the_mobile_session_header_does_not_repeat_the_title_the_top_bar_shows()
     rule = ".nv-mobile-chat .nv-session-head .nv-title"
     assert rule in STYLES
     assert "display: none" in STYLES[STYLES.index(rule):][:160]
+
+
+# ---- message timestamps (error/notice/pending cards, live parts, tooltips) ------------------------------
+
+
+def test_error_rows_carry_their_own_timestamp():
+    """A failure card shows when it happened, where the record carries a time:
+    the muted short local time with the full date+time tooltip, next to the
+    Retry / View trace buttons - the operator should not have to open the
+    trace to learn when the turn failed."""
+    start = DOC.index('if (row.kind === "error")')
+    end = DOC.index('if (row.kind === "lifecycle"', start)
+    block = DOC[start:end]
+    assert 'className="nv-turn-time' in block
+    assert "SH_shortTime(row.createdAt)" in block
+    assert "SH_fullTime(row.createdAt)" in block
+    assert "{row.createdAt ? (" in block, "no time on the record, no empty label"
+
+
+def test_retry_notices_carry_their_own_timestamp():
+    start = DOC.index('if (row.kind === "retry_notice")')
+    end = DOC.index('if (row.kind === "error")', start)
+    block = DOC[start:end]
+    assert 'className="nv-turn-time"' in block
+    assert "SH_shortTime(row.createdAt)" in block
+    assert "SH_fullTime(row.createdAt)" in block
+
+
+def test_nested_subagent_failures_carry_their_own_timestamp():
+    """The subagent's failure card (NV_subagentRows) reads the time off the
+    CHILD record, the same way the main transcript reads it off its row."""
+    start = DOC.index("function NV_subagentRows")
+    end = DOC.index("function NV_toolCallWithRows", start)
+    block = DOC[start:end]
+    assert "SH_shortTime(child.createdAt)" in block
+    assert "SH_fullTime(child.createdAt)" in block
+
+
+def test_live_streaming_parts_carry_the_parts_started_at():
+    """The live assistant/reasoning row shows when the part STARTED streaming:
+    the store stamps startedAt on the first frame (its ts, else the client
+    clock), and the pipeline carries it as the row's createdAt - a null time
+    here hid when the answer began until the durable record landed."""
+    push = DOC.index("createdAt: lp.startedAt || null")
+    assert push > -1
+    assert 'kind: lp.kind === "reasoning" ? "reasoning" : "assistant_message"' in DOC[push - 700:push]
+
+
+def test_queued_pending_messages_show_their_enqueued_time():
+    """A queued steer (session.pending_messages) carries created_at: the chip
+    shows it, so a message sitting in the queue says when it went in."""
+    start = DOC.index("pending.map(function (row)")
+    end = DOC.index("gateItems.map(function (item)", start)
+    block = DOC[start:end]
+    assert "row.created_at" in block
+    assert "SH_shortTime(row.created_at)" in block
+    assert "SH_fullTime(row.created_at)" in block
+
+
+def test_pending_gate_cards_show_the_park_time():
+    """The pending decision and ask cards show when the gate PARKED (the
+    attention item's `at`: parked_at || yielded_at from SH_toAttentionItems),
+    in the same head slot the resolved cards show their decision time in."""
+    for card in ("NV_DecisionCard", "NV_AskCard"):
+        start = DOC.index(f"function {card}(")
+        end = DOC.index("\nfunction ", start + len(card))
+        block = DOC[start:end]
+        assert 'className="nv-card-time"' in block, card
+        assert "SH_shortTime(item.at)" in block, card
+        assert "SH_fullTime(item.at)" in block, card
+
+
+def test_sh_full_time_formats_the_tooltip_via_mini_racer():
+    """SH_fullTime (shell-turns.js) is the full local date + time WITH
+    seconds behind the byline label's tooltip: the same parse-and-bail rule
+    as SH_shortTime ("" for missing/invalid) so an empty tooltip never
+    flashes "Invalid Date"; otherwise the OS locale's own date format."""
+    from py_mini_racer import MiniRacer
+
+    start = TURNS.index("function SH_fullTime")
+    end = TURNS.index("\n}\n", start) + len("\n}\n")
+    ctx = MiniRacer()
+    ctx.eval(TURNS[start:end])
+    assert ctx.eval("SH_fullTime('')") == ""
+    assert ctx.eval("SH_fullTime(null)") == ""
+    assert ctx.eval("SH_fullTime('not-a-date')") == ""
+    formatted = ctx.eval("SH_fullTime('2026-08-29T14:05:06Z')")
+    assert "2026" in formatted, formatted
+    assert ":06" in formatted, "the seconds are part of the tooltip"
+    assert formatted != ctx.eval("SH_fullTime('2026-08-29T14:05:07Z')")
+
+
+def test_the_byline_time_spans_carry_the_full_time_tooltip():
+    """The user and agent bylines keep the exact SH_shortTime(row.createdAt)
+    label (pinned above) and gain the full date+time tooltip on the same
+    span."""
+    user_start = DOC.index('if (row.kind === "user_message")')
+    user_byline = DOC[user_start:DOC.index("nv-turn-text", user_start)]
+    assert 'title={SH_fullTime(row.createdAt)}' in user_byline
+    assert "SH_shortTime(row.createdAt)" in user_byline
+
+    agent_byline = DOC[DOC.index("nv-turn nv-turn-agent"):DOC.index(
+        'data-testid={"nv-trace-open:" + row.seq}', DOC.index("nv-turn nv-turn-agent"))]
+    assert 'title={SH_fullTime(row.createdAt)}' in agent_byline
+    assert "SH_shortTime(row.createdAt)" in agent_byline
+
+
+def test_the_error_and_card_time_styles_are_muted_and_single_line():
+    """The new time labels never wrap or stretch the row on desktop (the
+    error line is a single flex row); the mobile chat folds the error line
+    so the time and buttons wrap cleanly below the words."""
+    assert ".nv-mobile-chat .nv-turn-error { flex-wrap: wrap; }" in STYLES
+    assert "white-space: nowrap" in STYLES
+    m = re.search(r"\.nv-card-time \{[^}]*\}", STYLES)
+    assert m and "white-space: nowrap" in m.group(0)
