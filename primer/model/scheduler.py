@@ -12,9 +12,12 @@ Three things live here:
 
 from __future__ import annotations
 
+import logging
 from enum import Enum
 
 from pydantic import BaseModel, Field, model_validator
+
+logger = logging.getLogger(__name__)
 
 
 class RuntimeMode(str, Enum):
@@ -265,8 +268,10 @@ class SchedulerProviderConfig(BaseModel):
     Mirrors the shape of :class:`primer.model.provider.StorageProviderConfig`
     so the factory pattern is identical. ``config`` is optional in practice:
     a missing or empty value defaults to the provider's own config model,
-    and a dict is validated as that model's fields (unknown fields are an
-    error, so a postgres knob under the in_memory provider fails loudly).
+    and a dict is validated as that model's fields. Unknown keys (including
+    keys from the other provider) are dropped with a warning so an upgrade
+    never breaks a config that worked; a config MODEL of the other
+    provider's type is still an error.
     """
 
     provider: SchedulerProviderType
@@ -295,10 +300,13 @@ class SchedulerProviderConfig(BaseModel):
             return data
         unknown = sorted(set(config) - set(config_model.model_fields))
         if unknown:
-            raise ValueError(
-                f"unknown config fields for the {data.get('provider')} scheduler: "
-                f"{', '.join(unknown)}"
+            logger.warning(
+                "scheduler config for the %s provider has unknown keys %s; "
+                "they are ignored",
+                data.get("provider"),
+                unknown,
             )
+            config = {k: v for k, v in config.items() if k in config_model.model_fields}
         return {**data, "config": config_model(**config)}
 
 
