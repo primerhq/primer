@@ -52,7 +52,7 @@ async def test_fresh_seed_failure_refuses_worker_start_and_healthy_retry_recover
         assert not hasattr(app.state, 'approval_resolver')
         assert not hasattr(app.state, 'worker_pool')
         await sp.initialize()
-        assert (await sp.get_system_state()).schema_version == 36
+        assert (await sp.get_system_state()).schema_version == 37
         assert await sp.get_storage(ToolApprovalPolicy).get('tool-approval-policy-system-publish-service') is None
         for model in (Service, ServiceVersion):
             assert not (await sp.get_storage(model).list(OffsetPage(offset=0, length=10))).items
@@ -63,7 +63,7 @@ async def test_fresh_seed_failure_refuses_worker_start_and_healthy_retry_recover
         # which serves only enabled publisher rows, finds none: the call is ungated.
         recovered = create_app(AppConfig(runtime_mode=RuntimeMode.API, auto_bootstrap=False))
         async with recovered.router.lifespan_context(recovered):
-            assert (await sp.get_system_state()).schema_version == 36
+            assert (await sp.get_system_state()).schema_version == 37
             policy = await sp.get_storage(ToolApprovalPolicy).get('tool-approval-policy-system-publish-service')
             assert policy is not None and policy.enabled is False and policy.approval.type.value == 'required'
             assert policy.approvers.model_dump() == {'kind': 'roles', 'roles': [], 'users': []}

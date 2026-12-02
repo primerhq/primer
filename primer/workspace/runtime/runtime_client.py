@@ -105,7 +105,7 @@ def _parse_file_stat(raw: dict[str, Any]) -> FileStat:
 
 _STREAM_CLOSED = object()  # signals that the stream has ended normally
 
-# Workspace files (e.g. read_file / read_doc_content on large PDFs) are read
+# Workspace files (e.g. read_file on large PDFs) are read
 # over the runtime WebSocket in a single message; aiohttp's 4 MiB default cap
 # drops the socket for larger docs. Allow generously-large runtime messages.
 # NOTE: keep this a bounded cap (never 0/unlimited) so a runaway message

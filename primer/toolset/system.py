@@ -258,9 +258,7 @@ from primer.toolset._system_probes import probe_tools
 from primer.toolset._system_tools import (
     _AskUserArgs,
     _ask_user_handler,
-    _ReadDocContentArgs,
     ask_user_resume,
-    make_read_doc_content_handler,
 )
 from primer.toolset._system_model_profile_choices import model_profile_choices_tools
 from primer.toolset._system_web import web_active_config_tools
@@ -1827,46 +1825,9 @@ def build_system_toolset(
     registry["publish_service"] = publish_service_tool(toolset_id, storage_provider, workspace_registry, artifact_storage_registry)
     registry["inspect_service_bundle"] = inspect_service_bundle_tool(toolset_id, storage_provider, workspace_registry)
 
-    # ---- read_doc_content (workspace-only document -> text) ----------
-    # Only wired when the workspace layer is available (it resolves the
-    # live workspace from ctx.workspace_id to read the file). When
-    # ``workspace_registry`` is None (bare/test builds) the tool is
-    # omitted. requires_workspace=True keeps it out of chat context and
-    # off the MCP surface.
-    if workspace_registry is not None:
-        registry["read_doc_content"] = (
-            make_tool(
-                id="read_doc_content",
-                toolset_id=toolset_id,
-                purpose=(
-                    "Read a UTF-8 text file in the session's workspace and "
-                    "return its content."
-                ),
-                when=(
-                    "Use when you need the content of a text file at a "
-                    "workspace path. It reads UTF-8 only and refuses a "
-                    "binary file with a bad request, so it is not a document "
-                    "converter. Workspace only."
-                ),
-                args_schema=_ReadDocContentArgs.model_json_schema(),
-                examples=[
-                    ToolExample(
-                        args={"path": "notes/plan.md"},
-                        returns="``{text: <file content>}``",
-                    ),
-                ],
-                yields=False,
-                requires_workspace=True,
-                required_role="user",
-            ),
-            make_read_doc_content_handler(
-                workspace_registry=workspace_registry,
-            ),
-        )
-
     # ---- reset_prime_instructions (admin; prime's shipped agents.md) --
-    # The tool twin of POST /v1/setup/reset_prime_instructions (pivot P2 task 10). Wired only with the workspace layer, like
-    # read_doc_content, but NOT workspace-only: an admin calls it over MCP (no calling session) as well as from a session in prime.
+    # The tool twin of POST /v1/setup/reset_prime_instructions (pivot P2 task 10). Wired only with the workspace layer,
+    # but NOT workspace-only: an admin calls it over MCP (no calling session) as well as from a session in prime.
     if workspace_registry is not None:
         registry["reset_prime_instructions"] = (
             make_tool(
