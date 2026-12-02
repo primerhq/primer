@@ -145,6 +145,37 @@ class TestRuntimeModeAndScheduler:
         assert cfg.scheduler.provider == SchedulerProviderType.IN_MEMORY
         assert cfg.worker.concurrency == 4
 
+    def test_env_only_provider_defaults_the_postgres_config(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """PRIMER_SCHEDULER__PROVIDER alone (no config key) must boot: the config
+        defaults from the provider (the bug: scheduler:config: Field required)."""
+        for name in (
+            "PRIMER_SCHEDULER__PROVIDER",
+            "PRIMER_SCHEDULER__CONFIG",
+            "PRIMER_SCHEDULER__CONFIG__LISTEN_RECONNECT_SECONDS",
+        ):
+            monkeypatch.delenv(name, raising=False)
+        monkeypatch.setenv("PRIMER_SCHEDULER__PROVIDER", "postgres")
+        cfg = AppConfig()
+        assert cfg.scheduler is not None
+        assert isinstance(cfg.scheduler.config, PostgresSchedulerConfig)
+        assert cfg.scheduler.config.listen_reconnect_seconds == 2.0
+
+    def test_env_only_provider_defaults_the_in_memory_config(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        for name in (
+            "PRIMER_SCHEDULER__PROVIDER",
+            "PRIMER_SCHEDULER__CONFIG",
+            "PRIMER_SCHEDULER__CONFIG__LISTEN_RECONNECT_SECONDS",
+        ):
+            monkeypatch.delenv(name, raising=False)
+        monkeypatch.setenv("PRIMER_SCHEDULER__PROVIDER", "in_memory")
+        cfg = AppConfig()
+        assert cfg.scheduler is not None
+        assert isinstance(cfg.scheduler.config, InMemorySchedulerConfig)
+
 
 class TestTomlConfigPath:
     def test_toml_db_overrides_default(
