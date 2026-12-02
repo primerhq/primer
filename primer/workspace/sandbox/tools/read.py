@@ -16,6 +16,12 @@ the cap plus one chunk.
 
 A sandbox without ``read_file_range`` (an older Sandbox impl) gets the
 legacy whole-file read.
+
+``pattern`` is served exactly as the local read serves it: only the
+window's lines that match it (the window still costs its file lines), the
+same numbering, one time budget per call, a bad request on a refused,
+invalid or over-budget pattern, and ``truncated`` when the pattern left a
+window line out.
 """
 
 from __future__ import annotations
@@ -24,6 +30,13 @@ from typing import ClassVar
 
 from pydantic import BaseModel
 
+from primer.common.line_window import RANGED_MATCH_SECONDS, RANGED_PER_SEARCH_SECONDS
+from primer.common.user_regex import (
+    MatchBudget,
+    UserRegexError,
+    UserRegexTimeout,
+    compile_user_regex,
+)
 from primer.int.sandbox import Sandbox
 from primer.model.chat import ToolExample
 from primer.model.except_ import BadRequestError, NotFoundError
@@ -46,6 +59,23 @@ _CHUNK_BYTES = 128 * 1024
 _PENDING_MAX = TOOL_RESULT_CAP_BYTES
 
 
+def _compile_pattern(
+    args: ReadArgs,
+) -> "tuple[regex.Pattern | None, MatchBudget | None]":
+    """The user's pattern, checked and compiled the way the local read does
+    (a refusal is a bad request naming the pattern); one match budget per
+    call."""
+    if args.pattern is None:
+        return None, None
+    try:
+        rx = compile_user_regex(args.pattern, what="read pattern")
+    except UserRegexError as exc:
+        raise BadRequestError(str(exc)) from None
+    return rx, MatchBudget(
+        RANGED_MATCH_SECONDS, per_search=RANGED_PER_SEARCH_SECONDS, what="read pattern"
+    )
+
+
 class SandboxRead(WorkspaceTool):
     """Read a file with offset+limit pagination via Sandbox."""
 
@@ -55,7 +85,8 @@ class SandboxRead(WorkspaceTool):
     id: ClassVar[str] = "read"
     description: ClassVar[str] = (
         "Read a file with offset+limit pagination; output prefixes each "
-        "line with its number, and binary files return a summary.\n\n"
+        "line with its number, and binary files return a summary. "
+        "``pattern`` keeps only the window's lines that match it.\n\n"
         "Use when you need the contents of a known file path; not for "
         "finding files (use ``glob``) or searching contents (use "
         "``grep``)."
@@ -105,13 +136,21 @@ class SandboxRead(WorkspaceTool):
                 truncated=True,
             )
 
-        lines, cut, had_more, line_cut = await self._read_window(
-            range_read, target, info.size_bytes, args.offset, args.limit
-        )
+        # The pattern is the user's: compiled after the binary sniff (a
+        # binary answers the summary, as the local read does) and matched on
+        # the window's lines under one time budget per call.
+        rx, budget = _compile_pattern(args)
+        try:
+            lines, cut, had_more, line_cut, dropped = await self._read_window(
+                range_read, target, info.size_bytes, args.offset, args.limit,
+                rx, budget,
+            )
+        except UserRegexTimeout as exc:
+            raise BadRequestError(str(exc)) from exc
         formatted = "\n".join(lines)
         ctx.session.mark_read(args.path)
 
-        truncated = cut or args.offset > 0 or had_more
+        truncated = cut or args.offset > 0 or had_more or (rx is not None and dropped)
         if cut:
             output = formatted + (
                 f"\n[window cut at {TOOL_RESULT_CAP_BYTES} bytes: "
@@ -145,12 +184,24 @@ class SandboxRead(WorkspaceTool):
             else len(lines)
         )
         sliced = lines[args.offset:end]
+        rx, budget = _compile_pattern(args)
+        try:
+            kept: list[tuple[int, str]] = []
+            dropped = False
+            for i, line in enumerate(sliced):
+                if rx is not None and budget.search(rx, line) is None:
+                    dropped = True
+                    continue
+                kept.append((args.offset + i + 1, line))
+        except UserRegexTimeout as exc:
+            raise BadRequestError(str(exc)) from exc
         formatted = "\n".join(
-            f"{args.offset + i + 1:>6}\u2192{line}"
-            for i, line in enumerate(sliced)
+            f"{no:>6}\u2192{line}" for no, line in kept
         )
         ctx.session.mark_read(args.path)
-        truncated = args.offset > 0 or end < len(lines)
+        truncated = (
+            args.offset > 0 or end < len(lines) or (rx is not None and dropped)
+        )
         # The tool bounds its own result (self_bounded): cut the window at the cap, as the paged read does.
         if len(formatted.encode("utf-8")) > TOOL_RESULT_CAP_BYTES:
             formatted = _cut_encoded(formatted, TOOL_RESULT_CAP_BYTES)
@@ -166,7 +217,9 @@ class SandboxRead(WorkspaceTool):
         size: int,
         offset: int,
         limit: int | None,
-    ) -> tuple[list[str], bool, bool, bool]:
+        rx: "regex.Pattern | None",
+        budget: MatchBudget | None,
+    ) -> tuple[list[str], bool, bool, bool, bool]:
         """The ``[offset, offset + limit)`` line window of *target*.
 
         Fetches the file in ``_CHUNK_BYTES`` windows (memory bounded by one
@@ -176,15 +229,19 @@ class SandboxRead(WorkspaceTool):
         ``\\x0c``, ``\\x85`` or ``\\u2028``, so the line numbers match the
         local read and do not follow ``str.splitlines()`` (the bytes never
         decode before the break search, so the multi-byte ``\\u2028`` cannot
-        be mistaken for a break either). Returns
-        ``(formatted_lines, cut, had_more, line_cut)`` like the local
-        ``_read_window``.
+        be mistaken for a break either). When ``rx`` is given, only the
+        window's lines it matches are kept: a non-matching window line
+        leaves its number behind (the numbering never gaps) and sets the
+        ``dropped`` flag. Returns
+        ``(formatted_lines, cut, had_more, line_cut, dropped)`` like the
+        local ``_read_window``.
         """
         kept: list[str] = []
         size_acc = 0  # encoded bytes of the formatted output so far
         cut = False
         had_more = False
         line_cut = False
+        dropped = False
         line_no = 0  # completed lines so far (0-indexed)
         pending = b""  # the current unfinished line's retained head
         stop = False
@@ -192,14 +249,21 @@ class SandboxRead(WorkspaceTool):
 
         def handle_line(line_bytes: bytes) -> None:
             """One completed line (its full content); advances the window."""
-            nonlocal line_no, cut, had_more, line_cut, size_acc, stop
+            nonlocal line_no, cut, had_more, line_cut, size_acc, stop, dropped
             text = line_bytes.decode("utf-8", errors="replace")
             if line_no < offset:
                 line_no += 1
                 return
-            if limit is not None and len(kept) >= limit:
+            if limit is not None and (line_no - offset) >= limit:
                 had_more = True
                 stop = True
+                return
+            if rx is not None and budget.search(rx, text) is None:
+                # A window line the pattern leaves out: its number is kept
+                # out of the output (the numbers never gap) and the flag
+                # says the window was not fully served.
+                dropped = True
+                line_no += 1
                 return
             numbered = f"{line_no + 1:>6}\u2192{text}"
             room = TOOL_RESULT_CAP_BYTES - size_acc - (1 if kept else 0)
@@ -224,8 +288,16 @@ class SandboxRead(WorkspaceTool):
             is over the cap by construction, so serve the head cut to the
             remaining room and stop (the local read does the same for a line
             whose head already outruns the cap)."""
-            nonlocal line_no, cut, had_more, line_cut, size_acc, stop
+            nonlocal line_no, cut, had_more, line_cut, size_acc, stop, dropped
             text = head.decode("utf-8", errors="replace").rstrip("\r")
+            if rx is not None and budget.search(rx, text) is None:
+                # The pattern leaves this over-cap line out: not served, and
+                # the window stops at the cap exactly as if it had been.
+                dropped = True
+                had_more = True
+                stop = True
+                line_no += 1
+                return
             numbered = f"{line_no + 1:>6}\u2192{text}"
             room = TOOL_RESULT_CAP_BYTES - size_acc - (1 if kept else 0)
             part = _cut_encoded(numbered, room)
@@ -324,7 +396,7 @@ class SandboxRead(WorkspaceTool):
         # past the returned window (the limit was reached by another line,
         # or the byte cap cut the window), matching the local reader; a file
         # that ends exactly at the window's end leaves it False.
-        return kept, cut, had_more, line_cut
+        return kept, cut, had_more, line_cut, dropped
 
 
 __all__ = ["SandboxRead"]

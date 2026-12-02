@@ -75,6 +75,8 @@ from primer.model.except_ import (
     NotFoundError,
 )
 from primer.common.entity_checks import EntityCheckError
+from primer.common.line_window import ranged_read
+from primer.common.user_regex import UserRegexError, UserRegexTimeout
 from primer.memory.collection import MEMORY_READ_ONLY_CODE, memory_access, memory_read_only_message
 from primer.storage.q import Q
 from primer.knowledge.checks import (
@@ -521,8 +523,23 @@ async def get_or_list_collection_documents(
         default=None,
         description=(
             "Page size for the listing: at most this many entries, 1 to "
-            "1000. Omit for the default page (1000). Ignored when "
-            "``path`` is set."
+            "1000. Omit for the default page (1000). For the ?path= read "
+            "it is the line window's max lines; omit for no cap."
+        ),
+    ),
+    offset: int = Query(
+        default=0,
+        ge=0,
+        description=(
+            "For the ?path= read: the first line to return, 0-indexed "
+            "(the workspace__read offset). Ignored for the listing."
+        ),
+    ),
+    pattern: str | None = Query(
+        default=None,
+        description=(
+            "For the ?path= read: only the window's lines that match this "
+            "regular expression are returned. Ignored for the listing."
         ),
     ),
     after_path: str | None = Query(
@@ -539,7 +556,12 @@ async def get_or_list_collection_documents(
     """Path-addressed read + list, reconciled onto one GET.
 
     * ``?path=<p>`` set -> return the single document at that path as
-      ``{"document": {...}, "content": "..."}`` (404 if missing).
+      ``{"document": {...}, "content": "..."}`` (404 if missing). With
+      ``offset``/``limit``/``pattern`` the content is the line window (and
+      only its matching lines, when a pattern is set) and the answer adds
+      ``total_lines``, ``start_line``, ``end_line``, ``truncated`` and,
+      with a pattern, ``matches``; with none set it is the whole body, as
+      before.
     * no ``path`` -> list entries under the optional ``?prefix=`` as
       ``{"documents": [{path, document_id, size}, ...], "next_after_path":
       <cursor or null>}``, NO bodies, in path order. One page holds at most
@@ -554,10 +576,20 @@ async def get_or_list_collection_documents(
     if path is not None:
         # DocumentService.read raises NotFoundError -> 404 via the handler.
         result = await service.read(collection_id=collection_id, path=path)
-        return {
+        try:
+            ranged = ranged_read(
+                result.content, offset=offset, limit=limit, pattern=pattern
+            )
+        except UserRegexError as exc:
+            raise BadRequestError(f"pattern: {exc}") from None
+        except UserRegexTimeout as exc:
+            raise BadRequestError(str(exc)) from exc
+        out: dict[str, Any] = {
             "document": result.document.model_dump(mode="json"),
-            "content": result.content,
+            "content": ranged["text"],
         }
+        out.update({key: value for key, value in ranged.items() if key != "text"})
+        return out
 
     page = await service.list(
         collection_id=collection_id, prefix=prefix,
