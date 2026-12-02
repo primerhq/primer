@@ -37,8 +37,10 @@ from primer.agent.approval import (
 from primer.agent.inner_dispatch import dispatch_inner_tool, inner_role_refusal
 from primer.authz import _role_allows
 from primer.common.entity_checks import EntityCheckError
+from primer.common.line_window import ranged_read
 from primer.common.text_caps import check_text_caps
 from primer.common.toolset_ids import canonical_toolset_id
+from primer.common.user_regex import UserRegexError, UserRegexTimeout
 from primer.model.access import Access, AccessLevel
 from primer.model.chat import Tool, ToolCallResult, ToolExample
 from primer.model.mcp_oauth import McpSignInRequiredError
@@ -2160,7 +2162,7 @@ def _collection_extras(
 
 
 class _GetDocumentArgs(BaseModel):
-    """Address a document by its path within a collection."""
+    """Address a document by its path within a collection, and its line window."""
 
     collection_id: str = Field(
         ..., min_length=1, description="Parent collection id."
@@ -2169,6 +2171,24 @@ class _GetDocumentArgs(BaseModel):
         ...,
         min_length=1,
         description="Document path within the collection, e.g. ``concepts/slo.md``.",
+    )
+    offset: int = Field(
+        default=0,
+        ge=0,
+        description="The first line to return, 0-indexed (the ``workspace__read`` offset).",
+    )
+    limit: int | None = Field(
+        default=None,
+        ge=1,
+        description="At most this many lines to return; omit for no cap.",
+    )
+    pattern: str | None = Field(
+        default=None,
+        description=(
+            "Regular expression: only the window's lines that match it are "
+            "returned, and listed in ``matches`` with their line numbers, at "
+            "most 500. An invalid or over-budget pattern is a bad request."
+        ),
     )
 
 
@@ -2666,33 +2686,55 @@ def _document_extras(
             return _err_from_primer(exc, error_type="not-found")
         except PrimerError as exc:
             return _err_from_primer(exc, error_type="storage-error")
-        return _ok(
-            {
-                "id": res.document.id,
-                "collection_id": res.document.collection_id,
-                "path": res.document.path,
-                "title": res.document.title,
-                "content": res.content,
-            }
-        )
+        try:
+            ranged = ranged_read(res.content, offset=args.offset, limit=args.limit, pattern=args.pattern)
+        except UserRegexError as exc:
+            return _err(f"pattern: {exc}", error_type="bad-request")
+        except UserRegexTimeout as exc:
+            return _err(str(exc), error_type="bad-request")
+        out = {
+            "id": res.document.id,
+            "collection_id": res.document.collection_id,
+            "path": res.document.path,
+            "title": res.document.title,
+            "content": ranged["text"],
+        }
+        out.update({key: value for key, value in ranged.items() if key != "text"})
+        return _ok(out)
 
     out["get_document_content"] = (
         make_tool(
             id="get_document_content",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose="Fetch a document's text content by path.",
+            purpose="Fetch a document's text content by path, or a line window of it.",
             when=(
                 "Use when you need the raw body of a document addressed by "
                 "``(collection_id, path)``; the body is read from the content "
                 "store. Returns ``type=not-found`` if no document lives at "
-                "that path."
+                "that path. ``offset`` (0-indexed, the ``workspace__read`` "
+                "meaning) and ``limit`` return a line window; ``pattern`` "
+                "keeps only the window's matching lines. Nothing set returns "
+                "the whole body as ``content`` alone; anything set adds "
+                "``total_lines``, ``start_line``, ``end_line`` (1-indexed) "
+                "and ``truncated``, and ``pattern`` also adds ``matches`` "
+                "(the window's matching lines with their line numbers, at "
+                "most 500). An invalid or over-budget pattern is a bad "
+                "request."
             ),
             args_schema=_GetDocumentArgs.model_json_schema(),
             examples=[
                 ToolExample(
                     args={"collection_id": "kb-1", "path": "concepts/slo.md"},
                     returns="``{id, collection_id, path, title, content}``",
-                )
+                ),
+                ToolExample(
+                    args={"collection_id": "kb-1", "path": "concepts/slo.md", "offset": 5, "limit": 10, "pattern": "SLO"},
+                    returns=(
+                        "the lines 6-15 as ``content`` (only the ones matching "
+                        "SLO), plus total_lines, start_line, end_line, "
+                        "truncated and the matching lines in matches"
+                    ),
+                ),
             ],
             required_role="user",
         ),

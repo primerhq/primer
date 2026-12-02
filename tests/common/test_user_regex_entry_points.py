@@ -42,6 +42,14 @@ def attempt(p): validate_text_pattern(p)
 from primer.workspace.local.tools.grep import GrepArgs, compile_grep_pattern
 def attempt(p): compile_grep_pattern(GrepArgs(pattern=p))
 """,
+    "workspace read pattern": """
+from primer.common.user_regex import compile_user_regex
+def attempt(p): compile_user_regex(p, what="read pattern")
+""",
+    "system get_document_content pattern (ranged reads)": """
+from primer.common.line_window import ranged_read
+def attempt(p): ranged_read("alpha\nbeta", pattern=p)
+""",
     "collection grep": """
 import asyncio
 from primer.knowledge.grep import grep_collection

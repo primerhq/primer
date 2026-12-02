@@ -1,4 +1,10 @@
-"""``read`` -- read a file with offset/limit pagination."""
+"""``read`` -- read a file with offset/limit pagination and an optional pattern filter.
+
+The ``pattern`` argument (like ``grep``'s) is the user's: it is checked and compiled through
+:mod:`primer.common.user_regex` and matched on the window's lines under one
+:data:`primer.common.line_window.RANGED_MATCH_SECONDS` budget per call, so a catastrophic
+pattern ends in a bad request that names its cause instead of stalling the call.
+"""
 
 from __future__ import annotations
 
@@ -8,6 +14,13 @@ from typing import ClassVar
 
 from pydantic import BaseModel, Field
 
+from primer.common.line_window import RANGED_MATCH_SECONDS, RANGED_PER_SEARCH_SECONDS
+from primer.common.user_regex import (
+    MatchBudget,
+    UserRegexError,
+    UserRegexTimeout,
+    compile_user_regex,
+)
 from primer.model.chat import ToolExample
 from primer.model.except_ import BadRequestError, NotFoundError
 from primer.workspace.tool import ToolCallContext, ToolResult, WorkspaceTool
@@ -37,6 +50,14 @@ class ReadArgs(BaseModel):
         default=_DEFAULT_LIMIT,
         ge=1,
         description="Max lines to return. Pass null for no cap.",
+    )
+    pattern: str | None = Field(
+        default=None,
+        description=(
+            "Regular expression (at most 1000 characters): only the "
+            "window's lines that match it are returned, still numbered. "
+            "An invalid or over-budget pattern is a bad request."
+        ),
     )
 
 
@@ -77,7 +98,8 @@ class Read(WorkspaceTool):
     id: ClassVar[str] = "read"
     description: ClassVar[str] = (
         "Read a file with offset+limit pagination; output prefixes each "
-        "line with its number, and binary files return a summary.\n\n"
+        "line with its number, and binary files return a summary. "
+        "``pattern`` keeps only the window's lines that match it.\n\n"
         "Use when you need the contents of a known file path; not for "
         "finding files (use ``glob``) or searching contents (use "
         "``grep``)."
@@ -114,13 +136,36 @@ class Read(WorkspaceTool):
                 truncated=True,
             )
 
-        lines, cut, had_more, line_cut = await asyncio.to_thread(
-            _read_window, target, args.offset, args.limit
+        # The pattern is the user's: it is checked and compiled before any
+        # file reading (a refusal is a bad request naming the pattern), and
+        # the window's lines are matched under one time budget per call, the
+        # way grep does, so a catastrophic pattern ends in an error instead
+        # of stalling the call.
+        rx = None
+        if args.pattern is not None:
+            try:
+                rx = compile_user_regex(args.pattern, what="read pattern")
+            except UserRegexError as exc:
+                raise BadRequestError(str(exc)) from None
+        budget = (
+            MatchBudget(
+                RANGED_MATCH_SECONDS,
+                per_search=RANGED_PER_SEARCH_SECONDS,
+                what="read pattern",
+            )
+            if rx is not None
+            else None
         )
+        try:
+            lines, cut, had_more, line_cut, dropped = await asyncio.to_thread(
+                _read_window, target, args.offset, args.limit, rx, budget
+            )
+        except UserRegexTimeout as exc:
+            raise BadRequestError(str(exc)) from exc
         formatted = "\n".join(lines)
         ctx.session.mark_read(args.path)
 
-        truncated = cut or args.offset > 0 or had_more
+        truncated = cut or args.offset > 0 or had_more or (rx is not None and dropped)
         if cut:
             output = formatted + (
                 f"\n[window cut at {TOOL_RESULT_CAP_BYTES} bytes: "
@@ -142,8 +187,12 @@ def _read_head_bytes(path: Path, n: int) -> bytes:
 
 
 def _read_window(
-    path: Path, offset: int, limit: int | None
-) -> tuple[list[str], bool, bool, bool]:
+    path: Path,
+    offset: int,
+    limit: int | None,
+    rx: "regex.Pattern | None" = None,
+    budget: MatchBudget | None = None,
+) -> tuple[list[str], bool, bool, bool, bool]:
     """Serve the ``[offset, offset+limit)`` window of ``path`` with
     bounded memory and a bounded result.
 
@@ -153,26 +202,32 @@ def _read_window(
     ``_LINE_READ_CHARS`` characters per call, so the whole file is never
     loaded and no single call buffers more than the bound. Lines are
     skipped to ``offset`` (a skipped line is consumed to its end in
-    bounded reads and kept out of memory), collected up to ``limit`` --
-    a line that exists past the window sets the pagination flag instead
-    of being served -- and the returned text stops, with a truncation
-    note, before it would exceed ``TOOL_RESULT_CAP_BYTES`` measured in
-    ENCODED bytes, so non-ASCII text and invalid UTF-8 (a replaced byte
-    is up to 3 encoded bytes) cannot return more than the cap plus the
-    notes. A line whose head already outruns the cap in encoded bytes is
-    served cut at its head (within the room the window has left), with
-    a note naming the cut, instead of read whole. Time is proportional
-    to the offset; memory is bounded by the cap. Returns
-    ``(formatted_lines, cut, had_more, line_cut)``: ``cut``
+    bounded reads and kept out of memory), the window holds at most
+    ``limit`` lines of the file (a line that exists past the window sets
+    the pagination flag instead of being served), and, when ``rx`` is
+    given, only the window's lines it matches are served: a non-matching
+    window line sets the ``dropped`` flag and is left out of the output.
+    The returned text stops, with a truncation note, before it would
+    exceed ``TOOL_RESULT_CAP_BYTES`` measured in ENCODED bytes, so
+    non-ASCII text and invalid UTF-8 (a replaced byte is up to 3 encoded
+    bytes) cannot return more than the cap plus the notes. A line whose
+    head already outruns the cap in encoded bytes is served cut at its
+    head (within the room the window has left), with a note naming the
+    cut, instead of read whole. Time is proportional to the offset;
+    memory is bounded by the cap. Returns
+    ``(formatted_lines, cut, had_more, line_cut, dropped)``: ``cut``
     says the window or a line was cut by the byte cap, ``had_more`` says
-    the file continues past what was returned, ``line_cut`` says the
-    last line shown was served cut at its head.
+    the file continues past the window, ``line_cut`` says the last line
+    shown was served cut at its head, and ``dropped`` says the pattern
+    left a window line out of the output.
     """
     formatted_lines: list[str] = []
     size = 0
     cut = False
     had_more = False
     line_cut = False
+    dropped = False
+    window_lines = 0
     idx = -1
     with path.open(encoding="utf-8", errors="replace", newline=None) as fh:
         while True:
@@ -201,12 +256,20 @@ def _read_window(
                         enc += len(nxt.encode("utf-8"))
             if idx < offset:
                 continue
-            if limit is not None and len(formatted_lines) >= limit:
+            if limit is not None and window_lines >= limit:
                 # A line exists past the window: the pagination flag,
                 # decided from the line itself, not assumed.
                 had_more = True
                 break
+            window_lines += 1
             line = piece[:-1] if piece.endswith("\n") else piece
+            if rx is not None:
+                # One line search under the call's budget: past its bound
+                # this raises UserRegexTimeout, which the caller answers
+                # as a bad request.
+                if budget.search(rx, line) is None:
+                    dropped = True
+                    continue
             numbered = f"{idx + 1:>6}\u2192{line}"
             room = TOOL_RESULT_CAP_BYTES - size - (1 if formatted_lines else 0)
             numbered_size = len(numbered.encode("utf-8"))
@@ -228,7 +291,7 @@ def _read_window(
                 cut = True
                 had_more = True
                 break
-    return formatted_lines, cut, had_more, line_cut
+    return formatted_lines, cut, had_more, line_cut, dropped
 
 
 def _cut_encoded(s: str, budget: int) -> str:

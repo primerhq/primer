@@ -193,3 +193,118 @@ async def test_put_and_move_refuse_system_collection(tools):
     )
     assert mv_res.is_error
     assert json.loads(mv_res.output)["type"] == "forbidden"
+
+
+# get_document_content: offset/limit/pattern (ranged reads).
+
+BODY_10 = "\n".join(f"line {i}" for i in range(1, 11))
+
+
+async def _put_10(provider) -> None:
+    r = await call(
+        provider,
+        "put_document",
+        {"collection_id": "c1", "path": "ranged.txt", "content": BODY_10},
+    )
+    assert not r.is_error, r.output
+
+
+async def test_get_content_none_set_is_unchanged(tools):
+    provider, _ = tools
+    await _put_10(provider)
+    g = await call(provider, "get_document_content", {"collection_id": "c1", "path": "ranged.txt"})
+    assert not g.is_error, g.output
+    body = json.loads(g.output)
+    assert body["content"] == BODY_10
+    assert "total_lines" not in body and "matches" not in body
+
+
+async def test_get_content_offset_and_limit(tools):
+    provider, _ = tools
+    await _put_10(provider)
+    g = await call(
+        provider, "get_document_content",
+        {"collection_id": "c1", "path": "ranged.txt", "offset": 4, "limit": 3},
+    )
+    assert not g.is_error, g.output
+    body = json.loads(g.output)
+    assert body["content"] == "line 5\nline 6\nline 7"
+    assert body["total_lines"] == 10
+    assert (body["start_line"], body["end_line"]) == (5, 7)
+    assert body["truncated"] is True
+    # offset+limit past the end: the window is what exists, nothing after it.
+    g = await call(
+        provider, "get_document_content",
+        {"collection_id": "c1", "path": "ranged.txt", "offset": 8, "limit": 100},
+    )
+    body = json.loads(g.output)
+    assert body["content"] == "line 9\nline 10"
+    assert body["truncated"] is False
+
+
+async def test_get_content_pattern(tools):
+    provider, _ = tools
+    await _put_10(provider)
+    g = await call(
+        provider, "get_document_content",
+        {"collection_id": "c1", "path": "ranged.txt", "pattern": "line 1"},
+    )
+    assert not g.is_error, g.output
+    body = json.loads(g.output)
+    assert body["content"] == "line 1\nline 10"
+    assert body["matches"] == [
+        {"line": 1, "text": "line 1"},
+        {"line": 10, "text": "line 10"},
+    ]
+    assert body["truncated"] is False
+    # The pattern only reaches the window's lines.
+    g = await call(
+        provider, "get_document_content",
+        {"collection_id": "c1", "path": "ranged.txt", "offset": 4, "limit": 5, "pattern": "line 1"},
+    )
+    body = json.loads(g.output)
+    assert body["content"] == ""
+    assert body["matches"] == []
+    assert body["truncated"] is True
+
+
+async def test_get_content_pattern_cap(tools):
+    provider, sp = tools
+    from primer.common.line_window import RANGED_MATCH_CAP
+
+    big = "\n".join("m" for _ in range(RANGED_MATCH_CAP + 50))
+    r = await call(
+        provider,
+        "put_document",
+        {"collection_id": "c1", "path": "big.txt", "content": big},
+    )
+    assert not r.is_error, r.output
+    g = await call(
+        provider, "get_document_content",
+        {"collection_id": "c1", "path": "big.txt", "pattern": "m"},
+    )
+    assert not g.is_error, g.output
+    body = json.loads(g.output)
+    assert len(body["matches"]) == RANGED_MATCH_CAP
+    assert len(body["content"].split("\n")) == RANGED_MATCH_CAP
+    assert body["truncated"] is True
+    assert body["total_lines"] == RANGED_MATCH_CAP + 50
+
+
+async def test_get_content_bad_patterns_are_bad_request(tools):
+    provider, _ = tools
+    await _put_10(provider)
+    g = await call(
+        provider, "get_document_content",
+        {"collection_id": "c1", "path": "ranged.txt", "pattern": "a[b"},
+    )
+    assert g.is_error
+    err = json.loads(g.output)
+    assert err["type"] == "bad-request"
+    assert "invalid regex" in err["message"]
+    g = await call(
+        provider, "get_document_content",
+        {"collection_id": "c1", "path": "ranged.txt", "pattern": "(?:a{65535}){65535}"},
+    )
+    assert g.is_error
+    assert json.loads(g.output)["type"] == "bad-request"

@@ -348,3 +348,73 @@ class TestSystemCollectionWriteGuardOnFlatPaths:
             json={"content": "hello"},
         )
         assert r.status_code in (200, 201), r.text
+
+
+BODY_10 = "\n".join(f"line {i}" for i in range(1, 11))
+
+
+@pytest.mark.asyncio
+async def test_path_read_none_set_is_unchanged(client, collection_id):
+    r = await client.put(
+        _docs_url(collection_id), params={"path": "ranged.txt"}, json={"content": BODY_10}
+    )
+    assert r.status_code in (200, 201), r.text
+    g = await client.get(_docs_url(collection_id), params={"path": "ranged.txt"})
+    assert g.status_code == 200, g.text
+    body = g.json()
+    assert body["content"] == BODY_10
+    assert "total_lines" not in body and "matches" not in body
+
+
+@pytest.mark.asyncio
+async def test_path_read_offset_limit(client, collection_id):
+    r = await client.put(
+        _docs_url(collection_id), params={"path": "ranged.txt"}, json={"content": BODY_10}
+    )
+    assert r.status_code in (200, 201), r.text
+    g = await client.get(
+        _docs_url(collection_id), params={"path": "ranged.txt", "offset": 4, "limit": 3}
+    )
+    assert g.status_code == 200, g.text
+    body = g.json()
+    assert body["content"] == "line 5\nline 6\nline 7"
+    assert body["total_lines"] == 10
+    assert (body["start_line"], body["end_line"]) == (5, 7)
+    assert body["truncated"] is True
+
+
+@pytest.mark.asyncio
+async def test_path_read_pattern(client, collection_id):
+    r = await client.put(
+        _docs_url(collection_id), params={"path": "ranged.txt"}, json={"content": BODY_10}
+    )
+    assert r.status_code in (200, 201), r.text
+    g = await client.get(
+        _docs_url(collection_id), params={"path": "ranged.txt", "pattern": "line 1"}
+    )
+    assert g.status_code == 200, g.text
+    body = g.json()
+    assert body["content"] == "line 1\nline 10"
+    assert body["matches"] == [
+        {"line": 1, "text": "line 1"},
+        {"line": 10, "text": "line 10"},
+    ]
+    assert body["truncated"] is False
+
+
+@pytest.mark.asyncio
+async def test_path_read_bad_pattern_is_400(client, collection_id):
+    r = await client.put(
+        _docs_url(collection_id), params={"path": "ranged.txt"}, json={"content": BODY_10}
+    )
+    assert r.status_code in (200, 201), r.text
+    g = await client.get(
+        _docs_url(collection_id), params={"path": "ranged.txt", "pattern": "a[b"}
+    )
+    assert g.status_code == 400, g.text
+    assert g.headers["content-type"].startswith("application/problem+json")
+    g = await client.get(
+        _docs_url(collection_id),
+        params={"path": "ranged.txt", "pattern": "(?:a{65535}){65535}"},
+    )
+    assert g.status_code == 400, g.text
