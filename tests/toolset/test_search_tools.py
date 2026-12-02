@@ -17,7 +17,7 @@ import pytest
 
 from primer.model.chat import Tool
 from primer.toolset.system import build_system_toolset
-from primer.toolset.tool_catalog import ToolEntry, _query_words, _score_entry, search_tool_entries
+from primer.toolset.tool_catalog import ToolEntry, _query_words, _score_entry, find_tool_entry, search_tool_entries
 from tests.mcp.test_required_role_completeness import reserved_provider_registry  # noqa: F401  (the fixture: a registry with every built-in toolset wired)
 
 KEYS = {"tool", "summary", "required_role", "pauses_turn", "needs_workspace"}
@@ -182,3 +182,11 @@ async def test_it_works_without_a_run_context(system_toolset):
     result = await system_toolset.call(tool_name="search_tools", arguments={"query": "harness"}, ctx=None)
     assert not result.is_error, result.output
     assert json.loads(result.output)["tools"][0]["tool"] == "harness__fetch"
+
+
+# ---- the removed read_doc_content tool is gone from the live catalogue (commit 2) -----------------------------------
+
+
+async def test_the_removed_read_doc_content_tool_is_not_in_the_catalogue(reserved_provider_registry):
+    """``system__read_doc_content`` was removed (users move to ``workspace__read``); the catalogue no longer carries it."""
+    assert await find_tool_entry(reserved_provider_registry, "system", "read_doc_content") is None

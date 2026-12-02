@@ -39,8 +39,8 @@ def reserved_provider_registry(fake_storage_provider) -> ProviderRegistry:
         cross_encoder_factory=lambda p: object(),  # type: ignore[arg-type]
         toolset_factory=lambda p: object(),  # type: ignore[arg-type]
     )
-    # With a workspace registry, as the lifespan builds it: the tools that exist only then (read_doc_content,
-    # reset_prime_instructions) are real tools and must be classified too.
+    # With a workspace registry, as the lifespan builds it: the tools that exist only then (reset_prime_instructions)
+    # are real tools and must be classified too.
     # The test app wires the canvas toolset with the settings row absent,
     # which defaults ``agent_tools_enabled`` on (canvas is on by default).
     create_test_app(

@@ -66,7 +66,7 @@ async def test_forward_upgrade_switches_off_every_shipped_row_and_is_idempotent(
     await store.create(operator)
     await sp.set_schema_version(35)
     assert isinstance(MIGRATIONS[35], migration.M036DefaultGatesDisabled)
-    assert await run_migrations(sp, is_fresh_install=False) == LATEST_VERSION == 36
+    assert await run_migrations(sp, is_fresh_install=False) == LATEST_VERSION == 37
 
     for policy_id, expected in rows.items():
         row = await store.get(policy_id)
@@ -78,7 +78,7 @@ async def test_forward_upgrade_switches_off_every_shipped_row_and_is_idempotent(
     assert operator_row.model_dump() == operator.model_dump(), "an operator row under another id is never touched"
 
     before = {pid: (await store.get(pid)).model_dump() for pid in (*rows, operator.id)}
-    assert await run_migrations(sp, is_fresh_install=False) == 36
+    assert await run_migrations(sp, is_fresh_install=False) == 37
     for pid, dump in before.items():
         assert (await store.get(pid)).model_dump() == dump, "a re-run is a no-op"
 
@@ -95,7 +95,7 @@ async def test_the_ensure_pass_that_runs_after_boot_reenables_nothing(sp):
 
 async def test_missing_shipped_rows_are_skipped(sp):
     await sp.set_schema_version(35)
-    assert await run_migrations(sp, is_fresh_install=False) == 36
+    assert await run_migrations(sp, is_fresh_install=False) == 37
     assert len((await sp.get_storage(ToolApprovalPolicy).list(OffsetPage(offset=0, length=100))).items) == 0
 
 

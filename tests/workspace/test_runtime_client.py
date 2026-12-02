@@ -957,7 +957,7 @@ async def test_read_file_larger_than_4mib(
 
     Regression: the client opened the runtime WS without ``max_msg_size``, so
     aiohttp's 4 MiB default incoming-message cap dropped the socket with
-    "Connection lost" for larger files (e.g. read_doc_content on 5-7 MB PDFs).
+    "Connection lost" for larger files (e.g. read_file on 5-7 MB PDFs).
     The base64-encoded envelope for 5 MiB of bytes is ~6.7 MiB, comfortably
     over the old cap, so this fails without the ``_MAX_WS_MSG_SIZE`` fix.
     """

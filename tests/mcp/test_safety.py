@@ -134,9 +134,10 @@ def test_requires_workspace_tool_is_not_exposable() -> None:
 
 
 def test_requires_workspace_system_tool_is_not_exposable() -> None:
-    """read_doc_content lives in the reserved ``system`` toolset yet is
-    still denied because it needs a live workspace."""
-    tool = _make_tool("system", "read_doc_content", requires_workspace=True)
+    """A workspace-bound tool in the reserved ``system`` toolset is still
+    denied because it needs a live workspace (the rule does not depend on
+    the toolset id)."""
+    tool = _make_tool("system", "workspace_bounded_tool", requires_workspace=True)
     ok, reason = is_exposable(tool, provider=_StubProvider())
     assert ok is False
     assert reason == "needs_workspace"

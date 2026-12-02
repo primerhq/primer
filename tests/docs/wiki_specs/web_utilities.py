@@ -1,12 +1,11 @@
 """The web and utilities pages (pivot P4, task 16).
 
-Five user-tier feature pages. ``web/search-and-fetch`` and
+Four user-tier feature pages. ``web/search-and-fetch`` and
 ``web/http-and-downloads`` own the ``web`` toolset's four tools; the
 ``providers/web-search-and-fetch`` page (task 14) owns the admin side of
 the web settings. ``utilities/time-ids-hashes-math`` owns the four
 ``misc`` tools. ``utilities/sleep-and-watch-files`` owns the two
-yielding ``workspace_ext`` tools. ``utilities/read-office-documents``
-owns ``system__read_doc_content``.
+yielding ``workspace_ext`` tools.
 """
 
 from tests.docs._wiki_specs import PageSpec, scoped
@@ -33,9 +32,4 @@ SPECS = (
              "feature", 2,
              tools=scoped("workspace_ext", "sleep watch_files"),
              related=("triggers/waiting-for-events", "workspaces/files-and-log")),
-    PageSpec("utilities/read-office-documents", "Read office documents",
-             "Convert a PDF, Word, PowerPoint or HTML file in the workspace to plain text.",
-             "feature", 3,
-             tools=scoped("system", "read_doc_content"),
-             related=("workspaces/in-session-file-tools", "knowledge/documents")),
 )
