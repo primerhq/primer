@@ -6,6 +6,10 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from primer.channel.adapter import ResponseEnvelope
+from primer.model.ask_choices import (
+    ChoicesAnswerRefusedError,
+    parse_choices_reply,
+)
 from primer.model.except_ import BadRequestError
 from primer.session.gate_token import StaleGateError, count_gate_token
 
@@ -127,6 +131,22 @@ class ChannelInbox:
             if env.kind == "tool_approval" else None
         )
         asked = await self._fence_ask_user(env) if env.kind == "ask_user" else None
+        if asked is not None and isinstance(env.response, str):
+            # A choices question is answered with the {choices, other} object: the person's text
+            # is read into that shape here, so every channel (and the thread-mapped reply path)
+            # enforces the same rules the respond route enforces. A reply that is no answer
+            # refuses with a notice and keeps the question open: nothing is published, nothing
+            # is cleared (primer.model.ask_choices).
+            meta = asked.get("resume_metadata") or {}
+            if meta.get("choices"):
+                answer, notice = parse_choices_reply(
+                    env.response, meta["choices"],
+                    multiple=bool(meta.get("multiple", False)),
+                    allow_other=bool(meta.get("allow_other", True)),
+                )
+                if answer is None:
+                    raise ChoicesAnswerRefusedError(notice or "Please answer with a number.")
+                env.response = answer
         if captured is not None:
             self._enforce_approvers(env, captured["gate"])
             # Counted after the approver check, as the REST route does: a refused decision is not counted as one that named the right gate.

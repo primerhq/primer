@@ -263,6 +263,22 @@ function SH_toAttentionItems(input) {
       responseSchema: row.responseSchema
         || ((row.resume_metadata || {}).response_schema)
         || null,
+      // A choices question (ask_user with `choices`, 01a2371f): the options
+      // as asked (each {label, description}), whether several may be picked
+      // and whether a write-your-own answer is allowed. The respond route
+      // validates the {choices, other} answer against these
+      // (primer/model/ask_choices.py). resume_metadata is what the pending
+      // routes actually populate; the top-level reads are the same
+      // forwards-compatible alias pattern as responseSchema.
+      choices: row.choices
+        || ((row.resume_metadata || {}).choices)
+        || null,
+      askMultiple: row.multiple != null
+        ? !!row.multiple
+        : !!(row.resume_metadata || {}).multiple,
+      askAllowOther: row.allow_other != null
+        ? !!row.allow_other
+        : (row.resume_metadata || {}).allow_other !== false,
     };
     item.tier = SH_tierFor(item);
     out.push(item);

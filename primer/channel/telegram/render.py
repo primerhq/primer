@@ -14,7 +14,11 @@ import hashlib
 import json
 from typing import Any
 
-from primer.channel.adapter import PromptEnvelope, utf16_fit
+from primer.channel.adapter import (
+    PromptEnvelope,
+    ask_choices_listing,
+    utf16_fit,
+)
 
 # Telegram text is at most 4096 UTF-16 units after entities parsing (core.telegram.org/bots/api#sendmessage);
 # keep args well under it, as Slack and Discord do.
@@ -45,11 +49,12 @@ def _esc(s: str) -> str:
 def build_ask_user_message(
     *, chat_id: str, envelope: PromptEnvelope,
 ) -> dict[str, Any]:
-    text = (
-        "\U0001F535 <b>Primer · input needed</b>\n\n"
-        f"{_esc(envelope.prompt)}\n\n"
-        "<i>↳ Reply to this message to answer.</i>"
-    )
+    text = "\U0001F535 <b>Primer · input needed</b>\n\n" + _esc(envelope.prompt)
+    if envelope.ask_choices:
+        # Numbered options: the person replies with the number(s); the inbox
+        # (primer.channel.inbox) reads the reply into the {choices, other} answer.
+        text += "\n\n" + "\n".join(_esc(line) for line in ask_choices_listing(envelope))
+    text += "\n\n<i>↳ Reply to this message to answer.</i>"
     return {"chat_id": int(chat_id), "text": text, "parse_mode": "HTML"}
 
 

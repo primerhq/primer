@@ -345,6 +345,9 @@ async def test_pending_and_respond_project_existing_shapes_without_bus_publish(
         "tool_call_id": "wire-1",
         "prompt": "Pick a colour",
         "response_schema": None,
+        "choices": None,
+        "multiple": False,
+        "allow_other": True,
         "gate_id": TOKEN,
         "parked_at": pending.json()["parked_at"],
     }
@@ -685,7 +688,9 @@ async def test_dormant_task_branch_does_not_change_public_ask_user_schemas(
     schemas = world.app.openapi()["components"]["schemas"]
 
     assert set(schemas["AskUserPendingResponse"]["properties"]) == {
-        "tool_call_id", "prompt", "response_schema", "gate_id", "parked_at",
+        "tool_call_id", "prompt", "response_schema",
+        "choices", "multiple", "allow_other",
+        "gate_id", "parked_at",
     }
     assert set(schemas["AskUserRespondBody"]["properties"]) == {
         "tool_call_id", "gate_id", "response",

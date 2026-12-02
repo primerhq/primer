@@ -12,7 +12,7 @@ from primer.channel.slack.render import (
 )
 
 
-def _env(kind: str = "ask_user") -> PromptEnvelope:
+def _env(kind: str = "ask_user", **ask_kw) -> PromptEnvelope:
     return PromptEnvelope(
         kind=kind, workspace_id="ws1", session_id="s1",
         tool_call_id="tc1", prompt="please answer",
@@ -21,6 +21,7 @@ def _env(kind: str = "ask_user") -> PromptEnvelope:
         timeout_at_iso=None,
         tool_name="workspace__write" if kind == "tool_approval" else None,
         tool_args={"path": "hello.txt", "content": "hi"} if kind == "tool_approval" else None,
+        **ask_kw,
     )
 
 
@@ -41,6 +42,19 @@ def test_ask_user_message_has_metadata_and_thread_hint():
     contexts = [b for b in body["blocks"] if b["type"] == "context"]
     assert any("thread" in e.get("text", "").lower()
                for ctx in contexts for e in ctx["elements"])
+
+
+def test_ask_user_message_lists_the_numbered_choices():
+    body = build_ask_user_message(
+        channel_id="C01",
+        envelope=_env("ask_user", ask_choices=[
+            {"label": "Blue", "description": "the safe one"},
+            {"label": "Green", "description": None},
+        ]),
+    )
+    assert "1. Blue - the safe one" in body["text"]
+    assert "2. Green" in body["text"]
+    assert "Or reply with your own answer." in body["text"]
 
 
 def test_tool_approval_message_has_buttons_with_value_encoded_ids():

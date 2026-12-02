@@ -231,6 +231,50 @@ async def test_telegram_ask_user_plain_header() -> None:
     )
 
 
+# ---- choices questions ----------------------------------------------------------------------------------------
+
+
+def _choice_env(prompt: str = "Which colour?") -> PromptEnvelope:
+    return _env(
+        "ask_user", prompt=prompt,
+        ask_choices=[
+            {"label": "Blue", "description": "the safe one"},
+            {"label": "Green", "description": None},
+        ],
+    )
+
+
+async def test_discord_ask_user_posts_the_numbered_choices() -> None:
+    a, client = discord()
+    await a.post_prompt(_choice_env())
+    content = client.log[-1][1]
+    assert content == (
+        HEADER + "Which colour?\n\n"
+        "1. Blue - the safe one\n2. Green\nOr reply with your own answer."
+    )
+
+
+async def test_slack_ask_user_posts_the_numbered_choices() -> None:
+    a, client = slack()
+    await a.post_prompt(_choice_env())
+    posted = client.posts[-1]
+    assert posted["text"] == (
+        HEADER + "Which colour?\n\n"
+        "1. Blue - the safe one\n2. Green\nOr reply with your own answer."
+    )
+    assert posted["blocks"][0] == {
+        "type": "section",
+        "text": {"type": "mrkdwn",
+                 "text": "Which colour?\n\n1. Blue - the safe one\n2. Green\nOr reply with your own answer."},
+    }
+
+
+async def test_ask_user_without_choices_posts_no_listing() -> None:
+    a, client = discord()
+    await a.post_prompt(_env("ask_user", prompt="Which branch?"))
+    assert client.log[-1][1] == HEADER + "Which branch?"
+
+
 # ---- correlation rows -----------------------------------------------------------------------------------------
 
 

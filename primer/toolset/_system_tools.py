@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from primer.agent.inner_dispatch import run_principal
 from primer.authz import _role_allows
@@ -41,6 +41,22 @@ from primer.toolset._system_common import _err_from_validation
 # ===========================================================================
 
 
+class _AskUserChoice(BaseModel):
+    """One option of a multiple-choice ``ask_user`` prompt."""
+
+    label: str = Field(
+        ...,
+        min_length=1,
+        max_length=200,
+        description="The option as the operator sees it (1..200 chars).",
+    )
+    description: str | None = Field(
+        default=None,
+        max_length=500,
+        description="Optional one line of detail shown under the label.",
+    )
+
+
 class _AskUserArgs(BaseModel):
     """Prompt the operator sees and shape of the expected reply."""
 
@@ -53,15 +69,58 @@ class _AskUserArgs(BaseModel):
             "are preserved by the UI panel. Required."
         ),
     )
+    choices: list[_AskUserChoice] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=20,
+        description=(
+            "Optional 1..20 multiple-choice options (unique labels). When "
+            "given, the operator answers with one (or several, when "
+            "``multiple``) of the labels and optionally their own text "
+            "(when ``allow_other``); the tool resumes with "
+            "``{response: {choices: [<label>, ...], other: <text> | null}}``. "
+            "Rich or custom interfaces belong on the canvas "
+            "(``canvas_apply`` + ``canvas_wait``), not here."
+        ),
+    )
+    multiple: bool = Field(
+        default=False,
+        description=(
+            "With ``choices``: whether the operator may pick any number of "
+            "options (default false: exactly one answer)."
+        ),
+    )
+    allow_other: bool = Field(
+        default=True,
+        description=(
+            "With ``choices``: whether to add a write-your-own option "
+            "beside the listed choices (default true)."
+        ),
+    )
     response_schema: dict[str, Any] | None = Field(
         default=None,
         description=(
             "Optional JSON Schema the operator's response must satisfy. "
             "Validated server-side at POST time; a violation is "
             "surfaced inline in the UI without resuming the agent. "
-            "Omit for free-text responses."
+            "Omit for free-text responses. Mutually exclusive with "
+            "``choices``."
         ),
     )
+
+    @model_validator(mode="after")
+    def _choices_and_schema_are_mutually_exclusive(self) -> "_AskUserArgs":
+        if self.choices and self.response_schema is not None:
+            raise ValueError(
+                "choices and response_schema are mutually exclusive: a "
+                "choices question is answered with {choices, other}, a "
+                "schema question with whatever the schema names"
+            )
+        if self.choices:
+            seen = {choice.label for choice in self.choices}
+            if len(seen) != len(self.choices):
+                raise ValueError("choice labels must be unique")
+        return self
     timeout_seconds: float | None = Field(
         default=None,
         gt=0.0,
@@ -224,6 +283,9 @@ async def _ask_user_handler(
         resume_metadata={
             "prompt": args.prompt,
             "response_schema": args.response_schema,
+            "choices": [choice.model_dump() for choice in args.choices] if args.choices else None,
+            "multiple": args.multiple,
+            "allow_other": args.allow_other,
             "tool_call_id": ctx.tool_call_id,
             "files": args.files or None,
             # Minted per yield: the provider repeats tool_call_id across rounds, so the event key alone cannot tell a stale answer from a current one.

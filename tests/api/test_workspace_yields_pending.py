@@ -450,6 +450,44 @@ class TestListPendingYields:
         }
 
     @pytest.mark.asyncio
+    async def test_ask_user_choices_are_returned(self, client, sp) -> None:
+        """01a2371f: a choices question's options must ride the aggregate
+        route's resume_metadata the way response_schema does, so the
+        console card (built from this list) can draw the options and
+        post the {choices, other} answer the respond route validates."""
+        wid = await _create_workspace(client)
+        choices = [
+            {"label": "Blue", "description": "the safe one"},
+            {"label": "Green", "description": None},
+        ]
+        sess = _make_session(
+            "sess-ask-choices",
+            wid,
+            parked_status="parked",
+            parked_state={
+                "tool_call_id": "tcid-ask-3",
+                "yielded": {
+                    "tool_name": "ask_user",
+                    "event_key": "ask_user:sess-ask-choices:tcid-ask-3",
+                    "resume_metadata": {
+                        "prompt": "Which colour?",
+                        "choices": choices,
+                        "multiple": True,
+                        "allow_other": False,
+                    },
+                },
+            },
+        )
+        await sp.get_storage(WorkspaceSession).create(sess)
+
+        resp = await client.get(f"/v1/workspaces/{wid}/yields/pending")
+        assert resp.status_code == 200, resp.text
+        meta = resp.json()["items"][0]["resume_metadata"]
+        assert meta["choices"] == choices
+        assert meta["multiple"] is True
+        assert meta["allow_other"] is False
+
+    @pytest.mark.asyncio
     async def test_response_schema_is_null_when_absent(self, client, sp) -> None:
         """The common case (a free-text ask_user, or any other park kind)
         - present as an explicit null, not an absent key, so the

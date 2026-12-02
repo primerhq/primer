@@ -320,6 +320,10 @@ def _install_handlers(provider_id: str, client: Any, channel: Channel) -> None:
                             await message.reply(refusal_notice(relayed))
                         except Exception:
                             logger.exception("discord: could not send the stale-question notice")
+                        if getattr(relayed, "keep_open", False):
+                            # The reply was not an answer (a choices question): the question is still
+                            # open, so its gate stays and the next reply reaches it.
+                            return
                     # One reply answers one question (or finds it replaced): only the gate is cleared, so the thread stays mapped to its
                     # session and the next reply steers it. Only THAT gate: a newer question asked since is left open (W56h).
                     try:

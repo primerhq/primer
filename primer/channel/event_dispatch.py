@@ -380,6 +380,7 @@ class ChannelEventRouter:
                     # ask_user inside a graph node waits on ``ask_user:{sid}:{node}:{tcid}``, which a key rebuilt here from the raw id would miss, so the
                     # answer was lost) and the C-033 stale fence applies, so a reply to a prompt that has since been replaced does not answer the newer one.
                     from primer.channel.inbox import ChannelInbox
+                    from primer.model.ask_choices import ChoicesAnswerRefusedError
                     from primer.model.envelope import ResponseEnvelope
                     from primer.session.gate_token import StaleGateError
 
@@ -389,6 +390,16 @@ class ChannelEventRouter:
                             tool_call_id=record.tool_call_id, response=event.text, decision=None, reason=None,
                             gate_id=getattr(record, "gate_id", None),
                         ))
+                    except ChoicesAnswerRefusedError as refused:
+                        # A choices question whose reply is no answer (primer.model.ask_choices): the question stays
+                        # open (the gate is NOT cleared), so the next reply still reaches it.
+                        # shortcut: this router has no platform handle, so the person gets no "answer with a number"
+                        # notice here (the reply-to-the-question paths in the adapters do tell them); logged instead.
+                        logger.warning(
+                            "channel event: reply for %s/%s is not an answer to the choices question (%s); keeping it open",
+                            channel_id, anchor, refused.notice,
+                        )
+                        return ChannelRouteOutcome(kind="ignored", session_id=record.session_id)
                     except StaleGateError:
                         # The thread's prompt was replaced by a newer question: this text is not its answer. The stale gate is cleared and the text
                         # falls through to the steer below, like a reply in a thread with no open gate.

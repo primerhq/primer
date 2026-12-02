@@ -41,6 +41,12 @@ class PromptEnvelope:
     # brings it back on the click, so a decision for a gate that has since been replaced under the same tool_call_id is refused. None for a park
     # from before gates had ids and for informs.
     gate_id: str | None = None
+    # A choices question (kind == "ask_user", resume_metadata["choices"]): the options as asked (each {label, description}), whether several may
+    # be picked, and whether a write-your-own answer is allowed. None for a free-text or schema question; channels draw a numbered list and read
+    # the reply back through primer.model.ask_choices.parse_choices_reply.
+    ask_choices: list[dict[str, Any]] | None = None
+    ask_multiple: bool = False
+    ask_allow_other: bool = True
 
 
 @dataclass
