@@ -359,6 +359,12 @@ def test_limits_follow_the_kind(ctx) -> None:
     for field in ("max_retries", "retry_backoff_seconds", "request_timeout_seconds", "total_timeout_seconds", "retry_backoff_max_seconds"):
         assert ctx.eval(f"MR.find('pc-limit:{field}') === null") is True, field
     assert ctx.eval("value('pc-limit:max_concurrency')") == "1"
+    # Switching back from huggingface -> openai fills the newly shown retry/backoff defaults so Next is enabled.
+    _type(ctx, "pc-field:type", "openai")
+    _type(ctx, "pc-field:id", "emb-switch")
+    _type(ctx, "pc-field:url", URL)
+    assert ctx.eval("disabled('pc-register-next')") is False
+    assert [ctx.eval(f"value('pc-limit:{f}')") for f in ("max_concurrency", "max_retries", "retry_backoff_seconds")] == ["1", "3", "1"]
 
 
 def test_next_is_off_until_the_connection_can_be_checked(ctx) -> None:

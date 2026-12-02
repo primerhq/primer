@@ -89,6 +89,10 @@ def test_a_new_providers_draft_is_filled_in_once_and_an_edit_is_never_filled_in(
     assert filled == {"id": "e", "provider": "openai", "config": {"flavor": "other", "url": "http://x/v1"}, "limits": {"max_concurrency": 1}}
     kept = js(ctx, "PC_fillDraft({ id: 'e', config: { flavor: 'vllm' }, limits: { max_concurrency: 4 } }, 'openai', FIELDS, ['max_concurrency'])")
     assert kept["config"] == {"flavor": "vllm"} and kept["limits"] == {"max_concurrency": 4}, "what was typed wins over the start"
+    # Typing before _types resolves (or switching from huggingface to openai) leaves draft.limits = {max_concurrency: 1};
+    # newly exposed retry/backoff fields must still receive their defaults while preserving what was already set.
+    expanded = js(ctx, "PC_fillDraft({ id: 'e', limits: { max_concurrency: 4 } }, 'openai', FIELDS, PC_limitFieldsFor('embedding', 'openai'))")
+    assert expanded["limits"] == {"max_concurrency": 4, "max_retries": 3, "retry_backoff_seconds": 1, "retry_backoff_max_seconds": 16}
 
 
 def test_a_new_provider_sends_the_limits_its_kind_shows_and_max_concurrency(ctx) -> None:

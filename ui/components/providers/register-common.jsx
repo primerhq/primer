@@ -298,7 +298,7 @@ function PC_LimitsSection({ fields, value, onChange, problems, testid, classKey 
   const PK_Fold = window.PK_Fold;
   const PK_Field = window.PK_Field;
   const shown = fields || [];
-  const limits = value || PC_initialLimits(shown);
+  const limits = { ...PC_initialLimits(shown), ...(value || {}) };
   const errors = problems || {};
   const main = PC_LIMIT_MAIN.filter((f) => shown.indexOf(f) >= 0);
   const more = PC_LIMIT_MORE.filter((f) => shown.indexOf(f) >= 0);
@@ -515,7 +515,7 @@ function PC_fillDraft(draft, kind, configFields, limitFields) {
     ...draft,
     provider: kind,
     config: { ...PC_startConfig(configFields), ...(draft.config || {}) },
-    limits: draft.limits || window.PC_initialLimits(limitFields),
+    limits: { ...window.PC_initialLimits(limitFields), ...(draft.limits || {}) },
   };
 }
 

@@ -658,7 +658,9 @@ function PC_ProviderForm({
     const limitFields = classKey
       ? window.PC_limitFieldsFor(classKey, selectedType).filter((f) => PC_FORM_LIMIT_FIELDS.indexOf(f) >= 0)
       : PC_FORM_LIMIT_FIELDS;
-    const limitsValue = draft.limits || window.PC_initialLimits(limitFields);
+    const limitsValue = editing
+      ? (draft.limits || window.PC_initialLimits(limitFields))
+      : { ...window.PC_initialLimits(limitFields), ...(draft.limits || {}) };
     const limitProblems = shape.limits ? window.PC_limitsProblems(limitFields, limitsValue) : {};
     // Whether the submit can be pressed at all; the request in flight is said on the button itself (busy), never folded in here.
     const formReady = shapeReady && !readOnly && !idProblem && !missingRequired()
