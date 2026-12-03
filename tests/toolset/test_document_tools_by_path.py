@@ -173,6 +173,23 @@ async def test_move_conflict_tool_error(tools):
     assert json.loads(mv.output)["type"] == "conflict"
 
 
+async def test_move_into_own_subtree_is_bad_request_tool_error(tools):
+    provider, _sp = tools
+    r = await call(
+        provider, "put_document", {"collection_id": "c1", "path": "a.md", "content": "x"}
+    )
+    assert not r.is_error, r.output
+    # Moving a document under a path inside its own subtree is a client error (you
+    # cannot relocate a tree into itself), not a storage fault: the answer is
+    # bad-request, the 400 the tree service raises, not the storage-error the
+    # broad PrimerError catch would otherwise stamp.
+    mv = await call(
+        provider, "move_document", {"collection_id": "c1", "from": "a.md", "to": "a.md/sub"}
+    )
+    assert mv.is_error
+    assert json.loads(mv.output)["type"] == "bad-request"
+
+
 async def test_put_and_move_refuse_system_collection(tools):
     provider, sp = tools
     await sp.get_storage(Collection).create(
