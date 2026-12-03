@@ -88,17 +88,23 @@ class TestFactory:
             await client.aclose()
 
     @pytest.mark.asyncio
-    async def test_custom_toolset_id_propagates(self) -> None:
+    async def test_a_toolset_id_the_registry_does_not_know_refuses_to_build(self) -> None:
+        # The tools' descriptions live in the tool-doc registry under the
+        # canonical id "web" (batch 9): an id the registry does not know
+        # has no doc to render, and the builders refuse a tool with no
+        # description source.
         client = _ok_client()
-        ts = build_web_toolset(
-            toolset_id="my-web",
-            web_search_service=_FakeWebSearchService([]),
-            web_fetch_service=_FakeWebFetchService(),
-            http_client=client,
-        )
         try:
-            tools = [t async for t in ts.list_tools()]
-            assert {t.toolset_id for t in tools} == {"my-web"}
+            with pytest.raises(
+                ValueError,
+                match=r"tool my-web__web_search: purpose and when are required",
+            ):
+                build_web_toolset(
+                    toolset_id="my-web",
+                    web_search_service=_FakeWebSearchService([]),
+                    web_fetch_service=_FakeWebFetchService(),
+                    http_client=client,
+                )
         finally:
             await client.aclose()
 
