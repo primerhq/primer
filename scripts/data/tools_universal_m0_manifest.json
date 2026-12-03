@@ -1,10 +1,10 @@
 {
   "base_commit": "fb18c24b92bec57131bc5e49959344a4d7d97960",
-  "expected_operation_count": 399,
-  "expected_path_count": 272,
+  "expected_operation_count": 390,
+  "expected_path_count": 265,
   "reviewed_gap_sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
   "reviewed_skip_sha256": "776e519fee02ba5a8196f7eeb75dd8c26054a64acc701786d31b6f1ca8906d4c",
-  "reviewed_surface_revision": "console-only-workspace-skips-v1",
+  "reviewed_surface_revision": "agent-memory-removed-v1",
   "rows": [
     {
       "aggregation_id": null,
@@ -3593,48 +3593,6 @@
       "declared_generated_tool_id": null,
       "method": "POST",
       "mount_auth": "user",
-      "operation_id": "approve_memory_entry_v1_agents__agent_id__memory_entries__name__approve_post",
-      "path": "/v1/agents/{agent_id}/memory/entries/{name}/approve",
-      "rbac_class": "user",
-      "reason": "existing curated built-in tool with reviewed equivalent operation semantics",
-      "resource": "agent-memory",
-      "route_source": "primer.api.routers.agent_memory:approve_memory_entry",
-      "skip_code": null,
-      "source": "builtin-catalogue:system__approve_agent_memory_entry",
-      "state": "curated",
-      "tags": [
-        "agent-memory"
-      ],
-      "tool_ids": [
-        "system__approve_agent_memory_entry"
-      ]
-    },
-    {
-      "aggregation_id": null,
-      "declared_generated_tool_id": null,
-      "method": "POST",
-      "mount_auth": "user",
-      "operation_id": "archive_memory_entry_v1_agents__agent_id__memory_entries__name__archive_post",
-      "path": "/v1/agents/{agent_id}/memory/entries/{name}/archive",
-      "rbac_class": "user",
-      "reason": "existing curated built-in tool with reviewed equivalent operation semantics",
-      "resource": "agent-memory",
-      "route_source": "primer.api.routers.agent_memory:archive_memory_entry",
-      "skip_code": null,
-      "source": "builtin-catalogue:system__archive_agent_memory_entry",
-      "state": "curated",
-      "tags": [
-        "agent-memory"
-      ],
-      "tool_ids": [
-        "system__archive_agent_memory_entry"
-      ]
-    },
-    {
-      "aggregation_id": null,
-      "declared_generated_tool_id": null,
-      "method": "POST",
-      "mount_auth": "user",
       "operation_id": "attach_session_v1_workspaces__workspace_id__sessions__session_id__attach_post",
       "path": "/v1/workspaces/{workspace_id}/sessions/{session_id}/attach",
       "rbac_class": "user",
@@ -5178,48 +5136,6 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": "agent_memory__get_memory_entry",
-      "method": "GET",
-      "mount_auth": "user",
-      "operation_id": "get_memory_entry_v1_agents__agent_id__memory_entries__name__get",
-      "path": "/v1/agents/{agent_id}/memory/entries/{name}",
-      "rbac_class": "user",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
-      "resource": "agent-memory",
-      "route_source": "primer.api.routers.agent_memory:get_memory_entry",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
-      "tags": [
-        "agent-memory"
-      ],
-      "tool_ids": [
-        "agent_memory__get_memory_entry"
-      ]
-    },
-    {
-      "aggregation_id": null,
-      "declared_generated_tool_id": "agent_memory__get_memory_settings",
-      "method": "GET",
-      "mount_auth": "user",
-      "operation_id": "get_memory_settings_v1_agents__agent_id__memory_settings_get",
-      "path": "/v1/agents/{agent_id}/memory/settings",
-      "rbac_class": "user",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
-      "resource": "agent-memory",
-      "route_source": "primer.api.routers.agent_memory:get_memory_settings",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
-      "tags": [
-        "agent-memory"
-      ],
-      "tool_ids": [
-        "agent_memory__get_memory_settings"
-      ]
-    },
-    {
-      "aggregation_id": null,
       "declared_generated_tool_id": null,
       "method": "GET",
       "mount_auth": "user",
@@ -6102,27 +6018,6 @@
       "declared_generated_tool_id": null,
       "method": "GET",
       "mount_auth": "user",
-      "operation_id": "list_memory_entries_v1_agents__agent_id__memory_entries_get",
-      "path": "/v1/agents/{agent_id}/memory/entries",
-      "rbac_class": "user",
-      "reason": "existing curated built-in tool with reviewed equivalent operation semantics",
-      "resource": "agent-memory",
-      "route_source": "primer.api.routers.agent_memory:list_memory_entries",
-      "skip_code": null,
-      "source": "builtin-catalogue:system__list_agent_memory",
-      "state": "curated",
-      "tags": [
-        "agent-memory"
-      ],
-      "tool_ids": [
-        "system__list_agent_memory"
-      ]
-    },
-    {
-      "aggregation_id": null,
-      "declared_generated_tool_id": null,
-      "method": "GET",
-      "mount_auth": "user",
       "operation_id": "list_model_profile_choices_route_v1_model_profiles_choices_get",
       "path": "/v1/model_profiles/choices",
       "rbac_class": "user",
@@ -6660,27 +6555,6 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": "agent_memory__memory_activity",
-      "method": "GET",
-      "mount_auth": "user",
-      "operation_id": "memory_activity_v1_agents__agent_id__memory_activity_get",
-      "path": "/v1/agents/{agent_id}/memory/activity",
-      "rbac_class": "user",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
-      "resource": "agent-memory",
-      "route_source": "primer.api.routers.agent_memory:memory_activity",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
-      "tags": [
-        "agent-memory"
-      ],
-      "tool_ids": [
-        "agent_memory__memory_activity"
-      ]
-    },
-    {
-      "aggregation_id": null,
       "declared_generated_tool_id": null,
       "method": "POST",
       "mount_auth": "user",
@@ -6759,27 +6633,6 @@
       ],
       "tool_ids": [
         "collections__update_document"
-      ]
-    },
-    {
-      "aggregation_id": null,
-      "declared_generated_tool_id": "agent_memory__patch_memory_entry",
-      "method": "PATCH",
-      "mount_auth": "user",
-      "operation_id": "patch_memory_entry_v1_agents__agent_id__memory_entries__name__patch",
-      "path": "/v1/agents/{agent_id}/memory/entries/{name}",
-      "rbac_class": "user",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
-      "resource": "agent-memory",
-      "route_source": "primer.api.routers.agent_memory:patch_memory_entry",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
-      "tags": [
-        "agent-memory"
-      ],
-      "tool_ids": [
-        "agent_memory__patch_memory_entry"
       ]
     },
     {
@@ -6906,27 +6759,6 @@
       ],
       "tool_ids": [
         "workers__purge_dead_workers"
-      ]
-    },
-    {
-      "aggregation_id": null,
-      "declared_generated_tool_id": "agent_memory__purge_memory",
-      "method": "POST",
-      "mount_auth": "user",
-      "operation_id": "purge_memory_v1_agents__agent_id__memory_purge_post",
-      "path": "/v1/agents/{agent_id}/memory/purge",
-      "rbac_class": "user",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
-      "resource": "agent-memory",
-      "route_source": "primer.api.routers.agent_memory:purge_memory",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
-      "tags": [
-        "agent-memory"
-      ],
-      "tool_ids": [
-        "agent_memory__purge_memory"
       ]
     },
     {
@@ -7116,27 +6948,6 @@
       ],
       "tool_ids": [
         "harnesses__put_harness_overrides"
-      ]
-    },
-    {
-      "aggregation_id": null,
-      "declared_generated_tool_id": "agent_memory__put_memory_settings",
-      "method": "PUT",
-      "mount_auth": "user",
-      "operation_id": "put_memory_settings_v1_agents__agent_id__memory_settings_put",
-      "path": "/v1/agents/{agent_id}/memory/settings",
-      "rbac_class": "user",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
-      "resource": "agent-memory",
-      "route_source": "primer.api.routers.agent_memory:put_memory_settings",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
-      "tags": [
-        "agent-memory"
-      ],
-      "tool_ids": [
-        "agent_memory__put_memory_settings"
       ]
     },
     {
@@ -8432,54 +8243,6 @@
       "required_role": "admin",
       "scoped_id": "admin_users__update_admin_user",
       "toolset_id": "admin_users"
-    },
-    {
-      "bare_id": "get_memory_entry",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "agent_memory__get_memory_entry",
-      "toolset_id": "agent_memory"
-    },
-    {
-      "bare_id": "get_memory_settings",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "agent_memory__get_memory_settings",
-      "toolset_id": "agent_memory"
-    },
-    {
-      "bare_id": "memory_activity",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "agent_memory__memory_activity",
-      "toolset_id": "agent_memory"
-    },
-    {
-      "bare_id": "patch_memory_entry",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "agent_memory__patch_memory_entry",
-      "toolset_id": "agent_memory"
-    },
-    {
-      "bare_id": "purge_memory",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "agent_memory__purge_memory",
-      "toolset_id": "agent_memory"
-    },
-    {
-      "bare_id": "put_memory_settings",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "agent_memory__put_memory_settings",
-      "toolset_id": "agent_memory"
     },
     {
       "bare_id": "agent_status",
@@ -9938,22 +9701,6 @@
       "toolset_id": "stt_providers"
     },
     {
-      "bare_id": "approve_agent_memory_entry",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "system__approve_agent_memory_entry",
-      "toolset_id": "system"
-    },
-    {
-      "bare_id": "archive_agent_memory_entry",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "system__archive_agent_memory_entry",
-      "toolset_id": "system"
-    },
-    {
       "bare_id": "ask_user",
       "exposable": false,
       "exposure_reason": "yielding_unsupported",
@@ -10247,14 +9994,6 @@
       "exposure_reason": null,
       "required_role": "user",
       "scoped_id": "system__describe_tool",
-      "toolset_id": "system"
-    },
-    {
-      "bare_id": "edit_agent_memory_entry",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "system__edit_agent_memory_entry",
       "toolset_id": "system"
     },
     {
@@ -10599,14 +10338,6 @@
       "exposure_reason": null,
       "required_role": "user",
       "scoped_id": "system__invoke_agent",
-      "toolset_id": "system"
-    },
-    {
-      "bare_id": "list_agent_memory",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "system__list_agent_memory",
       "toolset_id": "system"
     },
     {

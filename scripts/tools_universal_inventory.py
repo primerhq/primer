@@ -26,11 +26,12 @@ from typing import Any
 HTTP_METHODS = frozenset({"delete", "get", "head", "options", "patch", "post", "put"})
 # The M5 frozen surface plus W3's two authenticated welcome writes and the
 # system__search_tools route (GET /v1/tools/search), the eight console-only
-# workspace skips below, and the workspace-services removal (eleven routes,
-# seven paths) after rebasing onto the console-skips surface.
-EXPECTED_OPERATION_COUNT = 399
-EXPECTED_PATH_COUNT = 272
-REVIEWED_SURFACE_REVISION = "console-only-workspace-skips-v1"
+# workspace skips, the workspace-services removal (eleven routes, seven
+# paths) and the agent-memory removal (nine routes, seven paths) after
+# rebasing onto the console-skips surface.
+EXPECTED_OPERATION_COUNT = 390
+EXPECTED_PATH_COUNT = 265
+REVIEWED_SURFACE_REVISION = "agent-memory-removed-v1"
 MANIFEST_SCHEMA_VERSION = 1
 BASE_COMMIT = "fb18c24b92bec57131bc5e49959344a4d7d97960"
 ALLOWED_STATES = frozenset({"curated", "generated", "gap", "skip"})
