@@ -18,7 +18,7 @@ import re as _re
 from datetime import datetime, timezone
 from typing import Any, ClassVar, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from primer.model.access import Owned
 from primer.model.common import Describeable, Identifiable
@@ -97,6 +97,103 @@ class CollectionSearchConfig(BaseModel):
     )
 
 
+class CollectionSourceState(BaseModel):
+    """Sync state of a git-backed collection's source. Platform-managed: a client may read it, never set it."""
+
+    last_commit: str | None = Field(
+        default=None,
+        description="HEAD of the last successful sync.",
+    )
+    last_synced_at: datetime | None = Field(
+        default=None,
+        description="When the last successful sync ran.",
+    )
+    status: Literal["idle", "syncing", "error"] = Field(
+        default="idle",
+        description="idle = no sync running; syncing = one in flight; error = the last sync failed.",
+    )
+    error: str | None = Field(
+        default=None,
+        description="Message of the last failed sync; cleared by a successful one.",
+    )
+    pending_changes: int = Field(
+        default=0, ge=0,
+        description="Local edits not yet pushed (writable collections).",
+    )
+
+
+class CollectionSource(BaseModel):
+    """Where a collection's documents come from: a git repository (spec 3.1).
+
+    Set at creation; the kind cannot change later. ``state`` is
+    platform-managed (the sync engine writes it).
+    """
+
+    kind: Literal["git"] = Field(description="Source kind; only git in this release.")
+    url: str = Field(
+        ..., min_length=1,
+        description="HTTPS or SSH remote (or a local path).",
+    )
+    branch: str | None = Field(
+        default=None,
+        description="Branch to follow; None = the remote's default branch (pinned at first clone).",
+    )
+    subdir: str | None = Field(
+        default=None,
+        description="Only files below this path become documents; document paths are relative to it.",
+    )
+    include: list[str] = Field(
+        default_factory=lambda: ["**/*.md"],
+        description="Glob patterns of files to import; ** crosses /, * and ? do not.",
+    )
+    secret_id: str | None = Field(
+        default=None,
+        description="Secret used as an HTTPS token or an SSH private key; None = the server's own git configuration.",
+    )
+    refresh_minutes: int | None = Field(
+        default=None, ge=5,
+        description="Automatic sync period; None = manual only.",
+    )
+    writable: bool = Field(
+        default=False,
+        description="Whether local document edits and push-back are allowed.",
+    )
+    push_mode: Literal["direct", "pull_request"] | None = Field(
+        default=None,
+        description="How a push lands: a commit to the branch, or a pull request against it. Required when writable.",
+    )
+    state: CollectionSourceState = Field(
+        default_factory=CollectionSourceState,
+        description="Read-only sync state, written by the sync engine.",
+    )
+
+    @field_validator("url")
+    @classmethod
+    def _check_url(cls, v: str) -> str:
+        v = v.strip()
+        if not v or any(c.isspace() for c in v):
+            raise ValueError("url must be a single non-blank token without spaces")
+        return v
+
+    @field_validator("subdir")
+    @classmethod
+    def _check_subdir(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        v = v.strip("/")
+        if not v:
+            raise ValueError("subdir must be a non-empty path")
+        if ".." in v.split("/"):
+            raise ValueError("subdir must not contain .. segments")
+        return v
+
+    @model_validator(mode="after")
+    def _push_mode_required_when_writable(self) -> "CollectionSource":
+        if self.writable and self.push_mode is None:
+            raise ValueError("push_mode is required when writable is true")
+        return self
+
+
 class Collection(Owned, Describeable):
     """A wiki of pure-text documents; optionally vectorised via `search`.
 
@@ -113,6 +210,14 @@ class Collection(Owned, Describeable):
     system: bool = Field(
         default=False,
         description="System-owned: its documents cannot be written and the collection cannot be deleted through any user path, but its description and search config can still be edited. Set by the platform only: a create that sets it and an update that changes it are refused.",
+    )
+    source: CollectionSource | None = Field(
+        default=None,
+        description=(
+            "When set, the documents mirror this git repository: a sync maps the repo tree onto the "
+            "document tree (spec 3.1). Set at creation; the kind cannot change later. A collection "
+            "without a source behaves exactly as before."
+        ),
     )
 
 
