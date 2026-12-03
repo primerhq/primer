@@ -9,7 +9,6 @@ from typing import Any
 
 class ClaimKind(StrEnum):
     SESSION = "session"
-    HARNESS = "harness"
     TRIGGER = "trigger"
     TOOL_CALL = "tool_call"
 
@@ -52,7 +51,7 @@ class ParkRequest:
 
 #: Claim priorities (lower is claimed first). Three named values instead of scattered literals: a
 #: priority is a scheduling contract, and the 7a TOOL_CALL arm sites must say which one they mean.
-CLAIM_PRIORITY_OPERATOR = 10  #: an operator asked for it (harness operations, trigger seeding)
+CLAIM_PRIORITY_OPERATOR = 10  #: an operator asked for it (trigger seeding)
 CLAIM_PRIORITY_RESUME = 50    #: resume-from-park (``mark_resumable``'s default), and every TOOL_CALL arm
 CLAIM_PRIORITY_FRESH = 100    #: fresh work (``upsert``'s default)
 
@@ -254,8 +253,8 @@ class ClaimAdapter(ABC):
         claiming worker (the turn has not run yet).
 
         Default: no-op, in the shape of :meth:`is_eligible` / :meth:`is_dead`
-        - a kind whose adapter owns no claim-scoped entity field (harness,
-        trigger, tool call) has nothing to stamp. The session adapter
+        - a kind whose adapter owns no claim-scoped entity field (trigger,
+        tool call) has nothing to stamp. The session adapter
         overrides it: the claiming worker's own id (``lease.claimed_by``) is
         stamped onto the row field-scoped and fenced, on the claim's own
         connection, so a first turn in flight already shows its worker (the
@@ -345,7 +344,7 @@ class ClaimEngine(ABC):
         a reserved tool-call slice is configured — once excluding
         ``ClaimKind.TOOL_CALL`` for the general capacity, once
         restricted to it for the reserve — so a burst of tool-call
-        tasks cannot starve session/harness/trigger claiming, or vice
+        tasks cannot starve session/trigger claiming, or vice
         versa.
         """
         ...

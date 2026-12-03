@@ -45,22 +45,22 @@ def test_a_lease_only_release_cannot_carry_a_fenced_entity_write():
 
 @pytest.mark.asyncio
 async def test_a_release_carrying_the_fields_reaches_a_non_tool_call_adapter_untouched():
-    """The session, harness and trigger adapters ignore both fields: passing them is not an error."""
-    from primer.claim.adapters.harnesses import HarnessClaimAdapter
+    """The session and trigger adapters ignore both fields: passing them is not an error."""
+    from primer.claim.adapters.triggers import TriggerClaimAdapter
     from primer.claim.in_memory import InMemoryClaimEngine
     from primer.int.claim import ClaimKind
 
     seen: list[ReleaseOutcome] = []
 
-    class _Spy(HarnessClaimAdapter):
+    class _Spy(TriggerClaimAdapter):
         async def on_release(self, conn, entity_id, *, outcome):
             seen.append(outcome)
 
-    engine = InMemoryClaimEngine(adapters={ClaimKind.HARNESS: _Spy(harness_storage=None)})
-    await engine.upsert(ClaimKind.HARNESS, "h-1")
+    engine = InMemoryClaimEngine(adapters={ClaimKind.TRIGGER: _Spy(storage=None)})
+    await engine.upsert(ClaimKind.TRIGGER, "tr-1")
     (lease,) = await engine.claim_due("w", max_count=1)
     outcome = ReleaseOutcome(success=True, drop_lease=True, claim_token="tok", entity_update={"k": 1})
     await engine.release(lease, outcome=outcome)
 
     assert seen == [outcome]
-    assert await engine.has_lease(ClaimKind.HARNESS, "h-1") is False
+    assert await engine.has_lease(ClaimKind.TRIGGER, "tr-1") is False

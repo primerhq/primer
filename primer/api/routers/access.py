@@ -33,15 +33,6 @@ def _users(request: Request):
     return get_storage_provider(request).get_storage(User)
 
 
-def _harness_exists(request: Request):
-    from primer.model.harness import Harness
-
-    async def _exists(harness_id: str) -> bool:
-        return await get_storage_provider(request).get_storage(Harness).get(harness_id) is not None
-
-    return _exists
-
-
 def make_access_router(
     *,
     model_cls: type,
@@ -49,13 +40,12 @@ def make_access_router(
     storage_dep: Callable[..., Any],
     tag: str,
     allow_public_tools: bool = False,
-    after_write: Callable[[Request, Any], Awaitable[None]] | None = None,
     use_only: bool = False,
     tool_resource_id: str,
 ) -> APIRouter:
     """``GET`` / ``PUT /{plural}/{entity_id}/access`` for an owned model. Include it BEFORE the model's CRUD router.
 
-    ``after_write(request, row)`` runs once a PUT has landed (a harness fans its access out to what it installed). ``use_only`` is the
+    ``use_only`` is the
     grantable-infrastructure shape (:func:`primer.access.service.set_access`): the route is on the user tier, and the service lets only
     admins change it.
     """
@@ -101,9 +91,7 @@ def make_access_router(
             body,
             what=f"{name} {entity_id!r}",
             allow_public_tools=allow_public_tools,
-            after_write=(lambda row: after_write(request, row)) if after_write is not None else None,
             use_only=use_only,
-            harness_exists=_harness_exists(request),
         )
 
     return router

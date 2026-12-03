@@ -45,14 +45,12 @@ logger = logging.getLogger(__name__)
 
 #: Bus topics that are never a park key, and carry the bus's volume: the
 #: session stream (``session:<id>:delta|tick|cancel|terminal|claimable``), the
-#: events-log hint, the harness lifecycle topics, rate-limit release and the
+#: events-log hint, rate-limit release and the
 #: cache-invalidation topics. Everything else may be a park key and costs one
 #: session query.
 _NOISE_KEY_PREFIXES = (
     "session:",
     "events_appended",
-    "harness:",
-    "harness-claimable",
     "rate_limit_released:",
     "invalidate:",
 )

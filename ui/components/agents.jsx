@@ -420,8 +420,8 @@ function AG_SessionsPanel({ agentId }) {
 
 // What the CREATE form refuses before it posts (admin review ADM-14), as a map under the server's own field paths so a client refusal and a
 // server 422 share one display. The id is optional (the backend assigns agent-<hex> when it is blank), but a typed one is permanent and sits
-// in URLs and references, so it is lowercase letters, digits, hyphens and single underscores (two in a row are reserved for the ids a harness install
-// mints, <slug>__<template>), starting with a letter or digit, at most 63 characters;
+// in URLs and references, so it is lowercase letters, digits, hyphens and single underscores (two in a row are the separator of a scoped tool
+// id, <toolset>__<tool>), starting with a letter or digit, at most 63 characters;
 // surrounding spaces are not part of it, and a whitespace-only id is a blank one. The description is required: it is how OTHER agents find
 // an agent. The id is checked on CREATE only (an existing agent's id is locked, so the edit passes a blank one); the description on create and
 // on edit. The backend enforces the same rule on create (primer/agent/agent_checks.py, AGENT_ID_PATTERN); tests/ui/test_agent_form_validation.py
@@ -430,7 +430,7 @@ function AG_validateNewAgent(id, description) {
   var problems = {};
   var name = String(id || "").trim();
   if (name && !/^(?!.*__)[a-z0-9][a-z0-9_-]{0,62}$/.test(name)) {
-    problems["body.id"] = "Use lowercase letters, digits, hyphens and underscores, starting with a letter or digit (up to 63 characters), for example refund-triage. Two underscores in a row are reserved for the agents a harness installs. The id cannot change after the agent is created.";
+    problems["body.id"] = "Use lowercase letters, digits, hyphens and underscores, starting with a letter or digit (up to 63 characters), for example refund-triage. Two underscores in a row are the separator of a scoped tool id (<toolset>__<tool>). The id cannot change after the agent is created.";
   }
   if (!String(description || "").trim()) {
     problems["body.description"] = "Describe what this agent is for: other agents find it by its description.";
@@ -665,7 +665,7 @@ function AG_toolsForSave(selected, stored) {
   return kept.concat(added);
 }
 
-function AG_NewAgentModal({ onClose, onCreate, pushToast, existing, status, onDelete, onChat, chatLoading, onShare, onOpenHarness }) {
+function AG_NewAgentModal({ onClose, onCreate, pushToast, existing, status, onDelete, onChat, chatLoading, onShare }) {
   // Same modal serves both create (existing == null) and edit
   // (existing == agent row). In edit mode the id field is locked,
   // submit PUT-replaces, and the success callback is just close().
@@ -1055,7 +1055,7 @@ function AG_NewAgentModal({ onClose, onCreate, pushToast, existing, status, onDe
         footer={{ right: <Btn kind="ghost" data-testid="agent-form-close" onClick={onClose}>Close</Btn> }}
       >
         <Banner kind="info" title={`Managed by harness ${existing.harness_id}`}
-          detail="Direct edits are blocked. Update the harness's sync or uninstall flow instead." />
+          detail="Direct edits are blocked. It is managed and cannot be edited here." />
         <AG_ManagedSummary existing={existing} />
       </PK_FormOverlay>
     );
@@ -1073,14 +1073,8 @@ function AG_NewAgentModal({ onClose, onCreate, pushToast, existing, status, onDe
             {isEdit && onDelete && (
               <Btn kind="ghost" data-testid="agent-form-delete" onClick={onDelete} style={{ color: "var(--red)" }}>Delete</Btn>
             )}
-            {isEdit && existing?.harness_id ? (
-              // ACL-P3-T7: a row the harness installed answers 409 harness_managed
-              // to a direct share - the link to the harness replaces Share.
-              <SHR_HarnessShare harnessId={existing.harness_id} onOpen={onOpenHarness} />
-            ) : (
-              isEdit && onShare && (
-                <Btn kind="ghost" data-testid="agent-share" data-verb="entity.share" onClick={onShare}>Share</Btn>
-              )
+            {isEdit && onShare && (
+              <Btn kind="ghost" data-testid="agent-share" data-verb="entity.share" onClick={onShare}>Share</Btn>
             )}
           </>
         ),
@@ -1544,7 +1538,6 @@ function AgentDetail({ agentId, pushToast }) {
         onChat={startChat}
         chatLoading={startChatMut.loading}
         onShare={() => setShareOpen(true)}
-        onOpenHarness={() => navigate("/harnesses/" + encodeURIComponent(a.harness_id))}
         onDelete={() => { setDeleteError(null); setConfirmDelete(true); }}
         onClose={() => navigate("/agents")}
         onCreate={() => {

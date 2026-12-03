@@ -362,11 +362,6 @@ def _mount_routers(
     # The channel access sub-resource is mounted before the CRUD router (route-order rule in _crud.py).
     app.include_router(make_channel_access_router(), prefix=prefix, dependencies=user_dep)
     app.include_router(make_channel_router(), prefix=prefix, dependencies=user_dep)
-    # Harness REST router — feature => require_user (no prefix; the router
-    # carries its own version segment).
-    from primer.api.routers.harness import harness_access_router, harness_router
-    app.include_router(harness_access_router, prefix="/v1", dependencies=user_dep)  # before the CRUD routes
-    app.include_router(harness_router, dependencies=user_dep)
     # Triggers REST router (Spec §10) — feature => require_user (no prefix).
     from primer.api.routers.triggers import trigger_access_router, triggers_router
     # The access sub-resource is mounted before the trigger routes (route-order rule in _crud.py).

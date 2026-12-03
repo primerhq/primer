@@ -122,7 +122,7 @@ async def test_the_unified_loop_claims_only_kinds_it_has_a_handler_for():
     """A TOOL_CALL lease left over after the flag was turned off used to be claimed by the unified loop
     ("no handler for kind", the lease then sat claimed until it expired)."""
     engine = InMemoryClaimEngine(adapters={
-        ClaimKind.HARNESS: _SpyAdapter(ClaimKind.HARNESS),
+        ClaimKind.TRIGGER: _SpyAdapter(ClaimKind.TRIGGER),
         ClaimKind.TOOL_CALL: _SpyAdapter(ClaimKind.TOOL_CALL),
     })
     scheduler = InMemoryScheduler()
@@ -137,7 +137,7 @@ async def test_the_unified_loop_claims_only_kinds_it_has_a_handler_for():
     engine.claim_due = spy_claim_due  # type: ignore[method-assign]
     ran: list[str] = []
 
-    async def harness_handler(lease):
+    async def trigger_handler(lease):
         ran.append(lease.entity_id)
         await engine.release(lease, outcome=ReleaseOutcome(success=True, drop_lease=True))
 
@@ -151,10 +151,10 @@ async def test_the_unified_loop_claims_only_kinds_it_has_a_handler_for():
     )
     try:
         await pool.start()
-        pool._dispatch = {ClaimKind.HARNESS: harness_handler}
+        pool._dispatch = {ClaimKind.TRIGGER: trigger_handler}
         await engine.upsert(ClaimKind.TOOL_CALL, "orphan-task")        # nobody here can run it
-        await engine.upsert(ClaimKind.HARNESS, "h1")
-        await _until(lambda: ran == ["h1"], "the harness lease never ran")
+        await engine.upsert(ClaimKind.TRIGGER, "h1")
+        await _until(lambda: ran == ["h1"], "the trigger lease never ran")
         await asyncio.sleep(0.4)                                       # several polls
         assert engine._leases[(ClaimKind.TOOL_CALL, "orphan-task")].claimed_by is None, (
             "the unified loop claimed a lease it has no handler for"
@@ -195,7 +195,7 @@ async def test_a_failing_scheduler_heartbeat_does_not_skip_the_engine_heartbeat(
         workspace_registry=None, provider_registry=None, engine=engine,  # type: ignore[arg-type]
     )
     pool._worker_id = "wrk-test"
-    kept, lost = (ClaimKind.HARNESS, "kept"), (ClaimKind.HARNESS, "lost")
+    kept, lost = (ClaimKind.TRIGGER, "kept"), (ClaimKind.TRIGGER, "lost")
     pool._in_flight = {kept, lost}
     pool._active_scopes = {kept: _CancelScope(), lost: _CancelScope()}
     task = asyncio.create_task(pool._heartbeat_loop())
@@ -225,9 +225,9 @@ async def test_a_failing_scheduler_heartbeat_does_not_skip_the_engine_heartbeat(
 @pytest.mark.asyncio
 async def test_the_reserved_loop_caps_tool_calls_and_never_starves_the_general_slice():
     """Flag on (reserve derived: concurrency 4 -> 2): a burst of TOOL_CALL leases runs at most 2 at a
-    time, a HARNESS lease still runs while they hold the reserve, and the rest of the burst follows."""
+    time, a TRIGGER lease still runs while they hold the reserve, and the rest of the burst follows."""
     engine = InMemoryClaimEngine(adapters={
-        ClaimKind.HARNESS: _SpyAdapter(ClaimKind.HARNESS),
+        ClaimKind.TRIGGER: _SpyAdapter(ClaimKind.TRIGGER),
         ClaimKind.TOOL_CALL: _SpyAdapter(ClaimKind.TOOL_CALL),
     })
     scheduler = InMemoryScheduler()
@@ -253,7 +253,7 @@ async def test_the_reserved_loop_caps_tool_calls_and_never_starves_the_general_s
             running_now -= 1
         await engine.release(lease, outcome=ReleaseOutcome(success=True, drop_lease=True))
 
-    async def harness_handler(lease):
+    async def trigger_handler(lease):
         started.append(lease.entity_id)
         await engine.release(lease, outcome=ReleaseOutcome(success=True, drop_lease=True))
 
@@ -265,11 +265,11 @@ async def test_the_reserved_loop_caps_tool_calls_and_never_starves_the_general_s
         assert pool._select_claim_loop() == pool._engine_claim_loop_reserved
         await pool.start()
         pool._dispatch[ClaimKind.TOOL_CALL] = tool_handler
-        pool._dispatch[ClaimKind.HARNESS] = harness_handler
+        pool._dispatch[ClaimKind.TRIGGER] = trigger_handler
         for i in range(5):
             await engine.upsert(ClaimKind.TOOL_CALL, f"t{i}", priority=CLAIM_PRIORITY_RESUME)
         await _until(lambda: len([x for x in started if x.startswith("t")]) == 2, "reserve never filled")
-        await engine.upsert(ClaimKind.HARNESS, "h1", priority=CLAIM_PRIORITY_OPERATOR)
+        await engine.upsert(ClaimKind.TRIGGER, "h1", priority=CLAIM_PRIORITY_OPERATOR)
         await _until(lambda: "h1" in started, "the general slice was starved by the tool-call burst")
         await asyncio.sleep(0.4)
         assert len([x for x in started if x.startswith("t")]) == 2, "the reserve is an exclusive cap"
@@ -329,7 +329,7 @@ async def test_a_skipped_tool_slice_is_not_counted_as_an_empty_poll():
     general slice full: the tool slice is skipped entirely, so no claim_due is
     issued at all and the empty-poll counter must not move (the reserve having
     free capacity is not a poll)."""
-    engine = InMemoryClaimEngine(adapters={ClaimKind.HARNESS: _SpyAdapter(ClaimKind.HARNESS)})
+    engine = InMemoryClaimEngine(adapters={ClaimKind.TRIGGER: _SpyAdapter(ClaimKind.TRIGGER)})
     scheduler = InMemoryScheduler()
     await scheduler.initialize()
     config = WorkerConfig(
@@ -353,12 +353,12 @@ async def test_a_skipped_tool_slice_is_not_counted_as_an_empty_poll():
         await pool.start()
         assert ClaimKind.TOOL_CALL in pool._dispatch, "the executor registers the handler at start"
         del pool._dispatch[ClaimKind.TOOL_CALL]                     # the guard's own pre-executor state
-        pool._in_flight.add((ClaimKind.HARNESS, "busy"))               # the one general slot is taken
+        pool._in_flight.add((ClaimKind.TRIGGER, "busy"))               # the one general slot is taken
         await asyncio.sleep(0.6)                                       # several polls of the loop
         assert polls == [], f"claim_due was issued with the general slice full and no tool handler: {polls}"
         assert pool.metrics_snapshot()["primer_worker_claims_empty_total"] == 0
     finally:
-        pool._in_flight.discard((ClaimKind.HARNESS, "busy"))
+        pool._in_flight.discard((ClaimKind.TRIGGER, "busy"))
         await pool.drain_and_stop(timeout=3)
         await scheduler.aclose()
 
@@ -380,7 +380,7 @@ async def test_a_failed_claim_due_is_not_an_empty_poll_and_does_not_sleep_twice(
     """The reserved loop's slice already backs off for one poll interval when ``claim_due`` raises; the loop then
     counted that as an empty poll and parked on the wake event for ANOTHER interval. A failure is neither: no
     empty-poll count, no second wait (the unified loop never doubled its sleep on a failure either)."""
-    engine = InMemoryClaimEngine(adapters={ClaimKind.HARNESS: _SpyAdapter(ClaimKind.HARNESS)})
+    engine = InMemoryClaimEngine(adapters={ClaimKind.TRIGGER: _SpyAdapter(ClaimKind.TRIGGER)})
     scheduler = InMemoryScheduler()
     await scheduler.initialize()
     config = WorkerConfig(

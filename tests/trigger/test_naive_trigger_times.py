@@ -123,8 +123,8 @@ async def test_a_delayed_trigger_made_with_a_naive_fire_at_does_not_stop_the_cla
 async def test_a_lease_armed_with_a_naive_next_attempt_at_is_read_as_utc(offset, claimed):
     """A naive ``next_attempt_at`` (a legacy arm) neither raises in ``_due`` nor in the claim order beside aware leases."""
     now = datetime(2026, 5, 1, 12, 0, tzinfo=UTC)
-    engine = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.HARNESS, ClaimKind.TRIGGER), clock=lambda: now)
-    await engine.upsert(ClaimKind.HARNESS, "aware", next_attempt_at=now - timedelta(minutes=1))
+    engine = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.MEMORY, ClaimKind.TRIGGER), clock=lambda: now)
+    await engine.upsert(ClaimKind.MEMORY, "aware", next_attempt_at=now - timedelta(minutes=1))
     await engine.upsert(ClaimKind.TRIGGER, "naive", next_attempt_at=(now + offset).replace(tzinfo=None))
 
     got = {lease.entity_id for lease in await engine.claim_due("w", max_count=5)}

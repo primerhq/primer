@@ -8,16 +8,16 @@ victim - 372 failed in a fresh process before the fix).
 """
 from tests.docs._live_toolsets import reserved_tools
 
-_CURATED_TEN = {
-    "system", "crud", "collections", "harness", "trigger", "workspaces",
+_CURATED_NINE = {
+    "system", "crud", "collections", "trigger", "workspaces",
     "workspace_ext", "web", "misc", "canvas",
 }
 
 
 def test_reserved_tools_resolves_when_it_is_the_first_live_call() -> None:
     """Run alone, ``reserved_tools()`` is the process's first touch of ``live_providers()`` and still
-    resolves the whole reserved union: the curated ten, the generated providers and the session scope."""
+    resolves the whole reserved union: the curated nine, the generated providers and the session scope."""
     tools = reserved_tools()
-    assert _CURATED_TEN <= set(tools), set(tools)
+    assert _CURATED_NINE <= set(tools), set(tools)
     assert "internal_collections" in tools, "the generated providers are part of the reserved union"
     assert "read" in tools["workspace"], "the session scope's tools ride the same union"

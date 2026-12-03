@@ -27,16 +27,16 @@ async def _ready(eng: InMemoryClaimEngine, settle: float = 0.05) -> list:
 
 
 async def test_every_upsert_queues_a_ready_event_like_the_postgres_notify():
-    """CV-6: a re-arm of an existing lease row (a harness op, a requeued trigger) used to wait for the claim poll."""
-    eng = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.HARNESS))
-    await eng.upsert(ClaimKind.HARNESS, "h1")
-    await eng.upsert(ClaimKind.HARNESS, "h1")
-    assert await _ready(eng) == [(ClaimKind.HARNESS, "h1")] * 2
+    """CV-6: a re-arm of an existing lease row (a requeued trigger) used to wait for the claim poll."""
+    eng = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.TRIGGER))
+    await eng.upsert(ClaimKind.TRIGGER, "h1")
+    await eng.upsert(ClaimKind.TRIGGER, "h1")
+    assert await _ready(eng) == [(ClaimKind.TRIGGER, "h1")] * 2
 
 
 async def test_a_re_arm_wakes_a_waiting_watcher():
-    eng = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.HARNESS))
-    await eng.upsert(ClaimKind.HARNESS, "h1")
+    eng = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.TRIGGER))
+    await eng.upsert(ClaimKind.TRIGGER, "h1")
     seen: list = []
 
     async def collect():
@@ -46,7 +46,7 @@ async def test_a_re_arm_wakes_a_waiting_watcher():
     task = asyncio.create_task(collect())
     await asyncio.sleep(0.02)
     assert len(seen) == 1
-    await eng.upsert(ClaimKind.HARNESS, "h1")
+    await eng.upsert(ClaimKind.TRIGGER, "h1")
     await asyncio.sleep(0.02)
     task.cancel()
     assert len(seen) == 2

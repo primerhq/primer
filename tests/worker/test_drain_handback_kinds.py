@@ -4,13 +4,12 @@ claimable for EVERY kind, not just sessions.
 The pool records the cut keys in ``_hand_back_keys`` (the drain timeout, ``_cancel_stale_scopes``),
 and the session path already releases them with the hand-back outcome (``entity_noop``: the lease
 stays claimable, the entity untouched, the next claim re-runs the work as a crash leaves it). The
-other kinds released a cut with the default delete-the-lease failure: a harness operation was
-finalised as ERROR and never re-ran, a trigger fire advanced its schedule and dropped the lease.
+other kinds released a cut with the default delete-the-lease failure: a trigger fire advanced its schedule and dropped the lease.
 Now every non-session handler takes the hand-back outcome for a
 cut it made itself, and the lease watchdog's per-check call cannot kill the watchdog.
 
 Driven through the real handler, the real pool ``_release_lease`` and the real
-``InMemoryClaimEngine`` (+ the ``HarnessClaimAdapter`` for the harness leg), with the
+``InMemoryClaimEngine`` (+ the ``TriggerClaimAdapter`` for the trigger leg), with the
 kind's work seam monkeypatched to raise the cut (``CancelledError``).
 """
 
@@ -18,23 +17,27 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 import pytest_asyncio
 
-from primer.claim.adapters.harnesses import HarnessClaimAdapter
+import primer.trigger.dispatch as trigger_dispatch
+from primer.claim.adapters.triggers import TriggerClaimAdapter
 from primer.claim.in_memory import InMemoryClaimEngine
-from primer.harness import dispatch as harness_dispatch
 from primer.int.claim import ClaimKind
-from primer.model.harness import Harness, HarnessOperation
 from primer.model.provider import SqliteConfig, StorageProviderConfig, StorageProviderType
 from primer.model.scheduler import WorkerConfig
+from primer.model.trigger import (
+    ScheduledTriggerConfig,
+    SessionAppendSubConfig,
+    Subscription,
+    Trigger,
+)
 from primer.scheduler.in_memory import InMemoryScheduler
 from primer.storage.factory import StorageProviderFactory
-from primer.worker.engine_handlers import run_engine_harness
+from primer.worker.engine_handlers import run_engine_trigger
 from primer.worker.pool import WorkerPool
-from tests._support.harness_ops import enqueued
 
 
 @pytest_asyncio.fixture
@@ -47,19 +50,15 @@ async def sp(tmp_path):
     await p.aclose()
 
 
-def _harness(hid: str = "cut-id") -> Harness:
-    return Harness(
-        id=hid, slug="acme", name="Acme", git_url="https://github.com/x/y",
-        created_at=datetime.now(timezone.utc),
+def _trigger(tid: str = "cut-id") -> Trigger:
+    now = datetime.now(timezone.utc)
+    return Trigger(
+        id=tid, slug="cut", name="cut",
+        config=ScheduledTriggerConfig(cron="* * * * *", timezone="UTC"),
+        enabled=True,
+        next_fire_at=now - timedelta(minutes=1),
+        created_at=now,
     )
-
-
-class _Bus:
-    def __init__(self) -> None:
-        self.events: list[str] = []
-
-    async def publish(self, key, payload):
-        self.events.append(key)
 
 
 async def _pool(sp, engine, *, bus=None) -> WorkerPool:
@@ -79,53 +78,71 @@ async def _cut(*_a, **_kw):
 
 
 @pytest.mark.asyncio
-async def test_a_drain_cut_harness_claim_hands_its_lease_back_claimable(sp, monkeypatch):
-    """The cut's harness operation is still pending: the release must leave the row untouched
-    and the lease claimable, so the next claim re-runs the operation (as a crash leaves it)."""
-    harness_storage = sp.get_storage(Harness)
-    h = enqueued(_harness(), HarnessOperation.SYNC)
-    await harness_storage.create(h)
+async def test_a_drain_cut_trigger_claim_hands_its_lease_back_claimable(sp, monkeypatch):
+    """The cut's fire never ran: the release must leave the trigger row untouched
+    and the lease claimable, so the next claim re-fires the tick (as a crash leaves it)."""
+    trigger_storage = sp.get_storage(Trigger)
+    trigger = await trigger_storage.create(_trigger())
     engine = InMemoryClaimEngine(adapters={
-        ClaimKind.HARNESS: HarnessClaimAdapter(harness_storage=harness_storage),
+        ClaimKind.TRIGGER: TriggerClaimAdapter(storage=trigger_storage),
     })
     pool = await _pool(sp, engine)
-    await engine.upsert(ClaimKind.HARNESS, h.id)
-    [lease] = await engine.claim_due("w1", max_count=1, kinds=[ClaimKind.HARNESS])
-    pool._hand_back_keys.add((ClaimKind.HARNESS, lease.entity_id))  # the drain/self-cancel recorded the cut
+    await engine.upsert(ClaimKind.TRIGGER, trigger.id)
+    [lease] = await engine.claim_due("w1", max_count=1, kinds=[ClaimKind.TRIGGER])
+    pool._hand_back_keys.add((ClaimKind.TRIGGER, lease.entity_id))  # the drain/self-cancel recorded the cut
 
-    monkeypatch.setattr(harness_dispatch, "run_one_harness_operation", _cut)
+    monkeypatch.setattr(trigger_dispatch, "fire_trigger", _cut)
     with pytest.raises(asyncio.CancelledError):
-        await run_engine_harness(pool, lease)
+        await run_engine_trigger(pool, lease)
 
-    fresh = await harness_storage.get(lease.entity_id)
-    assert fresh.pending_operation is not None, "the cut operation must survive, re-runnable by the next claim"
-    assert await engine.has_lease(ClaimKind.HARNESS, lease.entity_id), (
+    fresh = await trigger_storage.get(lease.entity_id)
+    assert fresh.next_fire_at == trigger.next_fire_at, (
+        "the cut fire must leave the schedule untouched, re-fireable by the next claim",
+    )
+    assert await engine.has_lease(ClaimKind.TRIGGER, lease.entity_id), (
         "the cut lease must stay claimable (the hand-back), not be dropped by the failure release",
     )
 
 
 @pytest.mark.asyncio
-async def test_a_cut_harness_claim_does_not_publish_done(sp, monkeypatch):
-    """The cut's operation is still pending for the next claim, so the handler must not publish
-    harness:{id}:done: a subscriber that reacts to done by enqueuing the next operation would
-    land on top of the still-pending one (review 2026-11-23, H-1)."""
-    harness_storage = sp.get_storage(Harness)
-    h = enqueued(_harness("cut-done"), HarnessOperation.SYNC)
-    await harness_storage.create(h)
+async def test_a_cut_trigger_fire_is_not_recorded_done(sp, monkeypatch):
+    """The cut's fire starts (its ``trigger.fired`` event goes out) but the fan-out is cut
+    before the fire records: no ``last_fired_id`` marker lands, so the next claim re-fires
+    the tick (at-least-once), and the hand-back keeps the lease claimable."""
+    trigger_storage = sp.get_storage(Trigger)
+    sub_storage = sp.get_storage(Subscription)
+    trigger = await trigger_storage.create(_trigger("cut-done"))
+    await sub_storage.create(Subscription(
+        id="sub-cut", trigger_id=trigger.id,
+        config=SessionAppendSubConfig(session_id="s-1"),
+        parallelism="queue",
+        created_at=datetime.now(timezone.utc),
+    ))
     engine = InMemoryClaimEngine(adapters={
-        ClaimKind.HARNESS: HarnessClaimAdapter(harness_storage=harness_storage),
+        ClaimKind.TRIGGER: TriggerClaimAdapter(storage=trigger_storage),
     })
-    bus = _Bus()
-    pool = await _pool(sp, engine, bus=bus)
-    await engine.upsert(ClaimKind.HARNESS, h.id)
-    [lease] = await engine.claim_due("w1", max_count=1, kinds=[ClaimKind.HARNESS])
-    pool._hand_back_keys.add((ClaimKind.HARNESS, lease.entity_id))  # the drain/self-cancel recorded the cut
+    pool = await _pool(sp, engine)
+    await engine.upsert(ClaimKind.TRIGGER, trigger.id)
+    [lease] = await engine.claim_due("w1", max_count=1, kinds=[ClaimKind.TRIGGER])
+    pool._hand_back_keys.add((ClaimKind.TRIGGER, lease.entity_id))  # the drain/self-cancel recorded the cut
 
-    monkeypatch.setattr(harness_dispatch, "run_one_harness_operation", _cut)
+    class _CutDispatcher:
+        async def dispatch(self, *a, **kw):
+            raise asyncio.CancelledError()
+
+    monkeypatch.setattr(trigger_dispatch, "get_dispatcher", lambda kind: _CutDispatcher())
     with pytest.raises(asyncio.CancelledError):
-        await run_engine_harness(pool, lease)
+        await run_engine_trigger(pool, lease)
 
-    assert bus.events == [], f"the still-pending operation must not announce done: {bus.events}"
+    fresh = await trigger_storage.get(lease.entity_id)
+    assert fresh.last_fired_id is None, (
+        "the cut fire must not record done: a subscriber deduping on the marker would "
+        "never re-fire the tick",
+    )
+    assert fresh.next_fire_at == trigger.next_fire_at
+    assert await engine.has_lease(ClaimKind.TRIGGER, lease.entity_id), (
+        "the cut lease must stay claimable (the hand-back), not be dropped by the failure release",
+    )
 
 
 @pytest.mark.asyncio

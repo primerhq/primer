@@ -10,8 +10,8 @@ import re
 
 import pytest
 
-from primer.claim.adapters.harnesses import HarnessClaimAdapter
 from primer.claim.adapters.sessions import SessionClaimAdapter
+from primer.claim.adapters.triggers import TriggerClaimAdapter
 from primer.claim.sql import build_claim_query
 from primer.int.claim import ClaimKind
 
@@ -20,7 +20,7 @@ LEASES = '"test"."leases"'
 
 def _sql(*kinds: ClaimKind) -> str:
     adapters = {
-        ClaimKind.HARNESS: HarnessClaimAdapter(harness_storage=None),
+        ClaimKind.TRIGGER: TriggerClaimAdapter(storage=None),
         ClaimKind.SESSION: SessionClaimAdapter(session_storage=None),
     }
     return build_claim_query({k: adapters[k] for k in kinds}, LEASES, schema="test")
@@ -36,7 +36,7 @@ def _cte(sql: str, name: str) -> str:
     return sql[start : i - 1]
 
 
-@pytest.mark.parametrize("kinds", [(ClaimKind.SESSION,), (ClaimKind.HARNESS, ClaimKind.SESSION)])
+@pytest.mark.parametrize("kinds", [(ClaimKind.SESSION,), (ClaimKind.TRIGGER, ClaimKind.SESSION)])
 def test_each_kind_selects_an_unclaimed_branch_and_an_expired_branch(kinds):
     sql = _sql(*kinds)
     for kind in kinds:
@@ -62,7 +62,7 @@ def test_each_branch_locks_inside_its_own_from_subquery_never_over_the_union():
 
 
 def test_the_outer_query_still_orders_and_limits_across_kinds_and_binds_every_parameter():
-    sql = _sql(ClaimKind.HARNESS, ClaimKind.SESSION)
+    sql = _sql(ClaimKind.TRIGGER, ClaimKind.SESSION)
     assert re.search(r"all_cand AS \(.*ORDER BY work_priority, priority_score, next_attempt_at LIMIT \$1\)", sql, re.S)
     for n in (1, 2, 3, 4):
         assert f"${n}" in sql

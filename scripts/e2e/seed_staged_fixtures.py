@@ -4,7 +4,7 @@ decision states (approved/rejected/cancelled/timed-out, plus one left
 genuinely pending), an ask_user park (with a response_schema enum, so
 the radio-button UI path is exercised, not just free text), one trigger
 per kind (delayed/scheduled/webhook/channel) with a subscription, a
-channel + provider, a harness, a
+channel + provider, a
 Python toolset, a non-system collection + document, a graph (with a
 bound run session), a minted API token, an SSO/OIDC provider, and a
 disabled + a non-admin user. Originally written for the uiv2 mockup-vs-
@@ -48,10 +48,10 @@ because the row already exists is treated as success — this script is
 safe to run repeatedly against an already-seeded stack. The exceptions
 are inherently instance-scoped resources with no natural identity to
 dedupe against (sessions, the workspace instance, the token, the
-harness, the service, the collection document): each run creates a
+collection document): each run creates a
 FRESH one of these. That's intentional, not a limitation — a stale
 session's transcript wouldn't be a representative fixture anyway, and
-harness/service/doc creation is cheap. If you need the OLD instances
+doc creation is cheap. If you need the OLD instances
 gone too, tear down and bring the stack back up first (bringup.sh
 resets the database).
 
@@ -272,27 +272,6 @@ async def _ensure_trigger(api: Api, body: dict) -> str:
             f"trigger slug {body['slug']!r} conflicted but wasn't found "
             f"among kind={kind!r} triggers"
         )
-    return (await api.ensure(resp))["id"]
-
-
-async def _ensure_harness(api: Api, body: dict) -> str:
-    """Create a harness by slug; slugs ARE enforced unique (live finding
-    - a re-run 409s), unlike the "not required unique" guess this
-    script originally shipped with. GET /v1/harnesses?slug=... exists,
-    so the conflict path is a straight lookup, no listing+filtering
-    needed."""
-    resp = await api.post("/v1/harnesses", json=body)
-    if resp.status_code == 409:
-        listing = await api.ensure(await api.get(
-            "/v1/harnesses", params={"slug": body["slug"]},
-        ))
-        items = listing["items"]
-        if not items:
-            raise RuntimeError(
-                f"harness slug {body['slug']!r} conflicted but wasn't "
-                "found by the slug filter"
-            )
-        return items[0]["id"]
     return (await api.ensure(resp))["id"]
 
 
@@ -644,15 +623,6 @@ async def seed(api: Api) -> dict[str, Any]:
     summary["channel_provider"] = channel_provider_id
     summary["channel"] = channel_id
 
-    # ---- Harness (idempotent via slug lookup) -----------------------------
-    harness_id_slug = "staged-harness"
-    summary["harness"] = await _ensure_harness(api, {
-        "name": "Staged Harness",
-        "slug": harness_id_slug,
-        "git_url": "https://github.com/example/staged-harness-fixture",
-        "ref": "main",
-    })
-    summary["harness_slug"] = harness_id_slug
 
     # ---- Python toolset ---------------------------------------------------
     source = (
@@ -727,7 +697,7 @@ async def seed(api: Api) -> dict[str, Any]:
 
     # ---- API token (fresh each run) ---------------------------------------
     # Token names are enforced unique (live finding - a fixed name 409s
-    # on re-run) - not id-lookup-on-conflict like harness/triggers above,
+    # on re-run) - not id-lookup-on-conflict like triggers above,
     # since a token's plaintext value is only ever returned once at
     # creation. A re-run couldn't retrieve a prior run's value anyway,
     # so mint a genuinely fresh, uniquely-named one every time instead.

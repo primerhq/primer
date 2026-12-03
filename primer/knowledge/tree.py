@@ -25,7 +25,7 @@ from primer.storage.q import Q
 STRICT_SLUG_RE = re.compile(r"[a-z0-9-]+")
 
 DOCUMENT_BODY_CAP = 1024 * 1024
-"""Largest document body, in UTF-8 bytes, a USER door accepts (D5). Internal writers (the system collection, harness) are not capped."""
+"""Largest document body, in UTF-8 bytes, a USER door accepts (D5). Internal writers (the system collection) are not capped."""
 BODY_CAP_MESSAGE = "document body exceeds the 1 MiB cap"
 
 

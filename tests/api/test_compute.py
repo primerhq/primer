@@ -116,7 +116,7 @@ class TestAgentStatus:
             "system__list_channel_bindings",
             "workspaces__create_workspace",
             "workspace_ext__sleep",
-            "harness__list",
+            "trigger__list",
         ]).model_dump(mode="json")
         await client.post("/v1/agents", json=body)
         resp = await client.get("/v1/agents/agt-1/status")

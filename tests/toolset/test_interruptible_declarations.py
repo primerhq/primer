@@ -46,14 +46,6 @@ The second review (task 01a10e2f; the lead decided the list) added:
   update): the toolset row is written and THEN the registry's cached adapter is evicted, the same shape as the six entities
   above; a cancel between leaves the old source serving until a restart.
 
-The third review (task 01a111d1, D1) added:
-
-* ``harness`` fetch / install / sync / uninstall: write ``pending_operation`` on the harness row and THEN upsert its claim
-  lease (``announce_enqueued``), two writes with no transaction; a cancel between leaves an operation pending that nothing
-  will claim, which blocks every later operation on that harness with a conflict (the defect that task fixed, now
-  not re-created by a cancel). The first review examined ``harness__install`` as one row write and left it interruptible;
-  that was true only while the toolset did not upsert the lease.
-
 Pivot P5 (the session canvas, design 8.3) added the ``canvas`` toolset, read as follows: ``canvas_apply`` writes the canvas snapshot row (one fenced
 ``patch_if``) and THEN appends the ``canvas_op`` record to the session log and emits ``canvas.updated``, three writes on three stores with no
 transaction, so a cancel between leaves a canvas the transcript and the event feed do not show: not interruptible. ``canvas_get`` reads the canvas and
@@ -101,7 +93,7 @@ Examined and left interruptible (one atomic write, or none): ``system__move_docu
 ``DocumentService`` (one transaction), ``refresh_collection`` (a not-implemented stub), and the ``crud`` toolset's
 ``create_python_toolset`` (registration is in-process parsing, then one storage write; nothing is cached yet); every
 other single-row create / update / delete (the other ten system entities, agent, graph, subscriptions, workspace providers
-and templates, the harness register / update / update_overrides tools: one row write in one transaction); ``invoke_agent`` (a cancel unwinds the subagent, and a
+and templates: one row write in one transaction); ``invoke_agent`` (a cancel unwinds the subagent, and a
 subagent that swallows it is stopped by the Stop event it is given; the record flush a cancel could interrupt was made
 cancel-safe in the message writer, task D4); ``invoke_graph`` (a cancel DOES propagate to the in-process child graph, whose
 node tasks are cancelled and awaited; flagging it non-interruptible would instead abandon the call after the grace and
@@ -127,7 +119,6 @@ from primer.toolset._system_common import SYSTEM_TOOLSET_ID
 from primer.toolset.canvas import CANVAS_TOOLSET_ID
 from primer.toolset.collections import COLLECTIONS_TOOLSET_ID
 from primer.toolset.crud import CRUD_TOOLSET_ID
-from primer.toolset.harness import HARNESS_TOOLSET_ID
 from primer.toolset.trigger import TRIGGER_TOOLSET_ID
 from primer.toolset.workspace_ext import WORKSPACE_EXT_TOOLSET_ID
 from primer.toolset.workspaces import WORKSPACES_TOOLSET_ID
@@ -179,11 +170,6 @@ CONFIRMED_NOT_INTERRUPTIBLE = {
     },
     # task 01a111d1 (D5 2a): the toolset row, then the registry's cached adapter evicted
     (CRUD_TOOLSET_ID, "update_python_toolset_source"),
-    # task 01a111d1 (D1): the row, then the claim lease (a separate write on another connection)
-    (HARNESS_TOOLSET_ID, "fetch"),
-    (HARNESS_TOOLSET_ID, "install"),
-    (HARNESS_TOOLSET_ID, "sync"),
-    (HARNESS_TOOLSET_ID, "uninstall"),
     # pivot P5 (design 8.3): the canvas snapshot row, then the canvas_op record and canvas.updated on other stores; a cancel between
     # leaves a canvas the transcript and the event feed do not show
     (CANVAS_TOOLSET_ID, "canvas_apply"),

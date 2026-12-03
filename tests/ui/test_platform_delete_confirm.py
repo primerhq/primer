@@ -276,7 +276,7 @@ def test_deleting_an_entity_that_holds_data_says_what_goes_with_it(nav: str, row
     assert "Referenced entities refuse deletion" not in message, message
 
 
-@pytest.mark.parametrize("nav", ["graphs", "toolsets", "channels", "profiles", "templates", "harnesses", "approvals"])
+@pytest.mark.parametrize("nav", ["graphs", "toolsets", "channels", "profiles", "templates", "approvals"])
 def test_every_other_entity_keeps_the_plain_prompt_this_change_only_names_what_it_checked(nav: str) -> None:
     """Unchanged on purpose: only the three entities whose delete consequence was read from the code or the docs get their own copy."""
     ctx = _ctx()

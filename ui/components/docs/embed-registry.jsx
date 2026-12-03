@@ -216,11 +216,6 @@
       fixtures: "channel-provider-create",
       props: { onNavigate: function () {}, pushToast: function () {} },
     },
-    "harness": {
-      component: "HarnessesPage",
-      fixtures: "harness",
-      props: { pushToast: function () {} },
-    },
     "mcp-exposure": {
       component: "MC_McpPage",
       fixtures: "mcp-exposure",

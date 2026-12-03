@@ -1,16 +1,14 @@
 """Review 2026-11-23 finding 1.2: with the in-memory claim engine, a process restart
-loses the TRIGGER and HARNESS leases, so a cron trigger never fires again and a harness
-with an operation in flight stays wedged (every later operation answers 409).
+loses the TRIGGER lease, so a cron trigger never fires again.
 
 Boot recovery re-arms SESSION leases (``recover_sessions``) and, since this finding's
-fix, TRIGGER and HARNESS leases (``recover_trigger_and_harness_leases``), in that order.
-An ``InMemoryClaimEngine`` holds its leases in memory, so a fresh engine over the same
-storage has none: the trigger row survives the restart (with its ``next_fire_at``) and a
-harness row survives with its ``pending_operation``, but their leases do not. These tests
-build the app's in-memory shape (SQLite storage + ``InMemoryClaimEngine`` + the
-TRIGGER/HARNESS adapters), arm the leases on a first engine, simulate the restart with a
-NEW engine over the SAME storage, run the boot recovery the app runs, and assert the
-leases are claimable afterwards.
+fix, TRIGGER leases (``recover_trigger_leases``), in that order. An
+``InMemoryClaimEngine`` holds its leases in memory, so a fresh engine over the same
+storage has none: the trigger row survives the restart (with its ``next_fire_at``),
+but its lease does not. These tests build the app's in-memory shape (SQLite storage +
+``InMemoryClaimEngine`` + the TRIGGER adapter), arm the lease on a first engine,
+simulate the restart with a NEW engine over the SAME storage, run the boot recovery the
+app runs, and assert the lease is claimable afterwards.
 """
 
 from __future__ import annotations
@@ -21,13 +19,11 @@ import pytest
 
 from primer.api._app_lifespan_phases import (
     recover_sessions,
-    recover_trigger_and_harness_leases,
+    recover_trigger_leases,
 )
-from primer.claim.adapters.harnesses import HarnessClaimAdapter
 from primer.claim.adapters.triggers import TriggerClaimAdapter
 from primer.claim.in_memory import InMemoryClaimEngine
 from primer.int.claim import ClaimKind
-from primer.model.harness import Harness, HarnessOperation, HarnessStatus
 from primer.model.provider import SqliteConfig
 from primer.model.trigger import ScheduledTriggerConfig, Trigger
 from primer.storage.sqlite import SqliteStorageProvider
@@ -44,16 +40,13 @@ class _FakeScheduler:
 def _engine(sp) -> InMemoryClaimEngine:
     return InMemoryClaimEngine(adapters={
         ClaimKind.TRIGGER: TriggerClaimAdapter(storage=sp.get_storage(Trigger)),
-        ClaimKind.HARNESS: HarnessClaimAdapter(
-            harness_storage=sp.get_storage(Harness),
-        ),
     })
 
 
 async def _boot_recovery(engine: InMemoryClaimEngine, sp) -> None:
     """The app's real boot recovery sequence, in the order the lifespan runs it."""
     await recover_sessions(engine, _FakeScheduler(), sp)
-    await recover_trigger_and_harness_leases(engine, sp)
+    await recover_trigger_leases(engine, sp)
 
 
 @pytest.mark.asyncio
@@ -102,41 +95,6 @@ async def test_a_restart_keeps_the_cron_trigger_lease_armed(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_a_restart_keeps_the_harness_lease_claimable(tmp_path):
-    provider = SqliteStorageProvider(SqliteConfig(path=str(tmp_path / "harness.sqlite")))
-    await provider.initialize()
-    try:
-        harness_storage = provider.get_storage(Harness)
-        now = datetime.now(timezone.utc)
-        # First "process": a harness with an operation in flight (its lease is armed
-        # when the operation was enqueued).
-        engine = _engine(provider)
-        harness = await harness_storage.create(Harness(
-            id="h1", slug="acme", name="Acme", git_url="https://github.com/x/y",
-            created_at=now, status=HarnessStatus.READY,
-            pending_operation=HarnessOperation.SYNC,
-        ))
-        await engine.upsert(
-            ClaimKind.HARNESS, harness.id,
-        )
-        assert await engine.has_lease(ClaimKind.HARNESS, harness.id), \
-            "the premise: the enqueued harness operation armed its lease"
-
-        # The restart: a NEW engine over the SAME storage, then the boot recovery.
-        restarted = _engine(provider)
-        await _boot_recovery(restarted, provider)
-
-        # The harness row kept its pending_operation; its lease must be re-armed and
-        # claimable, so the in-flight operation is run again (it is not stuck at 409).
-        claimed = await restarted.claim_due("w", max_count=5, kinds=[ClaimKind.HARNESS])
-        assert [lease.entity_id for lease in claimed] == [harness.id], \
-            "after the simulated restart the HARNESS lease is gone: boot recovery must " \
-            "re-arm it so a pending harness operation is claimed again"
-    finally:
-        await provider.aclose()
-
-
-@pytest.mark.asyncio
 async def test_a_disabled_trigger_gets_no_lease(tmp_path):
     provider = SqliteStorageProvider(SqliteConfig(path=str(tmp_path / "disabled.sqlite")))
     await provider.initialize()
@@ -177,8 +135,8 @@ async def test_recovery_is_idempotent_over_an_existing_lease(tmp_path):
         )
         # A persistent engine (Postgres) already holds the lease: running the
         # recovery over it must re-prioritise, never duplicate or clobber it.
-        await recover_trigger_and_harness_leases(engine, provider)
-        await recover_trigger_and_harness_leases(engine, provider)
+        await recover_trigger_leases(engine, provider)
+        await recover_trigger_leases(engine, provider)
         keys = [key for key in engine._leases  # noqa: SLF001
                 if key == (ClaimKind.TRIGGER, trigger.id)]
         assert len(keys) == 1, "recovery must not duplicate an existing lease"
@@ -193,9 +151,9 @@ async def test_the_lifespan_runs_the_recovery_phase(tmp_path):
     directly (the ``_boot_recovery`` helper), so deleting the lifespan's own
     call (``primer/api/_app_lifespan.py``) would leave them all green. This
     test boots the REAL lifespan twice over one SQLite file: the second
-    boot's lifespan must arm the leases the persisted rows need - an enabled
-    scheduled trigger with a due ``next_fire_at`` and a harness with a
-    pending operation - with no test-side call to the phase in between.
+    boot's lifespan must arm the lease the persisted row needs - an enabled
+    scheduled trigger with a due ``next_fire_at`` - with no test-side call to
+    the phase in between.
 
     API-only mode + an explicit in-memory scheduler config: the claim engine
     is wired (recovery needs it) but no worker pool runs, so nothing claims
@@ -230,7 +188,7 @@ async def test_the_lifespan_runs_the_recovery_phase(tmp_path):
     db_path = tmp_path / "lifespan-wiring.sqlite"
     now = datetime.now(timezone.utc)
 
-    # ---- Boot #1: the app's real lifespan; seed the two persisted rows ----
+    # ---- Boot #1: the app's real lifespan; seed the persisted row ----
     app1 = create_app(_cfg(db_path))
     async with app1.router.lifespan_context(app1):
         sp = app1.state.storage_provider
@@ -239,11 +197,6 @@ async def test_the_lifespan_runs_the_recovery_phase(tmp_path):
             config=ScheduledTriggerConfig(cron="* * * * *", timezone="UTC"),
             enabled=True, next_fire_at=now, created_at=now,
         ))
-        await sp.get_storage(Harness).create(Harness(
-            id="harn-life", slug="life", name="Life",
-            status=HarnessStatus.READY, pending_operation=HarnessOperation.SYNC,
-            created_at=now,
-        ))
 
     # ---- Boot #2: same DB, a fresh in-memory engine, the real lifespan ----
     app2 = create_app(_cfg(db_path))
@@ -251,8 +204,5 @@ async def test_the_lifespan_runs_the_recovery_phase(tmp_path):
         engine = app2.state.claim_engine
         assert engine is not None, "the claim engine must be wired in API mode with a scheduler"
         assert await engine.has_lease(ClaimKind.TRIGGER, "trg-life"), (
-            "the lifespan did not run the trigger half of the recovery phase"
-        )
-        assert await engine.has_lease(ClaimKind.HARNESS, "harn-life"), (
-            "the lifespan did not run the harness half of the recovery phase"
+            "the lifespan did not run the trigger lease recovery"
         )

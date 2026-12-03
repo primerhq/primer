@@ -81,8 +81,8 @@ any sign-in of theirs still pending, so a Reconnect left open on the provider's
 page cannot connect them again afterwards; for client credentials it ends the
 shared sign-in and needs full access. There is no action that ends every
 person's sign-in: deleting the toolset, or changing its URL or OAuth settings,
-does, whichever way it is done: the console or the REST API, the
-`system__delete_toolset` tool, or a harness uninstall or sync that drops it. A
+does, whichever way it is done: the console or the REST API, or the
+`system__delete_toolset` tool. A
 toolset created again under the same id needs everyone to connect again. A changed
 encryption key also requires every connected sign-in to reconnect. This includes setting `PRIMER_ENCRYPTION_KEY` after the deployment
 previously used the session-secret fallback.
@@ -166,7 +166,7 @@ another person's runs still need that person's own sign-in.
   Use a browser grant when each person should act as their own upstream account.
 - Changing only extra HTTP headers does not sign out an OAuth toolset. Changing
   the URL or any OAuth setting does, whichever way it is changed: the console or
-  the REST API, the `system__update_toolset` tool, or a harness sync.
+  the REST API and the `system__update_toolset` tool.
 - Primer does not call an OAuth endpoint the MCP server names on another host
   when it is on a private, loopback or link-local address (the start answers 400
   naming the URL). An operator whose authorization server is on a private

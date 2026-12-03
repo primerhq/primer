@@ -1,10 +1,10 @@
 // primer UI - useRouter, re-implemented on top of overlay state.
 //
-// Pinned decision 14. Eight of the thirteen re-hosted pages read
+// Pinned decision 14. Seven of the thirteen re-hosted pages read
 // window.primerApi.useRouter() for params.id or navigate:
 //
 //   providers.jsx:268-270   agents.jsx:48-50      graphs.jsx:239-241
-//   triggers.jsx:151-154    toolsets.jsx:50-52    harnesses.jsx:40-43
+//   triggers.jsx:151-154    toolsets.jsx:50-52
 //   workspaces.jsx:55-57    knowledge.jsx:33-35
 //
 // P5 deletes foundation/router.js, but the NAME has to survive or every
@@ -96,7 +96,6 @@ var SH_SHIM_LIST_TARGETS = {
   graphs: { name: "platform", nav: "graphs" },
   toolsets: { name: "platform", nav: "toolsets" },
   triggers: { name: "platform", nav: "triggers" },
-  harnesses: { name: "platform", nav: "harnesses" },
   approvals: { name: "platform", nav: "approvals" },
   workspaces: { name: "studio", nav: null },
   "workspaces/templates": { name: "platform", nav: "templates" },
@@ -174,7 +173,7 @@ function SH_shimNavigate(overlay, openOverlay, path, opts, closeTo, openSession)
   }
   // Two trailing segments are section + record, as the grammar reads.
   // ONE is the record, not the section: every page that reads this back
-  // reads params.id (agents, triggers, toolsets, harnesses, workspaces),
+  // reads params.id (agents, triggers, toolsets, workspaces),
   // and nothing outside the shell reads params.section at all, since the
   // section slot is what carries the tab. Filling section first meant a
   // page navigating to its own detail view handed the record to a slot

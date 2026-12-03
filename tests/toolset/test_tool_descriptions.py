@@ -37,7 +37,6 @@ from primer.workspace.local.tools.exec_ import Exec
 from primer.api.registries import ProviderRegistry, WorkspaceRegistry
 from primer.toolset.canvas import CANVAS_TOOLSET_ID, build_canvas_toolset
 from primer.toolset.misc import MISC_TOOLSET_ID, build_misc_toolset
-from primer.toolset.harness import HARNESS_TOOLSET_ID, build_harness_toolset_provider
 from primer.toolset.trigger import TRIGGER_TOOLSET_ID, build_trigger_toolset_provider
 from primer.toolset.workspaces import WORKSPACES_TOOLSET_ID, build_workspaces_toolset
 from primer.toolset.workspace_ext import (
@@ -49,7 +48,6 @@ from primer.toolset import build_web_toolset
 
 # Minimal fakes reused verbatim from the per-toolset test modules.
 from tests.conftest import _FakeStorageProvider
-from tests.toolset.test_harness_toolset import _SP as _HarnessSP, _EventBus
 from tests.toolset.test_system import _SP as _SystemSP
 from tests.toolset.test_workspaces import _SP as _WorkspacesSP, _StubBackend
 from tests.toolset.web.test_factory import (
@@ -86,10 +84,6 @@ def _build_providers():
 
     return [
         build_misc_toolset(),
-        build_harness_toolset_provider(
-            storage_provider=_HarnessSP(),
-            event_bus=_EventBus(),
-        ),
         build_trigger_toolset_provider(
             storage_provider=_FakeStorageProvider(),
             claim_engine=None,
@@ -131,10 +125,9 @@ async def test_every_internal_toolset_conforms():
     # The id-set is the real guard: it catches ANY provider silently
     # dropping out of the registry, regardless of its tool count, and is
     # not brittle to tool-count changes. The seen count floor is a coarse
-    # secondary sanity check (~159 internal tools across the eight toolsets).
+    # secondary sanity check (~150 internal tools across the seven toolsets).
     expected_ids = {
         MISC_TOOLSET_ID,
-        HARNESS_TOOLSET_ID,
         TRIGGER_TOOLSET_ID,
         WORKSPACES_TOOLSET_ID,
         WORKSPACE_EXT_TOOLSET_ID,

@@ -610,7 +610,7 @@ function MP_SingleProfileOverlay({ existing, providers, providersList, onClose, 
       {!dup ? <div className="field-help" data-testid="mp-kind-fixed">Kind: single. A profile's kind is fixed when it is created.</div> : null}
       {!dup && managed ? (
         <div data-testid="mp-single-managed">
-          <Banner kind="info" title={"Managed by harness " + existing.harness_id + ". Re-run the harness to change it."} />
+          <Banner kind="info" title={"Managed by harness " + existing.harness_id + ". It cannot be changed here."} />
         </div>
       ) : null}
       {dup ? dupFields : managed ? <fieldset disabled style={MP_READONLY_FIELDSET}>{fields}</fieldset> : fields}
@@ -816,7 +816,7 @@ function MP_AggregateOverlay({ existing, providers, onClose, onSaved }) {
       {isEdit ? <div className="field-help" data-testid="mp-kind-fixed">Kind: aggregated. A profile's kind is fixed when it is created.</div> : null}
       {managed ? (
         <div data-testid="mp-aggregate-managed">
-          <Banner kind="info" title={"Managed by harness " + existing.harness_id + ". Re-run the harness to change it."} />
+          <Banner kind="info" title={"Managed by harness " + existing.harness_id + ". It cannot be changed here."} />
         </div>
       ) : null}
       {managed ? <fieldset disabled style={MP_READONLY_FIELDSET}>{fields}</fieldset> : fields}

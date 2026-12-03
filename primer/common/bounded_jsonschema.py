@@ -11,7 +11,7 @@ where a context variable holds a :class:`~primer.common.user_regex.MatchBudget`:
 :func:`~primer.common.user_regex.compile_user_regex` (1000 characters, the engine-parsed repeat cap, the ``regex`` engine;
 a stored pattern, so the compile and its verdict are cached) and searched under the budget with the GIL released, on the
 interactive user-regex executor. Every other jsonschema user in the process (the MCP argument check, the
-harness overrides, the ask_user answer) sees no change. ``tests/common/test_bounded_jsonschema.py`` pins each keyword route, so
+ask_user answer) sees no change. ``tests/common/test_bounded_jsonschema.py`` pins each keyword route, so
 a jsonschema release that stops reading ``re`` through those modules fails the suite instead of silently unbounding them.
 
 The rest of the validation is bounded as well (GS-17). An instance over its size bound - the default

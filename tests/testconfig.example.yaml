@@ -29,7 +29,6 @@ lanes:
                         # about Primer.
   channels: false       # Slack/Telegram/Discord round trips
   mcp: false            # external MCP servers (stdio and/or http)
-  harness: false        # git remote for inbound/outbound harness
   distributed: false    # Postgres + multiple workers (lease/claim/DST)
   ui: false             # Playwright console journeys (tests/ui_e2e)
 
@@ -126,19 +125,6 @@ mcp:
     url: "http://127.0.0.1:3001/mcp"    # streamable-HTTP MCP endpoint
   # For the MCP-server-endpoint tests (Primer as server), an external client.
   client_bearer_token: "${PRIMER_MCP_CLIENT_TOKEN}"
-
-# Git remotes for the harness lane. If left disabled, the plan uses a local
-# bare repo created in a tmp dir with a sample bundle (no network needed).
-harness:
-  inbound:
-    enabled: false
-    git_url: "${HARNESS_INBOUND_URL}"   # repo hosting harness.yaml + templates/
-    ref: "main"
-    git_token: "${HARNESS_GIT_TOKEN}"   # for private repos
-  outbound:
-    enabled: false
-    git_url: "${HARNESS_OUTBOUND_URL}"  # writable remote
-    git_token: "${HARNESS_GIT_TOKEN}"
 
 # Workspace backends beyond local.
 workspace_backends:

@@ -234,7 +234,6 @@ _WORKSPACES_TOOLSET_ID = "workspaces"
 _MISC_TOOLSET_ID = "misc"
 # `web` has always been prefix-less; unchanged.
 _WEB_TOOLSET_ID = "web"
-_HARNESS_TOOLSET_ID = "harness"
 _TRIGGER_TOOLSET_ID = "trigger"
 _WORKSPACE_EXT_TOOLSET_ID = "workspace_ext"
 _COLLECTIONS_TOOLSET_ID = "collections"
@@ -250,7 +249,6 @@ _FIXED_RESERVED_TOOLSET_IDS: frozenset[str] = frozenset({
     _WORKSPACES_TOOLSET_ID,
     _MISC_TOOLSET_ID,
     _WEB_TOOLSET_ID,
-    _HARNESS_TOOLSET_ID,
     _TRIGGER_TOOLSET_ID,
     _WORKSPACE_EXT_TOOLSET_ID,
     _COLLECTIONS_TOOLSET_ID,
@@ -496,7 +494,6 @@ class ProviderRegistry:
         misc_toolset_provider: ToolsetProvider | None = None,
         collections_toolset_provider: ToolsetProvider | None = None,
         web_toolset_provider: ToolsetProvider | None = None,
-        harness_toolset_provider: ToolsetProvider | None = None,
         trigger_toolset_provider: ToolsetProvider | None = None,
         workspace_ext_toolset_provider: ToolsetProvider | None = None,
         crud_toolset_provider: ToolsetProvider | None = None,
@@ -530,7 +527,6 @@ class ProviderRegistry:
             _MISC_TOOLSET_ID: misc_toolset_provider,
             _COLLECTIONS_TOOLSET_ID: collections_toolset_provider,
             _WEB_TOOLSET_ID: web_toolset_provider,
-            _HARNESS_TOOLSET_ID: harness_toolset_provider,
             _TRIGGER_TOOLSET_ID: trigger_toolset_provider,
             _WORKSPACE_EXT_TOOLSET_ID: workspace_ext_toolset_provider,
             _CRUD_TOOLSET_ID: crud_toolset_provider,
@@ -679,14 +675,6 @@ class ProviderRegistry:
     @_web_toolset_provider.setter
     def _web_toolset_provider(self, provider: ToolsetProvider | None) -> None:
         self._set_fixed_toolset(_WEB_TOOLSET_ID, provider)
-
-    @property
-    def _harness_toolset_provider(self) -> ToolsetProvider | None:
-        return self._builtin_toolset_providers.get(_HARNESS_TOOLSET_ID)
-
-    @_harness_toolset_provider.setter
-    def _harness_toolset_provider(self, provider: ToolsetProvider | None) -> None:
-        self._set_fixed_toolset(_HARNESS_TOOLSET_ID, provider)
 
     @property
     def _trigger_toolset_provider(self) -> ToolsetProvider | None:

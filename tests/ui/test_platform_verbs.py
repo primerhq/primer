@@ -31,7 +31,7 @@ SHELL = (ROOT / "ui" / "components" / "console" / "nv-shell.jsx").read_text(enco
 PLATFORM = (ROOT / "ui" / "components" / "console" / "nv-platform.jsx").read_text(encoding="utf-8")
 
 TYPES = ["llm", "agent_runtime", "embedding", "ssp", "cross_encoder", "workspace", "web_search", "channel", "artifact_storage", "tts", "stt"]
-NON_CUSTOM = ("profiles", "agents", "graphs", "toolsets", "tools", "collections", "triggers", "channels", "harnesses", "approvals")
+NON_CUSTOM = ("profiles", "agents", "graphs", "toolsets", "tools", "collections", "triggers", "channels", "approvals")
 IDS = ["platform.open.providers"] + ["platform.open.providers." + t for t in TYPES] + ["platform.open." + nav for nav in NON_CUSTOM]
 LABELS = [
     "Open Providers",
@@ -39,7 +39,7 @@ LABELS = [
     "Open Providers: Workspace", "Open Providers: Web Search", "Open Providers: Channels", "Open Providers: Artifact Store",
     "Open Providers: TTS", "Open Providers: ASR",
     "Open LLM Profiles", "Open Agents", "Open Graphs", "Open Toolsets", "Open Tools", "Open Collections", "Open Triggers", "Open Channels",
-    "Open Harnesses", "Open Approval Policies",
+    "Open Approval Policies",
 ]
 CORE = (
     "view.studio", "view.platform", "view.system", "view.profile", "theme.light", "theme.dark", "theme.system", "workspace.switch", "session.create", "workspace.create",

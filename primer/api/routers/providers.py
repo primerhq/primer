@@ -1654,9 +1654,9 @@ async def get_cross_encoder_provider_models(
     return {"models": list(models)}
 
 
-# Register Toolset in the CDC kinds registry so the harness service can
-# resolve it via known_cdc_kinds().  Toolset is harness-managed but has no
-# internal-collections vector index entry, so no CDC event hooks are wired.
+# Register Toolset in the CDC kinds registry so the kind stays resolvable
+# via known_cdc_kinds(). Toolset has no internal-collections vector index
+# entry, so no CDC event hooks are wired.
 register_cdc_kind("toolset", Toolset)
 
 # The provider kinds emit CRUD events too, so the seeded ``system-cdc`` subscription converges the live map's provider pages (and the agent pages that
@@ -1973,7 +1973,7 @@ async def _toolset_on_pre_create(entity: Toolset, request: Request) -> None:
 
     Also rejects every reserved toolset id (409): the built-in providers
     the registry answers before it reads storage (system, workspaces, misc,
-    web, harness, trigger, collections, crud, workspace_ext) and the
+    web, trigger, collections, crud, workspace_ext) and the
     tool-manager scopes (``external`` is claimed by invoker-supplied
     per-invocation tools, primer.agent.external_tools). A stored toolset
     under one of those ids is a ghost nothing ever runs. Checked before
@@ -2270,7 +2270,6 @@ _BUILTIN_TOOLSETS: list[dict] = [
     {"id": "collections", "tagline": "Browse, read, search and edit collection documents", "icon": "collection", "always_on": True},
     {"id": "misc", "tagline": "Datetime, UUID, hashing, arithmetic and inform_user", "icon": "wrench", "always_on": True},
     {"id": "web", "tagline": "Web search, page fetch, HTTP requests and downloads", "icon": "external", "always_on": True},
-    {"id": "harness", "tagline": "Harness lifecycle: register, fetch, install, sync, uninstall", "icon": "package", "always_on": True},
     {"id": "trigger", "tagline": "Trigger + subscription CRUD and fire_now", "icon": "clock", "always_on": True},
     {"id": "workspace_ext", "tagline": "Workspace-session waits: sleep, watch_files, invoke_graph, subscribe_to_trigger, subscribe_to_channel_event", "icon": "zap", "always_on": True},
     {"id": "crud", "tagline": "Create and update agents, graphs, triggers and Python toolsets, behind approval policies", "icon": "edit", "always_on": True},

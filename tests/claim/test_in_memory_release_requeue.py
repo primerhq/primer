@@ -18,8 +18,8 @@ START = datetime(2026, 1, 1, tzinfo=UTC)
 
 async def _released(outcome: ReleaseOutcome, *, armed: datetime) -> InMemoryClaimEngine:
     now = [START]
-    eng = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.HARNESS), clock=lambda: now[0])
-    await eng.upsert(ClaimKind.HARNESS, "h1", next_attempt_at=armed)
+    eng = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.TRIGGER), clock=lambda: now[0])
+    await eng.upsert(ClaimKind.TRIGGER, "h1", next_attempt_at=armed)
     (lease,) = await eng.claim_due("w1", max_count=1)
     now[0] = START + timedelta(hours=1)
     await eng.release(lease, outcome=outcome)
@@ -27,7 +27,7 @@ async def _released(outcome: ReleaseOutcome, *, armed: datetime) -> InMemoryClai
 
 
 def _next(eng: InMemoryClaimEngine) -> datetime:
-    return eng._leases[(ClaimKind.HARNESS, "h1")].next_attempt_at
+    return eng._leases[(ClaimKind.TRIGGER, "h1")].next_attempt_at
 
 
 async def test_a_release_without_requeue_sets_next_attempt_at_to_now():

@@ -72,8 +72,8 @@ async def test_handler_exception_counts_error(pool):
     async def _handler(_lease):
         raise RuntimeError("boom")
 
-    await pool._run_engine(_lease(ClaimKind.HARNESS), _handler)
-    val = m.worker_tasks_total.labels("lane-a", "harness", "error")._value.get()
+    await pool._run_engine(_lease(ClaimKind.TRIGGER), _handler)
+    val = m.worker_tasks_total.labels("lane-a", "trigger", "error")._value.get()
     assert val == 1.0
 
 
@@ -96,7 +96,7 @@ async def test_kind_label_is_bounded_to_claim_kinds(pool):
 
     # Iterate the enum, never a hand-written member list: S6 P5 deletes
     # the CHAT lane (S1 P7's C4 carve-out) before S7 runs, and a literal
-    # {"session", "chat", "harness", "trigger"} would go red the moment it
+    # {"session", "chat", "trigger"} would go red the moment it
     # does. The claim is "kind is bounded BY ClaimKind", which is the
     # cardinality property the allowlist guard cares about.
     for kind in ClaimKind:
@@ -111,30 +111,30 @@ async def test_kind_label_is_bounded_to_claim_kinds(pool):
     assert "session" in seen
 
 
-@pytest.mark.parametrize("kind", [ClaimKind.HARNESS, ClaimKind.TRIGGER])
 @pytest.mark.parametrize("cancelled", [True, False], ids=["work-cancelled", "work-finished"])
-async def test_a_release_timeout_in_the_handlers_finally_does_not_turn_a_cancel_into_an_error(
-    monkeypatch, kind, cancelled,
+async def test_a_release_timeout_in_the_handler_finally_does_not_turn_a_cancel_into_an_error(
+    monkeypatch, cancelled,
 ):
-    """The harness and trigger handlers release in a ``finally``. When their work was cancelled (a lost lease, the
+    """The trigger handler releases in a ``finally``. When its work was cancelled (a lost lease, the
     drain timeout) and that release then ran into the release bound, the bound's ``TimeoutError`` replaced the
     in-flight ``CancelledError`` and the task was counted ``error``. It is counted ``cancelled``; a release that times
     out after work that was NOT cancelled is still ``error``."""
     import types
 
     import primer.observability.metrics as m
-    from primer.model.harness import Harness, HarnessOperation
+    from primer.model.trigger import DelayedTriggerConfig, Trigger
     from tests.claim._platform import platform_adapters
     from tests.conftest import _FakeStorageProvider
 
+    now = datetime.now(timezone.utc)
     storage = _FakeStorageProvider()
-    await storage.get_storage(Harness).create(Harness(
-        id="e-1", slug="e-1", name="h", created_at=datetime.now(timezone.utc),
-        pending_operation=HarnessOperation.SYNC,
+    await storage.get_storage(Trigger).create(Trigger(
+        id="e-1", slug="e-1", name="t", created_at=now,
+        config=DelayedTriggerConfig(fire_at=now - timedelta(seconds=60)),
     ))
-    # The leases are counter tokens here (the trigger row is not the subject),
+    # The leases are counter tokens here (fire_trigger is monkeypatched),
     # so the armed kind stands in with the base platform contract.
-    engine = InMemoryClaimEngine(adapters=platform_adapters(kind))
+    engine = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.TRIGGER))
     scheduler = InMemoryScheduler()
     await scheduler.initialize()
     pool = WorkerPool(
@@ -154,25 +154,24 @@ async def test_a_release_timeout_in_the_handlers_finally_does_not_turn_a_cancel_
             await asyncio.Event().wait()                  # runs until it is cancelled
         return types.SimpleNamespace(results=[])
 
-    monkeypatch.setattr("primer.harness.dispatch.run_one_harness_operation", work)
     monkeypatch.setattr("primer.trigger.dispatch.fire_trigger", work)
 
     async def hung_release(lease, *, outcome):
         await asyncio.Event().wait()                      # a release that never answers (nothing committed)
 
     engine.release = hung_release  # type: ignore[method-assign]
-    await engine.upsert(kind, "e-1")
+    await engine.upsert(ClaimKind.TRIGGER, "e-1")
     [lease] = await engine.claim_due("wrk-x", max_count=1)
-    handler = pool._run_engine_harness if kind is ClaimKind.HARNESS else pool._run_engine_trigger
+    handler = pool._run_engine_trigger
     try:
         task = asyncio.create_task(pool._run_engine(lease, handler))
         await asyncio.wait_for(work_started.wait(), timeout=5.0)
         if cancelled:
-            pool._active_scopes[(kind, "e-1")].cancel("worker_drain_timeout")
+            pool._active_scopes[(ClaimKind.TRIGGER, "e-1")].cancel("worker_drain_timeout")
         await asyncio.wait_for(task, timeout=5.0)
         assert pool._release_timeouts_total == 1
         counts = {
-            status: m.worker_tasks_total.labels("lane-a", kind.value, status)._value.get()
+            status: m.worker_tasks_total.labels("lane-a", ClaimKind.TRIGGER.value, status)._value.get()
             for status in ("ok", "error", "cancelled")
         }
         expected = "cancelled" if cancelled else "error"

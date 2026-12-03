@@ -232,7 +232,7 @@ class InMemoryClaimEngine(ClaimEngine):
         The same rule as the Postgres claim query (``primer.claim.sql``): a lease row must be unclaimed or expired with
         ``next_attempt_at`` reached, and its entity must pass the kind's eligibility (here
         :meth:`~primer.int.claim.ClaimAdapter.is_eligible`, the twin of the ``eligibility_sql`` the query joins in), so a
-        released lease whose entity is not due (a parked session, a finished harness operation, a trigger before its tick,
+        released lease whose entity is not due (a parked session, a trigger before its tick,
         a finished tool call) is not claimed again. Eligibility is decided before ``max_count`` is applied, in
         ``(work priority, priority_score, next_attempt_at)`` order, as the query's per-kind
         filter runs before its ``LIMIT``.

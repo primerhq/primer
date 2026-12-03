@@ -52,7 +52,7 @@ class TriggerClaimAdapter(ClaimAdapter):
         # The Trigger model stores ``config`` as a nested object whose
         # discriminator is ``kind``. JSONB-path-wise that's
         # ``data->'config'->>'kind'``; top-level fields use
-        # ``data->>'field'`` (matches the harness adapter's pattern).
+        # ``data->>'field'``.
         return (
             "(e.data->>'enabled')::boolean = true "
             "AND e.data->>'next_fire_at' IS NOT NULL "

@@ -31,7 +31,7 @@ The [approval operation references](approvals) include pending lists, response r
 
 - The policy's `preview_args` overrides the tool declaration; an empty list shows no values. Otherwise a declaration allows dotted argument paths and their subtrees. With neither declaration the default reveals only provably closed-set arguments, checked again against the actual value because the gate precedes validation.
 - A withheld argument appears as `<hidden>` and its value is not read or measured. `<redacted>` means the scrubber recognized a credential name or shape. Declared text, nested headers, env values and free-form descriptions can contain secrets; a declared list is not trusted.
-- `preview_lead` selects decision-leading fields. Their park-time fingerprints and changes let a card show a policy toggle, source or harness override without exposing withheld values. A fingerprint is not the omitted value.
+- `preview_lead` selects decision-leading fields. Their park-time fingerprints and changes let a card show a policy toggle or source without exposing withheld values. A fingerprint is not the omitted value.
 - Path traversal and preview size are bounded. Ambiguous dictionary keys are not interpreted as nested paths; name/value pairs cannot reveal their value when the identifying name was withheld. Hidden tails count as hidden input.
 - A call_tool wrapper uses the inner tool's declaration for its arguments; an unknown inner tool cannot grant a wider preview. The same role and execution identity checks apply to the inner dispatch.
 - On a phone, Hidden on this card lists what was withheld. Show all must be associated with this exact current park before enabling a decision; cached full arguments from an earlier occurrence are not reusable.

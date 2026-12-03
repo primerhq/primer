@@ -98,10 +98,6 @@ def test_factory_in_memory_engine_has_all_four_adapters():
     )
     assert isinstance(engine, InMemoryClaimEngine)
     assert ClaimKind.SESSION in engine._adapters
-    assert ClaimKind.HARNESS in engine._adapters
-    # Pre-existing typo fixed in the same edit that added TOOL_CALL below:
-    # this assertion used to repeat HARNESS a second time and never
-    # actually checked TRIGGER at all.
     assert ClaimKind.TRIGGER in engine._adapters
     assert ClaimKind.TOOL_CALL in engine._adapters
 
@@ -113,7 +109,6 @@ def test_factory_postgres_engine_has_all_four_adapters():
     )
     assert isinstance(engine, PostgresClaimEngine)
     assert ClaimKind.SESSION in engine._adapters
-    assert ClaimKind.HARNESS in engine._adapters
     assert ClaimKind.TRIGGER in engine._adapters
     assert ClaimKind.TOOL_CALL in engine._adapters
 
@@ -149,7 +144,7 @@ class _FakeSessionStorage(_InMemoryStorage):
 
 class _StorageProviderWithSessions(_FakeStorageProvider):
     """Routes WorkspaceSession lookups to a real fake Storage; everything
-    else (harness/trigger) still gets None, matching _FakeStorageProvider —
+    else (trigger/memory) still gets None, matching _FakeStorageProvider;
     this test only cares about the SESSION adapter's activation."""
 
     def __init__(self, session_storage) -> None:

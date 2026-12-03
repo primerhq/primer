@@ -54,7 +54,6 @@ MOBILE_PLATFORM_ROUTES = {
     "/approvals": "approvals",
     "/channels": "channels",
     "/channels/rules": "channels",
-    "/harnesses": "harnesses",
 }
 
 # US-011b: the pre-existing ui_e2e overlay-mount race (orig handoff

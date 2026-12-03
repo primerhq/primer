@@ -1,13 +1,8 @@
-"""Shared CRUD guard: reject mutations on harness-managed rows."""
+"""Shared CRUD guards: reject writes that set a managed-by field, and mutations on managed rows."""
 
 from __future__ import annotations
 
 from fastapi import HTTPException, Request
-
-
-# ---------------------------------------------------------------------------
-# Generic factories (field-name agnostic)
-# ---------------------------------------------------------------------------
 
 
 def reject_if_body_sets_field(field_name: str):
@@ -21,8 +16,8 @@ def reject_if_body_sets_field(field_name: str):
                     "error": "managed_field_set",
                     "field": field_name,
                     "message": (
-                        f"The {field_name} field is set by the managing harness "
-                        f"and cannot be set at create."
+                        f"The {field_name} field is set by the system that "
+                        f"manages this row and cannot be set at create."
                     ),
                 },
             )
@@ -71,53 +66,8 @@ def on_pre_update_reject_if_managed_factory(field_name: str):
     return _hook
 
 
-# ---------------------------------------------------------------------------
-# Harness-specific thin wrappers (backward-compatible; existing callers unchanged)
-# ---------------------------------------------------------------------------
-
-_reject_managed_harness = reject_if_managed_factory("harness_id", for_action="update/delete")
-
-
-async def reject_if_managed(entity, request: Request) -> None:
-    """Pre-update / pre-delete hook for harness-managed entity guards."""
-    harness_id = getattr(entity, "harness_id", None)
-    if harness_id is not None:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "code": "managed_by_harness",
-                "harness_id": harness_id,
-                "message": (
-                    f"this entity is managed by harness {harness_id!r}; "
-                    "update the harness instead."
-                ),
-            },
-        )
-
-
-async def reject_if_body_sets_harness_id(entity, request: Request) -> None:
-    """Pre-create hook: public callers may not set harness_id."""
-    harness_id = getattr(entity, "harness_id", None)
-    if harness_id is not None:
-        raise HTTPException(
-            status_code=422,
-            detail={
-                "code": "harness_id_forbidden",
-                "message": "harness_id may only be set by the harness dispatch.",
-            },
-        )
-
-
-async def on_pre_update_reject_if_managed(entity, existing, request: Request) -> None:
-    """Adapter: pre-update hook that forwards to reject_if_managed on existing row."""
-    await reject_if_managed(existing, request)
-
-
 __all__ = [
-    "on_pre_update_reject_if_managed",
     "on_pre_update_reject_if_managed_factory",
     "reject_if_body_sets_field",
-    "reject_if_body_sets_harness_id",
-    "reject_if_managed",
     "reject_if_managed_factory",
 ]

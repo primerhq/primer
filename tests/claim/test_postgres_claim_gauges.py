@@ -43,8 +43,8 @@ def _config(url: str) -> PostgresConfig:
 class _NoJoinAdapter(ClaimAdapter):
     """Eligibility touches only the lease alias; the claim query still joins the entity table, so rows are seeded."""
 
-    kind = ClaimKind.HARNESS
-    entity_table = "chats"
+    kind = ClaimKind.TRIGGER
+    entity_table = "trigger"
 
     def eligibility_sql(self) -> str:
         return "l.kind IS NOT NULL"
@@ -84,10 +84,10 @@ async def seeder(pg_storage: PostgresStorageProvider) -> AsyncIterator[EntitySee
 
 async def _armed_engine(pg_storage, seeder, ids: list[str]) -> PostgresClaimEngine:
     adapter = _NoJoinAdapter()
-    engine = PostgresClaimEngine(storage_provider=pg_storage, adapters={ClaimKind.HARNESS: adapter})
+    engine = PostgresClaimEngine(storage_provider=pg_storage, adapters={ClaimKind.TRIGGER: adapter})
     await seeder.seed(adapter.entity_table, ids)
     for entity_id in ids:
-        await engine.upsert(ClaimKind.HARNESS, entity_id)
+        await engine.upsert(ClaimKind.TRIGGER, entity_id)
     return engine
 
 
@@ -104,21 +104,21 @@ async def test_a_lease_moves_from_queued_to_active_and_the_gauges_return_to_zero
     engine = await _armed_engine(pg_storage, seeder, ["g-1", "g-2", "g-3"])
 
     await phases.sample_claim_gauges_once(engine)
-    assert _gauges(ClaimKind.HARNESS) == (3.0, 0.0)
+    assert _gauges(ClaimKind.TRIGGER) == (3.0, 0.0)
 
     claimed = await engine.claim_due("worker-A", max_count=2)
     await phases.sample_claim_gauges_once(engine)
-    assert _gauges(ClaimKind.HARNESS) == (1.0, 2.0)
+    assert _gauges(ClaimKind.TRIGGER) == (1.0, 2.0)
 
     for lease in claimed:
         await engine.release(lease, outcome=ReleaseOutcome(success=True, drop_lease=True))
     await phases.sample_claim_gauges_once(engine)
-    assert _gauges(ClaimKind.HARNESS) == (1.0, 0.0)
+    assert _gauges(ClaimKind.TRIGGER) == (1.0, 0.0)
 
     (last,) = await engine.claim_due("worker-A", max_count=1)
     await engine.release(last, outcome=ReleaseOutcome(success=True, drop_lease=True))
     await phases.sample_claim_gauges_once(engine)
-    assert _gauges(ClaimKind.HARNESS) == (0.0, 0.0), "the drained kind must read 0, not its last non-zero depth"
+    assert _gauges(ClaimKind.TRIGGER) == (0.0, 0.0), "the drained kind must read 0, not its last non-zero depth"
 
 
 @_needs_pg
@@ -133,8 +133,8 @@ async def test_a_claim_whose_lease_expired_is_neither_queued_nor_active(pg_stora
 
     await phases.sample_claim_gauges_once(engine)
 
-    assert await engine.has_live_lease(ClaimKind.HARNESS, "g-1") is False
-    assert _gauges(ClaimKind.HARNESS) == (0.0, 0.0)
+    assert await engine.has_live_lease(ClaimKind.TRIGGER, "g-1") is False
+    assert _gauges(ClaimKind.TRIGGER) == (0.0, 0.0)
 
 
 @_needs_pg
@@ -144,6 +144,6 @@ async def test_the_other_kinds_read_zero_and_are_per_kind(pg_storage, seeder):
 
     await phases.sample_claim_gauges_once(engine)
 
-    assert _gauges(ClaimKind.HARNESS) == (2.0, 0.0)
-    for other in (ClaimKind.SESSION, ClaimKind.TRIGGER, ClaimKind.TOOL_CALL):
+    assert _gauges(ClaimKind.TRIGGER) == (2.0, 0.0)
+    for other in (ClaimKind.SESSION, ClaimKind.TOOL_CALL):
         assert _gauges(other) == (0.0, 0.0), other

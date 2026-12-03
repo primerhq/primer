@@ -1,13 +1,13 @@
 ---
 title: "Sharing and access"
-summary: "Who may read, change, share or delete a shared item (agent, graph, toolset, channel, collection, trigger, harness, workspace), and who may use models and tools."
+summary: "Who may read, change, share or delete a shared item (agent, graph, toolset, channel, collection, trigger, workspace), and who may use models and tools."
 tools: [system__get_entity_access, system__set_entity_access, system__lookup_users]
 related: [start-here/roles-and-approvals, agents/create-and-edit, workspaces/prime, sessions/control-a-session]
 order: 60
 ---
 ## What it is
 
-Agents, graphs, toolsets, workspace templates, channels, collections, triggers, harnesses and workspaces belong to the users who own them. Each one is private until an owner shares it with chosen users or makes it public. Everything inside a workspace (its files, sessions, canvas, pending questions and approvals, and events) follows the workspace. These tools read and change that sharing.
+Agents, graphs, toolsets, workspace templates, channels, collections, triggers and workspaces belong to the users who own them. Each one is private until an owner shares it with chosen users or makes it public. Everything inside a workspace (its files, sessions, canvas, pending questions and approvals, and events) follows the workspace. These tools read and change that sharing.
 
 ## Concepts
 
@@ -34,7 +34,6 @@ Agents, graphs, toolsets, workspace templates, channels, collections, triggers, 
 | Channel | see it (a channel trigger that fires from it needs `read` on it) | edit it | delete it, share it |
 | Collection | list, read, grep and search its documents | write, move, delete and import documents | delete it, share it, turn search on or off |
 | Trigger | see it and its subscriptions, park on it | edit it, fire it now, manage its subscriptions and channel bindings | delete it, share it, rotate its webhook token |
-| Harness | see it and what it installed | (harness writes are admin-only for now) | share it |
 | Workspace | read its files, open its sessions and their transcripts, its canvas, log and events | write files, steer its sessions, click its canvas, rename it, bind its replies | delete it, change its sharing, flip its terminal switch (details below) |
 
 The platform wiki (the `system` collection) is public and read-only for everyone. A trigger on a channel needs `read` on that channel when you save it, and a trigger without a channel is admin-only. A trigger still runs as whoever saved it last.

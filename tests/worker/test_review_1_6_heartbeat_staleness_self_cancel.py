@@ -199,10 +199,10 @@ async def test_the_staleness_check_cancels_only_scopes_older_than_the_bound():
     now = asyncio.get_event_loop().time()
     assert pool._self_cancel_after == 4.875  # the bound: 5 s TTL - 1 s heartbeat / 8
 
-    fresh_key = (ClaimKind.HARNESS, "h-fresh")
-    stale_key = (ClaimKind.HARNESS, "h-stale")
-    returned_key = (ClaimKind.HARNESS, "h-returned")
-    cancelled_key = (ClaimKind.HARNESS, "h-cancelled")
+    fresh_key = (ClaimKind.TRIGGER, "h-fresh")
+    stale_key = (ClaimKind.TRIGGER, "h-stale")
+    returned_key = (ClaimKind.TRIGGER, "h-returned")
+    cancelled_key = (ClaimKind.TRIGGER, "h-cancelled")
     from primer.worker.turn import _CancelScope
 
     fresh_scope = _CancelScope()

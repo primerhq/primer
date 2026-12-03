@@ -40,7 +40,7 @@ flowchart TD
     wfetch[web_fetch]
     wsearch[web_search]
 
-    runtime["runtime component - 21 subpackages, one strongly connected<br/>import cycle: access, agent, artifact, bootstrap, bus, canvas,<br/>channel, claim, coordinator, events, graph, harness, knowledge,<br/>model_profile, session, storage, tap, toolset,<br/>trigger, worker, workspace"]
+    runtime["runtime component - 20 subpackages, one strongly connected<br/>import cycle: access, agent, artifact, bootstrap, bus, canvas,<br/>channel, claim, coordinator, events, graph, knowledge,<br/>model_profile, session, storage, tap, toolset,<br/>trigger, worker, workspace"]
 
     sched[scheduler]
     vec[vector]
@@ -91,7 +91,7 @@ Three components, plus leaves:
   `scheduler`, `vector`, `secret`, `coordinator`, `embedder`, `cross_encoder`
   and `graph` - the dotted arrows - so a config change only touches them at
   startup, not at import.
-- **Runtime component: 21 subpackages in one strongly connected import
+- **Runtime component: 20 subpackages in one strongly connected import
   cycle**, including `storage` and `claim` (the "foundation" rows the old
   version of this page drew below `worker` and `sessions`) and `bootstrap`.
   There is no layering inside it: because the cycle closes, importing *any*
@@ -133,8 +133,8 @@ refactor plan - breaking the cycle is real work and is not recorded here):
   `create_app` factory, middleware order, the RFC 7807 error envelope,
   `make_crud_router`, cookie-plus-bearer auth, and the lifespan wiring seam.
 - [claim-machine](architecture/claim-machine.md) - the one polymorphic lease engine
-  that decides which worker runs the next unit of work for a session, harness,
-  or trigger, and for how long.
+  that decides which worker runs the next unit of work for a session,
+  trigger or tool call, and for how long.
 - [worker-system](architecture/worker-system.md) - how Primer runs agent and graph
   work off the request path: the three coordination ABCs and the worker pool that
   drives them in both single-process and distributed mode.
@@ -189,9 +189,6 @@ refactor plan - breaking the cycle is real work and is not recorded here):
 - [triggers](subsystems/triggers.md) - "do something later, or on a schedule" as a
   first-class primitive: a fire source plus delivery subscriptions, riding the claim
   engine for timing and the park machinery for `subscribe_to_trigger`.
-- [harness](subsystems/harness.md) - "Helm for Primer": git-backed, Jinja2-templated
-  bundles of Primer entities installed and uninstalled with one click, with inbound
-  install/sync and outbound build/push directions.
 - [model-providers](subsystems/model-providers.md) - the adapter layer that converts
   Primer's universal model interfaces into concrete vendor SDK wire shapes for LLMs,
   embedders, and cross-encoder rerankers.

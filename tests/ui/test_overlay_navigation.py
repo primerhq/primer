@@ -74,7 +74,6 @@ LIST_TARGETS = [
     ("agents", {"name": "platform", "nav": "agents", "sub": None}),
     ("toolsets", {"name": "platform", "nav": "toolsets", "sub": None}),
     ("triggers", {"name": "platform", "nav": "triggers", "sub": None}),
-    ("harnesses", {"name": "platform", "nav": "harnesses", "sub": None}),
     ("approvals", {"name": "platform", "nav": "approvals", "sub": None}),
     ("workspaces", {"name": "studio", "nav": None, "sub": None}),
 ]
@@ -425,7 +424,7 @@ function __stub(name) {
     return React.createElement("div", { "data-testid": "stub:" + name });
   };
 }
-["AgentDetail", "GraphDetail", "ToolsetDetail", "TR_TriggersPage", "HarnessesPage", "ProviderCatalog", "WT_TemplateOverlay", "WorkspaceProviderDetail", "WorkspaceDetail", "ApprovalsPage", "CollectionsPage"].forEach(function (n) {
+["AgentDetail", "GraphDetail", "ToolsetDetail", "TR_TriggersPage", "ProviderCatalog", "WT_TemplateOverlay", "WorkspaceProviderDetail", "WorkspaceDetail", "ApprovalsPage", "CollectionsPage"].forEach(function (n) {
   window[n] = __stub(n);
 });
 window.AP_PolicyDetail = function (props) { window.__apProps = props; return React.createElement("div", { "data-testid": "stub:policy" }); };
@@ -619,7 +618,6 @@ def test_the_bypass_wrappers_are_on_the_overlay_layer_above_the_topbar(host, ove
 # ---------------------------------------------------------------------------
 
 TRIGGERS_SRC = (UI / "components" / "triggers.jsx").read_text(encoding="utf-8")
-HARNESSES_SRC = (UI / "components" / "harnesses.jsx").read_text(encoding="utf-8")
 
 
 def _slice_statement(src: str, start: str, end: str, after: str | None = None) -> str:
@@ -690,34 +688,6 @@ def test_a_refused_trigger_delete_neither_toasts_nor_leaves():
     assert calls == [["error", False], ["error", True]], "the refusal is shown in the dialog, and the detail stays"
 
 
-UNINSTALL_START = "  const uninstallMut = useMutation("
-
-
-def _uninstall(direction: str) -> list:
-    src = _slice_statement(HARNESSES_SRC, UNINSTALL_START, "\n  );", after="function HarnessDetail(")
-    return _run_delete(
-        src,
-        " uninstallMut.onSuccess();",
-        setup=(
-            " var id = 'h1'; var cascadeDelete = false;"
-            " var useMutation = function (fn, opts) { return opts; };"
-            " var detail = { data: { direction: '" + direction + "', name: 'Ops pack', slug: 'ops' }, refetch: noop };"
-        ),
-    )
-
-
-def test_an_uninstalled_harness_toasts_before_the_page_leaves():
-    assert _uninstall("inbound") == [
-        ["toastPush", {"kind": "warning", "title": "Harness uninstalled", "detail": "Ops pack"}],
-        ["navigate", "/harnesses"],
-    ]
-
-
-def test_a_deleted_outbound_harness_says_deleted():
-    """The button says Delete for an outbound harness and Uninstall for an inbound one; the toast follows it."""
-    assert _uninstall("outbound")[0][1]["title"] == "Harness deleted"
-
-
 # ---------------------------------------------------------------------------
 # No bare list path is left that opens a list overlay without being named
 # ---------------------------------------------------------------------------
@@ -752,7 +722,7 @@ def test_every_literal_list_navigation_in_the_pages_is_redirected_or_listed():
                 found.setdefault(target, set()).add(path.name)
     # "workspaces/templates" left this list with the old template detail page (Plan 08 Task 15), whose delete was the one page that navigated there;
     # a pasted /workspaces/templates still closes to the templates page (test_a_workspace_template_returns_to_the_real_list_that_is_available).
-    known = {"agents", "graphs", "toolsets", "triggers", "harnesses", "workspaces", "workspaces/providers", "providers"}
+    known = {"agents", "graphs", "toolsets", "triggers", "workspaces", "workspaces/providers", "providers"}
     assert "workspaces/templates" not in found, "no page navigates to the gone template list"
     assert known <= set(found), f"the scan no longer finds the pages' navigations (missing {sorted(known - set(found))}); fix the pattern, not the table"
     unnamed = {t: sorted(files) for t, files in found.items() if t not in table and t not in NOT_YET_REDIRECTED}

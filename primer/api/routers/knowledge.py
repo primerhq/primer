@@ -105,9 +105,9 @@ from primer.search.run import run_collection_search
 logger = logging.getLogger(__name__)
 
 
-# Register Document in the CDC kinds registry so the harness service can
-# resolve it via known_cdc_kinds().  Document is harness-managed but has no
-# internal-collections vector index, so no CDC event hooks are wired here.
+# Register Document in the CDC kinds registry so the kind stays resolvable
+# via known_cdc_kinds(). Document has no internal-collections vector index,
+# so no CDC event hooks are wired here.
 register_cdc_kind("document", Document)
 
 

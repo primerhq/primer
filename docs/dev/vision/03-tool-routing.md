@@ -123,7 +123,6 @@ The meta-tools live in a fixed set of built-in toolsets, the reserved ids:
 | `workspaces` | Workspace lifecycle and file I/O (see [chapter 5](05-workspaces.md)) |
 | `misc` | Portable, side-effect-free utilities (datetime, uuid, hashing, arithmetic) |
 | `web` | Web search and fetch (see [chapter 9](09-web-search-and-safety.md)) |
-| `harness` | Harness install and sync (see [chapter 8](08-harnesses.md)) |
 | `trigger` | Scheduled and event-driven execution (see [chapter 7](07-event-driven-execution.md)) |
 
 These are immutable and built once at startup; they bypass the normal toolset-row lookup.

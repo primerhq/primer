@@ -5,7 +5,7 @@ description the form had quietly replaced with ``(no description)``. An id is pe
 description is how OTHER agents find an agent. The backend now enforces the same two rules on create (ticket 01a11c1c; the last section pins that the two are one rule); the id is checked when CREATING only (an existing agent's id is locked), the description when creating AND when editing:
 
 * the id is optional (the backend assigns ``agent-<hex>`` when it is blank), but when it is typed it is lowercase letters, digits, hyphens and single underscores (two in a row are
-  reserved for the ids a harness install mints, ``<slug>__<template>``), starting with a letter or digit,
+  the separator of a scoped tool id, ``<toolset>__<tool>``), starting with a letter or digit,
   at most 63 characters, so it needs no URL escaping and cannot be mistaken for something else; surrounding spaces are not part of it and a whitespace-only id is a blank one (it used to be
   sent as the id ``"  "``, which the server then accepted);
 * the description is required, on create AND on edit: clearing it on an existing agent used to save the literal "(no description)", and what is sent is the TRIMMED description (the lead's review
@@ -70,11 +70,11 @@ def test_an_id_that_would_need_escaping_or_is_ambiguous_is_refused_with_the_rule
 
 
 @pytest.mark.parametrize("id_", ["a__b", "acme__assistant", "x___y", "ends__"])
-def test_two_underscores_in_a_row_are_refused_because_a_harness_install_mints_them(id_: str) -> None:
-    """Harness installs mint ``<slug>__<template>`` ids (primer/harness/service.py resolved_id): a REST-created ``acme__assistant`` would collide with a later install."""
+def test_two_underscores_in_a_row_are_refused_because_they_separate_a_scoped_tool_id(id_: str) -> None:
+    """Two underscores in a row are the separator of a scoped tool id (``<toolset>__<tool>``): a REST-created ``acme__assistant`` would read as the tool ``assistant`` of toolset ``acme``."""
     message = _check(id_, "does a thing")["body.id"]
 
-    assert "reserved" in message and "harness" in message, message
+    assert "scoped tool id" in message, message
 
 
 def test_surrounding_spaces_are_not_part_of_the_id() -> None:

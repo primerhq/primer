@@ -1,8 +1,7 @@
 """Platform "New collection" hosts the collection dialog on the page (ADM-06 of the 2026-10-08 admin review, collections).
 
 "New collection" on Platform > Collections opened the LEGACY Collections list overlay (a table with its own "New collection" button) and only a second press
-opened the dialog. The page now hosts ``KN_NewCollectionModal`` (the dialog the legacy list used, unchanged) the way toolsets, triggers and
-harnesses are hosted (``tests/ui/test_platform_create_opens_the_form.py`` tabulates what every page's create does).
+opened the dialog. The page now hosts ``KN_NewCollectionModal`` (the dialog the legacy list used, unchanged) the way toolsets and triggers are hosted (``tests/ui/test_platform_create_opens_the_form.py`` tabulates what every page's create does).
 
 One thing is specific to collections. The legacy list primes a module-scope cache, ``KN_justCreatedCache``, with the row the dialog created before it
 addresses the new collection's detail overlay, because the overlay's own list fetch may not have caught up and the overlay remounts at exactly that moment

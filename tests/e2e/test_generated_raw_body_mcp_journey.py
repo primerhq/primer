@@ -12,11 +12,9 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared._httpx_utils import create_mcp_http_client
 
 from primer.bootstrap.seed import default_policy_id
-from tests._support.harness_git import build_harness_repo
-from tests.e2e.test_smk_harness import _wait_idle
 from tests.e2e.test_webhook_trigger_e2e import _create_webhook_trigger, _hmac_sig
 
-_TOOLS = ("harnesses__put_harness_overrides", "webhooks__receive_webhook")
+_TOOLS = ("webhooks__receive_webhook",)
 
 
 def _text(result):
@@ -65,24 +63,13 @@ async def test_generated_raw_body_mcp_journey(client, base_url, unique_suffix, t
             policies[scoped] = (path, policy.json())
             cleanup.push_async_callback(put, path, policy.json())
         # First demonstrate the normal approval gate. Only then does this test's
-        # operator opt these two tools out for the isolated roundtrip.
+        # operator opt this tool out for the isolated roundtrip.
         await put(policies[_TOOLS[0]][0], {**policies[_TOOLS[0]][1], "enabled": True})
         await put("/v1/mcp_exposure", {"enabled": True, "mode": "allowlist", "allowed_tools": list(_TOOLS)})
         token = await client.post("/v1/auth/tokens", json={"name": f"raw-{unique_suffix}", "scopes": ["mcp"]})
         assert token.status_code == 201, token.text
         cleanup.push_async_callback(remove, f"/v1/auth/tokens/{token.json()['id']}")
 
-        url = build_harness_repo(tmp_path / "raw-body-repo", name=f"raw-{unique_suffix}")
-        created = await client.post("/v1/harnesses", json={
-            "slug": f"raw-{unique_suffix}", "name": "MCP overrides", "git_url": url, "ref": "main",
-        })
-        assert created.status_code == 201, created.text
-        hid = created.json()["id"]
-        cleanup.push_async_callback(remove, f"/v1/harnesses/{hid}")
-        fetched = await client.post(f"/v1/harnesses/{hid}/fetch")
-        assert fetched.status_code == 202, fetched.text
-        harness = await _wait_idle(client, hid)
-        assert harness.get("overrides_schema") is not None, harness
 
         secret = "isolated-mcp-webhook-secret"
         trigger = await _create_webhook_trigger(client, slug=f"raw-{unique_suffix}", hmac_secret=secret)
@@ -91,17 +78,15 @@ async def test_generated_raw_body_mcp_journey(client, base_url, unique_suffix, t
         body = b'{ "event": "exact bytes", "n": 2 }\r\n'
         webhook = {"token": trigger["config"]["token"], "body": base64.b64encode(body).decode(),
                    "signature": _hmac_sig(secret, body), "query": {"source": "mcp & test"}}
-        overrides = {"profile_id": "unused-no-install", "description": "set through MCP"}
         async with create_mcp_http_client(headers={"Authorization": f"Bearer {token.json()['plaintext']}"}) as http_client:
             async with streamable_http_client(f"{base_url}/v1/mcp/", http_client=http_client) as (read, write):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
                     refused = await session.call_tool("call_tool", arguments={
-                        "scoped_id": _TOOLS[0], "arguments": {"harness_id": hid, "body": overrides},
+                        "scoped_id": _TOOLS[0], "arguments": {"token": trigger["config"]["token"]},
                     })
                     assert refused.is_error
                     assert json.loads(_text(refused))["error"]["code"] == "tool_unavailable"
-                    assert (await client.get(f"/v1/harnesses/{hid}")).json()["overrides"] != overrides
                     for path, policy in policies.values():
                         await put(path, {**policy, "enabled": False})
                     for scoped in _TOOLS:
@@ -110,13 +95,9 @@ async def test_generated_raw_body_mcp_journey(client, base_url, unique_suffix, t
                         item, = json.loads(_text(listed))["items"]
                         assert item["scoped_id"] == scoped
                         assert "body" in item["schema"]["properties"]
-                    saved = await _call(session, _TOOLS[0], {"harness_id": hid, "body": overrides})
-                    assert saved["overrides"] == overrides
-                    await _call(session, _TOOLS[0], {"harness_id": hid, "body": {"profile_id": 12}}, error_status=422)
-                    assert (await client.get(f"/v1/harnesses/{hid}")).json()["overrides"] == overrides
-                    accepted = await _call(session, _TOOLS[1], webhook)
+                    accepted = await _call(session, _TOOLS[0], webhook)
                     assert accepted["status"] == "accepted"
-                    await _call(session, _TOOLS[1], {**webhook, "signature": "sha256=bad"}, error_status=401)
+                    await _call(session, _TOOLS[0], {**webhook, "signature": "sha256=bad"}, error_status=401)
                     delivery = await client.get(f"/v1/webhooks/{webhook['token']}/deliveries/{accepted['delivery_id']}")
                     assert delivery.status_code == 200, delivery.text
                     assert delivery.json()["delivery_id"] == accepted["delivery_id"]

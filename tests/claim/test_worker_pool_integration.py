@@ -1,5 +1,5 @@
-"""Integration test: WorkerPool with InMemoryClaimEngine dispatches all three
-claim kinds (session, chat, harness) via the single unified claim loop."""
+"""Integration test: WorkerPool with InMemoryClaimEngine dispatches the
+claim kinds (session, trigger) via the single unified claim loop."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from tests.claim._platform import platform_adapters
 class _NullScheduler(Scheduler):
     """Minimal no-op Scheduler for integration tests that use ClaimEngine.
 
-    The engine path doesn't call scheduler.claim/claim_chats/claim_harnesses,
+    The engine path doesn't call the scheduler's claim methods,
     but the pool still calls register_worker, heartbeat_worker, and
     drain_worker/deregister_worker on lifecycle boundaries.  All are no-ops
     here.  watch_cancel returns an empty generator so the cancel loop spins
@@ -94,7 +94,7 @@ async def test_engine_claim_loop_dispatches_all_three_kinds():
     dispatched: list[tuple[ClaimKind, str]] = []
 
     # InMemoryClaimEngine with empty adapters (no on_release side-effects).
-    engine = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.SESSION, ClaimKind.HARNESS))
+    engine = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.SESSION, ClaimKind.TRIGGER))
 
     pool = WorkerPool(
         config=WorkerConfig(
@@ -119,15 +119,15 @@ async def test_engine_claim_loop_dispatches_all_three_kinds():
     # Override dispatch table AFTER start() populates it.
     pool._dispatch = {
         ClaimKind.SESSION: _record_and_release,
-        ClaimKind.HARNESS:    _record_and_release,
-        ClaimKind.HARNESS: _record_and_release,
+        ClaimKind.TRIGGER:    _record_and_release,
+        ClaimKind.TRIGGER: _record_and_release,
     }
 
     try:
         # Seed one lease per kind.
         await engine.upsert(ClaimKind.SESSION, "sess-1", priority=10)
-        await engine.upsert(ClaimKind.HARNESS,    "chat-1", priority=20)
-        await engine.upsert(ClaimKind.HARNESS, "harn-1", priority=30)
+        await engine.upsert(ClaimKind.TRIGGER,    "chat-1", priority=20)
+        await engine.upsert(ClaimKind.TRIGGER, "harn-1", priority=30)
 
         # Wait for all three to be dispatched (poll up to 2 s).
         for _ in range(100):
@@ -142,7 +142,7 @@ async def test_engine_claim_loop_dispatches_all_three_kinds():
         f"expected 3 dispatched, got {len(dispatched)}: {dispatched}"
     )
     kinds_seen = {k for k, _ in dispatched}
-    assert kinds_seen == {ClaimKind.SESSION, ClaimKind.HARNESS, ClaimKind.HARNESS}, (
+    assert kinds_seen == {ClaimKind.SESSION, ClaimKind.TRIGGER, ClaimKind.TRIGGER}, (
         f"not all kinds dispatched: {kinds_seen}"
     )
     entity_ids_seen = {eid for _, eid in dispatched}
@@ -159,7 +159,7 @@ async def test_engine_claim_loop_respects_concurrency():
     max_concurrent = 0
     current_concurrent = 0
 
-    engine = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.SESSION, ClaimKind.HARNESS))
+    engine = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.SESSION, ClaimKind.TRIGGER))
     engine_ref = engine  # capture for assertions
 
     pool = WorkerPool(
@@ -194,14 +194,14 @@ async def test_engine_claim_loop_respects_concurrency():
     await pool.start()
     pool._dispatch = {
         ClaimKind.SESSION: _slow_handler,
-        ClaimKind.HARNESS:    _slow_handler,
-        ClaimKind.HARNESS: _slow_handler,
+        ClaimKind.TRIGGER:    _slow_handler,
+        ClaimKind.TRIGGER: _slow_handler,
     }
 
     try:
         await engine.upsert(ClaimKind.SESSION, "sess-x", priority=10)
-        await engine.upsert(ClaimKind.HARNESS,    "chat-x", priority=10)
-        await engine.upsert(ClaimKind.HARNESS, "harn-x", priority=10)
+        await engine.upsert(ClaimKind.TRIGGER,    "chat-x", priority=10)
+        await engine.upsert(ClaimKind.TRIGGER, "harn-x", priority=10)
 
         await asyncio.wait_for(done_event.wait(), timeout=5.0)
     finally:
@@ -221,7 +221,7 @@ async def test_engine_bus_loop_wakes_claim_loop_on_upsert():
 
     dispatched_at: list[float] = []
 
-    engine = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.SESSION, ClaimKind.HARNESS))
+    engine = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.SESSION, ClaimKind.TRIGGER))
 
     pool = WorkerPool(
         config=WorkerConfig(
@@ -246,15 +246,15 @@ async def test_engine_bus_loop_wakes_claim_loop_on_upsert():
     await pool.start()
     pool._dispatch = {
         ClaimKind.SESSION: _record,
-        ClaimKind.HARNESS:    _record,
-        ClaimKind.HARNESS: _record,
+        ClaimKind.TRIGGER:    _record,
+        ClaimKind.TRIGGER: _record,
     }
 
     try:
         t0 = asyncio.get_event_loop().time()
         # Give the claim loop time to go to sleep on poll_interval (10 s).
         await asyncio.sleep(0.05)
-        await engine.upsert(ClaimKind.HARNESS, "chat-wake", priority=10)
+        await engine.upsert(ClaimKind.TRIGGER, "chat-wake", priority=10)
 
         for _ in range(50):
             if dispatched_at:
@@ -277,7 +277,7 @@ async def test_pool_pushes_lease_ttl_to_engine():
     """The worker pool threads WorkerConfig.lease_ttl_seconds onto the claim
     engine at start() so the lease_ttl >= 2*heartbeat validator actually
     governs the engine, not a hardcoded 60s (A-I1)."""
-    engine = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.SESSION, ClaimKind.HARNESS))
+    engine = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.SESSION, ClaimKind.TRIGGER))
     assert engine.lease_ttl_seconds == 60  # standalone default
 
     pool = WorkerPool(
@@ -305,7 +305,7 @@ async def test_a_claim_ready_wake_claims_at_once_whatever_the_poll_interval():
     """Perf plan Task 3 (H4), characterization: the poll interval is only the fallback. The ``claim_ready`` hint sets the pool's wake event
     (``_engine_bus_loop``), and an idle claim loop claims on it immediately, so a longer poll interval costs no latency."""
     dispatched: list[str] = []
-    engine = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.SESSION, ClaimKind.HARNESS))
+    engine = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.SESSION, ClaimKind.TRIGGER))
     pool = WorkerPool(
         config=WorkerConfig(concurrency=2, claim_batch_size=2, heartbeat_interval_seconds=1, poll_interval_seconds=30.0),
         scheduler=_NullScheduler(),

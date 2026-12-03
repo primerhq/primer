@@ -1,6 +1,6 @@
 """Every Platform page reads its whole list (ticket 01a16dfa): the ``list`` of each ``NV_PLAT_PAGES`` entry, its poll and its note.
 
-Each entry read ``/<plural>?limit=200`` and stopped, so the 201st agent, graph, collection, trigger, channel, harness, service, approval policy or LLM profile
+Each entry read ``/<plural>?limit=200`` and stopped, so the 201st agent, graph, collection, trigger, channel, service, approval policy or LLM profile
 had no card. Each reads every page now with the foundation's ``PR_fetchAllPages`` (``ui/foundation/api.js``); the page polls every 15 s PER PAGE READ
 (``PR_usePagedResource``: ruling 4, a list of three pages costs one request per 15 s on average, as the one page it replaced) and says a list cut short
 (``PR_PagedNote``, ``nv-plat-note``). The page runs on ``tests/ui/_platform_page_harness.py`` (the real kit, ``nv-platform.jsx`` and ``api.js``).
@@ -31,7 +31,7 @@ var EXTRA = null;
 # Every list entry and the path it reads; the server pages them all the same way.
 LISTS = [
     ("agents", "/agents"), ("graphs", "/graphs"), ("collections", "/collections"), ("triggers", "/triggers"), ("channels", "/channels"),
-    ("harnesses", "/harnesses"), ("approvals", "/tool_approval_policies"), ("profiles", "/model_profiles"),
+    ("approvals", "/tool_approval_policies"), ("profiles", "/model_profiles"),
 ]
 
 

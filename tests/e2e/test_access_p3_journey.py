@@ -1,22 +1,18 @@
-"""Two users and their collections, triggers, channel triggers and harnesses over the live API (access control, Phase 3).
+"""Two users and their collections, triggers and channel triggers over the live API (access control, Phase 3).
 
 A private collection is hidden from every REST door (the row, the tree, grep, search, the flat ``/v1/documents``); a read
 share allows reads and refuses writes; a full share allows document writes but not the search toggles or the delete. A
 trigger subscription is refused without full on the trigger and allowed after it. A channel trigger on another user's
-private channel is refused at create. A harness is hidden until shared, and what it installed follows it.
+private channel is refused at create.
 """
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import httpx
 import pytest
-
-from tests._support.harness_git import build_harness_repo
-from tests._support.model_profiles import profile_id_for, seed_llm_provider
 
 _PASSWORD = "access-journey-password-123"
 
@@ -184,77 +180,3 @@ async def test_a_channel_trigger_on_another_users_private_channel_is_refused(cli
                 await b.delete(f"/v1/channels/{ch_id}")
     finally:
         await client.delete(f"/v1/channel_providers/{cp_id}")
-
-
-async def _register_harness(client: httpx.AsyncClient, url: str, suffix: str) -> str:
-    made = await client.post(
-        "/v1/harnesses",
-        json={"slug": f"acl3h-{suffix}"[:64], "name": "access journey harness", "git_url": url, "ref": "main", "direction": "inbound"},
-    )
-    assert made.status_code in (200, 201), made.text
-    return made.json()["id"]
-
-
-async def _wait_idle(client: httpx.AsyncClient, harness_id: str, *, timeout_s: float = 30.0) -> dict:
-    for _ in range(int(timeout_s / 0.3)):
-        r = await client.get(f"/v1/harnesses/{harness_id}")
-        if r.status_code == 200 and not r.json().get("pending_operation"):
-            return r.json()
-        await asyncio.sleep(0.3)
-    return (await client.get(f"/v1/harnesses/{harness_id}")).json()
-
-
-async def test_a_harness_is_hidden_until_shared(client, base_url, unique_suffix, tmp_path) -> None:
-    harness_id = await _register_harness(client, build_harness_repo(tmp_path / "repo", name=f"h-{unique_suffix}"), unique_suffix)
-    try:
-        async with _user(client, base_url, f"acl3-h-{unique_suffix}") as (u_id, u):
-            assert (await u.get(f"/v1/harnesses/{harness_id}")).status_code == 404
-            assert harness_id not in [h["id"] for h in (await u.get("/v1/harnesses", params={"limit": 200})).json()["items"]]
-            owners = (await client.get(f"/v1/harnesses/{harness_id}/access")).json()["owners"]
-            shared = await client.put(
-                f"/v1/harnesses/{harness_id}/access", json={"owners": [o["id"] for o in owners], "grants": {u_id: "read"}},
-            )
-            assert shared.status_code == 200, shared.text
-            assert (await u.get(f"/v1/harnesses/{harness_id}")).status_code == 200
-            # Harness writes stay admin-only even with access.
-            assert (await u.post(f"/v1/harnesses/{harness_id}/fetch")).status_code == 403
-    finally:
-        await client.delete(f"/v1/harnesses/{harness_id}")
-
-
-async def test_what_a_harness_installed_follows_its_sharing(client, base_url, unique_suffix, tmp_path) -> None:
-    pid = f"acl3hp-{unique_suffix}"
-    await seed_llm_provider(client, {
-        "id": pid, "provider": "openchat", "models": [{"name": "scripted:default", "context_length": 8192}],
-        "config": {"url": "http://127.0.0.1:1/v1", "flavor": "lmstudio"}, "limits": {"max_concurrency": 1},
-    })
-    harness_id = await _register_harness(client, build_harness_repo(tmp_path / "repo", name=f"h-{unique_suffix}"), unique_suffix)
-    try:
-        await client.post(f"/v1/harnesses/{harness_id}/fetch")
-        await _wait_idle(client, harness_id)
-        await client.put(f"/v1/harnesses/{harness_id}/overrides", json={"profile_id": profile_id_for(pid, "scripted:default")})
-        await client.post(f"/v1/harnesses/{harness_id}/install")
-        await _wait_idle(client, harness_id)
-        installed = await client.post(
-            "/v1/agents/find",
-            json={"page": {"kind": "offset", "offset": 0, "length": 50},
-                  "predicate": {"left": {"kind": "field", "name": "harness_id"}, "op": "=", "right": {"kind": "value", "value": harness_id}}},
-        )
-        agent_ids = [a["id"] for a in installed.json().get("items", [])]
-        if not agent_ids:
-            pytest.skip("the install did not materialise entities on this server (see test_smk_harness.py, F3)")
-        async with _user(client, base_url, f"acl3-hi-{unique_suffix}") as (u_id, u):
-            for agent_id in agent_ids:
-                assert (await u.get(f"/v1/agents/{agent_id}")).status_code == 404
-            # Sharing an installed row directly is refused: it is shared through its harness.
-            direct = await client.put(f"/v1/agents/{agent_ids[0]}/access", json={"owners": [u_id]})
-            assert direct.status_code == 409, direct.text
-            owners = (await client.get(f"/v1/harnesses/{harness_id}/access")).json()["owners"]
-            shared = await client.put(
-                f"/v1/harnesses/{harness_id}/access", json={"owners": [o["id"] for o in owners], "grants": {u_id: "read"}},
-            )
-            assert shared.status_code == 200, shared.text
-            for agent_id in agent_ids:
-                assert (await u.get(f"/v1/agents/{agent_id}")).status_code == 200
-    finally:
-        await client.delete(f"/v1/harnesses/{harness_id}")

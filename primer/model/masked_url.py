@@ -7,9 +7,8 @@ object itself keep the real URL, which is what the adapters, the probes and the 
 back when a full-replace PUT sends the served mask back, for the same scheme, host, port and user only. Anything that FINGERPRINTS or COMPARES a row must use the storage form (the served form is the
 same for two URLs that differ only by password).
 
-:data:`MaskedUserinfoStr` applies the SAME serializer to a plain ``str`` field. Some URL fields are stored as a plain ``str`` (a URL is compared and keyed as typed, and a git URL may be a
-``file://`` under the operator opt-in), so they are not an :class:`~pydantic.HttpUrl`; the :data:`MaskedGitUrl` (the harness ``git_url`` and its resolved dependencies) is this ``str`` flavour, not
-a copy in :mod:`primer.model.harness` (the review of #722, nit N6).
+:data:`MaskedUserinfoStr` applies the SAME serializer to a plain ``str`` field. Some URL fields are stored as a plain ``str`` (a URL is compared and keyed as typed), so they are not an
+:class:`~pydantic.HttpUrl`.
 
 It lives here, not in ``primer.model.providers._shared`` (which re-exports it for the provider models), because the workspace models use it too and importing ``primer.model.providers`` from
 ``primer.model.workspace`` would pull every provider module in.
@@ -61,14 +60,11 @@ MaskedUserinfoUrl = Annotated[
     PlainSerializer(_serialize_url, when_used="always"),
 ]
 
-# The same rule for a field stored as a plain ``str`` (a URL is compared and keyed as typed, and a git URL may be a ``file://`` under the operator opt-in), so it is not an :class:`~pydantic.HttpUrl`.
+# The same rule for a field stored as a plain ``str`` (a URL is compared and keyed as typed), so it is not an :class:`~pydantic.HttpUrl`.
 MaskedUserinfoStr = Annotated[
     str,
     PlainSerializer(_serialize_url, when_used="always"),
 ]
-
-#: The harness ``git_url`` and its resolved dependencies' ``git_url`` are the shared ``str`` flavour (one rule, one serializer; the review of #722, nit N6).
-MaskedGitUrl = MaskedUserinfoStr
 
 #: A plain ``str`` URL an admin is served as typed (the S3 ``endpoint_url``); only a non-admin's read strips its userinfo.
 NonAdminStrippedUrlStr = Annotated[
@@ -76,4 +72,4 @@ NonAdminStrippedUrlStr = Annotated[
     PlainSerializer(_serialize_url_stripped_for_non_admin, when_used="always"),
 ]
 
-__all__ = ["MaskedGitUrl", "MaskedUserinfoStr", "MaskedUserinfoUrl", "NonAdminStrippedUrlStr"]
+__all__ = ["MaskedUserinfoStr", "MaskedUserinfoUrl", "NonAdminStrippedUrlStr"]

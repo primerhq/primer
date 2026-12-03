@@ -22,12 +22,11 @@ from primer.api._app_bootstrap import (
     _bootstrap_web_search,
 )
 from primer.api._app_lifespan_phases import (
-    assert_harness_kinds_registered,
     check_filesystem_artifact_stores,
     recover_ic_bootstrap,
     recover_interrupted_indexing,
     recover_sessions,
-    recover_trigger_and_harness_leases,
+    recover_trigger_leases,
     recover_webhook_deliveries,
     run_first_boot_bootstrap,
     sample_claim_gauges,
@@ -45,7 +44,6 @@ from primer.api.route_tools import validate_curated_route_declarations
 from primer.api.version import APP_VERSION
 from primer.model.provider import SemanticSearchProvider
 from primer.model.scheduler import RuntimeMode, SchedulerProviderType
-from primer.toolset.harness import build_harness_toolset_provider
 from primer.toolset.misc import build_misc_toolset
 from primer.toolset.system import build_system_toolset
 from primer.toolset.trigger import build_trigger_toolset_provider
@@ -496,7 +494,6 @@ def _make_lifespan(config: AppConfig):
         session_messaging_sweeper = None
         task_ask_reconciler = None
         tool_wait_reconciler = None
-        harness_sweeper = None
         watcher_manager = None
         mcp_task_bridge = None
         app.state.coordinator_sweeper = None
@@ -651,17 +648,6 @@ def _make_lifespan(config: AppConfig):
                 event_bus=event_bus,
             )
             session_messaging_sweeper.start(coordinator.leader_elector)
-
-            from primer.bus.scheduler_tasks import HarnessSweeper
-
-            harness_sweeper = HarnessSweeper(
-                storage_provider=storage_provider,
-                scheduler=scheduler,
-                event_bus=event_bus,
-                provider_registry=provider_registry,
-                claim_engine=claim_engine,
-            )
-            harness_sweeper.start(coordinator.leader_elector)
 
             # watch_files watcher manager — resolves workspace_id →
             # WatchProbe via the workspace registry.
@@ -857,12 +843,11 @@ def _make_lifespan(config: AppConfig):
         await recover_interrupted_indexing(storage_provider)
         if claim_engine is not None:
             await recover_sessions(claim_engine, scheduler, storage_provider)
-            # The in-memory engine loses its TRIGGER and HARNESS leases on a
-            # restart (the SESSION leases were just re-armed above): re-arm
-            # them idempotently from the persisted rows so a cron trigger
-            # keeps firing and a harness with a pending operation is claimed
-            # again. (Review 2026-11-23 finding 1.2.)
-            await recover_trigger_and_harness_leases(
+            # The in-memory engine loses its TRIGGER leases on a restart
+            # (the SESSION leases were just re-armed above): re-arm them
+            # idempotently from the persisted rows so a cron trigger keeps
+            # firing. (Review 2026-11-23 finding 1.2.)
+            await recover_trigger_leases(
                 claim_engine, storage_provider,
             )
             # The executor's boot sweep (BPF wave 1, its step 9): void the
@@ -949,20 +934,8 @@ def _make_lifespan(config: AppConfig):
                 )
                 logger.info("lifespan: claim gauges sampler started")
 
-        # Build the always-on ``harness`` toolset. Needs event_bus so it
-        # is constructed after the bus is wired (event_bus may be None
-        # when running in API-only mode without a scheduler — the toolset
-        # tolerates that: enqueue handlers skip publish when bus is None).
-        harness_toolset = build_harness_toolset_provider(
-            storage_provider=storage_provider,
-            event_bus=event_bus,
-            claim_engine=claim_engine,
-        )
-        provider_registry._harness_toolset_provider = harness_toolset  # noqa: SLF001
-        app.state.harness_toolset = harness_toolset
-
-        # Build the always-on ``trigger`` toolset (Phase 8). Like harness
-        # it tolerates a None event_bus / claim_engine — the service
+        # Build the always-on ``trigger`` toolset (Phase 8). It tolerates a
+        # None event_bus / claim_engine: the service
         # layer treats those collaborators as best-effort. fire_now
         # dispatches, so it gets what the REST fire_now route reads from
         # app.state: the scheduler and the workspace registry too.
@@ -1079,15 +1052,6 @@ def _make_lifespan(config: AppConfig):
             logger.info("lifespan: worker_pool.start() done")
         app.state.worker_pool = worker_pool
 
-        # Startup invariant: every kind the harness service manages must
-        # appear in the CDC kinds registry.  _harness_kind_models() ensures
-        # the registry is fully populated (handles test-reset and lazy-import
-        # cases), then we assert no required kind is missing.
-        # Note: EntityType (agent/graph/collection/tool) intentionally
-        # omits "document" and "toolset" (no IC vector index for those),
-        # so we check harness-managed storage kinds rather than EntityType.
-        assert_harness_kinds_registered()
-
         # --- MCP server mount (/v1/mcp) ----------------------------------
         # Spec §4-5: StreamableHTTP MCP transport exposed at /v1/mcp,
         # gated by AuthMiddleware-populated scope state. The session
@@ -1184,7 +1148,6 @@ def _make_lifespan(config: AppConfig):
             for task, name in (
                 (mcp_task_bridge, "mcp_task_bridge"),
                 (watcher_manager, "watcher_manager"),
-                (harness_sweeper, "harness_sweeper"),
                 (workspace_event_bridge, "workspace_event_bridge"),
                 (event_retention_pruner, "event_retention_pruner"),
                 (session_retention_sweeper, "session_retention_sweeper"),

@@ -1,7 +1,7 @@
 # 9. Web search and tool safety
 
 > Part of the [Microagents Thesis](README.md) series. Previous:
-> [Harnesses](08-harnesses.md). Back to the [series index](README.md).
+> [Event-driven execution](07-event-driven-execution.md). Back to the [series index](README.md).
 
 Two improvements round out the platform, both motivated by the same realities the rest of
 the design ran into.
@@ -115,7 +115,7 @@ deliberately optimized context, into systems that take on work a single large ag
 otherwise have to do alone. Context discipline keeps each agent small, internal
 collections and system tools keep the reachable surface large, workspaces carry state,
 graphs sequence and synchronize, event-driven execution lets the work run for as long as
-it needs, harnesses make a tuned configuration shareable, and web search and approvals make
+it needs, and web search and approvals make
 the agents useful and safe in the open.
 
 For the honest caveat that all of this is still a hypothesis under test, see the closing

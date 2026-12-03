@@ -1,7 +1,6 @@
 """Jinja2 sandboxed renderer for subscription payload templates.
 
-Mirrors the harness template renderer in ``primer/harness/template.py``,
-bounded in time, output and repetition (``primer/common/bounded_template.py``).
+Bounded in time, output and repetition (``primer/common/bounded_template.py``).
 """
 
 from __future__ import annotations

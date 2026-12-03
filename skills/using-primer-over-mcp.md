@@ -46,8 +46,6 @@ abstractions are:
 - **Channels** - Slack/Telegram/Discord bridges that forward
   `ask_user` prompts and tool-approval requests, and source
   channel-driven triggers.
-- **Harnesses** - git-installed bundles of agents/graphs/etc., with
-  per-deployment overrides; install / sync / uninstall lifecycle.
 
 These compose. A typical primer-driven workflow looks like: a
 **trigger** fires on a schedule, dispatches a fresh **session** in
@@ -112,8 +110,7 @@ What a caller may use is the intersection of:
   policy write (`system::create_tool_approval_policy` and its update
   and delete), a `system::create_toolset` or `update_toolset` whose
   body is a Python or stdio MCP toolset (an http or sse one goes
-  through), and `harness::harness__install`, `harness__sync` and
-  `harness__uninstall`: they are gated by default, whatever the
+  through): they are gated by default, whatever the
   caller's role, so over MCP they are refused with the fixed
   `tool_unavailable` envelope (the audit/event reason is
   `approval_required`) unless the operator disables or retunes their
@@ -164,7 +161,6 @@ The loop is: search for the goal, read the matching feature or runbook, inspect 
 | Work with collections, stored bodies and search | `knowledge` |
 | Schedule or subscribe to events safely | `triggers`, `triggers/event-security` |
 | Understand approvals and hidden card arguments | `approvals`, `approvals/decision-context` |
-| Install or sync a harness | `harnesses`, `runbooks/install-a-harness` |
 | Configure channels and reply binding | `channels`, `runbooks/onboard-a-channel` |
 | Manage models, search or artifact providers | `providers` |
 | Understand speech as an edge transform | `providers/speech` |

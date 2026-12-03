@@ -137,21 +137,6 @@ def test_the_share_dialogs_access_read_does_not_refetch_on_wake():
     assert json.loads(ctx.eval("JSON.stringify(__resOpts || {})")).get("refetchOnWake") is False
 
 
-def test_a_numeric_enum_select_hands_back_the_number_and_blank_clears_to_null() -> None:
-    """GU-19: the harness overrides select returned "3" for an enum of numbers and "" for a cleared one."""
-    import re
-
-    src = (ROOT / "ui" / "components" / "harness_form.jsx").read_text(encoding="utf-8")
-    fn = re.search(r"function HF_enumPick\(.*?\n}\n", src, re.S).group(0)
-    ctx = MiniRacer()
-    ctx.eval(fn)
-    assert ctx.eval("HF_enumPick([1, 3, 5], '3')") == 3
-    assert ctx.eval("typeof HF_enumPick([1, 3, 5], '3')") == "number"
-    assert ctx.eval("HF_enumPick(['a', 'b'], 'b')") == "b"
-    assert ctx.eval("HF_enumPick([1, 3], '')") is None
-    assert "onChange(HF_enumPick(schema.enum, e.target.value))" in src
-
-
 def test_the_edit_forms_have_an_explicit_clear_for_an_optional_secret() -> None:
     """GU-20 (source checks; these dialogs have no render harness here): blank keeps, only the Clear control removes."""
     sso = (ROOT / "ui" / "components" / "sso_admin.jsx").read_text(encoding="utf-8")

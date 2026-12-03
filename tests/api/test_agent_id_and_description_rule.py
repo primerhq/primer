@@ -5,7 +5,7 @@ convention only: ``POST /v1/agents`` answered 201 for ``Bad Name!`` or for a des
 tool and the builder's ``crud`` toolset. The rule is now one shared check (``primer/agent/agent_checks.py``) behind all three.
 
 * the id is checked on CREATE only: an existing row keeps whatever id it has (it is immutable, and a deployment may hold ids older than
-  the rule), and the seeded and harness-managed agents are written straight to storage, not through the check. An omitted id is generated
+  the rule), and the seeded agents are written straight to storage, not through the check. An omitted id is generated
   as ``agent-<hex>``, which satisfies the rule;
 * a blank description is refused on create, and on an update that MAKES it blank. An update that leaves an already blank description
   alone is accepted, like every other pre-write check (only what the update adds is refused);
@@ -14,8 +14,9 @@ tool and the builder's ``crud`` toolset. The rule is now one shared check (``pri
   ``validation-error`` with the field in front.
 
 The id appears in URLs (``/v1/agents/{id}``), in a graph agent node, a session binding and a trigger subscription. It is never part of a
-qualified ``<toolset>__<tool>`` name (that is a TOOLSET id), but two underscores in a row are RESERVED for the ids a harness install mints
-(``<slug>__<template>``, ``primer/harness/service.py``): a REST-created ``acme__assistant`` would collide with a later install of ``acme``.
+qualified ``<toolset>__<tool>`` name (that is a TOOLSET id), but two underscores in a row are RESERVED: they are the scoped-tool-id
+separator (the toolset is the part before the LAST ``__``), and an id like ``acme__assistant`` would be indistinguishable from the
+tool ``assistant`` of toolset ``acme``.
 """
 
 from __future__ import annotations
@@ -41,7 +42,7 @@ AGENT_ID_PATTERN = r"^(?!.*__)[a-z0-9][a-z0-9_-]{0,62}$"
 BAD_IDS = [
     "Bad Name!", "RefundTriage", "refund triage", "-leading", "_leading", "refund/triage", "refund.triage", "refund%20triage",
     "naïve", " refund", "refund ", "refund\n", "a" * 64, "..", "a/../b",
-    # two underscores in a row are reserved for the ids a harness install mints (<slug>__<template>)
+    # two underscores in a row are reserved as the scoped-tool-id separator (<toolset>__<tool>)
     "a__b", "acme__assistant", "x___y", "ends__", "a_-__b",
 ]
 GOOD_IDS = ["refund-triage", "my_agent_1", "a", "0day", "agent-3f9a1c8d", "a_b_c", "a--b", "a-_-b", "a" * 63]
@@ -236,12 +237,3 @@ async def test_an_agent_stored_with_an_older_id_can_be_read_updated_and_deleted(
     assert deleted_a.status_code in (200, 204) and deleted_b.status_code in (200, 204), (deleted_a.text, deleted_b.text)
     storage = app.state.storage_provider.get_storage(Agent)
     assert await storage.get("Legacy_Name") is None and await storage.get("old__style") is None
-
-
-def test_the_reservation_is_the_separator_the_harness_install_uses() -> None:
-    """Harness installs mint ``<slug>__<template>`` (primer/harness/service.py resolved_id). If that separator ever changes, the reservation must follow."""
-    from primer.harness.service import resolved_id
-
-    minted = resolved_id("acme", "assistant")
-
-    assert "__" in minted and re.fullmatch(AGENT_ID_PATTERN, minted) is None

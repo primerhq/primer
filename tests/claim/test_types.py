@@ -7,7 +7,6 @@ from primer.int.claim import (
 
 def test_claim_kind_values():
     assert ClaimKind.SESSION.value == "session"
-    assert ClaimKind.HARNESS.value == "harness"
     assert ClaimKind.TRIGGER.value == "trigger"
 
 

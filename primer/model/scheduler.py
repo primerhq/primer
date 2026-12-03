@@ -170,7 +170,7 @@ class WorkerConfig(BaseModel):
             "TOOL_CALL] for the remaining concurrency - reserve slots, "
             "kinds=[TOOL_CALL] for the reserve, the latter only while a "
             "TOOL_CALL handler is registered) so a burst of tool-call "
-            "tasks cannot starve session/harness/trigger claiming, or "
+            "tasks cannot starve session/trigger claiming, or "
             "vice versa - the starvation risk identified in the 7a "
             "ground-truth remap (a worker holding a pool slot for a "
             "delegate-tool task can block on an untimed provider-slot "
@@ -231,7 +231,7 @@ class WorkerConfig(BaseModel):
                 f"tool_call_reserved_concurrency "
                 f"({self.tool_call_reserved_concurrency}) must be < "
                 f"concurrency ({self.concurrency}) - at least one slot "
-                "must remain for session/harness/trigger claiming"
+                "must remain for session/trigger claiming"
             )
         return self
 

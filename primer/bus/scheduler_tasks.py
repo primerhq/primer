@@ -33,7 +33,6 @@ from typing import TYPE_CHECKING
 from pydantic_core import to_jsonable_python
 
 from primer.int.coordinator import (
-    ROLE_HARNESS_SWEEPER,
     ROLE_SESSION_RETENTION,
     ROLE_SESSION_MESSAGING_SWEEPER,
     ROLE_STUCK_SESSION_SWEEPER,
@@ -1116,59 +1115,6 @@ def _at_rest(session) -> bool:
     )
 
 
-class HarnessSweeper(_BackgroundTask):
-    """Leader-elected harness sweep: re-arms a harness lease the release window can drop.
-
-    The ClaimEngine owns lease expiry and worker-death reclaim; the one case
-    left is the harness lease a ``drop_lease=True`` release deletes after an
-    enqueue armed it in the window between the handler's fresh re-read and
-    the release (review 2026-11-23 finding 1.3, round 1). The sweep re-arms
-    every harness with a pending operation and no lease, so such a row
-    self-heals within one sweep interval instead of at the next restart.
-    """
-
-    role = ROLE_HARNESS_SWEEPER
-
-    def __init__(
-        self,
-        *,
-        storage_provider,
-        scheduler,
-        event_bus,
-        provider_registry=None,
-        claim_engine=None,
-        poll_seconds: float = DEFAULT_SWEEPER_POLL_SECONDS,
-    ) -> None:
-        super().__init__(name="harness-sweeper")
-        self._storage_provider = storage_provider
-        self._scheduler = scheduler
-        self._event_bus = event_bus
-        self._provider_registry = provider_registry
-        # Without the engine the sweep cannot re-arm a harness lease the
-        # release window dropped (review 2026-11-23 finding 1.3, round 1)
-        # and stays a no-op; passing it is what heals such a row within one
-        # sweep interval instead of at the next restart.
-        self._claim_engine = claim_engine
-        self._poll = poll_seconds
-
-    async def _run(self) -> None:
-        from primer.harness.dispatch import HarnessDispatchDeps, sweep_harnesses
-        deps = HarnessDispatchDeps(
-            storage_provider=self._storage_provider,
-            event_bus=self._event_bus,
-            provider_registry=self._provider_registry,
-        )
-        while not self._stopping:
-            try:
-                await sweep_harnesses(deps, claim_engine=self._claim_engine)
-            except Exception as exc:  # noqa: BLE001
-                logger.exception("harness-sweeper: tick failed: %s", exc)
-            try:
-                await asyncio.sleep(self._poll)
-            except asyncio.CancelledError:
-                break
-
-
 class SessionRetentionSweeper(_BackgroundTask):
     """Deletes ENDED sessions older than ``session_retention_days``, oldest first, in bounded batches (GR-6, ruling D16).
 
@@ -1459,7 +1405,6 @@ async def _find_expired_non_timer_keys(session_storage: Storage) -> list[str]:
 __all__ = [
     "DEFAULT_SWEEPER_POLL_SECONDS",
     "DEFAULT_TIMER_POLL_SECONDS",
-    "HarnessSweeper",
     "SessionMessagingSweeper",
     "TimeoutSweeper",
     "TimerScheduler",

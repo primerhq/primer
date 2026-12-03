@@ -1,8 +1,8 @@
-"""Background worker pool — claims sessions and harnesses and runs one turn each.
+"""Background worker pool: claims sessions and runs one turn each.
 
 Claim loop architecture:
 * A single ``_engine_claim_loop`` and ``_engine_bus_loop`` handle all claim
-  kinds (session, harness) via the injected ``ClaimEngine``.
+  kinds via the injected ``ClaimEngine``.
 
 One unified ``_in_flight: set[tuple[ClaimKind, str]]`` tracks all in-flight
 items regardless of kind.  Capacity: ``free = max_concurrency - len(_in_flight)``.
@@ -139,7 +139,7 @@ class WorkerPool:
         self._storage = storage
         self._workspace_registry = workspace_registry
         self._provider_registry = provider_registry
-        # Optional SemanticSearchRegistry so harness-installed documents can
+        # Optional SemanticSearchRegistry so workspace documents can
         # be routed through the chunk/embed/index pipeline. None in
         # pure-storage tests (indexing is then skipped, best-effort).
         self._semantic_search_registry = semantic_search_registry
@@ -356,7 +356,6 @@ class WorkerPool:
         # a hand-rolled dispatch table can still opt out of the handler.
         self._dispatch = {
             ClaimKind.SESSION: self._run_engine_session,
-            ClaimKind.HARNESS: self._run_engine_harness,
             ClaimKind.TRIGGER: self._run_engine_trigger,
             ClaimKind.TOOL_CALL: self._run_engine_tool_call,
         }
@@ -826,9 +825,8 @@ class WorkerPool:
     async def _engine_claim_loop(self) -> None:
         """Unified claim loop driven by ClaimEngine.claim_due.
 
-        Replaces _claim_loop + _claim_harness_loop when
-        an engine is injected. Claims any eligible lease (session or
-        harness) and dispatches via self._dispatch[lease.kind].
+        Replaces the per-kind claim loops when an engine is injected.
+        Claims any eligible lease and dispatches via self._dispatch[lease.kind].
         """
         assert self._engine is not None
         try:
@@ -947,7 +945,7 @@ class WorkerPool:
         worker's claim loop claimed that fresh row, the duplicate is skipped here and
         the unwinding handler's release (``success=False, drop_lease=True``) then
         matches the fresh row on ``claimed_by`` alone and DELETES it. A session
-        recovers only if something re-arms it; a harness lease has no re-arm. It
+        recovers only if something re-arms it. It
         needs a stalled heartbeat, a peer's claim and a full claim cycle inside the
         unwind window, so it is rare, and before this change the same sequence ran a
         second executor instead.
@@ -1046,7 +1044,7 @@ class WorkerPool:
         a TOOL_CALL-only reserve, and everything else. Each slice has
         its own free-capacity accounting (based on in_flight entries
         of the matching kind) and its own claim_due call, so a burst
-        of tool-call tasks cannot starve session/harness/trigger
+        of tool-call tasks cannot starve session/trigger
         claiming - or vice versa, a general-kind burst starving
         tool-call claiming - the way one shared free count would allow.
         Otherwise mirrors _engine_claim_loop exactly (same batch-size
@@ -1663,7 +1661,7 @@ class WorkerPool:
     def _hand_back_outcome(self, lease: ClaimLease) -> ReleaseOutcome | None:
         """The release outcome for a turn THIS worker cut itself (the drain timeout, or the staleness
         self-cancel: the key is recorded in ``_hand_back_keys``): the lease is handed back CLAIMABLE with
-        the entity untouched, so the work item (a harness operation, a trigger fire) is
+        the entity untouched, so the work item (a trigger fire) is
         re-run by the next claim, exactly as a crash leaves it. None when this worker did not cut the
         turn (the handler releases with its own outcome). The session path keeps its own ordering
         (a user Cancel on the row still wins); every other kind takes this on a failed release
@@ -1722,8 +1720,8 @@ class WorkerPool:
 
         That is NOT a harmless retry when the work had finished, unlike a drain hand-back (an unstarted lease). A
         bound that fired BEFORE the commit rolled back what ``on_release`` wrote (a session's ``turn_no`` bump and
-        ``last_turn_at``, or its park columns; a harness's cleared ``pending_operation``; a trigger's next fire time),
-        so the re-claim finds the entity runnable and does the work AGAIN: a harness operation runs again; a trigger
+        ``last_turn_at``, or its park columns; a trigger's next fire time),
+        so the re-claim finds the entity runnable and does the work AGAIN: a trigger
         fires again. A session turn that COMPLETED is the exception: it recorded ``completed_turn_no`` before its
         release, so the re-claim finds ``completed_turn_no == turn_no`` and ``run_one_session_turn`` takes its no-op
         path (no model call; its own release applies the lost bump; see ``_noop_if_turn_already_completed``). A session
@@ -2160,9 +2158,6 @@ class WorkerPool:
         return session_resume_coordinator.repark_resumed_yield_outcome(
             self, session, parked, yld,
         )
-
-    async def _run_engine_harness(self, engine_lease: ClaimLease) -> None:
-        return await engine_handlers.run_engine_harness(self, engine_lease)
 
     async def _run_engine_trigger(self, engine_lease: ClaimLease) -> None:
         return await engine_handlers.run_engine_trigger(self, engine_lease)

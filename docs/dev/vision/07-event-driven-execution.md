@@ -1,7 +1,7 @@
 # 7. Event-driven execution
 
 > Part of the [Microagents Thesis](README.md) series. Previous:
-> [Graphs](06-graphs.md). Next: [Harnesses](08-harnesses.md).
+> [Graphs](06-graphs.md). Next: [Web search and tool safety](09-web-search-and-safety.md).
 
 ## Compute traded for time
 
@@ -151,5 +151,4 @@ flowchart TD
 With parking in place, a graph of microagents can run for hours or days. It pauses to ask
 a human, sleeps until a schedule fires, or waits for an external event, and through all of
 it holds no connection and pins no worker. The time complexity the thesis traded for is
-now something the platform can actually sit through. The next step is making a tuned
-configuration of all this portable, which is the [harness](08-harnesses.md).
+now something the platform can actually sit through.

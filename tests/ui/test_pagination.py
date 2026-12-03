@@ -122,7 +122,6 @@ REPRESENTATIVE = [
     "provider-catalog.jsx",
     "channels.jsx",
     "triggers.jsx",
-    "harnesses.jsx",
     "semantic-search.jsx",
     "knowledge.jsx",
 ]

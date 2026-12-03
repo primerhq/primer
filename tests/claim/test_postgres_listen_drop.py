@@ -65,12 +65,12 @@ async def test_wakes_received_before_the_drop_are_delivered_before_the_error():
     await eventually(lambda: pool.conns and pool.conns[0].listeners, what="LISTEN")
     conn = pool.conns[0]
     conn.notify("claim_ready", "session:a")
-    conn.notify("claim_ready", "harness:b")
+    conn.notify("claim_ready", "trigger:b")
     conn.drop()
 
     with pytest.raises(ListenConnectionLost):
         await asyncio.wait_for(task, 3.0)
-    assert got == [(ClaimKind.SESSION, "a"), (ClaimKind.HARNESS, "b")]
+    assert got == [(ClaimKind.SESSION, "a"), (ClaimKind.TRIGGER, "b")]
 
 
 async def test_cancelling_a_watcher_after_a_drop_raises_cancelled_error():

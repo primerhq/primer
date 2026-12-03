@@ -5,7 +5,7 @@ cut-short rules, pinned for the GET form by ``tests/ui/test_fetch_all_pages.py``
 route. That route takes the ``FindRequest`` body (``primer/api/pagination.py``): the predicate (the server's filter query, or
 ``null`` for every row), an offset page and optional sort keys, and answers the same ``{kind: "offset", offset, length, total,
 items}`` page shape the list routes answer. A panel that wants "the rows of this harness" or "the sessions bound to these
-agents" pays one request per page of the ANSWER, not of the table: the toolset Sessions tab and the harnesses detail page
+agents" pays one request per page of the ANSWER, not of the table: the toolset Sessions tab and the services detail page
 read the whole tables and filtered them client-side before (01a16eaa), and are the two consumers this file's component
 tests pin.
 """

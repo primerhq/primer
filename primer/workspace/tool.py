@@ -59,7 +59,7 @@ class ToolResult(BaseModel):
     metadata: dict[str, Any] = Field(
         default_factory=dict,
         description=(
-            "Per-tool extras for the harness / UI. Not always shown to "
+            "Per-tool extras for the runtime / UI. Not always shown to "
             "the model; intended for telemetry, attachments, etc."
         ),
     )
@@ -133,7 +133,7 @@ class ToolCallContext(BaseModel):
         exclude=True,
         description=(
             "Optional callback for pushing mid-execution metadata "
-            "updates to the harness / UI."
+            "updates to the runtime / UI."
         ),
     )
     # NOTE: the request / decision shapes for the approval protocol

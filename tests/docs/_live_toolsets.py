@@ -3,17 +3,17 @@
 Built with every optional collaborator wired (the real app wires them): a tool that exists only then, such as ``web::download``, which needs a
 workspace registry, is a real tool. A name is stale only if no wiring has it.
 
-``built_in_providers()`` maps ``toolset id -> provider`` for all ten curated toolsets (``collections`` included: a
+``built_in_providers()`` maps ``toolset id -> provider`` for all nine curated toolsets (``collections`` included: a
 check that left one out would pass for every document that names its tools; ``canvas`` joined with pivot P5, design 8.3),
 built with fixture fakes for the collaborators the checks that use it do not exercise. ``live_providers()`` (M4) is the
-same reserved union built the way the boot builds it: ``create_test_app`` wires the curated ten against the test storage
+same reserved union built the way the boot builds it: ``create_test_app`` wires the curated nine against the test storage
 production-shaped and compiles every generated REST-backed provider onto the same registry, and the boot's own seam
 (``seed.builtin_toolset_providers``) resolves the union from it. ``reserved_tools()`` (M3) is the whole live catalogue the
 docs may cite: that union plus the session and client scopes (``collect_tool_entries`` adds them, as the boot does).
 ``built_in_tools()`` maps ``toolset id -> {spelling -> Tool}`` and derives from the fakes; ``reserved_tools()`` derives
 the same for the live catalogue.
 A tool is reachable under every spelling the docs use: its registered (bare) id and the catalog's scoped id (a call's
-``tool_name`` is the bare id, ``list``; the docs name the tool by its scoped id, ``harness__list``).
+``tool_name`` is the bare id, ``list``; the docs name the tool by its scoped id, ``trigger__list``).
 """
 
 from __future__ import annotations
@@ -28,12 +28,11 @@ from primer.model.chat import Tool
 
 @lru_cache(maxsize=1)
 def built_in_providers() -> dict[str, ToolsetProvider]:
-    """The ten curated toolsets' providers, keyed by toolset id. Shared and cached: read them, do not change them."""
+    """The nine curated toolsets' providers, keyed by toolset id. Shared and cached: read them, do not change them."""
     from primer.api.registries import ProviderRegistry
     from primer.toolset.canvas import build_canvas_toolset
     from primer.toolset.collections import build_collections_toolset
     from primer.toolset.crud import build_crud_toolset
-    from primer.toolset.harness import build_harness_toolset_provider
     from primer.toolset.misc import build_misc_toolset
     from primer.toolset.system import build_system_toolset
     from primer.toolset.trigger import build_trigger_toolset_provider
@@ -61,7 +60,6 @@ def built_in_providers() -> dict[str, ToolsetProvider]:
         "collections": build_collections_toolset(
             storage_provider=sp, provider_registry=registry, semantic_search_registry=MagicMock(),
         ),
-        "harness": build_harness_toolset_provider(storage_provider=sp),
         "trigger": build_trigger_toolset_provider(storage_provider=sp),
         "workspaces": build_workspaces_toolset(storage_provider=sp, workspace_registry=MagicMock()),
         "workspace_ext": build_workspace_ext_toolset(storage_provider=sp),
@@ -95,7 +93,7 @@ def built_in_tools() -> dict[str, dict[str, Tool]]:
 def live_providers() -> dict[str, ToolsetProvider]:
     """The providers of the whole reserved union, built exactly the way the boot builds them (M4).
 
-    ``create_test_app`` wires the curated ten against the test storage production-shaped and compiles
+    ``create_test_app`` wires the curated nine against the test storage production-shaped and compiles
     every generated REST-backed provider onto the same ``ProviderRegistry`` (the same flow the production
     build and lifespan run); the boot's own seam (``seed.builtin_toolset_providers``) then resolves the
     reserved union from that registry, leaving out a toolset the install switched off on purpose exactly
@@ -121,9 +119,9 @@ def live_providers() -> dict[str, ToolsetProvider]:
 @lru_cache(maxsize=1)
 def reserved_tools() -> dict[str, dict[str, Tool]]:
     """``toolset id -> {spelling -> Tool}`` for the whole live tool catalogue the docs may cite (M3):
-    the ten curated toolsets, every generated REST-backed provider, and the session and client scopes.
+    the nine curated toolsets, every generated REST-backed provider, and the session and client scopes.
 
-    The curated ten and the generated providers both come from :func:`live_providers` (M4: the boot-shaped
+    The curated nine and the generated providers both come from :func:`live_providers` (M4: the boot-shaped
     registry build, not the fixture fakes), so a doc that cites a curated tool, a generated tool
     (``agents__get_access``) or a scope tool (``workspace__read``) is checked the way the boot's own wiki
     build would check it. A stale citation is a red suite (W1-08b), not a runbook typo. Cached like

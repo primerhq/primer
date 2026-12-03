@@ -3,8 +3,8 @@
 The :class:`Scheduler` coordinates which worker process runs which
 session. The contract is intentionally narrow: worker membership,
 enqueue, and signalling. Claim / heartbeat / release plus the session
-turn lifecycle (complete / park / resume) for sessions, chats, and
-harnesses have been replaced by the polymorphic :class:`ClaimEngine`.
+turn lifecycle (complete / park / resume) for sessions and chats
+have been replaced by the polymorphic :class:`ClaimEngine`.
 
 Two impls ship: :class:`primer.scheduler.PostgresScheduler` for
 production; :class:`primer.scheduler.InMemoryScheduler` for tests and

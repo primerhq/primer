@@ -8,16 +8,15 @@ creator's) walked around the approval system:
   or relax the very gate that protects a write, then make the write.
 * :data:`HOST_CODE_TOOLSET_WRITES`: the system toolset's ``create_toolset`` and ``update_toolset``, gated when the BODY is a python toolset (its
   source runs on the server host) or a stdio MCP toolset (it launches a command there): the twin of ``crud::create_python_toolset``, which is gated.
-* :data:`HARNESS_LIFECYCLE`: harness install, sync and uninstall, which create, update and delete a bundle's agents, graphs, triggers and toolsets.
 
 :data:`ADMIN_GATES` maps each to the gate a fresh install ships: ``required``, except the two toolset writes, whose gate is the Rego policy
 :data:`HOST_CODE_TOOLSET_POLICY`. The shipped rows are seeded ``enabled=False`` (no tool is approval-gated by default; an operator enables
 the row when they want the gate, on the Approvals page or with ``system__update_tool_approval_policy``, and gets the tuned gate). Each is decided by an admin only (``approvers`` = ``primer.session.approvers.ADMIN_ONLY_SPEC``, through
 ``crud.shipped_approvers``): a person who may not make the write, or a chat-platform user primer cannot identify, cannot approve it. ``bootstrap/seed.py`` seeds them with the crud gates (``crud.DEFAULT_GATED_TOOLS`` lists every default gate);
-migration 16 gives an existing install the same rows, and migration 20 re-keys the harness lifecycle ones to the bare tool ids. The internal-collections
+migration 16 gives an existing install the same rows. The internal-collections
 writes are generated route tools: the generated half of the seed carries them at app build, and migration 33 re-stamps an install whose rows still carry
 the pre-admin-tier shape. Like every policy they gate
-model-initiated calls: the tool manager (the harness tools now mount on an agent's own surface), ``system__call_tool`` and the MCP endpoint, which has no
+model-initiated calls: the tool manager, ``system__call_tool`` and the MCP endpoint, which has no
 park and refuses a gated call - the wire carries the fixed ``tool_unavailable`` error, and the ``approval_required`` refusal reason is the audit and event
 detail, never on the wire. A person acting over REST is not gated.
 
@@ -53,7 +52,6 @@ if TYPE_CHECKING:
 
 # The toolsets' ids, spelled out: this module is imported by the toolsets it names (the completeness test pins them against the live builds).
 _SYSTEM = "system"
-_HARNESS = "harness"
 _INTERNAL_COLLECTIONS = "internal_collections"
 
 #: The tool approval policy writes. A gate an admin-run model can delete is no gate.
@@ -67,14 +65,6 @@ POLICY_WRITES: tuple[tuple[str, str], ...] = (
 HOST_CODE_TOOLSET_WRITES: tuple[tuple[str, str], ...] = (
     (_SYSTEM, "create_toolset"),
     (_SYSTEM, "update_toolset"),
-)
-
-#: The harness operations that write a bundle's agents, graphs, triggers and toolsets. The key is the bare tool id (``install``, ...); the manager and the
-#: gate both scope it to the wire id ``harness__<id>``.
-HARNESS_LIFECYCLE: tuple[tuple[str, str], ...] = (
-    (_HARNESS, "install"),
-    (_HARNESS, "sync"),
-    (_HARNESS, "uninstall"),
 )
 
 #: The internal-collections subsystem writes (Tools Universal M4, carried as generated route tools): the config write, the deactivation
@@ -115,7 +105,6 @@ required := false if {
 ADMIN_GATES: Mapping[tuple[str, str], RequiredApprovalConfig | PolicyApprovalConfig] = MappingProxyType({
     **{key: RequiredApprovalConfig() for key in POLICY_WRITES},
     **{key: PolicyApprovalConfig(policy=HOST_CODE_TOOLSET_POLICY) for key in HOST_CODE_TOOLSET_WRITES},
-    **{key: RequiredApprovalConfig() for key in HARNESS_LIFECYCLE},
     **{key: RequiredApprovalConfig() for key in INTERNAL_COLLECTIONS_WRITES},
 })
 
@@ -138,17 +127,13 @@ PREVIEW_ARGS: Mapping[tuple[str, str], tuple[str, ...]] = MappingProxyType({
     (_SYSTEM, "delete_tool_approval_policy"): ("id",),
     (_SYSTEM, "create_toolset"): _TOOLSET_PREVIEW,
     (_SYSTEM, "update_toolset"): ("id", *_TOOLSET_PREVIEW),
-    # An install or sync names the overrides it applies, and the person who approves it sees them (ticket 01a16a29, R860-1).
-    (_HARNESS, "install"): ("id", "overrides"),
-    (_HARNESS, "sync"): ("id", "overrides"),
-    (_HARNESS, "uninstall"): ("id",),
 })
 
 # What each card draws FIRST (``Tool.preview_lead``), before its one-line preview cuts a long entity, and never cut itself: what the person
 # decides on. A policy write leads with whether the gate is on, its type and its Rego (and, on an update, whether each changes the stored policy:
 # a call that disables or neutralises a gate never reads like a no-op; review of #860, R2-1); a toolset write with its stdio command and the
-# fingerprint of its python source, which the allowlist withholds (``sha256 <12 hex>, <N> lines``, computed when the call parks); a harness
-# install or sync with its overrides, keys sorted. Every text, list or object value carries its fingerprint.
+# fingerprint of its python source, which the allowlist withholds (``sha256 <12 hex>, <N> lines``, computed when the call parks).
+# Every text, list or object value carries its fingerprint.
 _POLICY_LEAD = ("entity.enabled", "entity.approval.type", "entity.approval.policy")
 _TOOLSET_LEAD = ("entity.config.config.command", "entity.config.source")
 PREVIEW_LEAD: Mapping[tuple[str, str], tuple[str, ...]] = MappingProxyType({
@@ -156,8 +141,6 @@ PREVIEW_LEAD: Mapping[tuple[str, str], tuple[str, ...]] = MappingProxyType({
     (_SYSTEM, "update_tool_approval_policy"): _POLICY_LEAD,
     (_SYSTEM, "create_toolset"): _TOOLSET_LEAD,
     (_SYSTEM, "update_toolset"): _TOOLSET_LEAD,
-    (_HARNESS, "install"): ("overrides",),
-    (_HARNESS, "sync"): ("overrides",),
 })
 
 
@@ -177,7 +160,6 @@ def apply_admin_gate_previews(toolset_id: str, registry: "dict[str, tuple[Tool, 
 
 __all__ = [
     "ADMIN_GATES",
-    "HARNESS_LIFECYCLE",
     "HOST_CODE_TOOLSET_POLICY",
     "HOST_CODE_TOOLSET_WRITES",
     "INTERNAL_COLLECTIONS_WRITES",

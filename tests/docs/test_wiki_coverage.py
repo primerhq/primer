@@ -202,8 +202,8 @@ def _registered_ids() -> frozenset[str]:
 def _known_scoped_id(name: str) -> bool:
     """True when a page may carry ``name``: the toolset exists and the tool answers to it.
 
-    The head/tail split below cannot parse a scoped id whose TOOLSET part itself holds a ``__`` (a harness-deployed
-    toolset, ``acme__ts__tool``): the head lands on the first part, not a toolset. Such a name is known when it is in
+    The head/tail split below cannot parse a scoped id whose TOOLSET part itself holds a ``__`` (a toolset id that
+    itself contains a ``__``, ``acme__ts__tool``): the head lands on the first part, not a toolset. Such a name is known when it is in
     the registered set directly (``_registered_ids`` holds every registered id and scoped id, so a typo is still
     refused there).
     """

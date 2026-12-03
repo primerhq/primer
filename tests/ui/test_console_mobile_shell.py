@@ -737,7 +737,7 @@ def test_fact_sheet_is_generic_not_per_entity_kind() -> None:
     assert "cardVM.badge" in body
     assert "cardVM.status" in body
     assert "cardVM.chip" not in body
-    for bespoke in ("agents", "graphs", "toolsets", "channels", "harnesses"):
+    for bespoke in ("agents", "graphs", "toolsets", "channels"):
         assert ('"' + bespoke + '"') not in body, bespoke
 
 
