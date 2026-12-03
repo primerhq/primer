@@ -11,15 +11,17 @@ ships: the old scoped id is dead, so every stored reference to it is dropped or 
 * the graph tool nodes (``Graph.nodes``, kind ``tool_call``): the call is re-pointed at
   ``workspace__read``. A node is a call site, not a binding, so it is kept; the graph executor
   dispatches a workspace-scoped id through the workspace session's tool manager;
-* the approval policies (``ToolApprovalPolicy``): the row at (``system``, ``read_doc_content``) is
-  deleted. The gate it tuned is dead with the tool, and re-keying it at (``workspace``, ``read``)
-  would gate a session-implicit tool nobody asked to gate;
+* the approval policies (``ToolApprovalPolicy``): the rows at (``system``, ``read_doc_content``)
+  and at the retired (``_system``, ``read_doc_content``) spelling are deleted. The gate they tuned
+  is dead with the tool, and re-keying it at (``workspace``, ``read``) would gate a
+  session-implicit tool nobody asked to gate;
 * the MCP exposure allowlist (``McpExposure.allowed_tools``, the singleton row): the scoped id is
   dropped. Workspace tools have no MCP surface: they read the live session's workspace.
 
-The retired ``_system`` spelling of the toolset is left as it is (its toolset no longer exists;
-its gate is dead either way). Chat history is left as it is: a past tool call names the tool it
-was called under and is a record, not a reference nothing dispatches on. A past approval record's
+The retired ``_system`` spelling of the toolset is treated like the canonical one (the m035
+precedent: a gate row under either spelling is the same gate, and the live resolver reads both):
+its row is deleted with its canonical twin. Chat history is left as it is: a past tool call
+names the tool it was called under and is a record, not a reference nothing dispatches on. A past approval record's
 ``policy_id`` naming a deleted gate row is the same: an audit value, not a lookup.
 
 Rows are paged by id (keyset, PERF-T16): a step may write or delete the row it was handed, and
@@ -45,7 +47,7 @@ _PAGE = 200
 
 _OLD_SCOPED = "system__read_doc_content"
 _NEW_SCOPED = "workspace__read"
-_TOOLSET = "system"
+_TOOLSET_SPELLINGS = ("system", "_system")
 _OLD_BARE = "read_doc_content"
 _NODE_KIND = "tool_call"
 
@@ -148,10 +150,10 @@ class M037DropReadDocContent:
         return repointed
 
     async def _drop_policy_rows(self, store) -> int:
-        """The gate rows at (system, read_doc_content), deleted: the gate is dead with the tool."""
+        """The gate rows under both system spellings, deleted: the gate is dead with the tool."""
         dropped = 0
         async for row in iter_rows(store):
-            if row.toolset_id != _TOOLSET or row.tool_name != _OLD_BARE:
+            if row.toolset_id not in _TOOLSET_SPELLINGS or row.tool_name != _OLD_BARE:
                 continue
             try:
                 await store.delete(row.id)

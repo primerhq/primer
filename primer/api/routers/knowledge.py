@@ -521,6 +521,7 @@ async def get_or_list_collection_documents(
     ),
     limit: int | None = Query(
         default=None,
+        ge=1,
         description=(
             "Page size for the listing: at most this many entries, 1 to "
             "1000. Omit for the default page (1000). For the ?path= read "

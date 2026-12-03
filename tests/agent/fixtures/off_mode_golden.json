@@ -202,8 +202,8 @@
     ],
     [
      "workspace__read",
-     1011,
-     "b2026835dfe3c8c2"
+     1351,
+     "f063b05c750d11b1"
     ],
     [
      "workspace__write",
@@ -513,8 +513,8 @@
     ],
     [
      "workspace__read",
-     1011,
-     "b2026835dfe3c8c2"
+     1351,
+     "f063b05c750d11b1"
     ],
     [
      "workspace__write",
@@ -761,8 +761,8 @@
     ],
     [
      "workspace__read",
-     1011,
-     "b2026835dfe3c8c2"
+     1351,
+     "f063b05c750d11b1"
     ],
     [
      "workspace__write",
@@ -1052,8 +1052,8 @@
     ],
     [
      "workspace__read",
-     1011,
-     "b2026835dfe3c8c2"
+     1351,
+     "f063b05c750d11b1"
     ],
     [
      "workspace__write",
@@ -1273,8 +1273,8 @@
     ],
     [
      "workspace__read",
-     1011,
-     "b2026835dfe3c8c2"
+     1351,
+     "f063b05c750d11b1"
     ],
     [
      "workspace__write",
@@ -1375,8 +1375,8 @@
      "parts": [
       [
        "text",
-       46320,
-       "be3431ce867bcd85"
+       45980,
+       "69a6402aabcd4ee5"
       ]
      ],
      "role": "user"
@@ -1421,8 +1421,8 @@
     ],
     [
      "workspace__read",
-     1011,
-     "b2026835dfe3c8c2"
+     1351,
+     "f063b05c750d11b1"
     ],
     [
      "workspace__write",
@@ -1566,8 +1566,8 @@
      "parts": [
       [
        "text",
-       46324,
-       "8df1813035edfe3b"
+       45984,
+       "a8f4906a423c7912"
       ]
      ],
      "role": "user"
@@ -1612,8 +1612,8 @@
     ],
     [
      "workspace__read",
-     1011,
-     "b2026835dfe3c8c2"
+     1351,
+     "f063b05c750d11b1"
     ],
     [
      "workspace__write",
@@ -1623,8 +1623,8 @@
    ]
   }
  ],
- "captured_from": "fda084c5f16392a0e587787a8ae8e32f413bcb91",
- "captured_from_subject": "feat(agent): tier-1 compaction prune keeps the eight newest tool outputs and names the re-fetch in its placeholder",
+ "captured_from": "b936f191c47786e314c69c065114b461a0ac8bbe",
+ "captured_from_subject": "fix(toolset): address the tool-surface review and sweep findings",
  "recaptures": [
   {
    "changed_turns": [
@@ -1711,6 +1711,19 @@
    "previous_captured_from": "60df52769cd4645a5d4911bc6b376bcdf6337a64",
    "previous_fixture_sha256": "a7dc403cb04fc9e8c6b5e0f311d4186db51322c8cc2d36cf4df3a424e6d28c3d",
    "reason": "tier-1 recency window (the eight newest tool outputs are never elided) plus the re-fetch placeholder wording: the scenario turns that seed fewer than eight tool results no longer prune (turn 1 is summarised, turn 2's tier-2 input keeps the raw results, the at-trigger boundary turn summarises and writes a marker)"
+  },
+  {
+   "changed_turns": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "previous_captured_from": "fda084c5f16392a0e587787a8ae8e32f413bcb91",
+   "previous_fixture_sha256": "a81e7f69950a0a8616c6ac466f994a35f3e69cff26eac0d153acb8509f8026ce",
+   "reason": "the workspace read tool's description states the pattern argument (the tool-surface ranged/pattern reads), so every turn's tool dump moved and the markers' figures moved with it (turns 1 to 6; the scenario is untouched)"
   }
  ],
  "turns": [
@@ -1782,7 +1795,7 @@
       "len": 90690,
       "record": "compaction_marker",
       "seq": 1,
-      "sha": "44cdd4a2c62f9e34"
+      "sha": "8aaf1a5cabe1e177"
      },
      {
       "len": 65,
@@ -1794,7 +1807,7 @@
     "markers": [
      {
       "created_at": "<ts>",
-      "fixed_overhead_tokens": 3247,
+      "fixed_overhead_tokens": 3332,
       "kept_tail": [
        {
         "len": 123,
@@ -1822,13 +1835,13 @@
       "seq": 1,
       "summary_len": 51,
       "summary_sha": "a207d3cd49d5e920",
-      "tokens_after": 25881,
-      "tokens_before": 93653,
+      "tokens_after": 25966,
+      "tokens_before": 93738,
       "trigger_tokens": 82627,
       "unreducible": null
      }
     ],
-    "sha256": "58118115b9e2f3a1e19eb29b03b1ef4c2228521063394e10be9d6928be3eb030"
+    "sha256": "3f7095941365a4a6b3dff6e0e85c685dfa87c722ff65f328827217ec789bbf81"
    },
    "llm_calls": 2,
    "turn": "1-recent-window-summary"
@@ -1961,7 +1974,7 @@
       "len": 120653,
       "record": "compaction_marker",
       "seq": 1,
-      "sha": "459fb90a881d70e1"
+      "sha": "0056b1817afd275c"
      },
      {
       "len": 65,
@@ -1973,7 +1986,7 @@
     "markers": [
      {
       "created_at": "<ts>",
-      "fixed_overhead_tokens": 3247,
+      "fixed_overhead_tokens": 3332,
       "kept_tail": [
        {
         "len": 76,
@@ -2007,13 +2020,13 @@
       "seq": 1,
       "summary_len": 51,
       "summary_sha": "b6ebe312fb275ed4",
-      "tokens_after": 33316,
-      "tokens_before": 213755,
+      "tokens_after": 33401,
+      "tokens_before": 213840,
       "trigger_tokens": 82627,
       "unreducible": null
      }
     ],
-    "sha256": "127a8457d4ec38cb08dd48430ab4ce281abe796e64ea1510fbeff61594d3d46a"
+    "sha256": "0f3bc2f878b81164a448d3fca7c5349183ca23732e1a8faf57b9bb8160f3a608"
    },
    "llm_calls": 2,
    "turn": "2-tier2-summary"
@@ -2032,7 +2045,7 @@
       "len": 584,
       "record": "compaction_marker",
       "seq": 1,
-      "sha": "a2b91d8bf084349e"
+      "sha": "bc29e2d950f56646"
      },
      {
       "len": 2068,
@@ -2128,7 +2141,7 @@
       "len": 6947,
       "record": "compaction_marker",
       "seq": 2,
-      "sha": "8d4da102b8e042b8"
+      "sha": "9d8eaee4e9878730"
      },
      {
       "len": 65,
@@ -2140,7 +2153,7 @@
     "markers": [
      {
       "created_at": "<ts>",
-      "fixed_overhead_tokens": 3247,
+      "fixed_overhead_tokens": 3332,
       "kept_tail": [
        {
         "len": 80,
@@ -2169,7 +2182,7 @@
      },
      {
       "created_at": "<ts>",
-      "fixed_overhead_tokens": 3247,
+      "fixed_overhead_tokens": 3332,
       "kept_tail": [
        {
         "len": 76,
@@ -2227,13 +2240,13 @@
       "seq": 2,
       "summary_len": 51,
       "summary_sha": "8c49090b2ac9e12d",
-      "tokens_after": 4871,
-      "tokens_before": 6997,
+      "tokens_after": 4956,
+      "tokens_before": 7082,
       "trigger_tokens": 82627,
       "unreducible": null
      }
     ],
-    "sha256": "a197b46cf9e920c7fc202311f78863e2b4bfddc8f0f01bc30b4653d231828f24"
+    "sha256": "65bf0920f58c11be9aee1e6f52fa83484ce74d4996f4f5d8d3910f9e5cb8904b"
    },
    "llm_calls": 3,
    "turn": "3-overflow-replay"
@@ -2300,7 +2313,7 @@
       "len": 120589,
       "record": "compaction_marker",
       "seq": 1,
-      "sha": "c35f1356cc7557e9"
+      "sha": "2588cb8fe0243013"
      },
      {
       "len": 76,
@@ -2324,7 +2337,7 @@
     "markers": [
      {
       "created_at": "<ts>",
-      "fixed_overhead_tokens": 3247,
+      "fixed_overhead_tokens": 3332,
       "kept_tail": [
        {
         "len": 76,
@@ -2352,20 +2365,20 @@
       "seq": 1,
       "summary_len": 51,
       "summary_sha": "eac741dd554ebe61",
-      "tokens_after": 33305,
-      "tokens_before": 123337,
+      "tokens_after": 33390,
+      "tokens_before": 123422,
       "trigger_tokens": 82627,
       "unreducible": null
      }
     ],
-    "sha256": "72a9d6131bf2b6b981b5fbf852f961a58809b2087b25de5deed0f9c2bbeb1106"
+    "sha256": "475c1d082b8e2e29af1707a2b26c1efb8f68c5fc1d8ea7d4c9f58393226f9bf6"
    },
    "llm_calls": 2,
    "turn": "4-deferred-steers"
   },
   {
    "file": {
-    "bytes": 317162,
+    "bytes": 316822,
     "lines": [
      {
       "len": 56,
@@ -2410,10 +2423,10 @@
       "sha": "5ebd4ca098b68297"
      },
      {
-      "len": 46343,
+      "len": 46003,
       "message": "user",
       "preview": "pppppppppppppppppppppppppppppppppppppppp",
-      "sha": "03775263e131ef5d"
+      "sha": "4ad174ebbd6cd68a"
      },
      {
       "len": 67,
@@ -2423,7 +2436,7 @@
      }
     ],
     "markers": [],
-    "sha256": "3ca3d285256fccf2dd544445e06628394ed718a418917ee3194bcb735050e45a"
+    "sha256": "094b57933a8b089ffdc3f9e4c82676e4c9f73ddd8c7d9126ce04819afad4fca4"
    },
    "llm_calls": 1,
    "target_estimate": 82626,
@@ -2431,7 +2444,7 @@
   },
   {
    "file": {
-    "bytes": 454147,
+    "bytes": 453467,
     "lines": [
      {
       "len": 56,
@@ -2476,16 +2489,16 @@
       "sha": "5ebd4ca098b68297"
      },
      {
-      "len": 46347,
+      "len": 46007,
       "message": "user",
       "preview": "pppppppppppppppppppppppppppppppppppppppp",
-      "sha": "03065b1fb91f393e"
+      "sha": "cc00578e4805816a"
      },
      {
-      "len": 136980,
+      "len": 136640,
       "record": "compaction_marker",
       "seq": 1,
-      "sha": "74fc45ec1124be4b"
+      "sha": "7464ee621f64b964"
      },
      {
       "len": 67,
@@ -2497,7 +2510,7 @@
     "markers": [
      {
       "created_at": "<ts>",
-      "fixed_overhead_tokens": 3247,
+      "fixed_overhead_tokens": 3332,
       "kept_tail": [
        {
         "len": 123,
@@ -2512,10 +2525,10 @@
         "sha": "1d59aabbfa3407b5"
        },
        {
-        "len": 46353,
+        "len": 46013,
         "message": "user",
         "preview": "pppppppppppppppppppppppppppppppppppppppp",
-        "sha": "fbbf526795315f07"
+        "sha": "4b481c89fc38a7c6"
        }
       ],
       "model": "golden-model",
@@ -2531,7 +2544,7 @@
       "unreducible": null
      }
     ],
-    "sha256": "4355056d47f63b5dc59cba46e494558e905c83c98b41a560ed7de05d351a1ca3"
+    "sha256": "73002ef2d548bf737fa27848b0a1d40644c571a0a1d9ebf4e12fede023fc371f"
    },
    "llm_calls": 2,
    "target_estimate": 82627,

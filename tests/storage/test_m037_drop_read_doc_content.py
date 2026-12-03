@@ -3,11 +3,12 @@
 The system tool removed the tool; no alias ships, so the stored references are dropped or re-pointed
 in place: the scoped id ``system__read_doc_content`` leaves the agents' tool lists (the session file
 tools are agent-implicit, so nothing is re-bound) and the MCP exposure allowlist (workspace tools
-have no MCP surface), the approval gate at (``system``, ``read_doc_content``) is deleted (dead with
-the tool), and a graph tool node's call is re-pointed at ``workspace__read`` (a node is a call site,
-not a binding). Run on SQLite through the live models, so a row the migration touches is read back
-the way the gate, the endpoint, the agent builder and the graph executor read it. These tests pin
-WHAT the migration moves and leaves; the runner is pinned by ``tests/storage/test_migrations.py``.
+have no MCP surface), the approval gates at (``system``, ``read_doc_content``) and its retired
+``_system`` spelling are deleted (dead with the tool), and a graph tool node's call is re-pointed
+at ``workspace__read`` (a node is a call site, not a binding). Run on SQLite through the live
+models, so a row the migration touches is read back the way the gate, the endpoint, the agent
+builder and the graph executor read it. These tests pin WHAT the migration moves and leaves; the
+runner is pinned by ``tests/storage/test_migrations.py``.
 """
 
 from __future__ import annotations
@@ -111,7 +112,7 @@ async def test_a_graph_tool_call_repoints_at_workspace_read_and_the_other_nodes_
 
 
 async def test_the_gate_at_the_old_key_is_deleted_and_the_other_gates_keep(sp):
-    """The gate is dead with the tool: it is deleted, not re-keyed. The retired _system spelling and other tools are nobody's drop."""
+    """The gate is dead with the tool: it is deleted, not re-keyed, under both system spellings. Other tools are nobody's drop."""
     store = sp.get_storage(ToolApprovalPolicy)
     await store.create(_policy("p-gone", "system", "read_doc_content"))
     await store.create(_policy("p-retired", "_system", "read_doc_content"))
@@ -122,7 +123,7 @@ async def test_the_gate_at_the_old_key_is_deleted_and_the_other_gates_keep(sp):
 
     rows = await _policies(sp)
     assert "p-gone" not in rows
-    assert rows["p-retired"].tool_name == "read_doc_content"
+    assert "p-retired" not in rows
     assert rows["p-other"].tool_name == "put_document"
     assert rows["p-workspace"].tool_name == "read"
 
