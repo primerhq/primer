@@ -476,8 +476,6 @@ async def _write_welcome(request: Request, user: User, role: Literal["admin", "u
 )
 @route_tool(
     scoped_id="auth__acknowledge_welcome", required_role="user", read_only=False,
-    purpose="Remember that you have seen the welcome for your current role.",
-    use_when="After the welcome is shown. Only your current role is acknowledged; other roles and sign-in sessions are preserved.",
     preview_args=("body.role",),
 )
 async def acknowledge_welcome(body: WelcomeRoleBody, request: Request, user: User = Depends(require_user)) -> WelcomeState:
@@ -490,8 +488,6 @@ async def acknowledge_welcome(body: WelcomeRoleBody, request: Request, user: Use
 )
 @route_tool(
     scoped_id="auth__reopen_welcome", required_role="user", read_only=False,
-    purpose="Show your role's welcome and suggested prompts again.",
-    use_when="When you want the welcome again. Clears only your current role's acknowledgement and changes no workspace or session.",
     preview_args=("body.role",),
 )
 async def reopen_welcome(body: WelcomeRoleBody, request: Request, user: User = Depends(require_user)) -> WelcomeState:
