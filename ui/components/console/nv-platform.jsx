@@ -580,7 +580,6 @@ var NV_PLAT_PAGES = {
     delPath: function (row) { return "/channels/" + encodeURIComponent(row.id); },
     extraNav: { label: "Rules", run: function (con) { con.openOverlay("channels", "rules", null); } },
   },
-  },
   approvals: {
     title: "Approval policies", noun: ["approval policy", "approval policies"], createLabel: "+ Policy",
     list: function (apiFetch, signal) {

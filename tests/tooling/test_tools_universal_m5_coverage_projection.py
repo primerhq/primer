@@ -2,7 +2,7 @@
 
 ``coverage_projection`` derives every operation's state and tool ids from
 route metadata plus the compiled generated snapshot. This module pins that
-the projection equals the reviewed M0 manifest row-for-row (390/390), that
+the projection equals the reviewed M0 manifest row-for-row (375/375), that
 the build is deterministic, that no ``gap`` row exists, and that no
 production module may import the inventory script or read the manifest.
 """
@@ -43,10 +43,10 @@ def projection(default_app) -> tuple:
 
 
 def test_projection_equals_the_manifest_row_for_row(projection, manifest) -> None:
-    """390/390 on identity, state, canonical ids, aggregation, skip and source."""
+    """375/375 on identity, state, canonical ids, aggregation, skip and source."""
     rows = list(projection)
-    assert len(rows) == 390
-    assert len({row.operation_id for row in rows}) == 390
+    assert len(rows) == 375
+    assert len({row.operation_id for row in rows}) == 375
     by_op = {row.operation_id: row for row in rows}
     for man in manifest["rows"]:
         row = by_op[man["operation_id"]]
@@ -75,13 +75,14 @@ def test_the_script_side_classification_fields_are_pinned(manifest) -> None:
     parked, = (row for row in rows if row["declared_generated_tool_id"] == "sessions__set_parked_session_priority")
     assert (parked["method"], parked["path"]) == ("PUT", "/v1/workspaces/{workspace_id}/sessions/{session_id}/priority")
     assert (parked["mount_auth"], parked["rbac_class"]) == ("user", "user")
-    # Re-stamped after the services removal and the memory removal: nine
-    # user-tier memory routes are gone from the console-only-skips surface.
+    # Re-stamped after the services removal, the memory removal and the
+    # harnesses removal: ten admin-tier and five user-tier harness routes are
+    # gone from the console-only-skips surface.
     assert Counter(row["mount_auth"] for row in rows) == Counter(
-        {"admin": 147, "user": 206, "settings-read": 21, "public": 14, "authenticated": 2}
+        {"admin": 137, "user": 201, "settings-read": 21, "public": 14, "authenticated": 2}
     )
     assert Counter(row["rbac_class"] for row in rows) == Counter(
-        {"administrator": 147, "user": 197, "global-settings-read": 21, "human-auth": 7, "authenticated-account": 11, "public": 7}
+        {"administrator": 137, "user": 192, "global-settings-read": 21, "human-auth": 7, "authenticated-account": 11, "public": 7}
     )
     generated = [row for row in rows if row["state"] == "generated"]
     assert all(row["declared_generated_tool_id"] for row in generated)
@@ -104,7 +105,7 @@ def test_the_projection_is_deterministic_across_builds(default_app, manifest, pr
         (row.operation_id, row.method, row.path, row.state, row.tool_ids, row.skip_code, row.route_source)
         for row in projection
     ]
-    assert len(first) == 390
+    assert len(first) == 375
 
 
 def test_zero_gap_rows(projection) -> None:
@@ -120,7 +121,7 @@ def test_projection_rows_are_immutable_and_cached_per_app(default_app, projectio
     with pytest.raises(FrozenInstanceError):
         projection[0].state = "gap"
     assert Counter(row.state for row in projection) == {
-        "generated": 241, "curated": 133, "skip": 16,
+        "generated": 231, "curated": 128, "skip": 16,
     }
 
 

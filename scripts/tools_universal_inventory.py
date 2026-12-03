@@ -27,10 +27,11 @@ HTTP_METHODS = frozenset({"delete", "get", "head", "options", "patch", "post", "
 # The M5 frozen surface plus W3's two authenticated welcome writes and the
 # system__search_tools route (GET /v1/tools/search), the eight console-only
 # workspace skips, the workspace-services removal (eleven routes, seven
-# paths) and the agent-memory removal (nine routes, seven paths) after
-# rebasing onto the console-skips surface.
-EXPECTED_OPERATION_COUNT = 390
-EXPECTED_PATH_COUNT = 265
+# paths), the agent-memory removal (nine routes, seven paths) and the
+# harnesses removal (fifteen routes, eleven paths) after rebasing onto the
+# console-skips surface.
+EXPECTED_OPERATION_COUNT = 375
+EXPECTED_PATH_COUNT = 254
 REVIEWED_SURFACE_REVISION = "agent-memory-removed-v1"
 MANIFEST_SCHEMA_VERSION = 1
 BASE_COMMIT = "fb18c24b92bec57131bc5e49959344a4d7d97960"
@@ -243,7 +244,6 @@ async def _enumerate_builtin_catalogue(storage: Any) -> list[ToolRecord]:
     from primer.toolset.canvas import build_canvas_toolset
     from primer.toolset.collections import build_collections_toolset
     from primer.toolset.crud import build_crud_toolset
-    from primer.toolset.harness import build_harness_toolset_provider
     from primer.toolset.misc import build_misc_toolset
     from primer.toolset.system import build_system_toolset
     from primer.toolset.trigger import build_trigger_toolset_provider
@@ -278,9 +278,6 @@ async def _enumerate_builtin_catalogue(storage: Any) -> list[ToolRecord]:
     registry._workspaces_toolset_provider = build_workspaces_toolset(  # noqa: SLF001
         storage_provider=storage,
         workspace_registry=workspace_registry,
-    )
-    registry._harness_toolset_provider = build_harness_toolset_provider(  # noqa: SLF001
-        storage_provider=storage,
     )
     registry._trigger_toolset_provider = build_trigger_toolset_provider(  # noqa: SLF001
         storage_provider=storage,

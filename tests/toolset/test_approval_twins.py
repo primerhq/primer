@@ -171,10 +171,8 @@ async def test_the_table_is_every_write_of_an_agent_graph_or_trigger_in_those_to
 
 
 async def test_both_worlds_end_with_the_same_gates(tmp_path):
-    """An upgraded install that never touched its policies holds exactly the gates a fresh install is seeded with. The harness
-    lifecycle rows sit under the ids migration 16 gave them on the upgraded world (migration 20 moves the key, not the id)."""
-    from primer.storage.migrations import m020_harness_policy_rekey as m020
-
+    """An upgraded install that never touched its policies holds exactly the gates a fresh install is seeded with. The removed
+    harness lifecycle rows are left behind by the frozen migrations on the upgraded world and are filtered out of the pin."""
     shapes = {}
     ids = {}
     for kind in ("fresh", "upgraded"):
@@ -184,6 +182,9 @@ async def test_both_worlds_end_with_the_same_gates(tmp_path):
             # The frozen migration m035 still seeds the removed system::publish_service policy on upgraded
             # installs; the row is inert (no tool or startup check reads it), so it stays out of the pin.
             rows = [p for p in rows if (p.toolset_id, p.tool_name) != ("system", "publish_service")]
+            # The frozen migration m016 still seeds the three removed harness lifecycle policies on upgraded
+            # installs; the rows are inert (no tool or startup check reads them), so they stay out of the pin.
+            rows = [p for p in rows if p.toolset_id != "harness"]
             shapes[kind] = sorted((p.toolset_id, p.tool_name, p.enabled, p.approval.type.value) for p in rows)
             ids[kind] = {p.id for p in rows}
         finally:
@@ -191,9 +192,8 @@ async def test_both_worlds_end_with_the_same_gates(tmp_path):
     assert shapes["fresh"] == shapes["upgraded"]
     assert {(t, n) for t, n, _, _ in shapes["fresh"]} == set(DEFAULT_GATED_TOOLS)
     assert ids["fresh"] == {default_policy_id(t, n) for t, n in DEFAULT_GATED_TOOLS}
-    # An upgraded harness lifecycle row keeps the id migration 16 gave it under the scoped name; migration 20 strips
-    # that prefix from the name, not the id.
-    assert ids["upgraded"] == {default_policy_id(t, m020._PREFIX + n if t == "harness" else n) for t, n in DEFAULT_GATED_TOOLS}
+    # The remaining upgraded rows keep the same policy ids the fresh world seeds.
+    assert ids["upgraded"] == {default_policy_id(t, n) for t, n in DEFAULT_GATED_TOOLS}
 
 
 def test_the_shipped_gate_of_every_twin_is_required():

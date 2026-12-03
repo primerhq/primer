@@ -1,16 +1,16 @@
 """M5 frozen contract: the reviewed Tools Universal universe, digested.
 
-The agent memory feature (its /v1/agents/{agent_id}/memory routes and the
-curated system__approve_agent_memory_entry / system__archive_agent_memory_entry
-/ system__edit_agent_memory_entry / system__list_agent_memory tools) is
-removed from the services-removed surface, so the reviewed surface is
-restamped to the memory-free universe. From the live production projection
-and the reviewed manifest:
+The harness feature (its /v1/harnesses routes and the curated
+harness__fetch / harness__install / harness__list / harness__sync /
+harness__update tools plus the generated harnesses__* route tools) is
+removed from the memory-removed surface, so the reviewed surface is
+restamped to the harness-free universe. From the live production
+projection and the reviewed manifest:
 
-* 390 operation identities (operationId, method, path)
-* 463 scoped tool ids (exact set, from the reviewed tool catalogue)
-* 241 generated declared ids
-* the 133 curated pairs (operation -> canonically sorted ids)
+* 375 operation identities (operationId, method, path)
+* 444 scoped tool ids (exact set, from the reviewed tool catalogue)
+* 231 generated declared ids
+* the 128 curated pairs (operation -> canonically sorted ids)
 * the 16 skips (method, path, skip_code), cross-checked against the manifest's
   reviewed skip digest
 * the aggregation set == empty
@@ -92,18 +92,84 @@ MEMORY_TOOL_IDS = frozenset(
     }
 )
 MEMORY_GENERATED_IDS = frozenset(item for item in MEMORY_TOOL_IDS if item.startswith("agent_memory__"))
+#: The harness removal's delta: the fifteen removed /v1/harnesses route
+#: operations as (operationId, method, path).
+HARNESS_OPS = frozenset(
+    {
+        ("_get_access_v1_harnesses__entity_id__access_get", "GET", "/v1/harnesses/{entity_id}/access"),
+        ("_put_access_v1_harnesses__entity_id__access_put", "PUT", "/v1/harnesses/{entity_id}/access"),
+        ("build_harness_v1_harnesses__harness_id__build_post", "POST", "/v1/harnesses/{harness_id}/build"),
+        ("create_harness_v1_harnesses_post", "POST", "/v1/harnesses"),
+        ("delete_harness_v1_harnesses__harness_id__delete", "DELETE", "/v1/harnesses/{harness_id}"),
+        ("download_harness_bundle_v1_harnesses__harness_id__bundle_tar_gz_get", "GET", "/v1/harnesses/{harness_id}/bundle.tar.gz"),
+        ("fetch_harness_v1_harnesses__harness_id__fetch_post", "POST", "/v1/harnesses/{harness_id}/fetch"),
+        ("get_harness_v1_harnesses__harness_id__get", "GET", "/v1/harnesses/{harness_id}"),
+        ("install_harness_v1_harnesses__harness_id__install_post", "POST", "/v1/harnesses/{harness_id}/install"),
+        ("list_harnesses_v1_harnesses_get", "GET", "/v1/harnesses"),
+        ("push_harness_v1_harnesses__harness_id__push_post", "POST", "/v1/harnesses/{harness_id}/push"),
+        ("put_harness_overrides_v1_harnesses__harness_id__overrides_put", "PUT", "/v1/harnesses/{harness_id}/overrides"),
+        ("put_tracked_entities_v1_harnesses__harness_id__tracked_entities_put", "PUT", "/v1/harnesses/{harness_id}/tracked_entities"),
+        ("sync_harness_v1_harnesses__harness_id__sync_post", "POST", "/v1/harnesses/{harness_id}/sync"),
+        ("update_harness_v1_harnesses__harness_id__put", "PUT", "/v1/harnesses/{harness_id}"),
+    }
+)
+#: The nineteen removed tool ids: the ten generated harnesses__* route tools,
+#: the five curated harness tools bound to the remaining routes, and the four
+#: curated tools that left the catalogue with no live route binding
+#: (harness__get, harness__register, harness__uninstall,
+#: harness__update_overrides).
+HARNESS_TOOL_IDS = frozenset(
+    {
+        "harness__fetch",
+        "harness__get",
+        "harness__install",
+        "harness__list",
+        "harness__register",
+        "harness__sync",
+        "harness__uninstall",
+        "harness__update",
+        "harness__update_overrides",
+        "harnesses__build_harness",
+        "harnesses__create_harness",
+        "harnesses__delete_harness",
+        "harnesses__download_harness_bundle",
+        "harnesses__get_access",
+        "harnesses__get_harness",
+        "harnesses__push_harness",
+        "harnesses__put_access",
+        "harnesses__put_harness_overrides",
+        "harnesses__put_tracked_entities",
+    }
+)
+HARNESS_GENERATED_IDS = frozenset(item for item in HARNESS_TOOL_IDS if item.startswith("harnesses__"))
+#: The five removed curated pairs (operation -> canonically sorted ids).
+HARNESS_CURATED_PAIRS = frozenset(
+    {
+        ("fetch_harness_v1_harnesses__harness_id__fetch_post", "harness__fetch"),
+        ("install_harness_v1_harnesses__harness_id__install_post", "harness__install"),
+        ("list_harnesses_v1_harnesses_get", "harness__list"),
+        ("sync_harness_v1_harnesses__harness_id__sync_post", "harness__sync"),
+        ("update_harness_v1_harnesses__harness_id__put", "harness__update"),
+    }
+)
 
-# This stamp (the services-removed surface minus the agent memory feature).
+# This stamp (the memory-removed surface minus the harness feature).
+IDENTITIES_375_SHA256 = "c8d245ee951a4a216d9c29b1229ebd783a97484e7f940b2e36765304daec7242"
+TOOLS_444_SHA256 = "3da6b2658648456775ff81c39abf3d7df89778d412002a069a6cf9f18f8b8fcf"
+GENERATED_231_SHA256 = "a9a2aea807c01a04aae0e5df6040f3988d93f6941df08aca5da1ba8a00250d07"
+CURATED_PAIRS_128_SHA256 = "2aa20525f81a19c3de789ce4ffe9e770a2c257b4e111d006d8259072fa397e5b"
+# The memory-removed surface's frozen digests: re-adding the harness
+# removal's delta reproduces them.
 IDENTITIES_390_SHA256 = "3cc6d203056e138154f9777db979a8d944af72b8b5c8bd25c92bdfd90c6a2bb5"
 TOOLS_463_SHA256 = "5d2c4e3e3cd0969566fa140db3535fa92b339f199adeca335ccb5a69e1c15cc5"
 GENERATED_241_SHA256 = "d4fb040db61dba85db1b7dd5daf59a29e608729730f395148b6d90c558069074"
+CURATED_PAIRS_133_SHA256 = "cd76b8e913213fb122cb527fbc67856bf5d8c308b1761b3561a6265e35624cbe"
 # The services-removed surface's frozen digests: re-adding the memory
 # removal's delta reproduces them.
 IDENTITIES_399_SHA256 = "f5eaf902933c4fcb69d9607e436aaa46d4555f7e6b7cf360ffe93497f28f8144"
 TOOLS_473_SHA256 = "e26f3d266597d5edb2bb756cc99bc2127690009696f15d3eefa3aa7dce40619e"
 GENERATED_247_SHA256 = "1b119b87fafb0801f38865e83300234f721d5f2525e4fedaa5a74bd3aa525494"
 # Frozen digests (sha256 over canonical JSON of the sorted values).
-CURATED_PAIRS_133_SHA256 = "cd76b8e913213fb122cb527fbc67856bf5d8c308b1761b3561a6265e35624cbe"
 SKIPS_16_SHA256 = "17eed349d375dc7687e244806731e1dddd5522f6967ecf6b738aaa0cc39f6662"
 SKIPS_8_SHA256 = "48dce3e34e1e74800dfba42fb9130d43d0bc0b75d0387c7bd252ef7622099abf"
 EMPTY_SET_SHA256 = "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
@@ -135,49 +201,49 @@ def projection(built_app) -> tuple:
 @pytest.fixture(scope="module")
 def live_catalogue(built_app):
     # Build first so inventory enumerates this app's generated providers.
-    assert len(built_app.state.generated_route_toolsets.operations) == 241
+    assert len(built_app.state.generated_route_toolsets.operations) == 231
     return asyncio.run(inventory.build_builtin_catalogue())
 
 
 def test_operation_identity_is_frozen(projection) -> None:
     rows = list(projection)
-    assert len(rows) == 390
-    assert len({(row.operation_id, row.method, row.path) for row in rows}) == 390
+    assert len(rows) == 375
+    assert len({(row.operation_id, row.method, row.path) for row in rows}) == 375
     identities = [[row.operation_id, row.method, row.path] for row in rows]
-    assert _digest(identities) == IDENTITIES_390_SHA256
-    # Re-adding the memory removal's delta reproduces the services-removed
+    assert _digest(identities) == IDENTITIES_375_SHA256
+    # Re-adding the harness removal's delta reproduces the memory-removed
     # frozen universe.
-    previous = identities + [list(op) for op in MEMORY_OPS]
-    assert len(previous) == 399
-    assert _digest(previous) == IDENTITIES_399_SHA256
+    previous = identities + [list(op) for op in HARNESS_OPS]
+    assert len(previous) == 390
+    assert _digest(previous) == IDENTITIES_390_SHA256
 
 
 def test_the_stable_tool_id_set_is_frozen(manifest, live_catalogue) -> None:
     ids = [tool.scoped_id for tool in live_catalogue]
-    assert len(ids) == len(set(ids)) == 463
+    assert len(ids) == len(set(ids)) == 444
     assert all(item.count("__") == 1 for item in ids)
-    assert _digest(ids) == TOOLS_463_SHA256
+    assert _digest(ids) == TOOLS_444_SHA256
     assert {PARKED_TOOL, MODEL_SETTINGS_TOOL, SEARCH_TOOL} <= set(ids)
-    assert not (set(ids) & (CONSOLE_TOOL_IDS | {READ_DOC_TOOL} | MEMORY_TOOL_IDS))
-    # Re-adding the removed memory tools reproduces the services-removed
+    assert not (set(ids) & (CONSOLE_TOOL_IDS | {READ_DOC_TOOL} | MEMORY_TOOL_IDS | HARNESS_TOOL_IDS))
+    # Re-adding the removed harness tools reproduces the memory-removed
     # frozen catalogue.
-    previous = ids + sorted(MEMORY_TOOL_IDS)
-    assert len(previous) == 473
-    assert _digest(previous) == TOOLS_473_SHA256
+    previous = ids + sorted(HARNESS_TOOL_IDS)
+    assert len(previous) == 463
+    assert _digest(previous) == TOOLS_463_SHA256
     assert set(ids) == {tool["scoped_id"] for tool in manifest["tool_catalogue"]}
 
 
 def test_the_generated_declared_ids_are_frozen(projection, built_app) -> None:
     generated = [row for row in projection if row.state == "generated"]
-    assert len(generated) == 241
+    assert len(generated) == 231
     ids = [row.tool_ids[0] for row in generated]
-    assert len(set(ids)) == 241
-    assert _digest(ids) == GENERATED_241_SHA256
-    # Re-adding the removed memory route tools reproduces the services-removed
+    assert len(set(ids)) == 231
+    assert _digest(ids) == GENERATED_231_SHA256
+    # Re-adding the removed harness route tools reproduces the memory-removed
     # frozen generated set.
-    previous = sorted(set(ids) | MEMORY_GENERATED_IDS)
-    assert len(previous) == 247
-    assert _digest(previous) == GENERATED_247_SHA256
+    previous = sorted(set(ids) | HARNESS_GENERATED_IDS)
+    assert len(previous) == 241
+    assert _digest(previous) == GENERATED_241_SHA256
     # Origin is descriptor-owned and must retain the same operation coordinates.
     by_operation = {row.operation_id: row for row in generated}
     for operation in built_app.state.generated_route_toolsets.operations:
@@ -188,13 +254,17 @@ def test_the_generated_declared_ids_are_frozen(projection, built_app) -> None:
 
 def test_the_curated_pairs_are_frozen(projection) -> None:
     curated = [row for row in projection if row.state == "curated"]
-    assert len(curated) == 133
+    assert len(curated) == 128
     pairs = [[row.operation_id, list(row.tool_ids)] for row in curated]
-    # 142 id declarations: 124 single + 9 one-to-many. The memory removal
-    # drops the three curated memory pairs (approve, archive, list).
-    assert sum(len(pair[1]) for pair in pairs) == 142
+    # 137 id declarations: 128 single + 9 one-to-many. The harness removal
+    # drops the five curated harness pairs.
+    assert sum(len(pair[1]) for pair in pairs) == 137
     assert sum(1 for pair in pairs if len(pair[1]) == 2) == 9
-    assert _digest(pairs) == CURATED_PAIRS_133_SHA256
+    assert _digest(pairs) == CURATED_PAIRS_128_SHA256
+    # Re-adding the removed harness pairs reproduces the memory-removed
+    # frozen curated pairs.
+    previous = pairs + [[op, [tool]] for op, tool in HARNESS_CURATED_PAIRS]
+    assert _digest(previous) == CURATED_PAIRS_133_SHA256
 
 
 def test_the_skip_set_and_its_reviewed_digest_are_frozen(projection, manifest) -> None:
@@ -233,19 +303,19 @@ def test_the_aggregation_set_is_frozen_empty(projection) -> None:
 def test_the_manifest_baseline_is_frozen(manifest) -> None:
     assert manifest["schema_version"] == 1
     assert manifest["base_commit"] == BASE_COMMIT
-    # The restamp names the surface for this removal, as the branch's
-    # original restamp did: the reviewed surface is the agent-memory-free one.
+    # The restamp keeps the removal-lane revision name (the branch's own
+    # naming) and restamps it over the harness-free surface.
     assert manifest["reviewed_surface_revision"] == "agent-memory-removed-v1"
-    assert manifest["expected_operation_count"] == 390
-    assert manifest["expected_path_count"] == 265
+    assert manifest["expected_operation_count"] == 375
+    assert manifest["expected_path_count"] == 254
 
 
 def test_every_tool_has_exactly_one_reference_path(live_catalogue) -> None:
-    """Reference-path freeze: unique reference/tools/<toolset>/<tool> for all 463."""
+    """Reference-path freeze: unique reference/tools/<toolset>/<tool> for all 444."""
     paths = []
     for tool in live_catalogue:
         path = reference_path(tool.toolset_id, tool.bare_id)
         assert re.fullmatch(r"reference/tools/[^/]+/[^/]+", path)
         assert tool.scoped_id == f"{tool.toolset_id}__{tool.bare_id}"
         paths.append(path)
-    assert len(set(paths)) == 463
+    assert len(set(paths)) == 444

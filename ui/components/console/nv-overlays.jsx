@@ -1012,8 +1012,6 @@ var NV_OVERLAY_MOUNTS = {
       );
     },
   },
-    },
-  },
   // Instances plus rules, one overlay.
   channels: {
     render: function (state) {

@@ -36,7 +36,7 @@ async def _engine_with(*tasks: ToolCallTask) -> InMemoryClaimEngine:
     # Arming snapshots the task's parent session; the tasks all park under "s1".
     return InMemoryClaimEngine(adapters={
         ClaimKind.TOOL_CALL: ToolCallClaimAdapter(task_storage=storage, session_storage=_Sessions()),
-        ClaimKind.MEMORY: platform_adapter(ClaimKind.MEMORY),
+        ClaimKind.TRIGGER: platform_adapter(ClaimKind.TRIGGER),
     })
 
 
@@ -52,7 +52,7 @@ class _Sessions:
 
 @pytest.mark.asyncio
 async def test_lease_exists_answers_the_subset_that_has_a_row():
-    engine = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.TOOL_CALL, ClaimKind.MEMORY))
+    engine = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.TOOL_CALL, ClaimKind.TRIGGER))
     await engine.upsert(ClaimKind.TOOL_CALL, "a")
     await engine.upsert(ClaimKind.TOOL_CALL, "b")
 
@@ -64,10 +64,10 @@ async def test_lease_exists_answers_the_subset_that_has_a_row():
 
 @pytest.mark.asyncio
 async def test_lease_exists_counts_claimed_and_expired_rows_and_is_per_kind():
-    engine = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.TOOL_CALL, ClaimKind.MEMORY))
+    engine = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.TOOL_CALL, ClaimKind.TRIGGER))
     await engine.upsert(ClaimKind.TOOL_CALL, "claimed")
     await engine.upsert(ClaimKind.TOOL_CALL, "expired")
-    await engine.upsert(ClaimKind.MEMORY, "other-kind")
+    await engine.upsert(ClaimKind.TRIGGER, "other-kind")
     await engine.claim_due("w", max_count=10, kinds=[ClaimKind.TOOL_CALL])
     engine._leases[(ClaimKind.TOOL_CALL, "expired")].expires_at = datetime.now(UTC) - timedelta(seconds=1)
 
@@ -78,7 +78,7 @@ async def test_lease_exists_counts_claimed_and_expired_rows_and_is_per_kind():
 
 @pytest.mark.asyncio
 async def test_lease_exists_agrees_with_has_lease_row_by_row():
-    engine = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.TOOL_CALL, ClaimKind.MEMORY))
+    engine = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.TOOL_CALL, ClaimKind.TRIGGER))
     await engine.upsert(ClaimKind.TOOL_CALL, "a")
     ids = ["a", "b"]
     assert await engine.lease_exists(ClaimKind.TOOL_CALL, ids) == {
@@ -157,10 +157,10 @@ async def test_prune_never_deletes_a_lease_a_worker_holds():
 async def test_prune_touches_only_the_kind_it_was_asked_about():
     engine = await _engine_with(_task("done", ToolCallTaskState.DONE))
     await engine.upsert(ClaimKind.TOOL_CALL, "done")
-    await engine.upsert(ClaimKind.MEMORY, "done")         # same id, other kind
+    await engine.upsert(ClaimKind.TRIGGER, "done")         # same id, other kind
 
     assert await engine.prune_dead_leases(ClaimKind.TOOL_CALL) == 1
-    assert await engine.has_lease(ClaimKind.MEMORY, "done") is True
+    assert await engine.has_lease(ClaimKind.TRIGGER, "done") is True
 
 
 @pytest.mark.asyncio
@@ -177,7 +177,7 @@ async def test_a_kind_whose_adapter_defines_no_dead_rule_is_never_pruned():
     await engine.upsert(ClaimKind.TRIGGER, "h-1")
     assert await engine.prune_dead_leases(ClaimKind.TRIGGER) == 0
     assert await engine.has_lease(ClaimKind.TRIGGER, "h-1") is True
-    assert await engine.prune_dead_leases(ClaimKind.MEMORY) == 0, "no adapter registered at all"
+    assert await engine.prune_dead_leases(ClaimKind.SESSION) == 0, "no adapter registered at all"
 
 
 @pytest.mark.asyncio
