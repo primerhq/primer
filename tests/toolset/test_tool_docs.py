@@ -48,6 +48,7 @@ KNOWN_ERROR_TYPES = frozenset({
     "storage-error",
     "provider-error",
     "unavailable",
+    "rate-limited",
     "backend-error",
     "unsupported-surface",
     "sign-in-required",

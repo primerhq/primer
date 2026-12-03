@@ -53,7 +53,7 @@ from primer.canvas.wait import (
     canvas_wait_matches,
     consume_events,
 )
-from primer.model.chat import Tool, ToolCallResult, ToolExample
+from primer.model.chat import Tool, ToolCallResult
 from primer.model.event import EventSubscription, SessionWakeSink
 from primer.events.stable_head import stable_head
 from primer.model.except_ import ConflictError, NotFoundError
@@ -568,22 +568,7 @@ def build_canvas_toolset(
             make_tool(
                 id="canvas_get",
                 toolset_id=toolset_id,
-                purpose=(
-                    "Read this session's canvas, the panel above the chat, as a Canvas Lang program you can edit and resend, with the "
-                    "values the user set and the canvas events since your last read."
-                ),
-                when=(
-                    "Use when you need the canvas's current state before changing it, or to see what the user clicked or chose. `...` "
-                    "in an argument means keep the current value (Html bodies are shown that way unless full=true). ids limits the "
-                    "program to those elements and their children; format=json returns the stored form."
-                ),
                 args_schema=_CanvasGetArgs.model_json_schema(),
-                examples=[
-                    ToolExample(args={}, returns='``{rev, format: "lang", source}``'),
-                    ToolExample(
-                        args={"ids": ["controls"], "full": True}, returns="the program of controls and its children",
-                    ),
-                ],
                 requires_workspace=True,
                 required_role="user",
             ),
@@ -593,41 +578,7 @@ def build_canvas_toolset(
             make_tool(
                 id="canvas_apply",
                 toolset_id=toolset_id,
-                purpose=(
-                    "Change this session's canvas, the panel above the chat, with one atomic batch of Canvas Lang statements (or JSON "
-                    "ops); returns the new rev and what changed."
-                ),
-                when=(
-                    "Use when the user should see or answer something richer than text: buttons, choices, images, audio, links or your "
-                    "own HTML. One statement per line: `id = Type(args)` creates or replaces an element; `id.prop = value` sets one "
-                    "property (null removes it); `id += [a, b]` appends children; `del a, b` removes elements and their children; "
-                    "`clear` empties the canvas; `#` starts a comment. Types: Column(children, gap?, align?), Row(children, gap?, "
-                    "align?, wrap?), Card(children, title?), Divider(), Text(text, style?), Button(label, style?, disabled?, wake?), "
-                    "Select(label, options, value?, multiple?, wake?), Image(src, alt, fit?, height?), Audio(src, title?, loop?), "
-                    "Link(label, href), Html(html, height?); every element also takes hidden and disabled. Ids are lowercase letters, "
-                    "digits and _; root is a Column that always exists and every element must be reachable from it. Arguments go in "
-                    "signature order; after one you skip, use name=value. Strings use double quotes; Html may use \"\"\"triple "
-                    "quotes\"\"\". src is an https URL, file:<workspace path> or a small data: URI. A Button click wakes canvas_wait; "
-                    "a Select change does not unless wake=true. If any line is wrong nothing is applied and "
-                    "every error names its line and the expected signature: fix those lines and resend."
-                ),
                 args_schema=_CanvasApplyArgs.model_json_schema(),
-                examples=[
-                    ToolExample(
-                        args={
-                            "source": (
-                                'root = Column([title, pick, go])\ntitle = Text("Pick a genre", "h2")\n'
-                                'pick = Select("Genre", ["Jazz", "Lo-fi"], "Jazz")\ngo = Button("Play", "primary")'
-                            ),
-                        },
-                        returns="``{rev: 1, changed: {added: [...]}}``",
-                    ),
-                    ToolExample(
-                        args={"source": 'go.disabled = true\nnote = Text("Loading...", "caption")\nroot += [note]', "base_rev": 1},
-                        returns="``{rev: 2, ...}``",
-                        note="base_rev refuses the batch if the user changed the canvas since rev 1",
-                    ),
-                ],
                 requires_workspace=True,
                 required_role="user",
                 # The snapshot write, then the record and canvas.updated: a cancel between would leave a canvas the transcript does not show.
@@ -639,25 +590,7 @@ def build_canvas_toolset(
             make_tool(
                 id="canvas_wait",
                 toolset_id=toolset_id,
-                purpose=(
-                    "Pause this turn until the user acts on the canvas; returns the matching events with the current values, or "
-                    "{timeout: true}."
-                ),
-                when=(
-                    "Use when your next step depends on a click or a choice and you have nothing else to do meanwhile. ids limits it "
-                    "to some elements, kinds to some event kinds (click, change, emit, set_value, play, pause, ended, open); without "
-                    "kinds it waits for an event that wakes (a Button click or an Html emit). It returns at once if such an event "
-                    "arrived since your last canvas read. timeout_s defaults to 600 (at most 86400). A wait nothing could end (an "
-                    "element that never sends such an event, or an empty canvas) is refused."
-                ),
                 args_schema=_CanvasWaitArgs.model_json_schema(),
-                examples=[
-                    ToolExample(
-                        args={"ids": ["ok", "cancel"]},
-                        returns="``{events: [{id, element, kind, ...}], values, rev}``",
-                        note="yielding; worker released",
-                    ),
-                ],
                 yields=True,
                 requires_workspace=True,
                 required_role="user",

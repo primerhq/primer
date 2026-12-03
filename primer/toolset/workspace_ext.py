@@ -44,7 +44,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from primer.model.chat import Tool, ToolExample
+from primer.model.chat import Tool
 from primer.toolset._describe import make_tool
 from primer.toolset.internal import InternalToolsetProvider, ToolHandler
 
@@ -93,24 +93,7 @@ def build_workspace_ext_toolset(
             make_tool(
                 id="sleep",
                 toolset_id=toolset_id,
-                purpose=(
-                    "Pause this agent turn for ``seconds`` seconds "
-                    "(fractional allowed); returns ``{requested_seconds, "
-                    "elapsed_seconds}``."
-                ),
-                when=(
-                    "Use when you must wait a fixed duration (polling with "
-                    "backoff, deliberate pacing); not for waiting on a human "
-                    "(use ``ask_user``)."
-                ),
                 args_schema=_SleepArgs.model_json_schema(),
-                examples=[
-                    ToolExample(
-                        args={"seconds": 5},
-                        returns="resumes after 5s",
-                        note="yielding; worker released",
-                    ),
-                ],
                 yields=True,
                 required_role="user",
             ),
@@ -120,35 +103,7 @@ def build_workspace_ext_toolset(
             make_tool(
                 id="watch_files",
                 toolset_id=toolset_id,
-                purpose=(
-                    "Watch one or more workspace-relative paths and pause "
-                    "this agent turn until something changes. Returns "
-                    "``{timed_out, changes}`` on change/timeout or "
-                    "``{cancelled, ...}`` if the operator skipped the yield. "
-                    "Each change carries ``{path, event_type, mtime_after}``."
-                ),
-                when=(
-                    "Use when you must block until a watched path changes; not "
-                    "for a one-shot listing (use ``list_workspace_files``). "
-                    "Paths must be workspace-relative (no absolute, no ``..``). "
-                    "Optional ``timeout_seconds`` (global yield cap) and "
-                    "``batch_window_ms`` (default 250) coalesces change bursts."
-                ),
                 args_schema=_WatchFilesArgs.model_json_schema(),
-                examples=[
-                    ToolExample(
-                        args={"paths": ["src/main.py"]},
-                        returns="{timed_out: false, changes: [...]}",
-                        note="yielding; parks until a watched path changes",
-                    ),
-                    ToolExample(
-                        args={
-                            "paths": ["src"],
-                            "timeout_seconds": 30,
-                            "batch_window_ms": 500,
-                        },
-                    ),
-                ],
                 yields=True,
                 required_role="user",
             ),
@@ -158,38 +113,7 @@ def build_workspace_ext_toolset(
             make_tool(
                 id="invoke_graph",
                 toolset_id=toolset_id,
-                purpose=(
-                    "Run another graph inside the current workspace session "
-                    "and get its output text. The invoked graph's state nests "
-                    "under this session."
-                ),
-                when=(
-                    "Use when you need to delegate a self-contained multi-step "
-                    "workflow to a graph from within a session; for a single "
-                    "agent use invoke_agent."
-                ),
                 args_schema=_InvokeGraphArgs.model_json_schema(),
-                examples=[
-                    ToolExample(
-                        args={
-                            "graph_id": "graph-review",
-                            "input": "Review the diff.",
-                        },
-                        returns="{output: <graph output text>}",
-                        note="runs a subgraph in this session; can park on HITL",
-                    ),
-                    ToolExample(
-                        args={
-                            "graph_id": "graph-review",
-                            "input": "Review the diff.",
-                        },
-                        returns=(
-                            "is_error: {rejected: true, reason, tool_name} when an approval inside the graph was "
-                            "refused, timed out or was cancelled; otherwise {error: <code>, message, node_id}"
-                        ),
-                        note="the invoked graph ended failed; it is an error, not an empty output",
-                    ),
-                ],
                 yields=True,
                 required_role="user",
             ),

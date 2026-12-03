@@ -537,7 +537,7 @@ async def test_the_tools_are_not_exposable_over_mcp(provider):
 
 async def test_the_apply_description_teaches_the_whole_language(provider):
     tool = (await _tools(provider))["canvas_apply"]
-    assert tool.description.startswith("Change this session's canvas, the panel above the chat, with one atomic batch of Canvas Lang statements")
+    assert tool.description.startswith("Change this session's canvas with one atomic batch of Canvas Lang statements")
     for name in CATALOG:
         assert signature(name) in tool.description, f"the description does not teach {name}"
     for phrase in ("`id = Type(args)` creates or replaces an element", "`id += [a, b]` appends children", "`del a, b` removes elements",
@@ -545,7 +545,7 @@ async def test_the_apply_description_teaches_the_whole_language(provider):
                    "every error names its line and the expected signature: fix those lines and resend."):
         assert phrase in tool.description, phrase
     assert "<canvas_event>" not in tool.description
-    assert "Example: " in tool.description and "base_rev refuses the batch if the user changed the canvas since rev 1" in tool.description
+    assert "Example: " in tool.description and "base_rev is set and the canvas is at another rev" in tool.description
 
 
 async def test_the_get_description_is_the_plans(provider):
