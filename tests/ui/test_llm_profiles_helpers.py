@@ -8,7 +8,7 @@ context per test.
 What the block pins, in the order of the plan's Review Focus:
 
 * the body of an EDIT is the stored row with the form's fields laid over it (``MP_editBody``), because PUT is a full replace and a form that rebuilds
-  the body from what it draws drops ``config``, ``harness_id`` and every field it does not show;
+  the body from what it draws drops ``config`` and every field it does not show;
 * the order of the members is the failover chain: ticking, unticking and moving never reorder the others;
 * the defaults of the routing choices are the model's, read from ``ModelProfile.model_fields``, and the option values are the model's enum values;
 * a refused save is told under the field it is about (``MP_refusalErrors``).
@@ -70,7 +70,7 @@ def test_the_helper_block_holds_no_hook_and_no_react() -> None:
 
 
 def test_every_helper_is_a_global_of_the_bundle(ctx) -> None:
-    for name in ("MP_fmtTokens", "MP_isSingle", "MP_isManaged", "MP_memberRows", "MP_toggleMember", "MP_toggleAllMembers", "MP_moveMember",
+    for name in ("MP_fmtTokens", "MP_isSingle", "MP_memberRows", "MP_toggleMember", "MP_toggleAllMembers", "MP_moveMember",
                  "MP_aggregateWindow", "MP_windowText", "MP_advancedIsSet", "MP_nameError", "MP_aggregateBody", "MP_editBody", "MP_refusalErrors",
                  "MP_contextError", "MP_providerOptions", "MP_routingLabel", "MP_usageText", "MP_profileCard", "MP_withWindows",
                  "MP_extendedText", "MP_parseExtended"):
@@ -155,9 +155,8 @@ def test_fmt_tokens_never_asks_the_locale(ctx) -> None:
 # ---- the kinds ---------------------------------------------------------------------------------------------------------------------------------------
 
 
-def test_single_and_managed(ctx) -> None:
+def test_single(ctx) -> None:
     assert js(ctx, '[MP_isSingle({ kind: "single" }), MP_isSingle({}), MP_isSingle({ kind: "aggregated" })]') == [True, True, False]
-    assert js(ctx, '[MP_isManaged({ harness_id: "h1" }), MP_isManaged({ harness_id: null }), MP_isManaged({}), MP_isManaged(null)]') == [True, False, False, False]
 
 
 # ---- the members table --------------------------------------------------------------------------------------------------------------------------------
@@ -277,8 +276,8 @@ def test_an_edit_body_keeps_every_field_the_form_does_not_show(ctx) -> None:
 
 
 def test_an_edit_body_drops_only_what_the_server_adds_or_the_page_annotates(ctx) -> None:
-    row = {"id": "a", "agent_count": 1, "graph_node_count": 2, "_window": 3, "_other": 4, "config": {"extended": {"k": 1}}, "harness_id": None, "members": None}
-    assert js(ctx, f"MP_editBody({json.dumps(row)}, {{}})") == {"id": "a", "config": {"extended": {"k": 1}}, "harness_id": None, "members": None}
+    row = {"id": "a", "agent_count": 1, "graph_node_count": 2, "_window": 3, "_other": 4, "config": {"extended": {"k": 1}}, "members": None}
+    assert js(ctx, f"MP_editBody({json.dumps(row)}, {{}})") == {"id": "a", "config": {"extended": {"k": 1}}, "members": None}
 
 
 # ---- a refusal under the field it is about ---------------------------------------------------------------------------------------------------------------
@@ -308,7 +307,7 @@ def test_a_refusal_lands_under_the_field_it_names(ctx, envelopes) -> None:
 
 
 def test_a_conflict_on_an_edit_is_not_a_name_error(ctx, envelopes) -> None:
-    """The overlay passes the ``id`` key only in create mode: a 409 on an edit (a managed row, a path/body mismatch) is about the form, not the name."""
+    """The overlay passes the ``id`` key only in create mode: a 409 on an edit (a path/body mismatch) is about the form, not the name."""
     edit = {"members": "members", "description": "description"}
     assert _refusal(ctx, envelopes["conflict"], edit) == {"fields": {}, "form": _message(ctx, envelopes["conflict"])}
 
@@ -378,7 +377,7 @@ def test_the_usage_text(ctx, agents, nodes, text) -> None:
 
 
 def test_the_card_builder_does_not_change_its_row(ctx) -> None:
-    row = {"id": "agg", "kind": "aggregated", "members": ["p-a", "p-b"], "_window": 8192, "harness_id": "h"}
+    row = {"id": "agg", "kind": "aggregated", "members": ["p-a", "p-b"], "_window": 8192}
     assert js(ctx, f"(function () {{ var r = {json.dumps(row)}; MP_profileCard(r); return r; }})()") == row
     assert js(ctx, f"(function () {{ var r = {{ items: {R} }}; MP_withWindows(r); return r; }})()") == {"items": ROWS}
 
@@ -432,8 +431,8 @@ def test_copy_id(ctx) -> None:
 
 def test_duplicate_body_is_a_fresh_single_profile(ctx) -> None:
     """The duplicate's body is a FRESH single profile: exactly its own keys, the original's provider and model, and a ``config`` built from the form's
-    two settings. Nothing the original carries over (no ``harness_id``: a copy of a managed profile is unmanaged; no ``members`` or the list route's counts)."""
-    managed = {**FULL_SINGLE, "harness_id": "h1"}
+    two settings. Nothing the original carries over (no ``members`` or the list route's counts)."""
+    managed = FULL_SINGLE
     body = js(ctx, f"""MP_duplicateBody({json.dumps(managed)}, {{
       id: 'p-a-copy', description: 'old', context_length: 32768, reasoning: 'off', extended: {{top_k: 20}}
     }})""")
@@ -443,4 +442,4 @@ def test_duplicate_body_is_a_fresh_single_profile(ctx) -> None:
     }
     assert set(body) == {"id", "description", "kind", "provider_id", "model_name", "context_length", "config"}, "exactly the keys, no more"
     assert set(body["config"]) == {"reasoning", "extended"}
-    assert "harness_id" not in body and "members" not in body and "agent_count" not in body and "graph_node_count" not in body
+    assert "members" not in body and "agent_count" not in body and "graph_node_count" not in body

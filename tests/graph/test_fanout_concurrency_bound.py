@@ -269,7 +269,6 @@ def _wide_map_graph(n: int) -> Graph:
             _StaticEdge(from_node="worker", to_node="end"),
         ],
         max_iterations=20,
-        harness_id=None,
     )
 
 

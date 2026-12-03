@@ -267,7 +267,6 @@ async def test_fanout_collect_preserves_positional_alignment() -> None:
             _StaticEdge(from_node="agg", to_node="end"),
         ],
         max_iterations=10,
-        harness_id=None,
     )
     llm = _EchoLLM()
     executor, thread, thread_storage = await _build_executor(graph=graph, llm=llm)

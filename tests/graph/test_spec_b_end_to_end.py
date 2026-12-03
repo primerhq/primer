@@ -192,7 +192,6 @@ async def test_spec_b_end_to_end_graph_runs_to_completion() -> None:
             _StaticEdge(from_node="tool", to_node="end"),
         ],
         max_iterations=10,
-        harness_id=None,
     )
 
     seen_tool_calls: list[tuple[str, dict[str, Any]]] = []

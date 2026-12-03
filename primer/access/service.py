@@ -127,17 +127,12 @@ async def set_access(
 ) -> AccessView:
     """Replace the sharing of ``entity_id``; owners only. Writes the ``access`` block alone, guarded on its ``rev``.
 
-    A row that carries a ``harness_id`` is shared through its manager, never directly: 409 ``harness_managed``.
-
     ``use_only`` is the shape of grantable infrastructure (a model profile, a provider; spec 6.1): no owners, only ``read`` grants (meaning
     *use*), no per-tool flags. Admins hold ``owner`` by role, so ``require(..., OWNER)`` leaves the edit to them alone; a grantee reads the
-    view and anyone else answers not found. The ``harness_managed`` refusal does not apply to these rows.
+    view and anyone else answers not found.
     """
     row = await _load(storage, entity_id, what)
     require(person, row.access, AccessLevel.OWNER, what=what)
-    harness_id = getattr(row, "harness_id", None)
-    if harness_id and not use_only:
-        raise ConflictError(f"{what} is managed by a harness (harness_managed); share the harness instead", code="harness_managed")
     current: Access = row.access
     if update.rev is not None and update.rev != current.rev:
         raise ConflictError(f"the sharing of {what} changed since rev {update.rev}; reload it")

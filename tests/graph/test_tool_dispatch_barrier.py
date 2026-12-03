@@ -288,7 +288,6 @@ def _two_worker_fanout_graph() -> Graph:
             _StaticEdge(from_node="worker", to_node="end"),
         ],
         max_iterations=20,
-        harness_id=None,
     )
 
 

@@ -49,7 +49,7 @@ class _DelegatingManager:
 
 def _graph(arguments: dict | None = None, tool_id: str = "t1__delegate") -> Graph:
     return Graph.model_construct(
-        id="g", description="a ToolCall node that delegates", max_iterations=5, harness_id=None,
+        id="g", description="a ToolCall node that delegates", max_iterations=5,
         nodes=[_BeginNode(id="begin"), _ToolCallNode(id="tool", tool_id=tool_id, arguments=arguments or {}), _EndNode(id="end", output_template="{{ nodes.tool.text }}")],
         edges=[_StaticEdge(from_node="begin", to_node="tool"), _StaticEdge(from_node="tool", to_node="end")],
     )
@@ -209,7 +209,7 @@ async def test_a_call_that_parks_on_approval_has_its_call_row_and_no_result_row_
 def _wrapper(graph_id: str, inner_id: str) -> Graph:
     """begin -> one subgraph node running ``inner_id`` -> end."""
     return Graph.model_construct(
-        id=graph_id, description=f"a subgraph node that runs {inner_id}", max_iterations=5, harness_id=None,
+        id=graph_id, description=f"a subgraph node that runs {inner_id}", max_iterations=5,
         nodes=[_BeginNode(id="begin"), _GraphNodeRef(id="sub", graph_id=inner_id), _EndNode(id="end", output_template="{{ nodes.sub.text }}")],
         edges=[_StaticEdge(from_node="begin", to_node="sub"), _StaticEdge(from_node="sub", to_node="end")],
     )
@@ -367,7 +367,7 @@ async def test_an_agent_node_of_a_graph_the_tool_runs_in_process_stamps_its_run_
     registry._toolset = toolset
     resume_ctx = AgentResumeContext(session_id="s", workspace_id="ws-1", chat_id=None, principal="user-1", tools=["t1__delegate"], turn_no=1)
     child_graph = Graph.model_construct(
-        id="child", description="begin -> an agent node that delegates -> end", max_iterations=5, harness_id=None,
+        id="child", description="begin -> an agent node that delegates -> end", max_iterations=5,
         nodes=[_BeginNode(id="begin"), _AgentNodeRef(id="a", agent_id="ag", input_template="go"), _EndNode(id="end", output_template="{{ nodes.a.text }}")],
         edges=[_StaticEdge(from_node="begin", to_node="a"), _StaticEdge(from_node="a", to_node="end")],
     )
@@ -427,7 +427,7 @@ async def test_an_agent_node_of_a_graph_the_tool_runs_in_process_stamps_its_run_
 
 def _fanout_graph(instances: int = 2) -> Graph:
     return Graph.model_construct(
-        id="gf", description="a fan-out of ToolCall nodes", max_iterations=10, harness_id=None,
+        id="gf", description="a fan-out of ToolCall nodes", max_iterations=10,
         nodes=[
             _BeginNode(id="begin"),
             _FanOutNode(id="fan", specs=[FanOutSpec(kind="broadcast", target_node_id="tool", count=instances)]),

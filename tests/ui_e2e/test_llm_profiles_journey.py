@@ -271,7 +271,6 @@ def test_duplicate_a_profile_with_reasoning_off(page: Page, base_url: str, conso
         assert created["provider_id"] == original["provider_id"] and created["model_name"] == "tuned-model"
         assert created["context_length"] == 16384
         assert created["config"] == {"reasoning": "off", "extended": {"top_k": 20}}, created
-        assert not created.get("harness_id"), "the copy of an unmanaged profile is unmanaged"
         left = _row(base_url, tuned)
         assert left == original, "the original is left as it was"
     finally:

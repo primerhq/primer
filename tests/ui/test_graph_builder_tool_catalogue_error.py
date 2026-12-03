@@ -7,7 +7,7 @@ loading it says so; and "No tools match." is only the answer to a search that ma
 has a catalogue to check against), so a typed id does not block Save.
 
 Round 2 (lead's review of #693): the words are the console's one refusal reader's (``readRefusal``), so a 401 or a 403 says "Your session has ended" / "Your role does not allow this" and does not
-advise typing; a read-only (harness-managed) builder shows the reason and the id as text and takes no typing; the add-step palette and the starters are driven through the real builder to the
+advise typing; the add-step palette and the starters are driven through the real builder to the
 node's ``tool_id``; a typed id is put into a starter as what it is; Try again shows it is trying, a new failure is announced again, and one picker per surface announces.
 
 The REAL builder runs in V8 on the strict mini React (``tests/ui/_graph_builder_v8.py`` has the harness); the catalogue request is stubbed, and the REAL ``ApiError`` and ``readRefusal`` of
@@ -94,9 +94,8 @@ def failing():
         c.close()
 
 
-def _open(ctx, node: str = "t", *, read_only: bool = False) -> None:
-    spec = {**copy.deepcopy(BASE), **({"harness_id": "managed"} if read_only else {})}
-    ctx.eval(f"mountBuilder({json.dumps(spec)}); selectNode({json.dumps(node)});")
+def _open(ctx, node: str = "t") -> None:
+    ctx.eval(f"mountBuilder({json.dumps(copy.deepcopy(BASE))}); selectNode({json.dumps(node)});")
 
 
 def _texts(ctx) -> list[str]:
@@ -153,21 +152,6 @@ def test_a_refusal_of_the_session_or_the_role_says_so_in_words_and_does_not_advi
         assert ctx.eval("MR.find('gb-tool-id-input') === null") is True
         assert ctx.eval("MR.find('gb-tool-catalogue-retry') !== null") is True
         assert ctx.eval("MR.find('gb-tool-catalogue-error').props.role") == "alert"
-    finally:
-        ctx.close()
-
-
-def test_a_read_only_builder_shows_the_reason_and_the_tool_but_takes_no_typing() -> None:
-    """B2: a harness-managed (read-only) builder drops every edit, so the Tool id box would swallow what is typed. It shows the alert without the typing advice and the id as text."""
-    ctx = _ctx(DOWN)
-    try:
-        _open(ctx, read_only=True)
-        assert ctx.eval("MR.find('gb-tool-catalogue-error') !== null") is True
-        text = " ".join(_texts(ctx))
-        assert "the tool service is down" in text and "Type the tool's id" not in text
-        assert ctx.eval("MR.find('gb-tool-id-input') === null") is True, "no box in a read-only builder"
-        assert ctx.eval("MR.find('gb-tool-id-text') !== null") is True and "ts__echo" in " ".join(json.loads(ctx.eval("JSON.stringify(MR.find('gb-tool-id-text').children.map(String))")))
-        assert ctx.eval("MR.find('gb-tool-catalogue-retry') !== null") is True, "asking again is not an edit"
     finally:
         ctx.close()
 

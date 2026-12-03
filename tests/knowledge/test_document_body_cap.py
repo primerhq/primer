@@ -2,7 +2,7 @@
 
 User doors: REST ``POST``/``PATCH /docs`` (already capped, 422), REST ``PUT /documents?path=`` (tests/api), the collections
 ``create_document`` / ``update_document`` tools, the system ``put_document`` tool and the zip import. Internal writers (the system
-collection's regeneration, the harness) write through the tree and document services directly and stay uncapped.
+collection's regeneration) write through the tree and document services directly and stay uncapped.
 """
 
 from __future__ import annotations

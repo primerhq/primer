@@ -97,22 +97,6 @@ async def test_a_vector_store_that_cannot_be_reached_refuses_the_delete_and_chan
 
 
 @pytest.mark.asyncio
-async def test_a_harness_managed_collection_is_refused_and_nothing_is_cascaded(world) -> None:
-    sp, toolset, store = world
-    await sp.get_storage(Collection).create(Collection(id="owned", description="owned by a harness", harness_id="hns_x"))
-    doc = Document(id="doc-owned", collection_id="owned", slug="a", path="a.md", title="A")
-    await sp.get_storage(Document).create(doc)
-    await sp.get_content_store().upsert(document_id=doc.id, collection_id="owned", path="a.md", content="keep me")
-
-    is_error, body = await _call(toolset, "delete_collection", id="owned")
-
-    assert is_error, body
-    assert await sp.get_storage(Collection).get("owned") is not None
-    assert [d.path for d in await _documents_of(sp, "owned")] == ["a.md"]
-    assert await sp.get_content_store().resolve_id("owned", "a.md") is not None
-
-
-@pytest.mark.asyncio
 async def test_deleting_a_collection_that_does_not_exist_is_still_not_found(world) -> None:
     _, toolset, _ = world
 

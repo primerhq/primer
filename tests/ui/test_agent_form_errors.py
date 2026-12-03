@@ -66,8 +66,8 @@ def test_a_cleared_message_is_no_message(ctx):
 
 
 def test_messages_no_field_shows_become_lines(ctx):
-    errors = {"body.id": "a", "body.harness_id": "Extra inputs are not permitted", "body.system_prompt.0": "c", "body": "whole"}
-    assert other_errors(ctx, errors) == ["harness_id: Extra inputs are not permitted", "whole"]  # paths = AG_FIELD_PATHS
+    errors = {"body.id": "a", "body.custom_widget": "Extra inputs are not permitted", "body.system_prompt.0": "c", "body": "whole"}
+    assert other_errors(ctx, errors) == ["custom_widget: Extra inputs are not permitted", "whole"]  # paths = AG_FIELD_PATHS
     assert other_errors(ctx, {}) == []
 
 
@@ -85,7 +85,7 @@ def test_a_key_outside_the_body_keeps_its_whole_path_in_the_line(ctx):
 
 
 def test_empty_messages_make_no_line(ctx):
-    assert other_errors(ctx, {"body.harness_id": "", "body.extra": None}) == []
+    assert other_errors(ctx, {"body.custom_widget": "", "body.extra": None}) == []
 
 
 def test_the_caller_names_the_paths_it_shows(ctx):

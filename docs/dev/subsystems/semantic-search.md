@@ -59,7 +59,7 @@ The entities:
   (`PgVectorConfig | PgVectorScaleConfig | LanceConfig`); a `model_validator`
   enforces that the config class matches the discriminator.
 - `Collection` (`primer/model/collection.py`) carries an optional `search`
-  block (`CollectionSearchConfig`), plus `system: bool` and `harness_id`.
+  block (`CollectionSearchConfig`), plus `system: bool`.
   Without that block the collection is grep-only.
 - `VectorStore` (`primer/int/vector_store.py`) is the backend interface holding
   `EmbeddingRecord` rows keyed by `(collection_id, document_id, chunk_id)`.
@@ -169,7 +169,7 @@ The entities:
   embedding models above 2000 dims, e.g. `text-embedding-3-large` (3072). The
   flag only affects collections created while it is on; existing collections
   keep their original type (tracked per collection, see section 7).
-- `Collection`: `description`, `system: bool`, `harness_id`, and an optional
+- `Collection`: `description`, `system: bool`, and an optional
   `search` block. There is no required embedder or vector store: a collection
   with `search is None` is grep-only, which is the default.
 - `CollectionSearchConfig` (`primer/model/collection.py`): `embedder`,

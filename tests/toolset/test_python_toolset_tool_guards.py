@@ -3,8 +3,7 @@
 ``create_python_toolset`` and ``update_python_toolset_source`` (primer/toolset/_python_tools.py, registered on the ``crud`` toolset,
 admin-gated) write Toolset rows directly and bypassed every guard of the toolset router:
 
-* a reserved scope id (``external`` / ``workspace`` / ``workspace_ext``, claimed by internal toolsets) could be created (REST 409);
-* the source of a harness-managed toolset could be edited (REST 409).
+* a reserved scope id (``external`` / ``workspace`` / ``workspace_ext``, claimed by internal toolsets) could be created (REST 409).
 
 The new refusals are TYPED errors (``conflict``, ``is_error`` True), like the other tools'. Registration failures and the unknown-id
 answer keep their existing untyped ``{"ok": false, ...}`` shape (the lead's ruling): the controls below pin that.
@@ -90,16 +89,6 @@ class TestCreatePythonToolset:
 
 
 class TestUpdatePythonToolsetSource:
-    async def test_a_managed_toolset_source_cannot_be_edited(self, fake_storage_provider) -> None:
-        await fake_storage_provider.get_storage(Toolset).create(_row("py-managed", harness_id="hns_x"))
-        toolset = build_crud_toolset(storage_provider=fake_storage_provider)
-
-        is_error, answer = await _call(toolset, "update_python_toolset_source", toolset_id="py-managed", source=SRC_V2)
-
-        assert is_error and answer["type"] == "conflict"
-        stored = await fake_storage_provider.get_storage(Toolset).get("py-managed")
-        assert stored.config.source == SRC_V1 and stored.config.source_version == 1, "a managed toolset's source was edited"
-
     async def test_an_unmanaged_toolset_is_updated_and_its_version_bumped_as_before(self, fake_storage_provider) -> None:
         await fake_storage_provider.get_storage(Toolset).create(_row("py-free"))
         toolset = build_crud_toolset(storage_provider=fake_storage_provider)

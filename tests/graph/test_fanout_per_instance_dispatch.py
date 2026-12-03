@@ -256,7 +256,6 @@ async def test_per_instance_dispatch_renders_fanout_index() -> None:
             _StaticEdge(from_node="begin", to_node="fan"),
         ],
         max_iterations=10,
-        harness_id=None,
     )
     llm = _FakeLLM()
     executor, _thread, _ts = await _build_executor(graph=graph, llm=llm)
@@ -312,7 +311,6 @@ async def test_per_instance_dispatch_builds_aggregator_list() -> None:
             _StaticEdge(from_node="begin", to_node="fan"),
         ],
         max_iterations=10,
-        harness_id=None,
     )
     llm = _FakeLLM()
     executor, _thread, _ts = await _build_executor(graph=graph, llm=llm)

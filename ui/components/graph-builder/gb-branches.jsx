@@ -194,7 +194,7 @@ function GB_RemoveChoice({ edge, edgeIdx, pathCount, dispatch, onRemoved, name }
 }
 
 function GB_BranchBuilder(props) {
-  const { edge, edgeIdx, draft, sourceNode, dispatch, onAddResponseFormat, readOnly, onJsonError, onRemoved } = props;
+  const { edge, edgeIdx, draft, sourceNode, dispatch, onAddResponseFormat, onJsonError, onRemoved } = props;
   const helpId = React.useId();
   const router = edge.router || { kind: "json_path", branches: [] };
   const nodesById = {};
@@ -219,14 +219,14 @@ function GB_BranchBuilder(props) {
         >
           Routing is decided by code (<span className="mono">{router.callable_id}</span>), so this graph needs a limit on how many passes it can run.
         </div>
-        {!readOnly ? <GB_RemoveChoice key={edgeIdx} edge={edge} edgeIdx={edgeIdx} pathCount={0} dispatch={dispatch} onRemoved={onRemoved} name={removeName} /> : null}
+        <GB_RemoveChoice key={edgeIdx} edge={edge} edgeIdx={edgeIdx} pathCount={0} dispatch={dispatch} onRemoved={onRemoved} name={removeName} />
       </div>
     );
   }
 
   const usesPaths = (router.branches || []).some((b) => (b.conditions || []).length);
   // The help line under the paths, and the boxes it describes: drawn for an editable choice with at least one value box.
-  const showHelp = !readOnly && (router.branches || []).some((b) => (b.conditions || []).some((c) => c.op !== "exists"));
+  const showHelp = (router.branches || []).some((b) => (b.conditions || []).some((c) => c.op !== "exists"));
   const needsFields = usesPaths && sourceNode && !sourceNode.response_format;
   const usedPaths = [];
   for (const b of router.branches || []) {
@@ -287,7 +287,6 @@ function GB_BranchBuilder(props) {
               <span style={{ color: "var(--text-3)" }}>{ci === 0 ? "If" : "and"}</span>
               <select aria-label={"Branch " + (bi + 1) + ", condition " + (ci + 1) + ": field"}
                 value={c.path || ""}
-                disabled={readOnly}
                 onChange={(e) => dispatch({ type: "UPDATE_BRANCH", idx: edgeIdx, bi, patch: { conditions: b.conditions.map((x, j) => (j === ci ? { ...x, path: e.target.value } : x)) } })}
                 className="mono"
                 style={{ padding: "4px 8px", borderRadius: 6, background: "var(--bg-2)", border: "1px solid var(--border)", color: "var(--text)", fontSize: "var(--fs-11)" }}
@@ -299,7 +298,6 @@ function GB_BranchBuilder(props) {
               <select aria-label={"Branch " + (bi + 1) + ", condition " + (ci + 1) + ": operator"}
                 data-testid="gb-branch-op"
                 value={c.op || "eq"}
-                disabled={readOnly}
                 onChange={(e) => dispatch({ type: "UPDATE_BRANCH", idx: edgeIdx, bi, patch: { conditions: b.conditions.map((x, j) => (j === ci ? { ...x, op: e.target.value } : x)) } })}
                 style={{ padding: "4px 8px", borderRadius: 6, background: "var(--bg-2)", border: "1px solid var(--border)", color: "var(--text)", fontSize: "var(--fs-11)" }}
               >
@@ -314,21 +312,18 @@ function GB_BranchBuilder(props) {
                   ariaLabel={"Branch " + (bi + 1) + ", condition " + (ci + 1) + ": value"}
                   value={c.value}
                   op={c.op}
-                  disabled={readOnly}
                   placeholder={c.op === "in" || c.op === "not_in" ? "a, b, c" : "value"}
                   onCommit={(parsed) => dispatch({ type: "UPDATE_BRANCH", idx: edgeIdx, bi, patch: { conditions: b.conditions.map((x, j) => (j === ci ? { ...x, value: parsed } : x)) } })}
                   style={{ padding: "4px 8px", borderRadius: 6, background: "var(--bg-2)", border: "1px solid var(--border)", color: "var(--text)", fontSize: "var(--fs-11)", width: 110 }}
                 />
               ) : null}
-              {!readOnly ? (
-                <button type="button"
-                  aria-label={"Branch " + (bi + 1) + ", condition " + (ci + 1) + ": remove"}
-                  title="Remove this condition"
-                  onClick={() => dispatch({ type: "UPDATE_BRANCH", idx: edgeIdx, bi, patch: { conditions: b.conditions.filter((_x, j) => j !== ci) } })}
-                  style={{ ...GB_ICON_BUTTON, marginLeft: "auto", marginRight: -8, fontSize: 13, color: "var(--text-4)" }}>
-                  ×
-                </button>
-              ) : null}
+              <button type="button"
+                aria-label={"Branch " + (bi + 1) + ", condition " + (ci + 1) + ": remove"}
+                title="Remove this condition"
+                onClick={() => dispatch({ type: "UPDATE_BRANCH", idx: edgeIdx, bi, patch: { conditions: b.conditions.filter((_x, j) => j !== ci) } })}
+                style={{ ...GB_ICON_BUTTON, marginLeft: "auto", marginRight: -8, fontSize: 13, color: "var(--text-4)" }}>
+                ×
+              </button>
               {(c.op === "ne" || c.op === "not_in") ? (
                 <span className="muted" style={{ fontSize: 11, width: "100%" }}>
                   If “{c.path || "this field"}” is missing, this is false too - add a “has a value” check first.
@@ -340,7 +335,6 @@ function GB_BranchBuilder(props) {
             <span style={{ color: "var(--text-3)" }}>go to</span>
             <select aria-label={"Branch " + (bi + 1) + ": go to"}
               value={b.to_node || ""}
-              disabled={readOnly}
               onChange={(e) => dispatch({ type: "UPDATE_BRANCH", idx: edgeIdx, bi, patch: { to_node: e.target.value } })}
               style={{ padding: "4px 8px", borderRadius: 6, background: "color-mix(in oklab, var(--violet) 16%, transparent)", border: "1px solid color-mix(in oklab, var(--violet) 35%, transparent)", color: "var(--text)", fontSize: "var(--fs-11)" }}
             >
@@ -349,40 +343,36 @@ function GB_BranchBuilder(props) {
                 <option key={n.id} value={n.id}>{label(n.id)}</option>
               ))}
             </select>
-            {!readOnly ? (
-              <>
-                <button type="button"
-                  aria-label={"Branch " + (bi + 1) + ": add a condition"}
-                  onClick={() => dispatch({ type: "UPDATE_BRANCH", idx: edgeIdx, bi, patch: { conditions: [...(b.conditions || []), { path: "", op: "eq", value: "" }] } })}
-                  style={{ ...GB_LINK_BUTTON, marginLeft: "auto", fontSize: "var(--fs-11)", color: "var(--text-3)" }}
-                >
-                  + condition
-                </button>
-                <button type="button"
-                  aria-label={"Branch " + (bi + 1) + ": remove"}
-                  aria-disabled={onlyPath ? "true" : undefined}
-                  aria-describedby={onlyPath ? onlyPathId : undefined}
-                  onClick={() => { if (!onlyPath) dispatch({ type: "DELETE_BRANCH", idx: edgeIdx, bi }); }}
-                  style={{ ...GB_ICON_BUTTON, fontSize: 13, color: "var(--text-4)", opacity: onlyPath ? 0.4 : 1, cursor: onlyPath ? "not-allowed" : "pointer" }}
-                  title={onlyPath ? ONLY_PATH_REASON : "Remove this path"}
-                >
-                  ×
-                </button>
-                {onlyPath ? <span id={onlyPathId} className="nv-sr-only">{ONLY_PATH_REASON}</span> : null}
-              </>
-            ) : null}
+            <>
+              <button type="button"
+                aria-label={"Branch " + (bi + 1) + ": add a condition"}
+                onClick={() => dispatch({ type: "UPDATE_BRANCH", idx: edgeIdx, bi, patch: { conditions: [...(b.conditions || []), { path: "", op: "eq", value: "" }] } })}
+                style={{ ...GB_LINK_BUTTON, marginLeft: "auto", fontSize: "var(--fs-11)", color: "var(--text-3)" }}
+              >
+                + condition
+              </button>
+              <button type="button"
+                aria-label={"Branch " + (bi + 1) + ": remove"}
+                aria-disabled={onlyPath ? "true" : undefined}
+                aria-describedby={onlyPath ? onlyPathId : undefined}
+                onClick={() => { if (!onlyPath) dispatch({ type: "DELETE_BRANCH", idx: edgeIdx, bi }); }}
+                style={{ ...GB_ICON_BUTTON, fontSize: 13, color: "var(--text-4)", opacity: onlyPath ? 0.4 : 1, cursor: onlyPath ? "not-allowed" : "pointer" }}
+                title={onlyPath ? ONLY_PATH_REASON : "Remove this path"}
+              >
+                ×
+              </button>
+              {onlyPath ? <span id={onlyPathId} className="nv-sr-only">{ONLY_PATH_REASON}</span> : null}
+            </>
           </div>
         </div>
       ))}
 
-      {!readOnly ? (
-        <button type="button" data-testid="gb-add-path" aria-label={addName}
-          onClick={() => dispatch({ type: "ADD_BRANCH", idx: edgeIdx, branch: { conditions: [{ path: "", op: "eq", value: "" }], to_node: "" } })}
-          style={{ ...GB_LINK_BUTTON, alignSelf: "flex-start", display: "inline-flex", alignItems: "center", minHeight: 24, marginTop: -4, marginBottom: -4, fontSize: "var(--fs-11)", color: "var(--accent)" }}
-        >
-          + Add a path
-        </button>
-      ) : null}
+      <button type="button" data-testid="gb-add-path" aria-label={addName}
+        onClick={() => dispatch({ type: "ADD_BRANCH", idx: edgeIdx, branch: { conditions: [{ path: "", op: "eq", value: "" }], to_node: "" } })}
+        style={{ ...GB_LINK_BUTTON, alignSelf: "flex-start", display: "inline-flex", alignItems: "center", minHeight: 24, marginTop: -4, marginBottom: -4, fontSize: "var(--fs-11)", color: "var(--accent)" }}
+      >
+        + Add a path
+      </button>
 
       {/* The catch-all is permanent - it replaces the sharpest edge with a default. */}
       <div
@@ -398,7 +388,6 @@ function GB_BranchBuilder(props) {
         <span style={{ color: "var(--text-3)" }}>go to</span>
         <select aria-label="In any other case: go to"
           value={router.default_to || ""}
-          disabled={readOnly}
           onChange={(e) => dispatch({ type: "UPDATE_EDGE", idx: edgeIdx, patch: { router: { ...router, default_to: e.target.value || null } } })}
           style={{ padding: "4px 8px", borderRadius: 6, background: "var(--bg-2)", border: "1px solid var(--border)", color: "var(--text)", fontSize: "var(--fs-11)" }}
         >
@@ -418,7 +407,7 @@ function GB_BranchBuilder(props) {
       {showHelp ? (
         <span id={helpId} className="muted" style={{ fontSize: "var(--fs-11)" }}>A value is text, or JSON: 1 is a number, "1" is text.</span>
       ) : null}
-      {!readOnly ? <GB_RemoveChoice key={edgeIdx} edge={edge} edgeIdx={edgeIdx} pathCount={(router.branches || []).length} dispatch={dispatch} onRemoved={onRemoved} name={removeName} /> : null}
+      <GB_RemoveChoice key={edgeIdx} edge={edge} edgeIdx={edgeIdx} pathCount={(router.branches || []).length} dispatch={dispatch} onRemoved={onRemoved} name={removeName} />
     </div>
   );
 }

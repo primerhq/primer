@@ -64,8 +64,7 @@ def ctx():
         c.close()
 
 
-def _mount(ctx, spec: dict, *, select: str = "a", read_only: bool = False) -> None:
-    spec = {**spec, **({"harness_id": "managed"} if read_only else {})}
+def _mount(ctx, spec: dict, *, select: str = "a") -> None:
     ctx.eval(f"mountBuilder({json.dumps(spec)}); selectNode({json.dumps(select)});")
 
 
@@ -153,13 +152,6 @@ def test_removing_the_last_condition_of_a_branch_leaves_an_always_path_and_the_c
     branches = _branches(ctx)
     assert len(branches) == 2 and branches[1]["conditions"] == [] and branches[1]["to_node"] == "t"
     assert "Always (no condition)" in json.loads(ctx.eval("JSON.stringify(MR.texts())"))
-
-
-def test_a_read_only_builder_has_no_remove_controls(ctx) -> None:
-    _mount(ctx, _two_paths(), read_only=True)
-    assert _by_label(ctx, "Branch 1, condition 1: remove") is None
-    assert _by_label(ctx, "Branch 1: remove") is None
-    assert not _find(ctx, "gb-remove-choice")
 
 
 # ---------------------------------------------------------------------------
@@ -303,17 +295,13 @@ def test_a_choice_with_no_paths_is_removed_at_once(ctx) -> None:
     assert len(_edges(ctx)) == n_edges - 1 and _asked(ctx) == 0, "nothing to lose, nothing to ask"
 
 
-def test_a_callable_router_is_removed_at_once_and_shows_no_control_when_read_only(ctx) -> None:
+def test_a_callable_router_is_removed_at_once(ctx) -> None:
     spec = copy.deepcopy(BASE)
     spec["edges"][1]["router"] = {"kind": "callable", "callable_id": "pick"}
     _mount(ctx, spec)
     n_edges = len(_edges(ctx))
     _click(ctx, "gb-remove-choice")
     assert len(_edges(ctx)) == n_edges - 1 and _asked(ctx) == 0
-    _mount(ctx, spec, read_only=True)
-    assert not _find(ctx, "gb-remove-choice")
-    ctx.eval("canvas().props.onEdgeClick(1); MR.rerender();")
-    assert not _find(ctx, "gb-remove-choice"), "the read-only edge inspector of a callable choice"
 
 
 def test_two_choices_of_one_step_have_different_names(ctx) -> None:

@@ -4,7 +4,7 @@ separators they contain.
 
 Two pathological cases a naive split mis-handles:
 
-* A harness-deployed toolset whose id itself contains ``__`` has a scoped
+* A toolset whose id itself contains ``__`` has a scoped
   tool id of ``<slug>__<template>__<bare>`` (e.g. ``acme__ts__hello``). A
   first-``__`` split yields toolset ``acme`` (WRONG; the row is ``acme__ts``).
 * A toolset whose OWN bare tool ids contain ``__`` (e.g. ``acme__widget``) has
@@ -39,7 +39,7 @@ def _tool(toolset_id: str, name: str) -> Tool:
 async def test_routing_map_resolves_harness_deployed_toolset_with_dunder_id(
     fake_storage_provider,
 ) -> None:
-    """A harness-deployed toolset id containing ``__`` resolves exactly.
+    """A toolset id containing ``__`` resolves exactly.
 
     ``acme__ts__hello`` -> toolset ``acme__ts`` + tool ``hello`` (a
     first-``__`` split would mis-resolve to toolset ``acme``).

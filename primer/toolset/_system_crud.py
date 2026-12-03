@@ -408,7 +408,7 @@ def _crud_tools_for(
     owner (an identity-less run stores an admin-managed row) and ignores any ``access`` in the body; update needs ``full``
     and keeps the stored access; delete needs ``owner``.
 
-    ``guards`` declares what the entity's REST router guards (harness-managed rows, reserved ids, references that block a
+    ``guards`` declares what the entity's REST router guards (managed rows, reserved ids, references that block a
     delete; see :mod:`primer.toolset._system_guards`); ``None`` is no guards.
 
     ``pre_create`` / ``pre_update`` are the entity's REST pre-write validators (the shared functions the router hooks also call):
@@ -2417,7 +2417,7 @@ def _document_write_tools(
     These replace the generic row-level CRUD tools of the same ids, which wrote only the ``Document`` entity row and so left a
     created document unreadable, unlisted and unindexed, and a deleted one behind as a ghost (its content row and chunks stayed,
     and its path could never be written again). Ruling for task 01a111d1 (D3): create ignores the caller's id (the service mints
-    it), update changes title and meta only, and all three refuse system collections and harness-managed rows, as the REST
+    it), update changes title and meta only, and all three refuse system collections, as the REST
     routes do.
     """
     docs = storage_provider.get_storage(Document)
@@ -2425,18 +2425,13 @@ def _document_write_tools(
     out: dict[str, tuple[Tool, ToolHandler]] = {}
 
     async def _refuse_unwritable(
-        ctx: ToolContext | None, collection_id: str, *, harness_id: str | None, what: str, dangling_ok: bool = True,
+        ctx: ToolContext | None, collection_id: str, *, what: str, dangling_ok: bool = True,
     ) -> ToolCallResult | None:
-        """Full access on the collection (the document inherits it; P3 Decision 6), no system collection, no harness row."""
+        """Full access on the collection (the document inherits it; P3 Decision 6), no system collection."""
         _, denied = await collection_for(
             collections, person_for_tool(ctx), collection_id, AccessLevel.FULL, what=what, dangling_ok=dangling_ok)
         if denied is not None:
             return denied
-        if harness_id is not None:
-            return _err(
-                f"this document is managed by harness {harness_id!r}; change it through the harness",
-                error_type="conflict",
-            )
         return None
 
     # ---- create -------------------------------------------------------
@@ -2449,15 +2444,10 @@ def _document_write_tools(
         except ValidationError as exc:
             return _err_from_validation(exc)
         refusal = await _refuse_unwritable(
-            ctx, entity.collection_id, harness_id=None, what=f"collection {entity.collection_id!r}", dangling_ok=False,
+            ctx, entity.collection_id, what=f"collection {entity.collection_id!r}", dangling_ok=False,
         )
         if refusal is not None:
             return refusal
-        if entity.harness_id is not None:
-            return _err(
-                "harness_id is set by the harness that manages a document and cannot be set here",
-                error_type="bad-request",
-            )
         parent_path = ""
         if entity.parent_id is not None:
             parent = await docs.get(entity.parent_id)
@@ -2496,8 +2486,7 @@ def _document_write_tools(
                 "Use when you want a document node with no body yet (put the text in afterwards with "
                 "``put_document``, or create it with its body in one call using ``put_document`` alone). "
                 "Any ``id`` in ``entity`` is IGNORED: read the id from the result. ``path`` must equal the parent's path "
-                "plus ``/slug`` (or just ``slug`` at the root), ``slug`` matches ``[a-z0-9-]+``, and ``harness_id`` must "
-                "be unset. ``type=conflict`` when the path exists, ``type=not-found`` for an unknown collection or "
+                "plus ``/slug`` (or just ``slug`` at the root), ``slug`` matches ``[a-z0-9-]+``. ``type=conflict`` when the path exists, ``type=not-found`` for an unknown collection or "
                 "parent, ``type=forbidden`` for a system-owned collection."
             ),
             args_schema=_create_schema(Document),
@@ -2534,7 +2523,7 @@ def _document_write_tools(
         if existing is None:
             return _err(f"Document {entity_id!r} does not exist", error_type="not-found")
         refusal = await _refuse_unwritable(
-            ctx, existing.collection_id, harness_id=existing.harness_id, what=f"Document {entity_id!r}",
+            ctx, existing.collection_id, what=f"Document {entity_id!r}",
         )
         if refusal is not None:
             return refusal
@@ -2544,11 +2533,6 @@ def _document_write_tools(
                     f"a document's {field} cannot be changed here; use move_document to relocate it",
                     error_type="bad-request",
                 )
-        if entity.harness_id != existing.harness_id:
-            return _err(
-                "harness_id is set by the harness that manages a document and cannot be changed here",
-                error_type="bad-request",
-            )
         # The changed fields alone, fenced on the place in the tree just checked (AG-L5): a whole-row write from this read undid a
         # move_document that landed in between.
         read = dump_for_storage(existing)
@@ -2558,13 +2542,13 @@ def _document_write_tools(
         try:
             updated = await docs.patch_if(
                 entity_id, {f: changed[f] for f in ("title", "meta", "updated_at")},
-                where={f: [read[f]] for f in ("path", "slug", "parent_id", "collection_id", "harness_id")},
+                where={f: [read[f]] for f in ("path", "slug", "parent_id", "collection_id")},
             )
         except PrimerError as exc:
             return _document_error(exc)
         if updated is None:
             return _err(
-                f"Document {entity_id!r} was moved (or taken over by a harness) while it was being updated; nothing was "
+                f"Document {entity_id!r} was moved while it was being updated; nothing was "
                 "changed, retry",
                 error_type="conflict",
             )
@@ -2579,7 +2563,7 @@ def _document_write_tools(
                 "Use when renaming or re-labelling a document: send the full entity you read with ``get_document``. A "
                 "changed ``path``, ``slug``, ``parent_id`` or ``collection_id`` is refused (``type=bad-request``): use "
                 "``move_document``. The body is written with ``put_document``. ``type=forbidden`` for a system-owned "
-                "collection, ``type=conflict`` for a harness-managed document, ``type=not-found`` for an unknown id."
+                "collection, ``type=not-found`` for an unknown id."
             ),
             args_schema=_update_schema(Document),
             examples=[
@@ -2608,7 +2592,7 @@ def _document_write_tools(
         doc = await docs.get(args.id)
         if doc is None:
             return _err(f"Document {args.id!r} does not exist", error_type="not-found")
-        refusal = await _refuse_unwritable(ctx, doc.collection_id, harness_id=doc.harness_id, what=f"Document {args.id!r}")
+        refusal = await _refuse_unwritable(ctx, doc.collection_id, what=f"Document {args.id!r}")
         if refusal is not None:
             return refusal
         tree = tree_factory()
@@ -2644,8 +2628,7 @@ def _document_write_tools(
             purpose="Delete a document by ``id``: its entity, its body and its search index entries; returns ``{deleted, id}``.",
             when=(
                 "Use when removing one document. A document with child documents is refused (``type=conflict``): delete "
-                "the children first. ``type=forbidden`` for a system-owned collection, ``type=conflict`` for a "
-                "harness-managed document, ``type=not-found`` for an unknown id."
+                "the children first. ``type=forbidden`` for a system-owned collection, ``type=not-found`` for an unknown id."
             ),
             args_schema=_DeleteByIdArgs.model_json_schema(),
             examples=[ToolExample(args={"id": "document-0123456789ab"}, returns="{deleted: true, id: ...}")],

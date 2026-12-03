@@ -135,13 +135,6 @@ def test_canvas_draws_tee_fanout_targets() -> None:
     assert "sp.target_node_ids" in src
 
 
-def test_read_only_mode_for_harness_managed_graphs() -> None:
-    src = (GB / "graph-builder.jsx").read_text(encoding="utf-8")
-    assert "harness_id" in src
-    assert "readOnly" in src
-    assert "managed by harness" in src
-
-
 def test_testid_contract() -> None:
     # §14 - the existing HTML test harness keys off these.
     blob = "\n".join((GB / n).read_text(encoding="utf-8") for n in GB_FILES)

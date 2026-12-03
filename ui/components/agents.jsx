@@ -456,22 +456,10 @@ function AG_outsideUnitInterval(text) {
   return !Number.isFinite(n) || n <= 0 || n > 1;
 }
 
-// The locked summary of a harness-managed agent: read-only values under their captions, so a definition list (a caption names a value, not a control).
-function AG_ManagedSummary({ existing }) {
-  return (
-    <dl className="col" style={{ gap: 10, marginTop: 14, marginBottom: 0 }}>
-      <div><dt className="field-label">Name</dt><dd className="mono" style={{ margin: 0 }}>{existing.id}</dd></div>
-      <div><dt className="field-label">Description</dt><dd style={{ margin: 0 }}>{existing.description}</dd></div>
-      <div><dt className="field-label">Model profile</dt><dd className="mono" style={{ margin: 0 }}>{existing.model?.profile_id || ""}</dd></div>
-      <div><dt className="field-label">Tools</dt><dd style={{ margin: 0 }}>{(existing.tools || []).length} registered</dd></div>
-    </dl>
-  );
-}
-
 // Where a refusal of the form goes. A save the server refuses with 422 carries one message per field path, kept in the form's `fieldErrors` map under
 // those paths ("body.temperature", "body.system_prompt.1"). AG_FIELD_PATHS is every path the overlay draws a field for; AG_fieldError(map, path) is the
 // message for one field (its own, else the first under it, so "body.system_prompt.1" is the system prompt's; "body.tools_extra" is not under "body.tools");
-// AG_otherFieldErrors(map, paths) is one line ("harness_id: Extra inputs are not permitted") for every message that no field in `paths` owns, so a
+// AG_otherFieldErrors(map, paths) is one line ("body.legacy_field: Extra inputs are not permitted") for every message that no field in `paths` owns, so a
 // refusal on a field the form does not show is said above the footer and not stored under a key nothing reads. An empty or null message is no message.
 const AG_FIELD_PATHS = [
   "body.id", "body.description", "body.model", "body.system_prompt", "body.compaction_prompt", "body.temperature",
@@ -670,13 +658,6 @@ function AG_NewAgentModal({ onClose, onCreate, pushToast, existing, status, onDe
   // (existing == agent row). In edit mode the id field is locked,
   // submit PUT-replaces, and the success callback is just close().
   const isEdit = !!existing;
-  // Harness-managed rows 409 on any PUT (routers/agents.py) - render a
-  // locked notice instead of a form that would fail on Save. Same
-  // capability AG_ConfigTab's old isManaged check had (hiding Edit
-  // entirely); this is that same check, just the only path left now
-  // that direct-edit is the landing view instead of Edit being a
-  // second click away.
-  const isManaged = isEdit && !!existing.harness_id;
   const { useResource, useMutation, apiFetch } = window.primerApi;
   // The agent's model field is a single profile id. A profile already
   // pins the provider, the wire model name and the API-level config, so
@@ -1040,26 +1021,6 @@ function AG_NewAgentModal({ onClose, onCreate, pushToast, existing, status, onDe
     [existing]
   );
   const detailOwnerNames = window.SHR_useUserNames(detailOwnerIds);
-
-  // uiv2 Wave 2 (harness_id): a managed row 409s on any PUT
-  // (routers/agents.py) - AG_ConfigTab used to just hide its Edit
-  // button and leave the raw-JSON view up; now that direct-edit IS the
-  // landing view, a locked summary replaces the form outright rather
-  // than rendering inputs Save can never persist.
-  if (isManaged) {
-    return (
-      <PK_FormOverlay
-        title="Managed agent"
-        onClose={onClose}
-        testid="agent-form"
-        footer={{ right: <Btn kind="ghost" data-testid="agent-form-close" onClick={onClose}>Close</Btn> }}
-      >
-        <Banner kind="info" title={`Managed by harness ${existing.harness_id}`}
-          detail="Direct edits are blocked. It is managed and cannot be edited here." />
-        <AG_ManagedSummary existing={existing} />
-      </PK_FormOverlay>
-    );
-  }
 
   return (
     <PK_FormOverlay

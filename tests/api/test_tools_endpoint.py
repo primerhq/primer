@@ -21,7 +21,7 @@ async def test_list_tools_returns_flat_list(client) -> None:
     assert "items" in body
     assert isinstance(body["items"], list)
     # The fake test app wires the always-on built-in toolsets, so the
-    # catalogue should NOT be empty (system/workspaces/misc/web/harness
+    # catalogue should NOT be empty (system/workspaces/misc/web/canvas
     # each expose at least one tool).
     assert len(body["items"]) > 0
     for item in body["items"]:
@@ -92,7 +92,7 @@ async def test_the_flat_catalogue_lists_every_tool_the_grouped_catalogue_lists(c
 @pytest.mark.asyncio
 @pytest.mark.parametrize("canvas_on", [True, False], ids=["canvas tools on (default)", "canvas tools off"])
 async def test_the_flat_catalogue_asks_the_registry_for_every_built_in_toolset(client, monkeypatch, fake_storage_provider, canvas_on) -> None:
-    """The fake test app's registry has no ``trigger`` / ``harness`` / ``collections`` provider, so the route cannot be seen listing
+    """The fake test app's registry has no ``trigger`` / ``collections`` provider, so the route cannot be seen listing
     their tools there. A spy registry answers every toolset with one tool and records what was asked.
 
     ``canvas`` is enumerated while ``canvas.agent_tools_enabled`` is on - its default now that the canvas panel ships;

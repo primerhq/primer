@@ -99,19 +99,3 @@ def test_every_build_crud_toolset_call_in_the_app_wiring_passes_the_registry() -
 
     assert set(callers) >= {"_app_lifespan.py", "app.py"}, f"the scan did not find both wiring sites ({callers}); it would pass vacuously"
     assert all(callers.values()), f"build_crud_toolset calls without provider_registry=: {[n for n, ok in callers.items() if not ok]}"
-
-
-async def test_a_refused_update_leaves_the_warm_toolset_alone(app) -> None:
-    registry = app.state.provider_registry
-    crud = await registry.get_toolset("crud")
-    await _call(crud, "create_python_toolset", toolset_id="py-managed", source=SRC_V1)
-    store = app.state.storage_provider.get_storage(Toolset)
-    row = await store.get("py-managed")
-    row.harness_id = "hns_x"
-    await store.update(row)
-    warm = await registry.get_toolset("py-managed")
-
-    is_error, answer = await _call(crud, "update_python_toolset_source", toolset_id="py-managed", source=SRC_V2)
-
-    assert is_error and answer["type"] == "conflict"
-    assert await registry.get_toolset("py-managed") is warm, "a refused update must not evict the cached toolset"

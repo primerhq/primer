@@ -27,14 +27,14 @@ ROWS: list[dict[str, Any]] = [
 FULL_AGG: dict[str, Any] = {
     "id": "agg-1", "description": "my words", "kind": "aggregated", "members": ["p-a", "p-b"],
     "strategy": "sequential", "failover_point": "mid_stream", "failover_on": "transient",
-    "config": {"reasoning": "low", "extended": {"k": 1}}, "harness_id": None,
+    "config": {"reasoning": "low", "extended": {"k": 1}},
     "provider_id": None, "model_name": None, "context_length": None,
     "agent_count": 3, "graph_node_count": 1, "_window": 8192,
 }
 
 FULL_SINGLE: dict[str, Any] = {
     "id": "p-a", "description": "old", "kind": "single", "provider_id": "lp", "model_name": "qwen",
-    "context_length": 32768, "config": {"reasoning": "high", "extended": {"top_k": 20}}, "harness_id": None,
+    "context_length": 32768, "config": {"reasoning": "high", "extended": {"top_k": 20}},
     "members": None, "strategy": "sequential", "failover_point": "before_first_token",
     "failover_on": "transient_and_config", "agent_count": 2, "graph_node_count": 0,
 }

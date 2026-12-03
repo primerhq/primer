@@ -312,10 +312,10 @@ function GB_PaletteReference({ purpose, draft, tools, catalogue, afterNodeId, on
 
 // The tool picker (the inspector of a tool step, the add-step palette and the starters). `catalogue` is the state of the request for the list, {error, loading, retry, announce}: a list that could not
 // be loaded is said so in the console's own words for a refusal (`readRefusal`: a code is never shown) and the tool's id can be TYPED instead (the retired editor did this; the builder drew
-// "No tools match.", the words of an empty search, ticket 01a11e4e-7115). A stale list wins over a later error: the list is still good. Typing is not offered where it cannot work: a read-only
-// (harness-managed) builder drops every edit, and a 401 or a 403 means the session or the role is the problem, not the list. `announce: false` is for the second picker of a surface, which says
+// "No tools match.", the words of an empty search, ticket 01a11e4e-7115). A stale list wins over a later error: the list is still good. Typing is not offered where it cannot work:
+// a 401 or a 403 means the session or the role is the problem, not the list. `announce: false` is for the second picker of a surface, which says
 // the same thing as the first and must not be announced twice. Try again says it is trying, a new failure is a new alert, and after a retry that worked the focus goes to the search box.
-function GB_ToolPicker({ tools, value, onChange, catalogue, readOnly }) {
+function GB_ToolPicker({ tools, value, onChange, catalogue }) {
   const { useState, useRef, useEffect } = React;
   const [q, setQ] = useState("");
   const errId = React.useId() + "e";
@@ -335,7 +335,7 @@ function GB_ToolPicker({ tools, value, onChange, catalogue, readOnly }) {
   const items = (tools || []).filter((t) => !q || (t.id + " " + (t.description || "")).toLowerCase().includes(q.toLowerCase()));
   if (error) {
     const refused = error.status === 401 || error.status === 403;
-    const canType = !readOnly && !refused;
+    const canType = !refused;
     const why = window.primerApi.readRefusal(error, "the request failed").message.replace(/[.\s]+$/, "");
     const retrying = !!catalogue.loading;
     return (

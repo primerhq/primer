@@ -51,10 +51,9 @@ def test_no_speech_class_offers_a_profile_affordance() -> None:
 
 
 
-# RETIRED (Plan 03, Task 6): test_profiles_can_be_deleted_from_the_panel, test_harness_managed_rows_hide_mutation,
+# RETIRED (Plan 03, Task 6): test_profiles_can_be_deleted_from_the_panel,
 # test_a_delete_conflict_renders_inline_not_as_a_toast and test_profile_delete_is_gated_behind_a_confirm pinned the source of MP_ProfileCard, which
 # nothing has mounted since the panel left the catalog (#804); the card is deleted. On the LLM Profiles page a profile is deleted from its card's
 # menu (tests/ui/test_platform_list_page.py::test_every_deletable_entry_gets_one_danger_item_in_its_menu), behind NV_deleteRow's confirm, and a
 # refusal (409 in_use_by, say) is a toast in the words of window.primerApi.readRefusal (tests/ui/test_platform_delete_confirm.py), as on every
-# Platform page; a harness-managed profile has no Delete and says who manages it
-# (tests/ui/test_llm_profiles_page.py::test_a_managed_profile_has_no_delete_and_says_who_manages_it).
+# Platform page.

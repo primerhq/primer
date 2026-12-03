@@ -38,7 +38,6 @@ def _non_default_agent() -> Agent:
         allow_external_tools=True,
         response_format={"type": "object"},
         tts_voice="alloy",
-        harness_id="harness-1",
     )
 
 

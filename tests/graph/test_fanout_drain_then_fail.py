@@ -276,7 +276,6 @@ async def test_drain_then_fail_completes_siblings_then_terminates() -> None:
             _StaticEdge(from_node="begin", to_node="fan"),
         ],
         max_iterations=10,
-        harness_id=None,
     )
     llm = _FailingFakeLLM(fail_marker="W1")
     executor, thread, thread_storage = await _build_executor(graph=graph, llm=llm)

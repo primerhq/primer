@@ -4,14 +4,14 @@ A document is two rows that must stay in lockstep: the entity row and the conten
 resolution), plus its chunks in the vector store. The generic CRUD tools wrote only the entity row, which, on a real sqlite store
 (the probe behind this file), left an agent-created document unreadable, unlisted and unsearchable; deleted a real document's
 entity while its content row and chunks stayed (a ghost still listed and searchable, and a path ``put_document`` could never
-write again: it resolved the old id and updated a deleted entity); and accepted writes into system collections and onto
-harness-managed rows, which the REST routes refuse. Ruling (the lead, Option A): the three tools delegate to
+write again: it resolved the old id and updated a deleted entity); and accepted writes into system collections, which the REST
+routes refuse. Ruling (the lead, Option A): the three tools delegate to
 :class:`~primer.knowledge.tree.DocumentTreeService`, the service the collections toolset and the REST tree routes use.
 
 * ``create_document`` makes a real, readable, empty document. The caller's ``id`` is IGNORED (the service mints it) and the minted one
   is returned; content goes in through ``put_document``.
 * ``update_document`` changes title and meta only; a changed path / slug / parent_id / collection_id is refused ("use move_document").
-* all three refuse system collections and harness-managed rows.
+* all three refuse system collections.
 """
 
 from __future__ import annotations
@@ -135,14 +135,6 @@ async def _put(toolset, path: str, content: str = "a body worth indexing"):
     return body["id"]
 
 
-async def _seed_managed(sp, path: str = "managed") -> str:
-    """A harness-managed document, written straight to storage (the REST and tool paths both refuse to create one)."""
-    doc = Document(id="doc-managed", collection_id="kb-1", slug=path, path=path, title="M", harness_id="hns_x")
-    await sp.get_storage(Document).create(doc)
-    await sp.get_content_store().upsert(document_id=doc.id, collection_id="kb-1", path=path, content="managed body")
-    return doc.id
-
-
 class TestCreateDocumentMakesARealDocument:
     @pytest.mark.asyncio
     async def test_the_new_document_is_readable_and_listed_by_the_path_tools(self, world) -> None:
@@ -237,15 +229,6 @@ class TestCreateDocumentMakesARealDocument:
         assert is_error and body["type"] == "forbidden"
         assert await sp.get_content_store().get_by_path("sys-1", "notes") is None
 
-    @pytest.mark.asyncio
-    async def test_a_body_that_sets_harness_id_is_refused(self, world) -> None:
-        _, toolset, _ = world
-
-        is_error, body = await _call(toolset, "create_document", entity=_entity(harness_id="hns_x"))
-
-        assert is_error and body["type"] in ("bad-request", "conflict", "forbidden")
-
-
 class TestUpdateDocumentChangesTitleAndMetaOnly:
     @pytest.mark.asyncio
     async def test_title_and_meta_are_applied_and_the_body_is_untouched(self, world) -> None:
@@ -279,29 +262,6 @@ class TestUpdateDocumentChangesTitleAndMetaOnly:
         assert "move_document" in body["message"]
         _, read = await _call(toolset, "get_document_content", collection_id="kb-1", path="page")
         assert read["path"] == "page", "the entity path mirror drifted from the content row"
-
-    @pytest.mark.asyncio
-    async def test_a_harness_managed_row_is_refused(self, world) -> None:
-        sp, toolset, _ = world
-        doc_id = await _seed_managed(sp)
-        _, row = await _call(toolset, "get_document", id=doc_id)
-        row["title"] = "edited"
-
-        is_error, body = await _call(toolset, "update_document", id=doc_id, entity=row)
-
-        assert is_error and body["type"] == "conflict"
-        assert (await sp.get_storage(Document).get(doc_id)).title == "M"
-
-    @pytest.mark.asyncio
-    async def test_setting_harness_id_on_an_unmanaged_row_is_refused(self, world) -> None:
-        _, toolset, _ = world
-        doc_id = await _put(toolset, "page")
-        _, row = await _call(toolset, "get_document", id=doc_id)
-        row["harness_id"] = "hns_x"
-
-        is_error, body = await _call(toolset, "update_document", id=doc_id, entity=row)
-
-        assert is_error and body["type"] in ("bad-request", "conflict", "forbidden")
 
     @pytest.mark.asyncio
     async def test_a_document_in_a_system_collection_is_refused(self, world) -> None:
@@ -370,16 +330,6 @@ class TestDeleteDocumentRemovesTheWholeDocument:
         assert is_error and body["type"] == "conflict"
         _, listed = await _call(toolset, "list_documents", collection_id="kb-1")
         assert {d["path"] for d in listed["documents"]} == {"guides", "guides/setup"}
-
-    @pytest.mark.asyncio
-    async def test_a_harness_managed_row_is_refused(self, world) -> None:
-        sp, toolset, _ = world
-        doc_id = await _seed_managed(sp)
-
-        is_error, body = await _call(toolset, "delete_document", id=doc_id)
-
-        assert is_error and body["type"] == "conflict"
-        assert await sp.get_storage(Document).get(doc_id) is not None
 
     @pytest.mark.asyncio
     async def test_a_document_in_a_system_collection_is_refused(self, world) -> None:

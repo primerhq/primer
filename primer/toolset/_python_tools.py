@@ -27,7 +27,7 @@ from primer.toolset._describe import make_tool
 from primer.toolset._helpers import err as _err
 from primer.toolset._helpers import ok as _ok
 from primer.toolset._system_common import SYSTEM_TOOLSET_ID, _err_from_validation
-from primer.toolset._system_guards import refuse_create, refuse_update, toolset_guards
+from primer.toolset._system_guards import refuse_create, toolset_guards
 from primer.toolset.internal import ToolHandler
 
 if TYPE_CHECKING:
@@ -124,9 +124,8 @@ def build_python_toolset_tools(
     """Build the three python-toolset management tools under ``toolset_id``.
 
     These tools write Toolset rows directly, so they carry the toolset router's guards themselves (the shared
-    :func:`~primer.toolset._system_guards.toolset_guards`): a reserved scope id cannot be created and a harness-managed toolset's
-    source cannot be edited, both answered as typed errors, and so is the id of a toolset that is not a Python toolset
-    (``validation-error``). Registration failures and an unknown id keep their untyped ``{"ok": false, ...}`` answers. An update keeps
+    :func:`~primer.toolset._system_guards.toolset_guards`): a reserved scope id cannot be created, and a toolset id that is not a Python toolset's
+    is refused, both answered as typed errors (``validation-error``). Registration failures and an unknown id keep their untyped ``{"ok": false, ...}`` answers. An update keeps
     ``source_version`` when the source is unchanged, as the REST route does (``toolset_checks.own_python_source_version``).
     ``provider_registry`` is the registry whose cached adapter an update must evict (the toolset router does it on every update):
     ``None`` (standalone builds) skips it; the app wiring always passes it.
@@ -197,11 +196,6 @@ def build_python_toolset_tools(
         except AccessDeniedError as exc:
             return _err(exc.message, error_type="forbidden")
         refusal = _refuse_unless_python(existing)
-        if refusal is not None:
-            return refusal
-        # The stored row decides (as REST): a harness-managed toolset's source is not editable here. ``existing`` is passed as the
-        # incoming entity too, because this tool replaces only the source, never the owner.
-        refusal = refuse_update(guards, existing, existing)
         if refusal is not None:
             return refusal
         try:
@@ -325,8 +319,7 @@ def build_python_toolset_tools(
                     "that names both versions, and the answer is not applied. "
                     "The same source keeps the version, so a parked call still "
                     "resumes. The running toolset is dropped from the registry's "
-                    "cache, so the next call resolves the new source. A "
-                    "harness-managed toolset returns ``type=conflict``. "
+                    "cache, so the next call resolves the new source. "
                     + _NOT_PYTHON_NOTE
                     + " An unknown id returns ``{ok: false, error: not-found}``. "
                     + _REGISTRATION_FAILURE % "changes nothing"

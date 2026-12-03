@@ -263,7 +263,6 @@ def _graph() -> Graph:
             _StaticEdge(from_node="fanin", to_node="end"),
         ],
         max_iterations=10,
-        harness_id=None,
     )
 
 
@@ -352,7 +351,6 @@ def _graph_router_away() -> Graph:
             _StaticEdge(from_node="fanin", to_node="end"),
         ],
         max_iterations=10,
-        harness_id=None,
     )
 
 
@@ -418,7 +416,6 @@ def _graph_router_never_activates() -> Graph:
             _StaticEdge(from_node="fanin", to_node="end"),
         ],
         max_iterations=10,
-        harness_id=None,
     )
 
 

@@ -1,7 +1,7 @@
 """6.1: the yield listener pays no session query for bus noise.
 
 The listener subscribes to EVERY bus event. The known noise
-topics (token deltas, ticks, hint, harness, rate-limit and invalidation
+topics (token deltas, ticks, hint, rate-limit and invalidation
 topics) cost nothing; any other key, including one this module has never
 heard of, reaches the session query so its wake is not lost. A mailbox
 overflow (the listener fell behind and its oldest events were dropped) logs
@@ -101,8 +101,6 @@ async def world(tmp_path: Path):
         "session:s1:terminal",
         "session:s1:claimable",
         "events_appended",
-        "harness:h1:done",
-        "harness-claimable",
         "rate_limit_released:k1",
         "invalidate:toolset:t1",
     ],

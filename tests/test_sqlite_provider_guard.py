@@ -82,7 +82,7 @@ async def test_closing_a_leaked_provider_stops_its_worker_thread(tmp_path: Path,
 
 
 async def test_a_monkeypatch_undo_in_the_test_does_not_hide_a_close_from_the_guard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """tests/harness/test_service.py undoes its monkeypatch before it closes its provider; the guard must still see the close (its own MonkeyPatch)."""
+    """A test's monkeypatch undo lands before it closes its provider; the guard must still see the close (its own MonkeyPatch)."""
     provider = await _open_provider(tmp_path, "undone")
 
     monkeypatch.undo()

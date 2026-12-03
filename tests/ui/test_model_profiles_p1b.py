@@ -84,8 +84,7 @@ def test_modal_footnote_is_present() -> None:
 # RETIRED (Plan 03, Task 6): test_delete_guard_surfaces_the_real_error_detail_not_an_invented_shape and
 # test_delete_confirm_flow_has_a_confirm_and_cancel_step pinned MP_ProfileCard's own confirm and its reading of the 409. A profile is deleted from
 # the LLM Profiles page's card menu now, through NV_deleteRow: its confirm and the refusal said in the words of window.primerApi.readRefusal are
-# pinned by tests/ui/test_platform_delete_confirm.py, and a harness-managed profile has no Delete at all
-# (test_a_managed_profile_has_no_delete_and_says_who_manages_it).
+# pinned by tests/ui/test_platform_delete_confirm.py.
 
 
 def test_bundle_transpiles_with_model_profiles_p1b() -> None:

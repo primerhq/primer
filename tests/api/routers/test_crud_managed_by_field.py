@@ -32,7 +32,7 @@ from primer.model.storage import OffsetPage, OffsetPageResponse
 class _Item(BaseModel):
     id: str
     name: str = ""
-    harness_id: str | None = None
+    managed_by: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -120,7 +120,7 @@ async def managed_client() -> AsyncIterator[httpx.AsyncClient]:
     _SHARED_STORAGE = _ItemStorage(
         items=[
             _Item(id="free-item", name="unmanaged"),
-            _Item(id="managed-item", name="managed", harness_id="h1"),
+            _Item(id="managed-item", name="managed", managed_by="h1"),
         ]
     )
 
@@ -129,7 +129,7 @@ async def managed_client() -> AsyncIterator[httpx.AsyncClient]:
         storage_dep=_get_item_storage,
         plural="items",
         tag="items",
-        managed_by_field="harness_id",
+        managed_by_field="managed_by",
     )
 
     app = FastAPI()
@@ -153,8 +153,8 @@ async def managed_client() -> AsyncIterator[httpx.AsyncClient]:
 async def test_create_with_managed_field_in_body_rejected(
     managed_client: httpx.AsyncClient,
 ) -> None:
-    """Creating an entity with harness_id set in the body should return 422."""
-    resp = await managed_client.post("/v1/items", json={"id": "x", "harness_id": "h1"})
+    """Creating an entity with managed_by set in the body should return 422."""
+    resp = await managed_client.post("/v1/items", json={"id": "x", "managed_by": "h1"})
     assert resp.status_code == 422
 
 
@@ -162,28 +162,28 @@ async def test_create_with_managed_field_in_body_rejected(
 async def test_create_without_managed_field_succeeds(
     managed_client: httpx.AsyncClient,
 ) -> None:
-    """Creating an entity without harness_id set in the body should succeed."""
+    """Creating an entity without managed_by set in the body should succeed."""
     resp = await managed_client.post(
         "/v1/items", json={"id": "new-item", "name": "fresh"}
     )
     assert resp.status_code == 201
     assert resp.json()["id"] == "new-item"
-    assert resp.json()["harness_id"] is None
+    assert resp.json()["managed_by"] is None
 
 
 @pytest.mark.asyncio
 async def test_update_managed_row_rejected(managed_client: httpx.AsyncClient) -> None:
-    """PUT on a row whose harness_id is set should return 409."""
+    """PUT on a row whose managed_by is set should return 409."""
     resp = await managed_client.put(
         "/v1/items/managed-item",
-        json={"id": "managed-item", "name": "new", "harness_id": "h1"},
+        json={"id": "managed-item", "name": "new", "managed_by": "h1"},
     )
     assert resp.status_code == 409
 
 
 @pytest.mark.asyncio
 async def test_delete_managed_row_rejected(managed_client: httpx.AsyncClient) -> None:
-    """DELETE on a row whose harness_id is set should return 409."""
+    """DELETE on a row whose managed_by is set should return 409."""
     resp = await managed_client.delete("/v1/items/managed-item")
     assert resp.status_code == 409
 
@@ -192,7 +192,7 @@ async def test_delete_managed_row_rejected(managed_client: httpx.AsyncClient) ->
 async def test_unmanaged_row_update_works_normally(
     managed_client: httpx.AsyncClient,
 ) -> None:
-    """PUT on a row without harness_id should succeed."""
+    """PUT on a row without managed_by should succeed."""
     resp = await managed_client.put(
         "/v1/items/free-item",
         json={"id": "free-item", "name": "ok"},
@@ -205,7 +205,7 @@ async def test_unmanaged_row_update_works_normally(
 async def test_unmanaged_row_delete_works_normally(
     managed_client: httpx.AsyncClient,
 ) -> None:
-    """DELETE on a row without harness_id should succeed."""
+    """DELETE on a row without managed_by should succeed."""
     resp = await managed_client.delete("/v1/items/free-item")
     assert resp.status_code == 204
 
@@ -214,6 +214,6 @@ async def test_unmanaged_row_delete_works_normally(
 async def test_create_managed_field_none_is_allowed(
     managed_client: httpx.AsyncClient,
 ) -> None:
-    """Creating an entity with harness_id explicitly null is fine."""
-    resp = await managed_client.post("/v1/items", json={"id": "y", "harness_id": None})
+    """Creating an entity with managed_by explicitly null is fine."""
+    resp = await managed_client.post("/v1/items", json={"id": "y", "managed_by": None})
     assert resp.status_code == 201

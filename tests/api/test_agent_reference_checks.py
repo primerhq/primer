@@ -7,7 +7,7 @@
 
 * ``model.profile_id`` must name a stored ModelProfile;
 * every toolset a tool id names (the part before the last ``__``; a tool id with no ``__`` is its own toolset) must resolve: either an
-  in-process built-in (``system``, ``workspaces``, ``misc``, ``web``, ``harness``, ``trigger``, ``collections``, ``crud``, including
+  in-process built-in (``system``, ``workspaces``, ``misc``, ``web``, ``trigger``, ``collections``, ``crud``, ``canvas``, including
   their legacy ``_``-prefixed aliases) or a stored Toolset row;
 * when the check is called with a provider registry (the REST route), a scoped tool id whose tool name the toolset does not list is refused
   (code ``tool_not_found_in_toolset``, field ``tools``): an in-process built-in's tool list is static and known at write time, so a typo'd

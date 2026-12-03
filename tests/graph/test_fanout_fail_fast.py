@@ -277,7 +277,6 @@ async def test_fail_fast_terminates_graph_on_first_worker_failure() -> None:
             _StaticEdge(from_node="begin", to_node="fan"),
         ],
         max_iterations=10,
-        harness_id=None,
     )
     llm = _FailingFakeLLM(fail_marker="W1")
     executor, thread, thread_storage = await _build_executor(graph=graph, llm=llm)

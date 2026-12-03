@@ -48,7 +48,7 @@ def _fanout(on_failure: str = "fail_fast") -> Graph:
             _EndNode(id="end", output_template="{{ nodes.agg.text }}"),
         ],
         edges=[_StaticEdge(from_node="begin", to_node="fan"), _StaticEdge(from_node="worker", to_node="agg"), _StaticEdge(from_node="agg", to_node="end")],
-        max_iterations=10, harness_id=None,
+        max_iterations=10,
     )
 
 
@@ -241,7 +241,7 @@ def _one_worker() -> Graph:
         id="g-real", description="one worker",
         nodes=[_BeginNode(id="begin"), _AgentNodeRef(id="worker", agent_id="x", input_template="go"), _EndNode(id="end", output_template="{{ nodes.worker.text }}")],
         edges=[_StaticEdge(from_node="begin", to_node="worker"), _StaticEdge(from_node="worker", to_node="end")],
-        max_iterations=10, harness_id=None,
+        max_iterations=10,
     )
 
 

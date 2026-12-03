@@ -314,14 +314,6 @@ class Agent(Owned, Describeable):
             "provider that serves it."
         ),
     )
-    harness_id: str | None = Field(
-        default=None,
-        description=(
-            "When set, this row is managed by the named harness. "
-            "Mutation through the public CRUD endpoints returns 409 — "
-            "use the harness's sync/uninstall flow instead."
-        ),
-    )
 
     _validate_response_format = field_validator("response_format")(
         _validate_response_format_schema

@@ -12,7 +12,6 @@ import weakref
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import FrozenInstanceError
 from datetime import datetime, timezone
-from types import SimpleNamespace
 
 import anyio
 import httpx
@@ -46,7 +45,7 @@ from primer.model.tool_approval import ToolApprovalPolicy
 from primer.bootstrap.seed import default_policy_id, ensure_crud_approval_policies
 from primer.agent.approval import ApprovalResolver
 from primer.toolset import crud as crud_toolset
-from primer.toolset._system_guards import AGENT_GUARDS, refuse_create
+from primer.toolset._system_guards import AGENT_GUARDS
 from primer.toolset.tool_catalog import collect_tool_entries
 from tests.conftest import _FakeStorageProvider
 
@@ -206,8 +205,6 @@ def test_crud_declaration_shares_the_curated_tool_guard_object_and_verb_split() 
     }
     assert AGENT_ROUTE_TOOLS.metadata_for("find").mapping_state == "generated"
     assert AGENT_ROUTE_TOOLS.metadata_for("create").mapping_state == "curated"
-    refusal = refuse_create(AGENT_ROUTE_TOOLS.guards, SimpleNamespace(harness_id="managed"))
-    assert refusal is not None and refusal.is_error
 
 
 class _Body(BaseModel):

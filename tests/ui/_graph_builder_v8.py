@@ -59,7 +59,7 @@ function findType(node, T) {
 }
 var NOOP = function () {};
 function inspectorProps(draft, node, edgeIdx) {
-  return { draft: draft, node: node, edgeIdx: edgeIdx, dispatch: NOOP, tools: TOOLS, readOnly: false, problems: null, onSelectNode: NOOP, onJsonError: NOOP };
+  return { draft: draft, node: node, edgeIdx: edgeIdx, dispatch: NOOP, tools: TOOLS, problems: null, onSelectNode: NOOP, onJsonError: NOOP };
 }
 function Blank() { return null; }
 // Everything a draft meets once it is imported, each in a fresh mount; the import's own refusal first.

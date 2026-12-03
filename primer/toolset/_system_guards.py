@@ -1,6 +1,6 @@
 """Guards the system CRUD tools share with the REST routers (task 01a111d1, D5 phase 1).
 
-``make_crud_router`` attaches declarative guards to every REST router: harness-managed rows are read-only, reserved bootstrap ids
+``make_crud_router`` attaches declarative guards to every REST router: managed rows are read-only, reserved bootstrap ids
 cannot be created or deleted, and a row another entity still references cannot be deleted. The system toolset's generic
 ``create_/update_/delete_<entity>`` tools re-implemented the six verbs with none of them, so an agent could write what REST
 refuses. :class:`CrudGuards` is the per-entity declaration the tool factory (:func:`primer.toolset._system_crud._crud_tools_for`)
@@ -18,7 +18,7 @@ delete a referenced row     409 ``in_use_by``                ``conflict``
 ==========================  ===============================  =====================
 
 One check is STRICTER than REST on purpose: an update that sets the managed field on a row that has none is refused too
-(REST only looks at the stored row), because a tool must not claim a row for a harness.
+(REST only looks at the stored row), because a tool must not claim a row for its manager.
 """
 
 from __future__ import annotations
@@ -186,12 +186,11 @@ async def _default_agent_blocker(storage_provider: Any, existing: Any) -> str | 
 # REST routers build their checks from the same lists, so the tool and the route cannot disagree about what blocks.
 AGENT_GUARDS = CrudGuards(
     kind="agent",
-    managed_by_field="harness_id",
     references=tuple(ToolReference.from_spec(s) for s in AGENT_REFERENCES),
     delete_blockers=(_default_agent_blocker,),
 )
 GRAPH_GUARDS = CrudGuards(
-    kind="graph", managed_by_field="harness_id", references=tuple(ToolReference.from_spec(s) for s in GRAPH_REFERENCES),
+    kind="graph", references=tuple(ToolReference.from_spec(s) for s in GRAPH_REFERENCES),
 )
 
 
@@ -209,7 +208,6 @@ def toolset_guards() -> CrudGuards:
 
     return CrudGuards(
         kind="toolset",
-        managed_by_field="harness_id",
         reserved_create_ids=RESERVED_TOOLSET_ROW_IDS,
         references=(ToolReference("tool_approval_policy", ToolApprovalPolicy, "toolset_id"),),
     )

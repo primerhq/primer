@@ -17,7 +17,6 @@ A `ModelProfile` row is the registry of what an LLM provider serves: one row per
 - Each member's own config applies to the calls that member serves; the aggregate's own config is not applied. Failover is clean only before the first event: the default never re-emits tokens, and `mid_stream` may duplicate tokens already shown.
 - Ids follow `<provider id>--<model name>` by convention only (`anthropic-1--claude-sonnet-4-6`); nothing enforces the shape.
 - The list route adds usage per row: `agent_count` and `graph_node_count`.
-- A row a harness manages (`harness_id` set) is changed by re-running the harness; direct CRUD on it is refused with a 409.
 
 ## How to
 1. Create the provider first: [LLM providers](providers/llm).

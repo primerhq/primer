@@ -28,7 +28,6 @@ UI = ROOT / "ui"
 SOURCE = (UI / "components" / "model-profiles.jsx").read_text(encoding="utf-8")
 
 RULE = "Use letters, digits, dots, dashes and underscores, and start with a letter or a digit."
-HARNESS_NOTE = "Managed by harness h1. Re-run the harness to change it."
 TAKEN = "ModelProfile with id 'p-a' already exists"
 GONE = "member profile 'p-gone' does not exist"
 WHOLE = "Enter a whole number of tokens, 1 or more."
@@ -440,8 +439,8 @@ def test_routing_help_follows_the_choice_and_the_advanced_fold_holds_the_failove
     assert (body["strategy"], body["failover_point"], body["failover_on"]) == ("round_robin", "mid_stream", "transient")
 
 
-# The lead's ruling for the Advanced fold: folded on a create; on an edit it starts open when a choice inside it is not the model's default, so a person sees what is set; a harness-managed row
-# keeps it open. `open` is the kit's initial-state-only prop, so each case below is a fresh mount.
+# The lead's ruling for the Advanced fold: folded on a create; on an edit it starts open when a choice inside it is not the model's default, so a person sees what is set.
+# `open` is the kit's initial-state-only prop, so each case below is a fresh mount.
 
 
 def test_the_advanced_fold_is_folded_on_a_create(ctx) -> None:
@@ -475,12 +474,6 @@ def test_the_advanced_fold_is_folded_on_a_row_with_no_failover_fields(ctx) -> No
     open_advanced(ctx)
     assert js(ctx, 'MR.findProp("testid", "mp-aggregate-failover-point").props.value') == "before_first_token", "an absent field reads as the model's default"
     assert js(ctx, 'MR.findProp("testid", "mp-aggregate-failover-on").props.value') == "transient_and_config"
-
-
-def test_a_managed_aggregate_keeps_its_fold_open_even_when_it_holds_the_defaults(ctx) -> None:
-    """Its toggle is disabled with the rest of the form, so a shut fold could not be read."""
-    mount(ctx, {"existing": aggregate_row(ctx, harness_id="h1")})
-    assert advanced_open(ctx) is True
 
 
 def test_the_overlay_is_the_kit_form_overlay_720_wide_with_a_title_and_the_buttons_of_its_mode(ctx) -> None:
@@ -618,7 +611,7 @@ def test_an_aggregate_edit_keeps_every_field_the_form_does_not_show(ctx) -> None
 
 def test_an_edit_sends_the_members_in_the_order_shown_and_keeps_every_other_stored_field(ctx) -> None:
     """The edit's counterpart of the create test: the PUT carries the order on screen. p-c is ticked and moved to the front of [p-a, p-b], which makes [p-c, p-a, p-b]: not alphabetical
-    either way, and not the stored order with p-c on the end. One failover choice changes as well, and every other field of the stored row (harness_id, the null provider
+    either way, and not the stored order with p-c on the end. One failover choice changes as well, and every other field of the stored row (the null provider
     fields, the description, the other failover choice) goes back as stored, minus config (PMS Task 7: an aggregate carries no settings)."""
     mount(ctx, {"existing": FULL_AGG})
     toggle(ctx, "p-c")
@@ -682,27 +675,6 @@ def test_an_edit_that_is_refused_under_members_names_the_field(ctx, envelopes) -
     reject_with(ctx, envelopes["member_not_found"])
     submit_and_settle(ctx)
     assert field_error(ctx, "Members") == GONE
-
-
-def test_a_harness_managed_aggregate_is_view_only(ctx) -> None:
-    mount(ctx, {"existing": {**FULL_AGG, "harness_id": "h1"}})
-    assert title(ctx) == "Aggregated profile"
-    assert not present(ctx, "mp-aggregate-submit")
-    assert text_at(ctx, "mp-aggregate-managed") == HARNESS_NOTE
-    assert text_at(ctx, "mp-aggregate-cancel") == "Close"
-    assert js(ctx, 'MR.findProp("testid", "mp-aggregate-members").props.rows.every(function (r) { return r.disabled === true; })') is True
-    assert not present(ctx, "mp-member-up:p-a") and not present(ctx, "mp-member-down:p-b"), "no reorder buttons on a row that cannot change"
-    assert present(ctx, "mp-member-order:p-a"), "the order is still told"
-    assert prop(ctx, "mp-aggregate-description", "readOnly") is True
-
-
-def test_a_managed_aggregate_is_wrapped_in_a_disabled_fieldset_and_shows_its_advanced_choices(ctx) -> None:
-    fieldsets = 'allUnder("mp-aggregate").filter(function (n) { return n.type === "fieldset"; })'
-    mount(ctx, {"existing": {**FULL_AGG, "harness_id": "h1"}})
-    assert js(ctx, f"{fieldsets}.map(function (n) {{ return n.props.disabled; }})") == [True], "every native control under it, the kit's segmented buttons included, is read-only"
-    assert js(ctx, 'MR.findProp("testid", "mp-aggregate-failover-point").props.value') == "mid_stream", "the folded choices are shown: a disabled fold cannot be opened"
-    mount(ctx, {"existing": FULL_AGG})
-    assert js(ctx, f"{fieldsets}.length") == 0, "an editable aggregate has no wrapper"
 
 
 # ---- the list ------------------------------------------------------------------------------------------------------------------------------------------
@@ -861,8 +833,6 @@ def test_the_titles_and_buttons_of_the_single_overlay_follow_its_mode(ctx) -> No
     single(ctx, FULL_SINGLE)
     assert single_title(ctx) == "Edit LLM profile" and prop(ctx, "mp-single", "className") == "modal pk-overlay"
     assert text_at(ctx, "mp-single-submit") == "Save" and text_at(ctx, "mp-single-cancel") == "Cancel"
-    single(ctx, {**FULL_SINGLE, "harness_id": "h1"})
-    assert single_title(ctx) == "LLM profile"
 
 
 def test_the_fields_of_an_edit_hold_the_stored_values(ctx) -> None:
@@ -900,17 +870,6 @@ def test_changing_the_model_and_the_window_changes_only_those(ctx) -> None:
     click(ctx, "mp-single-submit")
     sent = {k: v for k, v in FULL_SINGLE.items() if k not in ("agent_count", "graph_node_count")}
     assert writes(ctx)[0][2] == {**sent, "model_name": "qwen-2", "context_length": 65536, "provider_id": "other"}
-
-
-def test_a_managed_single_profile_offers_no_save(ctx) -> None:
-    single(ctx, {**FULL_SINGLE, "harness_id": "h1"})
-    assert not present(ctx, "mp-single-submit")
-    assert text_at(ctx, "mp-single-managed") == HARNESS_NOTE
-    assert text_at(ctx, "mp-single-cancel") == "Close"
-    fieldsets = js(ctx, 'allUnder("mp-single").filter(function (n) { return n.type === "fieldset"; }).map(function (n) { return n.props.disabled; })')
-    assert fieldsets == [True], "every control under it is read-only"
-    single(ctx, FULL_SINGLE)
-    assert js(ctx, 'allUnder("mp-single").filter(function (n) { return n.type === "fieldset"; }).length') == 0 and not present(ctx, "mp-single-managed")
 
 
 def test_the_context_window_must_be_a_whole_number(ctx) -> None:
@@ -957,7 +916,7 @@ def test_a_refusal_the_single_form_has_no_field_for_is_drawn_above_the_footer(ct
 
 def test_a_conflict_on_a_single_edit_is_a_form_level_error(ctx, envelopes) -> None:
     """Replaces test_a_taken_id_is_named_under_id_on_a_create (Plan 03 Task 6: the single overlay has no create, so it has no id to take). A 409 on an
-    edit (a managed row, a path and body that disagree) is about the row, so it is a line above the footer, not an error under Id."""
+    edit (a path and body that disagree) is about the row, so it is a line above the footer, not an error under Id."""
     single(ctx, FULL_SINGLE)
     reject_with(ctx, envelopes["conflict"])
     click(ctx, "mp-single-submit")
@@ -1141,14 +1100,6 @@ def test_a_settings_refusal_lands_above_the_footer(ctx, envelopes) -> None:
     assert js(ctx, 'MR.findProp("testid", "mp-single-reasoning").props.value') == "off", "the draft is kept"
 
 
-def test_a_managed_profile_shows_its_settings_read_only(ctx) -> None:
-    single(ctx, {**FULL_SINGLE, "harness_id": "h1"})
-    fieldset = 'allUnder("mp-single").filter(function (n) { return n.type === "fieldset"; })[0]'
-    inside = js(ctx, f'(function () {{ var ids = []; (function walk(n) {{ if (n == null || typeof n !== "object") return; if (Array.isArray(n)) {{ n.forEach(walk); return; }}'
-                     f' if (!n.__el) return; if (n.props && n.props.testid) ids.push(n.props.testid); if (n.props && n.props["data-testid"]) ids.push(n.props["data-testid"]);'
-                     f' if (typeof n.type === "function" && n.type !== React.Fragment) walk(n.out); else walk(n.children); }})({fieldset}); return ids; }})()')
-    assert "mp-single-reasoning" in inside and "mp-single-extended" in inside, "the settings sit in the disabled fieldset with the rest"
-
 # ---- duplicating a single profile (Task 8) --------------------------------------------------------------------------------------------------------------------
 
 
@@ -1156,14 +1107,10 @@ def enter_duplicate(ctx) -> None:
     click(ctx, "mp-single-duplicate")
 
 
-def test_the_single_overlay_offers_duplicate_in_edit_and_managed_modes(ctx) -> None:
-    """The Duplicate verb sits in the footer's left side after Cancel, in both modes; it opens the duplicate form, not another overlay."""
+def test_the_single_overlay_offers_duplicate_in_edit_mode(ctx) -> None:
+    """The Duplicate verb sits in the footer's left side after Cancel; it opens the duplicate form, not another overlay."""
     single(ctx, FULL_SINGLE)
     assert text_at(ctx, "mp-single-cancel") == "Cancel" and text_at(ctx, "mp-single-duplicate") == "Duplicate"
-    enter_duplicate(ctx)
-    assert single_title(ctx) == "Duplicate LLM profile"
-    single(ctx, {**FULL_SINGLE, "harness_id": "h1"})
-    assert text_at(ctx, "mp-single-cancel") == "Close" and text_at(ctx, "mp-single-duplicate") == "Duplicate"
     enter_duplicate(ctx)
     assert single_title(ctx) == "Duplicate LLM profile"
 
@@ -1178,7 +1125,6 @@ def test_the_duplicate_form_starts_from_the_original(ctx) -> None:
     assert prop(ctx, "mp-single-context", "value") == "32768"
     assert js(ctx, 'MR.findProp("testid", "mp-single-reasoning").props.value') == "high", "the stored reasoning, editable"
     assert prop(ctx, "mp-single-extended", "value") == '{\n  "top_k": 20\n}'
-    assert not present(ctx, "mp-single-managed"), "no managed note in the duplicate form"
     assert text_at(ctx, "mp-single-submit") == "Create"
 
 
@@ -1209,19 +1155,6 @@ def test_the_duplicate_press_is_busy_while_the_request_is_out_and_sends_once(ctx
     ctx.eval("PENDING[0]({ id: 'p-a-copy' })")
     settle(ctx)
     assert saved_count(ctx) == 1 and closed_count(ctx) == 1
-
-
-def test_duplicating_a_managed_profile_makes_an_unmanaged_copy(ctx) -> None:
-    single(ctx, {**FULL_SINGLE, "harness_id": "h1"})
-    assert present(ctx, "mp-single-managed"), "the managed note in view mode"
-    enter_duplicate(ctx)
-    assert not present(ctx, "mp-single-managed"), "the duplicate form carries no managed note"
-    assert js(ctx, 'allUnder("mp-single").filter(function (n) { return n.type === "fieldset"; }).length') == 0, "every control of the form is editable"
-    ctx.eval("ANSWER = function () { return Promise.resolve({ id: 'p-a-copy' }); };")
-    click(ctx, "mp-single-submit")
-    sent = writes(ctx)[0][2]
-    assert sent["provider_id"] == "lp" and sent["model_name"] == "qwen" and sent["kind"] == "single"
-    assert "harness_id" not in sent, "a copy of a managed profile is unmanaged"
 
 
 def test_a_taken_copy_id_is_named_under_id(ctx, envelopes) -> None:

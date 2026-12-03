@@ -43,7 +43,7 @@ const AGENTS_FIXTURE = {
       "model": { "profile_id": "demo-openai--gpt-4o" },
       "temperature": null, "tools": [],
       "system_prompt": ["You write concise weekly digests."],
-      "compaction_prompt": [], "harness_id": null
+      "compaction_prompt": []
     }]
   },
   "GET /agents/weekly-digest": {
@@ -51,7 +51,7 @@ const AGENTS_FIXTURE = {
     "model": { "profile_id": "demo-openai--gpt-4o" },
     "temperature": null, "tools": [],
     "system_prompt": ["You write concise weekly digests."],
-    "compaction_prompt": [], "harness_id": null
+    "compaction_prompt": []
   },
   // An agent names a ModelProfile; the page resolves it to show which
   // model the agent runs and which provider is behind it, so the stub has
@@ -62,7 +62,7 @@ const AGENTS_FIXTURE = {
       "id": "demo-openai--gpt-4o",
       "description": "gpt-4o on demo-openai",
       "provider_id": "demo-openai", "model_name": "gpt-4o",
-      "context_length": 128000, "config": {}, "harness_id": null
+      "context_length": 128000, "config": {}
     }]
   },
   "GET /llm_providers?limit=200": {

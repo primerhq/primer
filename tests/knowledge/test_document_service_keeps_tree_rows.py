@@ -1,6 +1,6 @@
 """The path-addressed document door keeps the tree row it updates and moves like the tree does (review of knowledge, finding 2).
 
-``put_document`` / ``PUT /documents?path=`` used to rebuild an existing row from scratch (parent, title, meta, harness lock lost: it dropped out of the
+``put_document`` / ``PUT /documents?path=`` used to rebuild an existing row from scratch (parent, title and meta lost: it dropped out of the
 tree), gave a new nested path no parent, and a path move changed only ``path`` (slug and parent stale, descendants under the old prefix).
 """
 
@@ -108,20 +108,6 @@ async def test_a_move_to_a_taken_path_or_from_a_missing_one_still_refuses(sp):
         await svc.move(collection_id="kb", src="a.md", dst="b.md")
     with pytest.raises(NotFoundError):
         await svc.move(collection_id="kb", src="nope.md", dst="c.md")
-
-
-async def test_a_harness_managed_document_is_not_rewritten_through_the_path_door(sp):
-    """``create_document`` / ``update_document`` refuse a harness-managed row; the path door now does too, and the row is left as it was."""
-    tree = DocumentTreeService(sp)
-    doc = await tree.create(collection_id="kb", parent="", slug="managed", body="harness body", title="T")
-    docs = sp.get_storage(Document)
-    await docs.update(doc.model_copy(update={"harness_id": "hns_1"}))
-
-    with pytest.raises(ConflictError):
-        await DocumentService(sp).upsert(collection_id="kb", path="managed", content="user body")
-
-    row = await docs.get(doc.id)
-    assert row.harness_id == "hns_1" and (await DocumentService(sp).read(collection_id="kb", path="managed")).content == "harness body"
 
 
 async def test_a_path_move_into_a_directory_with_no_row_is_kept_as_a_prefix(sp):

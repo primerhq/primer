@@ -115,7 +115,7 @@ def _fanout_graph(workers: int = 2) -> Graph:
             _EndNode(id="end", output_template="{{ nodes.agg.text }}"),
         ],
         edges=[_StaticEdge(from_node="begin", to_node="fan"), _StaticEdge(from_node="worker", to_node="agg"), _StaticEdge(from_node="agg", to_node="end")],
-        max_iterations=10, harness_id=None,
+        max_iterations=10,
     )
 
 
@@ -125,7 +125,7 @@ def _wrapper_graph(graph_id: str, inner_id: str) -> Graph:
         id=graph_id, description=f"a subgraph node that runs {inner_id}",
         nodes=[_BeginNode(id="begin"), _GraphNodeRef(id="sub", graph_id=inner_id), _EndNode(id="end", output_template="{{ nodes.sub.text }}")],
         edges=[_StaticEdge(from_node="begin", to_node="sub"), _StaticEdge(from_node="sub", to_node="end")],
-        max_iterations=10, harness_id=None,
+        max_iterations=10,
     )
 
 

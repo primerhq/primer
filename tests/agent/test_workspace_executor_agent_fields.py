@@ -43,7 +43,6 @@ def _non_default_agent() -> Agent:
         use_workspace_instructions=False,
         response_format={"type": "object", "properties": {"x": {"type": "string"}}},
         tts_voice="alloy",
-        harness_id="harness-1",
         access=Access(owners=["u-1"], grants={"u-2": "read"}),
     )
 

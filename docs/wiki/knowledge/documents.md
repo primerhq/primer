@@ -13,7 +13,7 @@ A document is a node in a collection's tree, addressed by its slug path within t
 - The `system` tools are the older, row-level family. `system__put_document` upserts a body at a path; `system__create_document` makes an empty node (put the text in afterwards with `put_document`, or create it with its body in one call using `put_document` alone); `system__update_document` changes only `title` and `meta` by id; `system__move_document` takes `from` and `to` paths; `system__delete_document` removes one node by id.
 - The body lives in the content store, keyed by the document, not in `meta`. Do not store content in `meta`, and do not expect a read to find it there. A document with no content row genuinely has no body.
 - A write indexes the document when the collection has search on: best effort, after the body is stored. A store failure does not fail the write; the document stays stored but unsearchable until it is indexed. A dimension mismatch is the exception, and it is refused (see [collections](knowledge/collections)).
-- A harness-managed document (its `harness_id` set) and any document of a system collection cannot be written: the writes answer `type=conflict` (the harness manages it; change it through the harness) or `type=forbidden` (the collection is read-only).
+- A document of a system collection cannot be written: the writes answer `type=forbidden` (the collection is read-only).
 
 ## How to
 Write a note under a new branch:
@@ -105,10 +105,10 @@ Reference: [`system__delete_document`](reference/tools/system/delete_document)
 Reference: [`system__move_document`](reference/tools/system/move_document)
 
 ## Gotchas
-- `system__create_document` ignores an `id` you send; the service assigns it. `path` must equal the parent's path plus the slug (or just the slug at the root), and `harness_id` cannot be set through the tool.
+- `system__create_document` ignores an `id` you send; the service assigns it. `path` must equal the parent's path plus the slug (or just the slug at the root).
 - Deleting a node with children needs `recursive` (the `collections` tool) or the children deleted first (the `system` tool refuses the node).
 - Writing to an existing path replaces that document: the path is the document's identity and a natural idempotency key for `system__put_document`.
-- A harness-managed document answers `type=conflict` on every write, and a system collection answers `type=forbidden`; there is no way around it but the platform.
+- A system collection answers `type=forbidden` on every write; there is no way around it but the platform.
 - The body never goes in `meta`; `meta` is for filtering and display only.
 
 ## Related

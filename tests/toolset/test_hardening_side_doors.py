@@ -4,7 +4,7 @@ A toolset, a workspace template and a channel are owned rows (access spec 6.1): 
 calling or describing a toolset's tools and reading its sign-in status, for materialising a workspace from a template,
 and for binding a workspace's replies to a channel. These tools asked the row nothing, so a user holding no level on a
 private row could still read or act on it, and the template update and delete tools answered the guards' refusals before
-the access check, naming what an unreadable row holds (a reserved id, a managing harness). A row the caller holds no
+the access check, naming what an unreadable row holds (a reserved id, say). A row the caller holds no
 level on now answers exactly like a missing id (spec 6.2, 9).
 
 Each exploit runs three ways: user B (a full user holding no level) is refused like a missing id, B may act once the

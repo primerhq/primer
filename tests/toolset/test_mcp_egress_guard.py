@@ -203,7 +203,7 @@ async def test_the_registry_guards_a_toolset_no_admin_authored():
 async def test_the_registry_trusts_a_toolset_an_enabled_admin_owns_and_one_with_no_owner():
     assert await _registry_guard(["u-admin"], {"u-admin": "admin"}) is False
     assert await _registry_guard(["u-user", "u-admin"], {"u-user": "user", "u-admin": "admin"}) is False
-    assert await _registry_guard([], {}) is False, "a platform-seeded or harness-installed row has no owner: admin-only to write"
+    assert await _registry_guard([], {}) is False, "a platform-seeded row has no owner: admin-only to write"
 
 
 async def test_the_registry_guards_a_toolset_whose_admin_owner_is_disabled_or_demoted():

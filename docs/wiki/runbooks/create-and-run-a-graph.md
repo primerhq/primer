@@ -169,7 +169,7 @@ For nested invocation, verify the actual `output` tool result and the parent ses
 | approval_required, approval-required or yielded approval | a session parks and a person decides; MCP without a park surface refuses the gated call; do not retry or invoke a second run |
 | not-found or forbidden | absent/unreadable reference, access level, role or profile/toolset use; check the named precondition with its owner |
 | validation-error | invalid shape, topology, Begin input or a draft that is not runnable; correct the named contract before a new intentional write/run |
-| conflict | duplicate id, harness-managed row or `in_use_by` graph/session/subscription references; remove intended references, never bypass the guard |
+| conflict | duplicate id or `in_use_by` graph/session/subscription references; remove intended references, never bypass the guard |
 | template_error or begin_input_invalid | the input/template contract disagrees; use `initial_input`, exact keys and the stored schema |
 | max_iterations_exceeded, tool_turn_cap or failed | the run did not complete; inspect session error/ended detail and report the cause |
 | bad-request | nested invocation has no workspace-session context, a missing graph or excessive invocation depth; use the supported execution mode |

@@ -73,7 +73,7 @@ def _workspace_session() -> Any:
 
 def _graph(tool_id: str, arguments: dict) -> Graph:
     return Graph.model_construct(
-        id="g-inner", description="begin -> tool -> end", max_iterations=5, harness_id=None,
+        id="g-inner", description="begin -> tool -> end", max_iterations=5,
         nodes=[_BeginNode(id="begin"), _ToolCallNode(id="tool", tool_id=tool_id, arguments=arguments), _EndNode(id="end", output_template="{{ nodes.tool.text }}")],
         edges=[_StaticEdge(from_node="begin", to_node="tool"), _StaticEdge(from_node="tool", to_node="end")],
     )
@@ -286,7 +286,7 @@ async def _park_yield(executor: WorkspaceGraphExecutor) -> tuple[dict, Any, Yiel
 
 def _fanout_graph(tool_id: str) -> Graph:
     return Graph.model_construct(
-        id="g-fan", description="a fan-out of two ToolCall nodes", max_iterations=10, harness_id=None,
+        id="g-fan", description="a fan-out of two ToolCall nodes", max_iterations=10,
         nodes=[
             _BeginNode(id="begin"),
             _FanOutNode(id="fan", specs=[FanOutSpec(kind="broadcast", target_node_id="tool", count=2)]),
