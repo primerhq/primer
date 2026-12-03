@@ -27,9 +27,11 @@ from primer.toolset.core_kit import CORE_KIT_TOOLS
 from primer.toolset.tool_catalog import collect_tool_entries
 
 # Pinned at implementation (head of feat/tools-universal-m5):
-# measured meta_bytes = 1316, kit_bytes = 6447.
+# measured meta_bytes = 1316, kit_bytes = 6447. Re-measured after
+# ask_user gained choices, multiple and allow_other: kit_bytes = 8722
+# (meta_bytes unchanged).
 META_BUDGET = 1792  # ceil(1316 * 1.2 / 256) * 256
-KIT_BUDGET = 7936  # ceil(6447 * 1.2 / 256) * 256
+KIT_BUDGET = 10496  # ceil(8722 * 1.2 / 256) * 256
 KIT_FLOOR = 2048
 META_TOOL_NAMES = ("list_tools", "find_tools", "call_tool")
 
