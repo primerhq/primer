@@ -265,6 +265,48 @@ async def run_engine_trigger(pool: "WorkerPool", engine_lease: "ClaimLease") -> 
         await pool._release_lease(engine_lease, outcome)
 
 
+async def run_engine_collection_sync(pool: "WorkerPool", engine_lease: "ClaimLease") -> None:
+    """Handle a COLLECTION_SYNC claim: one scheduled sync of a git-backed collection (spec 3.2).
+
+    The claim is the single flight (the adapter's eligibility + the lease), so one worker runs each due sync. The sync
+    engine applies the repository tree to the collection's document tree. A sync that raises leaves the previous
+    documents in place (spec 3.2) and is released as a failure: the adapter's ``on_release`` re-arms ``next_fire_at``
+    one refresh period either way, so a broken collection is retried on its next tick, not looped. A claim that lands
+    on a deleted or source-less row drops its lease: there is nothing left to re-arm.
+    """
+    from primer.int.claim import ReleaseOutcome
+    from primer.knowledge.git_source import GitCollectionSyncer, default_cache_root
+    from primer.knowledge.indexing import make_document_indexer, make_document_path_rewriter, make_document_unindexer
+    from primer.knowledge.tree import DocumentTreeService
+    from primer.model.collection import Collection
+
+    coll = await pool._storage.get_storage(Collection).get(engine_lease.entity_id)
+    if coll is None or coll.source is None:
+        await pool._release_lease(engine_lease, ReleaseOutcome(success=True, drop_lease=True))
+        return
+
+    tree = DocumentTreeService(
+        pool._storage,
+        indexer=make_document_indexer(
+            storage_provider=pool._storage, provider_registry=pool._provider_registry, semantic_search_registry=pool._semantic_search_registry,
+        ),
+        unindexer=make_document_unindexer(storage_provider=pool._storage, semantic_search_registry=pool._semantic_search_registry),
+        path_rewriter=make_document_path_rewriter(storage_provider=pool._storage, semantic_search_registry=pool._semantic_search_registry),
+    )
+    syncer = GitCollectionSyncer(
+        pool._storage, tree,
+        cache_root=default_cache_root(),
+        secret_provider=pool._secret_provider,
+    )
+    success = False
+    try:
+        await syncer.sync(engine_lease.entity_id)
+        success = True
+    except Exception:
+        logger.exception("engine collection sync for %s raised", engine_lease.entity_id)
+    await pool._release_lease(engine_lease, ReleaseOutcome(success=success, drop_lease=False))
+
+
 # ---- the TOOL_CALL executor (BPF wave 1; spec: A2 analysis section 6(a)) ---------
 
 # The global yield cap a task gate falls back to when the yielding tool named no

@@ -53,9 +53,11 @@ class ClaimEngineFactory:
         terminal-error write) so callers that only exercise the
         trigger adapter don't need one.
         """
+        from primer.claim.adapters.collection_sync import CollectionSyncClaimAdapter
         from primer.model.workspace_session import WorkspaceSession
         from primer.model.tool_call_task import ToolCallTask
         from primer.model.trigger import Trigger
+        from primer.model.collection import Collection
 
         adapters = {
             ClaimKind.SESSION: SessionClaimAdapter(
@@ -69,6 +71,9 @@ class ClaimEngineFactory:
             ClaimKind.TOOL_CALL: ToolCallClaimAdapter(
                 task_storage=storage_provider.get_storage(ToolCallTask),
                 session_storage=storage_provider.get_storage(WorkspaceSession),
+            ),
+            ClaimKind.COLLECTION_SYNC: CollectionSyncClaimAdapter(
+                storage=storage_provider.get_storage(Collection),
             ),
         }
 

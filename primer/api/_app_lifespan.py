@@ -1045,6 +1045,7 @@ def _make_lifespan(config: AppConfig):
                 channel_dispatcher=channel_dispatcher,
                 event_bus=event_bus,
                 artifact_storage_registry=artifact_storage_registry,
+                secret_provider=secret_provider,
                 engine=claim_engine,
             )
             logger.info("lifespan: worker_pool.start() begin")

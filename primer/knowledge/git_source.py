@@ -31,12 +31,14 @@ from pathlib import Path
 from typing import Any
 
 from primer.int.secret_provider import SecretProvider
+from primer.knowledge import git_forge
 from primer.knowledge.importer import slugify_segment
+from primer.knowledge.row_writes import sync_writes_flag, sync_writes_flag_reset
 from primer.knowledge.tree import DocumentTreeService
 from primer.model.collection import (
     Collection, CollectionSource, Document, _utcnow,
 )
-from primer.model.except_ import BadRequestError, NotFoundError, ProviderError
+from primer.model.except_ import BadRequestError, ConflictError, NotFoundError, ProviderError
 from primer.model.storage import OffsetPage
 from primer.storage.q import Q
 from primer.workspace.local.tools._common import _curated_subprocess_env
@@ -61,6 +63,23 @@ class SyncReport:
         self.updated: list[str] = []
         self.deleted: list[str] = []
         self.skipped: list[str] = []
+
+
+class PushReport:
+    """What one push did (spec 3.4). ``commit`` is the sha that landed (None when there was nothing to push);
+    ``branch`` the head branch for ``pull_request``; ``pr`` the opened request; ``manual`` a note for the
+    forges this release does not open requests through."""
+
+    def __init__(self) -> None:
+        self.commit: str | None = None
+        self.branch: str | None = None
+        self.pr: dict[str, str] | None = None
+        self.manual: str | None = None
+
+
+def default_cache_root() -> Path:
+    """The per-collection git cache under the server's data dir (spec 3.2): one directory per collection id."""
+    return Path("~/.primer").expanduser() / "git-collections"
 
 
 @dataclass
@@ -118,7 +137,11 @@ def _redact(message: str, secrets: list[str]) -> str:
 
 
 class GitCollectionSyncer:
-    """Syncs git-backed collections into their document tree."""
+    """Syncs git-backed collections into their document tree, and pushes pending documents back (spec 3.2, 3.4).
+
+    Both directions act on the same per-collection cache repo, so the git plumbing
+    (credentials, the curated subprocess env, the pinned branch) is shared.
+    """
 
     def __init__(
         self,
@@ -127,6 +150,7 @@ class GitCollectionSyncer:
         *,
         cache_root: Path,
         secret_provider: SecretProvider | None = None,
+        forge_client: Any | None = None,
         subprocess_timeout_seconds: float = 120.0,
     ) -> None:
         self._sp = storage_provider
@@ -136,6 +160,9 @@ class GitCollectionSyncer:
         self._tree = tree
         self._cache_root = Path(cache_root)
         self._secrets = secret_provider
+        # The forge transport for ``pull_request`` pushes (the GitHub API); None = a real
+        # httpx client. Tests inject a recorder.
+        self._forge_client = forge_client
         self._timeout = subprocess_timeout_seconds
 
     # ---- public ----------------------------------------------------------
@@ -158,6 +185,7 @@ class GitCollectionSyncer:
 
         secrets: list[str] = []
         await self._set_state(collection_id, status="syncing", error=None)
+        flag = sync_writes_flag()  # the apply below is the remote's writes, not local edits (spec 3.4)
         try:
             token = await self._resolve_secret(source, secrets)
             commit = await self._clone_or_fetch(source, collection_id, token)
@@ -174,6 +202,8 @@ class GitCollectionSyncer:
                 # the resolved secret made it into the message: report the redacted one only
                 raise type(exc)(message) from None
             raise
+        finally:
+            sync_writes_flag_reset(flag)
         await self._set_state(
             collection_id,
             status="idle",
@@ -187,6 +217,173 @@ class GitCollectionSyncer:
             len(report.deleted), report.commit[:12],
         )
         return report
+
+    # ---- push (spec 3.4) -------------------------------------------------
+
+    async def push(self, collection_id: str, message: str | None = None) -> PushReport:
+        """Commit the pending documents of a writable collection and push them (spec 3.4).
+
+        The pending set is RECOMPUTED from the documents and the cache repo -- the
+        ``pending_changes`` counter is a badge, this diff is the truth. ``direct`` lands one
+        commit on ``branch``; a non-fast-forward is a :class:`ConflictError` that asks for a
+        sync first, never a force. ``pull_request`` pushes ``primer/<collection id>/<timestamp>``
+        and opens the request through the forge (GitHub in this release, the token from the
+        same secret; other forges get the branch and a note to open the request by hand).
+        After a successful push the next sync reconciles the documents with the remote.
+        """
+        coll = await self._colls.get(collection_id)
+        if coll is None:
+            raise NotFoundError(f"collection {collection_id!r} not found")
+        source = coll.source
+        if source is None:
+            raise BadRequestError(f"collection {collection_id!r} has no source to push")
+        if not source.writable:
+            raise BadRequestError(f"collection {collection_id!r} is not writable")
+        repo_dir = self._cache_root / collection_id
+        if not (repo_dir / ".git").exists():
+            raise ConflictError(f"collection {collection_id!r} has no synced cache; sync it before pushing")
+        branch = source.branch or await self._pinned_branch(repo_dir)
+
+        secrets: list[str] = []
+        try:
+            token = await self._resolve_secret(source, secrets)
+            plan = await self._pending_plan(coll, source, repo_dir)
+            if not plan:
+                return PushReport()
+            commit_message = message or f"{len(plan)} local document change(s) in {collection_id}"
+            for rel, body in plan.items():
+                path = repo_dir / rel
+                if body is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(body, encoding="utf-8")
+            await self._git(str(repo_dir), ("add", "-A"))
+            await self._git(str(repo_dir), ("commit", "-m", commit_message))
+            out, _ = await self._git(str(repo_dir), ("rev-parse", "HEAD"))
+            commit = out.strip()
+            # The network commands (fetch/push) take the one-shot credential env; the temp
+            # files (askpass script / ssh key) are deleted after, as the sync path does.
+            temp_files: list[Path] = []
+            env_extra = self._credential_env(token, temp_files)
+            try:
+                report = PushReport()
+                if source.push_mode == "pull_request":
+                    head = f"primer/{collection_id}/{_utcnow().strftime('%Y%m%dT%H%M%SZ')}"
+                    await self._git(str(repo_dir), ("push", "origin", f"HEAD:{head}"), env_extra)
+                    report.branch = head
+                    repo = git_forge.github_repo(source.url)
+                    if repo is not None and token is not None:
+                        report.pr = await git_forge.open_github_pr(
+                            repo[0], repo[1], base=branch, head=head,
+                            title=commit_message, token=token, client=self._forge_client,
+                        )
+                    elif repo is not None:
+                        report.manual = f"pushed branch {head} against {branch}; no secret is configured, open the pull request by hand"
+                    else:
+                        report.manual = f"pushed branch {head} against {branch}; open the pull request by hand"
+                else:
+                    await self._check_fast_forward(repo_dir, branch, env_extra)
+                    await self._git(str(repo_dir), ("push", "origin", f"HEAD:{branch}"), env_extra)
+            finally:
+                for p in temp_files:
+                    try:
+                        os.unlink(p)
+                    except FileNotFoundError:
+                        pass
+            await self._reset_pending(collection_id)
+            report.commit = commit
+            logger.info(
+                "git push for collection %s: %s (%s)", collection_id, commit[:12], source.push_mode or "direct",
+            )
+            return report
+        except Exception as exc:
+            message = _redact(str(exc), secrets)
+            logger.warning("git push for collection %s failed: %s", collection_id, message)
+            if message != str(exc):
+                # the resolved secret made it into the message: report the redacted one only
+                raise type(exc)(message) from None
+            raise
+
+    async def _check_fast_forward(self, repo_dir: Path, branch: str, env_extra: dict[str, str]) -> None:
+        """Fetch ``branch`` and refuse when the remote tip is not in our history: a non-fast-forward is a
+        conflict that asks for a sync first, never a force push (spec 3.4)."""
+        await self._git(str(repo_dir), ("fetch", "origin", branch), env_extra)
+        base, _ = await self._git(str(repo_dir), ("merge-base", "HEAD", "FETCH_HEAD"))
+        tip, _ = await self._git(str(repo_dir), ("rev-parse", "FETCH_HEAD"))
+        if base.strip() != tip.strip():
+            raise ConflictError(
+                f"the remote branch {branch!r} has moved since the last sync; sync the collection before pushing"
+            )
+
+    async def _pending_plan(self, coll: Collection, source: CollectionSource, repo_dir: Path) -> dict[str, str | None]:
+        """The authoritative pending set: repo-relative file path -> new body (None = delete).
+
+        The collection's documents diffed against the cache repo's working tree (the last synced
+        state): a mirrored document maps to its ``meta.git.path`` file, a local document to
+        ``subdir + path + '.md'``, and a repo file no document maps to is a delete. Directory
+        nodes the sync created (empty body, no ``meta.git``, has children) map to no file.
+        """
+        docs = await self._current_documents(collection_id=coll.id)
+        parent_ids = {d.parent_id for d in docs.values()}
+        plan: dict[str, str | None] = {}
+        for doc in docs.values():
+            body = await self._content.get(doc.id) or ""
+            if self._is_directory_node(doc, parent_ids, body):
+                continue
+            git_meta = (doc.meta or {}).get("git")
+            rel = git_meta["path"] if git_meta and git_meta.get("path") else (
+                (f"{source.subdir}/{doc.path}" if source.subdir else doc.path) + ".md"
+            )
+            if self._read_file(repo_dir, rel) != body:
+                plan[rel] = body
+        prefix = f"{source.subdir}/" if source.subdir else ""
+        for rel in self._iter_files(repo_dir, prefix, source.include):
+            doc_path = _document_path(rel[len(prefix):])
+            if doc_path is not None and doc_path not in docs:
+                plan[rel] = None
+        return plan
+
+    @staticmethod
+    def _is_directory_node(doc: Document, parent_ids: set[str | None], body: str) -> bool:
+        """A node the sync created for a directory: it maps to no file. A user document with the same shape
+        (an empty page that gained children) is skipped the same way.
+        shortcut: an empty document WITH children is never materialised on push; its children and the
+        directory node itself survive a round-trip sync, so nothing content-bearing is lost.
+        """
+        return doc.id in parent_ids and not (doc.meta or {}).get("git") and body == ""
+
+    @staticmethod
+    def _read_file(repo_dir: Path, rel: str) -> str | None:
+        try:
+            return (repo_dir / rel).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return None
+
+    @staticmethod
+    def _iter_files(repo_dir: Path, prefix: str, include: list[str]) -> list[str]:
+        """Every working-tree file below ``prefix`` matching an include glob (the sync's document set)."""
+        out: list[str] = []
+        for root, dirs, files in os.walk(repo_dir):
+            dirs[:] = [d for d in dirs if d != ".git"]
+            for name in files:
+                rel = Path(root).relative_to(repo_dir).as_posix() + "/" + name
+                if not rel.startswith(prefix):
+                    continue
+                if any(_glob_match(p, rel[len(prefix):]) for p in include):
+                    out.append(rel)
+        return out
+
+    async def _reset_pending(self, collection_id: str) -> None:
+        """A push landed: the authoritative pending set is empty now."""
+        fresh = await self._colls.get(collection_id)
+        if fresh is None or fresh.source is None or fresh.source.state.pending_changes == 0:
+            return
+        await self._colls.patch_if(
+            collection_id, None,
+            where={("access", "rev"): [fresh.access.rev]},
+            set_paths={("source", "state", "pending_changes"): 0},
+        )
 
     # ---- secrets ---------------------------------------------------------
 
@@ -484,4 +681,4 @@ class GitCollectionSyncer:
             )
 
 
-__all__ = ["GitCollectionSyncer", "SyncReport"]
+__all__ = ["GitCollectionSyncer", "PushReport", "SyncReport", "default_cache_root"]

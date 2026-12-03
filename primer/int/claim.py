@@ -11,6 +11,7 @@ class ClaimKind(StrEnum):
     SESSION = "session"
     TRIGGER = "trigger"
     TOOL_CALL = "tool_call"
+    COLLECTION_SYNC = "collection_sync"
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,387 @@
+"""Write-back for git-backed collections (spec 3.4): ``pending_changes``, direct push and pull request.
+
+A local bare repository created in the test plays the remote. The pull-request tests point
+``source.url`` at the bare repo and stand in for the GitHub remote by patching
+``git_forge.github_repo``; the forge HTTP is a fake client recording every request, so the
+token-never-leaks assertions (URL, JSON body, argv, logs) run against the real code path.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import pytest_asyncio
+from pydantic import SecretStr
+
+from primer.int.secret_provider import SecretProvider
+from primer.knowledge.document_service import DocumentService
+from primer.knowledge.git_source import GitCollectionSyncer
+from primer.knowledge.tree import DocumentTreeService
+from primer.model.access import Access
+from primer.model.collection import Collection, CollectionSource
+from primer.model.except_ import BadRequestError, ConflictError
+from primer.model.provider import (
+    SqliteConfig, StorageProviderConfig, StorageProviderType,
+)
+from primer.storage.factory import StorageProviderFactory
+
+TOKEN = "ghp_supersecret123"
+CID = "collection-git1"
+PR_CID = "collection-git2"
+TOKEN_CID = "collection-git3"
+
+_GIT_ENV = {
+    "PATH": os.environ["PATH"],
+    "HOME": os.devnull,
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_SYSTEM": os.devnull,
+    "GIT_AUTHOR_NAME": "tester",
+    "GIT_AUTHOR_EMAIL": "t@example.com",
+    "GIT_COMMITTER_NAME": "tester",
+    "GIT_COMMITTER_EMAIL": "t@example.com",
+}
+
+
+def _git(cwd: Path, *args: str) -> str:
+    proc = subprocess.run(
+        ["git", "-C", str(cwd), *args],
+        check=True, capture_output=True, text=True, env=_GIT_ENV,
+    )
+    return proc.stdout.strip()
+
+
+def _blob(cwd: Path, ref: str) -> str:
+    """A blob's exact bytes as text (no strip: content assertions compare the full body)."""
+    proc = subprocess.run(
+        ["git", "-C", str(cwd), "show", ref],
+        check=True, capture_output=True, text=True, env=_GIT_ENV,
+    )
+    return proc.stdout
+
+
+def _make_bare(tmp_path: Path) -> tuple[Path, Path]:
+    """A working repo pushed to a bare 'origin'; returns (work, bare)."""
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    work = tmp_path / "work"
+    bare = tmp_path / "origin.git"
+    _git(tmp_path, "init", "-q", str(work))
+    _git(work, "checkout", "-q", "-b", "main")
+    (work / "readme.md").write_text("readme v1\n")
+    (work / "docs").mkdir()
+    (work / "docs" / "guide.md").write_text("# guide v1\n")
+    (work / "notes.txt").write_text("plain text\n")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-q", "-m", "initial")
+    _git(tmp_path, "init", "--bare", "-q", "--initial-branch=main", str(bare))
+    _git(work, "remote", "add", "origin", str(bare))
+    _git(work, "push", "-q", "origin", "main")
+    return work, bare
+
+
+def _commit_and_push(work: Path) -> None:
+    _git(work, "add", "-A")
+    _git(work, "commit", "-q", "-m", "remote change")
+    _git(work, "push", "-q", "origin", "main")
+
+
+class _FakeSecrets(SecretProvider):
+    def __init__(self, secrets: dict[str, SecretStr]) -> None:
+        self._secrets = secrets
+
+    async def initialize(self) -> None:
+        return None
+
+    async def aclose(self) -> None:
+        return None
+
+    async def get_secret(self, name: str) -> SecretStr | None:
+        return self._secrets.get(name)
+
+
+class _FakeForge:
+    """httpx stand-in: records each request and answers like the GitHub API."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    async def post(self, url: str, *, json: dict | None = None,
+                   headers: dict | None = None, **_: object) -> "_FakeResponse":
+        self.calls.append({"url": url, "json": json, "headers": headers or {}})
+        return _FakeResponse()
+
+
+class _FakeResponse:
+    status_code = 201
+
+    def raise_for_status(self) -> None:
+        return None
+
+    def json(self) -> dict:
+        return {"number": 7, "html_url": "https://github.com/acme/wiki/pull/7"}
+
+
+def _spy_spawn(monkeypatch, captured: list[dict]) -> None:
+    real = asyncio.create_subprocess_exec
+
+    async def spy(*args, **kwargs):
+        env = dict(kwargs.get("env") or {})
+        captured.append({"args": list(args), "env": env})
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spy)
+
+
+@pytest_asyncio.fixture
+async def env(tmp_path):
+    cfg = StorageProviderConfig(
+        provider=StorageProviderType.SQLITE,
+        config=SqliteConfig(path=tmp_path / "t.sqlite"),
+    )
+    provider = StorageProviderFactory.create(cfg)
+    await provider.initialize()
+    await provider.get_content_store().ensure_schema()
+    tree = DocumentTreeService(provider)
+    work, bare = _make_bare(tmp_path / "origin")
+    coll = Collection(
+        id=CID,
+        description="git-backed",
+        access=Access.owned_by("u1"),
+        source=CollectionSource(
+            kind="git", url=str(bare), branch="main", refresh_minutes=30,
+            writable=True, push_mode="direct",
+        ),
+    )
+    await provider.get_storage(Collection).create(coll)
+    cache = tmp_path / "cache"
+    yield SimpleNamespace(
+        provider=provider, tree=tree, coll=coll, work=work, bare=bare, cache=cache,
+        syncer=GitCollectionSyncer(provider, tree, cache_root=cache),
+    )
+    await provider.aclose()
+
+
+async def _pending(provider, collection_id: str) -> int:
+    coll = await provider.get_storage(Collection).get(collection_id)
+    return coll.source.state.pending_changes
+
+
+# ---------------------------------------------------------------------------
+# pending_changes bookkeeping
+# ---------------------------------------------------------------------------
+
+
+async def test_user_writes_mark_pending_changes(env):
+    """Every user write to a writable git collection is one local edit not yet pushed (spec 3.4)."""
+    await env.syncer.sync(CID)  # readme, docs/guide
+    assert await _pending(env.provider, CID) == 0
+
+    await env.tree.create(collection_id=CID, parent="docs", slug="new", body="fresh\n")
+    assert await _pending(env.provider, CID) == 1
+    await env.tree.update(collection_id=CID, path="readme", body="readme v2\n")
+    assert await _pending(env.provider, CID) == 2
+    await env.tree.move(collection_id=CID, path="docs/guide", new_parent="", new_slug="guide")
+    assert await _pending(env.provider, CID) == 3
+    await env.tree.delete(collection_id=CID, path="docs/new")
+    assert await _pending(env.provider, CID) == 2
+
+    docs = DocumentService(env.provider)
+    await docs.upsert(collection_id=CID, path="via-doc-service", content="x\n")
+    assert await _pending(env.provider, CID) == 3
+    await docs.delete(collection_id=CID, path="via-doc-service")
+    assert await _pending(env.provider, CID) == 2
+
+
+async def test_sync_writes_do_not_mark_pending_changes(env):
+    """The sync engine's own tree writes are not local edits: a failed-or-successful sync never bumps the counter."""
+    await env.syncer.sync(CID)
+    (env.work / "docs" / "second.md").write_text("# second\n")
+    _commit_and_push(env.work)
+
+    report = await env.syncer.sync(CID)
+
+    assert "docs/second" in report.created
+    assert await _pending(env.provider, CID) == 0
+
+
+# ---------------------------------------------------------------------------
+# push, direct mode
+# ---------------------------------------------------------------------------
+
+
+async def test_push_direct_lands_one_commit_on_the_branch(env):
+    await env.syncer.sync(CID)
+    await env.tree.update(collection_id=CID, path="readme", body="edited by the collection\n")
+    assert await _pending(env.provider, CID) == 1
+    before = _git(env.bare, "rev-parse", "main")
+
+    report = await env.syncer.push(CID, message="edit readme")
+
+    assert report.commit is not None and report.commit != before
+    assert _git(env.bare, "rev-parse", "main") == report.commit
+    assert _blob(env.bare, "main:readme.md") == "edited by the collection\n"
+    assert _git(env.bare, "log", "-1", "--format=%s") == "edit readme"
+    assert "docs/guide.md" in _git(env.bare, "ls-tree", "-r", "--name-only", "main")
+    assert await _pending(env.provider, CID) == 0
+
+
+async def test_push_direct_non_fast_forward_is_a_conflict_that_does_not_force(env):
+    await env.syncer.sync(CID)
+    await env.tree.update(collection_id=CID, path="readme", body="local edit\n")
+    (env.work / "docs" / "upstream.md").write_text("from upstream\n")  # the remote moves meanwhile
+    _commit_and_push(env.work)
+    remote_tip = _git(env.bare, "rev-parse", "main")
+
+    with pytest.raises(ConflictError, match="sync"):
+        await env.syncer.push(CID)
+
+    assert _git(env.bare, "rev-parse", "main") == remote_tip, "a non-fast-forward push must never force"
+    assert await _pending(env.provider, CID) == 1, "the local edit stays pending"
+    res = await env.tree.resolve(collection_id=CID, path="readme")
+    body = await env.provider.get_content_store().get(res.id)
+    assert body == "local edit\n", "the local document is untouched"
+
+
+async def test_push_direct_with_nothing_pending_is_a_noop(env):
+    before = _git(env.bare, "rev-parse", "main")
+    await env.syncer.sync(CID)
+
+    report = await env.syncer.push(CID)
+
+    assert report.commit is None
+    assert _git(env.bare, "rev-parse", "main") == before
+
+
+async def test_push_without_a_prior_sync_is_a_conflict(env):
+    with pytest.raises(ConflictError, match="sync"):
+        await env.syncer.push(CID)
+
+
+async def test_push_refuses_a_read_only_collection(env):
+    coll = Collection(
+        id="collection-ro", description="read-only", access=Access.owned_by("u1"),
+        source=CollectionSource(kind="git", url=str(env.bare), branch="main", refresh_minutes=30),
+    )
+    await env.provider.get_storage(Collection).create(coll)
+
+    with pytest.raises(BadRequestError, match="not writable"):
+        await env.syncer.push("collection-ro")
+
+
+# ---------------------------------------------------------------------------
+# push, pull_request mode
+# ---------------------------------------------------------------------------
+
+
+async def test_push_pull_request_pushes_branch_and_opens_the_pr_via_the_forge(env, monkeypatch):
+    monkeypatch.setattr("primer.knowledge.git_forge.github_repo", lambda url: ("acme", "wiki"))
+    coll = Collection(
+        id=PR_CID, description="git-backed", access=Access.owned_by("u1"),
+        source=CollectionSource(
+            kind="git", url=str(env.bare), branch="main", refresh_minutes=30,
+            writable=True, push_mode="pull_request", secret_id="gh-token",
+        ),
+    )
+    await env.provider.get_storage(Collection).create(coll)
+    secrets = _FakeSecrets({"gh-token": SecretStr(TOKEN)})
+    forge = _FakeForge()
+    syncer = GitCollectionSyncer(env.provider, env.tree, cache_root=env.cache,
+                                 secret_provider=secrets, forge_client=forge)
+
+    await syncer.sync(PR_CID)
+    await env.tree.create(collection_id=PR_CID, parent="", slug="pr-doc", body="from the collection\n")
+    report = await syncer.push(PR_CID, message="Add pr-doc")
+
+    # the head branch landed on the remote, one commit ahead, with the new file
+    heads = [
+        line for line in _git(env.bare, "for-each-ref", "refs/heads/primer/", "--format=%(refname:short)").splitlines()
+        if line.startswith(f"primer/{PR_CID}/")
+    ]
+    assert len(heads) == 1
+    assert report.branch == heads[0] and heads[0].startswith(f"primer/{PR_CID}/")
+    assert _blob(env.bare, f"{heads[0]}:pr-doc.md") == "from the collection\n"
+    # main is untouched by a pull-request push
+    assert _git(env.bare, "rev-parse", "main") == _git(env.work, "rev-parse", "main")
+
+    # the forge got exactly one call: the right URL, payload, token only in the Authorization header
+    assert len(forge.calls) == 1
+    call = forge.calls[0]
+    assert call["url"] == "https://api.github.com/repos/acme/wiki/pulls"
+    assert call["json"] == {"base": "main", "head": heads[0], "title": "Add pr-doc"}
+    assert call["headers"]["Authorization"] == f"Bearer {TOKEN}"
+    assert TOKEN not in call["url"] and TOKEN not in json.dumps(call["json"])
+    assert report.pr == {"number": 7, "url": "https://github.com/acme/wiki/pull/7"}
+    assert await _pending(env.provider, PR_CID) == 0
+
+
+async def test_push_pull_request_on_a_non_github_remote_pushes_the_branch_and_says_open_by_hand(env):
+    coll = Collection(
+        id=PR_CID, description="git-backed", access=Access.owned_by("u1"),
+        source=CollectionSource(
+            kind="git", url=str(env.bare), branch="main", refresh_minutes=30,
+            writable=True, push_mode="pull_request",
+        ),
+    )
+    await env.provider.get_storage(Collection).create(coll)
+
+    await env.syncer.sync(PR_CID)
+    await env.tree.create(collection_id=PR_CID, parent="", slug="pr-doc", body="from the collection\n")
+    report = await env.syncer.push(PR_CID)
+
+    heads = [
+        line for line in _git(env.bare, "for-each-ref", "refs/heads/primer/", "--format=%(refname:short)").splitlines()
+        if line.startswith(f"primer/{PR_CID}/")
+    ]
+    assert len(heads) == 1 and report.branch == heads[0]
+    assert report.pr is None
+    assert report.manual is not None and report.branch in report.manual and "by hand" in report.manual
+    assert await _pending(env.provider, PR_CID) == 0
+
+
+# ---------------------------------------------------------------------------
+# secret safety on the push path
+# ---------------------------------------------------------------------------
+
+
+async def test_push_token_never_reaches_an_argv_or_a_log_line(env, monkeypatch, caplog):
+    captured: list[dict] = []
+    _spy_spawn(monkeypatch, captured)
+    coll = Collection(
+        id=TOKEN_CID, description="git-backed", access=Access.owned_by("u1"),
+        source=CollectionSource(
+            kind="git", url=str(env.bare), branch="main", refresh_minutes=30,
+            writable=True, push_mode="direct", secret_id="gh-token",
+        ),
+    )
+    await env.provider.get_storage(Collection).create(coll)
+    secrets = _FakeSecrets({"gh-token": SecretStr(TOKEN)})
+    syncer = GitCollectionSyncer(env.provider, env.tree, cache_root=env.cache, secret_provider=secrets)
+
+    with caplog.at_level(logging.DEBUG):
+        await syncer.sync(TOKEN_CID)
+        await env.tree.update(collection_id=TOKEN_CID, path="readme", body="touched\n")
+        report = await syncer.push(TOKEN_CID)
+
+    assert report.commit is not None
+    argv = " ".join(" ".join(a for a in c["args"] if isinstance(a, str)) for c in captured)
+    assert TOKEN not in argv, "the token must not reach a git argv"
+    assert TOKEN not in caplog.text, "the token must not reach a log line"
+    # the token does ride the one-shot credential env of the network commands (fetch, push)
+    cred = [c for c in captured if c["env"].get("PRIMER_GIT_ASKPASS_TOKEN")]
+    assert cred, "the network git commands need the credential env"
+    assert all(c["env"]["PRIMER_GIT_ASKPASS_TOKEN"] == TOKEN for c in cred)
+
+
+async def test_github_repo_parses_github_removes_only():
+    from primer.knowledge.git_forge import github_repo
+
+    assert github_repo("https://github.com/acme/wiki.git") == ("acme", "wiki")
+    assert github_repo("https://github.com/acme/wiki") == ("acme", "wiki")
+    assert github_repo("git@github.com:acme/wiki.git") == ("acme", "wiki")
+    assert github_repo("/tmp/origin.git") is None
+    assert github_repo("https://gitlab.com/acme/wiki.git") is None

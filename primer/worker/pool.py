@@ -129,6 +129,7 @@ class WorkerPool:
         channel_dispatcher=None,
         event_bus: "EventBus | None" = None,
         artifact_storage_registry: Any | None = None,
+        secret_provider: Any | None = None,
         engine: "ClaimEngine",
     ) -> None:
         self.config = config
@@ -151,6 +152,9 @@ class WorkerPool:
         self._channel_dispatcher = channel_dispatcher
         self._event_bus = event_bus
         self._artifact_storage_registry = artifact_storage_registry
+        # Optional SecretProvider for git-backed collection sync/push (spec 3.3): None means the git source runs
+        # with the server's own configuration (a source that names a secret answers a clear error instead).
+        self._secret_provider = secret_provider
         self._engine = engine
 
         self._worker_id: str = ""
@@ -358,6 +362,7 @@ class WorkerPool:
             ClaimKind.SESSION: self._run_engine_session,
             ClaimKind.TRIGGER: self._run_engine_trigger,
             ClaimKind.TOOL_CALL: self._run_engine_tool_call,
+            ClaimKind.COLLECTION_SYNC: self._run_engine_collection_sync,
         }
 
         # Engine path: one claim loop + one bus loop.
@@ -2164,6 +2169,9 @@ class WorkerPool:
 
     async def _run_engine_tool_call(self, engine_lease: ClaimLease) -> None:
         return await engine_handlers.run_engine_tool_call(self, engine_lease)
+
+    async def _run_engine_collection_sync(self, engine_lease: ClaimLease) -> None:
+        return await engine_handlers.run_engine_collection_sync(self, engine_lease)
 
     async def _cancel_loop(self) -> None:
         """Drain cancel notifications. When a sid arrives that this worker
