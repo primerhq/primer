@@ -110,13 +110,16 @@ The rules, in force for every doc:
   until their batch removes them). Passing both is a `ValueError` at build.
 - **Length.** A rendered description is at most 2000 characters, asserted per
   tool by the guard. Long tools crowd a bound agent's context; cut the
-  examples first, then the errors, never the purpose. Three
-  workspace-creation tools (`workspaces__create_workspace`,
-  `workspaces__create_workspace_template`,
-  `workspaces__update_workspace_template`) are the exception, at 3000: their
-  pinned provider notes (admin-only fields, placement, caps, env-name rule,
-  docker 503 rule) are what an agent needs to call them correctly, so the cap
-  bends rather than the facts.
+  examples first, then the errors, never the purpose. Five tools are the
+  exception, at 3000: the three workspace-creation tools
+  (`workspaces__create_workspace`, `workspaces__create_workspace_template`,
+  `workspaces__update_workspace_template`) with their pinned provider notes
+  (admin-only fields, placement, caps, env-name rule, docker 503 rule), and
+  the two peer-messaging tools (`workspaces__message_session`,
+  `workspaces__steer_workspace_session`), whose named `hop-limit` /
+  `rate-limited` refusals and the 8 default of `PRIMER_MAX_INVOCATION_DEPTH`
+  (the batch 1 review fix) pushed them over 2000: the pinned facts are what an
+  agent needs to call them correctly, so the cap bends rather than the facts.
 
 ## 5. The error types
 
@@ -137,6 +140,8 @@ per type on what it means to the agent:
 - `search-error`: the search backend failed while answering the query.
 - `not-implemented`: the operation exists in the vocabulary but is not implemented in this build.
 - `approval-required`: the call is approval-gated and parked for a decision, not failed.
+- `hop-limit`: the peer-message chain reached the hop bound (8 by default, the env-tuned `PRIMER_MAX_INVOCATION_DEPTH`); the answer says to reply without messaging another session.
+- `rate-limited`: the session already sent 20 messages in the last 10 minutes; the answer carries the retry time.
 - `route-tool-timeout`: the generated REST dispatch timed out.
 - `route-tool-app-unavailable`: the dispatch reached no application to run against.
 - `route-tool-recursion`: a generated route tool tried to dispatch itself.

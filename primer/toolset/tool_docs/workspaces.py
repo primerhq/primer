@@ -125,10 +125,10 @@ DOCS: dict[str, ToolDoc] = {
     "create_workspace_provider": ToolDoc(
         purpose="Create a new WorkspaceProvider.",
         when=(
-            "Use when registering a new workspace backend. The update operation is "
-            "intentionally absent: to change a provider's config, delete and "
-            "recreate. A new provider is private; its use grant is set through the "
-            "access tools. Admins only."
+            "Use when registering a new workspace backend; not for changing an "
+            "existing provider's config (use ``workspace_providers__update``). A "
+            "new provider is private; its use grant is set through the access "
+            "tools. Admins only."
         ),
         returns=(
             "the stored provider row. The body is the full WorkspaceProvider schema "
@@ -605,8 +605,9 @@ DOCS: dict[str, ToolDoc] = {
             "with [from session <your session id> (agent <your agent id>)], and the "
             "limits of message_session apply (not-found: a session in a workspace you "
             "hold no access to answers as an unknown id; forbidden (you hold less "
-            "than full access to the target's workspace), a chain of more than 8 "
-            "messages, more than 20 messages per 10 minutes, conflict). With no "
+            "than full access to the target's workspace), hop-limit (a chain of more "
+            "than 8 messages, 8 the default of PRIMER_MAX_INVOCATION_DEPTH), "
+            "rate-limited (more than 20 messages per 10 minutes), conflict). With no "
             "calling session the caller must hold full access to the workspace "
             "(type=forbidden), and a session an operator cancelled is refused "
             "(type=conflict)." + _ACCESS
@@ -617,6 +618,8 @@ DOCS: dict[str, ToolDoc] = {
             ToolErrorDoc(type="unavailable", meaning="the session engine is not wired in this deployment"),
             ToolErrorDoc(type="forbidden", meaning="you hold below full access on the named or the target's workspace"),
             ToolErrorDoc(type="not-found", meaning="no such session on the workspace, or you hold no access to the target's workspace"),
+            ToolErrorDoc(type="hop-limit", meaning="the peer-message chain reached the hop limit (8 by default, PRIMER_MAX_INVOCATION_DEPTH)"),
+            ToolErrorDoc(type="rate-limited", meaning="the session already sent 20 messages in the last 10 minutes; the answer carries the retry time"),
             ToolErrorDoc(type="conflict", meaning="an ended session cannot take a message, or the operator cancelled it"),
         ),
         examples=(
@@ -727,9 +730,10 @@ DOCS: dict[str, ToolDoc] = {
             "Refusals: bad-request (yourself), not-found (a session in a workspace "
             "you hold no access to answers exactly as an unknown id), "
             "forbidden (you hold less than full access to the session's workspace), "
-            "a chain of more than 8 messages, 20 per 10 minutes, conflict (mode if_idle "
-            "on a busy session, or an ended session that cannot reopen). Works only "
-            "inside a workspace session."
+            "hop-limit (a chain of more than 8 messages, 8 the default of "
+            "PRIMER_MAX_INVOCATION_DEPTH), rate-limited (20 per 10 minutes), "
+            "conflict (mode if_idle on a busy session, or an ended session that "
+            "cannot reopen). Works only inside a workspace session."
         ),
         returns=(
             "{message_id, session_id, workspace_id, delivery: \"woken\" or "
@@ -742,6 +746,8 @@ DOCS: dict[str, ToolDoc] = {
             ToolErrorDoc(type="bad-request", meaning="messaging yourself"),
             ToolErrorDoc(type="not-found", meaning="no such session, or you hold no access to its workspace"),
             ToolErrorDoc(type="forbidden", meaning="you hold less than full access to the target's workspace"),
+            ToolErrorDoc(type="hop-limit", meaning="the peer-message chain reached the hop limit (8 by default, PRIMER_MAX_INVOCATION_DEPTH)"),
+            ToolErrorDoc(type="rate-limited", meaning="the session already sent 20 messages in the last 10 minutes; the answer carries the retry time"),
             ToolErrorDoc(type="conflict", meaning="mode if_idle and the session is busy, or an ended session that cannot reopen"),
         ),
         examples=(

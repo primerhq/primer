@@ -54,6 +54,8 @@ KNOWN_ERROR_TYPES = frozenset({
     "search-error",
     "not-implemented",
     "approval-required",
+    "hop-limit",
+    "rate-limited",
     "route-tool-app-unavailable",
     "route-tool-recursion",
     "route-tool-invalid-path-argument",
@@ -63,14 +65,19 @@ KNOWN_ERROR_TYPES = frozenset({
     "route-tool-timeout",
 })
 
-# The three workspace-creation tools whose pinned provider notes (admin-only
-# fields, placement, caps, env-name rule, docker 503 rule) are what an agent
-# needs to call them correctly, so the cap bends rather than the facts: they
-# render longer than the 2000 default.
+# The tools whose pinned facts are what an agent needs to call them correctly,
+# so the cap bends rather than the facts: they render longer than the 2000
+# default. The three workspace-creation tools carry their provider notes
+# (admin-only fields, placement, caps, env-name rule, docker 503 rule); the
+# two peer-messaging tools carry the named hop-limit and rate-limited
+# refusals and the 8 default of PRIMER_MAX_INVOCATION_DEPTH (the batch 1
+# review fix pushed them over 2000; the facts stay).
 _LONG_DOC_CAPS = {
     "workspaces__create_workspace": 3000,
     "workspaces__create_workspace_template": 3000,
     "workspaces__update_workspace_template": 3000,
+    "workspaces__message_session": 3000,
+    "workspaces__steer_workspace_session": 3000,
 }
 
 # The MCP meta tools answer with fixed in-band codes instead; those join the

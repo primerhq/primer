@@ -424,8 +424,8 @@ async def test_the_messaging_tools_say_what_the_plan_says():
     assert flat(
         "Send a message to another session: an idle session starts its next turn with it, a busy one reads it at its next turn boundary."
     ) in flat(sending.description)
-    # The wording moved to the registry doc (description batch 1): the refusals the glossary has no type for
-    # (the 8-message chain, 20 per 10 minutes) are prose, not named types.
+    # The wording moved to the registry doc (description batch 1, and the batch 1 review fix): the refusals
+    # name the hop-limit and rate-limited types, and say the 8 is the default of PRIMER_MAX_INVOCATION_DEPTH.
     assert flat(
         "Use when another session's agent should act on something or learn a result; not for large outputs (write a file and send its path) "
         "and not to answer a session's ask_user (a message is never an answer). "
@@ -433,7 +433,8 @@ async def test_the_messaging_tools_say_what_the_plan_says():
         "A graph session gets the raw text and restarts its graph: the message is recorded in its transcript, but the graph never reads it "
         "(a run's input comes only from the stored graph_input). "
         "Refusals: bad-request (yourself), not-found (a session in a workspace you hold no access to answers exactly as an unknown id), "
-        "forbidden (you hold less than full access to the session's workspace), a chain of more than 8 messages, 20 per 10 minutes, "
+        "forbidden (you hold less than full access to the session's workspace), "
+        "hop-limit (a chain of more than 8 messages, 8 the default of PRIMER_MAX_INVOCATION_DEPTH), rate-limited (20 per 10 minutes), "
         "conflict (mode if_idle on a busy session, or an ended session that cannot reopen). Works only inside a workspace session."
     ) in flat(sending.description)
     assert sending.examples[0].args == {"session_id": "ses-2", "text": "The API spec is in docs/api.md; build the client against it."}
