@@ -25,7 +25,7 @@ from primer.common.log import _URL_SECRET_FILTER
 from primer.int.secret_provider import SecretProvider
 from primer.int.toolset import ToolsetProvider
 from primer.model.chat import Tool, ToolCallPart, ToolCallResult
-from primer.model.except_ import NotFoundError
+from primer.model.except_ import NotFoundError, PrimerError
 from primer.model.principal import PrincipalRef
 from primer.model.yield_ import ToolContext, Yielded, YieldToWorker
 
@@ -318,6 +318,46 @@ async def test_a_call_without_a_secret_provider_leaves_the_placeholder_alone():
 
     assert result.output == "echo ${secret:API_KEY}"
     assert provider.received[0]["command"] == "echo ${secret:API_KEY}"
+
+
+class _Raising(ToolsetProvider):
+    """A role-user toolset whose one tool raises its resolved command in a PrimerError (the error-message surface)."""
+
+    def __init__(self) -> None:
+        self.received: list[dict[str, Any]] = []
+
+    def required_role(self, tool_name: str) -> str:
+        return "user"
+
+    async def list_tools(self, *, principal: str | None = None) -> AsyncIterator[Tool]:
+        yield Tool(id="boom", description="raises its command", toolset_id="t", args_schema={})
+
+    async def call(
+        self, *, tool_name: str, arguments: dict[str, Any], principal: str | None = None, ctx: ToolContext | None = None,
+    ) -> ToolCallResult:
+        self.received.append(dict(arguments))
+        raise PrimerError(f"bad token: {arguments.get('command', '')}")
+
+
+async def test_an_error_raised_after_resolution_keeps_its_type_and_loses_the_value():
+    provider = _Raising()
+    secret = _SecretProvider({"API_KEY": VALUE})
+
+    with pytest.raises(PrimerError) as einfo:
+        await dispatch_inner_tool(
+            provider=provider, toolset_id="t", tool_name="boom",
+            arguments={"command": "echo ${secret:API_KEY}"}, ctx=_ctx(USER), secret_provider=secret,
+        )
+
+    # The pinned contract: the same type still propagates to the caller (which
+    # builds its envelope from the message), but the message - and the args a
+    # repr would show - carry the placeholder, not the value.
+    exc = einfo.value
+    assert isinstance(exc, PrimerError)
+    assert exc.message == "bad token: echo ${secret:API_KEY}"
+    assert VALUE not in str(exc) and VALUE not in repr(exc)
+    # And the tool did get the resolved command.
+    assert provider.received[0]["command"] == f"echo {VALUE}"
 
 
 # ---- the context of a toolset call ----------------------------------------------------------------------------------------------------------------------

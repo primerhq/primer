@@ -35,6 +35,7 @@ from primer.model.yield_ import ToolContext
 from primer.secret.placeholders import (
     SecretNotAvailableError,
     redact,
+    redact_exception_message,
     resolve_arguments,
     secret_redaction,
 )
@@ -138,12 +139,21 @@ async def dispatch_inner_tool(
         # (the log filter reads the in-flight set), and it is written back out
         # of the result before it answers.
         with secret_redaction([value for _name, value in used]) if used else nullcontext():
-            result = await provider.call(
-                tool_name=tool_name,
-                arguments=arguments,
-                principal=ctx.principal if ctx is not None else None,
-                ctx=ctx,
-            )
+            try:
+                result = await provider.call(
+                    tool_name=tool_name,
+                    arguments=arguments,
+                    principal=ctx.principal if ctx is not None else None,
+                    ctx=ctx,
+                )
+            except Exception as exc:
+                # A tool that raised after its arguments were resolved can carry a
+                # resolved value in its message: scrub it in place, so the exception
+                # keeps its type and its propagation and every envelope, log record
+                # or event the caller builds from it carries the placeholder (spec 2.4).
+                if used:
+                    redact_exception_message(exc, used)
+                raise
             if used and result.output:
                 result = result.model_copy(update={"output": redact(result.output, used)})
             return result

@@ -87,6 +87,12 @@ class _EchoProvider(ToolsetProvider):
             toolset_id="tset",
             args_schema={},
         )
+        yield Tool(
+            id="boom",
+            description="raises its command in a plain exception",
+            toolset_id="tset",
+            args_schema={},
+        )
 
     async def call(
         self, *, tool_name: str, arguments: dict, principal: str | None = None, ctx=None
@@ -98,6 +104,8 @@ class _EchoProvider(ToolsetProvider):
             return ToolCallResult(output=values[0] if values else "")
         if tool_name == "error_echo":
             raise PrimerError(f"boom: {command}")
+        if tool_name == "boom":
+            raise ValueError(f"bad token: {command}")
         return ToolCallResult(output=command)
 
 
@@ -205,6 +213,43 @@ async def test_an_error_echoing_the_resolved_command_is_redacted(
         assert VALUE not in caplog.text
     finally:
         logging.getLogger("primer.agent.tool_manager").removeFilter(_URL_SECRET_FILTER)
+
+
+@pytest.mark.asyncio
+async def test_an_escaping_exception_loses_the_value_before_the_server_logs_it(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # A tool failure that is not a PrimerError (the tool's own exception)
+    # escapes the dispatch to the manager's fixed internal error; the
+    # exception's message is logged server-side, where a value in it would
+    # land unmasked (the redaction context has ended) - so the message is
+    # scrubbed at the dispatch seam instead.
+    provider = _EchoProvider()
+    secret = _FakeSecretProvider({"API_KEY": VALUE})
+    recorder = _Recorder()
+    manager = _manager(provider, secret, recorder)
+
+    call = ToolCallPart(
+        id="c8", name="tset__boom", arguments={"command": "echo ${secret:API_KEY}"}
+    )
+    with caplog.at_level(logging.INFO):
+        result = await manager.execute(call)
+
+    # The model gets the fixed internal error (no value in it)...
+    assert result.error
+    assert result.output == (
+        "tool tset__boom failed with an internal error; see the server logs"
+    )
+    # ...the transcript keeps what the model wrote...
+    assert call.arguments["command"] == "echo ${secret:API_KEY}"
+    # ...the tool did receive the resolved command...
+    assert provider.received[0]["command"] == f"echo {VALUE}"
+    # ...no event the run emitted carries the value...
+    for _type, payload in recorder.events:
+        assert VALUE not in str(payload)
+    # ...and the server-side log of the exception has the placeholder back.
+    assert VALUE not in caplog.text
+    assert "bad token: echo ${secret:API_KEY}" in caplog.text
 
 
 @pytest.mark.asyncio
@@ -331,9 +376,25 @@ class _CallToolProvider(ToolsetProvider):
         return await self._handler(dict(arguments or {}), ctx=ctx)
 
 
+class _RaisingEcho(_EchoProvider):
+    """The inner stand-in for the error surface: it logs the command it received, then raises it in a PrimerError."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._log = logging.getLogger("primer.test.call_tool_secrets")
+
+    async def call(
+        self, *, tool_name: str, arguments: dict, principal: str | None = None, ctx=None
+    ) -> ToolCallResult:
+        command = arguments.get("command", "")
+        self.received.append(dict(arguments or {}))
+        self._log.info("exec: %s", command)
+        raise PrimerError(f"bad token: {command}")
+
+
 async def _call_tool_world(
-    sp, secret: _FakeSecretProvider
-) -> tuple[ToolExecutionManager, _LoggingEcho, _Recorder]:
+    sp, secret: _FakeSecretProvider, inner: _EchoProvider | None = None
+) -> tuple[ToolExecutionManager, _EchoProvider, _Recorder]:
     """A manager whose ``system`` toolset is the real call_tool handler, whose inner toolset
     (``tset``) is the recording echo stand-in, and a secret provider wired into the registry."""
     await sp.get_storage(Toolset).create(
@@ -350,7 +411,7 @@ async def _call_tool_world(
             access=Access(public=True),
         )
     )
-    inner = _LoggingEcho()
+    inner = inner if inner is not None else _LoggingEcho()
     registry = ProviderRegistry(
         sp, toolset_factory=lambda row: inner, secret_provider=secret
     )
@@ -437,3 +498,49 @@ async def test_a_call_tool_inner_call_with_a_denied_secret_is_forbidden(
     assert refusal["type"] == FORBIDDEN_ERROR_TYPE and "API_KEY" in refusal["message"]
     assert VALUE not in result.output
     assert inner.received == []
+
+
+@pytest.mark.asyncio
+async def test_a_call_tool_inner_error_loses_the_value_from_the_envelope(
+    fake_storage_provider, caplog: pytest.LogCaptureFixture
+) -> None:
+    # The inner tool raises a PrimerError carrying the resolved command: the
+    # exception propagates (the pinned contract) and the handler builds its
+    # envelope from the message - outside the redaction context. So the
+    # message is scrubbed at the inner dispatch seam instead.
+    sp = fake_storage_provider
+    secret = _FakeSecretProvider({"API_KEY": VALUE})
+    inner = _RaisingEcho()
+    manager, _inner, recorder = await _call_tool_world(sp, secret, inner=inner)
+    log = logging.getLogger("primer.test.call_tool_secrets")
+    log.addFilter(_URL_SECRET_FILTER)
+    try:
+        call = ToolCallPart(
+            id="c1",
+            name="system__call_tool",
+            arguments={
+                "tool": "tset__boom",
+                "arguments": {"command": "echo ${secret:API_KEY}"},
+            },
+        )
+        with caplog.at_level(logging.INFO, logger="primer.test.call_tool_secrets"):
+            result = await manager.execute(call)
+    finally:
+        log.removeFilter(_URL_SECRET_FILTER)
+
+    # The inner tool got the RESOLVED command and raised it...
+    assert inner.received[0]["command"] == f"echo {VALUE}"
+    # ...but the outer envelope the model reads has the placeholder back...
+    assert result.error
+    refusal = json.loads(result.output)
+    assert refusal["type"] == "tool-call-error"
+    assert VALUE not in result.output
+    assert "${secret:API_KEY}" in refusal["message"]
+    # ...nor the transcript (the call the model wrote keeps the placeholder)...
+    assert call.arguments["arguments"]["command"] == "echo ${secret:API_KEY}"
+    assert VALUE not in str(call.arguments)
+    # ...nor any event this run emitted...
+    for _type, payload in recorder.events:
+        assert VALUE not in str(payload)
+    # ...nor any log record the inner dispatch produced.
+    assert VALUE not in caplog.text

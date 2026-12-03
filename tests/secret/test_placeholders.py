@@ -3,12 +3,13 @@
 import pytest
 from pydantic import BaseModel, SecretStr, Field
 
-from primer.model.except_ import ConfigError
+from primer.model.except_ import ConfigError, PrimerError
 from primer.secret.placeholders import (
     SecretNotAvailableError,
     find_placeholders,
     mask_values,
     redact,
+    redact_exception_message,
     resolve,
     resolve_arguments,
     resolve_row,
@@ -263,3 +264,41 @@ async def test_resolve_row_fails_closed_naming_the_secret() -> None:
 
 def test_secret_not_available_names_the_secret() -> None:
     assert "API_KEY" in str(SecretNotAvailableError("API_KEY"))
+
+
+# ---- redact_exception_message (spec 2.4: an exception's message is a text that comes back) ----
+
+
+def test_a_primer_error_message_loses_the_value_but_keeps_its_type() -> None:
+    exc = PrimerError(f"bad token {PLAINTEXT}")
+    redact_exception_message(exc, [("API_KEY", PLAINTEXT)])
+    assert isinstance(exc, PrimerError)
+    assert exc.message == "bad token ${secret:API_KEY}"
+    assert str(exc) == "bad token ${secret:API_KEY}"
+    assert PLAINTEXT not in repr(exc)
+
+
+def test_a_prefixed_primer_error_keeps_its_prefix_once() -> None:
+    exc = ConfigError(f"bad token {PLAINTEXT}", code="oops", status_code=500)
+    redact_exception_message(exc, [("API_KEY", PLAINTEXT)])
+    assert str(exc) == "[500 oops] bad token ${secret:API_KEY}"
+    assert PLAINTEXT not in str(exc)
+
+
+def test_an_ordinary_exception_loses_the_value_from_its_args() -> None:
+    exc = ValueError(f"bad token {PLAINTEXT}")
+    redact_exception_message(exc, [("API_KEY", PLAINTEXT)])
+    assert str(exc) == "bad token ${secret:API_KEY}"
+    assert exc.args == ("bad token ${secret:API_KEY}",)
+
+
+def test_a_message_without_the_value_is_left_alone() -> None:
+    exc = ValueError("nothing secret here")
+    redact_exception_message(exc, [("API_KEY", PLAINTEXT)])
+    assert exc.args == ("nothing secret here",)
+
+
+def test_no_resolved_values_is_a_no_op() -> None:
+    exc = ValueError(f"bad token {PLAINTEXT}")
+    redact_exception_message(exc, [])
+    assert str(exc) == f"bad token {PLAINTEXT}"
