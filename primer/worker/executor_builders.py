@@ -22,7 +22,7 @@ from primer.model.access import LEVEL_RANK, AccessLevel
 
 import logging
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from primer.authz import RunRefused, WorkspaceAccessRevoked
 from primer.model.principal import ActorRef, PrincipalRef
@@ -195,14 +195,16 @@ async def _resolve_default_artifact_storage(pool: "WorkerPool"):
         return None
 
 
-async def _workspace_is_prime(pool: "WorkerPool", workspace_id: str | None) -> bool:
+async def _workspace_is_prime(storage: Any, workspace_id: str | None) -> bool:
     """Whether the given workspace is the install's default, from ``SystemState.default_workspace_id``.
 
     Feeds ``ExecutionContext.workspace_is_prime``: the Primer agent's manager prompt part
-    (spec 5) renders only on runs in the prime workspace."""
-    if pool._storage is None or not workspace_id:
+    (spec 5) renders only on runs in the prime workspace. Takes the storage provider directly
+    (the worker sites pass ``pool._storage``; the subagent builder passes its provider), so
+    every build site computes the flag through this one helper."""
+    if storage is None or not workspace_id:
         return False
-    state = await pool._storage.get_system_state()
+    state = await storage.get_system_state()
     return state.default_workspace_id == workspace_id
 
 
@@ -329,7 +331,7 @@ def build_graph_invocation_services(
             router_registry=router_registry,
             principal=None,
             identity=initiated_by,
-            workspace_is_prime=await _workspace_is_prime(pool, workspace_session.workspace_id),
+            workspace_is_prime=await _workspace_is_prime(pool._storage, workspace_session.workspace_id),
             owns_session_lifecycle=False,
             toolset_resolver=toolset_resolver,
             approval_resolver=pool._approval_resolver,
@@ -634,7 +636,7 @@ async def build_agent_executor(pool: "WorkerPool", session: WorkspaceSession, wo
         # turn-continuation gate applies to self-driving turns only.
         autonomous=session_is_autonomous(session),
         # The prime-workspace flag the Primer agent's manager prompt part renders on (spec 5).
-        workspace_is_prime=await _workspace_is_prime(pool, session.workspace_id),
+        workspace_is_prime=await _workspace_is_prime(pool._storage, session.workspace_id),
     )
     return _TurnDriver(executor)
 
@@ -866,7 +868,7 @@ async def build_graph_executor(pool: "WorkerPool", session: WorkspaceSession, wo
         # agent of this run; read on every build, so resume carries it too.
         session_base_prompt=session.base_prompt,
         # The prime-workspace flag the Primer agent's manager prompt part renders on (spec 5).
-        workspace_is_prime=await _workspace_is_prime(pool, session.workspace_id),
+        workspace_is_prime=await _workspace_is_prime(pool._storage, session.workspace_id),
     )
     # Lane K2 round 1b: the run's identity, from the session row. A reclaim of
     # the same turn keeps it (turn_no only bumps on a successful release); a

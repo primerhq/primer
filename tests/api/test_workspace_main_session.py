@@ -1,6 +1,6 @@
-"""The per-user main operator session ensure route (pivot plan P2 task 6, lead ruling 3).
+"""The per-user main primer session ensure route (pivot plan P2 task 6, lead ruling 3).
 
-``POST /v1/workspaces/{id}/main_session`` returns the caller's own open operator session on the workspace, creating
+``POST /v1/workspaces/{id}/main_session`` returns the caller's own open primer session on the workspace, creating
 it as the caller when they have none (role user). The console opens the default workspace on first login and picks
 the result (task 14). The session runs at the caller's rank: ``initiated_by`` carries the caller's role, so an
 admin's main session clears the admin role floor and a user's does not (A-20). The status answers 201 when this call
@@ -99,7 +99,7 @@ async def test_ensures_the_callers_main_session(prime_app, client) -> None:
     assert r.status_code == 201, r.text
     body = r.json()
     assert body["name"] == "main" and body["workspace_id"] == wid
-    assert body["binding"]["agent_id"] == "operator"
+    assert body["binding"]["agent_id"] == "primer"
     assert body["status"] == "created"
     # The session runs as the caller: the projection carries the caller's role.
     assert body["initiated_by"]["type"] == "user"

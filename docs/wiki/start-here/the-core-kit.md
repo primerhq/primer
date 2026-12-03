@@ -6,7 +6,7 @@ tools: [system__call_tool, system__wiki_read, system__wiki_search, system__ask_u
 related: [start-here/calling-tools, agents/tools-and-grants, human-in-the-loop/ask-user]
 ---
 ## What it is
-A seeded agent's run starts with the five core-kit tools, granted directly instead of through the door (the seeded operator also holds two session-messaging tools). Everything else the platform offers is reachable through `system__call_tool`.
+A seeded agent's run starts with the five core-kit tools, granted directly instead of through the door (the seeded primer also holds two session-messaging tools). Everything else the platform offers is reachable through `system__call_tool`.
 
 ## Concepts
 The five tools, in the order the kit grants them:

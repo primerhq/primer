@@ -112,6 +112,10 @@ class _Storage:
         self._store = _AgentStore(agents)
         self._no_rows = _NoRows()
 
+    async def get_system_state(self):
+        from types import SimpleNamespace
+        return SimpleNamespace(default_workspace_id=None)  # none of these tests' workspaces is prime
+
     def get_storage(self, model):
         if model is Graph or model is Workspace:
             # The per-turn access checks ask for the live graph and the session's workspace; none is stored here, so the snapshot's access

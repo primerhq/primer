@@ -172,7 +172,7 @@ out of the URL. Refresh and pasted links restore exactly.
 - **Attention tiers**: interrupt (in-shell toast, spent sparingly) >
   ambient (rail badge, no sound) > digest (per-session collapsed rollup).
   Every item carries resolve, snooze and mute-session.
-- **First-run walkthrough** IS the operator session: a seeded operator turn
+- **First-run walkthrough** IS the primer session: a seeded primer turn
   with a 3-5 step checklist whose steps are live verb invocations. No
   separate welcome page. Every empty state is a prompt with an action.
 

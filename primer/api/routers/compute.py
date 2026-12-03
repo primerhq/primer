@@ -116,7 +116,7 @@ logger = logging.getLogger(__name__)
 
 
 async def _agent_pre_delete(entity: Agent, request: Request) -> None:
-    """The system default agent cannot be deleted while it is the default ((the seeded primer agent excepted)). Runs after the reference blocks.
+    """The system default agent cannot be deleted while it is the default (the seeded primer agent excepted). Runs after the reference blocks.
 
     ``default_agent_id`` is a ``system_state`` column, not an entity, so it is not one of ``AGENT_REFERENCES``; the system ``delete_agent``
     tool asks the same function (``primer.storage.references.default_agent_refusal``), so the two say the same sentence."""

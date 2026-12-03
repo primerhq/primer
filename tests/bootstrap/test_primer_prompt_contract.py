@@ -14,6 +14,8 @@ toolsets.
 """
 from __future__ import annotations
 
+import re
+
 from primer.bootstrap.primer_defaults import (
     BUILDER_PROMPT,
     BUILDER_TOOLS,
@@ -118,6 +120,14 @@ def test_the_wiki_entry_point_is_rendered_from_the_role() -> None:
     assert len(entry) == 1
     assert "ctx.identity.role == 'admin'" in entry[0]
     assert "start-here/user" in entry[0]
+
+
+def test_the_wiki_pages_the_prompt_names_exist() -> None:
+    """Part 9 points runs at wiki pages: every page it names must exist in the checked-in wiki."""
+    from tests.docs._wiki import repo_wiki
+
+    named = set(re.findall(r"start-here/[a-z0-9-]+", " ".join(PRIMER_PROMPT)))
+    assert named and sorted(p for p in named if p not in repo_wiki().pages) == []
 
 
 def test_the_core_kit_is_the_base_grant() -> None:

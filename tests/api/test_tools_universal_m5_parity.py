@@ -375,7 +375,7 @@ async def test_row7_agents_find_body_identity_and_same_field_refusal(client, use
     assert r.status_code == 200
     rest_body = r.json()
     assert rest_body["total"] >= 1
-    assert any(item["id"] == "operator" for item in rest_body["items"])
+    assert any(item["id"] == "primer" for item in rest_body["items"])
     bob_id = await _user_id(user2)
     toks = _set_context(role="user", user_id=bob_id)
     try:

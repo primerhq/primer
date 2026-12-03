@@ -1,7 +1,7 @@
 """The default approval gates on the admin-tier platform writes (ticket 01a16a29, the admin half of audit G6-1).
 
 #851 gates every door to the agent, graph and trigger writes (:mod:`primer.toolset.crud`: the crud tools and ``CRUD_TWINS``). A gate binds
-whatever the run's role, but the writes below had none, so a run at an admin's rank (the seeded operator's main session usually runs at its
+whatever the run's role, but the writes below had none, so a run at an admin's rank (the seeded primer's main session usually runs at its
 creator's) walked around the approval system:
 
 * :data:`POLICY_WRITES`: create, update and delete of a tool approval policy (the system toolset is the only one with them). A model could delete

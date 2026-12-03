@@ -36,6 +36,14 @@ _CLOSE = "## End of workspace instructions"
 # ---------------------------------------------------------------------------
 
 
+class _StorageStub:
+    """A storage provider stub: the prime check reads ``default_workspace_id`` and finds none of these tests' workspaces is prime."""
+
+    async def get_system_state(self):
+        from types import SimpleNamespace
+        return SimpleNamespace(default_workspace_id=None)
+
+
 async def _system_text(monkeypatch, *, system_prompt, use_workspace_instructions=True, **kwargs) -> str | None:
     """Run ``run_subagent`` with the model and the tools stubbed out, and return the text of the system message its
     turn was handed (``None`` when it was handed none)."""
@@ -61,7 +69,7 @@ async def _system_text(monkeypatch, *, system_prompt, use_workspace_instructions
     monkeypatch.setattr("primer.agent.loop.run_agent_turn", _turn)
 
     await invoke_module.run_subagent(
-        agent_id="sub", prompt="do the thing", storage_provider=object(), provider_registry=object(), **kwargs,
+        agent_id="sub", prompt="do the thing", storage_provider=_StorageStub(), provider_registry=object(), **kwargs,
     )
 
     system = [m for m in captured["prompt"] if m.role == "system"]

@@ -63,7 +63,6 @@ def _tool_node(tool_id: str, **fields) -> dict:
 
 def test_it_is_registered_as_version_37() -> None:
     assert any(isinstance(m, M037DropReadDocContent) and m.version == 37 for m in MIGRATIONS)
-    assert MIGRATIONS[-1].version == 37
 
 
 async def test_an_agent_tool_list_loses_the_old_id_and_keeps_the_rest(sp):

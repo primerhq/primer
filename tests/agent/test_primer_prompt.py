@@ -9,6 +9,9 @@ raw template text. The branches are pinned here:
 
 * the manager part renders only when ``workspace_is_prime`` is true (the flag the
   ``build_execution_context`` caller sets from ``SystemState.default_workspace_id``);
+* the subagent prompt builder (the delegated-run site) computes the flag the same
+  way, so a delegated run in the prime workspace renders the manager part and one
+  in another workspace does not;
 * the wiki entry point is ``start-here/admin`` for an admin identity and ``start-here/user``
   for every other identity (a normal user, a non-person initiator, no identity);
 * neither branch leaves Jinja markers in the output (a degraded raw fallback would);
@@ -71,6 +74,50 @@ def test_the_manager_part_renders_only_in_the_prime_workspace():
     identity = PrincipalRef(type="user", id="p-1", display="Ada", role="admin", source="local")
     assert "you manage the other workspaces and sessions" in _render(identity=identity, prime=True)
     assert "you manage the other workspaces and sessions" not in _render(identity=identity, prime=False)
+
+
+class _PrimeStateStorage:
+    """A storage stub whose ``SystemState`` names one default workspace (the prime one)."""
+
+    def __init__(self, default_workspace_id: str) -> None:
+        self._default = default_workspace_id
+
+    async def get_system_state(self):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(default_workspace_id=self._default)
+
+
+def _subagent_pair(workspace_id: str):
+    from types import SimpleNamespace
+
+    agent = SimpleNamespace(system_prompt=list(PRIMER_PROMPT), use_workspace_instructions=False)
+    context = SimpleNamespace(
+        prompt="do the task", workspace_id=workspace_id, chat_id=None,
+        session_id=None, initiated_by=None,
+    )
+    return agent, context
+
+
+async def test_the_subagent_prompt_renders_the_manager_part_in_the_prime_workspace():
+    """A delegated run in the default workspace renders the manager part (spec 5)."""
+    from primer.agent.invoke import _build_subagent_prompt
+
+    agent, context = _subagent_pair("ws-prime")
+    messages = await _build_subagent_prompt(
+        agent=agent, context=context, storage_provider=_PrimeStateStorage("ws-prime"),
+    )
+    assert "you manage the other workspaces and sessions" in messages[0].parts[0].text
+
+
+async def test_the_subagent_prompt_hides_the_manager_part_outside_the_prime_workspace():
+    from primer.agent.invoke import _build_subagent_prompt
+
+    agent, context = _subagent_pair("ws-other")
+    messages = await _build_subagent_prompt(
+        agent=agent, context=context, storage_provider=_PrimeStateStorage("ws-prime"),
+    )
+    assert "you manage the other workspaces and sessions" not in messages[0].parts[0].text
 
 
 def test_the_wiki_entry_point_is_the_admin_page_for_an_admin():

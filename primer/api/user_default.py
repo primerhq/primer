@@ -22,7 +22,7 @@ async def ensure_default_for_request(request: Request, user: User, *, fast: bool
     """The user's default workspace id after making sure it exists, or ``None`` for a user who has none (restricted, disabled).
 
     Never raises: a sign-in must not fail because a workspace backend is down or the install is not set up yet (no default template,
-    no operator agent); the next sign-in or ``/auth/status`` tries again. ``fast`` returns a recorded id without touching storage
+    no primer agent); the next sign-in or ``/auth/status`` tries again. ``fast`` returns a recorded id without touching storage
     again, for the status probe that runs on every page load; after a failure the probe waits 60 s before retrying (a sign-in always retries).
     """
     if user.role not in ("user", "admin") or user.disabled:
