@@ -295,7 +295,10 @@ def test_crud_factory_defers_one_tool_to_its_registry_doc(monkeypatch):
 def test_access_and_web_factories_defer_to_registry_docs(monkeypatch):
     # The other multi-tool factories pass their templates through the same
     # helper: with no doc the inline text stands; with a stub doc the
-    # registry wins and the template is dropped.
+    # registry wins and the template is dropped. The registry lookup is
+    # stubbed (both the helper's and make_tool's copies of it) so the
+    # assertions hold in every tree, whatever its branch documents.
+    from primer.toolset import _describe
     from primer.toolset._system_access import access_tools
     from primer.toolset._system_web import web_active_config_tools
 
@@ -304,6 +307,8 @@ def test_access_and_web_factories_defer_to_registry_docs(monkeypatch):
             return object()
 
     sp = _StubStorage()
+    monkeypatch.setattr(tool_docs, "doc_for", lambda toolset_id, tool_id: None)
+    monkeypatch.setattr(_describe, "doc_for", lambda toolset_id, tool_id: None)
     access = access_tools(storage_provider=sp)
     assert "Read who an agent" in access["get_entity_access"][0].description
     web = web_active_config_tools(storage_provider=sp)
@@ -319,7 +324,11 @@ def test_access_and_web_factories_defer_to_registry_docs(monkeypatch):
             ToolExample(args={}, returns="error validation-error: kind is required"),
         ),
     )
-    _install_stub(monkeypatch, doc, tool_id="get_entity_access", toolset_id="system")
+    def _stub(toolset_id, tool_id):
+        return doc if (toolset_id, tool_id) == ("system", "get_entity_access") else None
+
+    monkeypatch.setattr(tool_docs, "doc_for", _stub)
+    monkeypatch.setattr(_describe, "doc_for", _stub)
     access = access_tools(storage_provider=sp)
     assert access["get_entity_access"][0].description == render_doc(doc)
     assert access["get_entity_access"][0].examples == list(doc.examples)
