@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import pytest
 
-from primer.bootstrap.defaults import RESERVED_OPERATOR_AGENT
+from primer.bootstrap.defaults import RESERVED_PRIMER_AGENT
 from primer.model.agent import Agent
 from primer.model.workspace_session import SessionStatus
 from tests._support.compute_rows import (
@@ -59,7 +59,7 @@ async def test_the_remedy_the_refusal_names_is_one_that_works(client, app) -> No
     assert "another agent" not in refused.json()["detail"], "the old advice names a step no route or tool offers"
 
     assert (await client.post("/v1/setup/seed")).status_code == 200
-    assert (await app.state.storage_provider.get_system_state()).default_agent_id == RESERVED_OPERATOR_AGENT
+    assert (await app.state.storage_provider.get_system_state()).default_agent_id == RESERVED_PRIMER_AGENT
 
     assert (await client.delete("/v1/agents/ag-1")).status_code == 204
 
@@ -67,11 +67,11 @@ async def test_the_remedy_the_refusal_names_is_one_that_works(client, app) -> No
 @pytest.mark.asyncio
 async def test_the_seeded_operator_stays_deletable_even_when_it_is_the_default(client, app) -> None:
     # The app fixture seeds the operator at startup, as a real install does; only make sure it is there.
-    if await app.state.storage_provider.get_storage(Agent).get(RESERVED_OPERATOR_AGENT) is None:
-        await _seed(app, agent_row(RESERVED_OPERATOR_AGENT))
-    await app.state.storage_provider.set_default_agent_id(RESERVED_OPERATOR_AGENT)
+    if await app.state.storage_provider.get_storage(Agent).get(RESERVED_PRIMER_AGENT) is None:
+        await _seed(app, agent_row(RESERVED_PRIMER_AGENT))
+    await app.state.storage_provider.set_default_agent_id(RESERVED_PRIMER_AGENT)
 
-    r = await client.delete(f"/v1/agents/{RESERVED_OPERATOR_AGENT}")
+    r = await client.delete(f"/v1/agents/{RESERVED_PRIMER_AGENT}")
 
     assert r.status_code == 204, r.text
 
@@ -100,7 +100,7 @@ async def test_once_the_default_points_elsewhere_the_old_default_can_be_deleted(
     await app.state.storage_provider.set_default_agent_id("ag-1")
     assert (await client.delete("/v1/agents/ag-1")).status_code == 409
 
-    await app.state.storage_provider.set_default_agent_id(RESERVED_OPERATOR_AGENT)
+    await app.state.storage_provider.set_default_agent_id(RESERVED_PRIMER_AGENT)
 
     assert (await client.delete("/v1/agents/ag-1")).status_code == 204
 

@@ -84,7 +84,7 @@ Everything else goes through the door:
 - `system__ask_user` parks the turn: the agent holds no result until the operator answers, and a parked run releases its worker lease until the answer arrives.
 - `misc__inform_user` never answers: it is for progress, not for questions. A question is `system__ask_user`.
 - A tool that is not in the kit and not a session file tool is not a direct call: name it through `system__call_tool`, or the model's call has no target.
-- For the builder, planner, explorer and tool-runner, the kit is the whole direct grant (the operator adds only `workspaces__list_my_sessions` and `workspaces__message_session`): a seeded agent that needs another tool gets it through the door, not by widening the kit.
+- For the builder, planner, explorer and tool-runner, the kit is the whole direct grant (primer adds the discovery tools `system__search_tools` and `system__describe_tool`, the workspaces messaging tools `workspaces__list_my_sessions` and `workspaces__message_session`, the workspaces file tools, and the web tools `web__web_search` and `web__web_fetch`): a seeded agent that needs another tool gets it through the door, not by widening the kit.
 
 ## Related
 [calling tools](start-here/calling-tools), [reading this wiki](start-here/reading-this-wiki), [tools and grants](agents/tools-and-grants), [ask user](human-in-the-loop/ask-user).

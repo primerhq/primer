@@ -59,6 +59,6 @@ def test_a_failed_seed_leaves_the_true_state_and_a_way_to_re_run_it(page, consol
     expect(page.locator(".auth-banner")).to_be_visible(timeout=15_000)   # the failure is shown (its wording is the gate's one banner, not this journey's subject)
     expect(page.get_by_test_id("setup-gate-predicate:llm_provider")).to_contain_text("LLM provider responds")
     expect(page.get_by_test_id("setup-gate-predicate:llm_provider")).not_to_contain_text(STALE)
-    expect(page.get_by_test_id("setup-gate-predicate-fix:operator_agent")).to_be_visible()
+    expect(page.get_by_test_id("setup-gate-predicate-fix:primer_agent")).to_be_visible()
     assert page.evaluate("() => window.__stale") == 0
     expect(page.get_by_test_id("setup-gate-enter")).to_be_disabled()

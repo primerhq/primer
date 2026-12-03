@@ -24,7 +24,7 @@ class _Live:
 async def stub_materialise(app, monkeypatch):
     from primer.bootstrap.defaults import (
         RESERVED_LOCAL_WORKSPACE_TEMPLATE,
-        RESERVED_OPERATOR_AGENT,
+        RESERVED_PRIMER_AGENT,
         RESERVED_WORKSPACE_TEMPLATES,
     )
     from primer.model.agent import Agent, AgentModel
@@ -35,9 +35,9 @@ async def stub_materialise(app, monkeypatch):
         await sp.get_storage(WorkspaceTemplate).create(
             WorkspaceTemplate(**RESERVED_WORKSPACE_TEMPLATES[RESERVED_LOCAL_WORKSPACE_TEMPLATE])
         )
-    if await sp.get_storage(Agent).get(RESERVED_OPERATOR_AGENT) is None:
+    if await sp.get_storage(Agent).get(RESERVED_PRIMER_AGENT) is None:
         await sp.get_storage(Agent).create(
-            Agent(id=RESERVED_OPERATOR_AGENT, description="op", model=AgentModel(profile_id="p--m"), tools=[], system_prompt=[])
+            Agent(id=RESERVED_PRIMER_AGENT, description="op", model=AgentModel(profile_id="p--m"), tools=[], system_prompt=[])
         )
     calls: list[str] = []
 

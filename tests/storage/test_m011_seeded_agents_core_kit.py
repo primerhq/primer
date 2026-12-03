@@ -4,15 +4,17 @@ Rows are written exactly as v1 shipped them (the freeze in
 ``primer.bootstrap.seeded_agents_v1``), through the migration-local
 ``Agent`` view, so the test exercises the same read path the migration
 takes. These tests pin WHAT the migration writes and leaves; the runner
-itself is pinned by ``tests/storage/test_migrations.py``.
+itself is pinned by ``tests/storage/test_migrations.py``. Since the
+operator became Primer, the migration iterates the current factory keys:
+a stored ``operator`` row (the retired id) is left exactly as v1 shipped
+it - migration 38 renames it - while the other seeded ids move to the
+current definitions.
 """
 from __future__ import annotations
 
 import logging
 
-from primer.bootstrap.operator_defaults import (
-    OPERATOR_PROMPT,
-    OPERATOR_TOOLS,
+from primer.bootstrap.primer_defaults import (
     SEEDED_AGENT_FACTORIES,
 )
 from primer.bootstrap.seeded_agents_v1 import SEEDED_AGENTS_V1
@@ -46,17 +48,24 @@ async def test_an_unedited_v1_agent_is_upgraded_and_keeps_its_profile(
     await M011SeededAgentsCoreKit().apply(fake_storage_provider)
 
     agents = fake_storage_provider.get_storage(AgentView)
+    for agent_id in ("builder", "planner", "explorer", "tool-runner"):
+        row = await agents.get(agent_id)
+        current = SEEDED_AGENT_FACTORIES[agent_id]("custom")
+        assert row.tools == list(current.tools), agent_id
+        assert row.system_prompt == list(current.system_prompt), agent_id
+        assert row.model.profile_id == "custom", agent_id
+    # the retired operator id stands exactly as v1 shipped it: migration 38 renames it
+    v1 = SEEDED_AGENTS_V1["operator"]
     row = await agents.get("operator")
-    assert row.tools == list(OPERATOR_TOOLS)
-    assert row.system_prompt == list(OPERATOR_PROMPT)
-    assert row.model.profile_id == "custom"
+    assert row.tools == list(v1.tools)
+    assert row.system_prompt == list(v1.system_prompt)
 
 
 async def test_other_fields_survive(fake_storage_provider):
-    v1 = SEEDED_AGENTS_V1["operator"]
+    v1 = SEEDED_AGENTS_V1["builder"]
     agents = fake_storage_provider.get_storage(AgentView)
-    agents._data["operator"] = AgentView(
-        id="operator",
+    agents._data["builder"] = AgentView(
+        id="builder",
         description=v1.description,
         model={"profile_id": "custom"},
         tools=list(v1.tools),
@@ -66,17 +75,17 @@ async def test_other_fields_survive(fake_storage_provider):
     )
     await M011SeededAgentsCoreKit().apply(fake_storage_provider)
 
-    row = await agents.get("operator")
-    assert row.tools == list(OPERATOR_TOOLS)
+    row = await agents.get("builder")
+    assert row.tools == list(SEEDED_AGENT_FACTORIES["builder"]("custom").tools)
     assert row.temperature == 0.2
     assert row.max_tool_turns == 7
 
 
 async def test_tool_order_does_not_count_as_an_edit(fake_storage_provider):
-    v1 = SEEDED_AGENTS_V1["operator"]
+    v1 = SEEDED_AGENTS_V1["builder"]
     agents = fake_storage_provider.get_storage(AgentView)
-    agents._data["operator"] = AgentView(
-        id="operator",
+    agents._data["builder"] = AgentView(
+        id="builder",
         description=v1.description,
         model={"profile_id": "custom"},
         tools=list(reversed(v1.tools)),
@@ -84,9 +93,10 @@ async def test_tool_order_does_not_count_as_an_edit(fake_storage_provider):
     )
     await M011SeededAgentsCoreKit().apply(fake_storage_provider)
 
-    row = await agents.get("operator")
-    assert row.tools == list(OPERATOR_TOOLS)
-    assert row.system_prompt == list(OPERATOR_PROMPT)
+    current = SEEDED_AGENT_FACTORIES["builder"]("custom")
+    row = await agents.get("builder")
+    assert row.tools == list(current.tools)
+    assert row.system_prompt == list(current.system_prompt)
 
 
 async def test_an_edited_agent_is_left_alone_with_one_warning(
@@ -123,13 +133,13 @@ async def test_a_second_run_changes_nothing_and_warns_nothing(
     agents = fake_storage_provider.get_storage(AgentView)
     before = {
         agent_id: (await agents.get(agent_id)).model_dump()
-        for agent_id in SEEDED_AGENT_FACTORIES
+        for agent_id in SEEDED_AGENTS_V1
     }
     with caplog.at_level(logging.WARNING):
         await migration.apply(fake_storage_provider)
     after = {
         agent_id: (await agents.get(agent_id)).model_dump()
-        for agent_id in SEEDED_AGENT_FACTORIES
+        for agent_id in SEEDED_AGENTS_V1
     }
     assert after == before
     assert not [

@@ -10,7 +10,7 @@ related: [purpose-map, runbooks/moderate-a-request, runbooks/conventions, sessio
 Answer, from live state, which workspaces and sessions exist for your user, which are running and which are parked - and what a parked session is waiting on. No state in this answer comes from exploration: it is the rows the reads above serve.
 
 ## Preconditions
-- the operator's turn can reach the workspace reads.
+- Primer's turn can reach the workspace reads.
   - check: step 1 IS the check: `workspaces__list_workspaces` -> expected: a page of rows (at least the default workspace, the row with `is_default: true`). An empty page means the person behind the run reads no workspace: report that, and stop.
 - nothing else: this flow writes nothing, so no gate pre-read is needed.
 

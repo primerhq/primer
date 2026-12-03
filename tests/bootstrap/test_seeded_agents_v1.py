@@ -13,7 +13,7 @@ old one is frozen here and a migration moves it.
 """
 from __future__ import annotations
 
-from primer.bootstrap.operator_defaults import SEEDED_AGENT_FACTORIES
+from primer.bootstrap.primer_defaults import SEEDED_AGENT_FACTORIES
 from primer.bootstrap.seeded_agents_v1 import (
     PREVIOUS_SHIPPED,
     SEEDED_AGENTS_AUGUST,
@@ -21,17 +21,28 @@ from primer.bootstrap.seeded_agents_v1 import (
     SEEDED_AGENTS_V2,
     SEEDED_AGENTS_V3,
     SEEDED_AGENTS_V4,
+    SEEDED_AGENTS_V5,
     SeededDefinition,
     definition_digest,
 )
 
-#: The sha256 of each definition the current factories build (the operator is
-#: v5's wiki-first W6 role text, with the core-kit paragraph naming
-#: search_tools as the discovery step before describe_tool; the tool-runner
-#: names the call_tool scoped id and the same search_tools step; the
-#: builder's gate sentence says a write may be gated only when the operator
-#: enabled its policy; the rest are v4).
+#: The sha256 of each definition the current factories build (primer is the
+#: operator's successor: the ten-part prompt of spec 5 with the core kit plus
+#: the discovery, workspaces messaging and file and web grants; the builder's
+#: gate sentence says a write may be gated only when the operator enabled its
+#: policy; the rest are v4).
 CURRENT_DIGESTS = {
+    "primer": "13dec020c229fc04dc9941ca7b353eec324cc7012feb7c6be41fe15183f5d388",
+    "builder": "a8d2e0b2d4e0665917c5d082aa28518a8115fa8b814d25859d1a9d18f072fca1",
+    "planner": "40f5bf20f0a6cc4e815ff50b626f5b465312ca5fdfa075f69daf3dabdb04b10b",
+    "explorer": "50f932123849c0e47f83139fe7c8aeebdb5b7038606ac5954b1e5f1068f6413e",
+    "tool-runner": "a9359ccaf4c26092159337cf3383b4cb4124f5209dd89909f59b6db772ab6d8c",
+}
+
+#: The v5 freeze (wiki-first W6; the operator's last shipped definition before
+#: it became Primer: migration 38 renames its row and moves an unedited one to
+#: the primer definition). The other four were unchanged in v5.
+_V5_DIGESTS = {
     "operator": "998bbb44c05873236e514963130b7b98169f0a810a90768c8957ced70856183f",
     "builder": "a8d2e0b2d4e0665917c5d082aa28518a8115fa8b814d25859d1a9d18f072fca1",
     "planner": "40f5bf20f0a6cc4e815ff50b626f5b465312ca5fdfa075f69daf3dabdb04b10b",
@@ -137,8 +148,9 @@ def test_v2_is_the_core_kit_definition_migration_11_wrote():
 
 
 def test_previous_shipped_holds_every_shipped_definition_once_in_shipping_order():
-    builds = (*SEEDED_AGENTS_AUGUST.values(), SEEDED_AGENTS_V1, SEEDED_AGENTS_V2, SEEDED_AGENTS_V3, SEEDED_AGENTS_V4)
-    assert set(PREVIOUS_SHIPPED) == set(SEEDED_AGENT_FACTORIES)
+    builds = (*SEEDED_AGENTS_AUGUST.values(), SEEDED_AGENTS_V1, SEEDED_AGENTS_V2, SEEDED_AGENTS_V3, SEEDED_AGENTS_V4, SEEDED_AGENTS_V5)
+    # the retired ``operator`` id keeps its full lineage: migration 38 reads it
+    assert set(PREVIOUS_SHIPPED) == set(SEEDED_AGENT_FACTORIES) | {"operator"}
     for agent_id, lineage in PREVIOUS_SHIPPED.items():
         expected: list[str] = []
         for build in builds:
@@ -157,38 +169,38 @@ def test_v4_is_frozen_as_the_v5_base():
     assert {k: definition_digest(v) for k, v in SEEDED_AGENTS_V4.items()} == _V4_DIGESTS
 
 
-def test_v4_carries_the_wiki_loop_and_keeps_the_agents_md_part():
-    """v4 (wiki-first M1): every seeded prompt names the purpose-mapped index
-    and the no-raw-API rule; the operator keeps the agents.md part (the
-    heading contract the workspace framing test pins) and adds the guarded
-    identity block."""
-    from primer.bootstrap.operator_defaults import (
-        WORKSPACE_INSTRUCTIONS_PROMPT_PART,
-        operator_agent,
-    )
+def test_v5_is_frozen_as_the_primer_base():
+    """The v5 definitions (migration 38's before half) are pinned verbatim: the
+    operator's last shipped definition before it became Primer."""
+    assert {k: definition_digest(v) for k, v in SEEDED_AGENTS_V5.items()} == _V5_DIGESTS
 
+
+def test_the_current_definitions_carry_the_wiki_loop():
+    """The four specialists keep v4's loop shape (the purpose-mapped index and the
+    no-raw-API rule) unchanged since v3; primer carries the spec-5 discovery and
+    knowledge parts instead."""
     current = _current()
-    for agent_id, definition in current.items():
-        joined = "\n\n".join(definition.system_prompt)
+    for agent_id in ("builder", "planner", "explorer", "tool-runner"):
+        joined = "\n\n".join(current[agent_id].system_prompt)
         assert "purpose-map" in joined, agent_id
         assert "raw REST API" in joined, agent_id
-    assert current["operator"].description == SEEDED_AGENTS_V3["operator"].description
-    assert (
-        WORKSPACE_INSTRUCTIONS_PROMPT_PART in operator_agent("p").system_prompt
-    )
-    assert current["operator"].tools == SEEDED_AGENTS_V3["operator"].tools
-    for agent_id in ("builder", "planner", "explorer", "tool-runner"):
         assert current[agent_id].description == SEEDED_AGENTS_V3[agent_id].description
         assert current[agent_id].tools == SEEDED_AGENTS_V3[agent_id].tools
+    primer = "\n\n".join(current["primer"].system_prompt)
+    for marker in ("search_tools", "describe_tool", "call_tool", "wiki_search", "wiki_read"):
+        assert marker in primer
+    # the frozen v5 operator kept v3's description and grants through v4 and v5
+    assert SEEDED_AGENTS_V5["operator"].description == SEEDED_AGENTS_V3["operator"].description
+    assert SEEDED_AGENTS_V5["operator"].tools == SEEDED_AGENTS_V3["operator"].tools
 
 
 def test_v5_adds_only_the_moderator_and_bookkeeper_role_text():
-    """W6: the operator's v4->v5 diff is the two role paragraphs, each naming its wiki
-    runbook, plus the core-kit paragraph reworded to name ``search_tools`` as the
-    discovery step before ``describe_tool``; the bookkeeper moves past the
-    own-workspace view."""
+    """W6: the operator's v4->v5 diff (now frozen) is the two role paragraphs, each
+    naming its wiki runbook, plus the core-kit paragraph reworded to name
+    ``search_tools`` as the discovery step before ``describe_tool``; the
+    bookkeeper moves past the own-workspace view."""
     v4 = SEEDED_AGENTS_V4["operator"]
-    v5 = _current()["operator"]
+    v5 = SEEDED_AGENTS_V5["operator"]
     assert v5.description == v4.description
     assert v5.tools == v4.tools
     added = [p for p in v5.system_prompt if p not in v4.system_prompt]

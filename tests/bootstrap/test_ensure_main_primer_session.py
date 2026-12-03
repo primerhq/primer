@@ -1,9 +1,9 @@
-"""The per-user main operator session (pivot plan P2 task 6, lead ruling 3).
+"""The per-user main primer session (pivot plan P2 task 6, lead ruling 3).
 
-The default workspace's main operator session is NOT seeded at boot: each user has their own, made on demand by the
+The default workspace's main primer session is NOT seeded at boot: each user has their own, made on demand by the
 ensure route (``POST /v1/workspaces/{id}/main_session``) and created AS the caller, so it runs at exactly the caller's
 rank (A-20). This file pins the function the route calls: it returns the caller's own open (status not ``ended``)
-session bound to the ``operator`` agent on the workspace, or creates one as the caller when they have none. The id is
+session bound to the ``primer`` agent on the workspace, or creates one as the caller when they have none. The id is
 ``main_session_id(workspace_id, n)`` with the smallest free ``n``: two concurrent calls pick the same id, so at most
 one of them wins the create and its ``ConflictError`` re-reads the row and returns the winner's.
 """
@@ -19,7 +19,7 @@ from uuid import uuid4
 import pytest
 import pytest_asyncio
 
-from primer.bootstrap.defaults import RESERVED_OPERATOR_AGENT
+from primer.bootstrap.defaults import RESERVED_PRIMER_AGENT
 from primer.model.agent import Agent, AgentModel
 from primer.model.except_ import NotFoundError
 from primer.model.principal import PrincipalRef
@@ -46,11 +46,11 @@ def _deps(sp):
     )
 
 
-async def _operator_agent(sp) -> None:
-    if await sp.get_storage(Agent).get(RESERVED_OPERATOR_AGENT) is None:
+async def _primer_agent(sp) -> None:
+    if await sp.get_storage(Agent).get(RESERVED_PRIMER_AGENT) is None:
         await sp.get_storage(Agent).create(
             Agent(
-                id=RESERVED_OPERATOR_AGENT, description=RESERVED_OPERATOR_AGENT,
+                id=RESERVED_PRIMER_AGENT, description=RESERVED_PRIMER_AGENT,
                 model=AgentModel(profile_id="p--m"), tools=[], system_prompt=[],
             )
         )
@@ -60,7 +60,7 @@ async def _session(
     sp,
     *,
     name: str | None = None,
-    agent: str = RESERVED_OPERATOR_AGENT,
+    agent: str = RESERVED_PRIMER_AGENT,
     by: PrincipalRef | None = None,
     status: SessionStatus = SessionStatus.CREATED,
     last_turn_at: datetime | None = None,
@@ -109,7 +109,7 @@ async def _prime_workspace(sp) -> None:
 @pytest_asyncio.fixture
 async def prime_sp(fake_storage_provider):
     await _prime_workspace(fake_storage_provider)
-    await _operator_agent(fake_storage_provider)
+    await _primer_agent(fake_storage_provider)
     return fake_storage_provider
 
 
@@ -143,31 +143,31 @@ def test_the_id_scheme() -> None:
 
 @pytest.mark.asyncio
 async def test_creates_the_callers_main_session(prime_sp) -> None:
-    from primer.bootstrap.prime import ensure_main_operator_session
+    from primer.bootstrap.prime import ensure_main_primer_session
 
     caller = _principal("ada")
 
-    row, created = await ensure_main_operator_session(
+    row, created = await ensure_main_primer_session(
         prime_sp, workspace_id="prime", initiated_by=caller,
     )
 
     assert created is True
     assert row.id == "sess-prime-main-1"
     assert row.name == "main" and row.workspace_id == "prime"
-    assert row.binding.agent_id == RESERVED_OPERATOR_AGENT
+    assert row.binding.agent_id == RESERVED_PRIMER_AGENT
     assert row.status is SessionStatus.CREATED
     assert row.initiated_by == caller
 
 
 @pytest.mark.asyncio
-async def test_the_create_fails_cleanly_without_the_operator_agent(prime_sp) -> None:
-    from primer.bootstrap.prime import ensure_main_operator_session
+async def test_the_create_fails_cleanly_without_the_primer_agent(prime_sp) -> None:
+    from primer.bootstrap.prime import ensure_main_primer_session
 
-    await prime_sp.get_storage(Agent).delete(RESERVED_OPERATOR_AGENT)
+    await prime_sp.get_storage(Agent).delete(RESERVED_PRIMER_AGENT)
     caller = _principal("ada")
 
-    with pytest.raises(NotFoundError, match="operator"):
-        await ensure_main_operator_session(prime_sp, workspace_id="prime", initiated_by=caller)
+    with pytest.raises(NotFoundError, match="primer"):
+        await ensure_main_primer_session(prime_sp, workspace_id="prime", initiated_by=caller)
 
     assert await _sessions(prime_sp) == []
 
@@ -177,12 +177,12 @@ async def test_the_create_fails_cleanly_without_the_operator_agent(prime_sp) -> 
 
 @pytest.mark.asyncio
 async def test_returns_the_callers_open_session_and_creates_nothing(prime_sp) -> None:
-    from primer.bootstrap.prime import ensure_main_operator_session
+    from primer.bootstrap.prime import ensure_main_primer_session
 
     caller = _principal("ada")
     existing = await _session(prime_sp, name="Session 1", by=caller)
 
-    row, created = await ensure_main_operator_session(
+    row, created = await ensure_main_primer_session(
         prime_sp, workspace_id="prime", initiated_by=caller,
     )
 
@@ -193,7 +193,7 @@ async def test_returns_the_callers_open_session_and_creates_nothing(prime_sp) ->
 
 @pytest.mark.asyncio
 async def test_the_most_recently_active_open_session_wins(prime_sp) -> None:
-    from primer.bootstrap.prime import ensure_main_operator_session
+    from primer.bootstrap.prime import ensure_main_primer_session
 
     caller = _principal("ada")
     newer = datetime(2026, 6, 1, tzinfo=UTC)
@@ -201,7 +201,7 @@ async def test_the_most_recently_active_open_session_wins(prime_sp) -> None:
     recent = await _session(prime_sp, name="landed here", by=caller, last_turn_at=newer)
     await _session(prime_sp, name="was here first", by=caller, last_turn_at=older)
 
-    row, created = await ensure_main_operator_session(
+    row, created = await ensure_main_primer_session(
         prime_sp, workspace_id="prime", initiated_by=caller,
     )
 
@@ -210,13 +210,13 @@ async def test_the_most_recently_active_open_session_wins(prime_sp) -> None:
 
 @pytest.mark.asyncio
 async def test_another_users_open_session_is_not_returned(prime_sp) -> None:
-    from primer.bootstrap.prime import ensure_main_operator_session
+    from primer.bootstrap.prime import ensure_main_primer_session
 
     carol = _principal("carol")
     ada = _principal("ada")
-    await ensure_main_operator_session(prime_sp, workspace_id="prime", initiated_by=carol)
+    await ensure_main_primer_session(prime_sp, workspace_id="prime", initiated_by=carol)
 
-    row, created = await ensure_main_operator_session(
+    row, created = await ensure_main_primer_session(
         prime_sp, workspace_id="prime", initiated_by=ada,
     )
 
@@ -227,18 +227,18 @@ async def test_another_users_open_session_is_not_returned(prime_sp) -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_non_operator_open_session_is_not_returned(prime_sp) -> None:
-    from primer.bootstrap.prime import ensure_main_operator_session
+async def test_a_non_primer_open_session_is_not_returned(prime_sp) -> None:
+    from primer.bootstrap.prime import ensure_main_primer_session
 
     caller = _principal("ada")
     await _session(prime_sp, name="builder work", by=caller, agent="builder")
 
-    row, created = await ensure_main_operator_session(
+    row, created = await ensure_main_primer_session(
         prime_sp, workspace_id="prime", initiated_by=caller,
     )
 
     assert created is True and row.id == "sess-prime-main-1"
-    assert row.binding.agent_id == RESERVED_OPERATOR_AGENT
+    assert row.binding.agent_id == RESERVED_PRIMER_AGENT
 
 
 # ---- an ended or deleted main is replaced, never resurrected ------------------------------------------------------------------------
@@ -246,10 +246,10 @@ async def test_a_non_operator_open_session_is_not_returned(prime_sp) -> None:
 
 @pytest.mark.asyncio
 async def test_an_ended_main_is_replaced_with_the_next_number(prime_sp) -> None:
-    from primer.bootstrap.prime import ensure_main_operator_session
+    from primer.bootstrap.prime import ensure_main_primer_session
 
     caller = _principal("ada")
-    first, _ = await ensure_main_operator_session(
+    first, _ = await ensure_main_primer_session(
         prime_sp, workspace_id="prime", initiated_by=caller,
     )
     assert first.id == "sess-prime-main-1"
@@ -257,7 +257,7 @@ async def test_an_ended_main_is_replaced_with_the_next_number(prime_sp) -> None:
         first.model_copy(update={"status": SessionStatus.ENDED})
     )
 
-    again, created = await ensure_main_operator_session(
+    again, created = await ensure_main_primer_session(
         prime_sp, workspace_id="prime", initiated_by=caller,
     )
 
@@ -266,15 +266,15 @@ async def test_an_ended_main_is_replaced_with_the_next_number(prime_sp) -> None:
 
 @pytest.mark.asyncio
 async def test_a_deleted_main_reuses_its_number(prime_sp) -> None:
-    from primer.bootstrap.prime import ensure_main_operator_session
+    from primer.bootstrap.prime import ensure_main_primer_session
 
     caller = _principal("ada")
-    first, _ = await ensure_main_operator_session(
+    first, _ = await ensure_main_primer_session(
         prime_sp, workspace_id="prime", initiated_by=caller,
     )
     await prime_sp.get_storage(WorkspaceSession).delete(first.id)
 
-    again, created = await ensure_main_operator_session(
+    again, created = await ensure_main_primer_session(
         prime_sp, workspace_id="prime", initiated_by=caller,
     )
 
@@ -287,15 +287,15 @@ async def test_a_deleted_main_reuses_its_number(prime_sp) -> None:
 @pytest.mark.asyncio
 async def test_concurrent_creations_yield_one_main_session(sqlite_sp) -> None:
     """The S2 check: however many processes race the first ensure, there is one main session."""
-    from primer.bootstrap.prime import ensure_main_operator_session
+    from primer.bootstrap.prime import ensure_main_primer_session
 
     await _prime_workspace(sqlite_sp)
-    await _operator_agent(sqlite_sp)
+    await _primer_agent(sqlite_sp)
     caller = _principal("ada")
 
     results = await asyncio.gather(
         *(
-            ensure_main_operator_session(sqlite_sp, workspace_id="prime", initiated_by=caller)
+            ensure_main_primer_session(sqlite_sp, workspace_id="prime", initiated_by=caller)
             for _ in range(4)
         )
     )
@@ -321,11 +321,11 @@ async def test_concurrent_creations_yield_one_main_session(sqlite_sp) -> None:
 )
 async def test_the_same_person_keeps_their_main_session_whatever_else_changed(prime_sp, change) -> None:
     """The lookup used to compare the whole PrincipalRef, so any of these handed the same person a second main session."""
-    from primer.bootstrap.prime import ensure_main_operator_session
+    from primer.bootstrap.prime import ensure_main_primer_session
 
-    first, _ = await ensure_main_operator_session(prime_sp, workspace_id="prime", initiated_by=_principal("ada"))
+    first, _ = await ensure_main_primer_session(prime_sp, workspace_id="prime", initiated_by=_principal("ada"))
 
-    again, created = await ensure_main_operator_session(
+    again, created = await ensure_main_primer_session(
         prime_sp, workspace_id="prime", initiated_by=_principal("ada").model_copy(update=change),
     )
 
@@ -335,12 +335,12 @@ async def test_the_same_person_keeps_their_main_session_whatever_else_changed(pr
 
 @pytest.mark.asyncio
 async def test_an_api_token_of_the_same_person_is_its_own_principal(prime_sp) -> None:
-    from primer.bootstrap.prime import ensure_main_operator_session
+    from primer.bootstrap.prime import ensure_main_primer_session
 
-    first, _ = await ensure_main_operator_session(prime_sp, workspace_id="prime", initiated_by=_principal("ada"))
+    first, _ = await ensure_main_primer_session(prime_sp, workspace_id="prime", initiated_by=_principal("ada"))
     token = PrincipalRef(type="api_token", id="user-ada", display="ci", role="user", source="internal")
 
-    row, created = await ensure_main_operator_session(prime_sp, workspace_id="prime", initiated_by=token)
+    row, created = await ensure_main_primer_session(prime_sp, workspace_id="prime", initiated_by=token)
 
     assert created is True and row.id != first.id and row.initiated_by == token
 
@@ -350,11 +350,11 @@ async def test_a_demoted_admin_gets_their_own_main_session_back(prime_sp) -> Non
     """Re-pinned (review of #853, round 2): this used to hand a demoted admin a NEW main session, because their steer of the old, admin-recorded
     one was refused. A live request may always act on a session its own account started (``may_drive(own_session=True)``, N1), and the session's
     runs execute at the caller's current role, so the lookup keeps their own session, as for any other role change."""
-    from primer.bootstrap.prime import ensure_main_operator_session
+    from primer.bootstrap.prime import ensure_main_primer_session
 
-    admin_main, _ = await ensure_main_operator_session(prime_sp, workspace_id="prime", initiated_by=_principal("ada", "admin"))
+    admin_main, _ = await ensure_main_primer_session(prime_sp, workspace_id="prime", initiated_by=_principal("ada", "admin"))
 
-    row, created = await ensure_main_operator_session(prime_sp, workspace_id="prime", initiated_by=_principal("ada", "user"))
+    row, created = await ensure_main_primer_session(prime_sp, workspace_id="prime", initiated_by=_principal("ada", "user"))
 
     assert created is False and row.id == admin_main.id
     assert [r.id for r in await _sessions(prime_sp)] == [admin_main.id]
@@ -363,8 +363,8 @@ async def test_a_demoted_admin_gets_their_own_main_session_back(prime_sp) -> Non
 @pytest.mark.asyncio
 async def test_the_lookup_is_one_query_filtered_in_storage(prime_sp, monkeypatch) -> None:
     """Never a scan of the workspace's sessions: the caller's session is found by one ``find`` whose predicate names the workspace, the
-    principal's id, the operator binding and the status, however many other sessions the workspace holds."""
-    from primer.bootstrap.prime import ensure_main_operator_session
+    principal's id, the primer binding and the status, however many other sessions the workspace holds."""
+    from primer.bootstrap.prime import ensure_main_primer_session
 
     caller = _principal("ada")
     for i in range(250):
@@ -380,7 +380,7 @@ async def test_the_lookup_is_one_query_filtered_in_storage(prime_sp, monkeypatch
 
     monkeypatch.setattr(sessions, "find", _find)
 
-    row, created = await ensure_main_operator_session(prime_sp, workspace_id="prime", initiated_by=caller)
+    row, created = await ensure_main_primer_session(prime_sp, workspace_id="prime", initiated_by=caller)
 
     assert created is False and row.id == mine.id
     (predicate, page), = finds

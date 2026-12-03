@@ -15,7 +15,7 @@ related: [purpose-map, providers/llm, runbooks/conventions, not-agent-callable]
 - where the provider row needs a key: the key is supplied by the user (a secret; the platform stores it masked and never echoes it back in full).
 
 ## Roles and gates
-- runner: `admin` (platform configuration; the access model's own semantics: an admin configures the platform through the operator).
+- runner: `admin` (platform configuration; the access model's own semantics: an admin configures the platform through Primer).
 - gated steps (a fresh install ships; the live gate is read with `system__describe_tool` at run time):
   - no step in this flow ships a gate: `system__create_llm_provider` and `system__create_model_profile` ship ungated (the role gate is admin for the configuration writes). A running install may have added gates: step 0 says how to see them.
 

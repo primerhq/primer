@@ -2,7 +2,7 @@
 
 * ADM-14: ``Bad Name!`` as an agent id, and an empty form, used to go to the server and create agents (``Bad%20Name!`` in every URL; a nameless one). The form now refuses both with the
   reason under the field, and no ``POST /v1/agents`` leaves the page. Nothing is created by this journey: it stops at the refusals, which is where the finding was.
-* ADM-15: opening an existing agent (the seeded ``operator``, which every bootstrapped instance has) showed ``GET /v1/agents/operator/status · last checked just now · polled every
+* ADM-15: opening an existing agent (the seeded ``primer``, which every bootstrapped instance has) showed ``GET /v1/agents/primer/status · last checked just now · polled every
   30s`` under "All references resolve" or the list of issues, whichever the instance has; either way the same line is there.
 """
 
@@ -72,8 +72,8 @@ def _the_create_form_refuses(page: Page, console_url: str) -> None:
 
 
 def test_an_existing_agents_status_strip_does_not_print_the_endpoint_or_the_poll_interval(page: Page, console_url: str) -> None:
-    open_legacy_route(page, console_url, "agents/operator")
-    expect(page.locator("#na-id")).to_have_value("operator", timeout=15_000)
+    open_legacy_route(page, console_url, "agents/primer")
+    expect(page.locator("#na-id")).to_have_value("primer", timeout=15_000)
 
     note = page.get_by_test_id("agent-status-note")
     expect(note).to_contain_text("Checked automatically while this window is open", timeout=15_000)
@@ -85,7 +85,7 @@ def test_an_existing_agents_status_strip_does_not_print_the_endpoint_or_the_poll
 
 def test_editing_an_agent_refuses_a_blank_description_and_saves_the_trimmed_one(page: Page, base_url: str, console_url: str, unique_suffix: str) -> None:
     """Clearing the description of an EXISTING agent used to save the literal "(no description)" (the lead's review of #566): the edit refuses it like the create does, shows why under the
-    field, sends nothing, and what it finally saves is the trimmed text. A dedicated agent is seeded and removed (never the shared operator): a regression would otherwise rewrite a real one."""
+    field, sends nothing, and what it finally saves is the trimmed text. A dedicated agent is seeded and removed (never the shared primer): a regression would otherwise rewrite a real one."""
     provider_id = f"llm-agf-{unique_suffix}"
     agent_id = f"ag-agf-{unique_suffix}"
     puts: list[str] = []

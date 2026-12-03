@@ -125,7 +125,7 @@ async def test_a_subscription_needs_full_on_the_trigger(client, base_url, unique
         assert made.status_code == 201, made.text
         tid = made.json()["id"]
         workspace_id = await _a_workspace_of(c)
-        sub = {"config": {"kind": "agent_fresh_session", "workspace_id": workspace_id, "agent_id": "operator"}}
+        sub = {"config": {"kind": "agent_fresh_session", "workspace_id": workspace_id, "agent_id": "primer"}}
         try:
             # No access: the trigger answers like a missing one. Read: 403. Full: the subscription is saved.
             assert (await c.post(f"/v1/triggers/{tid}/subscriptions", json=sub)).status_code == 404

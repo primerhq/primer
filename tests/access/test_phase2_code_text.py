@@ -12,7 +12,7 @@ from pathlib import Path
 
 import primer.toolset.workspaces as workspaces_toolset
 from primer.api.registries.workspace_registry import WorkspaceRegistry
-from primer.bootstrap.prime import ensure_main_operator_session
+from primer.bootstrap.prime import ensure_main_primer_session
 from primer.model.trigger import Subscription
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -36,7 +36,7 @@ def test_the_registry_destroy_has_no_rank_scan_hook():
 
 
 def test_the_main_session_doc_and_the_events_route_name_the_access_rule():
-    doc = ensure_main_operator_session.__doc__ or ""
+    doc = ensure_main_primer_session.__doc__ or ""
     assert "may_drive" not in doc and "own_session" not in doc
     events = (ROOT / "primer" / "api" / "routers" / "events.py").read_text(encoding="utf-8")
     assert "Sessions are a shared read" not in events

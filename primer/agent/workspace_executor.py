@@ -86,6 +86,7 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         workspace_instructions: str | None = None,
         session_base_prompt: str | None = None,
         autonomous: bool = False,
+        workspace_is_prime: bool = False,
     ) -> None:
         # The session's launch-time base prompt (Wiki First W4) comes FIRST
         # in the composite: it is standing material for this session's own
@@ -135,6 +136,7 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
             session_id=session.session_id,
             principal=principal,
             identity=identity,
+            workspace_is_prime=workspace_is_prime,
         )
         # Trailing :class:`Done.stop_reason` from the most recent
         # :meth:`invoke` call. ``None`` until the first invoke completes.

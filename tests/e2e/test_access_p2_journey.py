@@ -75,7 +75,7 @@ async def test_a_workspace_is_private_until_shared_and_a_steered_turn_runs_as_th
         assert a_ws not in [w["id"] for w in listed.json()["items"]]
         assert (await b.get("/v1/events", params={"workspace_id": a_ws})).status_code == 404
 
-        # The owner's session and a file to read. The hermetic server seeds no operator agent, so the owner runs an agent of
+        # The owner's session and a file to read. The hermetic server seeds no primer agent, so the owner runs an agent of
         # their own, made public so the peer's steered turn may run it too (a turn needs read on its bound agent).
         agent_id = f"acl2-agent-{a_id}"
         made = await a.post(

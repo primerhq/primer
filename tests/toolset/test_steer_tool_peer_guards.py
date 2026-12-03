@@ -338,7 +338,7 @@ async def test_a_steer_reaches_a_workspace_the_senders_person_holds_full_on_from
     await world.sp.set_default_workspace_id("ws-prime")
     await seed_workspace(world, "ws-prime", owners=["u1"])
     await seed_workspace(world, "ws-2", owners=["u1"])
-    await seed_session(world, sid="ses-p", workspace_id="ws-prime", binding=AgentSessionBinding(agent_id="operator"), initiated_by=USER, created_at=T0)
+    await seed_session(world, sid="ses-p", workspace_id="ws-prime", binding=AgentSessionBinding(agent_id="primer"), initiated_by=USER, created_at=T0)
     await seed_session(world, sid="ses-x", workspace_id="ws-2", turn_no=1, created_at=T0 + timedelta(minutes=5))
     result, body = await _steer(world, "ses-x", workspace_id="ws-2", ctx=_ctx("ses-p", "ws-prime"))
     assert not result.is_error and body["delivery"] == "woken", result.output

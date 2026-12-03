@@ -34,18 +34,18 @@ async def test_fresh_store_has_no_default_agent(store):
 
 
 async def test_set_and_round_trip(store):
-    await store.set_default_agent_id("operator")
-    assert (await store.get_system_state()).default_agent_id == "operator"
+    await store.set_default_agent_id("primer")
+    assert (await store.get_system_state()).default_agent_id == "primer"
 
 
 async def test_setting_none_clears_it(store):
-    await store.set_default_agent_id("operator")
+    await store.set_default_agent_id("primer")
     await store.set_default_agent_id(None)
     assert (await store.get_system_state()).default_agent_id is None
 
 
 async def test_overwrite_replaces_rather_than_appends(store):
-    await store.set_default_agent_id("operator")
+    await store.set_default_agent_id("primer")
     await store.set_default_agent_id("builder")
     assert (await store.get_system_state()).default_agent_id == "builder"
 
@@ -73,9 +73,9 @@ async def test_a_database_predating_the_column_is_upgraded(tmp_path):
     await provider.initialize()
     try:
         assert (await provider.get_system_state()).default_agent_id is None
-        await provider.set_default_agent_id("operator")
+        await provider.set_default_agent_id("primer")
         assert (
             await provider.get_system_state()
-        ).default_agent_id == "operator"
+        ).default_agent_id == "primer"
     finally:
         await provider.aclose()

@@ -89,6 +89,6 @@ def test_empty_states_are_prompts_with_one_action():
 def test_glyphs_are_never_human():
     # The identity set is geometric paths; no avatar imagery.
     assert "img" not in STUDIO.lower() or "<img" not in STUDIO
-    for agent in ("operator", "builder", "planner", "explorer",
+    for agent in ("primer", "builder", "planner", "explorer",
                   "tool-runner"):
         assert agent in STUDIO, agent

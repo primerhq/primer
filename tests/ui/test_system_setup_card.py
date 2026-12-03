@@ -21,7 +21,7 @@ _PREDICATES = [
     ("llm_provider", "LLM provider responds"),
     ("model_profile", "Model profile registered"),
     ("default_workspace", "Default workspace reachable"),
-    ("operator_agent", "Operator agent seeded"),
+    ("primer_agent", "Operator agent seeded"),
     ("builder_agent", "Builder agent seeded"),
     ("system_collection", "System collection exists"),
 ]
@@ -229,12 +229,12 @@ def test_the_card_view_of_a_complete_install(app):
 
 def test_the_card_view_lists_each_failing_check_with_its_fix(app):
     v = app.data(
-        f"NV_setupCardView({json.dumps(_state({'llm_provider': 'no LLM provider configured', 'operator_agent': 'row does not exist'}))})"
+        f"NV_setupCardView({json.dumps(_state({'llm_provider': 'no LLM provider configured', 'primer_agent': 'row does not exist'}))})"
     )
     assert v["tone"] == "error" and v["headline"] == "2 of 6 setup checks fail"
     assert [(f["key"], f["fix"]) for f in v["failing"]] == [
         ("llm_provider", {"label": "Open Providers", "action": "providers"}),
-        ("operator_agent", {"label": "Re-run seed", "action": "seed"}),
+        ("primer_agent", {"label": "Re-run seed", "action": "seed"}),
     ]
     assert (
         app.data(f"NV_setupCardView({json.dumps(_state({'system_collection': None}))})")[
@@ -245,12 +245,12 @@ def test_the_card_view_lists_each_failing_check_with_its_fix(app):
 
 
 def test_the_seed_outcome_says_what_happened(app):
-    assert app.data('NV_seedOutcome({ created: ["operator", "builder"], errors: [] })') == {
+    assert app.data('NV_seedOutcome({ created: ["primer", "builder"], errors: [] })') == {
         "kind": "info",
-        "text": "Seed ran: created operator, builder.",
+        "text": "Seed ran: created primer, builder.",
     }
     assert app.data(
-        'NV_seedOutcome({ created: [], skipped: ["operator"], errors: [] })'
+        'NV_seedOutcome({ created: [], skipped: ["primer"], errors: [] })'
     ) == {"kind": "info", "text": "Seed ran: nothing was missing."}
 
 
@@ -362,14 +362,14 @@ def test_a_detail_with_credentials_is_shown_without_them(app):
 def test_re_run_seed_posts_then_checks_again_and_says_what_it_did(app):
     app.js(
         f'DATA["nv-sys:setup-state"] = {json.dumps(_state())};'
-        ' REPLIES["POST /setup/seed"] = { ok: { created: ["operator"], skipped: [], errors: [] } }'
+        ' REPLIES["POST /setup/seed"] = { ok: { created: ["primer"], skipped: [], errors: [] } }'
     )
     app.mount("NV_SysSetupCard")
     app.click("nv-sys-setup-menu-btn")
     app.click("nv-sys-setup-rerun-seed")
     app.settle()
     assert app.data("LOG.calls") == [["POST", "/setup/seed"], ["REFETCH", "nv-sys:setup-state"]]
-    assert app.data("LOG.toasts") == [["Seed ran: created operator.", "info"]]
+    assert app.data("LOG.toasts") == [["Seed ran: created primer.", "info"]]
 
 
 def test_a_seed_that_answers_with_errors_is_reported_as_failed(app):  # Review Focus 3
@@ -430,7 +430,7 @@ def test_reset_default_agents_asks_first_and_a_declined_confirm_posts_nothing(
     [confirm] = app.data("LOG.confirms")
     assert confirm == {
         "title": "Reset default agents",
-        "message": "This restores the description, system prompt and tools of operator, builder, planner, explorer and tool-runner to their defaults. Your edits to those agents are lost; the model profile each one runs on is kept.",
+        "message": "This restores the description, system prompt and tools of primer, builder, planner, explorer and tool-runner to their defaults. Your edits to those agents are lost; the model profile each one runs on is kept.",
         "confirmLabel": "Reset agents",
         "danger": True,
     }
@@ -440,7 +440,7 @@ def test_reset_default_agents_asks_first_and_a_declined_confirm_posts_nothing(
 def test_a_confirmed_reset_posts_and_names_the_agents(app):
     app.js(
         f'DATA["nv-sys:setup-state"] = {json.dumps(_state())}; CONFIRM = true;'
-        ' REPLIES["POST /setup/reset_agents"] = { ok: { reset: ["operator", "builder", "planner", "explorer", "tool-runner"] } }'
+        ' REPLIES["POST /setup/reset_agents"] = { ok: { reset: ["primer", "builder", "planner", "explorer", "tool-runner"] } }'
     )
     app.mount("NV_SysSetupCard")
     app.click("nv-sys-setup-menu-btn")
@@ -449,7 +449,7 @@ def test_a_confirmed_reset_posts_and_names_the_agents(app):
     assert ["POST", "/setup/reset_agents"] in app.data("LOG.calls")
     assert app.data("LOG.toasts") == [
         [
-            "Reset the default agents: operator, builder, planner, explorer, tool-runner.",
+            "Reset the default agents: primer, builder, planner, explorer, tool-runner.",
             "info",
         ]
     ]

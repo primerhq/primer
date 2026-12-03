@@ -2577,7 +2577,7 @@ function NV_welcomeEligible(con, session) {
   return !!(state && con.viewer && (con.viewer.user_id || con.viewer.id)
     && (con.role === "admin" || con.role === "user") && state.variant === con.role
     && con.wid === con.defaultWorkspaceId && session && session.workspace_id === con.wid
-    && session.binding && session.binding.kind === "agent" && session.binding.agent_id === "operator");
+    && session.binding && session.binding.kind === "agent" && session.binding.agent_id === "primer");
 }
 
 function NV_focusedWelcome() {
@@ -4272,7 +4272,7 @@ function NV_SessionDoc(props) {
     // Lifecycle markers: a slim muted line, not a full agent block. The
     // done line carries the turn's trace affordance (it IS the turn
     // boundary). Before this branch every one of these rendered as an
-    // EMPTY "operator" block stacking under the answer (live finding
+    // EMPTY "primer" block stacking under the answer (live finding
     // 2026-08-25).
     if (row.kind === "done" || row.kind === "yielded"
         || row.kind === "resumed" || row.kind === "cancelled") {

@@ -638,10 +638,10 @@ def build_system_toolset(
     )
     cache_notes_by_label = dict.fromkeys(("channel", "channel_provider"), channel_refresh_note)
     # A consequence of deleting a row that the agent reads in the delete descriptor before it acts (ADM-13). The tool still deletes: setup
-    # completeness is derived live, so removing the seeded operator or builder reopens setup, and a restart or the seed route restores it
+    # completeness is derived live, so removing the seeded primer or builder reopens setup, and a restart or the seed route restores it
     # (the lead ruled: no refusal, the same facts as the console's prompt). The wording avoids "restart": test_system_cache_caveats uses
     # that word to prove the warm-adapter caveat is absent from delete_agent.
-    from primer.bootstrap.defaults import RESERVED_BUILDER_AGENT, RESERVED_OPERATOR_AGENT
+    from primer.bootstrap.defaults import RESERVED_BUILDER_AGENT, RESERVED_PRIMER_AGENT
 
     delete_notes_by_label: dict[str, str] = {
         "artifact_storage_provider": ARTIFACT_DELETE_NOTE,
@@ -654,16 +654,16 @@ def build_system_toolset(
             "nothing until you retry (its vectors are dropped first); the documents that remain are intact and deleting again finishes the job."
         ),
         "agent": (
-            f"Deleting the seeded ``{RESERVED_OPERATOR_AGENT}`` or ``{RESERVED_BUILDER_AGENT}`` agent marks the install as not set up: "
+            f"Deleting the seeded ``{RESERVED_PRIMER_AGENT}`` or ``{RESERVED_BUILDER_AGENT}`` agent marks the install as not set up: "
             "from their next page load admins see the Finish setup screen and every other user waits on a setup screen until the agent is back. "
             "``POST /v1/setup/seed`` (Re-run seed, on the Finish setup screen or in the Setup card's menu on System > Dashboard), "
             "or the next server start, re-creates it with its default "
             "definition, not your edits. That delete is allowed. Any agent delete is refused (``type=conflict``, ``in_use_by``) while "
             "a graph's agent node, a session that is not ended or a trigger subscription still names the agent: remove or end those first. "
             f"It is also refused while the agent is the system default agent (the one a session created without a binding runs), "
-            f"except the seeded ``{RESERVED_OPERATOR_AGENT}``. No route or tool sets the default, so another agent is the default only if it "
+            f"except the seeded ``{RESERVED_PRIMER_AGENT}``. No route or tool sets the default, so another agent is the default only if it "
             f"was written to the database directly; ``POST /v1/setup/seed`` (or the next server start) resets the default to "
-            f"``{RESERVED_OPERATOR_AGENT}``, and then the delete goes through."
+            f"``{RESERVED_PRIMER_AGENT}``, and then the delete goes through."
         ),
         "graph": (
             "The delete is refused (``type=conflict``, ``in_use_by``) while another graph's sub-graph node, a session that is not ended "

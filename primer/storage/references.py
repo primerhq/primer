@@ -247,7 +247,7 @@ async def default_agent_refusal(storage_provider: Any, agent_id: str, *, exempt:
 
     ``SystemState.default_agent_id`` is the agent a session created WITHOUT a binding runs. It is a column of the ``system_state`` table,
     read through the provider's ``get_system_state``, not a ``Storage`` entity, so it cannot be one of :data:`AGENT_REFERENCES`; the REST
-    route and the system tool both call this after those blocks. ``exempt`` is the seeded operator: it is the default on every install and
+    route and the system tool both call this after those blocks. ``exempt`` is the seeded primer: it is the default on every install and
     stays deletable (setup reopens without it and the seed re-creates it), so refusing it would make the install undeletable.
 
     The sentence names the one remedy that exists. No route or tool sets the default, so "point it at another agent" is not a step the

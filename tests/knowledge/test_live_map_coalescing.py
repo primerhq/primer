@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from primer.bootstrap.operator_defaults import operator_agent
+from primer.bootstrap.primer_defaults import primer_agent
 from primer.knowledge import system_collection as sc
 from primer.knowledge.system_collection import SYSTEM_COLLECTION_ID, converge_entity, regenerate_system_collection
 from primer.knowledge.tree import DocumentTreeService
@@ -51,7 +51,7 @@ async def _fixture_install(sp) -> None:
         id="hidden", description="d", provider_id="prov", model_name="m", context_length=1000, access=Access(owners=["u1"])))
     for i in range(5):
         await sp.get_storage(Agent).create(_agent(i, "prof" if i % 2 else "hidden"))
-    await sp.get_storage(Agent).create(operator_agent("prof").model_copy(update={"access": PUBLIC}))
+    await sp.get_storage(Agent).create(primer_agent("prof").model_copy(update={"access": PUBLIC}))
     await sp.get_storage(Collection).create(Collection(id="notes", description="my notes", access=PUBLIC))
 
 

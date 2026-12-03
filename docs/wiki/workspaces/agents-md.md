@@ -21,7 +21,7 @@ related: [agents/prompts-and-parts, workspaces/prime, workspaces/in-session-file
 - The opt-out: an agent whose `use_workspace_instructions` is `false` never gets the file, whatever it holds. It is `true` by default, and the console shows it as the switch "Load workspace instructions (agents.md)" on the agent. See [create and edit an agent](agents/create-and-edit).
 - It grants nothing. It is text for the model to read: no tool, no grant and no role comes with it.
 - The trust boundary. Any session in the workspace can write `agents.md`, so any session there can change what every agent in the workspace is told from the next turn on, including agents started by someone with more rights. Sessions and users that must not steer each other's agents belong in different workspaces.
-- The shared prime workspace is a deliberate exception: every user shares it, so whoever can write files there can change the instructions of the operator sessions that run there. Treat prime's `agents.md` as shared input: [the prime workspace](workspaces/prime).
+- The shared prime workspace is a deliberate exception: every user shares it, so whoever can write files there can change the instructions of the primer sessions that run there. Treat prime's `agents.md` as shared input: [the prime workspace](workspaces/prime).
 
 ## How to
 1. Read the file first if it exists: `workspace__read` with the path `agents.md`.

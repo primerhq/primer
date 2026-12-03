@@ -210,9 +210,9 @@ def test_role_variant_and_eligibility_never_leak_other_role(welcome, role, own, 
     welcome.eval(f"CON.role={json.dumps(role)}; CON.welcomeState.variant=CON.role; mountWelcome();")
     text = value(welcome, "MR.texts()")
     assert own in text and other not in text
-    assert value(welcome, "NV_welcomeEligible(CON,{workspace_id:'w',binding:{kind:'agent',agent_id:'operator'}})") is True
+    assert value(welcome, "NV_welcomeEligible(CON,{workspace_id:'w',binding:{kind:'agent',agent_id:'primer'}})") is True
     for change in ["CON.role='restricted'", "CON.wid='other'", "CON.viewer=null", "CON.welcomeState=null"]:
-        assert value(welcome, "(function(){var saved=Object.assign({},CON); " + change + "; var ok=NV_welcomeEligible(CON,{workspace_id:'w',binding:{kind:'agent',agent_id:'operator'}}); CON=saved; return ok;})()") is False
+        assert value(welcome, "(function(){var saved=Object.assign({},CON); " + change + "; var ok=NV_welcomeEligible(CON,{workspace_id:'w',binding:{kind:'agent',agent_id:'primer'}}); CON=saved; return ok;})()") is False
 
 
 def test_unmount_during_ack_does_not_update_next_person(welcome):

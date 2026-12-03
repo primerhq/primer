@@ -239,7 +239,7 @@ function NV_Palette() {
     var ident = NV_identity(s.binding);
     var agentLabel = s.binding && s.binding.kind === "graph"
       ? "graph"
-      : (s.binding && s.binding.agent_id) || "operator";
+      : (s.binding && s.binding.agent_id) || "primer";
     return {
       key: "s:" + s.session_id,
       label: s.name || s.session_id,
@@ -267,11 +267,11 @@ function NV_Palette() {
   // workspace_name are read defensively (a few plausible candidates,
   // then a plain fallback) since this endpoint's own branch had not
   // landed as of this wave - if the real names differ once it does,
-  // this degrades to the same "operator" default sessionRow() uses
+  // this degrades to the same "primer" default sessionRow() uses
   // rather than showing an unresolved value.
   function sessionRowFromRecent(r) {
     var agentLabel = r.graph_ref ? "graph"
-      : r.agent_display_name || r.agent_name || r.agent_id || "operator";
+      : r.agent_display_name || r.agent_name || r.agent_id || "primer";
     var syntheticBinding = r.graph_ref ? { kind: "graph" }
       : r.agent_id ? { agent_id: r.agent_id } : null;
     return {

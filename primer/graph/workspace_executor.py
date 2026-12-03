@@ -134,6 +134,7 @@ provider_registry: Any | None = None,
         tool_calls_as_claims_enabled: bool = False,
         workspace_instructions: str | None = None,
         session_base_prompt: str | None = None,
+        workspace_is_prime: bool = False,
     ) -> None:
         wrapped_agent_resolver = self._wrap_agent_resolver(
             agent_resolver, workspace_session, workspace_instructions,
@@ -165,6 +166,9 @@ provider_registry: Any | None = None,
         # re-wrap the RAW resolver, so it is handed to them again the same way.
         self._session_base_prompt = session_base_prompt
         self._identity = identity
+        # The run's workspace is the install's default (the prime workspace): the Primer
+        # agent's manager prompt part (spec 5) renders only on such runs.
+        self._workspace_is_prime = workspace_is_prime
         # Override the base's in-memory context with real workspace ids so node
         # templates can reference {{ ctx.artifact_dir }} etc. Subgraph children
         # get their own scope automatically: _build_sub_executor constructs the
@@ -180,6 +184,7 @@ provider_registry: Any | None = None,
             graph_id=graph.id,
             principal=principal,
             identity=identity,
+            workspace_is_prime=self._workspace_is_prime,
         )
         # Only the top-level (worker-built) executor owns the on-disk
         # session holder's lifecycle. Subgraph child executors share the
@@ -886,6 +891,7 @@ provider_registry: Any | None = None,
             # including subgraph levels.
             workspace_instructions=self._workspace_instructions,
             session_base_prompt=self._session_base_prompt,
+            workspace_is_prime=self._workspace_is_prime,
             tool_manager_resolver=self._raw_tool_manager_resolver,
             graph_resolver=self._graph_resolver,
             router_registry=self._router_registry,

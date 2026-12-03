@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from primer.bootstrap.defaults import RESERVED_OPERATOR_AGENT
+from primer.bootstrap.defaults import RESERVED_PRIMER_AGENT
 from primer.model.agent import Agent
 from tests._support.compute_rows import agent_row, default_agent_detail, graph_naming_agent
 from tests.toolset.test_system_crud_guards import _call, world  # noqa: F401  (world is a fixture)
@@ -34,15 +34,15 @@ async def test_the_current_default_agent_cannot_be_deleted_by_the_tool(world) ->
 
 
 @pytest.mark.asyncio
-async def test_the_seeded_operator_stays_deletable_for_the_tool(world) -> None:
+async def test_the_seeded_primer_stays_deletable_for_the_tool(world) -> None:
     sp, toolset, _ = world
-    await _seed(sp, agent_row(RESERVED_OPERATOR_AGENT))
-    await sp.set_default_agent_id(RESERVED_OPERATOR_AGENT)
+    await _seed(sp, agent_row(RESERVED_PRIMER_AGENT))
+    await sp.set_default_agent_id(RESERVED_PRIMER_AGENT)
 
-    is_error, answer = await _call(toolset, "delete_agent", id=RESERVED_OPERATOR_AGENT)
+    is_error, answer = await _call(toolset, "delete_agent", id=RESERVED_PRIMER_AGENT)
 
     assert not is_error, answer
-    assert await sp.get_storage(Agent).get(RESERVED_OPERATOR_AGENT) is None
+    assert await sp.get_storage(Agent).get(RESERVED_PRIMER_AGENT) is None
 
 
 @pytest.mark.asyncio
@@ -78,8 +78,8 @@ async def test_the_delete_agent_descriptor_names_the_default_agent_refusal(world
 
     description = tools["delete_agent"].description
 
-    assert "default agent" in description and "operator" in description, description
-    # "POST /v1/setup/seed" is already in the note for the operator's re-create, so require the sentence that ties it to the default.
+    assert "default agent" in description and "primer" in description, description
+    # "POST /v1/setup/seed" is already in the note for the primer's re-create, so require the sentence that ties it to the default.
     assert "resets the default to" in description and "POST /v1/setup/seed" in description, description
     assert "point the default at another agent" not in description, "nothing offers that step"
     assert "default agent" not in tools["delete_graph"].description

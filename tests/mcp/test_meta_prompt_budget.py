@@ -97,7 +97,7 @@ def test_the_core_kit_is_exactly_five_tools_spanning_system_and_misc(kit_entries
 
 def test_generated_route_tools_never_enter_the_core_kit(kit_entries) -> None:
     """Discoverability of the other tools is through the meta-tools only, never the kit."""
-    from primer.bootstrap.operator_defaults import SEEDED_AGENT_FACTORIES
+    from primer.bootstrap.primer_defaults import SEEDED_AGENT_FACTORIES
 
     generated_ids = {
         scoped_id for scoped_id, entry in kit_entries.items()

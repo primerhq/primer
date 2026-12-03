@@ -14,11 +14,11 @@ import pytest
 from primer.access.person import Person
 from primer.bootstrap.defaults import (
     RESERVED_LOCAL_WORKSPACE_TEMPLATE,
-    RESERVED_OPERATOR_AGENT,
+    RESERVED_PRIMER_AGENT,
     RESERVED_WORKSPACE_TEMPLATES,
 )
 from primer.bootstrap.prime import (
-    ensure_main_operator_session,
+    ensure_main_primer_session,
     ensure_user_default_workspace,
     is_user_default_workspace,
     resolve_default_workspace_id,
@@ -57,7 +57,7 @@ async def _setup(sp) -> _Registry:
         WorkspaceTemplate(**RESERVED_WORKSPACE_TEMPLATES[RESERVED_LOCAL_WORKSPACE_TEMPLATE])
     )
     await sp.get_storage(Agent).create(
-        Agent(id=RESERVED_OPERATOR_AGENT, description="op", model=AgentModel(profile_id="p--m"), tools=[], system_prompt=[])
+        Agent(id=RESERVED_PRIMER_AGENT, description="op", model=AgentModel(profile_id="p--m"), tools=[], system_prompt=[])
     )
     return _Registry()
 
@@ -292,7 +292,7 @@ async def _real_registry_world(sp, *, provider_access):
     )
     await sp.get_storage(WorkspaceTemplate).create(template)
     await sp.get_storage(Agent).create(
-        Agent(id=RESERVED_OPERATOR_AGENT, description="op", model=AgentModel(profile_id="p--m"), tools=[], system_prompt=[])
+        Agent(id=RESERVED_PRIMER_AGENT, description="op", model=AgentModel(profile_id="p--m"), tools=[], system_prompt=[])
     )
     return WorkspaceRegistry(sp, factory=_Backend)
 

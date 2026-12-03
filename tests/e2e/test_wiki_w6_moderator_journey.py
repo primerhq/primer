@@ -1,4 +1,4 @@
-"""W6: the real operator plans, creates a workspace and launches its sessions.
+"""W6: the real primer agent plans, creates a workspace and launches its sessions.
 
 Only model answers are scripted. Wiki reads, meta-dispatch, the live gate
 resolver, workspace materialization, claiming, ask_user park/resume and
@@ -70,11 +70,11 @@ async def _wait_text(client: httpx.AsyncClient, sid: str, marker: str) -> None:
 
 
 @pytest.mark.asyncio
-async def test_operator_moderates_then_rereads_bookkeeper_state(client: httpx.AsyncClient, mock_llm, unique_suffix: str):
+async def test_primer_moderates_then_rereads_bookkeeper_state(client: httpx.AsyncClient, mock_llm, unique_suffix: str):
     registry, mock_url = mock_llm
     target = f"w6-request-{unique_suffix}"
     provider = f"w6-llm-{unique_suffix}"
-    models = {role: f"w6-{role}-{unique_suffix}" for role in ("operator", "planner", "parked", "running")}
+    models = {role: f"w6-{role}-{unique_suffix}" for role in ("primer", "planner", "parked", "running")}
     profiles = {role: profile_id_for(provider, model) for role, model in models.items()}
     parked_agent, running_agent = f"w6-parked-{unique_suffix}", f"w6-running-{unique_suffix}"
     moderate = f"MODERATE-{unique_suffix}"
@@ -89,11 +89,11 @@ async def test_operator_moderates_then_rereads_bookkeeper_state(client: httpx.As
             emit_tool_call_id=call_id,
         )
 
-    registry.register(models["operator"], [
+    registry.register(models["primer"], [
         _AfterTool("w6_running_read", when_last_user_contains=survey, emit_text=surveyed),
         step("w6_parked_read", "w6_running_read", "workspaces", "find_sessions", {"state": "running", "limit": 20}, survey),
         step("w6_workspaces", "w6_parked_read", "workspaces", "find_sessions", {"state": "parked", "limit": 20}, survey),
-        # The runbook's own limit (20): the operator's read stays inside the
+        # The runbook's own limit (20): the primer agent's read stays inside the
         # 50 KiB tool-result envelope even in a busy environment, and the
         # just-created target workspace is newest-first within that window.
         step("w6_status_wiki", "w6_workspaces", "workspaces", "list_workspaces", {"limit": 20, "order_by": ["created_at:desc"]}, survey),
@@ -146,16 +146,20 @@ async def test_operator_moderates_then_rereads_bookkeeper_state(client: httpx.As
     template = await client.get("/v1/workspace_templates/local-default")
     assert template.status_code == 200, template.text
     originals = {}
-    operator_sid = None
+    primer_sid = None
     worker_rows = {}
     try:
-        for agent_id in ("operator", "planner"):
+        for agent_id in ("primer", "planner"):
             response = await client.get(f"/v1/agents/{agent_id}")
             assert response.status_code == 200, response.text
             originals[agent_id] = response.json()
-        operator_prompt = "\n".join(originals["operator"]["system_prompt"])
-        assert "runbooks/moderate-a-request" in operator_prompt
-        assert "runbooks/workspace-status" in operator_prompt
+        primer_prompt = "\n".join(originals["primer"]["system_prompt"])
+        # the manager part (the W6 moderator/bookkeeper behavior) is the
+        # guarded prime-workspace section; the journey exercises it from the
+        # prime workspace, so the guard and its text are present in the raw
+        # prompt (spec 5's primer prompt names the behavior, not the runbooks)
+        assert "workspace_is_prime" in primer_prompt
+        assert "manage the other workspaces" in primer_prompt
         for agent_id, row in originals.items():
             response = await client.put(f"/v1/agents/{agent_id}", json={**row, "model": {"profile_id": profiles[agent_id]}})
             assert response.status_code == 200, response.text
@@ -166,21 +170,21 @@ async def test_operator_moderates_then_rereads_bookkeeper_state(client: httpx.As
                 "tools": originals["planner"]["tools"],
             })
             assert response.status_code == 201, response.text
-        response = await client.post(f"/v1/workspaces/{origin}/sessions", json={"binding": {"kind": "agent", "agent_id": "operator"}})
+        response = await client.post(f"/v1/workspaces/{origin}/sessions", json={"binding": {"kind": "agent", "agent_id": "primer"}})
         assert response.status_code in (200, 201), response.text
-        operator_sid = response.json()["id"]
-        response = await client.post(f"/v1/workspaces/{origin}/sessions/{operator_sid}/steer", json={"instruction": moderate})
+        primer_sid = response.json()["id"]
+        response = await client.post(f"/v1/workspaces/{origin}/sessions/{primer_sid}/steer", json={"instruction": moderate})
         assert response.status_code in (200, 201, 202), response.text
-        observed = await _wait_result(registry, models["operator"], "w6_gate")
+        observed = await _wait_result(registry, models["primer"], "w6_gate")
         assert observed["scoped_id"] == "workspaces__create_workspace"
         assert observed["approval"] == {"gated": False}, observed  # observed live state, not a presumed approval park
-        await _wait_text(client, operator_sid, moderated)
-        results = _results(registry, models["operator"])
+        await _wait_text(client, primer_sid, moderated)
+        results = _results(registry, models["primer"])
         assert plan in json.dumps(results["w6_plan"])
         assert results["w6_workspace"]["id"] == target
         assert {item["binding"]["agent_id"] for item in results["w6_launched"]["items"]} == {parked_agent, running_agent}
 
-        # Reread persisted rows independently of the operator's context.
+        # Reread persisted rows independently of the primer agent's context.
         deadline = asyncio.get_running_loop().time() + 60
         while asyncio.get_running_loop().time() < deadline:
             response = await client.get("/v1/sessions", params={"workspace_id": target, "limit": 20})
@@ -192,10 +196,10 @@ async def test_operator_moderates_then_rereads_bookkeeper_state(client: httpx.As
         assert worker_rows[parked_agent]["session_state"] == "parked", worker_rows
         assert worker_rows[parked_agent]["parked_event_key"].startswith("ask_user:"), worker_rows
         assert worker_rows[running_agent]["session_state"] == "running", worker_rows
-        response = await client.post(f"/v1/workspaces/{origin}/sessions/{operator_sid}/steer", json={"instruction": survey})
+        response = await client.post(f"/v1/workspaces/{origin}/sessions/{primer_sid}/steer", json={"instruction": survey})
         assert response.status_code in (200, 201, 202), response.text
-        await _wait_text(client, operator_sid, surveyed)
-        results = _results(registry, models["operator"])
+        await _wait_text(client, primer_sid, surveyed)
+        results = _results(registry, models["primer"])
         assert target in {item["id"] for item in results["w6_workspaces"]["items"]}
         for role, call_id in ((parked_agent, "w6_parked_read"), (running_agent, "w6_running_read")):
             found = next(item for item in results[call_id]["items"] if item["id"] == worker_rows[role]["id"])
@@ -216,8 +220,8 @@ async def test_operator_moderates_then_rereads_bookkeeper_state(client: httpx.As
         assert state.status_code == 200, state.text
         assert state.json().get("parked_event_key") is None, state.text
     finally:
-        if operator_sid:
-            await client.post(f"/v1/workspaces/{origin}/sessions/{operator_sid}/cancel")
+        if primer_sid:
+            await client.post(f"/v1/workspaces/{origin}/sessions/{primer_sid}/cancel")
         rows = await client.get("/v1/sessions", params={"workspace_id": target, "limit": 200})
         if rows.status_code == 200:
             for row in rows.json()["items"]:

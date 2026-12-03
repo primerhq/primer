@@ -96,7 +96,7 @@ def test_the_bookkeeper_state_fields_are_served():
     assert "graph_id" in GraphSessionBinding.model_fields
     rested = WorkspaceSession(
         id="w6-rested", workspace_id="w6-workspace",
-        binding=AgentSessionBinding(agent_id="operator"), status=SessionStatus.WAITING, turn_no=1,
+        binding=AgentSessionBinding(agent_id="primer"), status=SessionStatus.WAITING, turn_no=1,
         created_at=datetime(2026, 1, 1, tzinfo=UTC),
     )
     assert rested.session_state == "parked" and rested.parked_event_key is None

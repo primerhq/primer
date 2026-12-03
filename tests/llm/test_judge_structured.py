@@ -145,7 +145,7 @@ async def test_llm_gate_verdict_flows_through_evaluate_approval_gate():
     )
     context = ApprovalContext(
         tool_name="write", toolset_id="workspace", arguments={"path": "a"},
-        agent_id="operator", session_id="s", chat_id=None,
+        agent_id="primer", session_id="s", chat_id=None,
         requested_at=datetime.now(timezone.utc),
     )
     llm = _Scripted(_deltas('{"required": false, "reason": "harmless"}'))
@@ -168,7 +168,7 @@ async def test_llm_gate_still_fails_closed_when_the_judge_breaks():
     )
     context = ApprovalContext(
         tool_name="write", toolset_id="workspace", arguments={"path": "a"},
-        agent_id="operator", session_id="s", chat_id=None,
+        agent_id="primer", session_id="s", chat_id=None,
         requested_at=datetime.now(timezone.utc),
     )
     llm = _Scripted([Error(message="down", fatal=True)])

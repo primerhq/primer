@@ -1,20 +1,20 @@
 ---
 title: "Run a task through prime"
-summary: "Give the operator in prime a task: it creates a workspace, starts sessions, keeps a ledger and reports."
+summary: "Give Primer in prime a task: it creates a workspace, starts sessions, keeps a ledger and reports."
 order: 16
 tools: [workspaces__list_workspace_templates, workspaces__create_workspace, workspaces__create_workspace_session, workspace__write, workspaces__find_sessions, workspaces__read_workspace_session_messages, workspaces__message_session, system__wait_for_event]
 related: [workspaces/prime, sessions/messaging-other-sessions]
 ---
 ## Goal
 
-Run one task from the management plane. The user's side is two sentences: they ask the operator in prime for the work ("turn the PDF invoices in inbox/ into a CSV"), and later they ask how it is going. This recipe is the operator's side: create a workspace for the task, start the session that does the work, keep a ledger file in prime, and answer from it.
+Run one task from the management plane. The user's side is two sentences: they ask Primer in prime for the work ("turn the PDF invoices in inbox/ into a CSV"), and later they ask how it is going. This recipe is Primer's side: create a workspace for the task, start the session that does the work, keep a ledger file in prime, and answer from it.
 
 ## Prerequisites
 
 - You run in a session in the default workspace (prime). Being in prime grants no reach: you create workspaces and reach the sessions of other workspaces with the access of the person behind your run. A workspace that person holds no access to answers `not-found`, exactly like an unknown id.
 - A clear goal. When the request is vague, ask once with `system__ask_user` before you start.
 - Your own session id, for `parent_session_id` and for messages that come back: it is the item with `self: true` in `workspaces__list_my_sessions`.
-- The seeded operator calls `workspaces__message_session` and the file tools (`workspace__write`) directly, as below; every other call goes through `system__call_tool`. An agent whose list does not hold `workspaces__message_session` calls it through `system__call_tool` too.
+- The seeded primer calls `workspaces__message_session` and the file tools (`workspace__write`) directly, as below; every other call goes through `system__call_tool`. An agent whose list does not hold `workspaces__message_session` calls it through `system__call_tool` too.
 
 ## Steps
 

@@ -726,7 +726,7 @@ async def test_t0151_sessions_find_returns_full_binding(
         assert resp.status_code == 200, resp.text
         items = resp.json()["items"]
         # Pick our session out rather than assuming it is alone: the
-        # platform can seed an operator-bound session alongside it, and
+        # platform can seed a primer-bound session alongside it, and
         # what this test is about is the SHAPE of a returned binding.
         matches = [it for it in items if it["id"] == session_id]
         assert len(matches) == 1, items
@@ -1136,7 +1136,7 @@ async def test_t0180_sessions_find_cursor_with_status_predicate_covers_all_once(
 
         # Each seeded session appears exactly once. The predicate is
         # global, so sessions this test did not create (the platform
-        # seeds an operator one) legitimately share the page; what the
+        # seeds a primer one) legitimately share the page; what the
         # cursor contract owes us is that OUR seeds are each covered
         # once, not that we are alone on the platform.
         missed = set(seeded_session_ids) - set(seen_ids)
@@ -1487,7 +1487,7 @@ async def test_t0298_sessions_find_order_by_created_at_desc(
         result_ids = [item["id"] for item in resp.json()["items"]]
 
         # Result has all seeded ids. Other sessions may share the page
-        # (the platform seeds an operator one), so the ordering contract
+        # (the platform seeds a primer one), so the ordering contract
         # is checked over OUR seeds in the order the result returned
         # them, not over the whole page.
         missed = set(seeded_ids) - set(result_ids)

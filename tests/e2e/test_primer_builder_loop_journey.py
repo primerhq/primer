@@ -1,36 +1,36 @@
 """E2E: the S5 vision loop, end to end against a live server.
 
-The user asks for a capability that does not exist. The operator consults
+The user asks for a capability that does not exist. Primer consults
 the system collection, delegates to the builder inside its own turn
 (inline delegation), the builder's create_agent call trips the seeded
-approval gate, the operator approves it, and the operator finally invokes
+approval gate, the gate is approved, and Primer finally invokes
 the freshly created agent and reports its output.
 
 S6 core-kit topology: every seeded agent now carries the SAME core kit
 (system__call_tool plus the wiki, ask, and inform tools), so no capability
-is reached by a direct grant: the operator's index consult, both
+is reached by a direct grant: Primer's index consult, both
 delegations, and the builder's construction all go through
 system__call_tool meta-dispatch. The offered tool set therefore no longer
 separates the roles, and the scripts disambiguate by REQUEST MODEL name
 instead (mock_llm.py keys its rules on the request model):
 
-* ``s5-op-<suffix>``      - the operator.
+* ``s5-op-<suffix>``      - Primer.
 * ``s5-builder-<suffix>`` - the builder.
 * ``s5-weather-<suffix>`` - the agent the builder creates. Its own model,
-  so its reply cannot be confused with an operator or builder turn.
+  so its reply cannot be confused with a primer or builder turn.
 
 The call_tool -> crud__create_agent leg pins the gate semantics: the
 meta-dispatch resolves the INNER tool's shipped approval policy and parks
-the OUTER session (the builder runs inline in the operator's turn), so
+the OUTER session (the builder runs inline in Primer's turn), so
 the journey's single-session approval watch is unchanged.
 
 The journey also asserts the S6 grant topology of the seeded roster
 before any repoint: every seeded agent carries exactly the core kit, the
-operator adds the two workspaces messaging tools on top.
+Primer adds the discovery, workspaces and web grants on top.
 
 The journey repoints the two SEEDED agents at the scripted provider and
 restores their original profiles in a finally: the e2e server is shared
-across the session, so leaving 'operator' bound to a mock would poison
+across the session, so leaving 'primer' bound to a mock would poison
 every later module.
 """
 
@@ -48,7 +48,7 @@ from tests._support.model_profiles import profile_id_for
 from tests._support.runs import enable_gate
 
 #: The S6 core kit as the seeded agents carry it (source:
-#: primer/toolset/core_kit.py; grants: primer/bootstrap/operator_defaults.py).
+#: primer/toolset/core_kit.py; grants: primer/bootstrap/primer_defaults.py).
 CORE_KIT_EXPECTED = [
     "system__call_tool",
     "system__wiki_read",
@@ -57,11 +57,20 @@ CORE_KIT_EXPECTED = [
     "misc__inform_user",
 ]
 
-#: The two workspaces messaging tools the operator adds on top of the kit
-#: (source: OPERATOR_MESSAGING_TOOLS in primer/bootstrap/operator_defaults.py).
-OPERATOR_MESSAGING_EXPECTED = [
+#: The grants primer adds on top of the kit (source: PRIMER_EXTRA_TOOLS in
+#: primer/bootstrap/primer_defaults.py).
+PRIMER_EXTRA_EXPECTED = [
+    "system__search_tools",
+    "system__describe_tool",
     "workspaces__list_my_sessions",
     "workspaces__message_session",
+    "workspaces__list_workspace_files",
+    "workspaces__get_workspace_file_info",
+    "workspaces__read_workspace_file",
+    "workspaces__delete_workspace_file",
+    "workspaces__write_workspace_file",
+    "web__web_search",
+    "web__web_fetch",
 ]
 
 
@@ -75,8 +84,8 @@ async def _wait_for(
     """Poll the transcript for ``needle``, approving any gate that parks.
 
     The builder's gated create_agent - reached through call_tool, which
-    resolves the inner tool's policy - parks the OPERATOR's session (the
-    builder runs INLINE inside the operator's turn); there is one session
+    resolves the inner tool's policy - parks the PRIMER's session (the
+    builder runs INLINE inside Primer's turn); there is one session
     id to watch and one to approve on.
 
     A gate is answered once: the poller keeps the gates it answered
@@ -119,7 +128,7 @@ async def _wait_for(
 
 
 @pytest.mark.asyncio
-async def test_operator_delegates_construction_and_invokes_the_result(
+async def test_primer_delegates_construction_and_invokes_the_result(
     client: httpx.AsyncClient, mock_llm, unique_suffix: str,
 ) -> None:
     registry, mock_url = mock_llm
@@ -187,7 +196,7 @@ async def test_operator_delegates_construction_and_invokes_the_result(
             Rule(when_tool_result=True, emit_text=built),
             # Builder, turn 1: construct through the meta-tool. The inner
             # crud__create_agent carries the shipped approval policy, so
-            # this call parks the outer (operator) session for approval.
+            # this call parks the outer (primer) session for approval.
             Rule(
                 emit_tool="system__call_tool",
                 emit_args={
@@ -248,25 +257,25 @@ async def test_operator_delegates_construction_and_invokes_the_result(
         # No tool is gated by default; the park this journey proves (the builder's create_agent tripping the gate)
         # is put on first, then restored.
         restore_gate = await enable_gate(client, "crud", "create_agent")
-        for agent_id in ("operator", "builder"):
+        for agent_id in ("primer", "builder"):
             got = await client.get(f"/v1/agents/{agent_id}")
             assert got.status_code == 200, got.text
             row = got.json()
             originals[agent_id] = row
         # The S6 grant topology, before any repoint: everyone carries
-        # exactly the core kit; the operator adds the messaging tools.
+        # exactly the core kit; Primer adds the extra grants.
         assert originals["builder"]["tools"] == CORE_KIT_EXPECTED, (
             f"the builder must carry exactly the S6 core kit "
             f"(got {originals['builder']['tools']})"
         )
-        assert originals["operator"]["tools"] == (
-            CORE_KIT_EXPECTED + OPERATOR_MESSAGING_EXPECTED
+        assert originals["primer"]["tools"] == (
+            CORE_KIT_EXPECTED + PRIMER_EXTRA_EXPECTED
         ), (
-            f"the operator must carry the S6 core kit plus the messaging tools "
-            f"(got {originals['operator']['tools']})"
+            f"primer must carry the core kit plus its extra grants "
+            f"(got {originals['primer']['tools']})"
         )
         for agent_id, profile in (
-            ("operator", op_profile),
+            ("primer", op_profile),
             ("builder", builder_profile),
         ):
             row = originals[agent_id]
@@ -279,7 +288,7 @@ async def test_operator_delegates_construction_and_invokes_the_result(
         # ----- Drive the loop -----------------------------------------
         sess = await client.post(
             f"/v1/workspaces/{wid}/sessions",
-            json={"binding": {"kind": "agent", "agent_id": "operator"}},
+            json={"binding": {"kind": "agent", "agent_id": "primer"}},
         )
         assert sess.status_code in (200, 201), sess.text
         session_id = sess.json()["id"]

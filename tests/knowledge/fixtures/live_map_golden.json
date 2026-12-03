@@ -8,7 +8,7 @@
   }
  ],
  "this-install/agents": [
-  "# Agents\n\n- [agent-000](this-install/agents/agent-000)\n- [agent-001](this-install/agents/agent-001)\n- [agent-002](this-install/agents/agent-002)\n- [agent-003](this-install/agents/agent-003)\n- [agent-004](this-install/agents/agent-004)\n- [operator](this-install/agents/operator)\n",
+  "# Agents\n\n- [agent-000](this-install/agents/agent-000)\n- [agent-001](this-install/agents/agent-001)\n- [agent-002](this-install/agents/agent-002)\n- [agent-003](this-install/agents/agent-003)\n- [agent-004](this-install/agents/agent-004)\n- [primer](this-install/agents/primer)\n",
   "Agents",
   {
    "kind": "live",
@@ -55,9 +55,9 @@
    "summary": ""
   }
  ],
- "this-install/agents/operator": [
-  "# operator\n\nUser-supplied description: \"The operator of this primer install: answers, delegates and conducts. Use when you need the platform's front door for any request. Returns the answer itself, or the result of the specialists it invoked.\"\n\n- model profile: `prof`\n",
-  "operator",
+ "this-install/agents/primer": [
+  "# primer\n\nUser-supplied description: \"Primer, the default agent of this install and its main entry point: it answers, delegates and conducts. Use when a request arrives, small or large. Returns the answer itself, or the result of the sessions and specialists it launched.\"\n\n- model profile: `prof`\n",
+  "primer",
   {
    "kind": "live",
    "summary": ""

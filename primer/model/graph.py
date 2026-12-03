@@ -192,6 +192,15 @@ class ExecutionContext(BaseModel):
             "back-compat `principal` string above."
         ),
     )
+    workspace_is_prime: bool = Field(
+        default=False,
+        description=(
+            "True when this run's workspace is the install's default (prime), set by the "
+            "build site from SystemState.default_workspace_id. A prompt part guarded on "
+            "ctx.workspace_is_prime renders only in the prime workspace (the Primer "
+            "agent's manager part, spec 5)."
+        ),
+    )
     now: str | None = Field(
         default=None, description="ISO-8601 UTC, captured once at construction."
     )
@@ -206,13 +215,16 @@ def build_execution_context(
     principal: str | None = None,
     identity: PrincipalRef | None = None,
     now: str | None = None,
+    workspace_is_prime: bool = False,
 ) -> "ExecutionContext":
     """Single source of truth for an :class:`ExecutionContext`.
 
     ``artifact_dir`` is derived as ``artifacts/<session_id>`` (workspace-root-
     relative) when ``session_id`` is set, else ``None``. ``now`` defaults to the
     current UTC time in ISO-8601, captured once here; callers pass an explicit
-    ``now`` for deterministic tests.
+    ``now`` for deterministic tests. ``workspace_is_prime`` is computed by the
+    build site from ``SystemState.default_workspace_id`` (the run's workspace
+    is the default one) and left to the default elsewhere.
     """
     artifact_dir = f"artifacts/{session_id}" if session_id else None
     if now is None:
@@ -226,6 +238,7 @@ def build_execution_context(
         principal=principal,
         identity=identity,
         now=now,
+        workspace_is_prime=workspace_is_prime,
     )
 
 

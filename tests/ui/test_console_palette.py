@@ -225,4 +225,4 @@ def test_recent_endpoint_rows_read_the_agreed_field_names_defensively():
     assert "r.agent_id" in fn
     # Never throws on an unexpected shape - always resolves to something
     # renderable, same default sessionRow() uses.
-    assert '"operator"' in fn
+    assert '"primer"' in fn

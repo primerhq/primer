@@ -47,7 +47,7 @@ class _FakeSetupApi:
              "detail": None if provider_ok else "no LLM provider configured" if not self.providers else "connection refused"},
             {"key": "model_profile", "label": "Model profile registered", "ok": bool(self.profiles), "detail": None},
             {"key": "default_workspace", "label": "Default workspace reachable", "ok": True, "detail": None},
-            {"key": "operator_agent", "label": "Operator agent seeded", "ok": self.seeded, "detail": None},
+            {"key": "primer_agent", "label": "Primer agent seeded", "ok": self.seeded, "detail": None},
             {"key": "builder_agent", "label": "Builder agent seeded", "ok": self.seeded, "detail": None},
             {"key": "system_collection", "label": "System collection exists", "ok": True, "detail": None},
         ]

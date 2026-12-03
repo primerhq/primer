@@ -1,6 +1,6 @@
 """The main operator session has its on-disk slot (the bug: a main session made on a sandbox workspace never got one, and its first turn died).
 
-``ensure_main_operator_session`` makes the row with ``create_session`` (row only). The turn needs ``Workspace.get_session(sid)`` to find the slot under
+``ensure_main_primer_session`` makes the row with ``create_session`` (row only). The turn needs ``Workspace.get_session(sid)`` to find the slot under
 ``.state/sessions/<sid>/``, which only ``start_workspace_session`` used to allocate. Now the slot is allocated at creation, and a row that has none (made before
 this fix) is given one the first time its turn is built (``ensure_agent_slot``).
 """
@@ -14,8 +14,8 @@ from pathlib import Path
 import pytest
 from pydantic import SecretStr
 
-from primer.bootstrap.defaults import RESERVED_OPERATOR_AGENT
-from primer.bootstrap.prime import ensure_main_operator_session
+from primer.bootstrap.defaults import RESERVED_PRIMER_AGENT
+from primer.bootstrap.prime import ensure_main_primer_session
 from primer.model.agent import Agent, AgentModel
 from primer.model.principal import PrincipalRef
 from primer.model.workspace import ContainerTemplateConfig, WorkspaceRuntimeMeta, WorkspaceTemplate
@@ -55,7 +55,7 @@ async def workspace(request, tmp_path: Path):
 
 
 async def _operator(sp) -> Agent:
-    agent = Agent(id=RESERVED_OPERATOR_AGENT, description="op", model=AgentModel(profile_id="p--m"), tools=["system__list_files"], system_prompt=[])
+    agent = Agent(id=RESERVED_PRIMER_AGENT, description="op", model=AgentModel(profile_id="p--m"), tools=["system__list_files"], system_prompt=[])
     await sp.get_storage(Agent).create(agent)
     return agent
 
@@ -63,19 +63,19 @@ async def _operator(sp) -> Agent:
 async def test_the_main_session_is_made_with_its_on_disk_slot(workspace, fake_storage_provider):
     await _operator(fake_storage_provider)
     deps = SessionFactoryDeps(storage_provider=fake_storage_provider, claim_engine=None, scheduler=None, workspace_registry=Registry(workspace))
-    row, created = await ensure_main_operator_session(fake_storage_provider, workspace_id=WS, initiated_by=USER, session_deps=deps)
+    row, created = await ensure_main_primer_session(fake_storage_provider, workspace_id=WS, initiated_by=USER, session_deps=deps)
     assert created
     slot = await workspace.get_session(row.id)
     assert slot is not None, "the turn builds its executor from this slot"
     assert (await slot.info()).name == "main"
-    again, created_again = await ensure_main_operator_session(fake_storage_provider, workspace_id=WS, initiated_by=USER, session_deps=deps)
+    again, created_again = await ensure_main_primer_session(fake_storage_provider, workspace_id=WS, initiated_by=USER, session_deps=deps)
     assert (again.id, created_again) == (row.id, False)
 
 
 async def test_a_row_made_without_a_slot_is_given_one_when_its_turn_is_built(workspace, fake_storage_provider):
     agent = await _operator(fake_storage_provider)
     row = await create_session(
-        workspace_id=WS, binding=AgentSessionBinding(agent_id=RESERVED_OPERATOR_AGENT), initial_instructions=None, graph_input=None, auto_start=False,
+        workspace_id=WS, binding=AgentSessionBinding(agent_id=RESERVED_PRIMER_AGENT), initial_instructions=None, graph_input=None, auto_start=False,
         metadata=None, name="main", session_id="sess-prime-main-2", initiated_by=USER,
         deps=SessionFactoryDeps(storage_provider=fake_storage_provider, claim_engine=None, scheduler=None, workspace_registry=None),
     )
@@ -114,7 +114,7 @@ async def test_the_first_message_of_a_slotless_row_lands_in_the_history_the_turn
                 return None
 
         row = await create_session(
-            workspace_id=WS, binding=AgentSessionBinding(agent_id=RESERVED_OPERATOR_AGENT), initial_instructions=None, graph_input=None, auto_start=False,
+            workspace_id=WS, binding=AgentSessionBinding(agent_id=RESERVED_PRIMER_AGENT), initial_instructions=None, graph_input=None, auto_start=False,
             metadata=None, name="main", session_id="sess-prime-main-3", initiated_by=USER,
             deps=SessionFactoryDeps(storage_provider=fake_storage_provider, claim_engine=None, scheduler=None, workspace_registry=None),
         )
@@ -128,7 +128,7 @@ async def test_the_first_message_of_a_slotless_row_lands_in_the_history_the_turn
     assert slot is not None, "the steer made the slot"
     history = (await slot.log_view()).history
     assert [(m.role, m.parts[0].text) for m in history] == [("user", "hello")], "what the executor sends has the user's message"
-    agent = await fake_storage_provider.get_storage(Agent).get(RESERVED_OPERATOR_AGENT)
+    agent = await fake_storage_provider.get_storage(Agent).get(RESERVED_PRIMER_AGENT)
     assert await ensure_agent_slot(workspace, row, agent) is slot, "building the turn finds that slot and adds nothing"
 
 
@@ -161,7 +161,7 @@ async def test_a_handle_that_another_process_reopened_is_not_stale_when_the_turn
     agent = await _operator(fake_storage_provider)
     worker, api = await wrapper(), await wrapper()
     row = await create_session(
-        workspace_id=WS, binding=AgentSessionBinding(agent_id=RESERVED_OPERATOR_AGENT), initial_instructions=None, graph_input=None, auto_start=False,
+        workspace_id=WS, binding=AgentSessionBinding(agent_id=RESERVED_PRIMER_AGENT), initial_instructions=None, graph_input=None, auto_start=False,
         metadata=None, name="main", session_id="sess-prime-main-1", initiated_by=USER,
         deps=SessionFactoryDeps(storage_provider=fake_storage_provider, claim_engine=None, scheduler=None, workspace_registry=None),
     )

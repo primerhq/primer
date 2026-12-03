@@ -75,9 +75,9 @@ def test_the_palette_opens_the_section_again_after_back(page: Page, base_url: st
     page.keyboard.press("Control+k")
     palette_input = page.get_by_test_id("nv-palette-input")
     expect(palette_input).to_be_visible(timeout=10_000)
-    palette_input.fill("operator")
-    # The Agents entity row (text "operator" + tag "agent"), not the wiki page "agents/operator" that also matches the query.
-    page.get_by_test_id("nv-palette-row").filter(has_text=re.compile(r"^\s*operator\s*agent\s*$", re.I)).first.click()
+    palette_input.fill("primer")
+    # The Agents entity row (text "primer" + tag "agent"), not the wiki page "agents/primer" that also matches the query.
+    page.get_by_test_id("nv-palette-row").filter(has_text=re.compile(r"^\s*primer\s*agent\s*$", re.I)).first.click()
 
     expect(page.get_by_test_id("nv-mob-plat-page:agents")).to_be_visible(timeout=10_000)
     expect(page.get_by_test_id("nv-mob-profile")).to_have_count(0)

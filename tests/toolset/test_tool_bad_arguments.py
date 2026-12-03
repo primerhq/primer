@@ -121,7 +121,7 @@ async def test_a_bad_call_through_the_tool_manager_is_answered_as_a_validation_e
     registry._crud_toolset_provider = crud
 
     class _Session:
-        session_id, workspace_id, agent_id = "sess-1", "ws-1", "operator"
+        session_id, workspace_id, agent_id = "sess-1", "ws-1", "primer"
         workspace_tools: list = []
 
     mgr = ToolExecutionManager.for_workspace(

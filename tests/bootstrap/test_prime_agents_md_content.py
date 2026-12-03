@@ -12,7 +12,7 @@ import re
 
 from jsonschema import Draft202012Validator
 
-from primer.bootstrap.operator_defaults import OPERATOR_TOOLS
+from primer.bootstrap.primer_defaults import PRIMER_TOOLS
 from primer.bootstrap.prime import shipped_prime_agents_md
 from tests.docs._wiki import repo_wiki, tool_entries
 
@@ -84,4 +84,4 @@ def test_the_ledger_has_the_fields_the_design_names():
 
 def test_the_calls_it_makes_directly_are_in_the_operators_kit():
     direct = {c["name"] for c in _calls(TEXT) if "name" in c}
-    assert all(n in OPERATOR_TOOLS or n.startswith("workspace__") for n in direct)
+    assert all(n in PRIMER_TOOLS or n.startswith("workspace__") for n in direct)
