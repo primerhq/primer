@@ -266,19 +266,6 @@ jobs:
           uv run pytest tests/events/test_stable_head_live.py
           -o addopts= -n 0 -p no:cacheprovider -m postgres -v -rs
           --timeout=120 --timeout-method=thread
-
-      - name: Postgres-gated test, memory target merge (skips are failures)
-        if: ${{ !cancelled() }}
-        run: >-
-          uv run pytest tests/memory/test_job_target.py
-          -o addopts= -n 0 -p no:cacheprovider -m postgres -v -rs
-          --timeout=120 --timeout-method=thread
-      - name: Postgres-gated test, memory target representation and cleanup (skips are failures)
-        if: ${{ !cancelled() }}
-        run: >-
-          uv run pytest tests/memory/test_job_target_locking.py
-          -o addopts= -n 0 -p no:cacheprovider -m postgres -v -rs
-          --timeout=120 --timeout-method=thread
       - name: Postgres-gated test, tree mid-walk conflict (skips are failures)
         if: ${{ !cancelled() }}
         run: >-

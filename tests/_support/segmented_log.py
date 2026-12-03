@@ -349,16 +349,6 @@ async def r_record_by_seq(env: Env) -> Any:
     return out
 
 
-async def r_memory_loader(env: Env) -> Any:
-    from primer.memory.reflect import session_message_loader
-    from primer.model.memory import MemoryJob
-
-    load = session_message_loader(env.provider, env.shim.read_session_log)
-    job = MemoryJob(id="j", kind="reflect", agent_id="ag-seg", session_id=env.sid, created_at=_WHEN, expires_at=_WHEN)
-    messages = await load(job)
-    return None if messages is None else _msgs(messages, env.sid)
-
-
 READERS: dict[str, Callable[[Env], Awaitable[Any]]] = {
     "history": r_history,
     "compaction_state": r_compaction_state,
@@ -374,7 +364,6 @@ READERS: dict[str, Callable[[Env], Awaitable[Any]]] = {
     "tap_since": r_tap_since,
     "tap_batch": r_tap_batch,
     "record_by_seq": r_record_by_seq,
-    "memory_loader": r_memory_loader,
 }
 
 

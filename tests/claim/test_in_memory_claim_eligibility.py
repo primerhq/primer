@@ -30,13 +30,11 @@ import primer.harness.dispatch as harness_dispatch
 import primer.observability.metrics as metrics
 from primer.api._app_lifespan_phases import recover_sessions
 from primer.claim.adapters.harnesses import HarnessClaimAdapter
-from primer.claim.adapters.memory import MemoryClaimAdapter
 from primer.claim.adapters.sessions import SessionClaimAdapter
 from primer.claim.adapters.tool_calls import ToolCallClaimAdapter
 from primer.claim.adapters.triggers import TriggerClaimAdapter
 from primer.claim.in_memory import InMemoryClaimEngine
 from primer.int.claim import ClaimAdapter, ClaimKind, ParkRequest, ReleaseOutcome, read_for_eligibility
-from primer.model.memory import MemoryJob
 from primer.model.harness import Harness, HarnessOperation, HarnessStatus
 from primer.model.provider import SqliteConfig
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
@@ -69,7 +67,6 @@ def engine(sp) -> InMemoryClaimEngine:
         ClaimKind.TOOL_CALL: ToolCallClaimAdapter(
             task_storage=sp.get_storage(ToolCallTask), session_storage=sp.get_storage(WorkspaceSession),
         ),
-        ClaimKind.MEMORY: MemoryClaimAdapter(storage=sp.get_storage(MemoryJob)),
     })
 
 
@@ -437,7 +434,7 @@ async def test_engine_decides_eligibility_before_max_count():
 
 async def test_engine_never_claims_a_lease_whose_entity_is_missing(engine):
     for kind in ClaimKind:
-        if kind in (ClaimKind.SESSION, ClaimKind.MEMORY, ClaimKind.TOOL_CALL):
+        if kind in (ClaimKind.SESSION, ClaimKind.TOOL_CALL):
             # An entity-owning kind cannot be armed without its row.
             with pytest.raises(ValueError):
                 await engine.upsert(kind, f"gone-{kind.value}")

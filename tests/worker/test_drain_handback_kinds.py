@@ -5,8 +5,8 @@ The pool records the cut keys in ``_hand_back_keys`` (the drain timeout, ``_canc
 and the session path already releases them with the hand-back outcome (``entity_noop``: the lease
 stays claimable, the entity untouched, the next claim re-runs the work as a crash leaves it). The
 other kinds released a cut with the default delete-the-lease failure: a harness operation was
-finalised as ERROR and never re-ran, a trigger fire advanced its schedule and dropped the lease,
-a memory job's lease was deleted. Now every non-session handler takes the hand-back outcome for a
+finalised as ERROR and never re-ran, a trigger fire advanced its schedule and dropped the lease.
+Now every non-session handler takes the hand-back outcome for a
 cut it made itself, and the lease watchdog's per-check call cannot kill the watchdog.
 
 Driven through the real handler, the real pool ``_release_lease`` and the real
@@ -32,10 +32,9 @@ from primer.model.provider import SqliteConfig, StorageProviderConfig, StoragePr
 from primer.model.scheduler import WorkerConfig
 from primer.scheduler.in_memory import InMemoryScheduler
 from primer.storage.factory import StorageProviderFactory
-from primer.worker.engine_handlers import run_engine_harness, run_engine_memory
+from primer.worker.engine_handlers import run_engine_harness
 from primer.worker.pool import WorkerPool
 from tests._support.harness_ops import enqueued
-from tests.claim._platform import platform_adapters
 
 
 @pytest_asyncio.fixture
@@ -127,30 +126,6 @@ async def test_a_cut_harness_claim_does_not_publish_done(sp, monkeypatch):
         await run_engine_harness(pool, lease)
 
     assert bus.events == [], f"the still-pending operation must not announce done: {bus.events}"
-
-
-@pytest.mark.asyncio
-async def test_a_drain_cut_memory_claim_hands_its_lease_back(sp, monkeypatch):
-    """The cut's memory job never ran: its lease stays claimable for the next claim instead of
-    being dropped by the default failure release (the job's own trigger would re-enqueue it much
-    later, not on the next claim)."""
-    from primer.memory import jobs as memory_jobs
-
-    # The cut's job never ran and no MemoryJob row exists; the lease is a
-    # hand-back token, so the kind stands in with the platform contract.
-    engine = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.MEMORY))
-    pool = await _pool(sp, engine)
-    await engine.upsert(ClaimKind.MEMORY, "m1")
-    [lease] = await engine.claim_due("w1", max_count=1, kinds=[ClaimKind.MEMORY])
-    pool._hand_back_keys.add((ClaimKind.MEMORY, lease.entity_id))
-
-    monkeypatch.setattr(memory_jobs, "run_memory_job", _cut)
-    with pytest.raises(asyncio.CancelledError):
-        await run_engine_memory(pool, lease)
-
-    assert await engine.has_lease(ClaimKind.MEMORY, lease.entity_id), (
-        "the cut lease must stay claimable (the hand-back), not be dropped by the failure release",
-    )
 
 
 @pytest.mark.asyncio

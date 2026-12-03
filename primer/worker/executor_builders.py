@@ -369,25 +369,17 @@ async def _task_resume_tools(
     """Return the exact allowlist for one approved task resume.
 
     Ordinary provider tools must already belong to the frozen agent surface.
-    Memory tools are the sole provider-backed dynamic addition and only while
-    memory remains enabled. Workspace tools and the external/client per-turn
-    grants keep their manager-native bypass semantics and are never appended.
+    Workspace tools and the external/client per-turn grants keep their
+    manager-native bypass semantics and are never appended.
     """
     from primer.agent.external_tools import EXTERNAL_TOOLSET_ID
     from primer.agent.tool_manager import WORKSPACE_TOOLSET_ID
-    from primer.memory.runtime import MEMORY_TOOL_IDS, memory_enabled
     from primer.model.except_ import ConfigError
     from primer.toolset.client import CLIENT_TOOLSET_ID
 
     tools = list(agent.tools)
     if required_tool_name in tools:
         return tools
-    if required_tool_name in MEMORY_TOOL_IDS:
-        if pool._storage is not None and await memory_enabled(pool._storage, agent):
-            return [*tools, required_tool_name]
-        raise ConfigError(
-            f"resolved memory tool {required_tool_name!r} is no longer enabled"
-        )
     required_scopes = _toolset_ids_from_scoped([required_tool_name])
     if required_scopes and required_scopes[0] in {
         WORKSPACE_TOOLSET_ID,
@@ -415,7 +407,7 @@ async def _prepare_agent_tool_manager_context(
     approved task-gate resume. It resolves the current acting principal,
     workspace and bound-agent access, the agent's tool providers and existing
     workspace slot. Manager construction stays separate so the full executor
-    preserves its historical LLM, graph and memory-materialisation order.
+    preserves its historical LLM and graph-materialisation order.
     """
     from primer.model.agent import Agent
     from primer.model.except_ import NotFoundError
@@ -579,14 +571,6 @@ async def build_agent_executor(pool: "WorkerPool", session: WorkspaceSession, wo
     # agent definition is unchanged and other sessions are unaffected.
     # (The adapter is resolved below, once the run's person is known: use of the profile is checked as that person.)
 
-    # An agent whose memory is on always has the two collection tools that read it, listed by the owner or not (agent memory). A session run
-    # only: the graph and invoke paths build their agents elsewhere and are untouched.
-    from primer.memory.runtime import memory_enabled, memory_lookup_for, memory_prompt_parts, with_memory_tools
-
-    memory_on = pool._storage is not None and await memory_enabled(pool._storage, agent)
-    if memory_on:
-        agent = agent.model_copy(update={"tools": with_memory_tools(agent.tools)})
-
     manager_context = await _prepare_agent_tool_manager_context(
         pool,
         session,
@@ -607,20 +591,6 @@ async def build_agent_executor(pool: "WorkerPool", session: WorkspaceSession, wo
         graph_session_id=session.id,
         initiated_by=initiated_by,
     )
-    # The memory index and instructions for the prompt: the index is frozen on the session's first turn (its metadata), so this reads the same
-    # text every turn.
-    memory_parts, memory_index = (
-        await memory_prompt_parts(pool._storage, agent, session, context_length=llm_model.context_length) if memory_on else ([], "")
-    )
-    # The opt-in per-turn lookup (agent memory ``auto_inject``): None unless the owner turned it on.
-    memory_lookup = (
-        await memory_lookup_for(
-            sp=pool._storage, provider_registry=pool._provider_registry, semantic_search_registry=pool._semantic_search_registry,
-            recorder=_pool_event_recorder(pool), agent=agent, session=session,
-        )
-        if memory_on else None
-    )
-
     tool_manager = _construct_agent_tool_manager(
         pool,
         session,
@@ -644,9 +614,6 @@ async def build_agent_executor(pool: "WorkerPool", session: WorkspaceSession, wo
         turn_no=session.turn_no,
         tool_calls_as_claims_enabled=pool.config.tool_calls_as_claims_enabled,
         workspace_instructions=workspace_instructions,
-        memory_parts=memory_parts,
-        memory_index=memory_index,
-        memory_lookup=memory_lookup,
         # The row's launch-time base prompt (Wiki First W4): read on every
         # build, so the claim re-read, every turn and every resume carry it
         # without any resume plumbing.

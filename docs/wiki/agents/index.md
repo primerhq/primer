@@ -12,17 +12,8 @@ The following operations belong to this feature family. The role shown is the mi
 
 | Operation | Use for | Role floor |
 |---|---|---|
-| [`agent_memory__get_memory_entry`](reference/tools/agent_memory/get_memory_entry) | One memory entry. | user |
-| [`agent_memory__get_memory_settings`](reference/tools/agent_memory/get_memory_settings) | The agent's memory settings. | user |
-| [`agent_memory__memory_activity`](reference/tools/agent_memory/memory_activity) | The agent's memory events, newest first (owners only). | user |
-| [`agent_memory__patch_memory_entry`](reference/tools/agent_memory/patch_memory_entry) | Edit an entry's description or body, or pin it (owners only). | user |
-| [`agent_memory__purge_memory`](reference/tools/agent_memory/purge_memory) | Remove every memory entry; the collection and the settings stay (owners only). | user |
-| [`agent_memory__put_memory_settings`](reference/tools/agent_memory/put_memory_settings) | Change the agent's memory settings (owners only). | user |
 | [`agents__agent_status`](reference/tools/agents/agent_status) | Validate the agent's external references. | user |
 | [`agents__find`](reference/tools/agents/find) | Find Agent with predicate. | user |
 | [`agents__get_access`](reference/tools/agents/get_access) | Who Agent is shared with. | user |
 | [`agents__put_access`](reference/tools/agents/put_access) | Change who Agent is shared with (owners only). | user |
-| [`system__approve_agent_memory_entry`](reference/tools/system/approve_agent_memory_entry) | Approve a candidate memory entry so the agent uses it (it becomes active). | user |
-| [`system__archive_agent_memory_entry`](reference/tools/system/archive_agent_memory_entry) | Archive a memory entry so the agent no longer uses it. | user |
-| [`system__edit_agent_memory_entry`](reference/tools/system/edit_agent_memory_entry) | Change a memory entry's description or items, or pin it so the curator never merges or archives it. | user |
-| [`system__list_agent_memory`](reference/tools/system/list_agent_memory) | List the playbook entries an agent has learned: active, candidates (awaiting approval or a trial run) and archived. | user |
+

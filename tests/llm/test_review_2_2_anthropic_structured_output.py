@@ -47,9 +47,6 @@ from tests.llm.test_anthropic import (
 from primer.agent.approval import ApprovalContext, _dispatch_llm_judge
 from primer.agent.loop import run_agent_turn
 from primer.llm.anthropic import AnthropicLLM
-from primer.memory.curate import _confirm
-from primer.memory.entry import EntryBody
-from primer.memory.store import MemoryEntry
 from primer.model.agent import Agent, AgentModel
 from primer.model.chat import (
     Done,
@@ -214,40 +211,6 @@ async def test_approval_llm_judge_with_anthropic(
         policy=policy, context=context, provider_registry=registry
     )
     assert out == {"required": False, "reason": "safe"}
-
-
-@pytest.mark.asyncio
-async def test_memory_merge_confirm_with_anthropic(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The memory merge path (curate.py ~140): a usable merge answer must
-    come back as a MergeOutput. Before the fix the ValueError from the
-    empty text path was swallowed and every Anthropic merge was a no-op."""
-    client = _patched_client(monkeypatch)
-    merge_payload = json.dumps(
-        {"merged": True, "description": "merged", "steps": ["step one"], "pitfalls": []}
-    )
-    client.messages.create.return_value = _aiter(_structured_events(merge_payload))
-
-    llm = AnthropicLLM(_make_provider())
-    model = NS(model_name=MODEL)
-    older = MemoryEntry(
-        name="deploy",
-        status="active",
-        description="how to deploy",
-        body=EntryBody(steps=[("s1", "old step")], pitfalls=[], example=[]),
-    )
-    newer = MemoryEntry(
-        name="deploy",
-        status="active",
-        description="how to deploy",
-        body=EntryBody(steps=[("s1", "new step")], pitfalls=[], example=[]),
-    )
-
-    out = await _confirm(llm=llm, model=model, older=older, newer=newer)
-    assert out is not None
-    assert out.merged is True
-    assert out.steps == ["step one"]
 
 
 # ===========================================================================

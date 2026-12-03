@@ -1,7 +1,7 @@
 """Per-kind engine claim handlers for the worker pool.
 
 Extracted verbatim from :mod:`primer.worker.pool` (no behaviour change). One
-function per non-session claim kind (harness, memory, trigger, tool_call); each takes the
+function per non-session claim kind (harness, trigger, tool_call); each takes the
 :class:`~primer.worker.pool.WorkerPool` instance as ``pool`` and reads the same
 bound deps the original methods did (``pool._storage`` / ``pool._engine`` /
 ``pool._event_bus`` / ...). The pool keeps thin delegating methods
@@ -142,63 +142,6 @@ async def run_engine_harness(pool: "WorkerPool", engine_lease: "ClaimLease") -> 
                     "engine harness %s: failed to publish the done event",
                     engine_lease.entity_id,
                 )
-
-
-async def run_engine_memory(pool: "WorkerPool", engine_lease: "ClaimLease") -> None:
-    """Handle a MEMORY claim: one background job of agent memory (reflect, curate or topics).
-
-    ``run_memory_job`` holds the gates (missing agent, disabled, expired, over budget, trivial session) and answers what to do with the lease. A job
-    that raises is dropped, never retried in a loop: its trigger (the next turn or the daily schedule) enqueues it again.
-    """
-    from primer.events.recorder import recorder_for
-    from primer.int.claim import ReleaseOutcome
-    from primer.knowledge.document_service import DocumentService
-    from primer.knowledge.indexing import make_document_indexer, make_document_path_rewriter, make_document_unindexer
-    from primer.memory.jobs import MemoryDeps, report_job_error, run_memory_job
-    from primer.memory.reflect import session_log_shapes, session_message_loader
-    from primer.memory.store import MemoryStore
-    from primer.worker.io_shim import _WorkspaceIOShim
-
-    outcome = ReleaseOutcome(success=False, drop_lease=True)
-    deps = None
-    try:
-        recorder = recorder_for(pool._storage, pool._event_bus)
-        documents = DocumentService(
-            pool._storage,
-            indexer=make_document_indexer(
-                storage_provider=pool._storage, provider_registry=pool._provider_registry, semantic_search_registry=pool._semantic_search_registry,
-            ),
-            unindexer=make_document_unindexer(storage_provider=pool._storage, semantic_search_registry=pool._semantic_search_registry),
-            path_rewriter=make_document_path_rewriter(storage_provider=pool._storage, semantic_search_registry=pool._semantic_search_registry),
-        )
-        read_log = _WorkspaceIOShim(workspace_registry=pool._workspace_registry).read_session_log
-        deps = MemoryDeps(
-            sp=pool._storage,
-            provider_registry=pool._provider_registry,
-            semantic_search_registry=pool._semantic_search_registry,
-            engine=pool._engine,
-            recorder=recorder,
-            store=MemoryStore(pool._storage, documents, recorder),
-            load_messages=session_message_loader(pool._storage, read_log),
-            describe_log=session_log_shapes(pool._storage, read_log),
-            now=lambda: datetime.now(timezone.utc),
-            worker_config=pool.config,
-        )
-        outcome = await run_memory_job(deps, engine_lease)
-    except Exception as exc:
-        logger.exception("engine memory job %s raised", engine_lease.entity_id)
-        if deps is not None:
-            await report_job_error(deps, engine_lease, exc)
-    finally:
-        if not outcome.success:
-            hand_back = pool._hand_back_outcome(engine_lease)
-            if hand_back is not None:
-                # This worker cut the job itself (the drain timeout, or the staleness self-cancel):
-                # it never ran. The default failure would drop the lease and leave the job to its own
-                # trigger (the next turn, or the daily schedule); the hand-back keeps it claimable for
-                # the next claim (the H-2 hand-back kinds).
-                outcome = hand_back
-        await pool._release_lease(engine_lease, outcome)
 
 
 def _now() -> datetime:

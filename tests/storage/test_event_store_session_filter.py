@@ -1,6 +1,6 @@
 """The event store's ``session_id`` filter on ``read_after`` (review 2026-11-23 X2.2, the L 2.8 follow-up).
 
-The reflection lookup scan is bounded by the session's own events (the ``(session_id, id)`` index), not by wall-clock
+The session-scoped scans are bounded by the session's own events (the ``(session_id, id)`` index), not by wall-clock
 time: every store applies the filter in SQL (or its in-memory equivalent), conjunctively with the other ``read_after``
 filters.
 """
@@ -28,14 +28,14 @@ pg = needs_postgres("event store session filter tests")
 async def _seed(store) -> None:
     for i, sid in enumerate(("s1", "s2", "s1", "s2", "s1")):
         await store.append(
-            event_type="memory.lookup", actor="memory:a1", entity_kind="agent", entity_id="a1",
+            event_type="session.wake", actor="a1", entity_kind="agent", entity_id="a1",
             session_id=sid, payload={"turn": i + 1}, occurred_at=NOW + timedelta(seconds=i),
         )
 
 
 async def _assert(store) -> None:
     page = await store.read_after(
-        0, event_type_prefix="memory.lookup", entity_kind="agent", entity_id="a1", session_id="s1",
+        0, event_type_prefix="session.wake", entity_kind="agent", entity_id="a1", session_id="s1",
     )
     assert [e.session_id for e in page] == ["s1", "s1", "s1"]
     assert [e.payload["turn"] for e in page] == [1, 3, 5]
@@ -43,7 +43,7 @@ async def _assert(store) -> None:
     assert [e.payload["turn"] for e in other] == [2, 4]
     # The filter is conjunctive: a mismatch on any other filter returns nothing.
     assert await store.read_after(0, session_id="s1", entity_id="someone-else") == []
-    assert await store.read_after(0, event_type_prefix="memory.reflection", session_id="s1") == []
+    assert await store.read_after(0, event_type_prefix="turn.started", session_id="s1") == []
 
 
 @pytest.mark.asyncio

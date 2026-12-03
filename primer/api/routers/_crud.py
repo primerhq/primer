@@ -348,8 +348,7 @@ def make_crud_router(
         :func:`primer.access.service.update_keeping_access`, so an edit never resets a use grant. No level checks and no list filter (the
         router is admin-only); who may USE the row is the ``/access`` sub-resource's business.
     base_predicate / access_of
-        ``base_predicate`` is ANDed into every LIST and FIND whatever the caller's access (rows the kind keeps out of its listings, such as an
-        agent's memory collection). ``access_of(row, request, need)`` answers the access an ``owned`` check for level ``need`` runs against, for a row that answers
+        ``base_predicate`` is ANDed into every LIST and FIND whatever the caller's access (rows the kind keeps out of its listings). ``access_of(row, request, need)`` answers the access an ``owned`` check for level ``need`` runs against, for a row that answers
         to another row's access (and may refuse the level itself); the default is the row's own ``access``.
     row_guard / list_filter
         For a kind that inherits its access from a parent row (unscoped

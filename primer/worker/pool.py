@@ -173,7 +173,6 @@ class WorkerPool:
         # Unified in-flight tracking — one set for all claim kinds.
         # (ClaimKind, entity_id) tuples for all kinds.
         self._in_flight: set[tuple[ClaimKind, str]] = set()
-        self._memory_claims: dict[str, str] = {}
         # Session turns drop their lease before they leave ``_in_flight``.
         # When that release exposes a queued next turn, re-arming it inside
         # the handler lets the claim loop claim the fresh lease while the old
@@ -360,7 +359,6 @@ class WorkerPool:
             ClaimKind.HARNESS: self._run_engine_harness,
             ClaimKind.TRIGGER: self._run_engine_trigger,
             ClaimKind.TOOL_CALL: self._run_engine_tool_call,
-            ClaimKind.MEMORY: self._run_engine_memory,
         }
 
         # Engine path: one claim loop + one bus loop.
@@ -627,12 +625,7 @@ class WorkerPool:
                         # TTL, so without a cap this loop would not see the failure before a peer claims.
                         sent_at = asyncio.get_event_loop().time()
                         async with asyncio.timeout(self._heartbeat_call_timeout_seconds):
-                            if self._memory_claims:
-                                confirmed = await self._engine.heartbeat(
-                                    self._worker_id, list(sent), memory_claims=self._memory_claims.copy(),
-                                )
-                            else:
-                                confirmed = await self._engine.heartbeat(self._worker_id, list(sent))
+                            confirmed = await self._engine.heartbeat(self._worker_id, list(sent))
                         confirmed_set = set(confirmed)
                         for kind_id, scope in sent.items():
                             if kind_id in confirmed_set or scope is None:
@@ -1004,8 +997,6 @@ class WorkerPool:
                 )
                 self._in_flight.discard((lease.kind, lease.entity_id))
                 continue
-            if lease.kind == ClaimKind.MEMORY and lease.memory_claim_id:
-                self._memory_claims[lease.entity_id] = lease.memory_claim_id
             task = asyncio.create_task(
                 self._run_engine(lease, handler),
                 name=f"engine-{lease.kind}-{lease.entity_id}",
@@ -1199,8 +1190,6 @@ class WorkerPool:
             self._in_flight.discard(key)
             self._lease_last_confirmed.pop(key, None)
             self._hand_back_keys.discard(key)
-            if lease.kind == ClaimKind.MEMORY:
-                self._memory_claims.pop(lease.entity_id, None)
             if lease.kind == ClaimKind.SESSION:
                 duplicate = self._deferred_session_duplicate_claims.pop(
                     lease.entity_id, None,
@@ -1674,7 +1663,7 @@ class WorkerPool:
     def _hand_back_outcome(self, lease: ClaimLease) -> ReleaseOutcome | None:
         """The release outcome for a turn THIS worker cut itself (the drain timeout, or the staleness
         self-cancel: the key is recorded in ``_hand_back_keys``): the lease is handed back CLAIMABLE with
-        the entity untouched, so the work item (a harness operation, a trigger fire, a memory job) is
+        the entity untouched, so the work item (a harness operation, a trigger fire) is
         re-run by the next claim, exactly as a crash leaves it. None when this worker did not cut the
         turn (the handler releases with its own outcome). The session path keeps its own ordering
         (a user Cancel on the row still wins); every other kind takes this on a failed release
@@ -1973,8 +1962,8 @@ class WorkerPool:
             if ended_row is not None:
                 # K1 carry (review 2026-11-23): this write is a TERMINAL end, so it
                 # announces itself the way dispatch.py's terminal exits do - the
-                # durable session.ended, the memory hook and the session:{id}:terminal
-                # publish a webhook hold waits on. Before the fix a row ended here
+                # durable session.ended and the session:{id}:terminal publish a
+                # webhook hold waits on. Before the fix a row ended here
                 # (the preempt-cancel and failed-resume exits) announced nothing, so
                 # webhook holds waited on the terminal event until their cap and
                 # session.ended subscribers never fired. Advisory on purpose, like
@@ -1983,8 +1972,8 @@ class WorkerPool:
                 # one _end_cancelled_at_claim's full terminal would have added.
                 try:
                     # The pool holds every ref _publish_terminal reads (the recorder's
-                    # storage + bus, the memory hook's claim engine); the turn-only
-                    # fields it never touches are absent by design.
+                    # storage + bus, the claim engine); the turn-only fields it never
+                    # touches are absent by design.
                     await _publish_terminal(  # type: ignore[arg-type]
                         SimpleNamespace(
                             storage_provider=self._storage,
@@ -2180,9 +2169,6 @@ class WorkerPool:
 
     async def _run_engine_tool_call(self, engine_lease: ClaimLease) -> None:
         return await engine_handlers.run_engine_tool_call(self, engine_lease)
-
-    async def _run_engine_memory(self, engine_lease: ClaimLease) -> None:
-        return await engine_handlers.run_engine_memory(self, engine_lease)
 
     async def _cancel_loop(self) -> None:
         """Drain cancel notifications. When a sid arrives that this worker

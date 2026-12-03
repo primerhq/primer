@@ -64,9 +64,9 @@ class _Harness:
     """A pool whose handlers block until released, and a scriptable engine.heartbeat."""
 
     def __init__(self) -> None:
-        # The memory-receipt test arms a MEMORY lease as a token (storage=None);
-        # the stand-in answers the base platform contract (snapshot 0).
-        self.engine = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.MEMORY))
+        # A HARNESS lease is armed as a token (storage=None); the stand-in
+        # answers the base platform contract (snapshot 0).
+        self.engine = InMemoryClaimEngine(adapters=platform_adapters(KIND))
         self.scheduler = InMemoryScheduler()
         self.pool = WorkerPool(
             config=_config(), scheduler=self.scheduler,
@@ -208,20 +208,4 @@ async def test_a_sent_key_with_no_scope_yet_is_caught_on_the_next_tick():
         h.pool._active_scopes.pop(key, None)
 
 
-async def test_memory_heartbeat_uses_the_dispatched_acquisition_after_same_worker_reclaim():
-    async with _Harness() as h:
-        kind, job_id = ClaimKind.MEMORY, "topics:test"
-        h.pool._dispatch[kind] = h._handler
-        # Use the real engine, including the pool's captured receipt.
-        del h.engine.heartbeat
-        await h.engine.upsert(kind, job_id)
-        first, = await h.engine.claim_due(h.pool._worker_id, max_count=1)
-        h.pool._reserve_and_dispatch([first])
-        row = h.engine._leases[kind, job_id]
-        await _until(lambda: row.expires_at > first.expires_at, "active memory receipt did not renew")
-        row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
-        second, = await h.engine.claim_due(h.pool._worker_id, max_count=1)
-        h.pool._reserve_and_dispatch([second])
-        await _until(lambda: h.cancels.get(job_id) == 1, "stale memory execution survived receipt loss")
-        assert h.started[job_id] == 1 and row.expires_at == second.expires_at
-        assert second.memory_claim_id != first.memory_claim_id
+

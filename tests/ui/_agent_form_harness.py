@@ -91,7 +91,7 @@ FULL_SENT = {k: v for k, v in FULL.items() if k != "harness_id"}
 
 _FILES = (
     "foundation/escape-stack.js", "foundation/use-mutation.js", "components/shared/form-field.jsx", "components/shared/share-dialog.jsx",
-    "components/agent-memory.jsx", "components/agents.jsx",
+    "components/agents.jsx",
 )
 _KIT_FILE = "components/shared/platform-kit.jsx"
 

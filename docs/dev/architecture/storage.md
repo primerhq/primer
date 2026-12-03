@@ -95,7 +95,7 @@ The two concrete providers additionally expose `transaction()`, the backend-agno
 `StorageProvider.locking_transaction(models=(ModelA, ModelB))` is a separate opt-in
 capability. The default implementation and `Storage.get_for_update` refuse
 unsupported backends. PostgreSQL, SQLite and the test fake implement it; no
-legacy call opts in automatically. Memory enqueue uses it explicitly. It prepares the declared model tables
+legacy call opts in automatically. It prepares the declared model tables
 and any registered CRUD event schema before opening the transaction, then yields
 an opaque `conn` token bound to that provider, task, declared models and lifetime.
 Pass it to every model read/write in the unit. Missing or foreign tokens,
@@ -643,7 +643,6 @@ stamps version 37 only after success.
 
 `leases.work_priority` is an additive non-null integer with default zero and a
 0..1000000 check. Initialization does not backfill nonzero values or replace the
-legacy claim indexes. Existing memory occurrence/claim tokens and creation-intent
-indexes are retained. Explicit bounded offline preparation and the mixed-version
+legacy claim indexes. Existing creation-intent indexes are retained. Explicit bounded offline preparation and the mixed-version
 limits are described in [claim-machine](claim-machine.md#work-priority-groundwork-not-activated).
 Production factories do not enable priority ordering yet.
