@@ -25,8 +25,8 @@ DOCS: dict[str, ToolDoc] = {
             "Use when you need a filtered page of document rows (for "
             "example, the rows of one collection by id) that the plain "
             "listing cannot express; a predicate of null lists every row "
-            "in the collections the caller may read. It is a POST, so it "
-            "keeps the write tier."
+            "in the collections the caller may read. The predicate body "
+            "is too big for a query string, so the route is a POST."
         ),
         returns=(
             "a page `{offset, length, total, items}` of the matching "
@@ -147,7 +147,10 @@ DOCS: dict[str, ToolDoc] = {
                 meaning=(
                     "the body is not a well-formed document row, a text "
                     "field is over the route's cap, or the embedder "
-                    "dimension does not match the collection's index"
+                    "dimension does not match the collection's index "
+                    "(the row is written first; the index refusal "
+                    "answers 422 with a problem type outside the "
+                    "glossary)"
                 ),
             ),
             ToolErrorDoc(

@@ -25,7 +25,8 @@ DOCS: dict[str, ToolDoc] = {
             "Use when you need a filtered page of collections (for "
             "example, the system-owned rows) that the plain listing "
             "cannot express; a predicate of null lists every row the "
-            "caller may see. It is a POST, so it keeps the write tier."
+            "caller may see. The predicate body is too big for a query "
+            "string, so the route is a POST."
         ),
         returns=(
             "a page `{offset, length, total, items}` of the matching "
@@ -44,7 +45,10 @@ DOCS: dict[str, ToolDoc] = {
             ),
             ToolErrorDoc(
                 type="bad-request",
-                meaning="the cursor does not belong to this request",
+                meaning=(
+                    "the cursor does not belong to this request, or the "
+                    "predicate cannot be translated to a query"
+                ),
             ),
             ToolErrorDoc(
                 type="backend-error",
@@ -376,7 +380,7 @@ DOCS: dict[str, ToolDoc] = {
             ),
             ToolErrorDoc(
                 type="forbidden",
-                meaning="the caller cannot read the collection",
+                meaning="the caller holds a level on the collection that is below read",
             ),
             ToolErrorDoc(
                 type="not-found",
@@ -418,8 +422,11 @@ DOCS: dict[str, ToolDoc] = {
             ToolErrorDoc(
                 type="validation-error",
                 meaning=(
-                    "the upload is missing, or the archive is over the "
-                    "32 MiB cap (answered 413); nothing is written then"
+                    "the upload is missing, or a size cap is hit: the "
+                    "upload over 32 MiB, an entry count over the cap, or "
+                    "an archive inflating past the uncompressed cap "
+                    "(each answered 413 with a problem type outside the "
+                    "glossary); nothing is written then"
                 ),
             ),
             ToolErrorDoc(
@@ -490,11 +497,19 @@ DOCS: dict[str, ToolDoc] = {
             ),
             ToolErrorDoc(
                 type="forbidden",
-                meaning="the caller cannot read the collection",
+                meaning="the caller holds a level on the collection that is below read",
             ),
             ToolErrorDoc(
                 type="not-found",
                 meaning="the collection does not exist",
+            ),
+            ToolErrorDoc(
+                type="provider-error",
+                meaning=(
+                    "the vector store provider the collection's search "
+                    "block names is unreachable or fails (502/503); retry "
+                    "once it is reachable"
+                ),
             ),
         ),
         examples=(

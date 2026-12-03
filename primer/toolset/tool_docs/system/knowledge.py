@@ -39,6 +39,10 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
+                type="bad-request",
+                meaning="the entity body is missing",
+            ),
+            ToolErrorDoc(
                 type="validation-error",
                 meaning=(
                     "the body does not validate, or its id is not a valid "
@@ -94,10 +98,6 @@ DOCS: dict[str, ToolDoc] = {
             ToolErrorDoc(
                 type="forbidden",
                 meaning="the caller's level on the collection is below read",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while reading the row; retry",
             ),
         ),
         examples=(
@@ -353,10 +353,6 @@ DOCS: dict[str, ToolDoc] = {
                     "the caller's level on the document's collection is "
                     "below read"
                 ),
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while reading the row; retry",
             ),
         ),
         examples=(
@@ -697,8 +693,9 @@ DOCS: dict[str, ToolDoc] = {
                 type="bad-request",
                 meaning=(
                     "the entity body is missing, its path does not equal "
-                    "the parent's path plus the slug, or the parent "
-                    "document lives in another collection"
+                    "the parent's path plus the slug, its slug does not "
+                    "match [a-z0-9-], or the parent document lives in "
+                    "another collection"
                 ),
             ),
             ToolErrorDoc(
@@ -1002,11 +999,20 @@ DOCS: dict[str, ToolDoc] = {
         when=(
             "Use when you want to rename or relocate a document; the same "
             "entity keeps its id and body, only the path changes. A "
-            "source path that does not exist answers not-found, and a "
-            "destination path that is already taken answers conflict."
+            "source path that does not exist answers not-found, a "
+            "destination path that is already taken answers conflict, and "
+            "a destination that is the document itself or a path inside "
+            "its own subtree answers bad-request."
         ),
         returns="`{moved: true, collection_id, from, to}`.",
         errors=(
+            ToolErrorDoc(
+                type="bad-request",
+                meaning=(
+                    "the destination is the document itself, or a path "
+                    "inside its own subtree"
+                ),
+            ),
             ToolErrorDoc(
                 type="validation-error",
                 meaning=(
