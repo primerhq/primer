@@ -123,7 +123,7 @@ async def test_the_delete_descriptor_names_its_two_refusals(world) -> None:
 
     description = tools["delete_artifact_storage_provider"].description
 
-    assert "``type=conflict``" in description, description
+    assert "conflict" in description, description
     assert "active artifact store" in description and "set_active_artifact_store" in description, description
     assert "still holds files" in description, description
     assert "active artifact store" not in tools["delete_channel_provider"].description

@@ -822,23 +822,7 @@ def build_system_toolset(
         make_tool(
             id="invalidate_semantic_search_provider",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose=(
-                "Expire the cached VectorStoreProvider adapter for a "
-                "SemanticSearchProvider row."
-            ),
-            when=(
-                "Use when you have updated the provider row and want the "
-                "next search request to rebuild the adapter from the new "
-                "config; safe to call even if no cached instance exists "
-                "(no-op)."
-            ),
             args_schema=_InvalidateSSPArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={"id": "ssp-1"},
-                    returns="``{'invalidated': true, 'id': '...'}``",
-                )
-            ],
             required_role="admin",
         ),
         _invalidate_ssp_handler,
