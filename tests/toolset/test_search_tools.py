@@ -114,14 +114,14 @@ async def test_the_result_rows_carry_the_contract_keys(system_toolset):
 
 
 async def test_a_call_name_match_ranks_above_a_description_only_match(system_toolset):
-    """'harness' is a part of every harness__ call name (weight 3) but only a description word of the harnesses__ tools (weight 1)."""
-    out = await _search(system_toolset, query="harness", limit=50)
+    """'workers' is the call-name part of the workers__ tools (weight 3) but only a description word of the
+    canvas and llm-providers tools (weight 1)."""
+    out = await _search(system_toolset, query="workers", limit=50)
     tools = [row["tool"] for row in out["tools"]]
-    assert tools[0].startswith("harness__")
-    last_harness = max(i for i, t in enumerate(tools) if t.startswith("harness__"))
-    if any(t.startswith("harnesses__") for t in tools):
-        first_harnesses = min(i for i, t in enumerate(tools) if t.startswith("harnesses__"))
-        assert last_harness < first_harnesses  # every name-match ranks before every description-only match
+    assert tools[0].startswith("workers__")
+    last_workers = max(i for i, t in enumerate(tools) if t.startswith("workers__"))
+    first_description_only = min(i for i, t in enumerate(tools) if not t.startswith("workers__"))
+    assert last_workers < first_description_only  # every name-match ranks before every description-only match
 
 
 async def test_a_plural_query_finds_the_singular_tool(system_toolset):
@@ -131,20 +131,20 @@ async def test_a_plural_query_finds_the_singular_tool(system_toolset):
 
 
 async def test_a_word_only_in_a_toolset_id_finds_that_toolset(system_toolset):
-    out = await _search(system_toolset, query="harnesses", limit=50)
+    out = await _search(system_toolset, query="workers", limit=50)
     tools = [row["tool"] for row in out["tools"]]
-    assert tools, "the harnesses toolset lists under its own id word"
-    assert all(t.startswith("harnesses__") for t in tools[:3])  # the toolset-id hits are the strongest
+    assert tools, "the workers toolset lists under its own id word"
+    assert all(t.startswith("workers__") for t in tools[:3])  # the toolset-id hits are the strongest
 
 
 async def test_case_insensitive(system_toolset):
-    assert (await _search(system_toolset, query="HARNESS"))["tools"][0]["tool"] == "harness__fetch"
+    assert (await _search(system_toolset, query="WORKERS"))["tools"][0]["tool"] == "workers__delete_worker"
 
 
 async def test_limit_caps_and_total_counts_all(system_toolset, reserved_provider_registry):
-    out = await _search(system_toolset, query="harness", limit=2)
+    out = await _search(system_toolset, query="workers", limit=2)
     assert len(out["tools"]) == 2
-    assert out["total"] == len(await search_tool_entries(reserved_provider_registry, "harness"))
+    assert out["total"] == len(await search_tool_entries(reserved_provider_registry, "workers"))
 
 
 async def test_a_query_matching_nothing_returns_an_empty_list(system_toolset):
@@ -160,10 +160,10 @@ async def test_a_role_gated_tool_is_listed_with_its_role(system_toolset):
 
 
 async def test_the_summary_is_the_first_sentence_of_the_description(system_toolset):
-    out = await _search(system_toolset, query="harness")
+    out = await _search(system_toolset, query="workers")
     row = out["tools"][0]
-    assert row["tool"] == "harness__fetch"
-    assert row["summary"] == "Enqueue a FETCH operation to load the harness bundle and overrides schema."
+    assert row["tool"] == "workers__delete_worker"
+    assert row["summary"] == "Remove a single dead worker from the registry."
 
 
 @pytest.mark.parametrize("arguments", [
@@ -179,9 +179,9 @@ async def test_bad_arguments_are_a_validation_error(system_toolset, arguments):
 
 
 async def test_it_works_without_a_run_context(system_toolset):
-    result = await system_toolset.call(tool_name="search_tools", arguments={"query": "harness"}, ctx=None)
+    result = await system_toolset.call(tool_name="search_tools", arguments={"query": "WORKERS"}, ctx=None)
     assert not result.is_error, result.output
-    assert json.loads(result.output)["tools"][0]["tool"] == "harness__fetch"
+    assert json.loads(result.output)["tools"][0]["tool"] == "workers__delete_worker"
 
 
 # ---- the removed read_doc_content tool is gone from the live catalogue (commit 2) -----------------------------------

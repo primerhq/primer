@@ -116,6 +116,7 @@ def _rows(now: datetime, prefix: str) -> list[_Row]:
 
 
 _MODELS = {
+    ClaimKind.SESSION: WorkspaceSession, ClaimKind.TRIGGER: Trigger, ClaimKind.TOOL_CALL: ToolCallTask,
 }
 
 

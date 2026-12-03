@@ -1,7 +1,7 @@
 {
   "base_commit": "fb18c24b92bec57131bc5e49959344a4d7d97960",
-  "expected_operation_count": 390,
-  "expected_path_count": 265,
+  "expected_operation_count": 375,
+  "expected_path_count": 254,
   "reviewed_gap_sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
   "reviewed_skip_sha256": "776e519fee02ba5a8196f7eeb75dd8c26054a64acc701786d31b6f1ca8906d4c",
   "reviewed_surface_revision": "agent-memory-removed-v1",
@@ -1546,27 +1546,6 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": "harnesses__get_access",
-      "method": "GET",
-      "mount_auth": "user",
-      "operation_id": "_get_access_v1_harnesses__entity_id__access_get",
-      "path": "/v1/harnesses/{entity_id}/access",
-      "rbac_class": "user",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
-      "resource": "harnesses",
-      "route_source": "primer.api.routers.access:_get_access",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
-      "tags": [
-        "harnesses"
-      ],
-      "tool_ids": [
-        "harnesses__get_access"
-      ]
-    },
-    {
-      "aggregation_id": null,
       "declared_generated_tool_id": "llm_providers__get_access",
       "method": "GET",
       "mount_auth": "user",
@@ -2829,27 +2808,6 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": "harnesses__put_access",
-      "method": "PUT",
-      "mount_auth": "user",
-      "operation_id": "_put_access_v1_harnesses__entity_id__access_put",
-      "path": "/v1/harnesses/{entity_id}/access",
-      "rbac_class": "user",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
-      "resource": "harnesses",
-      "route_source": "primer.api.routers.access:_put_access",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
-      "tags": [
-        "harnesses"
-      ],
-      "tool_ids": [
-        "harnesses__put_access"
-      ]
-    },
-    {
-      "aggregation_id": null,
       "declared_generated_tool_id": "llm_providers__put_access",
       "method": "PUT",
       "mount_auth": "user",
@@ -3693,27 +3651,6 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": "harnesses__build_harness",
-      "method": "POST",
-      "mount_auth": "admin",
-      "operation_id": "build_harness_v1_harnesses__harness_id__build_post",
-      "path": "/v1/harnesses/{harness_id}/build",
-      "rbac_class": "administrator",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
-      "resource": "harnesses",
-      "route_source": "primer.api.routers.harness:build_harness",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
-      "tags": [
-        "harnesses"
-      ],
-      "tool_ids": [
-        "harnesses__build_harness"
-      ]
-    },
-    {
-      "aggregation_id": null,
       "declared_generated_tool_id": null,
       "method": "POST",
       "mount_auth": "user",
@@ -3923,27 +3860,6 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": "harnesses__create_harness",
-      "method": "POST",
-      "mount_auth": "admin",
-      "operation_id": "create_harness_v1_harnesses_post",
-      "path": "/v1/harnesses",
-      "rbac_class": "administrator",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
-      "resource": "harnesses",
-      "route_source": "primer.api.routers.harness:create_harness",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
-      "tags": [
-        "harnesses"
-      ],
-      "tool_ids": [
-        "harnesses__create_harness"
-      ]
-    },
-    {
-      "aggregation_id": null,
       "declared_generated_tool_id": null,
       "method": "POST",
       "mount_auth": "user",
@@ -4130,27 +4046,6 @@
       ],
       "tool_ids": [
         "workspaces__delete_workspace_file"
-      ]
-    },
-    {
-      "aggregation_id": null,
-      "declared_generated_tool_id": "harnesses__delete_harness",
-      "method": "DELETE",
-      "mount_auth": "admin",
-      "operation_id": "delete_harness_v1_harnesses__harness_id__delete",
-      "path": "/v1/harnesses/{harness_id}",
-      "rbac_class": "administrator",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
-      "resource": "harnesses",
-      "route_source": "primer.api.routers.harness:delete_harness",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
-      "tags": [
-        "harnesses"
-      ],
-      "tool_ids": [
-        "harnesses__delete_harness"
       ]
     },
     {
@@ -4445,27 +4340,6 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": "harnesses__download_harness_bundle",
-      "method": "GET",
-      "mount_auth": "user",
-      "operation_id": "download_harness_bundle_v1_harnesses__harness_id__bundle_tar_gz_get",
-      "path": "/v1/harnesses/{harness_id}/bundle.tar.gz",
-      "rbac_class": "user",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
-      "resource": "harnesses",
-      "route_source": "primer.api.routers.harness:download_harness_bundle",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
-      "tags": [
-        "harnesses"
-      ],
-      "tool_ids": [
-        "harnesses__download_harness_bundle"
-      ]
-    },
-    {
-      "aggregation_id": null,
       "declared_generated_tool_id": "providers__draft_test_cross_encoder_provider",
       "method": "POST",
       "mount_auth": "admin",
@@ -4567,27 +4441,6 @@
       ],
       "tool_ids": [
         "workspace_sessions__ensure_main_session"
-      ]
-    },
-    {
-      "aggregation_id": null,
-      "declared_generated_tool_id": null,
-      "method": "POST",
-      "mount_auth": "admin",
-      "operation_id": "fetch_harness_v1_harnesses__harness_id__fetch_post",
-      "path": "/v1/harnesses/{harness_id}/fetch",
-      "rbac_class": "administrator",
-      "reason": "existing curated built-in tool with reviewed equivalent operation semantics",
-      "resource": "harnesses",
-      "route_source": "primer.api.routers.harness:fetch_harness",
-      "skip_code": null,
-      "source": "builtin-catalogue:harness__fetch",
-      "state": "curated",
-      "tags": [
-        "harnesses"
-      ],
-      "tool_ids": [
-        "harness__fetch"
       ]
     },
     {
@@ -5048,27 +4901,6 @@
       ],
       "tool_ids": [
         "graphs__get_graph_run_turn_log"
-      ]
-    },
-    {
-      "aggregation_id": null,
-      "declared_generated_tool_id": "harnesses__get_harness",
-      "method": "GET",
-      "mount_auth": "user",
-      "operation_id": "get_harness_v1_harnesses__harness_id__get",
-      "path": "/v1/harnesses/{harness_id}",
-      "rbac_class": "user",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
-      "resource": "harnesses",
-      "route_source": "primer.api.routers.harness:get_harness",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
-      "tags": [
-        "harnesses"
-      ],
-      "tool_ids": [
-        "harnesses__get_harness"
       ]
     },
     {
@@ -5537,27 +5369,6 @@
       "aggregation_id": null,
       "declared_generated_tool_id": null,
       "method": "POST",
-      "mount_auth": "admin",
-      "operation_id": "install_harness_v1_harnesses__harness_id__install_post",
-      "path": "/v1/harnesses/{harness_id}/install",
-      "rbac_class": "administrator",
-      "reason": "existing curated built-in tool with reviewed equivalent operation semantics",
-      "resource": "harnesses",
-      "route_source": "primer.api.routers.harness:install_harness",
-      "skip_code": null,
-      "source": "builtin-catalogue:harness__install",
-      "state": "curated",
-      "tags": [
-        "harnesses"
-      ],
-      "tool_ids": [
-        "harness__install"
-      ]
-    },
-    {
-      "aggregation_id": null,
-      "declared_generated_tool_id": null,
-      "method": "POST",
       "mount_auth": "user",
       "operation_id": "interrupt_session_v1_workspaces__workspace_id__sessions__session_id__interrupt_post",
       "path": "/v1/workspaces/{workspace_id}/sessions/{session_id}/interrupt",
@@ -5948,27 +5759,6 @@
       ],
       "tool_ids": [
         "workspaces__list_workspace_files"
-      ]
-    },
-    {
-      "aggregation_id": null,
-      "declared_generated_tool_id": null,
-      "method": "GET",
-      "mount_auth": "user",
-      "operation_id": "list_harnesses_v1_harnesses_get",
-      "path": "/v1/harnesses",
-      "rbac_class": "user",
-      "reason": "existing curated built-in tool with reviewed equivalent operation semantics",
-      "resource": "harnesses",
-      "route_source": "primer.api.routers.harness:list_harnesses",
-      "skip_code": null,
-      "source": "builtin-catalogue:harness__list",
-      "state": "curated",
-      "tags": [
-        "harnesses"
-      ],
-      "tool_ids": [
-        "harness__list"
       ]
     },
     {
@@ -6763,27 +6553,6 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": "harnesses__push_harness",
-      "method": "POST",
-      "mount_auth": "admin",
-      "operation_id": "push_harness_v1_harnesses__harness_id__push_post",
-      "path": "/v1/harnesses/{harness_id}/push",
-      "rbac_class": "administrator",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
-      "resource": "harnesses",
-      "route_source": "primer.api.routers.harness:push_harness",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
-      "tags": [
-        "harnesses"
-      ],
-      "tool_ids": [
-        "harnesses__push_harness"
-      ]
-    },
-    {
-      "aggregation_id": null,
       "declared_generated_tool_id": "artifact_storage_providers__put_active_artifact_storage_config",
       "method": "PUT",
       "mount_auth": "admin",
@@ -6931,27 +6700,6 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": "harnesses__put_harness_overrides",
-      "method": "PUT",
-      "mount_auth": "admin",
-      "operation_id": "put_harness_overrides_v1_harnesses__harness_id__overrides_put",
-      "path": "/v1/harnesses/{harness_id}/overrides",
-      "rbac_class": "administrator",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
-      "resource": "harnesses",
-      "route_source": "primer.api.routers.harness:put_harness_overrides",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
-      "tags": [
-        "harnesses"
-      ],
-      "tool_ids": [
-        "harnesses__put_harness_overrides"
-      ]
-    },
-    {
-      "aggregation_id": null,
       "declared_generated_tool_id": "sso_settings__put_sso_settings",
       "method": "PUT",
       "mount_auth": "admin",
@@ -6969,27 +6717,6 @@
       ],
       "tool_ids": [
         "sso_settings__put_sso_settings"
-      ]
-    },
-    {
-      "aggregation_id": null,
-      "declared_generated_tool_id": "harnesses__put_tracked_entities",
-      "method": "PUT",
-      "mount_auth": "admin",
-      "operation_id": "put_tracked_entities_v1_harnesses__harness_id__tracked_entities_put",
-      "path": "/v1/harnesses/{harness_id}/tracked_entities",
-      "rbac_class": "administrator",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
-      "resource": "harnesses",
-      "route_source": "primer.api.routers.harness:put_tracked_entities",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
-      "tags": [
-        "harnesses"
-      ],
-      "tool_ids": [
-        "harnesses__put_tracked_entities"
       ]
     },
     {
@@ -7664,27 +7391,6 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": null,
-      "method": "POST",
-      "mount_auth": "admin",
-      "operation_id": "sync_harness_v1_harnesses__harness_id__sync_post",
-      "path": "/v1/harnesses/{harness_id}/sync",
-      "rbac_class": "administrator",
-      "reason": "existing curated built-in tool with reviewed equivalent operation semantics",
-      "resource": "harnesses",
-      "route_source": "primer.api.routers.harness:sync_harness",
-      "skip_code": null,
-      "source": "builtin-catalogue:harness__sync",
-      "state": "curated",
-      "tags": [
-        "harnesses"
-      ],
-      "tool_ids": [
-        "harness__sync"
-      ]
-    },
-    {
-      "aggregation_id": null,
       "declared_generated_tool_id": "audio__synthesize_speech",
       "method": "POST",
       "mount_auth": "user",
@@ -7997,27 +7703,6 @@
       ],
       "tool_ids": [
         "mcp__update_exposure"
-      ]
-    },
-    {
-      "aggregation_id": null,
-      "declared_generated_tool_id": null,
-      "method": "PUT",
-      "mount_auth": "admin",
-      "operation_id": "update_harness_v1_harnesses__harness_id__put",
-      "path": "/v1/harnesses/{harness_id}",
-      "rbac_class": "administrator",
-      "reason": "existing curated built-in tool with reviewed equivalent operation semantics",
-      "resource": "harnesses",
-      "route_source": "primer.api.routers.harness:update_harness",
-      "skip_code": null,
-      "source": "builtin-catalogue:harness__update",
-      "state": "curated",
-      "tags": [
-        "harnesses"
-      ],
-      "tool_ids": [
-        "harness__update"
       ]
     },
     {
@@ -8995,158 +8680,6 @@
       "required_role": "user",
       "scoped_id": "graphs__put_access",
       "toolset_id": "graphs"
-    },
-    {
-      "bare_id": "fetch",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "admin",
-      "scoped_id": "harness__fetch",
-      "toolset_id": "harness"
-    },
-    {
-      "bare_id": "get",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "harness__get",
-      "toolset_id": "harness"
-    },
-    {
-      "bare_id": "install",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "admin",
-      "scoped_id": "harness__install",
-      "toolset_id": "harness"
-    },
-    {
-      "bare_id": "list",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "harness__list",
-      "toolset_id": "harness"
-    },
-    {
-      "bare_id": "register",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "admin",
-      "scoped_id": "harness__register",
-      "toolset_id": "harness"
-    },
-    {
-      "bare_id": "sync",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "admin",
-      "scoped_id": "harness__sync",
-      "toolset_id": "harness"
-    },
-    {
-      "bare_id": "uninstall",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "admin",
-      "scoped_id": "harness__uninstall",
-      "toolset_id": "harness"
-    },
-    {
-      "bare_id": "update",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "admin",
-      "scoped_id": "harness__update",
-      "toolset_id": "harness"
-    },
-    {
-      "bare_id": "update_overrides",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "admin",
-      "scoped_id": "harness__update_overrides",
-      "toolset_id": "harness"
-    },
-    {
-      "bare_id": "build_harness",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "harnesses__build_harness",
-      "toolset_id": "harnesses"
-    },
-    {
-      "bare_id": "create_harness",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "harnesses__create_harness",
-      "toolset_id": "harnesses"
-    },
-    {
-      "bare_id": "delete_harness",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "harnesses__delete_harness",
-      "toolset_id": "harnesses"
-    },
-    {
-      "bare_id": "download_harness_bundle",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "harnesses__download_harness_bundle",
-      "toolset_id": "harnesses"
-    },
-    {
-      "bare_id": "get_access",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "harnesses__get_access",
-      "toolset_id": "harnesses"
-    },
-    {
-      "bare_id": "get_harness",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "harnesses__get_harness",
-      "toolset_id": "harnesses"
-    },
-    {
-      "bare_id": "push_harness",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "harnesses__push_harness",
-      "toolset_id": "harnesses"
-    },
-    {
-      "bare_id": "put_access",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "harnesses__put_access",
-      "toolset_id": "harnesses"
-    },
-    {
-      "bare_id": "put_harness_overrides",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "admin",
-      "scoped_id": "harnesses__put_harness_overrides",
-      "toolset_id": "harnesses"
-    },
-    {
-      "bare_id": "put_tracked_entities",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "harnesses__put_tracked_entities",
-      "toolset_id": "harnesses"
     },
     {
       "bare_id": "health",

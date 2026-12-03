@@ -522,7 +522,6 @@ async def test_registry_uses_one_fixed_and_generated_provider_mapping(monkeypatc
         "misc_toolset_provider": fixed,
         "collections_toolset_provider": fixed,
         "web_toolset_provider": fixed,
-        "harness_toolset_provider": fixed,
         "trigger_toolset_provider": fixed,
         "workspace_ext_toolset_provider": fixed,
         "crud_toolset_provider": fixed,
@@ -540,7 +539,6 @@ async def test_registry_uses_one_fixed_and_generated_provider_mapping(monkeypatc
         "misc",
         "collections",
         "web",
-        "harness",
         "trigger",
         "workspace_ext",
         "crud",
@@ -666,9 +664,9 @@ def test_independent_app_factories_compile_one_route_contract_without_sharing(
     assert openapi_calls == 1
     assert blueprint_compiles == 1
     assert openapi_calls * 3 <= factory_count
-    assert cold_route_parts == 390
-    # 390: 410 after the console-only skips, 399 after the services removal,
-    # 390 after the memory removal.
+    assert cold_route_parts == 375
+    # 375: 410 after the console-only skips, 399 after the services removal,
+    # 390 after the memory removal, 375 after the harnesses removal.
     # The 363 module-level declarations hit the identity cache. Only the 24
     # fresh CRUD/access closure routes derive their structural parts again.
     assert test_factory_route_parts == second_factory_route_parts == 24

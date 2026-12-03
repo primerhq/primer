@@ -20,7 +20,6 @@ import pytest
 import pytest_asyncio
 
 from primer.int.claim import ClaimKind, ReleaseOutcome
-from primer.claim.adapters.memory import MemoryClaimAdapter
 from primer.claim.adapters.sessions import SessionClaimAdapter
 from primer.claim.adapters.triggers import TriggerClaimAdapter
 from primer.claim.postgres import PostgresClaimEngine
@@ -92,7 +91,7 @@ async def pg_engine(pg_storage: PostgresStorageProvider) -> PostgresClaimEngine:
     """PostgresClaimEngine with real adapters (storage=None for unit scope)."""
     adapters = {
         ClaimKind.SESSION: SessionClaimAdapter(session_storage=None),
-        ClaimKind.MEMORY: MemoryClaimAdapter(storage=None),
+        ClaimKind.TRIGGER: TriggerClaimAdapter(storage=None),
     }
     return PostgresClaimEngine(storage_provider=pg_storage, adapters=adapters)
 
@@ -115,13 +114,13 @@ async def entity_seeder(pg_storage: PostgresStorageProvider) -> AsyncIterator[En
 @_needs_pg
 @pytest.mark.asyncio
 async def test_postgres_upsert_creates_row(pg_engine, pg_storage, entity_seeder):
-    await entity_seeder.seed("memoryjob", ["c-1"])
-    await pg_engine.upsert(ClaimKind.MEMORY, "c-1", priority=100)
+    await entity_seeder.seed("trigger", ["c-1"])
+    await pg_engine.upsert(ClaimKind.TRIGGER, "c-1", priority=100)
 
     async with pg_storage.pool.acquire() as conn:
         row = await conn.fetchrow(
             f"SELECT * FROM {pg_storage.leases_table} "
-            f"WHERE kind = 'memory' AND entity_id = 'c-1'"
+            f"WHERE kind = 'trigger' AND entity_id = 'c-1'"
         )
 
     assert row is not None
@@ -132,14 +131,14 @@ async def test_postgres_upsert_creates_row(pg_engine, pg_storage, entity_seeder)
 @_needs_pg
 @pytest.mark.asyncio
 async def test_postgres_upsert_updates_priority(pg_engine, pg_storage, entity_seeder):
-    await entity_seeder.seed("memoryjob", ["c-1"])
-    await pg_engine.upsert(ClaimKind.MEMORY, "c-1", priority=100)
-    await pg_engine.upsert(ClaimKind.MEMORY, "c-1", priority=50)
+    await entity_seeder.seed("trigger", ["c-1"])
+    await pg_engine.upsert(ClaimKind.TRIGGER, "c-1", priority=100)
+    await pg_engine.upsert(ClaimKind.TRIGGER, "c-1", priority=50)
 
     async with pg_storage.pool.acquire() as conn:
         row = await conn.fetchrow(
             f"SELECT priority_score FROM {pg_storage.leases_table} "
-            f"WHERE kind = 'memory' AND entity_id = 'c-1'"
+            f"WHERE kind = 'trigger' AND entity_id = 'c-1'"
         )
 
     assert row["priority_score"] == 50
@@ -178,14 +177,14 @@ async def test_postgres_upsert_preserves_next_attempt_when_null(pg_engine, pg_st
 @_needs_pg
 @pytest.mark.asyncio
 async def test_postgres_delete_lease_removes_row(pg_engine, pg_storage, entity_seeder):
-    await entity_seeder.seed("memoryjob", ["c-del"])
-    await pg_engine.upsert(ClaimKind.MEMORY, "c-del", priority=100)
-    await pg_engine.delete_lease(ClaimKind.MEMORY, "c-del")
+    await entity_seeder.seed("trigger", ["c-del"])
+    await pg_engine.upsert(ClaimKind.TRIGGER, "c-del", priority=100)
+    await pg_engine.delete_lease(ClaimKind.TRIGGER, "c-del")
 
     async with pg_storage.pool.acquire() as conn:
         row = await conn.fetchrow(
             f"SELECT 1 FROM {pg_storage.leases_table} "
-            f"WHERE kind = 'memory' AND entity_id = 'c-del'"
+            f"WHERE kind = 'trigger' AND entity_id = 'c-del'"
         )
 
     assert row is None
@@ -195,7 +194,7 @@ async def test_postgres_delete_lease_removes_row(pg_engine, pg_storage, entity_s
 @pytest.mark.asyncio
 async def test_postgres_delete_lease_noop_on_missing(pg_engine):
     # Must not raise.
-    await pg_engine.delete_lease(ClaimKind.MEMORY, "not-there")
+    await pg_engine.delete_lease(ClaimKind.TRIGGER, "not-there")
 
 
 # ---------------------------------------------------------------------------
@@ -218,7 +217,7 @@ async def test_postgres_claim_due_with_no_adapters_returns_empty(pg_storage):
     # Arming a kind the engine has no adapter for is a programming error (the arm
     # reads the entity through the adapter), so it refuses instead of writing a row.
     with pytest.raises(KeyError):
-        await bare_engine.upsert(ClaimKind.MEMORY, "c-bare")
+        await bare_engine.upsert(ClaimKind.TRIGGER, "c-bare")
     leases = await bare_engine.claim_due("worker-A", max_count=5)
     # No adapters → no CTEs → no rows claimed.
     assert leases == []
@@ -458,7 +457,7 @@ def test_claim_query_for_kinds_scopes_to_the_subset_and_caches():
 
 
 def test_claim_query_for_the_pools_kind_set_omits_tool_call_and_keeps_the_rest():
-    """The pool passes ``list(self._dispatch)`` = SESSION, TRIGGER, TOOL_CALL, MEMORY on every claim;
+    """The pool passes ``list(self._dispatch)`` = SESSION, TRIGGER, TOOL_CALL on every claim;
     the query scoped to that set minus TOOL_CALL must drop exactly its CTE and nothing else."""
     from primer.claim.adapters.tool_calls import ToolCallClaimAdapter
 
@@ -468,13 +467,12 @@ def test_claim_query_for_the_pools_kind_set_omits_tool_call_and_keeps_the_rest()
             ClaimKind.SESSION: SessionClaimAdapter(session_storage=None),
             ClaimKind.TRIGGER: TriggerClaimAdapter(storage=None),
             ClaimKind.TOOL_CALL: ToolCallClaimAdapter(task_storage=None),
-            ClaimKind.MEMORY: MemoryClaimAdapter(storage=None),
         },
     )
-    scoped = engine._claim_query_for([ClaimKind.SESSION, ClaimKind.TRIGGER, ClaimKind.MEMORY])
+    scoped = engine._claim_query_for([ClaimKind.SESSION, ClaimKind.TRIGGER])
     assert "tool_call_cand" not in scoped
-    assert all(f"{k}_cand" in scoped for k in ("session", "trigger", "memory"))
-    assert scoped.count("UNION ALL") == 3 + 2  # one per kind (unclaimed / expired branches) plus two across the three kinds
+    assert all(f"{k}_cand" in scoped for k in ("session", "trigger"))
+    assert scoped.count("UNION ALL") == 2 + 1  # one per kind (unclaimed / expired branches) plus one across the two kinds
     assert "tool_call_cand" in engine._claim_query_for(None)
 
 
@@ -1017,13 +1015,13 @@ async def test_postgres_release_fenced_when_reclaimed_by_other_worker(
 @pytest.mark.asyncio
 async def test_postgres_mark_resumable_inserts_with_priority(pg_engine, pg_storage, entity_seeder):
     """mark_resumable inserts a new row with the given priority."""
-    await entity_seeder.seed("memoryjob", ["mr-new"])
-    await pg_engine.mark_resumable(ClaimKind.MEMORY, "mr-new", priority=30)
+    await entity_seeder.seed("trigger", ["mr-new"])
+    await pg_engine.mark_resumable(ClaimKind.TRIGGER, "mr-new", priority=30)
 
     async with pg_storage.pool.acquire() as conn:
         row = await conn.fetchrow(
             f"SELECT priority_score, claimed_by FROM {pg_storage.leases_table} "
-            f"WHERE kind = 'memory' AND entity_id = 'mr-new'"
+            f"WHERE kind = 'trigger' AND entity_id = 'mr-new'"
         )
     assert row is not None
     assert row["priority_score"] == 30
@@ -1036,17 +1034,17 @@ async def test_postgres_mark_resumable_updates_existing_priority(pg_engine, pg_s
     """mark_resumable lowers priority and resets next_attempt_at on conflict."""
     from datetime import datetime, UTC, timedelta
 
-    await entity_seeder.seed("memoryjob", ["mr-exist"])
+    await entity_seeder.seed("trigger", ["mr-exist"])
     future = datetime.now(UTC) + timedelta(hours=1)
-    await pg_engine.upsert(ClaimKind.MEMORY, "mr-exist", priority=100, next_attempt_at=future)
+    await pg_engine.upsert(ClaimKind.TRIGGER, "mr-exist", priority=100, next_attempt_at=future)
 
     # mark_resumable should bump it to priority=25 and reset next_attempt_at to now.
-    await pg_engine.mark_resumable(ClaimKind.MEMORY, "mr-exist", priority=25)
+    await pg_engine.mark_resumable(ClaimKind.TRIGGER, "mr-exist", priority=25)
 
     async with pg_storage.pool.acquire() as conn:
         row = await conn.fetchrow(
             f"SELECT priority_score, next_attempt_at FROM {pg_storage.leases_table} "
-            f"WHERE kind = 'memory' AND entity_id = 'mr-exist'"
+            f"WHERE kind = 'trigger' AND entity_id = 'mr-exist'"
         )
     assert row is not None
     assert row["priority_score"] == 25
@@ -1089,7 +1087,7 @@ async def test_postgres_watch_ready_yields_on_mark_resumable(pg_engine, entity_s
     """watch_ready also fires when mark_resumable notifies claim_ready."""
     import asyncio
 
-    await entity_seeder.seed("memoryjob", ["wr-mr-1"])
+    await entity_seeder.seed("trigger", ["wr-mr-1"])
     gen = pg_engine.watch_ready()
 
     async def consume_one():
@@ -1098,9 +1096,9 @@ async def test_postgres_watch_ready_yields_on_mark_resumable(pg_engine, entity_s
     task = asyncio.create_task(consume_one())
     await asyncio.sleep(0.05)
     try:
-        await pg_engine.mark_resumable(ClaimKind.MEMORY, "wr-mr-1", priority=40)
+        await pg_engine.mark_resumable(ClaimKind.TRIGGER, "wr-mr-1", priority=40)
         result = await asyncio.wait_for(task, timeout=5.0)
-        assert result == (ClaimKind.MEMORY, "wr-mr-1")
+        assert result == (ClaimKind.TRIGGER, "wr-mr-1")
     finally:
         # A failing arm (or a timed-out wait) leaves the watcher with no
         # notify to consume: cancel it and close the generator so teardown
@@ -1226,7 +1224,7 @@ async def test_engine_bus_loop_wakes_the_claim_loop_after_its_listen_backend_is_
 # Regression: claim_due must work on a fresh DB where entity tables for the
 # claim kinds have not been created yet (lazily-created by storage on first
 # write). The engine ensures them; the adapter table names match the storage
-# convention (memoryjob/trigger/sessions, not plural).
+# convention (toolcalltask/trigger/sessions, not plural).
 # ---------------------------------------------------------------------------
 
 
@@ -1236,13 +1234,15 @@ async def test_claim_due_on_fresh_schema_ensures_entity_tables(pg_storage):
     schema = pg_storage.schema
     # Simulate a fresh DB: drop the per-kind entity tables.
     async with pg_storage.pool.acquire() as conn:
-        for t in ("memoryjob", "trigger", "sessions"):
+        for t in ("toolcalltask", "trigger", "sessions"):
             await conn.execute(f'DROP TABLE IF EXISTS "{schema}"."{t}" CASCADE')
+
+    from primer.claim.adapters.tool_calls import ToolCallClaimAdapter
 
     adapters = {
         ClaimKind.SESSION: SessionClaimAdapter(session_storage=None),
-        ClaimKind.MEMORY: MemoryClaimAdapter(storage=None),
         ClaimKind.TRIGGER: TriggerClaimAdapter(storage=None),
+        ClaimKind.TOOL_CALL: ToolCallClaimAdapter(task_storage=None),
     }
     engine = PostgresClaimEngine(storage_provider=pg_storage, adapters=adapters)
 
@@ -1252,7 +1252,7 @@ async def test_claim_due_on_fresh_schema_ensures_entity_tables(pg_storage):
 
     # The engine created each entity table with the storage-convention name.
     async with pg_storage.pool.acquire() as conn:
-        for t in ("memoryjob", "trigger", "sessions"):
+        for t in ("toolcalltask", "trigger", "sessions"):
             reg = await conn.fetchval("SELECT to_regclass($1)", f"{schema}.{t}")
             assert reg is not None, f"entity table {t!r} was not ensured"
 
@@ -1395,17 +1395,17 @@ async def test_postgres_has_lease_counts_armed_claimed_and_expired_rows(
 @pytest.mark.asyncio
 async def test_postgres_lease_exists_answers_the_subset_in_one_query(pg_engine, pg_storage, entity_seeder):
     # The arm snapshots each entity's priority, so the rows must exist.
-    await entity_seeder.seed("memoryjob", ["a", "b"])
+    await entity_seeder.seed("trigger", ["a", "b"])
     await entity_seeder.seed("sessions", ["c"])
-    await pg_engine.upsert(ClaimKind.MEMORY, "a")
-    await pg_engine.upsert(ClaimKind.MEMORY, "b")
+    await pg_engine.upsert(ClaimKind.TRIGGER, "a")
+    await pg_engine.upsert(ClaimKind.TRIGGER, "b")
     await pg_engine.upsert(ClaimKind.SESSION, "c")           # other kind
 
-    assert await pg_engine.lease_exists(ClaimKind.MEMORY, ["a", "b", "c", "d"]) == {"a", "b"}
-    assert await pg_engine.lease_exists(ClaimKind.MEMORY, []) == set()
-    assert await pg_engine.lease_exists(ClaimKind.MEMORY, ["a", "a"]) == {"a"}
-    assert await pg_engine.lease_exists(ClaimKind.MEMORY, ["a", "z"]) == {
-        i for i in ["a", "z"] if await pg_engine.has_lease(ClaimKind.MEMORY, i)
+    assert await pg_engine.lease_exists(ClaimKind.TRIGGER, ["a", "b", "c", "d"]) == {"a", "b"}
+    assert await pg_engine.lease_exists(ClaimKind.TRIGGER, []) == set()
+    assert await pg_engine.lease_exists(ClaimKind.TRIGGER, ["a", "a"]) == {"a"}
+    assert await pg_engine.lease_exists(ClaimKind.TRIGGER, ["a", "z"]) == {
+        i for i in ["a", "z"] if await pg_engine.has_lease(ClaimKind.TRIGGER, i)
     }
 
 
@@ -1515,7 +1515,7 @@ async def test_postgres_prune_is_scoped_to_its_kind_and_skips_kinds_with_no_dead
         )
 
     assert await engine.prune_dead_leases(ClaimKind.TRIGGER) == 0
-    assert await engine.prune_dead_leases(ClaimKind.MEMORY) == 0, "no adapter registered"
+    assert await engine.prune_dead_leases(ClaimKind.SESSION) == 0, "no adapter registered"
     assert await engine.prune_dead_leases(ClaimKind.TOOL_CALL) == 1
     assert await engine.has_lease(ClaimKind.TRIGGER, "x") is True
 

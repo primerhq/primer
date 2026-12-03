@@ -42,8 +42,8 @@ def card(ctx, nav: str, row: str):
 
 
 def test_the_table_is_read_from_the_source() -> None:
-    # 10 generic pages: Workspaces, Workspace templates and Services left the table (Platform revamp Plan 01 Task 7, design 14.1 and 14.2); templates is a custom page now, and the harness platform page is removed.
-    assert len(NAVS) >= 10 and {"profiles", "agents", "tools", "approvals"} <= set(NAVS)
+    # 9 generic pages: Workspaces, Workspace templates and Services left the table (Platform revamp Plan 01 Task 7, design 14.1 and 14.2); templates is a custom page now, and the harnesses platform page is removed.
+    assert len(NAVS) >= 9 and {"profiles", "agents", "tools", "approvals"} <= set(NAVS)
     assert not {"workspaces", "templates"} & set(NAVS)
 
 

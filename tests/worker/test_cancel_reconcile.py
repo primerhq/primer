@@ -314,7 +314,7 @@ async def test_it_leaves_a_session_alone_unless_a_cancel_is_pending(row):
 
 async def test_it_only_looks_at_session_scopes():
     pool = _pool({"h": _row(cancel_requested=True), "t": _row(cancel_requested=True)})
-    _, t1, *_ = await _turn(pool, "h", kind=ClaimKind.MEMORY)
+    _, t1, *_ = await _turn(pool, "h", kind=ClaimKind.TOOL_CALL)
     _, t2, *_ = await _turn(pool, "t", kind=ClaimKind.TRIGGER)
 
     assert await pool._reconcile_cancels() == 0
