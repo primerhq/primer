@@ -69,6 +69,7 @@ from primer.model.yield_ import ToolContext, ToolWaitPark, Yielded, YieldToWorke
 from primer.secret.placeholders import (
     SecretNotAvailableError,
     redact,
+    redact_exception_message,
     resolve_arguments,
     secret_redaction,
 )
@@ -1170,15 +1171,24 @@ class ToolExecutionManager:
         # of the output - success or error - before it reaches the model, the
         # transcript or an event.
         with secret_redaction([value for _name, value in used]) if used else nullcontext():
-            if ws_bare is not None:
-                result = await self._dispatch_workspace(call, bare_name=ws_bare)
-            else:
-                result = await self._dispatch_toolset(
-                    call,
-                    toolset_id=toolset_id,
-                    bare_name=bare_name,
-                    principal=principal,
-                )
+            try:
+                if ws_bare is not None:
+                    result = await self._dispatch_workspace(call, bare_name=ws_bare)
+                else:
+                    result = await self._dispatch_toolset(
+                        call,
+                        toolset_id=toolset_id,
+                        bare_name=bare_name,
+                        principal=principal,
+                    )
+            except Exception as exc:
+                # A tool that raised after its arguments were resolved can carry a
+                # resolved value in its message: scrub it in place, so the exception
+                # keeps its type and its propagation and every envelope, log record
+                # or event the caller builds from it carries the placeholder (spec 2.4).
+                if used:
+                    redact_exception_message(exc, used)
+                raise
             if used and result.output:
                 result = result.model_copy(update={"output": redact(result.output, used)})
         return result

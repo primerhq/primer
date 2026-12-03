@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, SecretStr
 
-from primer.model.except_ import ConfigError
+from primer.model.except_ import ConfigError, PrimerError
 
 if TYPE_CHECKING:
     from primer.access.person import Person
@@ -33,6 +33,7 @@ __all__ = [
     "find_placeholders",
     "mask_values",
     "redact",
+    "redact_exception_message",
     "resolve",
     "resolve_arguments",
     "resolve_row",
@@ -125,6 +126,38 @@ def redact(text: str, used: list[tuple[str, str]]) -> str:
         if value:
             text = text.replace(value, f"${{secret:{name}}}")
     return text
+
+
+def redact_exception_message(exc: BaseException, used: list[tuple[str, str]]) -> None:
+    """Write the placeholders back into an exception's message, in place (spec 2.4).
+
+    A tool that raised after its arguments were resolved can carry a resolved
+    value in its message; that message reaches the caller's envelope, the log
+    records and the events OUTSIDE the redaction context, where the filter no
+    longer sees the in-flight set. Scrubbing the same exception object in place
+    keeps its type, its traceback and the pinned propagation contract (the
+    caller re-raises or envelopes the object it already holds), so every sink
+    that renders the message sees the placeholder. A no-op when nothing was
+    resolved or the message holds no value. A type that keeps its message in
+    ``message`` (:class:`primer.model.except_.PrimerError`) is scrubbed there;
+    every other type in ``args``, which ``str`` and ``repr`` both render."""
+    if not used:
+        return
+    stored = getattr(exc, "message", None)
+    if isinstance(stored, str):
+        # Its ``__str__`` renders this attribute, so the scrub belongs here
+        # (``args`` is kept in line for a ``repr`` that shows it).
+        scrubbed = redact(stored, used)
+        exc.message = scrubbed
+        exc.args = (scrubbed,)
+        return
+    try:
+        text = str(exc)
+    except Exception:  # noqa: BLE001 - an exception whose str() raises keeps its message
+        return
+    redacted = redact(text, used)
+    if redacted != text:
+        exc.args = (redacted,)
 
 
 def resolved_values() -> frozenset[str] | None:
