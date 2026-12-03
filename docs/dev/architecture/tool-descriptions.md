@@ -110,16 +110,13 @@ The rules, in force for every doc:
   until their batch removes them). Passing both is a `ValueError` at build.
 - **Length.** A rendered description is at most 2000 characters, asserted per
   tool by the guard. Long tools crowd a bound agent's context; cut the
-  examples first, then the errors, never the purpose. Five tools are the
-  exception, at 3000: the three workspace-creation tools
+  examples first, then the errors, never the purpose. Three tools are the
+  exception, at 3000: the workspace-creation tools
   (`workspaces__create_workspace`, `workspaces__create_workspace_template`,
-  `workspaces__update_workspace_template`) with their pinned provider notes
-  (admin-only fields, placement, caps, env-name rule, docker 503 rule), and
-  the two peer-messaging tools (`workspaces__message_session`,
-  `workspaces__steer_workspace_session`), whose named `hop-limit` /
-  `rate-limited` refusals and the 8 default of `PRIMER_MAX_INVOCATION_DEPTH`
-  (the batch 1 review fix) pushed them over 2000: the pinned facts are what an
-  agent needs to call them correctly, so the cap bends rather than the facts.
+  `workspaces__update_workspace_template`), whose pinned provider notes
+  (admin-only fields, placement, caps, env-name rule, docker 503 rule) push
+  them over 2000: the pinned facts are what an agent needs to call them
+  correctly, so the cap bends rather than the facts.
 
 ## 5. The error types
 

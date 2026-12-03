@@ -603,14 +603,8 @@ DOCS: dict[str, ToolDoc] = {
             "plus delivery: woken or queued. From inside a workspace session it is a "
             "message from that session: the target sees a user message that starts "
             "with [from session <your session id> (agent <your agent id>)], and the "
-            "limits of message_session apply (not-found: a session in a workspace you "
-            "hold no access to answers as an unknown id; forbidden (you hold less "
-            "than full access to the target's workspace), hop-limit (a chain of more "
-            "than 8 messages, 8 the default of PRIMER_MAX_INVOCATION_DEPTH), "
-            "rate-limited (more than 20 messages per 10 minutes), conflict). With no "
-            "calling session the caller must hold full access to the workspace "
-            "(type=forbidden), and a session an operator cancelled is refused "
-            "(type=conflict)." + _ACCESS
+            "limits of message_session apply (see the errors below). With no calling "
+            "session the caller must hold full access to the workspace." + _ACCESS
         ),
         returns='the session row plus {delivery: "woken"} or {delivery: "queued"}.',
         errors=(
@@ -726,14 +720,8 @@ DOCS: dict[str, ToolDoc] = {
             "sees a user message that starts with [from session <your session id> "
             "(agent <your agent id>)]. A graph session gets the raw text and restarts "
             "its graph: the message is recorded in its transcript, but the graph never "
-            "reads it (a run's input comes only from the stored graph_input). "
-            "Refusals: bad-request (yourself), not-found (a session in a workspace "
-            "you hold no access to answers exactly as an unknown id), "
-            "forbidden (you hold less than full access to the session's workspace), "
-            "hop-limit (a chain of more than 8 messages, 8 the default of "
-            "PRIMER_MAX_INVOCATION_DEPTH), rate-limited (20 per 10 minutes), "
-            "conflict (mode if_idle on a busy session, or an ended session that "
-            "cannot reopen). Works only inside a workspace session."
+            "reads it (a run's input comes only from the stored graph_input). Works "
+            "only inside a workspace session."
         ),
         returns=(
             "{message_id, session_id, workspace_id, delivery: \"woken\" or "

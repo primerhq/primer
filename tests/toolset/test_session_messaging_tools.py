@@ -424,19 +424,20 @@ async def test_the_messaging_tools_say_what_the_plan_says():
     assert flat(
         "Send a message to another session: an idle session starts its next turn with it, a busy one reads it at its next turn boundary."
     ) in flat(sending.description)
-    # The wording moved to the registry doc (description batch 1, and the batch 1 review fix): the refusals
-    # name the hop-limit and rate-limited types, and say the 8 is the default of PRIMER_MAX_INVOCATION_DEPTH.
+    # The wording moved to the registry doc (description batch 1); the refusal facts it pins
+    # (the named hop-limit and rate-limited types, the 8 default of PRIMER_MAX_INVOCATION_DEPTH)
+    # sit once, on the Errors line.
     assert flat(
         "Use when another session's agent should act on something or learn a result; not for large outputs (write a file and send its path) "
         "and not to answer a session's ask_user (a message is never an answer). "
         "The target sees a user message that starts with [from session <your session id> (agent <your agent id>)]. "
         "A graph session gets the raw text and restarts its graph: the message is recorded in its transcript, but the graph never reads it "
         "(a run's input comes only from the stored graph_input). "
-        "Refusals: bad-request (yourself), not-found (a session in a workspace you hold no access to answers exactly as an unknown id), "
-        "forbidden (you hold less than full access to the session's workspace), "
-        "hop-limit (a chain of more than 8 messages, 8 the default of PRIMER_MAX_INVOCATION_DEPTH), rate-limited (20 per 10 minutes), "
-        "conflict (mode if_idle on a busy session, or an ended session that cannot reopen). Works only inside a workspace session."
+        "Works only inside a workspace session."
     ) in flat(sending.description)
+    errors_line = flat(sending.description).split("Errors:", 1)[1]
+    assert "hop-limit means the peer-message chain reached the hop limit (8 by default, PRIMER_MAX_INVOCATION_DEPTH)" in errors_line
+    assert "rate-limited means the session already sent 20 messages in the last 10 minutes" in errors_line
     assert sending.examples[0].args == {"session_id": "ses-2", "text": "The API spec is in docs/api.md; build the client against it."}
     assert sending.examples[0].returns == (
         '{message_id, session_id, workspace_id, delivery: "woken", hops: 1, target_state, target_parked_on, restarts_graph, note}'
