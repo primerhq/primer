@@ -29,6 +29,10 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
+                type="forbidden",
+                meaning="the caller is not an admin",
+            ),
+            ToolErrorDoc(
                 type="backend-error",
                 meaning="an internal failure while reading the system state; retry",
             ),
@@ -59,6 +63,10 @@ DOCS: dict[str, ToolDoc] = {
             "after the write."
         ),
         errors=(
+            ToolErrorDoc(
+                type="forbidden",
+                meaning="the caller is not an admin",
+            ),
             ToolErrorDoc(
                 type="validation-error",
                 meaning="sso_default_access is not one of restricted, user or null",

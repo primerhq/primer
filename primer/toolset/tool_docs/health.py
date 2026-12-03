@@ -26,9 +26,12 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns=(
             "`{status, version, scheduler, worker_pool, workspaces}`: status "
-            "is the constant ok; scheduler carries alive, degraded and "
-            "metrics; worker_pool carries in_flight, capacity and metrics; "
-            "workspaces is null when this process has no workspace registry."
+            "is the constant ok; scheduler carries alive, degraded, "
+            "degraded_reason, detail and metrics (degraded_reason names the "
+            "degraded condition and detail what a healthy scheduler is, "
+            "null when there is nothing to say); worker_pool carries "
+            "in_flight, capacity and metrics; workspaces is null when this "
+            "process has no workspace registry."
         ),
         errors=(
             ToolErrorDoc(

@@ -96,6 +96,10 @@ DOCS: dict[str, ToolDoc] = {
                 meaning="the account is gone (deleted mid-call)",
             ),
             ToolErrorDoc(
+                type="validation-error",
+                meaning="the body's role is not one of admin or user",
+            ),
+            ToolErrorDoc(
                 type="bad-request",
                 meaning="the deployment runs with authentication disabled",
             ),
@@ -139,6 +143,14 @@ DOCS: dict[str, ToolDoc] = {
             ToolErrorDoc(
                 type="forbidden",
                 meaning="the caller's role does not allow a welcome",
+            ),
+            ToolErrorDoc(
+                type="not-found",
+                meaning="the account is gone (deleted mid-call)",
+            ),
+            ToolErrorDoc(
+                type="validation-error",
+                meaning="the body's role is not one of admin or user",
             ),
             ToolErrorDoc(
                 type="bad-request",
@@ -207,7 +219,7 @@ DOCS: dict[str, ToolDoc] = {
                 returns=(
                     '{"id":"at-9c2b7e4d1f0a","name":"ci-deploy","prefix":"4fA2hQ9x",'
                     '"scopes":["mcp"],'
-                    '"plaintext":"primer_p4fA2hQ9xKq8mZ1vW3nL5pT7rU9yB2cD4eF6gH8iJ0kM2",'
+                    '"plaintext":"primer_pat_4fA2hQ9xKq8mZ1vW3nL5pT7rU9yB2cD4eF6gH8iJ0kM2",'
                     '"created_at":"2026-12-03T10:00:00Z",'
                     '"expires_at":"2027-01-15T00:00:00Z"}'
                 ),
