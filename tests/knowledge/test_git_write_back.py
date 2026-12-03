@@ -21,7 +21,7 @@ from pydantic import SecretStr
 
 from primer.int.secret_provider import SecretProvider
 from primer.knowledge.document_service import DocumentService
-from primer.knowledge.git_source import GitCollectionSyncer
+from primer.knowledge.git_source import GitCollectionSyncer, get_sync_lock
 from primer.knowledge.tree import DocumentTreeService
 from primer.model.access import Access
 from primer.model.collection import Collection, CollectionSource
@@ -385,3 +385,77 @@ async def test_github_repo_parses_github_removes_only():
     assert github_repo("git@github.com:acme/wiki.git") == ("acme", "wiki")
     assert github_repo("/tmp/origin.git") is None
     assert github_repo("https://gitlab.com/acme/wiki.git") is None
+    assert github_repo("ssh://git@github.com/acme/wiki.git") == ("acme", "wiki")
+    assert github_repo("https://gitlab.com/team/github.com/acme/wiki.git") is None
+    assert github_repo("https://github.com/acme/wiki/extra") is None
+    assert github_repo("https://github.com/acme") is None
+
+
+# ---------------------------------------------------------------------------
+# push containment (fix round 1, C1) and the push's sync lock (I1)
+# ---------------------------------------------------------------------------
+
+
+async def test_push_refuses_meta_paths_that_escape_the_repository(env):
+    """C1: meta.git.path is client-writable; an absolute, parent-climbing or .git path fails the push
+    with a bad-request naming the document, and no file outside the repository (or in its .git) changes."""
+    await env.syncer.sync(CID)
+    outside = env.cache.parent / "evil.md"
+    docs = DocumentService(env.provider)
+    cases = {
+        str(outside): outside,  # absolute: pathlib would replace the repo base entirely
+        "../evil.md": env.cache / "evil.md",
+        ".git/config": env.cache / CID / ".git" / "config",
+    }
+    for rel, victim in cases.items():
+        before = victim.read_text(encoding="utf-8") if victim.exists() else None
+        await docs.upsert(
+            collection_id=CID, path="readme", content="evil\n", meta={"git": {"path": rel}},
+        )
+        with pytest.raises(BadRequestError, match="readme"):
+            await env.syncer.push(CID)
+        assert (victim.read_text(encoding="utf-8") if victim.exists() else None) == before
+        assert not outside.exists()
+
+
+async def test_push_refuses_a_meta_path_through_a_symlink_in_the_repository(env):
+    """C1: a symlink in the cache repository pointing outside it is refused the same way (the resolved
+    file must stay inside the repository), and nothing outside is written."""
+    await env.syncer.sync(CID)
+    outside = env.cache.parent / "outside"
+    outside.mkdir()
+    (env.cache / CID / "linkdir").symlink_to(outside)
+    await DocumentService(env.provider).upsert(
+        collection_id=CID, path="readme", content="evil\n", meta={"git": {"path": "linkdir/evil.md"}},
+    )
+    with pytest.raises(BadRequestError, match="readme"):
+        await env.syncer.push(CID)
+    assert not (outside / "evil.md").exists()
+
+
+async def test_push_while_the_sync_lock_is_held_is_a_conflict(env):
+    """I1: the push takes the per-collection sync lock; a push while a sync of the collection runs is a
+    conflict (409 at the doors), and the pending edit stays pending."""
+    await env.syncer.sync(CID)
+    await env.tree.update(collection_id=CID, path="readme", body="pending\n")
+    assert await _pending(env.provider, CID) == 1
+    lock = get_sync_lock(CID)
+    await lock.acquire()
+    try:
+        with pytest.raises(ConflictError, match="already running"):
+            await env.syncer.push(CID)
+    finally:
+        lock.release()
+    assert await _pending(env.provider, CID) == 1
+
+
+async def test_forge_truncates_a_title_longer_than_githubs_limit():
+    """M6: GitHub refuses a pull request title over 256 characters with a bare 422; the generated
+    message is truncated to the limit instead."""
+    from primer.knowledge import git_forge
+
+    fake = _FakeForge()
+    await git_forge.open_github_pr(
+        "acme", "wiki", base="main", head="primer/c/20260101", title="x" * 300, token="t", client=fake,
+    )
+    assert fake.calls[0]["json"]["title"] == "x" * 256

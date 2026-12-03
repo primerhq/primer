@@ -339,3 +339,16 @@ async def test_update_collection_changing_the_schedule_rearms(world):
     assert not is_error, body
     new = (await world.sp.get_storage(Collection).get(CID)).next_fire_at
     assert new is not None and new > original
+
+
+async def test_create_collection_with_a_client_set_source_state_drops_the_copy(world):
+    """M1: the create tool door drops a client-set source state, as the REST door does."""
+    entity = {"id": "kb-state-tool", "description": "git-backed", "source": _source(world).model_dump(mode="json")}
+    entity["source"]["state"] = {"status": "error", "last_commit": "forged", "error": "forged", "pending_changes": 9}
+    is_error, body = await _call(world.toolset, "create_collection", entity=entity)
+    assert not is_error, body
+    coll = await world.sp.get_storage(Collection).get("kb-state-tool")
+    assert coll.source.state.status == "idle"
+    assert coll.source.state.last_commit != "forged"
+    assert coll.source.state.error is None
+    assert coll.source.state.pending_changes == 0

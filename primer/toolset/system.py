@@ -188,6 +188,7 @@ from primer.knowledge.checks import (
     check_collection_search_use,
     check_collection_system_flag,
     check_graph_id,
+    strip_source_state,
 )
 from primer.knowledge.system_collection import SYSTEM_COLLECTION_ID
 from primer.knowledge.lifecycle import purge_collection
@@ -557,8 +558,10 @@ def build_system_toolset(
         check_collection_system_flag(entity)
         check_collection_next_fire(entity)
         await check_collection_search_use(entity, storage_provider=storage_provider, person=person)
-        # The platform arms the schedule pointer from the source, as the REST create door does.
+        # The platform arms the schedule pointer from the source, as the REST create door does,
+        # and drops a client-set source state (fix round 1, M1): the state is platform-managed.
         arm_collection_next_fire(entity)
+        strip_source_state(entity)
 
     _collection_pre_create.takes_person = True  # type: ignore[attr-defined]
 
@@ -567,8 +570,10 @@ def build_system_toolset(
         check_collection_search_unchanged(entity, existing)
         # Re-arm the schedule pointer when the update sets or changes the refresh period, null it when
         # the schedule or source goes away, and keep the armed pointer otherwise (a whole-row update that
-        # omits the field must not null it), as the REST update door does.
+        # omits the field must not null it), as the REST update door does. The stored source state is
+        # kept the same way (fix round 1, M1): a client-set copy is not written.
         arm_collection_next_fire(entity, existing)
+        strip_source_state(entity, existing)
 
     async def _graph_pre_create(entity: Graph, *, person: Any = None) -> None:
         check_graph_id(entity)

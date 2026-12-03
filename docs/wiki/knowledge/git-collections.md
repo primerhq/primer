@@ -14,8 +14,8 @@ A git-backed collection mirrors a git repository: its documents are the reposito
 - Syncing makes the documents equal the repository tree: it creates the missing documents, updates the changed ones and deletes the ones the repository no longer has, and the collection's `next_fire_at` (the next automatic sync) is armed by the schedule when one is set.
 - A collection without a source cannot be synced or pushed: both answer a bad request. A read-only source still syncs (that is how its documents change); it cannot be pushed.
 - Every document write on a read-only git collection is refused by the server (403 `git_collection_read_only` over REST, `type=forbidden` from the tools), so the console keeps its writes drawn but disabled for such a collection.
-- One sync of a collection runs at a time in a process: a second one while the first runs answers a conflict ("a sync of this collection is already running"). The scheduled path is single-flight through its lease; two processes of an install can still sync the same collection at once.
-- The `source` is set at creation; the kind cannot change later. What a later update may change: the `branch`, `subdir`, `include`, `secret_id` and `refresh_minutes` fields, or dropping the schedule. Setting or changing `refresh_minutes` re-arms `next_fire_at` (now plus the period); removing the schedule or the source clears it; an update that leaves the schedule unchanged keeps the stored pointer.
+- One sync of a collection runs at a time in a process: a second one while the first runs answers a conflict ("a sync of this collection is already running"); a push takes the same lock, so a push while a sync runs (or the reverse) is a conflict too. The scheduled path is single-flight through its lease; two processes of an install can still sync the same collection at once.
+- The `source` is set at creation; the kind cannot change later. What a later update may change: the `branch`, `subdir`, `include`, `secret_id` and `refresh_minutes` fields, the write settings (`writable`, `push_mode`), or dropping the schedule. Setting or changing `refresh_minutes` re-arms `next_fire_at` (now plus the period); removing the schedule or the source clears it; an update that leaves the schedule unchanged keeps the stored pointer.
 
 ## How to
 1. Create the collection with a `source` in the body of `system__create_collection`: the first sync runs inline and the answer already carries the post-sync state.
@@ -62,8 +62,8 @@ Reference: [`system__push_collection`](reference/tools/system/push_collection)
 
 ## Gotchas
 - The first sync fails with the repository unreachable (bad url, no permission, missing secret): the collection is still created, with `status=error` and the message in `source.state`. The row is a normal collection until the next successful sync; retry with `system__sync_collection`.
-- A sync already running answers a conflict, from the tool and from `POST /v1/collections/{id}/sync` alike (409). Wait for the running one and retry.
-- Pushing a read-only collection is refused (`type=forbidden`, 403 `git_collection_read_only` over REST): the source was created without `writable`, and the kind and the flag are not changeable after creation.
+- A sync already running answers a conflict, from the tool and from `POST /v1/collections/{id}/sync` alike (409); so does a push of the same collection while a sync runs (or the reverse). Wait for the running one and retry.
+- Pushing a read-only collection is refused (`type=forbidden`, 403 `git_collection_read_only` over REST): the source was created without `writable`. Only the `kind` is fixed after creation; the write settings (`writable`, `push_mode`) are edited with a source update.
 - A push that is not a fast-forward answers a conflict: the branch moved since the collection last synced. Sync first (it takes the branch into the collection), then push again. A push never forces.
 - An update that omits `source` entirely drops the source and its schedule; an update that keeps the same `refresh_minutes` keeps the stored `next_fire_at` (it is not re-armed).
 - Document writes on a read-only git collection are refused (403 / `type=forbidden`) on every document door, the same way a read-level share is refused.
