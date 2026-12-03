@@ -149,7 +149,7 @@ DOCS: dict[str, ToolDoc] = {
                 meaning="the trigger does not exist or is not visible to the caller",
             ),
             ToolErrorDoc(
-                type="bad-request",
+                type="validation-error",
                 meaning="the trigger is not of kind webhook",
             ),
             ToolErrorDoc(

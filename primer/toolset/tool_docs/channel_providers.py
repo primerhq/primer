@@ -33,11 +33,13 @@ DOCS: dict[str, ToolDoc] = {
         errors=(
             ToolErrorDoc(
                 type="validation-error",
-                meaning="the page or sort is not parseable (a missing length, an unknown order-by field) or the cursor is forged or does not belong to this request",
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="the predicate or sort touches a secret field, which the schema admits but the service refuses",
+                meaning=(
+                    "the page or sort is not parseable (a missing length, an "
+                    "unknown order-by field), the cursor is forged or does "
+                    "not belong to this request, or the predicate or sort "
+                    "touches a secret field, which the schema admits but the "
+                    "service refuses"
+                ),
             ),
             ToolErrorDoc(
                 type="forbidden",
@@ -97,7 +99,7 @@ DOCS: dict[str, ToolDoc] = {
         errors=(
             ToolErrorDoc(
                 type="not-found",
-                meaning="the provider does not exist, or the caller holds no use grant on it",
+                meaning="the provider does not exist or is not visible to the caller",
             ),
             ToolErrorDoc(
                 type="backend-error",
@@ -141,19 +143,24 @@ DOCS: dict[str, ToolDoc] = {
         errors=(
             ToolErrorDoc(
                 type="not-found",
-                meaning="the provider does not exist",
+                meaning="the provider does not exist or is not visible to the caller",
             ),
             ToolErrorDoc(
                 type="forbidden",
                 meaning="the caller is not an admin",
             ),
             ToolErrorDoc(
-                type="validation-error",
-                meaning="the body does not match the schema (a missing owners list, an unknown grant level)",
+                type="conflict",
+                meaning="the sent rev is stale: the sharing changed since you read it; reload it",
             ),
             ToolErrorDoc(
-                type="bad-request",
-                meaning="a use-grant-only row was sent owners, a full grant, or public_tools: the schema admits them, the service refuses them",
+                type="validation-error",
+                meaning=(
+                    "the body does not match the schema (a missing owners "
+                    "list, an unknown grant level), or the row was sent "
+                    "owners, a full grant, or public_tools: the schema "
+                    "admits them, the service refuses them"
+                ),
             ),
             ToolErrorDoc(
                 type="backend-error",

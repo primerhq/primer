@@ -199,7 +199,11 @@ DOCS: dict[str, ToolDoc] = {
             ),
             ToolErrorDoc(
                 type="conflict",
-                meaning="the update attempted to change the trigger's config.kind (it is immutable)",
+                meaning=(
+                    "the update attempted to change the trigger's config.kind "
+                    "(it is immutable), or a concurrent change touched the "
+                    "row's sharing first"
+                ),
             ),
             ToolErrorDoc(
                 type="bad-request",
@@ -329,7 +333,7 @@ DOCS: dict[str, ToolDoc] = {
             "no full access to are left out, as if they did not exist."
         ),
         returns=(
-            "an array of Subscription rows (trigger_id, config, "
+            "an array of Subscription rows (id, trigger_id, config, "
             "payload_template, parallelism, enabled, description, "
             "last_fired_at, created_at, owner); a non-manager sees only the "
             "owner's display name and role."
@@ -375,7 +379,7 @@ DOCS: dict[str, ToolDoc] = {
             "the Subscription row: {id, trigger_id, config, "
             "payload_template, parallelism, event_matcher, reply_target, "
             "enabled, description, last_fired_at, last_fire_error, "
-            "created_at, owner}."
+            "created_at, owner, reach (legacy, null on new rows)}."
         ),
         errors=(
             ToolErrorDoc(
@@ -430,7 +434,7 @@ DOCS: dict[str, ToolDoc] = {
             ),
             ToolErrorDoc(
                 type="forbidden",
-                meaning="a channel trigger the caller may not read",
+                meaning="the caller holds read access only; creating a subscription needs full on the trigger",
             ),
             ToolErrorDoc(
                 type="unsupported-surface",
@@ -487,6 +491,10 @@ DOCS: dict[str, ToolDoc] = {
                 meaning="the trigger is unknown, or the subscription does not belong to it or is out of reach",
             ),
             ToolErrorDoc(
+                type="forbidden",
+                meaning="the caller holds read access only; updating a subscription needs full on the trigger",
+            ),
+            ToolErrorDoc(
                 type="validation-error",
                 meaning="the body does not match the schema",
             ),
@@ -528,6 +536,10 @@ DOCS: dict[str, ToolDoc] = {
             ToolErrorDoc(
                 type="not-found",
                 meaning="the trigger is unknown, or the subscription does not belong to it or is out of reach",
+            ),
+            ToolErrorDoc(
+                type="forbidden",
+                meaning="the caller holds read access only; deleting a subscription needs full on the trigger",
             ),
             ToolErrorDoc(
                 type="validation-error",

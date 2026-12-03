@@ -38,15 +38,16 @@ DOCS: dict[str, ToolDoc] = {
         errors=(
             ToolErrorDoc(
                 type="validation-error",
-                meaning="the body does not match the schema (a missing sink, an unknown field on the filter or sink)",
+                meaning=(
+                    "the body does not match the schema (a missing sink, an "
+                    "unknown field on the filter or sink), or the service "
+                    "refuses what the schema admits: a converge sink, a set "
+                    "managed_by, or an unsafe expr / field regex"
+                ),
             ),
             ToolErrorDoc(
                 type="conflict",
                 meaning="a subscription with the same id already exists",
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="a converge sink, a set managed_by, or an unsafe expr / field regex: the schema admits them, the service refuses them",
             ),
             ToolErrorDoc(
                 type="backend-error",
@@ -75,15 +76,11 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={
                     "body": {
-                        "description": "converge everything",
-                        "sink": {"kind": "converge"},
+                        "description": "deploy alerts to the log",
+                        "filter": {"event_types": ["deploy.*"]},
                     }
                 },
-                returns=(
-                    "error bad-request: converge sinks are system-managed; "
-                    "user subscriptions may use 'log' (session_wake belongs "
-                    "to the wait_for_event tool)"
-                ),
+                returns="error validation-error: body.sink: Field required",
             ),
         ),
     ),
@@ -145,6 +142,10 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
+                type="bad-request",
+                meaning="offset and cursor supplied together, or a bad order_by direction",
+            ),
+            ToolErrorDoc(
                 type="validation-error",
                 meaning="the page is not parseable (a missing length) or the cursor is forged",
             ),
@@ -191,11 +192,11 @@ DOCS: dict[str, ToolDoc] = {
         errors=(
             ToolErrorDoc(
                 type="validation-error",
-                meaning="the page is not parseable (a missing length) or the cursor is forged",
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="the predicate is not translatable to the backend",
+                meaning=(
+                    "the page is not parseable (a missing length), the cursor "
+                    "is forged, or the predicate is not translatable to the "
+                    "backend"
+                ),
             ),
             ToolErrorDoc(
                 type="backend-error",
@@ -261,11 +262,11 @@ DOCS: dict[str, ToolDoc] = {
             ),
             ToolErrorDoc(
                 type="validation-error",
-                meaning="the body does not match the schema",
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="a converge sink or an unsafe expr / field regex: the schema admits them, the service refuses them",
+                meaning=(
+                    "the body does not match the schema, or the update sets "
+                    "an unsafe expr / field regex (the schema admits it, the "
+                    "service refuses it)"
+                ),
             ),
             ToolErrorDoc(
                 type="backend-error",

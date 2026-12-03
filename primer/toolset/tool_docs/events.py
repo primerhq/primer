@@ -40,8 +40,12 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="bad-request",
-                meaning="a non-admin read without workspace_id, an unreadable workspace, or before_id combined with after_id",
+                type="not-found",
+                meaning="the named workspace does not exist or is not visible to the caller",
+            ),
+            ToolErrorDoc(
+                type="validation-error",
+                meaning="a non-admin read without workspace_id, or before_id combined with after_id",
             ),
             ToolErrorDoc(
                 type="backend-error",
@@ -65,8 +69,8 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={"limit": 20, "workspace_id": "ws-0f1e2d3c4b5a"},
                 returns=(
-                    "error bad-request: the named workspace does not exist "
-                    "or is not readable by the caller"
+                    "error not-found: Workspace 'ws-0f1e2d3c4b5a' does not "
+                    "exist"
                 ),
             ),
         ),
