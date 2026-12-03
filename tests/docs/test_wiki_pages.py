@@ -119,7 +119,9 @@ def test_the_recipe_template_parses_as_a_page():
 
 def test_planned_paths_are_slugs_and_cover_every_spec():
     assert all(re.fullmatch(r"[a-z0-9-]+(/[a-z0-9-]+)*", p) for p in PLANNED_PATHS)
-    assert set(all_specs()) <= PLANNED_PATHS and len(PLANNED_PATHS) == 116
+    # 115: 116 after the read-office-documents page left the spec set, 115
+    # after the services page left with the removal.
+    assert set(all_specs()) <= PLANNED_PATHS and len(PLANNED_PATHS) == 115
 
 
 # ---- every page against its spec ----------------------------------------------------------------------------------
