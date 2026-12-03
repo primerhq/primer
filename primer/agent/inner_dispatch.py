@@ -27,10 +27,17 @@ from primer.access.acting import acting_as
 from primer.access.person import person_for_tool
 from primer.access.tools import toolset_use
 from primer.authz import _role_allows
+from primer.int.secret_provider import SecretProvider
 from primer.int.toolset import ToolsetProvider
 from primer.model.chat import ToolCallResult
 from primer.model.principal import PrincipalRef
 from primer.model.yield_ import ToolContext
+from primer.secret.placeholders import (
+    SecretNotAvailableError,
+    redact,
+    resolve_arguments,
+    secret_redaction,
+)
 
 
 #: The error ``type`` of a role refusal.
@@ -90,11 +97,16 @@ async def dispatch_inner_tool(
     arguments: dict[str, Any],
     ctx: ToolContext | None,
     storage_provider: Any | None = None,
+    secret_provider: SecretProvider | None = None,
 ) -> ToolCallResult:
     """Run ``tool_name`` of ``provider`` for the run that ``ctx`` belongs to: the role refusal when there is one, else the inner result.
 
     With a ``storage_provider`` the run's person must also be allowed the tool (:func:`inner_access_refusal`), so an approved re-run after a
     revoke is refused too. A caller without one (tests) skips the check.
+
+    With a ``secret_provider`` the listed argument fields resolve for the run's person, the same hook the direct dispatch path runs
+    (spec 2.4): a name the run may not use is the same ``forbidden`` as the role refusal, naming the secret, and the value is written
+    back out of the inner result before it answers. A caller without one leaves placeholders as written.
 
     The inner provider gets ``ctx`` itself (so a pausing tool parks under the caller's call id, and an owner-dependent tool sees the run's
     identity) and ``ctx.principal`` as its principal, and runs as the run's person (an approved re-run included: access-control P5 Task 1). A :class:`primer.model.yield_.YieldToWorker` (the inner tool paused) and a
@@ -107,13 +119,34 @@ async def dispatch_inner_tool(
         refusal = await inner_access_refusal(storage_provider, toolset_id=toolset_id, tool_name=tool_name, ctx=ctx)
         if refusal is not None:
             return refusal
+    used: list[tuple[str, str]] = []
+    if secret_provider is not None:
+        try:
+            arguments, used = await resolve_arguments(
+                arguments, identity=person_for_tool(ctx), provider=secret_provider,
+            )
+        except SecretNotAvailableError as exc:
+            return ToolCallResult(
+                output=json.dumps({
+                    "type": FORBIDDEN_ERROR_TYPE,
+                    "message": f"secret {exc.name} is not available to this run",
+                }),
+                is_error=True,
+            )
     with acting_as(person_for_tool(ctx)) if ctx is not None else nullcontext():
-        return await provider.call(
-            tool_name=tool_name,
-            arguments=arguments,
-            principal=ctx.principal if ctx is not None else None,
-            ctx=ctx,
-        )
+        # While the inner call is in flight the value is masked in log records
+        # (the log filter reads the in-flight set), and it is written back out
+        # of the result before it answers.
+        with secret_redaction([value for _name, value in used]) if used else nullcontext():
+            result = await provider.call(
+                tool_name=tool_name,
+                arguments=arguments,
+                principal=ctx.principal if ctx is not None else None,
+                ctx=ctx,
+            )
+            if used and result.output:
+                result = result.model_copy(update={"output": redact(result.output, used)})
+            return result
 
 
 __all__ = ["FORBIDDEN_ERROR_TYPE", "dispatch_inner_tool", "inner_access_refusal", "inner_role_refusal", "run_principal"]
