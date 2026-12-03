@@ -615,9 +615,10 @@ time, and stamps version 36 only after success.
 
 ### Read-doc-content reference drop migration
 
-`m037_drop_read_doc_content.py` drops the stored `system__read_doc_content`
-references after the system toolset removed the tool (its workspace-file reads
-are `workspace__read`'s, and the document-shaped name implied the converter
+`m037_drop_read_doc_content.py` drops the stored references to the removed
+system tool `read_doc_content` after the system toolset removed the tool (its
+workspace-file reads are `workspace__read`'s, and the document-shaped name
+implied the converter
 that stopped shipping with the v2 ingest package). No alias ships: the old
 scoped id is dead, so every stored reference is dropped or re-pointed in
 place. The agents' tool lists lose the id and nothing is re-bound in its
@@ -630,8 +631,8 @@ session's tool manager). The approval policy rows at (`system`,
 spelling are both deleted (the m035 both-spellings precedent: a gate row under
 either spelling is the same gate, and the live resolver reads both), and the
 MCP exposure allowlist loses the id (workspace tools have no MCP surface).
-Chat history is left as it is: a past tool call names the tool it was called
-under, a record, not a lookup. It works on frozen local views of the rows (the
+Session transcripts are left as they are: a past tool call names the tool it
+was called under, a record, not a lookup. It works on frozen local views of the rows (the
 key plus the field it touches, every other stored field kept as it is, no
 live-module imports), so a stored row the live model might reject is still
 read and written back (the m002/m003/m019 pattern). Rows are paged by id
