@@ -16,7 +16,7 @@ from tests.api.test_session_access_routes import WS, _workspace, cast  # noqa: F
 from tests.api.test_session_create_attribution import _FakeWorkspaceRegistry
 
 PRIVATE = "ch-private"
-AGENT = {"kind": "agent", "agent_id": "operator"}
+AGENT = {"kind": "agent", "agent_id": "primer"}
 # Every key the runtime reads off a session's metadata and only an internal writer sets.
 RESERVED = [
     "reply_binding", "relay_every_turn", "subscription_id", "trigger_id", "fire_id", "fired_at",

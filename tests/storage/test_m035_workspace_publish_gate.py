@@ -16,7 +16,7 @@ from tests.storage.test_m016_admin_run_gates import sp  # noqa: F401 - isolated 
 async def test_forward_upgrade_gates_publisher_without_bootstrap_and_is_idempotent(sp):
     await sp.set_schema_version(34)
     assert isinstance(MIGRATIONS[34], migration.M035WorkspacePublishGate)
-    assert await run_migrations(sp, is_fresh_install=False) == LATEST_VERSION == 37
+    assert await run_migrations(sp, is_fresh_install=False) == LATEST_VERSION
     store = sp.get_storage(ToolApprovalPolicy)
     rows = (await store.list(OffsetPage(offset=0, length=100))).items
     assert len(rows) == 1
@@ -31,7 +31,7 @@ async def test_forward_upgrade_gates_publisher_without_bootstrap_and_is_idempote
     await ensure_crud_approval_policies(sp)
     assert (await store.get(row.id)).model_dump() == before
     assert len((await store.find(None, OffsetPage(offset=0, length=200))).items) > 1
-    assert await run_migrations(sp, is_fresh_install=False) == 37
+    assert await run_migrations(sp, is_fresh_install=False) == LATEST_VERSION
 
 
 @pytest.mark.parametrize('spelling', ['system', '_system'])
@@ -88,7 +88,7 @@ async def test_failed_create_does_not_advance_version_and_retry_repairs(sp, monk
     assert (await sp.get_system_state()).schema_version == 34
     assert await store.get(migration._POLICY_ID) is None
     assert store.create == create
-    assert await run_migrations(sp, is_fresh_install=False) == 37
+    assert await run_migrations(sp, is_fresh_install=False) == LATEST_VERSION
     assert (await store.get(migration._POLICY_ID)).enabled is False
 
 
@@ -105,11 +105,11 @@ async def test_custom_semantic_policy_precedes_unrelated_seed_id_collision(sp, s
     await store.create(unrelated)
     await store.create(custom)
     await sp.set_schema_version(34)
-    assert await run_migrations(sp, is_fresh_install=False) == 37
+    assert await run_migrations(sp, is_fresh_install=False) == LATEST_VERSION
     await ensure_crud_approval_policies(sp)
     assert (await store.get(unrelated.id)).model_dump() == unrelated.model_dump()
     assert (await store.get(custom.id)).model_dump() == custom.model_dump()
-    assert (await sp.get_system_state()).schema_version == 37
+    assert (await sp.get_system_state()).schema_version == LATEST_VERSION
 
 
 @pytest.mark.parametrize('spelling', ['system', '_system'])
@@ -128,6 +128,6 @@ async def test_valid_canonical_writer_between_semantic_reads_and_id_read(sp, mon
         return await get(ident)
     monkeypatch.setattr(store, 'get', late_get)
     await sp.set_schema_version(34)
-    assert await run_migrations(sp, is_fresh_install=False) == 37
+    assert await run_migrations(sp, is_fresh_install=False) == LATEST_VERSION
     assert writes == [migration._POLICY_ID]
     assert (await get(winner.id)).model_dump() == winner.model_dump()

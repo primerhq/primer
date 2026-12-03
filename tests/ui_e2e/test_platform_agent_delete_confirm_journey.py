@@ -14,6 +14,7 @@ from __future__ import annotations
 import httpx
 from playwright.sync_api import expect
 
+from primer.bootstrap.defaults import RESERVED_PRIMER_AGENT
 from tests._support.model_profiles import agent_model, seed_llm_provider_with
 from tests._support.smk import smk
 from tests.ui_e2e._shell_helpers import default_wid, open_view
@@ -44,7 +45,7 @@ def _open_agents_filtered(page, console_url: str, query: str) -> None:
 def test_the_primer_card_names_the_consequence_and_cancel_deletes_nothing(
     page, base_url: str, console_url: str,
 ) -> None:
-    _open_agents_filtered(page, console_url, "primer")
+    _open_agents_filtered(page, console_url, RESERVED_PRIMER_AGENT)
     menu = page.get_by_test_id("pk-card-menu:primer")
     expect(menu).to_be_visible(timeout=15_000)
     menu.click()

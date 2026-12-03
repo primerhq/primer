@@ -68,6 +68,10 @@ class _Storage:
             return self._agents
         return _Rows({})
 
+    async def get_system_state(self):
+        from types import SimpleNamespace
+        return SimpleNamespace(default_workspace_id=None)  # none of these tests' workspaces is prime
+
 
 class _CountingLLM:
     async def list_models(self):

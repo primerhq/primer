@@ -274,6 +274,10 @@ class FakeStorageProvider:
     def get_storage(self, model_cls):
         return self._by_cls.setdefault(model_cls, _InMemoryStorage(model_cls))
 
+    async def get_system_state(self):
+        from types import SimpleNamespace
+        return SimpleNamespace(default_workspace_id=None)  # none of these tests' workspaces is prime
+
 
 def _tool_call_record(
     tool: str = "do_thing",

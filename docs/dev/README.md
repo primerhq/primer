@@ -169,7 +169,7 @@ refactor plan - breaking the cycle is real work and is not recorded here):
   the element table, the atomic batch, the user's clicks delivered by the session's state,
   and the sandboxed frame that renders it.
 - [bootstrap-primer](subsystems/bootstrap-primer.md) - first-run setup and the
-  marker-independent ensure pass that seeds the default workspace, the operator and
+  marker-independent ensure pass that seeds the default workspace, the primer and
   builder agents, and the system collection at every startup.
 - [channels](subsystems/channels.md) - the event-to-action bridge for Slack, Telegram, and
   Discord: inbound provider events are normalized and matched against `channel`-trigger

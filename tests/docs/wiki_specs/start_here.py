@@ -1,10 +1,13 @@
-"""The start-here index and its five pages (pivot P4, task 2).
+"""The start-here index, its five pages and the two audience entry points.
 
 P1 wrote the pages (pivot P1, task 14); this task pins them: the exact
 frontmatter the build must hold, the tools each page documents and shows in a
 worked call, the related paths and the strings the body must say. The pages
 keep P1's facts and gain the section map, the decision order, the rank
 sentence, the two new peer-message error types and the core-kit worked calls.
+The two entry points (user, admin) are the wiki paths the Primer prompt's part
+9 points runs at; ``tests/bootstrap/test_primer_prompt_contract.py`` pins that
+every page the prompt names exists.
 """
 
 from tests.docs._wiki_specs import PageSpec, scoped
@@ -41,4 +44,15 @@ SPECS = (
              tools=scoped("system", "call_tool wiki_read wiki_search ask_user") + scoped("misc", "inform_user"),
              related=("start-here/calling-tools", "agents/tools-and-grants", "human-in-the-loop/ask-user"),
              must=("list_my_sessions", "message_session")),
+    PageSpec("start-here/user", "User entry point",
+             "Where a user starts: sessions, workspaces, collections, finding tools and the core kit.",
+             "feature", 6,
+             related=("start-here/the-core-kit", "sessions", "workspaces", "knowledge/collections", "toolsets/list-and-describe-tools"),
+             must=("sessions", "workspaces", "knowledge/collections", "the-core-kit")),
+    PageSpec("start-here/admin", "Admin entry point",
+             "Where an admin starts: the user map plus providers, agents, access, accounts and runbooks.",
+             "feature", 7,
+             audience="admin",
+             related=("start-here/user", "providers", "agents", "start-here/sharing-and-access", "start-here/accounts-and-tokens", "runbooks"),
+             must=("start-here/user", "providers", "agents", "runbooks")),
 )

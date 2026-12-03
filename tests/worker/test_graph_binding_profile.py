@@ -50,6 +50,10 @@ class _Storage:
             return self._agents
         return self._graphs if model is Graph else _Rows({})
 
+    async def get_system_state(self):
+        from types import SimpleNamespace
+        return SimpleNamespace(default_workspace_id=None)  # none of these tests' workspaces is prime
+
 
 class _Scripted:
     """A model that answers ``ok`` and is shared by every node, so the order of the recorded resolutions is the order the nodes ran."""

@@ -207,7 +207,7 @@ def _push_agent_frame_on_yield(
     yld.frames = [frame] + existing
 
 
-def _build_subagent_prompt(*, agent: Any, context: Any) -> list[Message]:
+async def _build_subagent_prompt(*, agent: Any, context: Any, storage_provider: Any = None) -> list[Message]:
     """Build the stable system + task prefix for a delegated run.
 
     The first request and every resumed request use this one builder. A legacy
@@ -220,6 +220,7 @@ def _build_subagent_prompt(*, agent: Any, context: Any) -> list[Message]:
     from primer.agent.prompt_render import render_system_prompt_or_raw
     from primer.model.graph import build_execution_context
     from primer.workspace.instructions import workspace_instructions_parts
+    from primer.worker.executor_builders import _workspace_is_prime
 
     workspace_id = getattr(context, "workspace_id", None)
     chat_id = getattr(context, "chat_id", None)
@@ -229,6 +230,9 @@ def _build_subagent_prompt(*, agent: Any, context: Any) -> list[Message]:
         workspace_id=workspace_id,
         session_id=getattr(context, "session_id", None),
         identity=getattr(context, "initiated_by", None),
+        # The subagent runs in the caller's workspace like any agent there (spec 5):
+        # the manager part renders when that workspace is the install's default.
+        workspace_is_prime=await _workspace_is_prime(storage_provider, workspace_id),
     )
     system_prompt = [
         *agent.system_prompt,
@@ -340,7 +344,9 @@ async def run_subagent(
         approval_resolver=approval_resolver,
     )
 
-    prompt_msgs = _build_subagent_prompt(agent=agent, context=context)
+    prompt_msgs = await _build_subagent_prompt(
+        agent=agent, context=context, storage_provider=storage_provider,
+    )
 
     # ``produced`` is the authoritative in-progress conversation at the yield
     # point: run_agent_turn appends the assistant message that carried the
@@ -541,7 +547,9 @@ async def resume_subagent(
     rehydrated = [Message.model_validate(m) for m in (llm_messages or [])]
     answered = Message(role="tool", parts=[child_result])
     resume_prompt = [
-        *_build_subagent_prompt(agent=agent, context=context),
+        *(await _build_subagent_prompt(
+            agent=agent, context=context, storage_provider=storage_provider,
+        )),
         *rehydrated,
         answered,
     ]
