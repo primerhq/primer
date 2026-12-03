@@ -23,7 +23,7 @@ from primer.api.errors import register_error_handlers
 from primer.api.routers import knowledge
 from primer.knowledge.git_source import get_sync_lock
 from primer.model.access import Access
-from primer.model.collection import Collection, CollectionSource
+from primer.model.collection import Collection, CollectionSource, Document
 from primer.model.principal import Principal
 from primer.model.provider import SqliteConfig
 from primer.model.storage import OffsetPage
@@ -370,3 +370,78 @@ async def test_update_that_keeps_the_schedule_preserves_next_fire_at(env):
     r = await env.client.put(f"/v1/collections/{CID}", headers=_as(ALICE), json=body)
     assert r.status_code == 200, r.text
     assert (await _get(env, CID)).next_fire_at == armed  # not nulled, not re-armed
+
+
+# ---------------------------------------------------------------------------
+# push containment (fix round 1, C1), the push's sync lock (I1), source state (M1)
+# ---------------------------------------------------------------------------
+
+
+async def test_push_route_answers_409_while_the_sync_lock_is_held(env):
+    """I1: the push door takes the per-collection sync lock; a push while a sync runs answers the same
+    409 conflict as the sync door."""
+    await _seed_writable(env, CID)
+    lock = get_sync_lock(CID)
+    await lock.acquire()
+    try:
+        r = await env.client.post(f"/v1/collections/{CID}/push", headers=_as(ALICE))
+    finally:
+        lock.release()
+    assert r.status_code == 409, r.text
+    assert "already running" in r.text
+
+
+async def test_push_route_refuses_a_meta_path_that_escapes_the_repository(env, tmp_path):
+    """C1: a document's client-set meta.git.path that leaves the repository fails the push with a 400
+    naming the document; nothing outside the repository is written."""
+    await _seed_writable(env, CID)
+    await env.client.post(
+        f"/v1/collections/{CID}/docs", headers=_as(ALICE),
+        json={"parent": "", "slug": "readme", "body": "a local edit"},
+    )
+    target = tmp_path / "evil-route.md"
+    r = await env.client.put(
+        f"/v1/collections/{CID}/documents?path=readme", headers=_as(ALICE),
+        json={"content": "a local edit", "meta": {"git": {"path": str(target)}}},
+    )
+    assert r.status_code == 200, r.text
+
+    r = await env.client.post(f"/v1/collections/{CID}/push", headers=_as(ALICE))
+    assert r.status_code == 400, r.text
+    assert "readme" in r.text  # the document is named
+    assert not target.exists()
+
+
+async def test_create_with_a_client_set_source_state_drops_the_copy(env):
+    """M1: the source state is platform-managed; a create that sets it drops the copy (the first sync
+    runs inline and records the platform's own state)."""
+    r = await env.client.post(
+        "/v1/collections",
+        headers=_as(ALICE),
+        json={
+            "id": "kb-state", "description": "git-backed",
+            "source": {
+                "kind": "git", "url": str(env.bare), "branch": "main",
+                "writable": True, "push_mode": "direct",
+                "state": {"status": "error", "last_commit": "forged", "error": "forged", "pending_changes": 9},
+            },
+        },
+    )
+    assert r.status_code == 201, r.text
+    state = (await _get(env, "kb-state")).source.state
+    assert state.status == "idle"
+    assert state.last_commit == _git(env.bare, "rev-parse", "main")
+    assert state.error is None
+    assert state.pending_changes == 0
+
+
+async def test_update_keeps_the_stored_source_state(env):
+    """M1: a whole-row PUT with a forged source state keeps the stored state."""
+    await _seed_writable(env, CID)
+    stored = (await _get(env, CID)).source.state
+    body = (await _get(env, CID)).model_dump(mode="json")
+    body["source"]["state"] = {"status": "error", "last_commit": "forged", "error": "forged", "pending_changes": 9}
+    r = await env.client.put(f"/v1/collections/{CID}", headers=_as(ALICE), json=body)
+    assert r.status_code == 200, r.text
+    fresh = await _get(env, CID)
+    assert fresh.source.state.model_dump(mode="json") == stored.model_dump(mode="json")

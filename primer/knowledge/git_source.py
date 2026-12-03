@@ -120,6 +120,32 @@ def get_sync_lock(collection_id: str) -> asyncio.Lock:
     return lock
 
 
+def _refuse_repo_rel_path(rel: str, doc_path: str) -> None:
+    """Contain a document's repository-relative path at the string level (fix round 1, C1): ``rel`` can
+    come from the client-writable document meta, so an absolute or empty path, any ``..`` component,
+    and a path into the repository's own ``.git`` fail the push with a bad-request naming the document.
+    """
+    p = Path(rel)
+    if not rel or p.is_absolute() or ".." in p.parts or p.parts[0] == ".git":
+        raise BadRequestError(
+            f"document {doc_path!r} maps to the unsafe repository path {rel!r}; "
+            "a git path must stay inside the collection's repository"
+        )
+
+
+def _repo_path_inside(repo_dir: Path, rel: str, doc_path: str) -> None:
+    """The resolved file stays inside the repository, a symlink in the cache included (fix round 1, C1):
+    the string shape is checked by :func:`_refuse_repo_rel_path`, this is the resolve check the write
+    and unlink sites repeat, so a symlink planted in the cache after the plan was validated is refused
+    at the file op, not followed.
+    """
+    if not (repo_dir / rel).resolve().is_relative_to(repo_dir.resolve()):
+        raise BadRequestError(
+            f"document {doc_path!r} maps to the unsafe repository path {rel!r}; "
+            "a git path must stay inside the collection's repository"
+        )
+
+
 @dataclass
 class _NewDoc:
     """One planned tree node: a file (blob_sha set) or a directory node (None)."""
@@ -268,7 +294,20 @@ class GitCollectionSyncer:
         and opens the request through the forge (GitHub in this release, the token from the
         same secret; other forges get the branch and a note to open the request by hand).
         After a successful push the next sync reconciles the documents with the remote.
+
+        I1 (fix round 1): the push takes the same per-collection lock the sync doors take, so a
+        concurrent sync cannot reset the cache between the push's commit and its ``git push``
+        (which would orphan the pushed commit); a push while a sync runs, or a sync while one
+        runs, is a :class:`ConflictError` the doors answer 409.
         """
+        lock = get_sync_lock(collection_id)
+        if lock.locked():
+            raise ConflictError("a sync or push of this collection is already running")
+        async with lock:
+            return await self._push(collection_id, message)
+
+    async def _push(self, collection_id: str, message: str | None = None) -> PushReport:
+        """The push proper, under the collection's sync lock (see :meth:`push`)."""
         coll = await self._colls.get(collection_id)
         if coll is None:
             raise NotFoundError(f"collection {collection_id!r} not found")
@@ -289,8 +328,13 @@ class GitCollectionSyncer:
             if not plan:
                 return PushReport()
             commit_message = message or f"{len(plan)} local document change(s) in {collection_id}"
+            base = repo_dir.resolve()
             for rel, body in plan.items():
                 path = repo_dir / rel
+                # C1 (fix round 1): the plan was contained at build time; the file ops repeat the
+                # resolve check so a symlink planted in the cache in between is refused, not followed.
+                if not path.resolve().is_relative_to(base):
+                    raise BadRequestError(f"repository path {rel!r} escapes the collection's repository")
                 if body is None:
                     path.unlink(missing_ok=True)
                 else:
@@ -373,6 +417,10 @@ class GitCollectionSyncer:
             rel = git_meta["path"] if git_meta and git_meta.get("path") else (
                 (f"{source.subdir}/{doc.path}" if source.subdir else doc.path) + ".md"
             )
+            # C1 (fix round 1): rel can come from the client-writable document meta; the plan is
+            # validated in full before any file op, so a refused path changes nothing.
+            _refuse_repo_rel_path(rel, doc.path)
+            _repo_path_inside(repo_dir, rel, doc.path)
             if self._read_file(repo_dir, rel) != body:
                 plan[rel] = body
         prefix = f"{source.subdir}/" if source.subdir else ""
@@ -393,8 +441,13 @@ class GitCollectionSyncer:
 
     @staticmethod
     def _read_file(repo_dir: Path, rel: str) -> str | None:
+        """The repository file's text, or None: absent, unreadable, or outside the repository (C1,
+        fix round 1: a client meta path must not read a file the cache does not hold)."""
+        path = repo_dir / rel
         try:
-            return (repo_dir / rel).read_text(encoding="utf-8")
+            if not path.resolve().is_relative_to(repo_dir.resolve()):
+                return None
+            return path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             return None
 
@@ -455,10 +508,10 @@ class GitCollectionSyncer:
             return {}
         if token.startswith(_SSH_KEY_PREFIX):
             fd, path = tempfile.mkstemp(prefix=".primer-sshkey-", dir=self._cache_root)
+            temp_files.append(Path(path))  # M5 (fix round 1): registered before the write, a failed write still removes it
             with os.fdopen(fd, "w") as f:
                 f.write(token)
             os.chmod(path, 0o600)
-            temp_files.append(Path(path))
             return {
                 "GIT_SSH_COMMAND": (
                     f"ssh -i {path} -o IdentitiesOnly=yes -o BatchMode=yes"

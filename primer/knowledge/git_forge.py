@@ -9,26 +9,39 @@ request by hand.
 """
 from __future__ import annotations
 
-import re
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
 from primer.model.except_ import ProviderError
 
-_GITHUB_RX = re.compile(
-    r"(?:https?://github\.com/|git@github\.com:|ssh://git@github\.com/)"
-    r"([\w.-]+)/([\w.-]+?)(?:\.git)?/?$"
-)
 _API = "https://api.github.com"
+# GitHub refuses a pull request title longer than 256 characters with a bare 422; the generated
+# commit message is truncated to the limit instead (M6, fix round 1).
+_TITLE_LIMIT = 256
 
 
 def github_repo(url: str) -> tuple[str, str] | None:
-    """``(owner, repo)`` when ``url`` is a GitHub remote (https, ssh or scp form), else ``None``."""
-    m = _GITHUB_RX.search(url)
-    if m is None:
+    """``(owner, repo)`` when ``url`` is a github.com remote (https, ssh or scp form), else ``None``.
+
+    The host must BE github.com (M6, fix round 1): a search over the whole URL parsed any remote
+    whose tail happened to end in a GitHub-shaped path (a gitlab remote named .../github.com/o/r
+    opened its pull request on GitHub with the user's token).
+    """
+    url = url.strip()
+    if url.startswith("git@github.com:"):
+        tail = url[len("git@github.com:"):]
+    else:
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https", "ssh") or parts.hostname != "github.com":
+            return None
+        tail = parts.path.lstrip("/")
+    tail = tail.removesuffix(".git")
+    owner, sep, repo = tail.partition("/")
+    if not sep or not owner or not repo or "/" in repo:
         return None
-    return m.group(1), m.group(2)
+    return owner, repo
 
 
 async def open_github_pr(
@@ -54,7 +67,7 @@ async def open_github_pr(
     try:
         resp = await client.post(
             f"{_API}/repos/{owner}/{repo}/pulls",
-            json={"base": base, "head": head, "title": title},
+            json={"base": base, "head": head, "title": title[:_TITLE_LIMIT]},
             headers={
                 "Authorization": f"Bearer {token}",
                 "Accept": "application/vnd.github+json",

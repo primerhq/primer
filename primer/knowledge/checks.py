@@ -24,7 +24,7 @@ from typing import Any
 
 from primer.common.entity_checks import EntityCheckError
 from primer.knowledge.system_collection import SYSTEM_COLLECTION_ID
-from primer.model.collection import Collection
+from primer.model.collection import Collection, CollectionSourceState
 from primer.model.except_ import ConflictError
 from primer.model.graph import Graph
 
@@ -173,6 +173,21 @@ def arm_collection_next_fire(entity: Collection, existing: Collection | None = N
         entity.next_fire_at = now + timedelta(minutes=new_refresh)
     else:
         entity.next_fire_at = existing.next_fire_at  # same schedule: keep the armed pointer
+
+
+def strip_source_state(entity: Collection, existing: Collection | None = None) -> None:
+    """The git source's ``state`` is platform-managed (fix round 1, M1): the client may read it, never
+    set it. A create drops the body's copy (the default state stands until the first sync); an update
+    keeps the stored one (the whole-row PUT would otherwise let a FULL writer seed a forged status,
+    error message, last commit or pending count). The platform's own writes go through ``patch_if``
+    set-paths and are untouched.
+    """
+    if entity.source is None:
+        return
+    old = existing.source if existing is not None else None
+    entity.source.state = old.state if old is not None else CollectionSourceState()
+
+
 #: The search block's lifecycle fields: the platform writes them, so a body's copy never counts as a change.
 _SEARCH_LIFECYCLE = {"state", "error"}
 

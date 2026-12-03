@@ -87,6 +87,7 @@ from primer.knowledge.checks import (
     check_collection_system_flag,
     git_read_only_message,
     is_git_read_only,
+    strip_source_state,
 )
 from primer.knowledge.git_source import (
     GitCollectionSyncer,
@@ -236,8 +237,10 @@ async def _collection_on_pre_create(entity: Collection, request: Request) -> Non
             raise ConflictError(exc.message) from exc
         raise _system_flag_refusal(exc) from exc
     # After the client-set refusal above: the platform arms the schedule pointer from the source
-    # (ruling 3) so the created row is ready for the COLLECTION_SYNC lease.
+    # (ruling 3) so the created row is ready for the COLLECTION_SYNC lease, and drops any
+    # client-set source state (fix round 1, M1): the state is platform-managed.
     arm_collection_next_fire(entity)
+    strip_source_state(entity)
 
 
 async def _collection_on_pre_update(entity: Collection, existing: Collection, request: Request) -> None:
@@ -250,8 +253,10 @@ async def _collection_on_pre_update(entity: Collection, existing: Collection, re
         raise _system_flag_refusal(exc) from exc
     # The platform re-arms the schedule pointer when the update sets or changes
     # source.refresh_minutes (ruling 3), and nulls it when the schedule or the
-    # source goes away; an unchanged schedule keeps the armed pointer.
+    # source goes away; an unchanged schedule keeps the armed pointer. The stored
+    # source state is kept the same way (fix round 1, M1): a client-set copy is not written.
     arm_collection_next_fire(entity, existing)
+    strip_source_state(entity, existing)
 
 async def _collection_on_pre_delete(existing: Collection, request: Request) -> None:
     """Delete what the collection owns BEFORE its row goes (ticket 01a1131f "F"); refuse a system collection (403).
@@ -929,7 +934,7 @@ class _PushBody(BaseModel):
 @collection_router.post(
     "/collections/{collection_id}/push",
     summary="Push a writable git collection's pending documents back to its source",
-    responses=common_responses(403, 404, 409, 500),
+    responses=common_responses(400, 403, 404, 409, 500),
 )
 @route_tool(
     mapping_state="curated",
