@@ -48,7 +48,7 @@ def attempt(p): compile_user_regex(p, what="read pattern")
 """,
     "system get_document_content pattern (ranged reads)": """
 from primer.common.line_window import ranged_read
-def attempt(p): ranged_read("alpha\nbeta", pattern=p)
+def attempt(p): ranged_read("alpha\\nbeta", pattern=p)
 """,
     "collection grep": """
 import asyncio
