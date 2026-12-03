@@ -81,6 +81,28 @@ def doc_for(toolset_id: str, tool_id: str) -> ToolDoc | None:
     return docs.get(tool_id) if docs else None
 
 
+def inline_unless_documented(
+    toolset_id: str,
+    tool_id: str,
+    *,
+    purpose: str,
+    when: str,
+    examples: list[ToolExample],
+) -> dict[str, object]:
+    """The inline description kwargs for a factory-built tool, or none at all once a registry doc owns it.
+
+    For factories that build many tools from one inline template
+    (``_crud_tools_for`` and the like): when a doc exists it is the single
+    source and the template must not be passed (``make_tool`` refuses two
+    sources for one tool), so the helper yields ``{}``; otherwise the
+    template kwargs pass through unchanged. A hand-written single tool must
+    drop its inline text at its doc's landing instead of calling this.
+    """
+    if doc_for(toolset_id, tool_id) is not None:
+        return {}
+    return {"purpose": purpose, "when": when, "examples": examples}
+
+
 def _errors_line(doc: ToolDoc) -> str:
     return "; ".join(f"{error.type} means {error.meaning}" for error in doc.errors)
 
@@ -189,6 +211,7 @@ __all__ = [
     "ToolErrorDoc",
     "all_docs",
     "doc_for",
+    "inline_unless_documented",
     "render_doc",
     "resolve_description",
     "validated_examples",

@@ -156,7 +156,11 @@ To document a tool (the batch workflow):
 3. Remove the inline text at the construction site: `purpose`/`when`/
    `examples` from the `make_tool` call, `purpose`/`use_when` from the route
    metadata, or the class `description`/`examples` for a workspace tool. The
-   builder refuses a tool that carries both.
+   builder refuses a tool that carries both. A factory that builds many
+   tools from one inline template (`_crud_tools_for`, `_fetch_models_tool`,
+   `access_tools`, `web_active_config_tools`) passes the template through
+   `inline_unless_documented` (`primer.toolset.tool_docs`), which yields `{}`
+   once a registry doc owns the tool.
 4. Rerun the pending generator so the id leaves `PENDING`:
    `uv run python scripts/gen_tool_docs_pending.py`.
 5. Run `uv run pytest tests/toolset/test_tool_docs.py -q -n0`.

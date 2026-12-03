@@ -224,6 +224,91 @@ def test_builder_without_a_doc_is_unchanged():
         make_tool(id="plain_tool", toolset_id="stubset", args_schema=_OPEN_SCHEMA)
 
 
+def test_inline_unless_documented_is_empty_for_a_documented_tool(monkeypatch):
+    # A factory passes its inline template through this helper: once the
+    # registry owns the tool, nothing goes through (make_tool refuses two
+    # sources); otherwise the template kwargs pass through unchanged.
+    _install_stub(monkeypatch, _sample_doc())
+    assert (
+        tool_docs.inline_unless_documented(
+            "stubset", "stub_tool", purpose="Inline.", when="Use when inline.", examples=[],
+        )
+        == {}
+    )
+    assert tool_docs.inline_unless_documented(
+        "stubset", "other_tool", purpose="Inline.", when="Use when inline.", examples=[],
+    ) == {"purpose": "Inline.", "when": "Use when inline.", "examples": []}
+
+
+def test_crud_factory_defers_one_tool_to_its_registry_doc(monkeypatch):
+    # One entity's six CRUD tools: a stub doc on one of them makes that tool
+    # build from the doc while the other five keep the factory's template.
+    from pydantic import BaseModel
+
+    from primer.toolset._system_crud import _crud_tools_for
+
+    class _StubRow(BaseModel):
+        id: str
+        label: str = "channel"
+
+    class _StubStorage:
+        def get_storage(self, model_cls):
+            return object()
+
+    doc = ToolDoc(
+        purpose="Fetch one channel by id.",
+        when="Use when you know the exact channel id.",
+        returns="the channel",
+        errors=(ToolErrorDoc(type="not-found", meaning="the channel does not exist"),),
+        examples=(ToolExample(args={"id": "channel-1"}, returns="the channel"),),
+    )
+    _install_stub(monkeypatch, doc, tool_id="get_channel", toolset_id="system")
+    tools = _crud_tools_for(
+        entity_label="channel",
+        entity_label_plural="channels",
+        model_cls=_StubRow,
+        storage_provider=_StubStorage(),
+    )
+    get_tool = tools["get_channel"][0]
+    assert get_tool.description == render_doc(doc)
+    assert get_tool.examples == list(doc.examples)
+    assert "rows as a page object" in tools["list_channels"][0].description
+    assert "Delete a" in tools["delete_channel"][0].description
+
+
+def test_access_and_web_factories_defer_to_registry_docs(monkeypatch):
+    # The other multi-tool factories pass their templates through the same
+    # helper: with no doc the inline text stands; with a stub doc the
+    # registry wins and the template is dropped.
+    from primer.toolset._system_access import access_tools
+    from primer.toolset._system_web import web_active_config_tools
+
+    class _StubStorage:
+        def get_storage(self, model_cls):
+            return object()
+
+    sp = _StubStorage()
+    access = access_tools(storage_provider=sp)
+    assert "Read who an agent" in access["get_entity_access"][0].description
+    web = web_active_config_tools(storage_provider=sp)
+    assert "Read where web searches go" in web["get_web_search_active_config"][0].description
+
+    doc = ToolDoc(
+        purpose="Documented access read.",
+        when="Use when documented.",
+        returns="the sharing",
+        errors=(ToolErrorDoc(type="not-found", meaning="the entity does not exist"),),
+        examples=(
+            ToolExample(args={"kind": "agent", "id": "agent-1"}, returns="the sharing"),
+            ToolExample(args={}, returns="error validation-error: kind is required"),
+        ),
+    )
+    _install_stub(monkeypatch, doc, tool_id="get_entity_access", toolset_id="system")
+    access = access_tools(storage_provider=sp)
+    assert access["get_entity_access"][0].description == render_doc(doc)
+    assert access["get_entity_access"][0].examples == list(doc.examples)
+
+
 def test_workspace_paths_agree_with_a_registry_doc(monkeypatch):
     # The tool-manager descriptor and the session catalogue resolve the
     # workspace tools through the same helper: with a registry doc, both

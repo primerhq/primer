@@ -32,6 +32,7 @@ from primer.model.yield_ import ToolContext
 from primer.toolset._describe import make_tool
 from primer.toolset._helpers import err, ok
 from primer.toolset._system_common import SYSTEM_TOOLSET_ID, _err_from_validation
+from primer.toolset.tool_docs import inline_unless_documented
 from primer.toolset.internal import ToolHandler
 
 if TYPE_CHECKING:
@@ -150,57 +151,69 @@ def access_tools(*, storage_provider: "StorageProvider") -> dict[str, tuple[Tool
     get_tool = make_tool(
         id="get_entity_access",
         toolset_id=SYSTEM_TOOLSET_ID,
-        purpose="Read who an agent, graph, toolset, workspace template, channel, collection, trigger, workspace, model profile or provider is shared with.",
-        when=(
-            "Use when checking an entity's owners, the people it is shared with and at what level (read or full), whether it is "
-            "public, and your own level. Needs read access; an entity you cannot read answers type=not-found."
+        **inline_unless_documented(
+            SYSTEM_TOOLSET_ID,
+            "get_entity_access",
+            purpose="Read who an agent, graph, toolset, workspace template, channel, collection, trigger, workspace, model profile or provider is shared with.",
+            when=(
+                "Use when checking an entity's owners, the people it is shared with and at what level (read or full), whether it is "
+                "public, and your own level. Needs read access; an entity you cannot read answers type=not-found."
+            ),
+            examples=[
+                ToolExample(
+                    args={"kind": "agent", "id": "agent-3f9a1c8d"},
+                    returns="``{owners, grants, public, public_tools, rev, your_level}``",
+                ),
+            ],
         ),
         args_schema=_GetAccessArgs.model_json_schema(),
-        examples=[
-            ToolExample(
-                args={"kind": "agent", "id": "agent-3f9a1c8d"},
-                returns="``{owners, grants, public, public_tools, rev, your_level}``",
-            ),
-        ],
         required_role="user",
         preview_args=("kind", "id"),
     )
     set_tool = make_tool(
         id="set_entity_access",
         toolset_id=SYSTEM_TOOLSET_ID,
-        purpose="Change who an agent, graph, toolset, workspace template, channel, collection, trigger, workspace, model profile or provider is shared with (owners only).",
-        when=(
-            "Use when sharing an entity with other users, making it public, handing ownership to someone else, or marking single "
-            "toolset tools public. Send the whole desired state (owners, grants, public, public_tools) and the rev you read; a stale "
-            "rev answers type=conflict. Owners only (type=forbidden otherwise); at least one owner; only full, enabled users. Sharing a "
-            "workspace shares everything in it: read lets a person view its files and sessions, full lets them write files and drive "
-            "its sessions. A model profile or provider is shared by USE grants: owners is empty, every grant is read, and only admins "
-            "change it."
+        **inline_unless_documented(
+            SYSTEM_TOOLSET_ID,
+            "set_entity_access",
+            purpose="Change who an agent, graph, toolset, workspace template, channel, collection, trigger, workspace, model profile or provider is shared with (owners only).",
+            when=(
+                "Use when sharing an entity with other users, making it public, handing ownership to someone else, or marking single "
+                "toolset tools public. Send the whole desired state (owners, grants, public, public_tools) and the rev you read; a stale "
+                "rev answers type=conflict. Owners only (type=forbidden otherwise); at least one owner; only full, enabled users. Sharing a "
+                "workspace shares everything in it: read lets a person view its files and sessions, full lets them write files and drive "
+                "its sessions. A model profile or provider is shared by USE grants: owners is empty, every grant is read, and only admins "
+                "change it."
+            ),
+            examples=[
+                ToolExample(
+                    args={"kind": "agent", "id": "agent-3f9a1c8d", "owners": ["user-1"], "grants": {"user-2": "read"}, "rev": 0},
+                    returns="the new sharing, as get_entity_access returns it",
+                ),
+                ToolExample(
+                    args={"kind": "toolset", "id": "toolset-9", "owners": ["user-1"], "public_tools": ["lookup"], "rev": 2},
+                    returns="the new sharing with the one tool public",
+                ),
+            ],
         ),
         args_schema=_SetAccessArgs.model_json_schema(),
-        examples=[
-            ToolExample(
-                args={"kind": "agent", "id": "agent-3f9a1c8d", "owners": ["user-1"], "grants": {"user-2": "read"}, "rev": 0},
-                returns="the new sharing, as get_entity_access returns it",
-            ),
-            ToolExample(
-                args={"kind": "toolset", "id": "toolset-9", "owners": ["user-1"], "public_tools": ["lookup"], "rev": 2},
-                returns="the new sharing with the one tool public",
-            ),
-        ],
         required_role="user",
         preview_args=("kind", "id", "owners", "grants", "public"),
     )
     lookup_tool = make_tool(
         id="lookup_users",
         toolset_id=SYSTEM_TOOLSET_ID,
-        purpose="Find users to share with by username prefix.",
-        when=(
-            "Use when you know part of a person's username and need their user id for set_entity_access. Returns id and username "
-            "only, for enabled full users."
+        **inline_unless_documented(
+            SYSTEM_TOOLSET_ID,
+            "lookup_users",
+            purpose="Find users to share with by username prefix.",
+            when=(
+                "Use when you know part of a person's username and need their user id for set_entity_access. Returns id and username "
+                "only, for enabled full users."
+            ),
+            examples=[ToolExample(args={"q": "ali"}, returns='``[{"id": "user-1", "username": "alice"}]``')],
         ),
         args_schema=_LookupArgs.model_json_schema(),
-        examples=[ToolExample(args={"q": "ali"}, returns='``[{"id": "user-1", "username": "alice"}]``')],
         required_role="user",
         preview_args=("q",),
     )
