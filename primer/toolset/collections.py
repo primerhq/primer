@@ -33,7 +33,7 @@ from primer.knowledge.indexing import (
 )
 from primer.knowledge.tree import DocumentTreeService, check_body_size
 from primer.model.payload_too_large import PayloadTooLargeError
-from primer.model.chat import Tool, ToolCallResult, ToolExample
+from primer.model.chat import Tool, ToolCallResult
 from primer.model.collection import Collection, Document
 from primer.model.except_ import (
     BadRequestError,
@@ -196,17 +196,7 @@ def build_collections_toolset(
         make_tool(
             id="collections_list",
             toolset_id=COLLECTIONS_TOOLSET_ID,
-            purpose="List every collection with the best search each offers.",
-            when=(
-                "Use when you need to find which wiki holds the material you "
-                "want, before reading or grepping it."
-            ),
             args_schema={"type": "object", "properties": {}, "additionalProperties": False},
-            examples=[ToolExample(
-                args={},
-                returns='{"collections": [{"id": "kb", "search": "fulltext", ...}]}',
-                note="search names the best rung: semantic or fulltext",
-            )],
             required_role="user",
         ),
         _collections_list,
@@ -231,14 +221,7 @@ def build_collections_toolset(
         make_tool(
             id="collection_tree",
             toolset_id=COLLECTIONS_TOOLSET_ID,
-            purpose="List the document tree under a parent path.",
-            when="Use to discover what exists before guessing a path.",
             args_schema=_TreeArgs.model_json_schema(),
-            examples=[ToolExample(
-                args={"collection": "kb", "parent": "", "depth": 2},
-                returns='{"nodes": [{"path": "guides", "has_children": true}, ...]}',
-                note="depth 1 lists only the immediate children",
-            )],
             required_role="user",
         ),
         _collection_tree,
@@ -266,14 +249,7 @@ def build_collections_toolset(
         make_tool(
             id="read_document",
             toolset_id=COLLECTIONS_TOOLSET_ID,
-            purpose="Read one document's body and list its children.",
-            when="Use once you know the slug path; collection_tree finds it.",
             args_schema=_ReadArgs.model_json_schema(),
-            examples=[ToolExample(
-                args={"collection": "kb", "path": "guides/intro"},
-                returns='{"body": "# Intro...", "children": []}',
-                note="a miss names the siblings it did find",
-            )],
             required_role="user",
         ),
         _read_document,
@@ -310,22 +286,7 @@ def build_collections_toolset(
         make_tool(
             id="search",
             toolset_id=COLLECTIONS_TOOLSET_ID,
-            purpose=(
-                "Search a collection. One tool for every rung: mode "
-                "defaults to the best the collection offers and the "
-                "result states mode_used."
-            ),
-            when=(
-                "Default to mode auto. Use literal for exact strings, "
-                "regex only when you mean a pattern. A fulltext hit is "
-                "keyword-relevant; a semantic hit is meaning-relevant."
-            ),
             args_schema=_SearchArgs.model_json_schema(),
-            examples=[ToolExample(
-                args={"collection": "kb", "query": "how refunds work"},
-                returns='{"hits": [...], "mode_used": "fulltext"}',
-                note="mode_used tells you the rung auto picked",
-            )],
             required_role="user",
         ),
         _search,
@@ -357,15 +318,7 @@ def build_collections_toolset(
             # A DB transaction, then the indexer on another store: a Stop that cancelled in between would leave the
             # index stale, so it waits for the call (same for update, move and delete below).
             interruptible=False,
-            purpose="Create a document under a parent path.",
-            when="Use to add a page to a wiki you own.",
             args_schema=_CreateArgs.model_json_schema(),
-            examples=[ToolExample(
-                args={"collection": "kb", "parent": "guides", "slug": "intro",
-                      "body": "# Intro"},
-                returns='{"path": "guides/intro", "document_id": "document-..."}',
-                note="slug must be [a-z0-9-]; the parent must already exist",
-            )],
             required_role="user",
         ),
         _create_document,
@@ -394,14 +347,7 @@ def build_collections_toolset(
             id="update_document",
             toolset_id=COLLECTIONS_TOOLSET_ID,
             interruptible=False,
-            purpose="Replace a document's body and/or title.",
-            when="Use to revise an existing page in place.",
             args_schema=_UpdateArgs.model_json_schema(),
-            examples=[ToolExample(
-                args={"collection": "kb", "path": "guides/intro", "body": "# New"},
-                returns='{"path": "guides/intro", "document_id": "document-..."}',
-                note="omit body to retitle without touching the text",
-            )],
             required_role="user",
         ),
         _update_document,
@@ -428,14 +374,7 @@ def build_collections_toolset(
             id="move_document",
             toolset_id=COLLECTIONS_TOOLSET_ID,
             interruptible=False,
-            purpose="Move a document and its subtree to a new parent or slug.",
-            when="Use to reorganise a wiki; document ids survive the move.",
             args_schema=_MoveArgs.model_json_schema(),
-            examples=[ToolExample(
-                args={"collection": "kb", "path": "intro", "new_parent": "guides"},
-                returns='{"path": "guides/intro", "document_id": "document-..."}',
-                note="moving a node into its own subtree is rejected",
-            )],
             required_role="user",
         ),
         _move_document,
@@ -462,14 +401,7 @@ def build_collections_toolset(
             id="delete_document",
             toolset_id=COLLECTIONS_TOOLSET_ID,
             interruptible=False,
-            purpose="Delete a document, optionally with its subtree.",
-            when="Use to remove a page; pass recursive for a whole branch.",
             args_schema=_DeleteArgs.model_json_schema(),
-            examples=[ToolExample(
-                args={"collection": "kb", "path": "old", "recursive": True},
-                returns='{"deleted": ["document-...", "document-..."]}',
-                note="without recursive, a node with children is a conflict",
-            )],
             required_role="user",
         ),
         _delete_document,
