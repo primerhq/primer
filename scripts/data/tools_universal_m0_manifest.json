@@ -1,10 +1,10 @@
 {
   "base_commit": "fb18c24b92bec57131bc5e49959344a4d7d97960",
-  "expected_operation_count": 409,
-  "expected_path_count": 278,
+  "expected_operation_count": 410,
+  "expected_path_count": 279,
   "reviewed_gap_sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
-  "reviewed_skip_sha256": "1db0ea6f6f63eb30bd781f84e212dd9c3829fe48af05fbecde59ad80f288ffe1",
-  "reviewed_surface_revision": "parked-session-priority-v1",
+  "reviewed_skip_sha256": "776e519fee02ba5a8196f7eeb75dd8c26054a64acc701786d31b6f1ca8906d4c",
+  "reviewed_surface_revision": "console-only-workspace-skips-v1",
   "rows": [
     {
       "aggregation_id": null,
@@ -3779,24 +3779,22 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": "workspace_sessions__attach_session",
+      "declared_generated_tool_id": null,
       "method": "POST",
       "mount_auth": "user",
       "operation_id": "attach_session_v1_workspaces__workspace_id__sessions__session_id__attach_post",
       "path": "/v1/workspaces/{workspace_id}/sessions/{session_id}/attach",
       "rbac_class": "user",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
+      "reason": "console-only workspace operation (browser file panel, history, or presence heartbeat)",
       "resource": "workspace-sessions",
       "route_source": "primer.api.routers.workspaces:attach_session",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
+      "skip_code": "console_only",
+      "source": "DESIGN.md#approved-decisions-2",
+      "state": "skip",
       "tags": [
         "workspace-sessions"
       ],
-      "tool_ids": [
-        "workspace_sessions__attach_session"
-      ]
+      "tool_ids": []
     },
     {
       "aggregation_id": null,
@@ -4451,24 +4449,22 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": "workspace_sessions__detach_session",
+      "declared_generated_tool_id": null,
       "method": "DELETE",
       "mount_auth": "user",
       "operation_id": "detach_session_v1_workspaces__workspace_id__sessions__session_id__attach_delete",
       "path": "/v1/workspaces/{workspace_id}/sessions/{session_id}/attach",
       "rbac_class": "user",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
+      "reason": "console-only workspace operation (browser file panel, history, or presence heartbeat)",
       "resource": "workspace-sessions",
       "route_source": "primer.api.routers.workspaces:detach_session",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
+      "skip_code": "console_only",
+      "source": "DESIGN.md#approved-decisions-2",
+      "state": "skip",
       "tags": [
         "workspace-sessions"
       ],
-      "tool_ids": [
-        "workspace_sessions__detach_session"
-      ]
+      "tool_ids": []
     },
     {
       "aggregation_id": null,
@@ -4619,24 +4615,22 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": "workspace_files__download_file",
+      "declared_generated_tool_id": null,
       "method": "GET",
       "mount_auth": "user",
       "operation_id": "download_file_v1_workspaces__workspace_id__files_download_get",
       "path": "/v1/workspaces/{workspace_id}/files/download",
       "rbac_class": "user",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
+      "reason": "console-only workspace operation (browser file panel, history, or presence heartbeat)",
       "resource": "workspace-files",
       "route_source": "primer.api.routers.workspaces:download_file",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
+      "skip_code": "console_only",
+      "source": "DESIGN.md#approved-decisions-2",
+      "state": "skip",
       "tags": [
         "workspace-files"
       ],
-      "tool_ids": [
-        "workspace_files__download_file"
-      ]
+      "tool_ids": []
     },
     {
       "aggregation_id": null,
@@ -4808,24 +4802,22 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": "workspace_files__file_tree",
+      "declared_generated_tool_id": null,
       "method": "GET",
       "mount_auth": "user",
       "operation_id": "file_tree_v1_workspaces__workspace_id__files_tree_get",
       "path": "/v1/workspaces/{workspace_id}/files/tree",
       "rbac_class": "user",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
+      "reason": "console-only workspace operation (browser file panel, history, or presence heartbeat)",
       "resource": "workspace-files",
       "route_source": "primer.api.routers.workspaces:file_tree",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
+      "skip_code": "console_only",
+      "source": "DESIGN.md#approved-decisions-2",
+      "state": "skip",
       "tags": [
         "workspace-files"
       ],
-      "tool_ids": [
-        "workspace_files__file_tree"
-      ]
+      "tool_ids": []
     },
     {
       "aggregation_id": null,
@@ -6817,24 +6809,22 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": "workspace_files__make_dir",
+      "declared_generated_tool_id": null,
       "method": "POST",
       "mount_auth": "user",
       "operation_id": "make_dir_v1_workspaces__workspace_id__files_dir_post",
       "path": "/v1/workspaces/{workspace_id}/files/dir",
       "rbac_class": "user",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
+      "reason": "console-only workspace operation (browser file panel, history, or presence heartbeat)",
       "resource": "workspace-files",
       "route_source": "primer.api.routers.workspaces:make_dir",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
+      "skip_code": "console_only",
+      "source": "DESIGN.md#approved-decisions-2",
+      "state": "skip",
       "tags": [
         "workspace-files"
       ],
-      "tool_ids": [
-        "workspace_files__make_dir"
-      ]
+      "tool_ids": []
     },
     {
       "aggregation_id": null,
@@ -6901,24 +6891,22 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": "workspace_files__move_file",
+      "declared_generated_tool_id": null,
       "method": "POST",
       "mount_auth": "user",
       "operation_id": "move_file_v1_workspaces__workspace_id__files_move_post",
       "path": "/v1/workspaces/{workspace_id}/files/move",
       "rbac_class": "user",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
+      "reason": "console-only workspace operation (browser file panel, history, or presence heartbeat)",
       "resource": "workspace-files",
       "route_source": "primer.api.routers.workspaces:move_file",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
+      "skip_code": "console_only",
+      "source": "DESIGN.md#approved-decisions-2",
+      "state": "skip",
       "tags": [
         "workspace-files"
       ],
-      "tool_ids": [
-        "workspace_files__move_file"
-      ]
+      "tool_ids": []
     },
     {
       "aggregation_id": null,
@@ -7742,6 +7730,27 @@
     },
     {
       "aggregation_id": null,
+      "declared_generated_tool_id": null,
+      "method": "GET",
+      "mount_auth": "user",
+      "operation_id": "search_tools_v1_tools_search_get",
+      "path": "/v1/tools/search",
+      "rbac_class": "user",
+      "reason": "curated built-in tool publishing its own REST route over the reviewed ranking core",
+      "resource": "tools",
+      "route_source": "primer.api.routers.tools:search_tools",
+      "skip_code": null,
+      "source": "builtin-catalogue:system__search_tools",
+      "state": "curated",
+      "tags": [
+        "tools"
+      ],
+      "tool_ids": [
+        "system__search_tools"
+      ]
+    },
+    {
+      "aggregation_id": null,
       "declared_generated_tool_id": "setup__seed_now",
       "method": "POST",
       "mount_auth": "admin",
@@ -8518,45 +8527,41 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": "workspace_log__workspace_log",
+      "declared_generated_tool_id": null,
       "method": "GET",
       "mount_auth": "user",
       "operation_id": "workspace_log_v1_workspaces__workspace_id__log_get",
       "path": "/v1/workspaces/{workspace_id}/log",
       "rbac_class": "user",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
+      "reason": "console-only workspace operation (browser file panel, history, or presence heartbeat)",
       "resource": "workspace-log",
       "route_source": "primer.api.routers.workspaces:workspace_log",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
+      "skip_code": "console_only",
+      "source": "DESIGN.md#approved-decisions-2",
+      "state": "skip",
       "tags": [
         "workspace-log"
       ],
-      "tool_ids": [
-        "workspace_log__workspace_log"
-      ]
+      "tool_ids": []
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": "workspace_log__workspace_show_commit",
+      "declared_generated_tool_id": null,
       "method": "GET",
       "mount_auth": "user",
       "operation_id": "workspace_show_commit_v1_workspaces__workspace_id__commit__sha__get",
       "path": "/v1/workspaces/{workspace_id}/commit/{sha}",
       "rbac_class": "user",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
+      "reason": "console-only workspace operation (browser file panel, history, or presence heartbeat)",
       "resource": "workspace-log",
       "route_source": "primer.api.routers.workspaces:workspace_show_commit",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
+      "skip_code": "console_only",
+      "source": "DESIGN.md#approved-decisions-2",
+      "state": "skip",
       "tags": [
         "workspace-log"
       ],
-      "tool_ids": [
-        "workspace_log__workspace_show_commit"
-      ]
+      "tool_ids": []
     },
     {
       "aggregation_id": null,
@@ -11116,14 +11121,6 @@
       "toolset_id": "system"
     },
     {
-      "bare_id": "read_doc_content",
-      "exposable": false,
-      "exposure_reason": "needs_workspace",
-      "required_role": "user",
-      "scoped_id": "system__read_doc_content",
-      "toolset_id": "system"
-    },
-    {
       "bare_id": "refresh_collection",
       "exposable": true,
       "exposure_reason": null,
@@ -11145,6 +11142,14 @@
       "exposure_reason": null,
       "required_role": "user",
       "scoped_id": "system__search_collection",
+      "toolset_id": "system"
+    },
+    {
+      "bare_id": "search_tools",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "user",
+      "scoped_id": "system__search_tools",
       "toolset_id": "system"
     },
     {
@@ -12004,54 +12009,6 @@
       "toolset_id": "workspace_ext"
     },
     {
-      "bare_id": "download_file",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "workspace_files__download_file",
-      "toolset_id": "workspace_files"
-    },
-    {
-      "bare_id": "file_tree",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "workspace_files__file_tree",
-      "toolset_id": "workspace_files"
-    },
-    {
-      "bare_id": "make_dir",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "workspace_files__make_dir",
-      "toolset_id": "workspace_files"
-    },
-    {
-      "bare_id": "move_file",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "workspace_files__move_file",
-      "toolset_id": "workspace_files"
-    },
-    {
-      "bare_id": "workspace_log",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "workspace_log__workspace_log",
-      "toolset_id": "workspace_log"
-    },
-    {
-      "bare_id": "workspace_show_commit",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "workspace_log__workspace_show_commit",
-      "toolset_id": "workspace_log"
-    },
-    {
       "bare_id": "find",
       "exposable": true,
       "exposure_reason": null,
@@ -12084,14 +12041,6 @@
       "toolset_id": "workspace_providers"
     },
     {
-      "bare_id": "attach_session",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "workspace_sessions__attach_session",
-      "toolset_id": "workspace_sessions"
-    },
-    {
       "bare_id": "compact_session",
       "exposable": true,
       "exposure_reason": null,
@@ -12105,14 +12054,6 @@
       "exposure_reason": null,
       "required_role": "user",
       "scoped_id": "workspace_sessions__delete_session",
-      "toolset_id": "workspace_sessions"
-    },
-    {
-      "bare_id": "detach_session",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "workspace_sessions__detach_session",
       "toolset_id": "workspace_sessions"
     },
     {

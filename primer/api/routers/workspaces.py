@@ -2756,7 +2756,7 @@ class SessionAttachBody(BaseModel):
     summary="Attach a client to a session (also the heartbeat)",
     responses=common_responses(404, 422, 500),
 )
-@route_tool(scoped_id="workspace_sessions__attach_session")
+@route_tool(mapping_state="skip", skip_code="console_only")
 async def attach_session(
     request: Request,
     body: SessionAttachBody = Body(...),
@@ -2801,7 +2801,7 @@ async def attach_session(
     summary="Detach a client from a session",
     responses=common_responses(404, 422, 500),
 )
-@route_tool(scoped_id="workspace_sessions__detach_session")
+@route_tool(mapping_state="skip", skip_code="console_only")
 async def detach_session(
     request: Request,
     workspace_id: str = Path(...),
@@ -2930,7 +2930,7 @@ _MAX_TREE_ITEMS = 5_000
     summary="Return a one-level directory tree",
     responses=common_responses(400, 404, 500),
 )
-@route_tool(scoped_id="workspace_files__file_tree")
+@route_tool(mapping_state="skip", skip_code="console_only")
 async def file_tree(
     request: Request,
     workspace_id: str = Path(...),
@@ -3131,7 +3131,7 @@ async def read_file(
     summary="Download a file's raw bytes",
     responses=common_responses(400, 404, 500),
 )
-@route_tool(scoped_id="workspace_files__download_file")
+@route_tool(mapping_state="skip", skip_code="console_only")
 async def download_file(
     request: Request,
     workspace_id: str = Path(...),
@@ -3164,7 +3164,7 @@ async def download_file(
     summary="Create a directory (and any missing parents)",
     responses=common_responses(400, 404, 500),
 )
-@route_tool(scoped_id="workspace_files__make_dir")
+@route_tool(mapping_state="skip", skip_code="console_only")
 async def make_dir(
     request: Request,
     workspace_id: str = Path(...),
@@ -3210,7 +3210,7 @@ async def delete_file(
     summary="Move or rename a file or directory within the workspace",
     responses=common_responses(400, 404, 409, 500),
 )
-@route_tool(scoped_id="workspace_files__move_file")
+@route_tool(mapping_state="skip", skip_code="console_only")
 async def move_file(
     request: Request,
     workspace_id: str = Path(...),
@@ -3357,7 +3357,7 @@ log_router = APIRouter(tags=["workspace-log"])
     summary="Workspace state-repo git log",
     responses=common_responses(404, 500),
 )
-@route_tool(scoped_id="workspace_log__workspace_log")
+@route_tool(mapping_state="skip", skip_code="console_only")
 async def workspace_log(
     request: Request,
     workspace_id: str = Path(...),
@@ -3385,7 +3385,7 @@ async def workspace_log(
     summary="Show one commit: header + per-file unified diff",
     responses=common_responses(404, 422, 500, 501),
 )
-@route_tool(scoped_id="workspace_log__workspace_show_commit")
+@route_tool(mapping_state="skip", skip_code="console_only")
 async def workspace_show_commit(
     request: Request,
     workspace_id: str = Path(...),

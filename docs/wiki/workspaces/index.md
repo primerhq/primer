@@ -15,12 +15,6 @@ The following operations belong to this feature family. The role shown is the mi
 | [`workspace_access__get_access`](reference/tools/workspace_access/get_access) | Who Workspace is shared with. | user |
 | [`workspace_access__put_access`](reference/tools/workspace_access/put_access) | Change who Workspace is shared with (owners only). | user |
 | [`workspace_events__list_workspace_events`](reference/tools/workspace_events/list_workspace_events) | Recent workspace-scoped tap events across all sessions (Studio activity backfill). | user |
-| [`workspace_files__download_file`](reference/tools/workspace_files/download_file) | Download a file's raw bytes. | user |
-| [`workspace_files__file_tree`](reference/tools/workspace_files/file_tree) | Return a one-level directory tree. | user |
-| [`workspace_files__make_dir`](reference/tools/workspace_files/make_dir) | Create a directory (and any missing parents). | user |
-| [`workspace_files__move_file`](reference/tools/workspace_files/move_file) | Move or rename a file or directory within the workspace. | user |
-| [`workspace_log__workspace_log`](reference/tools/workspace_log/workspace_log) | Workspace state-repo git log. | user |
-| [`workspace_log__workspace_show_commit`](reference/tools/workspace_log/workspace_show_commit) | Show one commit: header + per-file unified diff. | user |
 | [`workspace_providers__find`](reference/tools/workspace_providers/find) | Find WorkspaceProvider with predicate. | admin |
 | [`workspace_providers__get_access`](reference/tools/workspace_providers/get_access) | Who WorkspaceProvider is shared with. | user |
 | [`workspace_providers__put_access`](reference/tools/workspace_providers/put_access) | Change who WorkspaceProvider is shared with (owners only). | user |
