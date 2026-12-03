@@ -3,12 +3,15 @@
 All eight tools are written from the handlers in ``primer/toolset/collections.py``:
 the returns and the error types are what the handlers really answer
 (``not-found``, ``conflict``, ``validation-error`` and ``forbidden`` from
-``collection_for`` and the tree service; the tree service's remaining
-faults surface as the toolset's own ``tool-error`` answer, which is
-outside the doc glossary, so each doc lists only the typed errors). Every
-tool acts with the caller's collection access: reads need read, writes
-need full, and a collection the caller cannot read answers exactly like a
-missing one.
+``collection_for`` and the tree service). The handlers' remaining faults
+surface as the toolset's own ``tool-error`` answer (``collections_list``
+answers them as plain untyped error text, its handler having no typed
+mapping at all); both are outside the doc glossary, so each doc lists
+only the typed errors above. ``collections_list`` has no typed errors at
+all; its single line names its untyped internal faults with the closest
+glossary type and says so. Every tool acts with the caller's collection
+access: reads need read, writes need full, and a collection the caller
+cannot read answers exactly like a missing one.
 """
 
 from __future__ import annotations
@@ -36,8 +39,13 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while reading the rows; retry",
+                type="backend-error",
+                meaning=(
+                    "an internal failure: a backend storage fault while "
+                    "reading the rows. The toolset surfaces its internal "
+                    "faults as untyped error text (no stamped type), so "
+                    "this is the closest glossary name; retry"
+                ),
             ),
         ),
         examples=(
@@ -50,7 +58,10 @@ DOCS: dict[str, ToolDoc] = {
             ),
             ToolExample(
                 args={},
-                returns="error storage-error: the storage backend failed while reading the collections",
+                returns=(
+                    "error backend-error: the collection storage backend "
+                    "could not be reached"
+                ),
             ),
         ),
     ),
@@ -81,10 +92,6 @@ DOCS: dict[str, ToolDoc] = {
             ToolErrorDoc(
                 type="forbidden",
                 meaning="the caller holds a level on the collection that is below read",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while walking the tree; retry",
             ),
         ),
         examples=(
@@ -128,10 +135,6 @@ DOCS: dict[str, ToolDoc] = {
             ToolErrorDoc(
                 type="forbidden",
                 meaning="the caller holds a level on the collection that is below read",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while reading the body; retry",
             ),
         ),
         examples=(
@@ -188,10 +191,6 @@ DOCS: dict[str, ToolDoc] = {
                     "an explicit mode names a rung the collection does not "
                     "offer right now; the answer names the available ones"
                 ),
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="the search store failed while answering the query; retry",
             ),
         ),
         examples=(
@@ -292,10 +291,6 @@ DOCS: dict[str, ToolDoc] = {
                     "the collection is system-owned and read-only, or the "
                     "caller holds a level below the write level"
                 ),
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while writing the body; retry",
             ),
         ),
         examples=(
