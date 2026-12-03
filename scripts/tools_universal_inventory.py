@@ -24,10 +24,11 @@ from typing import Any
 
 
 HTTP_METHODS = frozenset({"delete", "get", "head", "options", "patch", "post", "put"})
-# W3 adds exactly two authenticated welcome writes to the M5 frozen surface.
-EXPECTED_OPERATION_COUNT = 409
-EXPECTED_PATH_COUNT = 278
-REVIEWED_SURFACE_REVISION = "parked-session-priority-v1"
+# The M5 frozen surface plus W3's two authenticated welcome writes, the system__search_tools
+# route (GET /v1/tools/search) and the eight console-only workspace skips below.
+EXPECTED_OPERATION_COUNT = 410
+EXPECTED_PATH_COUNT = 279
+REVIEWED_SURFACE_REVISION = "console-only-workspace-skips-v1"
 MANIFEST_SCHEMA_VERSION = 1
 BASE_COMMIT = "fb18c24b92bec57131bc5e49959344a4d7d97960"
 ALLOWED_STATES = frozenset({"curated", "generated", "gap", "skip"})
@@ -41,6 +42,20 @@ HUMAN_SIGN_IN_PATHS = frozenset(
         ("GET", "/v1/auth/sso/{provider_id}/callback"),
         ("GET", "/v1/auth/sso/{provider_id}/login"),
         ("POST", "/v1/auth/sso/{provider_id}/link"),
+    }
+)
+#: The console-only workspace operations that serve the browser, not an agent (commit 4):
+#: they are skipped, so they leave the agent catalogue, while the REST routes stay unchanged.
+CONSOLE_ONLY_PATHS = frozenset(
+    {
+        ("POST", "/v1/workspaces/{workspace_id}/sessions/{session_id}/attach"),
+        ("DELETE", "/v1/workspaces/{workspace_id}/sessions/{session_id}/attach"),
+        ("GET", "/v1/workspaces/{workspace_id}/files/tree"),
+        ("GET", "/v1/workspaces/{workspace_id}/files/download"),
+        ("POST", "/v1/workspaces/{workspace_id}/files/dir"),
+        ("POST", "/v1/workspaces/{workspace_id}/files/move"),
+        ("GET", "/v1/workspaces/{workspace_id}/log"),
+        ("GET", "/v1/workspaces/{workspace_id}/commit/{sha}"),
     }
 )
 
@@ -324,6 +339,15 @@ def _new_coverage(operation: Mapping[str, Any]) -> dict[str, Any]:
             "state": "skip",
             "tool_ids": [],
         }
+    if (operation["method"], operation["path"]) in CONSOLE_ONLY_PATHS:
+        return {
+            "aggregation_id": None,
+            "reason": "console-only workspace operation (browser file panel, history, or presence heartbeat)",
+            "skip_code": "console_only",
+            "source": "DESIGN.md#approved-decisions-2",
+            "state": "skip",
+            "tool_ids": [],
+        }
 
     return {
         "aggregation_id": None,
@@ -494,10 +518,12 @@ def validate_manifest(
         if state != "generated" and declared is not None:
             errors.append(f"declared generated route is classified {state}: {identity}")
         if state == "skip":
-            if (
-                row.get("skip_code") != "human_sign_in"
-                or (row["method"], row["path"]) not in HUMAN_SIGN_IN_PATHS
-            ):
+            skip_code = row.get("skip_code")
+            allowed_skip = (
+                (skip_code == "human_sign_in" and (row["method"], row["path"]) in HUMAN_SIGN_IN_PATHS)
+                or (skip_code == "console_only" and (row["method"], row["path"]) in CONSOLE_ONLY_PATHS)
+            )
+            if not allowed_skip:
                 errors.append(f"unsupported skip classification: {identity}")
         elif row.get("skip_code") is not None:
             errors.append(f"non-skip row carries skip_code: {identity}")

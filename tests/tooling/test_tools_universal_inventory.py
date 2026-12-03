@@ -30,11 +30,11 @@ def test_baseline_pins_the_complete_reviewed_operation_universe(
 ) -> None:
     manifest, operations, path_count, tools, rows = current_inventory
 
-    assert path_count == inventory.EXPECTED_PATH_COUNT == 278
-    assert len(operations) == len(rows) == inventory.EXPECTED_OPERATION_COUNT == 409
-    assert len({row["operation_id"] for row in rows}) == 409
-    assert len({inventory._identity(row) for row in rows}) == 409
-    assert len(tools) == len({tool.scoped_id for tool in tools}) == 494
+    assert path_count == inventory.EXPECTED_PATH_COUNT == 279
+    assert len(operations) == len(rows) == inventory.EXPECTED_OPERATION_COUNT == 410
+    assert len({row["operation_id"] for row in rows}) == 410
+    assert len({inventory._identity(row) for row in rows}) == 410
+    assert len(tools) == len({tool.scoped_id for tool in tools}) == 486
     assert {row["state"] for row in rows} == {"curated", "generated", "skip"}
     assert manifest["base_commit"] == inventory.BASE_COMMIT
 
@@ -46,14 +46,14 @@ def test_generated_and_skip_sets_are_exactly_reviewed(current_inventory) -> None
     skips = [row for row in rows if row["state"] == "skip"]
 
     assert gaps == []
-    assert len(generated) == 266
-    assert len(skips) == 8
+    assert len(generated) == 258
+    assert len(skips) == 16
     assert inventory._digest_identities(gaps) == manifest["reviewed_gap_sha256"]
     assert inventory._digest_identities(skips) == manifest["reviewed_skip_sha256"]
     assert {
         (row["method"], row["path"]) for row in skips
-    } == inventory.HUMAN_SIGN_IN_PATHS
-    assert {row["skip_code"] for row in skips} == {"human_sign_in"}
+    } == inventory.HUMAN_SIGN_IN_PATHS | inventory.CONSOLE_ONLY_PATHS
+    assert {row["skip_code"] for row in skips} == {"human_sign_in", "console_only"}
     assert all(row["source"] == "DESIGN.md#approved-decisions-2" for row in skips)
     assert all(row["tool_ids"] == [row["declared_generated_tool_id"]] for row in generated)
     assert {row["tool_ids"][0] for row in generated} <= {
@@ -127,7 +127,7 @@ def test_full_app_generated_build_is_stable_across_runtime_modes(current_invento
     api_app = create_app(AppConfig(runtime_mode=RuntimeMode.API))
     second_ids = set(api_app.state.generated_route_toolsets.providers)
     assert first_ids == second_ids
-    assert len(api_app.state.generated_route_toolsets.operations) == 266
+    assert len(api_app.state.generated_route_toolsets.operations) == 258
     assert all(
         operation.metadata.scoped_id is not None
         or (
@@ -281,7 +281,6 @@ def test_semantic_corrections_and_remaining_multi_tool_rows_are_pinned(
         ],
         "find_sessions_v1_sessions_find_post": ["sessions__find_sessions"],
         "find_workspaces_v1_workspaces_find_post": ["workspaces_api__find_workspaces"],
-        "file_tree_v1_workspaces__workspace_id__files_tree_get": ["workspace_files__file_tree"],
         "get_session_by_id_v1_sessions__session_id__get": ["sessions__get_session_by_id"],
         "list_files_v1_workspaces__workspace_id__files_get": [
             "workspaces__list_workspace_files"

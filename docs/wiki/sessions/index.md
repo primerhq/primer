@@ -18,10 +18,8 @@ The following operations belong to this feature family. The role shown is the mi
 | [`sessions__get_session_turn_timeline`](reference/tools/sessions/get_session_turn_timeline) | Derive one turn's execution timeline. | user |
 | [`sessions__list_sessions`](reference/tools/sessions/list_sessions) | List sessions across workspaces (optionally filtered). | user |
 | [`sessions__recent_sessions`](reference/tools/sessions/recent_sessions) | Recently-active sessions across every live workspace. | user |
-| [`workspace_sessions__attach_session`](reference/tools/workspace_sessions/attach_session) | Attach a client to a session (also the heartbeat). | user |
 | [`workspace_sessions__compact_session`](reference/tools/workspace_sessions/compact_session) | Compact a session's history into a summary marker. | user |
 | [`workspace_sessions__delete_session`](reference/tools/workspace_sessions/delete_session) | Permanently delete a session (auto-cancels non-RUNNING). | user |
-| [`workspace_sessions__detach_session`](reference/tools/workspace_sessions/detach_session) | Detach a client from a session. | user |
 | [`workspace_sessions__dismiss_pending_message`](reference/tools/workspace_sessions/dismiss_pending_message) | Dismiss one queued follow-up steer. | user |
 | [`workspace_sessions__ensure_main_session`](reference/tools/workspace_sessions/ensure_main_session) | Ensure the caller's main operator session on a workspace. | user |
 | [`workspace_sessions__rename_session`](reference/tools/workspace_sessions/rename_session) | Rename a session (set its friendly display name). | user |
