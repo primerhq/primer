@@ -500,11 +500,14 @@ async def test_the_tool_says_what_a_steer_does_for_each_state_and_what_it_return
     assert is_exposable(tool, provider=toolset) == (True, None)
     assert set(tool.args_schema["required"]) == {"workspace_id", "session_id", "instruction"}
     # "in any workspace" was dropped (lead ruling 3 of the G7 fixes): from a session outside the default workspace only its own is reachable.
+    # The wording moved to the registry doc (description batch 1); the same facts stay pinned:
+    # the redirect purpose, the pause/resume and ask_user exclusions, the state-based delivery, the returns.
     for sentence in (
-        "Send a user instruction to a session: an idle or ended session starts its next turn with it, "
-        "a busy, parked or paused one reads it at its next turn boundary.",
-        "Use when you want to redirect a session; not to pause or resume it (use pause_workspace_session / "
-        "resume_workspace_session) and not to answer its ask_user (a queued instruction is never an answer). "
+        "Send a user instruction to a session.",
+        "Use when you want to redirect a session; not to pause or resume it (use ``pause_workspace_session`` / "
+        "``resume_workspace_session``) and not to answer its ask_user (a queued instruction is never an answer).",
+        "An idle or ended session starts its next turn with the instruction; a busy, parked or paused one reads it "
+        "at its next turn boundary.",
         "Returns the session row plus delivery: woken or queued.",
     ):
         assert " ".join(sentence.split()) in " ".join(tool.description.split()), sentence

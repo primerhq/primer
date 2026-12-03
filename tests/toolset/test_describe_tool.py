@@ -108,13 +108,13 @@ async def test_describe_a_gated_crud_tool(system_toolset, sp):
 
 async def test_describe_a_session_file_tool_shows_a_direct_call(system_toolset):
     out = await _described(system_toolset, "workspace", "read")
-    assert out["call"] == {"via": "direct", "example": {"name": "workspace__read", "arguments": {"path": "README.md"}}}
+    assert out["call"] == {"via": "direct", "example": {"name": "workspace__read", "arguments": {"path": "src/main.py", "offset": 0, "limit": 5}}}
     assert (out["required_role"], out["needs_workspace"], out["approval"]) == ("user", True, {"gated": False})
 
 
 async def test_describe_the_client_tool_shows_a_direct_call(system_toolset):
     out = await _described(system_toolset, "client", "open_file")
-    assert out["call"] == {"via": "direct", "example": {"name": "client__open_file", "arguments": {"path": "config.yaml"}}}
+    assert out["call"] == {"via": "direct", "example": {"name": "client__open_file", "arguments": {"path": "docs/report.md", "line": 12}}}
     assert (out["scoped_id"], out["reference"], out["required_role"]) == ("client__open_file", "reference/tools/client/open_file", "user")
 
 

@@ -702,7 +702,11 @@ DOCS: dict[str, ToolDoc] = {
         examples=(
             ToolExample(
                 args={},
-                returns="{workspace_id, items: [{id, title, agent_id, status, state, parked_on, self}], total}",
+                returns="{workspace_id, items: [{id, title, agent_id, graph_id, status, state, turn_status, parked_on, created_by, parent_session_id, last_activity_at, self}], total}",
+            ),
+            ToolExample(
+                args={"state": "running", "limit": 10},
+                returns='{workspace_id, items: [{id, title, agent_id, status, state: "running", parked_on, self}], total: 2}',
             ),
             ToolExample(
                 args={"state": "bogus", "limit": 10},
