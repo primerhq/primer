@@ -133,18 +133,6 @@ class FakeToolset(ToolsetProvider):
         return ToolCallResult(output=f"ok-from-{tool_name}", is_error=False)
 
 
-class FakeMemoryToolset(FakeToolset):
-    async def list_tools(self, *, principal: str | None = None):
-        del principal
-        for name in ("search", "read_document"):
-            yield Tool(
-                id=name,
-                description=f"the {name} memory tool",
-                toolset_id="collections",
-                args_schema={"type": "object", "properties": {}},
-            )
-
-
 class _WorkspaceProbeArgs(BaseModel):
     n: int
 
@@ -1006,7 +994,6 @@ async def test_resolved_approval_uses_shared_resume_semantics(
 async def test_resolved_approved_builds_only_narrow_authorized_manager(
     monkeypatch,
 ):
-    from primer.memory import runtime as memory_runtime
     from primer.model.principal import PrincipalRef
     from primer.worker import executor_builders
     from primer.workspace import instructions, session_factory
@@ -1025,7 +1012,6 @@ async def test_resolved_approved_builds_only_narrow_authorized_manager(
     pool._build_agent_executor = _unused_async  # type: ignore[method-assign]
     pool._build_graph_invocation_services = _unused_graph  # type: ignore[method-assign]
     monkeypatch.setattr(executor_builders, "resolve_llm_and_model", _unused_async)
-    monkeypatch.setattr(memory_runtime, "memory_enabled", _unused_async)
     monkeypatch.setattr(session_factory, "ensure_agent_slot", _unused_async)
     monkeypatch.setattr(instructions, "load_workspace_instructions", _unused_async)
     try:
@@ -1089,37 +1075,6 @@ async def test_resolved_approval_refuses_ordinary_tool_absent_from_agent_surface
 
 
 @pytest.mark.asyncio
-async def test_resolved_approval_preserves_enabled_memory_tool_grant():
-    from primer.model.memory import AgentMemory
-
-    pool, _engine, provider, _toolset, _sessions, _tasks, scheduler, _wake = await _build_pool(
-        outstanding_task_ids=[TASK_ID],
-        scoped_tool_name="collections__search",
-        agent_tools=[],
-    )
-    memory_toolset = FakeMemoryToolset()
-    pool._provider_registry.add_toolset("collections", memory_toolset)
-    await provider.get_storage(AgentMemory).create(
-        AgentMemory(id="agent-1", enabled=True),
-    )
-    _resolve_task_gate(provider, payload={"decision": "approved"})
-    try:
-        await pool.start()
-        task_storage = provider.get_storage(ToolCallTask)
-        await _until(
-            lambda: task_storage._data[TASK_ID].state is ToolCallTaskState.DONE,  # noqa: SLF001
-            "the approved memory-tool gate did not complete",
-        )
-        task = task_storage._data[TASK_ID]  # noqa: SLF001
-        assert task.result_state["output"] == "ok-from-search"
-        assert pool._provider_registry.requests == ["collections"]
-        assert memory_toolset.calls == ["search"]
-    finally:
-        await pool.drain_and_stop(timeout=3)
-        await scheduler.aclose()
-
-
-@pytest.mark.asyncio
 async def test_resolved_approval_preserves_implicit_workspace_tool_grant():
     workspace_tool = FakeWorkspaceTool()
     pool, _engine, provider, _toolset, _sessions, _tasks, scheduler, _wake = await _build_pool(
@@ -1154,7 +1109,6 @@ async def test_full_executor_preserves_manager_construction_order(
     from types import SimpleNamespace
 
     from primer.agent.tool_manager import ToolExecutionManager
-    from primer.memory import runtime as memory_runtime
     from primer.model.principal import PrincipalRef
     from primer.worker import executor_builders
     from primer.workspace import session_factory
@@ -1165,10 +1119,6 @@ async def test_full_executor_preserves_manager_construction_order(
     session = await provider.get_storage(WorkspaceSession).get(SESSION_ID)
     workspace = pool._workspace_registry._workspace  # noqa: SLF001
     events: list[str] = []
-
-    async def _memory_enabled(_storage, _agent):
-        events.append("memory_enabled")
-        return True
 
     async def _get_toolset(toolset_id):
         events.append(f"provider:{toolset_id}")
@@ -1197,14 +1147,6 @@ async def test_full_executor_preserves_manager_construction_order(
         events.append("graph")
         return object()
 
-    async def _memory_prompt(*_args, **_kwargs):
-        events.append("memory_prompt")
-        return [], ""
-
-    async def _memory_lookup(**_kwargs):
-        events.append("memory_lookup")
-        return None
-
     def _external_defs(_session, _agent):
         events.append("external_defs")
         if failure == "external_defs":
@@ -1215,9 +1157,6 @@ async def test_full_executor_preserves_manager_construction_order(
         events.append("manager")
         raise RuntimeError("manager failed")
 
-    monkeypatch.setattr(memory_runtime, "memory_enabled", _memory_enabled)
-    monkeypatch.setattr(memory_runtime, "memory_prompt_parts", _memory_prompt)
-    monkeypatch.setattr(memory_runtime, "memory_lookup_for", _memory_lookup)
     monkeypatch.setattr(pool._provider_registry, "get_toolset", _get_toolset)
     monkeypatch.setattr(executor_builders, "client_toolset_for", _client_toolset)
     monkeypatch.setattr(session_factory, "ensure_agent_slot", _ensure_slot)
@@ -1234,17 +1173,13 @@ async def test_full_executor_preserves_manager_construction_order(
         with pytest.raises(RuntimeError, match=f"{failure.replace('_', ' ')} failed"):
             await pool._build_agent_executor(session, workspace)
         expected = [
-            "memory_enabled",
             f"provider:{TOOLSET_ID}",
-            "provider:collections",
             "client_toolset",
             "slot",
             "principal",
             "workspace_access",
             "llm",
             "graph",
-            "memory_prompt",
-            "memory_lookup",
             "external_defs",
         ]
         if failure == "manager":

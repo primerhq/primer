@@ -129,68 +129,6 @@
   }
  ],
  "max_event_seq": 0,
- "memory_loader": [
-  {
-   "parts": [
-    [
-     "text",
-     "083f9a86ebd7dc93"
-    ]
-   ],
-   "role": "user",
-   "text": "hello"
-  },
-  {
-   "parts": [
-    [
-     "text",
-     "c230adf86cf69bcf"
-    ]
-   ],
-   "role": "user",
-   "text": "start"
-  },
-  {
-   "parts": [
-    [
-     "text",
-     "467032e6aca22292"
-    ]
-   ],
-   "role": "assistant",
-   "text": "working"
-  },
-  {
-   "parts": [
-    [
-     "text",
-     "21dfa4b8c763c999"
-    ]
-   ],
-   "role": "assistant",
-   "text": "done"
-  },
-  {
-   "parts": [
-    [
-     "text",
-     "f41f567ce9be7ff8"
-    ]
-   ],
-   "role": "user",
-   "text": "steer: also check Y"
-  },
-  {
-   "parts": [
-    [
-     "text",
-     "0a64890913aa474c"
-    ]
-   ],
-   "role": "assistant",
-   "text": "saw the steer"
-  }
- ],
  "open_turn": {
   "0": false,
   "14": false,

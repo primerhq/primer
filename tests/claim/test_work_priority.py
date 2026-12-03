@@ -6,7 +6,6 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from primer.claim.adapters.memory import MemoryClaimAdapter
 from primer.claim.adapters.sessions import SessionClaimAdapter
 from primer.claim.adapters.tool_calls import ToolCallClaimAdapter
 from primer.claim.in_memory import InMemoryClaimEngine
@@ -25,6 +24,17 @@ class Rows:
 class Sessions(SessionClaimAdapter):
     async def on_claim(self, conn, lease):
         pass  # This suite isolates queue semantics from the unrelated worker-id stamp.
+
+
+class Prunable(Sessions):
+    """A session adapter that prunes: a missing row is dead, an existing one never is."""
+
+    def dead_lease_sql(self) -> str:
+        # The engine includes missing entities. Existing rows are never garbage.
+        return "FALSE"
+
+    async def is_dead(self, entity_id: str) -> bool:
+        return await self._storage.get(entity_id) is None
 
 
 def queue(rows):
@@ -119,46 +129,22 @@ async def test_task_arm_reads_parent_not_task_or_producer_priority():
     assert engine._leases[ClaimKind.TOOL_CALL, "t"].work_priority == 77
 
 
-async def test_replacement_memory_occurrence_keeps_its_priority_through_stale_release():
-    due = datetime.now(UTC) - timedelta(seconds=1)
-    job = SimpleNamespace(id="m", occurrence_id="first", requested_due_at=due,
-                          priority=90, retry_count=0, retry_error=None)
-    rows = Rows(m=job)
-    engine = InMemoryClaimEngine(adapters={ClaimKind.MEMORY: MemoryClaimAdapter(storage=rows)})
-    await engine.arm_memory_job(job, conn=None)
-    old, = await engine.claim_due("same-worker", max_count=1)
-    job = SimpleNamespace(**{**vars(job), "occurrence_id": "second", "priority": 50})
-    rows.rows["m"] = job
-    await engine.arm_memory_job(job, conn=None)
-    await engine.release(old, outcome=ReleaseOutcome(success=False, drop_lease=True))
-    fresh, = await engine.claim_due("same-worker", max_count=1)
-    assert fresh.memory_occurrence == "second" and fresh.work_priority == 50
-    assert old.work_priority == 90
-    await engine.release(old, outcome=ReleaseOutcome(success=True, drop_lease=True))
-    assert await engine.has_live_lease(ClaimKind.MEMORY, "m")
-
-
-
 def test_model_fields_validate_old_rows_and_refuse_noninteger_priorities():
-    from primer.model.memory import MemoryJob
     from primer.model.workspace_session import WorkspaceSession
     now = datetime.now(UTC)
-    cases = [(WorkspaceSession, {"id": "s", "workspace_id": "w", "created_at": now, "status": "running", "binding": {"kind": "agent", "agent_id": "a"}}),
-             (MemoryJob, {"id": "m", "kind": "topics", "agent_id": "a", "created_at": now, "expires_at": now})]
-    for model, data in cases:
-        assert model.model_validate(data).priority == 0
-        assert model.model_validate({**data, "priority": 33}).priority == 33
-        for bad in (True, "33", 33.0, -1, 1_000_001):
-            with pytest.raises(ValidationError):
-                model.model_validate({**data, "priority": bad})
+    data = {"id": "s", "workspace_id": "w", "created_at": now, "status": "running", "binding": {"kind": "agent", "agent_id": "a"}}
+    assert WorkspaceSession.model_validate(data).priority == 0
+    assert WorkspaceSession.model_validate({**data, "priority": 33}).priority == 33
+    for bad in (True, "33", 33.0, -1, 1_000_001):
+        with pytest.raises(ValidationError):
+            WorkspaceSession.model_validate({**data, "priority": bad})
 
 
 @pytest.mark.parametrize("removal", ["delete", "release", "prune", "already_absent"])
 async def test_absent_lease_aba_forces_a_fresh_source_read(removal):
     rows = Rows(s=row(0))
-    kind = ClaimKind.MEMORY if removal == "prune" else ClaimKind.SESSION
-    engine = (InMemoryClaimEngine(adapters={kind: MemoryClaimAdapter(storage=rows)})
-              if removal == "prune" else queue(rows))
+    kind = ClaimKind.SESSION
+    engine = InMemoryClaimEngine(adapters={kind: Prunable(session_storage=rows)})
     entered, finish = asyncio.Event(), asyncio.Event()
     get = rows.get
     reads = 0

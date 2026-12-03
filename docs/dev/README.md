@@ -40,7 +40,7 @@ flowchart TD
     wfetch[web_fetch]
     wsearch[web_search]
 
-    runtime["runtime component - 22 subpackages, one strongly connected<br/>import cycle: access, agent, artifact, bootstrap, bus, canvas,<br/>channel, claim, coordinator, events, graph, harness, knowledge,<br/>memory, model_profile, session, storage, tap, toolset,<br/>trigger, worker, workspace"]
+    runtime["runtime component - 21 subpackages, one strongly connected<br/>import cycle: access, agent, artifact, bootstrap, bus, canvas,<br/>channel, claim, coordinator, events, graph, harness, knowledge,<br/>model_profile, session, storage, tap, toolset,<br/>trigger, worker, workspace"]
 
     sched[scheduler]
     vec[vector]
@@ -91,7 +91,7 @@ Three components, plus leaves:
   `scheduler`, `vector`, `secret`, `coordinator`, `embedder`, `cross_encoder`
   and `graph` - the dotted arrows - so a config change only touches them at
   startup, not at import.
-- **Runtime component: 23 subpackages in one strongly connected import
+- **Runtime component: 21 subpackages in one strongly connected import
   cycle**, including `storage` and `claim` (the "foundation" rows the old
   version of this page drew below `worker` and `sessions`) and `bootstrap`.
   There is no layering inside it: because the cycle closes, importing *any*
@@ -162,9 +162,6 @@ refactor plan - breaking the cycle is real work and is not recorded here):
 - [agents](subsystems/agents.md) - the runtime that drives one LLM turn end to end:
   prompt assembly, model streaming, tool dispatch, compaction, the approval gate, and
   turn persistence.
-- [memory](subsystems/memory.md) - what an agent learns between turns: the owner-set
-  settings row, the `mem-<agent id>` entry collection, the `memory` claim kind that runs
-  the reflection and curation jobs, and the turn-input seam the notes ride.
 - [graphs](subsystems/graphs.md) - the Pregel-style executor for declarative directed
   graphs of agent nodes, with templated inputs, conditional routing, map-reduce
   fan-out/fan-in, and a tool-approval checkpoint protocol.

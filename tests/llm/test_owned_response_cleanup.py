@@ -1,5 +1,6 @@
 """Real adapter ownership on normal, early-stop and cancelled SDK responses."""
 import asyncio
+import json
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock
 
@@ -7,11 +8,20 @@ import pytest
 
 from primer.llm.anthropic import AnthropicLLM
 from primer.llm.openchat import OpenChatLLM
-from primer.memory import reflection_input as ri
 from primer.model.chat import Message, TextDelta, TextPart
 from tests.llm.test_anthropic import _make_provider as anthropic_provider, _ok_events
 from tests.llm.test_openchat import _make_provider as openchat_provider
-from tests.memory.test_reflection_input import MODEL, SCHEMA, judge
+
+MODEL = NS(context_length=32768, model_name="offline", config=None)
+SCHEMA = {"type": "object", "properties": {"run_succeeded": {"type": "boolean"}, "deltas": {"type": "array", "items": {"type": "string"}}}}
+
+
+async def judge(llm) -> dict:
+    events = [event async for event in llm.stream(
+        model=MODEL.model_name, messages=[Message(role="user", parts=[TextPart(text="source")])],
+        response_format=SCHEMA, max_output_tokens=4096,
+    )]
+    return json.loads("".join(event.text for event in events if isinstance(event, TextDelta)))
 
 
 async def _wait_for_phase(event, *consumers):
@@ -30,10 +40,10 @@ async def _wait_for_phase(event, *consumers):
 
 
 @pytest.mark.parametrize("provider", ["anthropic", "openchat"])
-@pytest.mark.parametrize("exit_kind", ["normal", "refusal", "cancel", "consumer_close"])
+@pytest.mark.parametrize("exit_kind", ["normal", "cancel", "consumer_close"])
 @pytest.mark.parametrize("close_fails", [False, True])
 async def test_adapter_joins_nonexhausted_sdk_close(provider, exit_kind, close_fails):
-    text = "x" * (ri.MAX_OUTPUT_BYTES + 1) if exit_kind == "refusal" else '{"run_succeeded":true,"deltas":[]}'
+    text = '{"run_succeeded":true,"deltas":[]}'
     if provider == "anthropic":
         events = _ok_events()
         events[2].delta.text = text
@@ -105,8 +115,7 @@ async def test_adapter_joins_nonexhausted_sdk_close(provider, exit_kind, close_f
                 with pytest.raises(asyncio.CancelledError):
                     await running
             elif exit_kind == "refusal":
-                with pytest.raises(ri.InputRefused, match="compaction_output_limit"):
-                    await running
+                await running
             elif exit_kind == "normal":
                 assert (await running)["deltas"] == []
             else:
@@ -121,12 +130,11 @@ async def test_adapter_joins_nonexhausted_sdk_close(provider, exit_kind, close_f
 
 
 @pytest.mark.parametrize("provider", ["anthropic", "openchat"])
-@pytest.mark.parametrize("consumer", ["direct", "bounded"])
 @pytest.mark.parametrize("ending", [
     "complete", "cancel", "iteration_error", "close_error", "cancel_close_error",
     "read_cancel", "read_cancel_close_error", "handled_cancel_close_error",
 ])
-async def test_locked_sdk_automatic_close_joins_transport_before_permit_handoff(provider, consumer, ending):
+async def test_locked_sdk_automatic_close_joins_transport_before_permit_handoff(provider, ending):
     """Real SDK + HTTPX response: is_closed becomes true before transport close.
 
     All HTTP is intercepted in memory. The first stream reaches SDK/HTTPX
@@ -141,7 +149,6 @@ async def test_locked_sdk_automatic_close_joins_transport_before_permit_handoff(
 
     from primer.coordinator.in_memory import InMemoryRateLimiter
     from primer.model.chat import Done, Error
-    from primer.model.except_ import ServerError
 
     closing, release, queued = asyncio.Event(), asyncio.Event(), asyncio.Event()
     reading = asyncio.Event()
@@ -208,10 +215,7 @@ async def test_locked_sdk_automatic_close_joins_transport_before_permit_handoff(
             assert body["max_tokens"] == 4096
             assert body["tool_choice"] == {"type": "tool", "name": "structured_output"}
             assert body["tools"][0]["input_schema"] == SCHEMA
-            if consumer == "bounded":
-                assert body["temperature"] == 0.0 and body["system"] == "system"
-            else:
-                assert "temperature" not in body
+            assert "temperature" not in body
         if transports:
             assert transports[0].finished  # permit cannot be released early
         transport = TransportStream(first=not transports)
@@ -239,8 +243,6 @@ async def test_locked_sdk_automatic_close_joins_transport_before_permit_handoff(
                 pass
             # Deliberately leave the count nonzero, but no active exception.
             assert caller.cancelling() == 1
-        if consumer == "bounded":
-            return await judge(llm)
         return [event async for event in llm.stream(
             model="offline", messages=[Message(role="user", parts=[TextPart(text="source")])],
             response_format=SCHEMA, max_output_tokens=4096,
@@ -273,22 +275,14 @@ async def test_locked_sdk_automatic_close_joins_transport_before_permit_handoff(
             if cancel_read or cancel_close:
                 with pytest.raises(asyncio.CancelledError):
                     await first
-            elif (ending == "iteration_error" or close_error) and consumer == "bounded":
-                with pytest.raises(ServerError):
-                    await first
             else:
                 result = await first
-                if consumer == "bounded":
-                    assert result["deltas"] == []
-                elif ending == "iteration_error" or close_error:
+                if ending == "iteration_error" or close_error:
                     assert any(isinstance(event, Error) for event in result)
                 else:
                     assert any(isinstance(event, Done) and event.stop_reason == "stop" for event in result)
             result = await second
-            if consumer == "bounded":
-                assert result["deltas"] == []
-            else:
-                assert any(isinstance(event, Done) and event.stop_reason == "stop" for event in result)
+            assert any(isinstance(event, Done) and event.stop_reason == "stop" for event in result)
         assert len(transports) == 2
         assert all(t.finished and not t.interrupted and t.close_calls == 1 for t in transports)
     finally:

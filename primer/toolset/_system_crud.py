@@ -1857,7 +1857,6 @@ def _collection_extras(
     semantic_search_registry: "SemanticSearchRegistry | None" = None,
 ) -> dict[str, tuple[Tool, ToolHandler]]:
     collections = storage_provider.get_storage(Collection)
-    _memory_agents = storage_provider.get_storage(Agent)
     documents = storage_provider.get_storage(Document)
 
     out: dict[str, tuple[Tool, ToolHandler]] = {}
@@ -1873,7 +1872,7 @@ def _collection_extras(
                 return _err_from_validation(exc)
             return _err(str(exc), error_type="bad-request")
         try:
-            _, denied = await collection_for(collections, person_for_tool(ctx), args.collection_id, AccessLevel.READ, agents=_memory_agents)
+            _, denied = await collection_for(collections, person_for_tool(ctx), args.collection_id, AccessLevel.READ)
         except PrimerError as exc:
             # A fault in the lookup is a storage fault, like one in the find below.
             return _err_from_primer(exc, error_type="storage-error")
@@ -1929,7 +1928,7 @@ def _collection_extras(
                 return _err_from_validation(exc)
             return _err(str(exc), error_type="bad-request")
         try:
-            _, denied = await collection_for(collections, person_for_tool(ctx), args.collection_id, AccessLevel.READ, agents=_memory_agents)
+            _, denied = await collection_for(collections, person_for_tool(ctx), args.collection_id, AccessLevel.READ)
         except PrimerError as exc:
             # A fault in the lookup is a storage fault, like one in the find below.
             return _err_from_primer(exc, error_type="storage-error")
@@ -1990,7 +1989,7 @@ def _collection_extras(
         except ValidationError as exc:
             return _err_from_validation(exc)
         # Access first: a collection the caller cannot read answers not-found whatever this process can search.
-        coll, denied = await collection_for(collections, person_for_tool(ctx), args.collection_id, AccessLevel.READ, agents=_memory_agents)
+        coll, denied = await collection_for(collections, person_for_tool(ctx), args.collection_id, AccessLevel.READ)
         if denied is not None:
             return denied
         if semantic_search_registry is None:
@@ -2117,7 +2116,7 @@ def _collection_extras(
         except ValidationError as exc:
             return _err_from_validation(exc)
         # Re-indexing is search management: owner, like enabling or disabling search (P3 Decision 6).
-        _, denied = await collection_for(collections, person_for_tool(ctx), args.collection_id, AccessLevel.OWNER, agents=_memory_agents)
+        _, denied = await collection_for(collections, person_for_tool(ctx), args.collection_id, AccessLevel.OWNER)
         if denied is not None:
             return denied
         return _err(
@@ -2423,7 +2422,6 @@ def _document_write_tools(
     """
     docs = storage_provider.get_storage(Document)
     collections = storage_provider.get_storage(Collection)
-    _memory_agents = storage_provider.get_storage(Agent)
     out: dict[str, tuple[Tool, ToolHandler]] = {}
 
     async def _refuse_unwritable(
@@ -2431,7 +2429,7 @@ def _document_write_tools(
     ) -> ToolCallResult | None:
         """Full access on the collection (the document inherits it; P3 Decision 6), no system collection, no harness row."""
         _, denied = await collection_for(
-            collections, person_for_tool(ctx), collection_id, AccessLevel.FULL, what=what, dangling_ok=dangling_ok, agents=_memory_agents)
+            collections, person_for_tool(ctx), collection_id, AccessLevel.FULL, what=what, dangling_ok=dangling_ok)
         if denied is not None:
             return denied
         if harness_id is not None:
@@ -2668,14 +2666,13 @@ def _document_extras(
     out.update(_document_write_tools(storage_provider=storage_provider, tree_factory=tree_factory))
 
     collections = storage_provider.get_storage(Collection)
-    _memory_agents = storage_provider.get_storage(Agent)
 
     async def _get_content(arguments: dict[str, Any], ctx: ToolContext | None = None) -> ToolCallResult:
         try:
             args = _GetDocumentArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
-        _, denied = await collection_for(collections, person_for_tool(ctx), args.collection_id, AccessLevel.READ, agents=_memory_agents)
+        _, denied = await collection_for(collections, person_for_tool(ctx), args.collection_id, AccessLevel.READ)
         if denied is not None:
             return denied
         try:
@@ -2746,7 +2743,7 @@ def _document_extras(
             args = _PutDocumentArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
-        _, denied = await collection_for(collections, person_for_tool(ctx), args.collection_id, AccessLevel.FULL, agents=_memory_agents)
+        _, denied = await collection_for(collections, person_for_tool(ctx), args.collection_id, AccessLevel.FULL)
         if denied is not None:
             return denied
         try:
@@ -2804,7 +2801,7 @@ def _document_extras(
             args = _ListDocumentsArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
-        _, denied = await collection_for(collections, person_for_tool(ctx), args.collection_id, AccessLevel.READ, agents=_memory_agents)
+        _, denied = await collection_for(collections, person_for_tool(ctx), args.collection_id, AccessLevel.READ)
         if denied is not None:
             return denied
         try:
@@ -2861,7 +2858,7 @@ def _document_extras(
             args = _MoveDocumentArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
-        _, denied = await collection_for(collections, person_for_tool(ctx), args.collection_id, AccessLevel.FULL, agents=_memory_agents)
+        _, denied = await collection_for(collections, person_for_tool(ctx), args.collection_id, AccessLevel.FULL)
         if denied is not None:
             return denied
         try:

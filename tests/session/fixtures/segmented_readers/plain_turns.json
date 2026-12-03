@@ -89,48 +89,6 @@
   }
  ],
  "max_event_seq": 0,
- "memory_loader": [
-  {
-   "parts": [
-    [
-     "text",
-     "083f9a86ebd7dc93"
-    ]
-   ],
-   "role": "user",
-   "text": "hello"
-  },
-  {
-   "parts": [
-    [
-     "text",
-     "30260afba5232490"
-    ]
-   ],
-   "role": "assistant",
-   "text": "first answer"
-  },
-  {
-   "parts": [
-    [
-     "text",
-     "d055b1b548b56b60"
-    ]
-   ],
-   "role": "user",
-   "text": "a follow-up"
-  },
-  {
-   "parts": [
-    [
-     "text",
-     "c8326045b459e1b0"
-    ]
-   ],
-   "role": "assistant",
-   "text": "second answer"
-  }
- ],
  "open_turn": {
   "0": false,
   "14": false,

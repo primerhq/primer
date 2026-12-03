@@ -107,34 +107,6 @@ async def test_missing_and_malformed_priority_cannot_be_armed(pg_storage):
         await seed.cleanup()
 
 
-async def test_memory_projection_priority_survives_old_claim_release(pg_storage):
-    from primer.claim.adapters.memory import MemoryClaimAdapter
-    from primer.memory.scheduling import arm_current
-    from primer.model.memory import MemoryJob
-
-    store = pg_storage.get_storage(MemoryJob)
-    now = datetime.now(UTC)
-    job = MemoryJob(id="priority-memory", kind="topics", agent_id="a", created_at=now,
-                    expires_at=now+timedelta(days=1), incarnation_id="inc", occurrence_id="old",
-                    requested_due_at=now-timedelta(seconds=1), priority=80)
-    engine = PostgresClaimEngine(storage_provider=pg_storage,
-                                 adapters={ClaimKind.MEMORY: MemoryClaimAdapter(storage=store)})
-    await store.create(job)
-    try:
-        await arm_current(pg_storage, engine, job.id)
-        old, = await engine.claim_due("worker", max_count=1)
-        await store.patch_if(job.id, {"occurrence_id": "new", "priority": 30}, where={"occurrence_id": ["old"]})
-        await arm_current(pg_storage, engine, job.id)
-        await engine.release(old, outcome=ReleaseOutcome(success=False, drop_lease=True))
-        fresh, = await engine.claim_due("worker", max_count=1)
-        assert old.work_priority == 80 and fresh.work_priority == 30
-        assert fresh.memory_occurrence == "new"
-        await engine.release(old, outcome=ReleaseOutcome(success=True, drop_lease=True))
-        assert await engine.has_live_lease(ClaimKind.MEMORY, job.id)
-    finally:
-        await store.delete(job.id)
-
-
 async def test_empty_priority_query_binds_ceiling_and_returns_no_claims(pg_storage):
     engine = PostgresClaimEngine(storage_provider=pg_storage, adapters={})
     assert await engine.claim_due("worker", max_count=1, max_work_priority=0) == []
@@ -183,8 +155,8 @@ async def test_additive_upgrade_preserves_legacy_lease_and_old_writer_defaults(p
     async with pg_storage.pool.acquire() as conn:
         await conn.execute(f"ALTER TABLE {table} DROP COLUMN work_priority")
         await conn.execute(
-            f"INSERT INTO {table} (kind,entity_id,claimed_by,memory_occurrence,memory_claim_id,attempt_count,last_error) "
-            "VALUES ('memory','legacy','old-worker','occ','claim',3,'retry')"
+            f"INSERT INTO {table} (kind,entity_id,claimed_by,attempt_count,last_error) "
+            "VALUES ('session','legacy','old-worker',3,'retry')"
         )
         before = await conn.fetchrow(f"SELECT * FROM {table} WHERE entity_id='legacy'")
     for _ in range(2):

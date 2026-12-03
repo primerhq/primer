@@ -336,12 +336,6 @@ class PostgresStorageProvider(StorageProvider):
                 f'  PRIMARY KEY (kind, entity_id)'
                 f')',
             )
-            # Nullable columns preserve all existing leases, including pre-intent memory jobs.
-            await conn.execute(
-                f'ALTER TABLE "{self._schema}"."leases" '
-                'ADD COLUMN IF NOT EXISTS memory_occurrence TEXT, '
-                'ADD COLUMN IF NOT EXISTS memory_claim_id TEXT'
-            )
             # The work priority column: existing leases keep their zero default; the claim
             # ordering reads it on every arm (the engines snapshot the entity's priority).
             await conn.execute(

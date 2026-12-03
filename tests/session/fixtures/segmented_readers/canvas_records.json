@@ -69,38 +69,6 @@
   }
  ],
  "max_event_seq": 3,
- "memory_loader": [
-  {
-   "parts": [
-    [
-     "text",
-     "083f9a86ebd7dc93"
-    ]
-   ],
-   "role": "user",
-   "text": "hello"
-  },
-  {
-   "parts": [
-    [
-     "text",
-     "a1a89dbf784f113b"
-    ]
-   ],
-   "role": "user",
-   "text": "draw a box"
-  },
-  {
-   "parts": [
-    [
-     "text",
-     "ba1ffaaa2a07ec38"
-    ]
-   ],
-   "role": "assistant",
-   "text": "drawn"
-  }
- ],
  "open_turn": {
   "0": false,
   "14": false,

@@ -2608,22 +2608,6 @@ async def _mark_turn_completed(session_storage, session_id: str, turn_no: int, d
             session_id, turn_no,
         )
         return
-    # The session's agent may learn from this turn: queue (or push back) its reflection (agent memory).
-    await _memory_hook(deps, written, ended=False)
-
-
-async def _memory_hook(deps: "SessionDispatchDeps | None", session, *, ended: bool) -> None:
-    """Hand a finished turn, or an ended session, to the memory job queue. Best effort: memory never fails a turn or a release."""
-    engine = getattr(deps, "claim_engine", None)
-    if getattr(deps, "storage_provider", None) is None:
-        return
-    from primer.memory.jobs import on_session_ended, on_turn_completed
-
-    try:
-        hook = on_session_ended if ended else on_turn_completed
-        await hook(deps.storage_provider, engine, session, datetime.now(timezone.utc))
-    except Exception:  # noqa: BLE001 - best-effort; the turn's own outcome stands
-        logger.warning("session %s: could not queue the memory reflection", session.id, exc_info=True)
 
 
 async def _noop_if_turn_already_completed(
@@ -3240,7 +3224,6 @@ async def _publish_terminal(
             session_id=session_id,
             payload={"ended_reason": ended_reason},
         )
-        await _memory_hook(deps, session, ended=True)
     if deps.event_bus is None:
         return
     try:

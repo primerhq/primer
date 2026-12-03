@@ -89,68 +89,6 @@
   }
  ],
  "max_event_seq": 1,
- "memory_loader": [
-  {
-   "parts": [
-    [
-     "text",
-     "083f9a86ebd7dc93"
-    ]
-   ],
-   "role": "user",
-   "text": "hello"
-  },
-  {
-   "parts": [
-    [
-     "text",
-     "a8ef58615ccbbfea"
-    ]
-   ],
-   "role": "user",
-   "text": "long task"
-  },
-  {
-   "parts": [
-    [
-     "text",
-     "72ebb5aab38c1148"
-    ]
-   ],
-   "role": "assistant",
-   "text": "on it"
-  },
-  {
-   "parts": [
-    [
-     "text",
-     "905c3a55b80468cd"
-    ]
-   ],
-   "role": "user",
-   "text": "deferred one"
-  },
-  {
-   "parts": [
-    [
-     "text",
-     "162ce3c412a204ce"
-    ]
-   ],
-   "role": "user",
-   "text": "deferred two"
-  },
-  {
-   "parts": [
-    [
-     "text",
-     "42f649bdb6e3ecd5"
-    ]
-   ],
-   "role": "assistant",
-   "text": "continued"
-  }
- ],
  "open_turn": {
   "0": false,
   "14": false,

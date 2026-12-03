@@ -14,23 +14,22 @@ def _read(relative: str) -> str:
     return (ROOT / relative).read_text(encoding="utf-8")
 
 
-def test_claim_machine_documents_all_five_shipped_kinds_and_adapters() -> None:
-    expected = ["SESSION", "HARNESS", "TRIGGER", "TOOL_CALL", "MEMORY"]
+def test_claim_machine_documents_all_four_shipped_kinds_and_adapters() -> None:
+    expected = ["SESSION", "HARNESS", "TRIGGER", "TOOL_CALL"]
     adapter_names = [
         "SessionClaimAdapter",
         "HarnessClaimAdapter",
         "TriggerClaimAdapter",
         "ToolCallClaimAdapter",
-        "MemoryClaimAdapter",
     ]
     assert [kind.name for kind in ClaimKind] == expected
 
     claim_doc = _read("docs/dev/architecture/claim-machine.md")
     worker_doc = _read("docs/dev/architecture/worker-system.md")
     factory = _read("primer/claim/factory.py")
-    assert "The five `ClaimKind` values" in claim_doc
-    assert "The five shipped adapters:" in claim_doc
-    assert "The five shipped adapters are" in worker_doc
+    assert "The four `ClaimKind` values" in claim_doc
+    assert "The four shipped adapters:" in claim_doc
+    assert "The four shipped adapters are" in worker_doc
     for kind, adapter in zip(expected, adapter_names, strict=True):
         assert f"`{kind}`" in claim_doc
         assert f"ClaimKind.{kind}: {adapter}(" in factory

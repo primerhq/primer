@@ -61,8 +61,6 @@ LANE_FILES = (
     "tests/worker/test_cancel_reconcile_live.py",
     "tests/session/test_park_flip_writes_leaves_live.py",
     "tests/events/test_stable_head_live.py",
-    "tests/memory/test_job_target.py",
-    "tests/memory/test_job_target_locking.py",
     "tests/knowledge/test_tree_midwalk_conflict.py",
 )
 

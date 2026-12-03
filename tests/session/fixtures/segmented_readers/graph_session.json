@@ -69,38 +69,6 @@
   }
  ],
  "max_event_seq": 4,
- "memory_loader": [
-  {
-   "parts": [
-    [
-     "text",
-     "083f9a86ebd7dc93"
-    ]
-   ],
-   "role": "user",
-   "text": "hello"
-  },
-  {
-   "parts": [
-    [
-     "text",
-     "9c18237ef5c1b790"
-    ]
-   ],
-   "role": "user",
-   "text": "node input"
-  },
-  {
-   "parts": [
-    [
-     "text",
-     "9d920c0c544e44fc"
-    ]
-   ],
-   "role": "assistant",
-   "text": "node output"
-  }
- ],
  "open_turn": {
   "0": false,
   "14": false,
