@@ -15,7 +15,7 @@ Builds on the park-injection pattern from test_yields_with_injected_park.py
 * T0784 — POST /v1/sessions/{id}/yields/{tcid}/cancel on a valid
   parked session actually publishes the YieldCancelled marker into
   parked_state.resume_event_payload (verified via psql).
-* 01a2371f — a choices question (resume_metadata.choices) is answered
+* a choices question (resume_metadata.choices) is answered
   with the {choices, other} object: a plain text body is 422 (row stays
   parked) and a valid object flips to 'resumable' stamped with the object.
 """
@@ -524,7 +524,7 @@ async def test_t0784_cancel_yielded_tool_publishes_cancelled_marker(
 
 
 # ===========================================================================
-# 01a2371f — a choices question is answered with the {choices, other} object
+# A choices question is answered with the {choices, other} object
 # ===========================================================================
 
 
@@ -532,7 +532,7 @@ async def test_t0784_cancel_yielded_tool_publishes_cancelled_marker(
 async def test_ask_user_respond_choices_question_validates_and_resumes(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path,
 ) -> None:
-    """01a2371f — a choices question (resume_metadata.choices) is
+    """A choices question (resume_metadata.choices) is
     answered with the ``{choices: [...], other: ...}`` object
     (primer/model/ask_choices.py), NOT the question's prompt text:
 

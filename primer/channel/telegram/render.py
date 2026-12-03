@@ -58,6 +58,26 @@ def build_ask_user_message(
     return {"chat_id": int(chat_id), "text": text, "parse_mode": "HTML"}
 
 
+def ask_user_parts_text(parts: list[str]) -> list[str]:
+    """The Telegram HTML of a split choices question, one text per post.
+
+    ``parts`` is the PLAIN question content (prompt plus the numbered
+    listing) cut by the adapter's ``split_text``: the header rides the first
+    part and the reply hint the last, and each part is escaped on its own, so
+    a long question posts in consecutive under-cap messages with the list in
+    order. One part is the single-message shape.
+    """
+    out: list[str] = []
+    for i, part in enumerate(parts):
+        text = _esc(part)
+        if i == 0:
+            text = "\U0001F535 <b>Primer · input needed</b>\n\n" + text
+        if i == len(parts) - 1:
+            text += "\n\n<i>↳ Reply to this message to answer.</i>"
+        out.append(text)
+    return out
+
+
 def build_tool_approval_message(
     *, chat_id: str, envelope: PromptEnvelope,
 ) -> dict[str, Any]:
@@ -110,6 +130,7 @@ def build_rejection_prompt() -> dict[str, Any]:
 
 
 __all__ = [
+    "ask_user_parts_text",
     "build_ask_user_message",
     "build_rejection_prompt",
     "build_tool_approval_message",

@@ -275,6 +275,54 @@ async def test_ask_user_without_choices_posts_no_listing() -> None:
     assert client.log[-1][1] == HEADER + "Which branch?"
 
 
+def _big_choice_env() -> PromptEnvelope:
+    # 3000-char prompt plus 20 options with 400-char descriptions: far over
+    # either platform's single-message cap.
+    return _env(
+        "ask_user", prompt="p" * 3000,
+        ask_choices=[
+            {"label": f"Option {i:02d}", "description": "d" * 400}
+            for i in range(1, 21)
+        ],
+    )
+
+
+async def test_discord_ask_user_choices_splits_over_the_message_cap() -> None:
+    a, client = discord()
+    await a.post_prompt(_big_choice_env())
+    contents = [content for (_, content, _) in client.log if not content.startswith(":thread:")]
+    assert len(contents) > 1
+    assert all(len(content) <= 2000 for content in contents)
+    # The attribution leads the first part (split_text drops the separator at
+    # the cut, so no trailing newline).
+    assert contents[0].startswith("\U0001F6E0 Workspace: Ops")
+    joined = "".join(contents)
+    # The numbered list is intact and in order across the parts.
+    for i in range(1, 21):
+        pos = joined.find(f"{i}. Option {i:02d}")
+        assert pos > 0, i
+    assert "Or reply with your own answer." in joined
+
+
+async def test_telegram_ask_user_choices_splits_over_the_message_cap() -> None:
+    a, bot = telegram()
+    await a.post_prompt(_big_choice_env())
+    texts = [kw["text"] for kw in bot.sent]
+    assert len(texts) > 1
+    # Telegram counts UTF-16 code units.
+    assert all(len(text.encode("utf-16-le")) // 2 <= 4096 for text in texts)
+    assert all(kw.get("parse_mode") == "HTML" for kw in bot.sent)
+    # The attribution leads the first part, the question header follows.
+    assert texts[0].startswith(HEADER)
+    assert "\U0001F535 <b>Primer" in texts[0]
+    assert "<i>" in texts[-1] and "Reply to this message" in texts[-1]
+    joined = "".join(texts)
+    for i in range(1, 21):
+        pos = joined.find(f"{i}. Option {i:02d}")
+        assert pos > 0, i
+    assert "Or reply with your own answer." in joined
+
+
 # ---- correlation rows -----------------------------------------------------------------------------------------
 
 

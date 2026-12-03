@@ -195,6 +195,60 @@ async def test_a_plain_question_still_relays_free_text_untouched() -> None:
         await bus.aclose()
 
 
+def _ask_count(token: str) -> float:
+    import primer.observability.metrics as m
+
+    return m.registry.get_sample_value(
+        "gate_respond_total", {"kind": "ask_user", "gate_token": token},
+    ) or 0.0
+
+
+@pytest.mark.asyncio
+async def test_a_refused_reply_is_not_counted_as_a_response() -> None:
+    """The gate counter counts accepted replies only: a refused reply leaves
+    it unchanged, so a no-answer is not a decision in the metric."""
+    from primer.model.ask_choices import ChoicesAnswerRefusedError
+    from primer.observability import metrics as m
+
+    sp = _FakeStorageProvider()
+    await sp.get_storage(WorkspaceSession).create(
+        _parked_session("s-1", allow_other=False)
+    )
+    bus = InMemoryEventBus()
+    await bus.initialize()
+    m.reset_for_test()
+    try:
+        inbox = ChannelInbox(event_bus=bus, storage_provider=sp)
+        events = bus.subscribe()
+        with pytest.raises(ChoicesAnswerRefusedError):
+            await inbox.handle_response(_inbox_env("teal, please"))
+        assert await _nothing_on(events)
+        assert _ask_count("absent") == 0.0
+    finally:
+        m.reset_for_test()
+        await bus.aclose()
+
+
+@pytest.mark.asyncio
+async def test_an_accepted_reply_is_counted_once() -> None:
+    from primer.observability import metrics as m
+
+    sp = _FakeStorageProvider()
+    await sp.get_storage(WorkspaceSession).create(_parked_session("s-1"))
+    bus = InMemoryEventBus()
+    await bus.initialize()
+    m.reset_for_test()
+    try:
+        inbox = ChannelInbox(event_bus=bus, storage_provider=sp)
+        events = bus.subscribe()
+        await inbox.handle_response(_inbox_env("2"))
+        assert await _next_ask_event(events)
+        assert _ask_count("absent") == 1.0
+    finally:
+        m.reset_for_test()
+        await bus.aclose()
+
+
 async def _next_ask_event(events) -> object:
     import asyncio
 

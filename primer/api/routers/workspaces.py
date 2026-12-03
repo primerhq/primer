@@ -3587,7 +3587,7 @@ async def list_pending_yields(
                         # aggregate list could never offer discrete answer
                         # options, only free text.
                         "response_schema": metadata.get("response_schema"),
-                        # A choices question (01a2371f): the card draws the
+                        # A choices question: the card draws the
                         # options and posts the {choices, other} answer the
                         # respond route validates (primer/model/ask_choices.py).
                         "choices": metadata.get("choices"),
@@ -4370,7 +4370,7 @@ async def list_session_pending_yields(
                     "original_call": metadata.get("original_call"),
                     # UX reconcile wave 5 - see the aggregated route above.
                     "response_schema": metadata.get("response_schema"),
-                    # A choices question (01a2371f) - see the aggregated route above.
+                    # A choices question - see the aggregated route above.
                     "choices": metadata.get("choices"),
                     "multiple": metadata.get("multiple"),
                     "allow_other": metadata.get("allow_other"),

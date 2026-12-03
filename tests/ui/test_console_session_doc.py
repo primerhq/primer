@@ -797,7 +797,7 @@ def test_decision_and_ask_cards_disable_when_the_session_has_ended():
 
     ask = DOC[DOC.index("function NV_AskCard"):]
     # A choices question keeps Answer disabled until an answer is ready
-    # (01a2371f: the choices branch of NV_AskCard); an ended session still
+    # (the choices branch of NV_AskCard); an ended session still
     # wins on every path, so the ended clause stays first.
     assert 'data-testid="nv-ask-submit"' in ask
     assert "disabled={!!props.ended || (askChoices ? !choicesReady : false)}" in ask
@@ -1668,7 +1668,7 @@ def test_ask_answered_line_via_mini_racer():
     assert answered["text"] == "yes, go ahead"
 
     # A choices question's {choices, other} object reads as its own words,
-    # never [object Object] (01a2371f).
+    # never [object Object].
     choices_answered = ctx.call(
         "NV_askAnsweredLine",
         '{"response": {"choices": ["Blue", "Green"], "other": "teal"}}',

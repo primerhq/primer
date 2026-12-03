@@ -120,6 +120,30 @@ class TestValidateChoicesAnswer:
         with pytest.raises(ValueError, match="object"):
             validate_choices_answer("Blue", CHOICES, multiple=False, allow_other=True)
 
+    def test_the_returned_answer_normalises_a_blank_other_to_null(self):
+        # A pick plus whitespace-only other: the resumed tool result must
+        # carry other: null, not the blank text.
+        answer = validate_choices_answer(
+            {"choices": ["Blue"], "other": "   "}, CHOICES,
+            multiple=False, allow_other=True,
+        )
+        assert answer == {"choices": ["Blue"], "other": None}
+
+    def test_the_returned_answer_strips_other(self):
+        answer = validate_choices_answer(
+            {"choices": ["Green"], "other": "  teal, please  "}, CHOICES,
+            multiple=True, allow_other=True,
+        )
+        assert answer == {"choices": ["Green"], "other": "teal, please"}
+
+    def test_the_returned_answer_carries_both_keys(self):
+        # An answer posted without the other key still resumes as the full
+        # {choices, other} shape.
+        answer = validate_choices_answer(
+            {"choices": ["Red"]}, CHOICES, multiple=True, allow_other=False,
+        )
+        assert answer == {"choices": ["Red"], "other": None}
+
 
 class TestParseChoicesReply:
     def test_a_number_picks_that_choice(self):
