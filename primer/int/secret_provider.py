@@ -27,8 +27,12 @@ process environment variables.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING
 
 from pydantic import SecretStr
+
+if TYPE_CHECKING:
+    from primer.access.person import Person
 
 
 class SecretProvider(ABC):
@@ -43,8 +47,16 @@ class SecretProvider(ABC):
         """Release backend resources. Idempotent."""
 
     @abstractmethod
-    async def get_secret(self, name: str) -> SecretStr | None:
+    async def get_secret(
+        self, name: str, *, identity: "Person | None" = None
+    ) -> SecretStr | None:
         """Return the secret value for ``name``, or ``None`` if absent.
+
+        ``identity`` is the :class:`~primer.access.person.Person` whose
+        access a per-row backend enforces: the store backend resolves a
+        row only when the identity holds at least ``read`` on it (a
+        ``None`` identity reads only public rows). Backends without
+        per-row access (env) ignore it.
 
         Returning ``None`` (not raising) distinguishes a missing secret
         from a backend failure. Callers that require the secret raise
