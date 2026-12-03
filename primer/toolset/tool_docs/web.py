@@ -1,11 +1,14 @@
 """The docs for the ``web`` toolset: search, fetch, raw HTTP and file download (batch 9).
 
 Each doc is written from the handlers in ``primer/toolset/web/tools.py``:
-the returns and the error words are what the handlers really answer, and
-the example args validate against the tool's args_schema at catalogue
-build (the two runtime failures the handlers return as plain error text
-are named with the closest error type of the glossary, since those
-handlers stamp no error_type of their own).
+the returns are what the handlers really answer, and the example args
+validate against the tool's args_schema at catalogue build. The four
+handlers stamp no error_type on anything they answer: argument
+validation raises a BadRequestError, and egress refusal, timeout, size
+cap, a non-2xx answer, a missing filename and a missing workspace all
+come back as plain error text. Every error slug in this module is
+therefore the closest error type of the glossary (each one
+glossary-correct), not a type the handlers stamp.
 """
 
 from __future__ import annotations

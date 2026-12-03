@@ -148,8 +148,10 @@ DOCS: dict[str, ToolDoc] = {
             ToolErrorDoc(
                 type="validation-error",
                 meaning=(
-                    "the body is invalid: a missing field, or config.type "
-                    "does not match provider_type"
+                    "the body is invalid: a missing field, config.type "
+                    "does not match provider_type, or a served mask is "
+                    "left in the config of a changed provider_type, which "
+                    "is refused (re-enter the secret)"
                 ),
             ),
             ToolErrorDoc(
@@ -257,15 +259,15 @@ DOCS: dict[str, ToolDoc] = {
                 type="validation-error",
                 meaning=(
                     "a query parameter does not match its type (a "
-                    "non-numeric limit or offset)"
+                    "non-numeric limit or offset), or a page size or "
+                    "offset is out of range"
                 ),
             ),
             ToolErrorDoc(
                 type="bad-request",
                 meaning=(
-                    "offset and cursor are given together, a page size or "
-                    "offset is out of range, or a sort direction is not "
-                    "asc or desc"
+                    "offset and cursor are given together, or a sort "
+                    "direction is not asc or desc"
                 ),
             ),
             ToolErrorDoc(
@@ -311,13 +313,8 @@ DOCS: dict[str, ToolDoc] = {
                 type="validation-error",
                 meaning=(
                     "the body is missing its page request, the predicate "
-                    "is malformed, or a sort direction is not asc or desc"
-                ),
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning=(
-                    "the predicate or the sort touches a secret field, "
+                    "is malformed, a sort direction is not asc or desc, "
+                    "or the predicate or the sort touches a secret field, "
                     "which is refused"
                 ),
             ),

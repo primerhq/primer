@@ -2,7 +2,11 @@
 
 Each doc is written from the handlers in ``primer/toolset/_system_web.py``
 and ``primer/toolset/_system_canvas.py``: the returns and the error types
-are what the handlers really answer. The other ``system`` tools join with
+are what the handlers really answer. The web-config handlers stamp
+``storage-error`` on a storage failure; the two canvas handlers stamp no
+error_type at all, so a storage failure there surfaces as plain untyped
+error text (no error type), and the canvas docs list only the typed
+errors they answer. The other ``system`` tools join with
 their own batches.
 """
 
@@ -239,10 +243,6 @@ DOCS: dict[str, ToolDoc] = {
                 type="validation-error",
                 meaning="any argument at all (the tool takes none)",
             ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="the storage backend failed while reading the settings row",
-            ),
         ),
         examples=(
             ToolExample(
@@ -290,10 +290,6 @@ DOCS: dict[str, ToolDoc] = {
                     "allowlist host, or an unknown setting name is given; "
                     "nothing changes then"
                 ),
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="the storage backend failed while writing the settings row",
             ),
         ),
         examples=(
