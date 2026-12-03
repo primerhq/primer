@@ -1,0 +1,265 @@
+"""${secret:NAME} placeholders: find, resolve, redact, the redaction context, and provider-row resolution (design 2026-12-03, sections 2.2 and 2.4)."""
+
+import pytest
+from pydantic import BaseModel, SecretStr, Field
+
+from primer.model.except_ import ConfigError
+from primer.secret.placeholders import (
+    SecretNotAvailableError,
+    find_placeholders,
+    mask_values,
+    redact,
+    resolve,
+    resolve_arguments,
+    resolve_row,
+    resolved_values,
+    secret_redaction,
+)
+
+PLAINTEXT = "s3cr3t-value-42"
+
+
+class _FakeProvider:
+    """A SecretProvider stand-in: name -> (value or None), with an access gate."""
+
+    def __init__(
+        self, secrets: dict[str, str | None], *, deny: set[str] = frozenset()
+    ) -> None:
+        self._secrets = secrets
+        self._deny = deny
+        self.calls: list[tuple[str, object]] = []
+
+    async def initialize(self) -> None:
+        return None
+
+    async def aclose(self) -> None:
+        return None
+
+    async def get_secret(self, name: str, *, identity=None) -> SecretStr | None:
+        self.calls.append((name, identity))
+        if name in self._deny:
+            return None
+        value = self._secrets.get(name)
+        return SecretStr(value) if value is not None else None
+
+
+OWNER = object()
+STRANGER = object()
+
+
+# ---- find_placeholders -------------------------------------------------------
+
+
+def test_find_names_in_order_and_dedup() -> None:
+    text = "a ${secret:B} and ${secret:A} then ${secret:B} again"
+    assert find_placeholders(text) == ["B", "A"]
+
+
+def test_find_returns_empty_for_plain_text() -> None:
+    assert find_placeholders("no placeholders here, not even $secret:x") == []
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["A", "_lead", "deploy_key", "K9", "a" + "b" * 63],
+)
+def test_find_accepts_charset_boundaries(name: str) -> None:
+    assert find_placeholders(f"${{secret:{name}}}") == [name]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "${secret:9lead}",  # a digit leads
+        "${secret:bad name}",  # a space
+        "${secret:}",  # empty
+        "${secret:" + "a" + "b" * 64 + "}",  # 65 chars
+        "$secret:x",  # missing braces
+        "${secret x}",  # missing colon
+        "{secret:x}",  # not the ${...} shape
+    ],
+)
+def test_find_ignores_out_of_charset_names(text: str) -> None:
+    assert find_placeholders(text) == []
+
+
+# ---- resolve -----------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_resolve_substitutes_every_placeholder() -> None:
+    provider = _FakeProvider({"API_KEY": PLAINTEXT, "TOKEN": "tok-9"})
+    text, used = await resolve(
+        "curl -H ${secret:API_KEY} -t ${secret:TOKEN} ${secret:API_KEY}",
+        identity=OWNER,
+        provider=provider,
+    )
+    assert text == f"curl -H {PLAINTEXT} -t tok-9 {PLAINTEXT}"
+    assert used == [("API_KEY", PLAINTEXT), ("TOKEN", "tok-9")]
+
+
+@pytest.mark.asyncio
+async def test_resolve_passes_the_identity_through() -> None:
+    provider = _FakeProvider({"API_KEY": PLAINTEXT})
+    await resolve("${secret:API_KEY}", identity=STRANGER, provider=provider)
+    assert provider.calls == [("API_KEY", STRANGER)]
+
+
+@pytest.mark.asyncio
+async def test_resolve_without_a_placeholder_is_a_noop() -> None:
+    provider = _FakeProvider({"API_KEY": PLAINTEXT})
+    text, used = await resolve("plain", identity=OWNER, provider=provider)
+    assert text == "plain"
+    assert used == []
+    assert provider.calls == []
+
+
+@pytest.mark.asyncio
+async def test_resolve_refuses_an_unknown_name() -> None:
+    provider = _FakeProvider({"API_KEY": PLAINTEXT})
+    with pytest.raises(SecretNotAvailableError, match="NOPE"):
+        await resolve("${secret:NOPE}", identity=OWNER, provider=provider)
+
+
+@pytest.mark.asyncio
+async def test_resolve_refuses_a_name_the_identity_may_not_use() -> None:
+    provider = _FakeProvider({"API_KEY": PLAINTEXT}, deny={"API_KEY"})
+    with pytest.raises(SecretNotAvailableError, match="API_KEY"):
+        await resolve("${secret:API_KEY}", identity=STRANGER, provider=provider)
+
+
+# ---- redact ------------------------------------------------------------------
+
+
+def test_redact_writes_the_placeholder_back_in_place_of_the_value() -> None:
+    out = redact(f"got {PLAINTEXT} and again {PLAINTEXT}", [("API_KEY", PLAINTEXT)])
+    assert out == "got ${secret:API_KEY} and again ${secret:API_KEY}"
+    assert PLAINTEXT not in out
+
+
+def test_redact_holds_multiple_values() -> None:
+    out = redact(
+        f"a {PLAINTEXT} b tok-9 c",
+        [("API_KEY", PLAINTEXT), ("TOKEN", "tok-9")],
+    )
+    assert out == "a ${secret:API_KEY} b ${secret:TOKEN} c"
+
+
+def test_redact_leaves_text_without_values_untouched() -> None:
+    assert redact("nothing here", [("API_KEY", PLAINTEXT)]) == "nothing here"
+
+
+# ---- the redaction context ----------------------------------------------------
+
+
+def test_resolved_values_are_none_outside_the_context() -> None:
+    assert resolved_values() is None
+
+
+@pytest.mark.asyncio
+async def test_the_context_exposes_the_values_and_restores() -> None:
+    with secret_redaction(["v1", "v2"]):
+        assert set(resolved_values()) == {"v1", "v2"}
+        with secret_redaction(["v3"]):
+            assert set(resolved_values()) == {"v1", "v2", "v3"}
+        assert set(resolved_values()) == {"v1", "v2"}
+    assert resolved_values() is None
+
+
+def test_mask_values_masks_only_current_values() -> None:
+    with secret_redaction([PLAINTEXT]):
+        assert mask_values(f"x {PLAINTEXT} y") == "x *** y"
+    assert mask_values(f"x {PLAINTEXT} y") == f"x {PLAINTEXT} y"
+
+
+# ---- resolve_arguments (the tool manager's listed fields, spec 2.4) --------
+
+
+@pytest.mark.asyncio
+async def test_resolve_arguments_resolves_command_and_header_values() -> None:
+    provider = _FakeProvider({"API_KEY": PLAINTEXT})
+    args = {
+        "command": "echo ${secret:API_KEY}",
+        "headers": {
+            "Authorization": "Bearer ${secret:API_KEY}",
+            "X-Plain": "p",
+        },
+        "other": "left alone ${secret:API_KEY}",
+    }
+    new_args, used = await resolve_arguments(args, identity=OWNER, provider=provider)
+    assert new_args["command"] == f"echo {PLAINTEXT}"
+    assert new_args["headers"]["Authorization"] == f"Bearer {PLAINTEXT}"
+    assert new_args["headers"]["X-Plain"] == "p"
+    # A field outside the listed set keeps its placeholder as written.
+    assert new_args["other"] == "left alone ${secret:API_KEY}"
+    assert [name for name, _ in used] == ["API_KEY"]
+
+
+@pytest.mark.asyncio
+async def test_resolve_arguments_refuses_an_unknown_name() -> None:
+    provider = _FakeProvider({})
+    with pytest.raises(SecretNotAvailableError, match="NOPE"):
+        await resolve_arguments(
+            {"command": "echo ${secret:NOPE}"}, identity=OWNER, provider=provider
+        )
+
+
+@pytest.mark.asyncio
+async def test_resolve_arguments_is_a_noop_without_placeholders() -> None:
+    provider = _FakeProvider({})
+    args = {"command": "plain", "headers": {"A": "b"}}
+    new_args, used = await resolve_arguments(args, identity=OWNER, provider=provider)
+    assert new_args is args
+    assert used == []
+    assert provider.calls == []
+
+
+# ---- resolve_row (provider credentials, spec 2.4) -----------------------------
+
+
+class _NestedCreds(BaseModel):
+    client_secret: SecretStr | None = Field(default=None)
+
+
+class _ProviderRow(BaseModel):
+    name: str = "p"
+    api_key: SecretStr
+    env: dict[str, SecretStr] = Field(default_factory=dict)
+    nested: _NestedCreds = Field(default_factory=_NestedCreds)
+
+
+@pytest.mark.asyncio
+async def test_resolve_row_resolves_every_secretstr_leaf() -> None:
+    row = _ProviderRow(
+        api_key=SecretStr("${secret:LLM_KEY}"),
+        env={"TOKEN": SecretStr("pre ${secret:LLM_KEY} post")},
+        nested=_NestedCreds(client_secret=SecretStr("${secret:OTHER}")),
+    )
+    provider = _FakeProvider({"LLM_KEY": "llm-1", "OTHER": "oth-1"})
+    fixed = await resolve_row(row, provider, identity=OWNER)
+    assert fixed.api_key.get_secret_value() == "llm-1"
+    assert fixed.env["TOKEN"].get_secret_value() == "pre llm-1 post"
+    assert fixed.nested.client_secret is not None
+    assert fixed.nested.client_secret.get_secret_value() == "oth-1"
+    # The input row is untouched (provider rows are cached and shared).
+    assert row.api_key.get_secret_value() == "${secret:LLM_KEY}"
+
+
+@pytest.mark.asyncio
+async def test_resolve_row_is_a_noop_without_placeholders() -> None:
+    row = _ProviderRow(api_key=SecretStr("literal"))
+    provider = _FakeProvider({})
+    assert await resolve_row(row, provider) is row
+    assert provider.calls == []
+
+
+@pytest.mark.asyncio
+async def test_resolve_row_fails_closed_naming_the_secret() -> None:
+    row = _ProviderRow(api_key=SecretStr("${secret:GONE}"))
+    provider = _FakeProvider({})
+    with pytest.raises(ConfigError, match="GONE"):
+        await resolve_row(row, provider)
+
+
+def test_secret_not_available_names_the_secret() -> None:
+    assert "API_KEY" in str(SecretNotAvailableError("API_KEY"))

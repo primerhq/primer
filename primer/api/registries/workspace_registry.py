@@ -47,6 +47,7 @@ from primer.model.workspace import (
     validate_kubernetes_workspace_volume_identity,
     validate_workspace_root,
 )
+from primer.secret.placeholders import resolve_row
 from primer.storage import raw_generation
 from primer.workspace.env_names import refuse_bad_env_names
 from primer.workspace.files import FileResolvers
@@ -294,6 +295,13 @@ class WorkspaceRegistry(BusInvalidated):
             # A local re-attach rebuilds the env from the template it is given: carry the workspace's own env overrides, merged as create
             # merged them (review W54), or they are gone after a restart and in every worker. A container or a pod keeps its env itself.
             template = template.model_copy(update={"env": {**template.env, **row.overrides.env}})
+        # Spec 2.4: a template env value may be ${secret:NAME}; the snapshot
+        # holds the placeholder, so the re-attach resolves it again (no
+        # request identity here: public and env secrets only).
+        if template is not None:
+            template = await resolve_row(
+                template, self._secret_provider, site="workspace env"
+            )
         ws = await backend.get(workspace_id, template=template)
         if ws is None:
             raise NotFoundError(
@@ -428,6 +436,18 @@ class WorkspaceRegistry(BusInvalidated):
         refuse_oversized_template_sizes(template, overrides)
         if provider is not None and asks_for_a_size(overrides):
             refuse_unsupported_resource_overrides(provider.config.kind, overrides)
+        # Spec 2.4: a template or override env value may be ${secret:NAME};
+        # resolved for the creator, now that every other refusal of this
+        # request has passed. The durable row keeps the placeholder (a
+        # re-attach resolves again); only the live backend gets the value.
+        if self._secret_provider is not None:
+            template = await resolve_row(
+                template, self._secret_provider, identity=person, site="workspace template"
+            )
+            if overrides is not None:
+                overrides = await resolve_row(
+                    overrides, self._secret_provider, identity=person, site="workspace overrides"
+                )
         backend = await self.get_backend(template.provider_id)
         resolvers = FileResolvers(
             document_resolver=make_document_resolver(self._sp, person),

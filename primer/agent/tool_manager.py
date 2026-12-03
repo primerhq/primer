@@ -36,6 +36,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -65,6 +66,12 @@ from primer.model.except_ import (
 )
 from primer.model.principal import ActorRef, PrincipalRef
 from primer.model.yield_ import ToolContext, ToolWaitPark, Yielded, YieldToWorker
+from primer.secret.placeholders import (
+    SecretNotAvailableError,
+    redact,
+    resolve_arguments,
+    secret_redaction,
+)
 from primer.observability import tracing as _tracing
 import primer.observability.metrics as _metrics
 
@@ -1133,15 +1140,48 @@ class ToolExecutionManager:
                         tool_call_id=call.id,
                     )
 
-        if ws_bare is not None:
-            return await self._dispatch_workspace(call, bare_name=ws_bare)
+        # Secret placeholders (spec 2.2): the listed argument fields (the exec
+        # command, the web fetch headers) resolve for the person this run acts
+        # as, after the approval gate (the card shows the placeholder) and
+        # before dispatch. A named secret the run may not use is a forbidden
+        # tool error naming the secret, never a silent empty string. The
+        # transcript keeps what the model wrote: only the dispatched copy
+        # carries the value.
+        used: list[tuple[str, str]] = []
+        secret_provider = getattr(self._provider_registry, "secret_provider", None)
+        if secret_provider is not None:
+            try:
+                new_args, used = await resolve_arguments(
+                    call.arguments or {},
+                    identity=person_from_ref(self._initiated_by),
+                    provider=secret_provider,
+                )
+            except SecretNotAvailableError as exc:
+                return ToolResultPart(
+                    id=call.id,
+                    output=f"forbidden: secret {exc.name} is not available to this run",
+                    error=True,
+                )
+            if used:
+                call = call.model_copy(update={"arguments": new_args})
 
-        return await self._dispatch_toolset(
-            call,
-            toolset_id=toolset_id,
-            bare_name=bare_name,
-            principal=principal,
-        )
+        # While the dispatch is in flight the value is masked in log records
+        # (the log filter reads the in-flight set), and it is written back out
+        # of the output - success or error - before it reaches the model, the
+        # transcript or an event.
+        with secret_redaction([value for _name, value in used]) if used else nullcontext():
+            if ws_bare is not None:
+                result = await self._dispatch_workspace(call, bare_name=ws_bare)
+            else:
+                result = await self._dispatch_toolset(
+                    call,
+                    toolset_id=toolset_id,
+                    bare_name=bare_name,
+                    principal=principal,
+                )
+            if used and result.output:
+                result = result.model_copy(update={"output": redact(result.output, used)})
+        return result
 
     def _preview_for(self, policy: Any, call: ToolCallPart, *, toolset_id: str, bare_name: str, baseline: Any = None) -> dict[str, Any]:
         """The allowlist stamp of this call's approval card (:func:`primer.agent.approval.resolve_preview`). A gate on ``system::call_tool`` is a gate on the tool it runs: unless

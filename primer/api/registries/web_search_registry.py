@@ -24,10 +24,12 @@ from primer.model.web_search import (
     WebSearchProvider,
     WebSearchProviderType,
 )
+from primer.secret.placeholders import resolve_row
 from primer.web_search.adapter import WebSearchAdapter
 
 
 if TYPE_CHECKING:
+    from primer.int.secret_provider import SecretProvider
     from primer.int.storage import Storage
 
 
@@ -43,11 +45,13 @@ class WebSearchRegistry(BusInvalidated):
         storage: "Storage[WebSearchProvider]",
         factory: Callable[[WebSearchProvider], WebSearchAdapter] | None = None,
         retire_idle_seconds: float = RETIRE_IDLE_SECONDS,
+        secret_provider: "SecretProvider | None" = None,
     ) -> None:
         self._retirement = AdapterRetirement(retire_idle_seconds)
         self._init_invalidation(InvalidationTopic.WEB_SEARCH_PROVIDER)
         self._storage = storage
         self._factory = factory or default_web_search_factory
+        self._secret_provider = secret_provider
         self._instances: dict[str, WebSearchAdapter] = {}
         self._lock = asyncio.Lock()
         # Bumped by every eviction and flush: a get that read its row before one never caches what it built (GX-4).
@@ -75,6 +79,11 @@ class WebSearchRegistry(BusInvalidated):
             raise NotFoundError(
                 f"web search provider {provider_id!r} does not exist"
             )
+        # Spec 2.4: the provider's api_key may hold ${secret:NAME}; the build
+        # is the process's one moment of knowing the value.
+        row = await resolve_row(
+            row, self._secret_provider, site=f"web search provider {provider_id!r}"
+        )
         candidate = self._retirement.track(self._factory(row))
 
         # Insert under the lock with a re-check.
