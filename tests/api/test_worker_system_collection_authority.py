@@ -72,20 +72,3 @@ async def test_worker_first_boot_keeps_other_ensures_but_does_not_publish_a_part
             row.path == "reference/tools/documents/list"
             for row in storage.get_storage(Document)._data.values()
         )
-
-
-async def test_serve_only_start_preserves_the_api_wiki_too(monkeypatch):
-    storage = _FakeStorageProvider()
-    api = _app(monkeypatch, storage, RuntimeMode.API)
-    async with api.router.lifespan_context(api):
-        before = _documents(storage)
-        stamp = await read_stamp(storage)
-        assert stamp is not None
-
-    monkeypatch.setenv("PRIMER_SERVE_ONLY", "1")
-    serving = _app(monkeypatch, storage, RuntimeMode.API)
-    assert "/v1/sessions" not in serving.openapi()["paths"]
-    async with serving.router.lifespan_context(serving):
-        assert serving.state.worker_pool is None
-        assert _documents(storage) == before
-        assert await read_stamp(storage) == stamp

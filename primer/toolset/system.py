@@ -1839,11 +1839,6 @@ def build_system_toolset(
         make_wait_for_event_handler(storage_provider),
     )
 
-    from primer.toolset._system_services import inspect_service_bundle_tool, publish_service_tool
-
-    registry["publish_service"] = publish_service_tool(toolset_id, storage_provider, workspace_registry, artifact_storage_registry)
-    registry["inspect_service_bundle"] = inspect_service_bundle_tool(toolset_id, storage_provider, workspace_registry)
-
     # ---- reset_prime_instructions (admin; prime's shipped agents.md) --
     # The tool twin of POST /v1/setup/reset_prime_instructions (pivot P2 task 10). Wired only with the workspace layer,
     # but NOT workspace-only: an admin calls it over MCP (no calling session) as well as from a session in prime.

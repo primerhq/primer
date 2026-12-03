@@ -29,7 +29,6 @@ from primer.api.routers.semantic_search import (
     semantic_search_provider_helpers_router,
     semantic_search_router,
 )
-from primer.api.routers.services import service_router
 from primer.api.routers.web_fetch import (
     web_fetch_active_config_read_router,
     web_fetch_active_config_write_router,
@@ -82,24 +81,11 @@ def _mount_routers(
     from primer.api.routers.mcp_oauth import mcp_oauth_public_router
     app.include_router(mcp_oauth_public_router, prefix=prefix)
 
-    # Service serving plane (/svc/*) — services spec section 6. Mounted
-    # OUTSIDE the /v1 prefix: these are app URLs, not API resources.
-    # PRIMER_SERVE_ONLY=1 turns this process into a dedicated serving
-    # replica: /svc plus the always-on observability surface, no entity
-    # routers (create_app also forces RuntimeMode.API so no worker runs).
-    import os
-
-    from primer.api.routers.svc_serve import svc_serve_router
-    if os.environ.get("PRIMER_SERVE_ONLY") == "1":
-        app.include_router(svc_serve_router)
-        return
     if runtime_mode == RuntimeMode.WORKER:
         return
-    app.include_router(svc_serve_router)
     # The canvas frame's public routes (pivot P5): the static frame shell and the capability URLs of the workspace files a canvas shows.
     # OUTSIDE /v1 and WITHOUT an auth dependency: the frame's own navigation carries the console's Lax cookie, which they ignore, and the
-    # requests made from the sandboxed (opaque-origin) frame carry none, so a file URL is its own credential. Never in WORKER or
-    # serve-only mode (both returned above).
+    # requests made from the sandboxed (opaque-origin) frame carry none, so a file URL is its own credential. Never in WORKER (returned above).
     from primer.api.routers.canvas import canvas_public_router
     app.include_router(canvas_public_router)
 
@@ -218,7 +204,6 @@ def _mount_routers(
         semantic_search_provider_helpers_router, prefix=prefix, dependencies=admin_dep,
     )
     app.include_router(semantic_search_router, prefix=prefix, dependencies=admin_dep)
-    app.include_router(service_router, prefix=prefix, dependencies=admin_dep)
     from primer.api.routers.artifact_storage import (
         artifact_storage_active_config_read_router,
         artifact_storage_active_config_write_router,

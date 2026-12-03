@@ -25,7 +25,7 @@ full detail) — this is just an index.
   render: approval decisions in all four terminal states plus one left
   genuinely pending, an ask_user park with a `response_schema` enum
   (radio-button path), one trigger per kind, a channel, a harness, a
-  versioned service, a Python toolset, a collection + document, a graph
+  Python toolset, a collection + document, a graph
   + bound run session, an API token, an SSO provider, and a disabled +
   non-admin user — plus the in-process multi-scenario mock LLM
   (`MockLLMServer`) it drives all of that through. Safe to run more

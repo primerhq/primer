@@ -4,7 +4,7 @@ decision states (approved/rejected/cancelled/timed-out, plus one left
 genuinely pending), an ask_user park (with a response_schema enum, so
 the radio-button UI path is exercised, not just free text), one trigger
 per kind (delayed/scheduled/webhook/channel) with a subscription, a
-channel + provider, a harness, a service with 2 published versions, a
+channel + provider, a harness, a
 Python toolset, a non-system collection + document, a graph (with a
 bound run session), a minted API token, an SSO/OIDC provider, and a
 disabled + a non-admin user. Originally written for the uiv2 mockup-vs-
@@ -71,11 +71,9 @@ script (e.g. a Playwright capture pass) to read.
 from __future__ import annotations
 
 import asyncio
-import io
 import json
 import os
 import sys
-import tarfile
 import threading
 import time
 from pathlib import Path
@@ -313,16 +311,6 @@ async def _ensure_user(api: Api, body: dict) -> str:
             "in the user list"
         )
     return (await api.ensure(resp))["id"]
-
-
-def _tar_bytes(files: dict[str, bytes]) -> bytes:
-    buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
-        for path, data in files.items():
-            info = tarfile.TarInfo(path)
-            info.size = len(data)
-            tf.addfile(info, io.BytesIO(data))
-    return buf.getvalue()
 
 
 async def _wait_for(predicate, *, timeout: float, interval: float = 1.0, label: str = "") -> bool:
@@ -665,25 +653,6 @@ async def seed(api: Api) -> dict[str, Any]:
         "ref": "main",
     })
     summary["harness_slug"] = harness_id_slug
-
-    # ---- Service + 2 published versions (fresh each run) -----------------
-    svc = await api.ensure(await api.post("/v1/services", json={
-        "name": "staged-service",
-        "description": "staged fixture service",
-    }))
-    service_id = svc["id"]
-    await api.ensure(await api.post(
-        f"/v1/services/{service_id}/versions",
-        content=_tar_bytes({"index.html": b"<h1>v1</h1>"}),
-        headers={"content-type": "application/gzip"},
-    ))
-    await api.ensure(await api.post(
-        f"/v1/services/{service_id}/versions",
-        params={"activate": "true"},
-        content=_tar_bytes({"index.html": b"<h1>v2</h1>"}),
-        headers={"content-type": "application/gzip"},
-    ))
-    summary["service"] = service_id
 
     # ---- Python toolset ---------------------------------------------------
     source = (

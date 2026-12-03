@@ -1018,11 +1018,6 @@ var NV_OVERLAY_MOUNTS = {
       return <window.HarnessesPage harnessId={state.id || null} />;
     },
   },
-  services: {
-    render: function (state) {
-      return <window.SV_ServicesPage serviceId={state.id || null} />;
-    },
-  },
   // Instances plus rules, one overlay.
   channels: {
     render: function (state) {
@@ -1096,7 +1091,6 @@ var NV_OVERLAY_TITLES = {
   toolsets: "Toolsets",
   approvals: "Approvals",
   harnesses: "Harnesses",
-  services: "Services",
   channels: "Channels",
   workspaces: "Workspaces",
   "internal-collections": "Internal collections",

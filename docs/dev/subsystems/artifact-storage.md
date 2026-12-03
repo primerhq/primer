@@ -2,14 +2,13 @@
 
 ## 1. Purpose
 
-Where message media and service bundle files are kept: the database, filesystem and S3 backends, the active store new files go to, and the
+Where message media is kept: the database, filesystem and S3 backends, the active store new files go to, and the
 per-artifact record that keeps older files readable after a switch.
 
 Artifacts are the binary files the platform keeps for people and agents: media that arrives on a channel (Slack, Telegram and Discord
 adapters, `store_inbound_media` in `primer/channel/media.py`), the workspace files a person attaches to a message sent to a session (the
-`attachments` of a session message, `primer/api/routers/workspaces.py`), the workspace files an agent attaches to an `inform_user` or
-`ask_user` prompt (`primer/agent/inform.py`, `primer/worker/yield_runtime.py`), and the files of published service bundles
-(`primer/service/publish.py`, served by `primer/api/routers/svc_serve.py`). A message part carries an `artifact_id`, never the bytes; the
+`attachments` of a session message, `primer/api/routers/workspaces.py`), and the workspace files an agent attaches to an `inform_user` or
+`ask_user` prompt (`primer/agent/inform.py`, `primer/worker/yield_runtime.py`). A message part carries an `artifact_id`, never the bytes; the
 agent loop reads the bytes back at turn time (`hydrate_prompt_parts` in `primer/media/hydrate.py`, called by `primer/agent/loop.py`; a part whose artifact is gone and that has no `url` or `file_id` is sent as the text
 `[attachment unavailable: <mime type>]` instead of an image with no source, which the provider would refuse on every later turn) and a
 channel adapter at send time (`hydrate_media_dicts` in `primer/channel/media.py`). The subsystem decides where each file is written, finds it again by its id, and keeps a store from being deleted or moved while it still holds
@@ -494,4 +493,4 @@ own `tmp_path`, and no test reaches the network. `tests/e2e/test_artifact_store_
 
 ## 12. Runbook acceptance
 
-The agent-facing [configure artifact storage runbook](../../wiki/runbooks/configure-artifact-storage.md) follows create, probe, select, then real old/new byte reads and deliberate rollback. The CI-owned T6 lifecycle in `tests/e2e/test_wiki_w7_t6_lifecycle.py` configures only its private SQLite child. Native admin tools create/probe/select a private filesystem store; an ordinary user is refused. The existing human REST service-publication surface supplies real bytes: DB v1 remains readable while filesystem is selected, and filesystem v2 remains readable after restoring DB. Active/held-store deletion and root moves are refused; normal service deletion removes the owned bytes before provider deletion. The reserved DB row, original selection and default workspace must remain. It does not prove S3 credentials or mounts across multiple pods. No shared provider/exposure/config is edited. Exact named JUnit execution and a source/runbook-bound raw trace are required in CI; safe local tooling checks only validate the fixture and fail-closed evidence.
+The agent-facing [configure artifact storage runbook](../../wiki/runbooks/configure-artifact-storage.md) follows create, probe, select, then real read-routing verification and deliberate rollback. The CI-owned T6 lifecycle in `tests/e2e/test_wiki_w7_t6_lifecycle.py` configures only its private SQLite child. Native admin tools create/probe/select a private filesystem store; an ordinary user is refused. No generic upload surface exists, so the held-bytes guards are proven with one location row seeded into the child's own SQLite store: deleting the active store and deleting or moving a store that still holds bytes are refused, and the provider deletes once the seeded row is gone. The reserved DB row, original selection and default workspace must remain. It does not prove S3 credentials or mounts across multiple pods. No shared provider/exposure/config is edited. Exact named JUnit execution and a source/runbook-bound raw trace are required in CI; safe local tooling checks only validate the fixture and fail-closed evidence.

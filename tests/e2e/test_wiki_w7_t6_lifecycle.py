@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 from contextlib import AsyncExitStack
 import hashlib
-import io
 import json
 import os
 from pathlib import Path
@@ -18,7 +17,6 @@ import shutil
 import signal
 import subprocess
 import sys
-import tarfile
 
 import httpx
 import pytest
@@ -31,7 +29,7 @@ from tests.e2e.test_wiki_w7_t2_lifecycle import stage_answer
 
 REPO = Path(__file__).resolve().parents[2]
 PAGES = ("runbooks/install-a-harness", "runbooks/configure-artifact-storage")
-CASE = "test_admin_installs_syncs_uninstalls_bundle_and_proves_artifact_byte_routing"
+CASE = "test_admin_installs_syncs_uninstalls_bundle_and_proves_artifact_store_guards"
 SPECS = {"reject_install": ("install", "rejected"), "install": ("install", "approved"),
          "sync": ("sync", "approved"), "uninstall": ("uninstall", "approved")}
 HARNESS = {"harness__" + n for n in ("register", "fetch", "update", "update_overrides", "install", "sync", "uninstall", "get", "list")}
@@ -188,15 +186,30 @@ def capture_stage(trace, name, *, started, before, row, items):
     return records, answer, value, arguments
 
 
-def tar_bytes(content: bytes) -> bytes:
-    buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
-        info = tarfile.TarInfo("index.html");info.size = len(content);tf.addfile(info, io.BytesIO(content))
-    return buf.getvalue()
-
-
 def blobs(root):
     return sorted(p for p in root.rglob("artifact-*") if p.is_file() and not p.name.endswith(".json"))
+
+
+def _seed_location(db: Path, artifact_id: str, provider_id: str | None):
+    import sqlite3
+
+    # The child server's store is its own disposable sqlite under tmp_path. One
+    # location row says the provider holds an artifact, exactly the id + provider
+    # data the routing store's put writes; the suite runs serially, so nothing
+    # else touches that file while this test owns it.
+    with sqlite3.connect(db, timeout=10) as conn:
+        conn.execute("PRAGMA busy_timeout = 10000")
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS artifactlocation (id TEXT PRIMARY KEY, data TEXT NOT NULL, "
+            "created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))"
+        )
+        if provider_id is None:
+            conn.execute("DELETE FROM artifactlocation WHERE id = ?", (artifact_id,))
+        else:
+            conn.execute(
+                "INSERT INTO artifactlocation (id, data, created_at, updated_at) VALUES (?, ?, datetime('now'), datetime('now'))",
+                (artifact_id, json.dumps({"id": artifact_id, "provider_id": provider_id}, separators=(",", ":"))),
+            )
 
 
 async def grant_decision_workspace(runner, identifier, owner, reader):
@@ -220,7 +233,7 @@ async def grant_decision_workspace(runner, identifier, owner, reader):
 
 
 @pytest.mark.asyncio
-async def test_admin_installs_syncs_uninstalls_bundle_and_proves_artifact_byte_routing(mock_llm, unique_suffix, tmp_path, unused_tcp_port):
+async def test_admin_installs_syncs_uninstalls_bundle_and_proves_artifact_store_guards(mock_llm, unique_suffix, tmp_path, unused_tcp_port):
     from mcp import ClientSession
     from mcp.client.streamable_http import streamable_http_client
     from primer.artifact.filesystem import ROOT_MARKER
@@ -446,14 +459,6 @@ async def test_admin_installs_syncs_uninstalls_bundle_and_proves_artifact_byte_r
                 assert await call("system__get_active_artifact_store", {}) == original and not fs_root.exists()
                 missing = await call("system__set_active_artifact_store", {"provider_id": "not-present"}, error="tool_failed")
                 assert await call("system__get_active_artifact_store", {}) == original
-                response = await runner.post("/v1/services", json={"name": "t6-" + unique_suffix, "description": "Private byte routing"})
-                assert response.status_code == 201, response.text
-                service = response.json();content = ["DB bytes " + unique_suffix, "FS bytes " + unique_suffix]
-                async def publish(body):
-                    response = await runner.post("/v1/services/" + service["id"] + "/versions", content=tar_bytes(body.encode()), headers={"content-type": "application/gzip"})
-                    assert response.status_code == 201, response.text
-                    return response.json()
-                v1 = await publish(content[0])
                 created = await call("system__create_artifact_storage_provider", {"entity": entity})
                 assert (fs_root / ROOT_MARKER).is_file()
                 probe = await call("system__test_artifact_storage_provider", {"id": provider});assert probe == {"ok": True}
@@ -462,42 +467,33 @@ async def test_admin_installs_syncs_uninstalls_bundle_and_proves_artifact_byte_r
                 assert provider in {i["id"] for i in listed["items"]}
                 active = await call("system__set_active_artifact_store", {"provider_id": provider})
                 assert active == await call("system__get_active_artifact_store", {}) == {"provider_id": provider, "provider": "filesystem"}
-                v2 = await publish(content[1]);stored = blobs(fs_root)
-                assert len(stored) == 1 and stored[0].read_bytes() == content[1].encode()
-                stored_hash = hashlib.sha256(stored[0].read_bytes()).hexdigest()
-                response = await runner.post("/v1/services/" + service["id"] + "/_activate", json={"version_id": v1["id"]})
-                assert response.status_code == 200, response.text
-                old_read = await runner.get("/svc/" + service["name"] + "/")
-                assert old_read.status_code == 200 and old_read.content == content[0].encode(), old_read.text
-                old_on_fs = {"http": old_read.status_code, "content": old_read.text, "active": await call("system__get_active_artifact_store", {})}
+                # No generic upload surface remains, so the held-bytes guards are proven with one location row
+                # seeded into the child's own disposable sqlite store (the same id + provider data the routing
+                # store's put writes), plus its blob file under the root.
+                held_id = "w7-held-" + unique_suffix
+                (fs_root / ("artifact-" + held_id)).write_bytes(b"held by the provider")
+                _seed_location(tmp_path / "data.sqlite", held_id, provider)
                 blocked_active = await runner.delete("/v1/artifact_storage_providers/" + provider)
                 assert blocked_active.status_code == 409 and blocked_active.json()["extensions"]["error"] == "cascade_blocked", blocked_active.text
                 assert await call("system__set_active_artifact_store", {"provider_id": original["provider_id"]}) == original
                 blocked_held = await runner.delete("/v1/artifact_storage_providers/" + provider)
                 assert blocked_held.status_code == 409 and blocked_held.json()["extensions"]["error"] == "artifact_provider_holds_artifacts", blocked_held.text
+                assert blocked_held.json()["extensions"]["count"] == 1, blocked_held.json()
                 moved_root = tmp_path / "must-not-create"
                 moved = await runner.put("/v1/artifact_storage_providers/" + provider, json={**entity, "config": {"root": str(moved_root)}})
                 assert moved.status_code == 409 and moved.json()["extensions"]["error"] == "artifact_provider_holds_artifacts", moved.text
                 assert not moved_root.exists()
-                reads = []
-                for version, expected in ((v2, content[1]), (v1, content[0])):
-                    response = await runner.post("/v1/services/" + service["id"] + "/_activate", json={"version_id": version["id"]})
-                    assert response.status_code == 200, response.text
-                    response = await runner.get("/svc/" + service["name"] + "/")
-                    assert response.status_code == 200 and response.content == expected.encode(), response.text
-                    reads.append({"version": version, "http": response.status_code, "content": response.text, "sha256": hashlib.sha256(response.content).hexdigest()})
-                response = await runner.delete("/v1/services/" + service["id"]);assert response.status_code == 204, response.text
-                assert blobs(fs_root) == []
+                _seed_location(tmp_path / "data.sqlite", held_id, None)
+                (fs_root / ("artifact-" + held_id)).unlink()
                 deleted = await call("system__delete_artifact_storage_provider", {"id": provider});assert deleted == {"deleted": True, "id": provider}
                 provider_missing = await call("system__get_artifact_storage_provider", {"id": provider}, error="tool_failed")
                 assert await call("system__get_active_artifact_store", {}) == original
                 default_after = await call("system__get_artifact_storage_provider", {"id": DEFAULT_ARTIFACT_PROVIDER_ID})
                 assert default_after == default_provider
                 trace["artifact"] = {"original": original, "default_before": default_provider, "default_after": default_after,
-                    "created": created, "probe": probe, "active": active, "missing_selection": missing, "versions": [v1, v2],
-                    "contents": content, "reads": reads, "stored_sha256": stored_hash, "old_on_fs": old_on_fs,
+                    "created": created, "probe": probe, "active": active, "missing_selection": missing,
                     "blocked_active": blocked_active.json(), "blocked_held": blocked_held.json(), "blocked_move": moved.json(),
-                    "moved_root_exists": moved_root.exists(), "service_delete": response.status_code, "blobs_after": [],
+                    "moved_root_exists": moved_root.exists(), "blobs_after": blobs(fs_root),
                     "provider_deleted": deleted, "provider_missing": provider_missing, "restored": await call("system__get_active_artifact_store", {})}
                 response = await runner.delete("/v1/workspaces/" + decision_workspace);assert response.status_code == 204, response.text
                 missing_workspace = await runner.get("/v1/workspaces/" + decision_workspace)
@@ -626,16 +622,10 @@ def require_evidence(trace, source, hashes):
     native("system__get_artifact_storage_provider", {"id": DEFAULT_ARTIFACT_PROVIDER_ID}, artifact["default_after"])
     native("system__delete_artifact_storage_provider", {"id": artifact["created"]["id"]}, artifact["provider_deleted"])
     assert artifact["missing_selection"]["ok"] is False
-    assert artifact["old_on_fs"] == {"http": 200, "content": artifact["contents"][0], "active": artifact["active"]}
-    assert len(artifact["versions"]) == len(artifact["contents"]) == len(artifact["reads"]) == 2
-    for index, read in zip((1, 0), artifact["reads"], strict=True):
-        assert read["version"] == artifact["versions"][index] and read["http"] == 200 and read["content"] == artifact["contents"][index]
-        assert read["sha256"] == hashlib.sha256(read["content"].encode()).hexdigest()
-    assert artifact["stored_sha256"] == hashlib.sha256(artifact["contents"][1].encode()).hexdigest()
     assert artifact["blocked_active"]["extensions"]["error"] == "cascade_blocked"
     for key in ("blocked_held", "blocked_move"):
         assert artifact[key]["extensions"]["error"] == "artifact_provider_holds_artifacts" and artifact[key]["extensions"]["count"] == 1
-    assert artifact["moved_root_exists"] is False and artifact["service_delete"] == 204 and artifact["blobs_after"] == []
+    assert artifact["moved_root_exists"] is False and artifact["blobs_after"] == []
     assert artifact["provider_deleted"] == {"deleted": True, "id": artifact["created"]["id"]} and artifact["provider_missing"]["ok"] is False
     assert trace["decision_workspace_cleanup"] == {"id": workspace_id, "delete_http": 204, "get_http": 404, "directory_exists": False}
     default = trace["default"]

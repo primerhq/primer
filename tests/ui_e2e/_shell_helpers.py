@@ -317,7 +317,6 @@ LEGACY_ROUTE_OVERLAYS = {
     "tools": "tools",
     "approvals": "approvals",
     "harnesses": "harnesses",
-    "services": "services",
     "workspaces": "workspaces",
     "workspaces/templates": "workspaces:templates",
     "workspaces/providers": "providers:workspace",

@@ -31,7 +31,7 @@ var EXTRA = null;
 # Every list entry and the path it reads; the server pages them all the same way.
 LISTS = [
     ("agents", "/agents"), ("graphs", "/graphs"), ("collections", "/collections"), ("triggers", "/triggers"), ("channels", "/channels"),
-    ("harnesses", "/harnesses"), ("services", "/services"), ("approvals", "/tool_approval_policies"), ("profiles", "/model_profiles"),
+    ("harnesses", "/harnesses"), ("approvals", "/tool_approval_policies"), ("profiles", "/model_profiles"),
 ]
 
 

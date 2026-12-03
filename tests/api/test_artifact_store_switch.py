@@ -7,11 +7,9 @@ Every root lives in the test's ``tmp_path``.
 from __future__ import annotations
 
 import asyncio
-import io
 import logging
 import os
 import re
-import tarfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -28,30 +26,13 @@ PROVIDERS = "/v1/artifact_storage_providers"
 ACTIVE = "/v1/artifact_storage_active_config"
 
 
-def _tar(files: dict[str, bytes]) -> bytes:
-    buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
-        for path, data in files.items():
-            info = tarfile.TarInfo(path)
-            info.size = len(data)
-            tf.addfile(info, io.BytesIO(data))
-    return buf.getvalue()
-
-
-async def _publish(client, service_id: str, files: dict[str, bytes]) -> None:
-    r = await client.post(f"/v1/services/{service_id}/versions", content=_tar(files), headers={"content-type": "application/gzip"})
-    assert r.status_code == 201, r.text
-
-
 def _blobs(root: Path) -> list[Path]:
     return [p for p in root.rglob("artifact-*") if p.is_file() and p.suffix != ".json"]
 
 
-async def test_switching_the_store_keeps_old_and_new_files_served(client, app, tmp_path: Path) -> None:
-    created = await client.post("/v1/services", json={"name": "switchme", "description": "artifact store switch"})
-    assert created.status_code == 201, created.text
-    service_id = created.json()["id"]
-    await _publish(client, service_id, {"index.html": b"<h1>one</h1>"})
+async def test_switching_the_store_keeps_old_and_new_bytes_readable(client, app, tmp_path: Path) -> None:
+    routing = await app.state.artifact_storage_registry.get_default()
+    v1 = await routing.put(data=b"<h1>one</h1>", mime_type="text/html", filename="index.html")
 
     r = await client.post(PROVIDERS, json={"id": "fs-switch", "provider": "filesystem", "config": {"root": str(tmp_path / "art")}})
     assert r.status_code == 201, r.text
@@ -60,22 +41,21 @@ async def test_switching_the_store_keeps_old_and_new_files_served(client, app, t
     assert r.status_code == 200, r.text
     assert _blobs(tmp_path / "art") == [], "the selection probe left nothing behind"
 
-    await _publish(client, service_id, {"index.html": b"<h1>two</h1>"})
+    routing = await app.state.artifact_storage_registry.get_default()
+    v2 = await routing.put(data=b"<h1>two</h1>", mime_type="text/html", filename="index.html")
 
     assert any(p.read_bytes() == b"<h1>two</h1>" for p in _blobs(tmp_path / "art"))
-    assert "two" in (await client.get("/svc/switchme/")).text
-    versions = (await client.get(f"/v1/services/{service_id}/versions")).json()["items"]
-    v1 = next(v for v in versions if v["version"] == 1)
-    assert (await client.post(f"/v1/services/{service_id}/_activate", json={"version_id": v1["id"]})).status_code == 200
-    assert "one" in (await client.get("/svc/switchme/")).text, "the file written before the switch is still read, from the database"
+    assert (await routing.get(v2)).data == b"<h1>two</h1>"
+    assert (await routing.get(v1)).data == b"<h1>one</h1>", "the bytes written before the switch are still read, from the database"
 
     held = await client.put(ACTIVE, json={"provider_id": "artifact-storage-default"})
     assert held.status_code == 200, held.text
     refused = await client.delete(f"{PROVIDERS}/fs-switch")
     assert refused.status_code == 409 and refused.json()["extensions"]["count"] == 1, refused.text
 
-    assert (await client.delete(f"/v1/services/{service_id}")).status_code == 204
-    assert _blobs(tmp_path / "art") == [], "deleting the service deleted its file from the store that held it"
+    await routing.delete(v2)
+    await routing.delete(v1)
+    assert _blobs(tmp_path / "art") == [], "deleting the bytes removed them from the store that held them"
     assert (await client.delete(f"{PROVIDERS}/fs-switch")).status_code == 204
 
 

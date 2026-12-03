@@ -55,7 +55,6 @@ SUBSYSTEM_DOCS = [
     "bootstrap-operator",
     "external-tools",
     "python-runner-toolset",
-    "services",
     "artifact-storage",
     "canvas",
 ]

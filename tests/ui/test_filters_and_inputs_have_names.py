@@ -23,7 +23,6 @@ SITES = [
     ("graphs.jsx", 'placeholder="Filter graphs"', 0, 'aria-label="Filter graphs"'),
     ("toolsets.jsx", 'placeholder="Filter toolsets"', 0, 'aria-label="Filter toolsets"'),
     ("toolsets.jsx", '<option value="">all kinds</option>', 0, 'aria-label="Filter by kind"'),
-    ("services.jsx", 'data-testid="services-filter"', 0, 'aria-label="Filter services"'),
     ("workspaces.jsx", 'placeholder="e.g. Investing research"', 0, 'aria-label="Workspace name"'),
     ("channels.jsx", 'placeholder="Filter channels"', 0, 'aria-label="Filter channels"'),
     ("channels.jsx", '<option value="">all providers</option>', 0, 'aria-label="Filter by provider"'),

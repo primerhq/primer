@@ -183,7 +183,7 @@ def render_frontmatter(spec: PageSpec) -> str:
 
 PLANNED_PATHS = frozenset({
     'approvals/decision-context', 'triggers/event-security',
-    'providers/speech', 'start-here/accounts-and-tokens', 'workspaces/services', 'sessions/operations', 'toolsets/mcp-exposure', 'toolsets/sign-in', 'graphs/ask-a-person', 'workspaces/write-safety',
+    'providers/speech', 'start-here/accounts-and-tokens', 'sessions/operations', 'toolsets/mcp-exposure', 'toolsets/sign-in', 'graphs/ask-a-person', 'workspaces/write-safety',
     "index",
     "agents", "agents/what-an-agent-is", "agents/create-and-edit", "agents/prompts-and-parts", "agents/tools-and-grants", "agents/invoke-an-agent", "agents/switch-and-binding", "agents/compaction", "agents/wiki-driven-agent",
     "sessions", "sessions/what-a-session-is", "sessions/start-a-session", "sessions/observe-a-session", "sessions/control-a-session", "sessions/messaging-other-sessions", "sessions/find-sessions",

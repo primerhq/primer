@@ -1,7 +1,6 @@
 """The canvas HTTP surface (pivot P5, Tasks 13 to 15; design 8.6).
 
-``canvas_public_router`` holds the routes the sandboxed frame loads, mounted OUTSIDE ``/v1`` with no auth dependency and never in WORKER or
-serve-only mode. The console's navigation of its ``<iframe>`` to ``/canvas/frame`` is same-site and carries the console's Lax session
+``canvas_public_router`` holds the routes the sandboxed frame loads, mounted OUTSIDE ``/v1`` with no auth dependency and never in WORKER mode. The console's navigation of its ``<iframe>`` to ``/canvas/frame`` is same-site and carries the console's Lax session
 cookie, which these routes ignore; the requests made FROM the frame (an opaque origin, by its sandbox), such as an Image loading a file URL,
 carry no cookie at all, so a file URL is its own credential:
 

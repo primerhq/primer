@@ -2,8 +2,8 @@
 
 Outside ``/v1`` and with no auth dependency: the console's navigation of its iframe here is same-site and carries the Lax session cookie,
 which the route ignores (the shell is the same for everyone), and the requests made from the sandboxed, opaque-origin frame carry none. It carries
-its own CSP, which is the canvas's only script control (audit G8-06, the lead's ruling 5 on S6), and it is never mounted in WORKER or
-serve-only mode (the lead's ruling 6 on S6).
+its own CSP, which is the canvas's only script control (audit G8-06, the lead's ruling 5 on S6), and it is never mounted in WORKER mode
+(the lead's ruling 6 on S6).
 """
 
 from __future__ import annotations
@@ -100,15 +100,6 @@ def test_a_worker_never_mounts_the_public_canvas_routes(monkeypatch):
         scheduler=SchedulerProviderConfig(provider=SchedulerProviderType.IN_MEMORY, config=InMemorySchedulerConfig()),
     ))
     assert not any(p.startswith("/canvas") for p in _paths(app))
-
-
-def test_a_serve_only_replica_never_mounts_the_public_canvas_routes(tmp_path, monkeypatch):
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("PRIMER_SERVE_ONLY", "1")
-    app = create_app(AppConfig())
-    paths = _paths(app)
-    assert any(p.startswith("/svc/") for p in paths), "the serve-only app was built"
-    assert not any(p.startswith("/canvas") for p in paths)
 
 
 async def test_an_install_without_the_frame_answers_404(raw_client, tmp_path, monkeypatch):

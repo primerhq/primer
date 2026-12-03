@@ -15,6 +15,7 @@ operation.
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 from typing import Any
 
@@ -195,35 +196,62 @@ async def test_dotted_but_not_dotdot_token_id_still_reaches_the_named_route(app)
 # --- Review round 1 part 2 (4.1 broke a documented tool) ------------------
 #
 # The first fix refused EVERY "/" in every path argument, which broke the
-# {path:path} parameter of /svc/{name}/{path:path}: its value is a whole
-# asset path and may lawfully contain "/". Parameters whose route convertor
-# is "path" now allow "/" between segments, while every segment must still
-# be non-empty and not "." or ".."; every other path parameter keeps the
-# single-segment rule.
+# multi-segment asset path the removed service serving route took
+# ({name}/{path:path}): its value is a whole asset path and may lawfully
+# contain "/". Parameters whose route convertor is "path" still allow "/"
+# between segments, while every segment must still be non-empty and not "."
+# or ".."; every other path parameter keeps the single-segment rule. The
+# probe route below declares the same {path:path} convertor, so the rule is
+# pinned on it.
+
+from fastapi import FastAPI
+
+from primer.api.route_tools import build_generated_route_toolsets, route_tool
+
+
+def _probe_app() -> FastAPI:
+    app = FastAPI()
+
+    @app.get("/v1/probe-svc/{name}/{path:path}")
+    @route_tool(resource_id="probe-svc", tool_id="serve")
+    async def probe_serve(name: str, path: str):
+        return {"name": name, "path": path}
+
+    build_generated_route_toolsets(app)
+    return app
+
+
+async def _probe_call(app: FastAPI, arguments: dict[str, Any]) -> tuple[BaseException | None, Any]:
+    """One generated route tool call on the probe app (same wrapper as _call)."""
+    provider = app.state.generated_route_toolsets.providers["probe_svc"]
+    try:
+        result = await provider.call(
+            tool_name="serve", arguments=arguments, ctx=_admin_ctx("call-review-4-1-serve")
+        )
+    except BaseException as exc:  # a refusal may raise; either way nothing must run
+        return exc, None
+    return None, result
 
 
 @pytest.mark.asyncio
-async def test_svc_serve_multi_segment_asset_paths_reach_the_named_route(app):
+async def test_multi_segment_asset_paths_reach_the_named_route():
     """``assets/main.js`` and ``a/b/c.css`` are legal {path:path} values:
-    the calls must NOT be refused and must land on the named svc_serve
-    operation (the 404 for a service that is not registered)."""
+    the calls must NOT be refused and must land on the named probe route
+    with the multi-segment value intact."""
+    app = _probe_app()
     for asset in ("assets/main.js", "a/b/c.css"):
-        raised, result = await _call(
-            app, "svc", "svc_serve", {"name": "demo", "path": asset},
-        )
+        raised, result = await _probe_call(app, {"name": "demo", "path": asset})
         assert raised is None, (
             f"path={asset!r} raised (the {{path:path}} convertor takes "
             f"whole segments): {raised!r}"
         )
-        assert result is not None and result.is_error, (
+        assert result is not None and not result.is_error, (
             f"path={asset!r} was not answered by the named route (result: {result!r})"
         )
-        # No service named "demo" is registered: the 404 body of the named
-        # route proves the request landed where the tool names it, with the
-        # multi-segment value intact.
-        assert "no such service" in result.output, (
-            f"path={asset!r} did not reach the named svc_serve route "
-            f"(result: {result!r})"
+        # The probe route echoes the value: the 200 body proves the request
+        # landed where the tool names it, with the multi-segment value intact.
+        assert json.loads(result.output)["path"] == asset, (
+            f"path={asset!r} did not reach the named route intact (result: {result!r})"
         )
         assert "route-tool-invalid-path-argument" not in result.output, (
             f"path={asset!r} was refused as an invalid path argument "
@@ -237,14 +265,13 @@ async def test_svc_serve_multi_segment_asset_paths_reach_the_named_route(app):
     ["a/../b", "./x", "a//b", "..", "a/b/../c"],
     ids=["dotdot-segment", "dot-segment", "empty-segment", "bare-dotdot", "dotdot-mid"],
 )
-async def test_svc_serve_dot_segments_are_refused(app, bad):
+async def test_dot_segments_are_refused(bad):
     """A {path:path} value may contain "/" but no segment may be empty,
     "." or ".." (URL normalisation would re-route the call at another
     operation or another asset): each is refused before any request is
     built."""
-    raised, result = await _call(
-        app, "svc", "svc_serve", {"name": "demo", "path": bad},
-    )
+    app = _probe_app()
+    raised, result = await _probe_call(app, {"name": "demo", "path": bad})
     assert raised is not None or (result is not None and result.is_error), (
         f"path={bad!r} was not refused before the request (raised: {raised!r}, "
         f"result: {result!r})"

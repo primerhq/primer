@@ -181,6 +181,9 @@ async def test_both_worlds_end_with_the_same_gates(tmp_path):
         sp, *_ = await _world(tmp_path, kind)
         try:
             rows = await all_storage_rows(sp.get_storage(ToolApprovalPolicy))
+            # The frozen migration m035 still seeds the removed system::publish_service policy on upgraded
+            # installs; the row is inert (no tool or startup check reads it), so it stays out of the pin.
+            rows = [p for p in rows if (p.toolset_id, p.tool_name) != ("system", "publish_service")]
             shapes[kind] = sorted((p.toolset_id, p.tool_name, p.enabled, p.approval.type.value) for p in rows)
             ids[kind] = {p.id for p in rows}
         finally:

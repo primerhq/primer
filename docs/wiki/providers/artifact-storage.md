@@ -1,13 +1,13 @@
 ---
 title: "Artifact storage"
-summary: "Admin: choose where message media and service files are stored, and probe a store before using it."
+summary: "Admin: choose where message media is stored, and probe a store before using it."
 audience: admin
 order: 6
 tools: [system__list_artifact_storage_providers, system__get_artifact_storage_provider, system__create_artifact_storage_provider, system__update_artifact_storage_provider, system__delete_artifact_storage_provider, system__find_artifact_storage_providers, system__test_artifact_storage_provider, system__get_active_artifact_store, system__set_active_artifact_store]
 related: [workspaces/what-a-workspace-is]
 ---
 ## What it is
-An `ArtifactStorageProvider` row is a store for message media and service bundle files. New files go to the active store. A file in a `filesystem` or `s3` store has a location record naming its store, and a read or a delete follows it, so it stays readable after a switch; a file with no record (any `db` file) is read from the database.
+An `ArtifactStorageProvider` row is a store for message media. New files go to the active store. A file in a `filesystem` or `s3` store has a location record naming its store, and a read or a delete follows it, so it stays readable after a switch; a file with no record (any `db` file) is read from the database.
 
 ## Concepts
 - `provider` is `db`, `filesystem` or `s3`, and `config` must match it. `db` has no fields: the bytes live in the deployment's own storage. `filesystem` takes a required `root` directory. `s3` takes a required `bucket` plus optional `prefix`, `endpoint_url`, `region`, `addressing_style` (`auto`, `path` or `virtual`) and `access_key` and `secret_key`, which come back masked on every read.

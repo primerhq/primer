@@ -77,9 +77,8 @@ class SessionFactoryDeps:
 
 # X3.8: graph_input arrives over the session-create body, which the body-cap
 # middleware admits up to the app's request-body cap (32 MiB by default). The
-# pre-check uses that cap as its instance bound (the same choice as the /svc
-# gateway's _ARGS_MAX_INSTANCE_BYTES), so a body the middleware admitted is
-# not refused here at the historical 1 MiB default.
+# pre-check uses that cap as its instance bound, so a body the middleware
+# admitted is not refused here at the historical 1 MiB default.
 _GRAPH_INPUT_MAX_INSTANCE_BYTES = 32 * 1024 * 1024
 
 # X3.8: the pre-check validates on its own small pool, not the interactive

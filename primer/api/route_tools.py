@@ -543,8 +543,7 @@ def _scoped_id(
 def _multi_segment_path_params(path: str) -> set[str]:
     """Wire names whose route convertor is ``path`` (Starlette's convertor
     that matches whole segments, written ``{param:path}`` in the route
-    template): their values may lawfully contain ``/`` -- e.g. the asset
-    path of ``/svc/{name}/{path:path}`` (review 4.1, round 2)."""
+    template): their values may lawfully contain ``/``."""
     return {
         name
         for name, convertor in re.findall(r"\{(\w+)(?::(\w+))?\}", path)

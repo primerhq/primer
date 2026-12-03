@@ -51,10 +51,6 @@ def _app(limits: RequestLimitsConfig) -> FastAPI:
     async def put_file(request: Request) -> dict:
         return {"n": len(await request.body())}
 
-    @app.post("/v1/services/{sid}/versions")
-    async def publish(request: Request) -> dict:
-        return {"n": len(await request.body())}
-
     return app
 
 
@@ -71,7 +67,6 @@ async def _draining_asgi_app(scope, receive, send) -> None:
 _LIMITS = RequestLimitsConfig(
     max_body_bytes=100,
     workspace_file_max_body_bytes=1000,
-    service_publish_max_body_bytes=500,
 )
 
 
@@ -125,19 +120,10 @@ async def test_the_workspace_file_put_has_its_own_cap() -> None:
     _assert_413(other, 100)
 
 
-async def test_the_service_publish_has_its_own_cap() -> None:
-    async with await _client(_app(_LIMITS)) as c:
-        ok = await c.post("/v1/services/s1/versions", content=b"x" * 400)
-        big = await c.post("/v1/services/s1/versions", content=b"x" * 501)
-    assert ok.status_code == 200, ok.text
-    _assert_413(big, 500)
-
-
 def test_the_defaults_are_sane_and_configurable(monkeypatch: pytest.MonkeyPatch) -> None:
     limits = AppConfig().limits
     assert limits.max_body_bytes == 32 * 1024 * 1024
     assert limits.workspace_file_max_body_bytes == 128 * 1024 * 1024
-    assert limits.service_publish_max_body_bytes == 128 * 1024 * 1024
     monkeypatch.setenv("PRIMER_LIMITS__MAX_BODY_BYTES", "1234")
     assert AppConfig().limits.max_body_bytes == 1234
 
@@ -195,11 +181,10 @@ def test_every_route_cap_applies_with_and_without_a_trailing_slash() -> None:
     from primer.api.config import RequestLimitsConfig
     from primer.api.middleware.body_limit import BodySizeLimitMiddleware, body_limit_options
 
-    limits = RequestLimitsConfig(max_body_bytes=10_000_000, workspace_file_max_body_bytes=9_000_000, service_publish_max_body_bytes=8_000_000)
+    limits = RequestLimitsConfig(max_body_bytes=10_000_000, workspace_file_max_body_bytes=9_000_000)
     mw = BodySizeLimitMiddleware(lambda *a: None, **body_limit_options(limits))
     for method, path in (
         ("PUT", "/v1/workspaces/w/files"),
-        ("POST", "/v1/services/s/versions"),
         ("POST", "/v1/workspaces/w/sessions/s/canvas/events"),
         ("POST", "/v1/workspaces/w/sessions/s/canvas/ops"),
     ):

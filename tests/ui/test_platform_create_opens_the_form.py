@@ -5,8 +5,8 @@ own filter, Refresh and "+ New toolset" over the card grid, and only a second pr
 button: a form directly (model profiles, workspaces, templates), a form stacked on the legacy table (agents, graphs, approval policies),
 and the legacy table first (the rest).
 
-Now toolsets, triggers and services host the entity's EXISTING create dialog (``TS_NewToolsetModal``, ``TR_CreateTriggerDialog``,
-``SV_ServiceModal``) on the Platform page itself, the way model profiles already do, and a created row lands on its detail overlay with the card grid refreshed behind it.
+Now toolsets and triggers host the entity's EXISTING create dialog (``TS_NewToolsetModal``, ``TR_CreateTriggerDialog``)
+on the Platform page itself, the way model profiles already do, and a created row lands on its detail overlay with the card grid refreshed behind it.
 
 The page table (``NV_PLAT_PAGES``) and the hand-off (``NV_createdRow``) are plain JS with no JSX, so they run here in MiniRacer against
 the real source. ``EXPECTED_CREATE`` is the whole IA in one place: each later surface moves from the "legacy list" group into
@@ -26,7 +26,6 @@ UI = ROOT / "ui"
 PLAT = (UI / "components" / "console" / "nv-platform.jsx").read_text(encoding="utf-8")
 TOOLSETS = (UI / "components" / "toolsets.jsx").read_text(encoding="utf-8")
 TRIGGERS = (UI / "components" / "triggers.jsx").read_text(encoding="utf-8")
-SERVICES = (UI / "components" / "services.jsx").read_text(encoding="utf-8")
 
 # What each page's create does: ("modal", kind) hosts a form on the page; ("overlay", name, section) opens a management overlay.
 EXPECTED_CREATE = {
@@ -35,7 +34,6 @@ EXPECTED_CREATE = {
     "profiles": ("modal", "profile"),
     "toolsets": ("modal", "toolset"),
     "triggers": ("modal", "trigger"),
-    "services": ("modal", "service"),
     "collections": ("modal", "collection"),
     "channels": ("modal", "channel"),
     "harnesses": ("modal", "harness"),
@@ -104,7 +102,7 @@ def test_the_table_covers_every_page_that_has_a_new_button() -> None:
     assert with_button == set(EXPECTED_CREATE), "a page gained or lost a New button without saying what it opens here"
 
 
-@pytest.mark.parametrize("nav", ["toolsets", "triggers", "services"])
+@pytest.mark.parametrize("nav", ["toolsets", "triggers"])
 def test_a_created_row_refreshes_the_cards_and_opens_its_detail(nav: str) -> None:
     ctx = _ctx()
     ctx.eval("function refetch() { refetched++; }")
@@ -129,14 +127,12 @@ def test_a_created_row_without_an_id_only_refreshes_the_cards() -> None:
 def test_the_platform_page_hosts_the_existing_dialogs() -> None:
     assert "window.TS_NewToolsetModal = TS_NewToolsetModal;" in TOOLSETS, "the toolset dialog must be reachable from the Platform page"
     assert "window.TR_CreateTriggerDialog = TR_CreateTriggerDialog;" in TRIGGERS
-    assert "window.SV_ServiceModal = SV_ServiceModal;" in SERVICES
     # The host components render the entity page's own dialog, unchanged.
     # Each host is bounded at its own closing brace and each mount at its own `) : null}`: a fixed-size window ran from one mount into the next, so the
     # next mount's lines could satisfy this one's assertions (found on the harness mounts in review of #528).
     for host_name, dialog in (
         ("NV_ToolsetCreateHost", "window.TS_NewToolsetModal"),
         ("NV_TriggerCreateHost", "window.TR_CreateTriggerDialog"),
-        ("NV_ServiceCreateHost", "window.SV_ServiceModal"),
     ):
         host = re.search(r"function " + host_name + r"\([\s\S]*?\n\}\n", PLAT)
         assert host and dialog in host.group(0), f"{host_name} must render the entity page's own dialog, unchanged"
@@ -144,7 +140,6 @@ def test_the_platform_page_hosts_the_existing_dialogs() -> None:
     for kind, host, nav in (
         ("toolset", "NV_ToolsetCreateHost", "toolsets"),
         ("trigger", "NV_TriggerCreateHost", "triggers"),
-        ("service", "NV_ServiceCreateHost", "services"),
     ):
         shown = re.search(r"modal\.kind === \"" + kind + r"\" \? \([\s\S]*?\) : null\}", PLAT)
         assert shown and f"<{host}" in shown.group(0), kind

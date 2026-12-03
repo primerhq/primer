@@ -77,7 +77,7 @@ For S3 instead, use provider=s3 and its current config: bucket and optional pref
 
 Require both actual new bytes and old bytes to read back byte-for-byte. The active pointer chooses new writes; it does not migrate historical bytes. Existing artifact locations retain their provider. A probe or a successful selection alone does not prove this behavior or mounts across all worker pods.
 
-Use the normal attachment/media flow or the human [service publication surface](not-agent-callable) to publish and read a small disposable artifact before and after the switch. Record actual content/digests and verify the old artifact after selecting the new provider, then the new artifact after restoring the original provider. There is no generic artifact-upload tool promised here. Do not manufacture an unlisted endpoint or inspect the database to infer success.
+Send one small disposable attachment through the deployment's inbound media flow before and after the switch (a channel attachment; there is no generic artifact-upload tool promised here) and record its actual content/digest. The property to verify is read routing, not the write path: the pre-switch bytes must still read back from the store that holds them after the switch, and the post-switch bytes must read from the new store after restoring the original provider. Do not manufacture an unlisted endpoint or inspect the database to infer success.
 
 For deliberate rollback select the original provider_id recorded in Preconditions. The worked original is the default DB provider; use the actual captured id on a real deployment.
 
@@ -85,7 +85,7 @@ For deliberate rollback select the original provider_id recorded in Precondition
 {"tool": "system__set_active_artifact_store", "arguments": {"provider_id": "artifact-storage-default"}}
 ```
 
-Delete the sample through the surface that owns its bytes, verify those bytes are gone, then use [`system__delete_artifact_storage_provider`](reference/tools/system/delete_artifact_storage_provider) only on the owned inactive provider. Read/list must no longer contain it. Preserve the reserved DB provider, original active selection, unrelated artifacts and default workspace.
+Once the sample's bytes are no longer needed, use [`system__delete_artifact_storage_provider`](reference/tools/system/delete_artifact_storage_provider) only on the owned inactive provider. A store that still references bytes is refused with artifact_provider_holds_artifacts; read/list must no longer contain the deleted row. Preserve the reserved DB provider, original active selection, unrelated artifacts and default workspace.
 
 ```json
 {"tool": "system__delete_artifact_storage_provider", "arguments": {"id": "team-artifacts"}}

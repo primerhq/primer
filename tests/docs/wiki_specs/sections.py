@@ -61,7 +61,7 @@ SPECS = (
     PageSpec("not-agent-callable", "Human and deployment boundaries",
              "Human sign-in, decisions, secrets and deployment steps that a discovered operation does not replace.",
              "section", 160,
-             must=("Speech:", "Services:", "API tokens", "MCP exposure:", "Single sign-on:", "Event subscriptions:", "Secrets:", "approve"),
+             must=("Speech:", "API tokens", "MCP exposure:", "Single sign-on:", "Event subscriptions:", "Secrets:", "approve"),
              max_chars=12000),
     PageSpec("cookbook", "Cookbook",
              "End-to-end recipes in call_tool form, from running one session to running a task through prime.",

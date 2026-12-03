@@ -727,7 +727,7 @@ def test_the_sections_are_the_available_navs_in_the_order_of_the_grammar(app) ->
     _real_pages(app)
     app.mount("PlatformHost", "{ initial: null }")
     shown = _ids(app, "nv-mob-plat-nav:")
-    assert shown == ["providers", "profiles", "agents", "graphs", "toolsets", "tools", "collections", "triggers", "channels", "harnesses", "services", "approvals"]
+    assert shown == ["providers", "profiles", "agents", "graphs", "toolsets", "tools", "collections", "triggers", "channels", "harnesses", "approvals"]
     app.js(LOAD_BOTH + " MR.rerender();")
     every = app.data("SH_VIEWS.platform")
     assert _ids(app, "nv-mob-plat-nav:") == every, "with both custom pages loaded, every nav of the grammar is a section, in the grammar's order"

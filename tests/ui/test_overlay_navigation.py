@@ -75,7 +75,6 @@ LIST_TARGETS = [
     ("toolsets", {"name": "platform", "nav": "toolsets", "sub": None}),
     ("triggers", {"name": "platform", "nav": "triggers", "sub": None}),
     ("harnesses", {"name": "platform", "nav": "harnesses", "sub": None}),
-    ("services", {"name": "platform", "nav": "services", "sub": None}),
     ("approvals", {"name": "platform", "nav": "approvals", "sub": None}),
     ("workspaces", {"name": "studio", "nav": None, "sub": None}),
 ]
@@ -98,7 +97,6 @@ def test_record_and_tab_paths_still_open_the_overlay():
     assert navigate({"name": "graphs", "id": "g1"}, "/graphs/g2") == [["open", "graphs", None, "g2"]]
     assert navigate({"name": "toolsets", "id": "t1"}, "/toolsets/t1", {"tab": "tools"}) == [["open", "toolsets", "tools", "t1"]]
     assert navigate({"name": "agents", "id": "a1"}, "/agents?tab=tools") == [["open", "agents", "tools", "a1"]]
-    assert navigate({"name": "services", "id": "s1"}, "/services/s1?tab=versions") == [["open", "services", "versions", "s1"]]
 
 
 def test_a_tab_on_a_list_path_is_not_a_list_close():
@@ -427,7 +425,7 @@ function __stub(name) {
     return React.createElement("div", { "data-testid": "stub:" + name });
   };
 }
-["AgentDetail", "GraphDetail", "ToolsetDetail", "TR_TriggersPage", "HarnessesPage", "SV_ServicesPage", "ProviderCatalog", "WT_TemplateOverlay", "WorkspaceProviderDetail", "WorkspaceDetail", "ApprovalsPage", "CollectionsPage"].forEach(function (n) {
+["AgentDetail", "GraphDetail", "ToolsetDetail", "TR_TriggersPage", "HarnessesPage", "ProviderCatalog", "WT_TemplateOverlay", "WorkspaceProviderDetail", "WorkspaceDetail", "ApprovalsPage", "CollectionsPage"].forEach(function (n) {
   window[n] = __stub(n);
 });
 window.AP_PolicyDetail = function (props) { window.__apProps = props; return React.createElement("div", { "data-testid": "stub:policy" }); };
@@ -622,7 +620,6 @@ def test_the_bypass_wrappers_are_on_the_overlay_layer_above_the_topbar(host, ove
 
 TRIGGERS_SRC = (UI / "components" / "triggers.jsx").read_text(encoding="utf-8")
 HARNESSES_SRC = (UI / "components" / "harnesses.jsx").read_text(encoding="utf-8")
-SERVICES_SRC = (UI / "components" / "services.jsx").read_text(encoding="utf-8")
 
 
 def _slice_statement(src: str, start: str, end: str, after: str | None = None) -> str:
@@ -721,23 +718,6 @@ def test_a_deleted_outbound_harness_says_deleted():
     assert _uninstall("outbound")[0][1]["title"] == "Harness deleted"
 
 
-def test_a_deleted_service_toasts_before_the_page_leaves():
-    src = _slice_statement(SERVICES_SRC, "  const doDelete = async () => {", "\n  };", after="function SV_ServiceDetail(")
-    calls = _run_delete(
-        src,
-        " doDelete();",
-        setup=(
-            " var serviceId = 'sv-1'; var svc = { name: 'report' }; var setError = noop; var setConfirmDelete = noop;"
-            " var SV_extractError = function (e) { return e; };"
-        ),
-    )
-    assert calls == [
-        ["apiFetch", "DELETE", "/services/sv-1"],
-        ["toastPush", {"kind": "warning", "title": "Service deleted", "detail": "report"}],
-        ["navigate", "/services"],
-    ]
-
-
 # ---------------------------------------------------------------------------
 # No bare list path is left that opens a list overlay without being named
 # ---------------------------------------------------------------------------
@@ -772,7 +752,7 @@ def test_every_literal_list_navigation_in_the_pages_is_redirected_or_listed():
                 found.setdefault(target, set()).add(path.name)
     # "workspaces/templates" left this list with the old template detail page (Plan 08 Task 15), whose delete was the one page that navigated there;
     # a pasted /workspaces/templates still closes to the templates page (test_a_workspace_template_returns_to_the_real_list_that_is_available).
-    known = {"agents", "graphs", "toolsets", "triggers", "harnesses", "services", "workspaces", "workspaces/providers", "providers"}
+    known = {"agents", "graphs", "toolsets", "triggers", "harnesses", "workspaces", "workspaces/providers", "providers"}
     assert "workspaces/templates" not in found, "no page navigates to the gone template list"
     assert known <= set(found), f"the scan no longer finds the pages' navigations (missing {sorted(known - set(found))}); fix the pattern, not the table"
     unnamed = {t: sorted(files) for t, files in found.items() if t not in table and t not in NOT_YET_REDIRECTED}

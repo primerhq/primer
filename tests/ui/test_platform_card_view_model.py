@@ -42,8 +42,8 @@ def card(ctx, nav: str, row: str):
 
 
 def test_the_table_is_read_from_the_source() -> None:
-    # 11 generic pages: Workspaces and Workspace templates left the table (Platform revamp Plan 01 Task 7, design 14.1 and 14.2); templates is a custom page now.
-    assert len(NAVS) >= 11 and {"profiles", "agents", "tools", "approvals"} <= set(NAVS)
+    # 10 generic pages: Workspaces, Workspace templates and Services left the table (Platform revamp Plan 01 Task 7, design 14.1 and 14.2); templates is a custom page now.
+    assert len(NAVS) >= 10 and {"profiles", "agents", "tools", "approvals"} <= set(NAVS)
     assert not {"workspaces", "templates"} & set(NAVS)
 
 
@@ -92,9 +92,6 @@ def test_old_chips_become_badges_or_status(page_ctx) -> None:
     ("agents", '{ id: "a" }', None),
     ("channels", '{ id: "c", status: "ok" }', {"label": "ok", "tone": "ok"}),
     ("channels", '{ id: "c", status: "error" }', {"label": "error", "tone": "warn"}),
-    ("services", '{ id: "s", state: "running" }', {"label": "running", "tone": "ok"}),
-    ("services", '{ id: "s", state: "stopped" }', {"label": "stopped", "tone": "muted"}),
-    ("services", '{ id: "s" }', None),
     # The normal state says nothing: only a disabled policy carries a pill (unslop task 4)
     ("approvals", '{ id: "p", enabled: true }', None),
     ("approvals", '{ id: "p", enabled: false }', {"label": "disabled", "tone": "muted"}),
@@ -129,7 +126,7 @@ def test_agents_and_graphs_carry_their_type_icon(page_ctx) -> None:
     assert graph["icon"] == {"path": page_ctx.eval("NV_PLAT_ICONS.graphs")}
     # The pages without a kind-drawing icon give every card the page's one glyph; a null path
     # suppresses the tile instead of repeating the glyph (unslop task 4)
-    for nav in ("tools", "collections", "triggers", "channels", "harnesses", "services", "approvals"):
+    for nav in ("tools", "collections", "triggers", "channels", "harnesses", "approvals"):
         assert card(page_ctx, nav, '{ id: "c" }')["icon"] == {"path": None}, nav
     # Platform revamp Plan 03, Task 4: a profile's card draws its kind's icon (a single profile's chip, an aggregate's link), so the profiles page is no
     # longer the example of the default (tests/ui/test_llm_profiles_page.py pins the two paths). The icons are kind-drawing, so they stay; the tone is gone

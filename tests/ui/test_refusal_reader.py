@@ -1,7 +1,7 @@
 """ONE reader for a refused write (ticket 01a11cd1-7aaf), and the two refusals it makes readable (admin review ADM-12 and ADM-20).
 
-Seven components each read a failed write out of the RFC 7807 envelope their own way (``MC_extractError``, ``AT_extractError``, ``ADM_extractError``,
-``SSO_extractError``, ``SV_extractError``, ``LA_extractError`` and the trigger dialogs' own reader), and they disagreed: the trigger reader knew the auth gate puts its code in ``extensions.error`` and (then)
+Six components each read a failed write out of the RFC 7807 envelope their own way (``MC_extractError``, ``AT_extractError``, ``ADM_extractError``,
+``SSO_extractError``, ``LA_extractError`` and the trigger dialogs' own reader), and they disagreed: the trigger reader knew the auth gate puts its code in ``extensions.error`` and (then)
 sent the code itself as the ``detail`` with no message, the others printed the gate's bare ``auth_required`` as the message, and ``SSO_extractError`` still looked for the code in a ``detail`` object
 that the handler never sends (so its code was always null). ``window.primerApi.readRefusal`` (``ui/foundation/api.js``, next to ``ApiError``) is the one
 reader: ``{code, field, sentence, message}``.
@@ -272,14 +272,13 @@ def test_a_duplicate_is_said_in_plain_words_and_other_sentences_are_left_alone(d
     assert _read(_context(), env)["message"] == message
 
 
-# ---- the seven readers are the one reader -----------------------------------------------------------------------------------------------------------------
+# ---- the six readers are the one reader --------------------------------------------------------------------------------------------------------------------------------
 
 _EXTRACTORS = [
     ("components/mcp.jsx", "MC_extractError"),
     ("components/api_tokens.jsx", "AT_extractError"),
     ("components/admin_users.jsx", "ADM_extractError"),
     ("components/sso_admin.jsx", "SSO_extractError"),
-    ("components/services.jsx", "SV_extractError"),
     ("components/linked_accounts.jsx", "LA_extractError"),
 ]
 
@@ -609,8 +608,8 @@ def test_no_banner_title_in_any_component_composes_a_code() -> None:
     assert not offenders, "a title puts the code in the banner title (the message carries it when there is no sentence):\n" + "\n".join(offenders)
 
 
-@pytest.mark.parametrize(("path", "name"), [("components/services.jsx", "SV_extractError"), ("components/linked_accounts.jsx", "LA_extractError")])
-def test_the_two_copies_the_first_scan_missed_are_wrappers_over_the_reader(path: str, name: str) -> None:
+@pytest.mark.parametrize(("path", "name"), [("components/linked_accounts.jsx", "LA_extractError")])
+def test_the_copy_the_first_scan_missed_is_a_wrapper_over_the_reader(path: str, name: str) -> None:
     source = _function(path, name)
 
     assert "window.primerApi.readRefusal(" in source and len(source.splitlines()) <= 4, source
