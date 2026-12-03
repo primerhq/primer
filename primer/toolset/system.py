@@ -1690,44 +1690,7 @@ def build_system_toolset(
         make_tool(
             id="ask_user",
             toolset_id=toolset_id,
-            purpose=(
-                "Ask the human operator a question and pause the agent's "
-                "turn until they answer; returns ``{response: <any>}`` "
-                "(or ``{timed_out}`` / ``{cancelled}``). Pass ``choices`` "
-                "(1..20 options with unique labels) to make it multiple "
-                "choice: ``multiple`` lets the operator pick any number, "
-                "and ``allow_other`` (default true) adds a write-your-own "
-                "option; the reply is then "
-                "``{response: {choices: [<label>, ...], other: <text> | "
-                "null}}``. Rich or custom interfaces belong on the canvas "
-                "(``canvas_apply`` + ``canvas_wait``), not here."
-            ),
-            when=(
-                "Use when you genuinely need human input (clarification, "
-                "approval, a choice the agent cannot make autonomously); "
-                "not for status updates, and not for waiting a fixed "
-                "duration (use ``sleep``)."
-            ),
             args_schema=_AskUserArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={"prompt": "Proceed with deploy?"},
-                    returns="operator's typed reply",
-                    note="yielding; worker released",
-                ),
-                ToolExample(
-                    args={
-                        "prompt": "Which colour for the banner?",
-                        "choices": [
-                            {"label": "Blue"},
-                            {"label": "Green", "description": "matches the site"},
-                        ],
-                        "multiple": False,
-                    },
-                    returns='{"response": {"choices": ["Green"], "other": null}}',
-                    note="yielding; the operator picks a label or writes their own",
-                ),
-            ],
             yields=True,
             # Declared, not the fail-closed admin default: the tool manager's RBAC floor refused it to every user-role run (pivot P1).
             required_role="user",
@@ -1736,7 +1699,6 @@ def build_system_toolset(
     )
 
     # ---- wait_for_event (yielding; parks on the platform event log) --
-    from primer.events.visibility import user_safe_kinds
     from primer.toolset.events_wait import (
         _WaitForEventArgs,
         make_wait_for_event_handler,
@@ -1746,52 +1708,7 @@ def build_system_toolset(
         make_tool(
             id="wait_for_event",
             toolset_id=toolset_id,
-            purpose=(
-                "Pause this turn until a platform event matching the "
-                "filter occurs; returns ``{event: <envelope>}`` (or "
-                "``{timed_out}`` / ``{cancelled}``)."
-            ),
-            when=(
-                "Use when you need to react to something happening on "
-                "the platform - a document pushed to a collection, an "
-                "agent created, a session ending - instead of polling. "
-                "Pass event-type globs plus optional field matchers / "
-                "rego expr; workspace sessions only. A run whose "
-                "principal is not an admin may wait only on the kinds "
-                "the event feed shows a non-admin ("
-                # Generated from the feed's own rule (primer.events.visibility), so this cannot drift from it.
-                + ", ".join(f"``{kind}``" for kind in user_safe_kinds())
-                + "); any other kind, or a glob that could match one, "
-                "is refused with ``type=forbidden``, and so is an ``expr`` "
-                "or a ``regex`` field matcher from such a run (``eq`` and "
-                "``prefix`` matchers stay open); such a run's wait on "
-                "``canvas.*`` must also name its own workspace or session "
-                "with an ``eq`` matcher on ``workspace_id`` or ``session_id``, "
-                "and may not match on a ``canvas.event``'s ``value`` or "
-                "``data`` (what the user entered) or on the whole ``payload``. "
-                "A ``canvas.event`` wakes every run without its ``value`` and "
-                "``data``: read a session's own input with the canvas tools. "
-                "Every expr is limited to "
-                "the event document: a reference to the ``opa`` package is "
-                "refused for every principal; put needed configuration into "
-                "the event data first."
-            ),
             args_schema=_WaitForEventArgs.model_json_schema(),
-            examples=[
-                # A wait any run may make: session.ended is a kind the event feed shows a non-admin (ticket 01a16ddb, ruling 6).
-                ToolExample(
-                    args={
-                        "event_types": ["session.ended"],
-                        "fields": [{
-                            "path": "session_id",
-                            "op": "eq", "value": "sess-3f9a1c8d2b7e",
-                        }],
-                        "timeout_seconds": 1800,
-                    },
-                    returns="``{event: {...}}`` when that session ends",
-                    note="yielding; worker released",
-                ),
-            ],
             yields=True,
             requires_workspace=True,
             # Declared, not the fail-closed admin default (pivot P1). A run whose principal is not an admin waits only on the kinds

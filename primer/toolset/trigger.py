@@ -482,71 +482,24 @@ TOOL_DELETE_SUB = make_tool(
     required_role="user",
 )
 
+# The two subscribe tools park a workspace session, so they live in the
+# ``workspace_ext`` toolset, not the trigger one: the descriptor is built here
+# (the handler factories and resume hook stay in this module) under the
+# literal id because importing the constant from
+# ``primer.toolset.workspace_ext`` would be a cycle (it imports this module
+# for TOOL_SUBSCRIBE). ``workspace_ext`` re-homes them onto its own handlers.
 TOOL_SUBSCRIBE = make_tool(
     id="subscribe_to_trigger",
-    toolset_id=TRIGGER_TOOLSET_ID,
-    purpose=(
-        "Park the calling session until ``trigger_id`` next fires, then "
-        "resume with the fire context as the tool result."
-    ),
-    when=(
-        "Use when the current session should wait for a trigger to fire "
-        "before continuing. With no session to park (a chat) it returns "
-        "``type=unsupported-surface``. Validates the trigger exists and is "
-        "enabled, otherwise returns ``type=trigger_not_found_or_disabled``. "
-        "Persists a one-shot ``parked_session`` Subscription bound to the "
-        "caller's (session_id, tool_call_id); the matching dispatcher "
-        "deletes the row after delivering the resume payload. The call "
-        "answers ``{ok, fire_context, payload}`` on the fire, "
-        "``{timed_out: true, elapsed_seconds, trigger_id}`` at the global "
-        "yield cap and ``{cancelled: true, cancel_reason}`` on a cancel."
-    ),
+    toolset_id="workspace_ext",
     args_schema=_SubscribeArgs.model_json_schema(),
-    examples=[
-        ToolExample(
-            args={"trigger_id": "trg-1"},
-            returns="{ok, fire_context, payload} on the next fire",
-            note="yielding: parks the session until the trigger fires",
-        ),
-    ],
     yields=True,
     required_role="user",
 )
 
 TOOL_SUBSCRIBE_CHANNEL = make_tool(
     id="subscribe_to_channel_event",
-    toolset_id=TRIGGER_TOOLSET_ID,
-    purpose=(
-        "Park the calling session until a matching channel event fires the "
-        "given channel trigger, then resume with the event in the tool result."
-    ),
-    when=(
-        "Use when a workflow should wait for a specific channel event (e.g. a "
-        "slash command in a watched room) before continuing. With no "
-        "session to park (a chat) it returns ``type=unsupported-surface``. "
-        "Validates the trigger exists, is enabled, and is a channel-kind "
-        "trigger, else returns ``type=trigger_not_found_or_disabled``. "
-        "Persists a one-shot parked_session subscription carrying the "
-        "matcher; the channel dispatch loop resumes the session only on a "
-        "matching event. The call answers ``{ok, fire_context, payload}`` "
-        "on that event (the event is ``fire_context.event``), "
-        "``{timed_out: true, elapsed_seconds, trigger_id}`` at the global "
-        "yield cap and ``{cancelled: true, cancel_reason}`` on a cancel."
-    ),
+    toolset_id="workspace_ext",
     args_schema=_SubscribeChannelArgs.model_json_schema(),
-    examples=[
-        ToolExample(
-            args={
-                "trigger_id": "trg-ch-1",
-                "event_matcher": {
-                    "event_type": "command.invoked",
-                    "command_name": "approve",
-                },
-            },
-            returns="{ok, fire_context: {event, ...}, payload} on the next matching event",
-            note="yielding: parks the session until a matching channel event",
-        ),
-    ],
     yields=True,
     required_role="user",
 )

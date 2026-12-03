@@ -26,12 +26,11 @@ from primer.storage.sqlite import SqliteStorageProvider
 from primer.toolset.core_kit import CORE_KIT_TOOLS
 from primer.toolset.tool_catalog import collect_tool_entries
 
-# Pinned at implementation (head of feat/tools-universal-m5):
-# measured meta_bytes = 1316, kit_bytes = 6447. Re-measured after
-# ask_user gained choices, multiple and allow_other: kit_bytes = 8722
-# (meta_bytes unchanged).
+# Pinned at implementation (head of docs/tool-docs-b2; the five kit tools'
+# registry docs landed in the sessions and conversation batch):
+# measured meta_bytes = 1316, kit_bytes = 8305.
 META_BUDGET = 1792  # ceil(1316 * 1.2 / 256) * 256
-KIT_BUDGET = 10496  # ceil(8722 * 1.2 / 256) * 256
+KIT_BUDGET = 9984  # ceil(8305 * 1.2 / 256) * 256
 KIT_FLOOR = 2048
 META_TOOL_NAMES = ("list_tools", "find_tools", "call_tool")
 
@@ -103,11 +102,9 @@ def test_generated_route_tools_never_enter_the_core_kit(kit_entries) -> None:
         scoped_id for scoped_id, entry in kit_entries.items()
         if entry.tool.operation is not None
     }
-    # 231: 258 after the console-only skips (the eight console-only routes
-    # left the agent catalogue as tool-surface skips), 247 after the
-    # services removal, 241 after the memory removal, 231 after the
-    # harnesses removal.
-    assert len(generated_ids) == 231
+    # 258: the eight console-only routes left the agent catalogue (the
+    # tool-surface skips), so they no longer generate route tools here.
+    assert len(generated_ids) == 258
     assert set(CORE_KIT_TOOLS).isdisjoint(generated_ids)
     for factory in SEEDED_AGENT_FACTORIES.values():
         assert set(factory("p").tools).isdisjoint(generated_ids)

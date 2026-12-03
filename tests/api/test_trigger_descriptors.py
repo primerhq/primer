@@ -66,14 +66,18 @@ async def test_list_names_all_four_kinds_for_its_kind_filter(app):
 
 
 async def test_wait_for_event_shows_a_wait_a_run_that_is_not_an_admins_may_make(app, tmp_path):
-    """The example is a real wait for a user-role run: the handler takes it (it parks) instead of answering ``forbidden``."""
+    """The examples are real waits for a user-role run: each success example parks instead of answering ``forbidden``; the error example is refused with the error it shows."""
     tool = await _tool(app.state.system_toolset, "wait_for_event")
     handler = make_wait_for_event_handler(app.state.storage_provider)
+    user_ctx = ToolContext(tool_call_id="call-1", session_id="sess-3f9a1c8d2b7e", workspace_id="ws-1", initiated_by=USER)
     for example in tool.examples:
+        if (example.returns or "").startswith("error "):
+            result = await handler(example.args, ctx=user_ctx)
+            assert result.is_error, result.output
+            assert json.loads(result.output)["type"] == example.returns.split(":", 1)[0].removeprefix("error "), result.output
+            continue
         assert all(user_safe_glob(glob) for glob in example.args["event_types"]), example.args
-        result = await handler(
-            example.args, ctx=ToolContext(tool_call_id="call-1", session_id="sess-3f9a1c8d2b7e", workspace_id="ws-1", initiated_by=USER),
-        )
+        result = await handler(example.args, ctx=user_ctx)
         assert isinstance(result, Yielded), result.output
     described = _WaitForEventArgs.model_json_schema()["properties"]["event_types"]["description"]
     shown = re.findall(r'\["([^"\]]+)"\]', described)
