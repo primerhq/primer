@@ -177,6 +177,7 @@ def _make_lifespan(config: AppConfig):
         artifact_storage_registry = ArtifactStorageRegistry(
             storage=_asp_storage,
             storage_provider=storage_provider,
+            secret_provider=secret_provider,
         )
         app.state.artifact_storage_registry = artifact_storage_registry
         await seed_default_artifact_provider(_asp_storage)
@@ -220,6 +221,7 @@ def _make_lifespan(config: AppConfig):
             storage_provider=storage_provider,
             event_bus=getattr(app.state, "event_bus", None),
             artifact_registry=artifact_storage_registry,
+            secret_provider=secret_provider,
         )
         channel_dispatcher = ChannelDispatcher(registry=channel_registry)
         app.state.channel_inbox = channel_inbox
@@ -279,6 +281,7 @@ def _make_lifespan(config: AppConfig):
                 workspace_registry=workspace_registry,
             ),
             trace_llm_io=config.observability.trace_llm_io,
+            secret_provider=secret_provider,
         )
         system_toolset = build_system_toolset(
             storage_provider=storage_provider,
@@ -331,6 +334,7 @@ def _make_lifespan(config: AppConfig):
         web_search_registry = WebSearchRegistry(
             storage=storage_provider.get_storage(WebSearchProvider),
             factory=default_web_search_factory,
+            secret_provider=secret_provider,
         )
         web_search_service = WebSearchService(
             registry=web_search_registry,
@@ -352,6 +356,7 @@ def _make_lifespan(config: AppConfig):
         web_fetch_registry = WebFetchRegistry(
             storage=storage_provider.get_storage(WebFetchProvider),
             factory=default_web_fetch_factory,
+            secret_provider=secret_provider,
         )
         web_fetch_service = WebFetchService(
             registry=web_fetch_registry,

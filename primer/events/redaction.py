@@ -117,10 +117,21 @@ def _mask_value(value: Any) -> Any:
     return MASK
 
 
+def _mask_inflight(text: str) -> str:
+    """Mask the values a secret resolution put in flight (spec 2.2), in the
+    events mask: the console shows one redaction shape. Runs before the URL
+    leaf handling so a value inside a URL is never handed to the URL
+    redactor in the clear. A no-op outside a resolution."""
+    from primer.secret.placeholders import mask_values
+
+    return mask_values(text, mask=MASK)
+
+
 def redact_payload(payload: Any) -> Any:
     """Deep-copy ``payload`` with every sensitive field masked, and the password of every string leaf that is a URL with userinfo
     (a provider's ``config.url``: :func:`primer.common.url_userinfo.mask_userinfo`, the same helper the served row uses) and the userinfo of a credentialed URL
-    inside a longer text (:func:`primer.common.log.redact_url_secrets`, which also masks the URL query secrets it knows)."""
+    inside a longer text (:func:`primer.common.log.redact_url_secrets`, which also masks the URL query secrets it knows), and every in-flight
+    secret value masked wherever a string leaf holds it (spec 2.2)."""
     if isinstance(payload, dict):
         return {
             k: _mask_value(v) if _is_sensitive_key(str(k)) else redact_payload(v)
@@ -128,8 +139,10 @@ def redact_payload(payload: Any) -> Any:
         }
     if isinstance(payload, list):
         return [redact_payload(v) for v in payload]
-    if isinstance(payload, str) and "://" in payload and "@" in payload:
-        return _redact_leaf(payload)
+    if isinstance(payload, str):
+        payload = _mask_inflight(payload)
+        if "://" in payload and "@" in payload:
+            return _redact_leaf(payload)
     return payload
 
 

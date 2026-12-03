@@ -32,9 +32,11 @@ from primer.model.provider import (
     LLMProviderType,
     Toolset,
 )
+from primer.secret.placeholders import resolve_row
 
 
 if TYPE_CHECKING:
+    from primer.int.secret_provider import SecretProvider
     from primer.int.storage_provider import StorageProvider
     from primer.llm.aggregated import AggregatedLLM
     from primer.toolset.oauth.service import ToolsetOAuthService
@@ -502,9 +504,11 @@ class ProviderRegistry:
         rate_limiter: RateLimiter | None = None,
         trace_llm_io: bool = False,
         retire_idle_seconds: float = RETIRE_IDLE_SECONDS,
+        secret_provider: "SecretProvider | None" = None,
     ) -> None:
         self._sp = storage_provider
         self._rate_limiter: RateLimiter | None = rate_limiter
+        self._secret_provider = secret_provider
         self._trace_llm_io = trace_llm_io
         self._llm_factory = llm_factory or _build_default_llm_factory(
             rate_limiter=rate_limiter,
@@ -739,6 +743,12 @@ class ProviderRegistry:
                 self._retirement.retire(adapter, f"{kind} {key}")
             return adapter
 
+    @property
+    def secret_provider(self) -> "SecretProvider | None":
+        """The secret provider built credentials resolve against (spec 2.4).
+        The tool manager reads it for run-time argument resolution."""
+        return self._secret_provider
+
     async def get_llm(self, provider_id: str) -> LLM:
         async def build() -> LLM:
             row = await self._sp.get_storage(LLMProvider).get(provider_id)
@@ -746,6 +756,11 @@ class ProviderRegistry:
                 raise NotFoundError(
                     f"LLMProvider {provider_id!r} does not exist"
                 )
+            # Spec 2.4: a credential field may hold ${secret:NAME}; the build
+            # is the process's one moment of knowing the value.
+            row = await resolve_row(
+                row, self._secret_provider, site=f"llm provider {provider_id!r}"
+            )
             return self._retirement.track(self._llm_factory(row))
 
         return await self._cached("llm", self._llm_cache, provider_id, build, retire_uncached=True)
@@ -808,6 +823,10 @@ class ProviderRegistry:
                 raise NotFoundError(
                     f"EmbeddingProvider {provider_id!r} does not exist"
                 )
+            row = await resolve_row(
+                row, self._secret_provider,
+                site=f"embedding provider {provider_id!r}",
+            )
             return self._retirement.track(self._embedder_factory(row))
 
         return await self._cached("embedder", self._embedder_cache, provider_id, build, retire_uncached=True)
@@ -819,6 +838,10 @@ class ProviderRegistry:
                 raise NotFoundError(
                     f"CrossEncoderProvider {provider_id!r} does not exist"
                 )
+            row = await resolve_row(
+                row, self._secret_provider,
+                site=f"cross-encoder provider {provider_id!r}",
+            )
             return self._retirement.track(self._cross_encoder_factory(row))
 
         return await self._cached("cross_encoder", self._cross_encoder_cache, provider_id, build, retire_uncached=True)
@@ -850,6 +873,11 @@ class ProviderRegistry:
                 raise NotFoundError(
                     f"Toolset {toolset_id!r} does not exist"
                 )
+            # Spec 2.4: MCP header/env and OAuth client_secret values may
+            # hold ${secret:NAME}; resolved before the provider is built.
+            row = await resolve_row(
+                row, self._secret_provider, site=f"toolset {toolset_id!r}"
+            )
             return self._toolset_factory(row)
 
         return await self._cached("toolset", self._toolset_cache, toolset_id, build)

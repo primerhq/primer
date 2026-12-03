@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING
 
 from primer.artifact.routing import RoutingArtifactStorage
 from primer.int.coordinator import InvalidationTopic
+from primer.secret.placeholders import resolve_row
 
 # Reserved id of the auto-seeded default provider (the DB backend), so chat
 # media works with zero operator configuration. Re-exported: it is defined in
@@ -38,6 +39,7 @@ from primer.artifact.factory import DEFAULT_ARTIFACT_PROVIDER_ID
 if TYPE_CHECKING:
     from primer.int.artifact_storage import ArtifactStorage
     from primer.int.coordinator import InvalidationBus, InvalidationSubscription
+    from primer.int.secret_provider import SecretProvider
     from primer.int.storage import Storage
     from primer.int.storage_provider import StorageProvider
     from primer.model.provider import ArtifactStorageProvider
@@ -56,11 +58,13 @@ class ArtifactStorageRegistry:
         storage_provider: "StorageProvider",
         default_provider_id: str = DEFAULT_ARTIFACT_PROVIDER_ID,
         factory: "Callable[[ArtifactStorageProvider, StorageProvider], ArtifactStorage] | None" = None,
+        secret_provider: "SecretProvider | None" = None,
     ) -> None:
         self._storage = storage
         self._storage_provider = storage_provider
         self._default_provider_id = default_provider_id
         self._factory = factory or _default_factory
+        self._secret_provider = secret_provider
         self._instances: dict[str, "ArtifactStorage"] = {}
         self._lock = asyncio.Lock()
         self._routing: RoutingArtifactStorage | None = None
@@ -102,6 +106,13 @@ class ArtifactStorageRegistry:
             raise NotFoundError(
                 f"ArtifactStorageProvider {provider_id!r} does not exist"
             )
+        # Spec 2.4: the provider's credential fields (an s3 secret key, a db
+        # password) may hold ${secret:NAME}; the build is the process's one
+        # moment of knowing the value.
+        row = await resolve_row(
+            row, self._secret_provider,
+            site=f"artifact storage provider {provider_id!r}",
+        )
         provider = self._factory(row, self._storage_provider)
         await provider.initialize()
 

@@ -82,6 +82,7 @@ from primer.api.deps import (
     get_storage_provider,
 )
 from primer.model.except_ import ConflictError
+from primer.secret.placeholders import resolve_row
 from primer.trigger.dispatch import fire_trigger
 from primer.trigger.fire_id import make_fire_id
 from primer.trigger.hold import HOLD_MAX_SECONDS, HeldFire, fire_and_hold
@@ -613,6 +614,13 @@ async def receive_webhook(
             status_code=500,
             detail={"code": "internal_error", "message": "Internal error"},
         )
+    # Spec 2.4: the trigger's hmac_secret may be ${secret:NAME}; the verify
+    # below is the process's one moment of knowing the value. A name the
+    # process may not use fails closed (503), before any signature compare.
+    trigger = await resolve_row(
+        trigger, getattr(request.app.state, "secret_provider", None),
+        site="trigger webhook",
+    )
 
     # Enabled check
     if not trigger.enabled:

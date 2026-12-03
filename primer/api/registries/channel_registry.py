@@ -21,10 +21,12 @@ from primer.storage.q import Q
 from primer.model.except_ import NotFoundError
 from primer.model.storage import CursorPage, OffsetPage
 from primer.int.coordinator import InvalidationTopic
+from primer.secret.placeholders import resolve_row
 
 
 if TYPE_CHECKING:
     from primer.int.coordinator import InvalidationBus, InvalidationSubscription
+    from primer.int.secret_provider import SecretProvider
     from primer.channel.inbox import ChannelInbox
     from primer.channel.reply_binding import ReplyBinding
 
@@ -48,6 +50,7 @@ class ChannelRegistry:
         workspace_registry: object | None = None,
         scheduler: object | None = None,
         owns_inbound: bool = True,
+        secret_provider: "SecretProvider | None" = None,
     ) -> None:
         self._channels = channel_storage
         #: False in a worker-only process (W7): its adapters take outbound-only connections (no poller, gateway or
@@ -61,6 +64,7 @@ class ChannelRegistry:
         self._artifact_registry = artifact_registry
         self._workspace_registry = workspace_registry
         self._scheduler = scheduler
+        self._secret_provider = secret_provider
         self._stt_registry: object | None = None
         self._adapters: dict[str, ChannelAdapter] = {}
         self._lock = asyncio.Lock()
@@ -123,6 +127,13 @@ class ChannelRegistry:
         for cid, (_, old) in list(self._rows.items()):
             if old.id == provider.id and old.config != provider.config:
                 await self._close_locked(cid)
+        # Spec 2.4: a channel token (bot/app token, signing secret) may hold
+        # ${secret:NAME}; the adapter build is the process's one moment of
+        # knowing the value.
+        channel = await resolve_row(channel, self._secret_provider, site="channel")
+        provider = await resolve_row(
+            provider, self._secret_provider, site="channel provider"
+        )
         adapter = await build_adapter(
             provider, channel, self._inbox, storage_provider=self._storage_provider,
             event_bus=self._event_bus, claim_engine=self._claim_engine,

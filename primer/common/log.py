@@ -182,10 +182,41 @@ class _UrlSecretFilter(logging.Filter):
         # Filters run outside Handler.handleError's guard: nothing in here
         # may raise into the caller of logger.info().
         try:
+            self._mask_secret_values(record)
             self._redact(record)
         except Exception:  # noqa: BLE001 - never break the caller's log call
             pass
         return True
+
+    def _mask_secret_values(self, record: logging.LogRecord) -> None:
+        """Mask the values a secret resolution put in flight (spec 2.2),
+        wherever the record carries them: the message, string extras, format
+        args and the traceback text. A no-op outside a resolution."""
+        from primer.secret.placeholders import mask_values
+
+        if isinstance(record.msg, str):
+            record.msg = mask_values(record.msg)
+        for key, value in list(record.__dict__.items()):
+            # '_'-prefixed attributes are private to a handler or library
+            # and never emitted by _JsonFormatter.
+            if (
+                key in _RESERVED_RECORD_ATTRS
+                or key.startswith("_")
+                or not isinstance(value, str)
+            ):
+                continue
+            record.__dict__[key] = mask_values(value)
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                mask_values(a) if isinstance(a, str) else a for a in record.args
+            )
+        elif isinstance(record.args, dict):
+            record.args = {
+                k: mask_values(v) if isinstance(v, str) else v
+                for k, v in record.args.items()
+            }
+        if record.exc_text:
+            record.exc_text = mask_values(record.exc_text)
 
     def _redact(self, record: logging.LogRecord) -> None:
         if isinstance(record.msg, str):
@@ -227,6 +258,11 @@ class _UrlSecretFilter(logging.Filter):
             )
         if record.exc_text:
             record.exc_text = redact_credentials(record.exc_text)
+            # exc_text is formatted here from exc_info, after _mask_secret_values
+            # ran: an in-flight value in the traceback text is masked now.
+            from primer.secret.placeholders import mask_values
+
+            record.exc_text = mask_values(record.exc_text)
 
 
 _URL_SECRET_FILTER = _UrlSecretFilter()
