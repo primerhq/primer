@@ -64,6 +64,15 @@ class SyncReport:
         self.deleted: list[str] = []
         self.skipped: list[str] = []
 
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "commit": self.commit,
+            "created": list(self.created),
+            "updated": list(self.updated),
+            "deleted": list(self.deleted),
+            "skipped": list(self.skipped),
+        }
+
 
 class PushReport:
     """What one push did (spec 3.4). ``commit`` is the sha that landed (None when there was nothing to push);
@@ -76,10 +85,39 @@ class PushReport:
         self.pr: dict[str, str] | None = None
         self.manual: str | None = None
 
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "commit": self.commit,
+            "branch": self.branch,
+            "pr": self.pr,
+            "manual": self.manual,
+        }
+
 
 def default_cache_root() -> Path:
     """The per-collection git cache under the server's data dir (spec 3.2): one directory per collection id."""
     return Path("~/.primer").expanduser() / "git-collections"
+
+
+# Per-collection in-process sync lock (brief ruling 2): a manual sync (POST /sync) and a scheduled
+# sync (the COLLECTION_SYNC worker) of one collection serialize on it; a second sync while one runs
+# answers 409.
+# ponytail: the lock is in-process only. Two worker processes are not serialized here; the scheduled
+# path is single-flight through its lease, so the disclosed gap is a cross-process manual + scheduled
+# race of the same collection (one process's manual sync vs another process's scheduled sync).
+_sync_locks: dict[str, asyncio.Lock] = {}
+
+
+def get_sync_lock(collection_id: str) -> asyncio.Lock:
+    """The collection's in-process sync lock, created on first use.
+
+    Atomic in asyncio: there is no await between the get and the set, so two coroutines cannot mint
+    two different locks for one collection id.
+    """
+    lock = _sync_locks.get(collection_id)
+    if lock is None:
+        lock = _sync_locks[collection_id] = asyncio.Lock()
+    return lock
 
 
 @dataclass
@@ -681,4 +719,4 @@ class GitCollectionSyncer:
             )
 
 
-__all__ = ["GitCollectionSyncer", "PushReport", "SyncReport", "default_cache_root"]
+__all__ = ["GitCollectionSyncer", "PushReport", "SyncReport", "default_cache_root", "get_sync_lock"]

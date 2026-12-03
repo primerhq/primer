@@ -146,6 +146,33 @@ def check_collection_next_fire(entity: Collection, existing: Collection | None =
             "next_fire_at is the git source's sync schedule and is armed by the platform; create the collection without it",
             code=NEXT_FIRE_AT_PROTECTED,
         )
+
+
+def arm_collection_next_fire(entity: Collection, existing: Collection | None = None) -> None:
+    """Arm ``next_fire_at`` from the schedule (brief ruling 3), the platform's own write: now plus the period when the
+    schedule is set or changed, null when it is removed or the source dropped, and the existing pointer preserved when
+    the schedule is unchanged (the whole-row PUT would otherwise null a platform-armed pointer). ``existing`` is the
+    prior row on an update, None on a create.
+    """
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    new_src = entity.source
+    if existing is None:  # create: arm from the create body's schedule, if any
+        if new_src is not None and new_src.refresh_minutes is not None:
+            entity.next_fire_at = now + timedelta(minutes=new_src.refresh_minutes)
+        else:
+            entity.next_fire_at = None
+        return
+    old_src = existing.source
+    old_refresh = old_src.refresh_minutes if old_src is not None else None
+    new_refresh = new_src.refresh_minutes if new_src is not None else None
+    if new_src is None or new_refresh is None:
+        entity.next_fire_at = None  # the source or its schedule went away
+    elif new_refresh != old_refresh:
+        entity.next_fire_at = now + timedelta(minutes=new_refresh)
+    else:
+        entity.next_fire_at = existing.next_fire_at  # same schedule: keep the armed pointer
 #: The search block's lifecycle fields: the platform writes them, so a body's copy never counts as a change.
 _SEARCH_LIFECYCLE = {"state", "error"}
 
@@ -199,6 +226,7 @@ __all__ = [
     "RESERVED_COLLECTION_ID_PREFIX",
     "SYSTEM_FLAG_PROTECTED",
     "check_collection_id",
+    "arm_collection_next_fire",
     "check_collection_next_fire",
     "check_collection_search_unchanged",
     "check_collection_search_use",

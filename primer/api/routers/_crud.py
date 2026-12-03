@@ -111,10 +111,12 @@ def _compose(
     return _composed
 
 
-# Callback signature: ``(entity_id, request) -> None``. The Request is
+# Callback signature: ``(entity_id, request) -> row | None``. The Request is
 # threaded through so callbacks can reach ``request.app.state`` for
-# the per-request ProviderRegistry / SemanticSearchRegistry.
-_OnMutateHook = Callable[[str, Request], Awaitable[None]] | None
+# the per-request ProviderRegistry / SemanticSearchRegistry. A create hook may
+# return a refreshed row (the route then responds with it); None keeps the
+# created row.
+_OnMutateHook = Callable[[str, Request], Awaitable[Any]] | None
 
 # Pre-write hook signature: ``(entity, request) -> None``.
 # Called BEFORE the storage write so the hook can raise HTTPException
@@ -475,7 +477,12 @@ def make_crud_router(
                 await on_pre_create(entity, request)
             created = await storage.create(entity)
             if on_create is not None:
-                await on_create(created.id, request)
+                # A hook may return a refreshed row (a create that runs an inline side
+                # effect and wants the response to carry the post-hook state); None keeps
+                # the created row.
+                refreshed = await on_create(created.id, request)
+                if refreshed is not None:
+                    created = refreshed
             return created
 
         _scoped_create.__annotations__["entity"] = model_cls
@@ -658,7 +665,12 @@ def make_crud_router(
                 await on_pre_create(entity, request)
             created = await storage.create(entity)
             if on_create is not None:
-                await on_create(created.id, request)
+                # A hook may return a refreshed row (a create that runs an inline side
+                # effect and wants the response to carry the post-hook state); None keeps
+                # the created row.
+                refreshed = await on_create(created.id, request)
+                if refreshed is not None:
+                    created = refreshed
             return created
 
         # `from __future__ import annotations` turned ``entity``'s annotation
