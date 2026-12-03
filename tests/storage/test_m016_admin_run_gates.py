@@ -25,6 +25,11 @@ from primer.toolset.admin_gates import ADMIN_GATES, HOST_CODE_TOOLSET_POLICY, HO
 
 _REGO = "package primer.tool_approval\ndefault required := false\n"
 
+# The frozen m016 step still seeds these harness lifecycle gates (inert rows on an upgraded install; a fresh
+# install baselines past the migration). The live ADMIN_GATES lost them with the harnesses removal, so the two
+# table comparisons below subtract them instead of asserting the tables are equal.
+_REMOVED_WITH_HARNESSES = {("harness", "harness__install"), ("harness", "harness__sync"), ("harness", "harness__uninstall")}
+
 
 @pytest_asyncio.fixture
 async def sp(tmp_path: Path) -> AsyncIterator[SqliteStorageProvider]:
@@ -66,7 +71,7 @@ async def test_an_untouched_install_gets_the_shipped_gate_on_every_admin_tier_wr
     }
     # Beyond M016: the exact three M033 writes.
     assert set(ADMIN_GATES) - set(legacy) == set(INTERNAL_COLLECTIONS_WRITES)
-    assert set(rows) == set(expected)
+    assert set(rows) - {default_policy_id(t, n) for t, n in _REMOVED_WITH_HARNESSES} == set(expected)
     for policy_id, (toolset_id, tool_name, shipped) in expected.items():
         row = rows[policy_id]
         assert (row.toolset_id, row.tool_name, row.enabled) == (toolset_id, tool_name, True)
@@ -136,7 +141,7 @@ def test_the_frozen_table_is_the_live_one_today():
     legacy = {key: shipped for key, shipped in ADMIN_GATES.items() if key not in INTERNAL_COLLECTIONS_WRITES}
     frozen = {(t, n): approval for t, n, approval in m016._GATES}
     live = {(t, frozen_name(t, n)): shipped for (t, n), shipped in legacy.items()}
-    assert set(frozen) == set(live)
+    assert set(frozen) - _REMOVED_WITH_HARNESSES == set(live)
     # Beyond M016: the exact three M033 writes.
     assert set(ADMIN_GATES) - set(legacy) == set(INTERNAL_COLLECTIONS_WRITES)
     assert all(frozen[key] == shipped.model_dump(mode="json") for key, shipped in live.items())

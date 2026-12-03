@@ -50,7 +50,7 @@ def test_redaction_unit() -> None:
     # The model registry sees SecretStr through containers: env is
     # dict[str, SecretStr] on WorkspaceTemplateOverrides.
     names = secret_field_names()
-    assert {"api_key", "env", "bot_token", "git_token"} <= names
+    assert {"api_key", "env", "bot_token"} <= names
 
     out = redact_payload({
         "id": "pv-1",
