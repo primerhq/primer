@@ -87,13 +87,13 @@ async def test_a_kind_whose_queue_drained_returns_to_zero():
 async def test_queued_and_active_are_set_per_kind_from_the_rows():
     rows = [
         {"kind": "session", "queued": 3, "active": 2},
-        {"kind": "harness", "queued": 0, "active": 4},
+        {"kind": "trigger", "queued": 0, "active": 4},
     ]
 
     await phases.sample_claim_gauges_once(_Engine(rows))
 
     assert (_queued("session"), _active("session")) == (3.0, 2.0)
-    assert (_queued("harness"), _active("harness")) == (0.0, 4.0)
+    assert (_queued("trigger"), _active("trigger")) == (0.0, 4.0)
 
 
 @pytest.mark.asyncio
