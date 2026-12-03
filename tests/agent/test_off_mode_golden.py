@@ -35,6 +35,11 @@ History of the fixture (``captured_from`` is the ``primer/`` tree hash it was ca
    moved, the fixed overhead grew by 85 tokens (the markers' figures moved with it), one kept tail shrank by 340 chars (four chars
    per token) and the persisted marker lines followed (turns 1 to 6; the scenario is untouched). Call 0 has no tool dump (the
    summariser call), so its digest below did not move; turn 1's moved with its calls.
+11. re-captured for the files-and-workspaces registry docs (description batch 1): the workspaces toolset's 36 tools (including
+   the three creation tools' pinned provider notes) plus the workspace, workspaces_api, workspace_providers, workspace_templates,
+   workspace_access, workspace_events, client and system-knowledge toolsets now carry their registry docs, so every turn's tool
+   dumps grew and the markers' figures moved with it (turns 1 to 6; the scenario is untouched). Call 0 has no tool dump (the
+   summariser call), so its digest below did not move; turn 1's moved with its calls.
 
 ``tests/_support/off_golden.py`` runs one scripted session through every path the budget work
 touches (tier 1 pruning, tier 2 summarising, the overflow replay, steers deferred during a
@@ -73,7 +78,9 @@ FIXTURE = Path(__file__).parent / "fixtures" / "off_mode_golden.json"
 # (messages.0001.jsonl ...), so the system message of every call is 210 characters longer (1539 -> 1749); the capture's reason is on the fixture's `recaptures`.
 # Moved with the tier-1 recency window: turn 1 is now tier 2 after the window (its four newest results are kept whole), so the unit
 # is the summarised turn and the first call is its summariser call; see the fixture's recaptures.
-TURN_1_SHA256 = "4b58b4375bda527c1fb8a56d21ab54e024e3483599d472b977ded7d199d2f0cb"
+# Moved with the files-and-workspaces registry docs (description batch 1): the workspaces toolset dump now carries the full
+# registry descriptions, so turn 1's unit moved with its calls (call 0 did not; see the fixture's recaptures).
+TURN_1_SHA256 = "8a81fe41ab28cd1c695b8cf76a89f4901d8cd6ffc8a1152032e29d70c45a7a12"
 CALL_0_SHA256 = "5c638ff787aca185b5d51d3bfcc9bf1f3b5d9935a526ebf7545aa1d4a4d3c3b1"
 
 

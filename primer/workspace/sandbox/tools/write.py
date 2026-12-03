@@ -8,7 +8,6 @@ from typing import ClassVar
 from pydantic import BaseModel
 
 from primer.int.sandbox import Sandbox
-from primer.model.chat import ToolExample
 from primer.model.except_ import BadRequestError, ConflictError
 from primer.workspace.local.tools.write import WriteArgs, _diff_stat
 from primer.workspace.sandbox.tools._common import resolve_sandbox_path
@@ -20,23 +19,6 @@ class SandboxWrite(WorkspaceTool):
 
     id: ClassVar[str] = "write"
     interruptible: ClassVar[bool] = False   # a cancelled await cannot undo a write already sent: it would only drop the real result
-    description: ClassVar[str] = (
-        "Create or replace a file. Refuses to overwrite a file you "
-        "haven't read this session unless force=True is set.\n\n"
-        "Use when creating or replacing a whole file; not for changing "
-        "part of a file (use ``edit``)."
-    )
-    examples: ClassVar[list[ToolExample]] = [
-        ToolExample(
-            args={"path": "notes.txt", "content": "hello"},
-            returns="file written",
-        ),
-        ToolExample(
-            args={"path": "a.py", "content": "x = 1", "force": True},
-            returns="overwrites unread file",
-            note="force bypasses the read-before-write guard",
-        ),
-    ]
 
     def __init__(self, sandbox: Sandbox, *, workspace_root: str) -> None:
         self._sandbox = sandbox

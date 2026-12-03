@@ -24,11 +24,6 @@ _PAIRS = [
 ]
 
 
-def test_local_tools_have_examples():
-    for local, _ in _PAIRS:
-        assert local.examples, f"{local.id}: no examples ClassVar"
-
-
 def test_local_descriptors_conform():
     for local, _ in _PAIRS:
         inst = local.__new__(local)  # parameters() is pure
@@ -38,8 +33,12 @@ def test_local_descriptors_conform():
 
 def test_local_and_sandbox_twins_match():
     # Drift guard: an agent must see identical guidance for the same tool id
-    # regardless of workspace backend.
+    # regardless of workspace backend. Both backends build their descriptor
+    # through the same registry resolution, so compare what the agent reads:
+    # the rendered description and the examples.
     for local, sandbox in _PAIRS:
         assert local.id == sandbox.id
-        assert local.description == sandbox.description, f"{local.id}: description drift"
-        assert local.examples == sandbox.examples, f"{local.id}: examples drift"
+        a = _workspace_tool_descriptor(local.__new__(local), scoped_id=f"workspace__{local.id}")
+        b = _workspace_tool_descriptor(sandbox.__new__(sandbox), scoped_id=f"workspace__{sandbox.id}")
+        assert a.description == b.description, f"{local.id}: description drift"
+        assert a.examples == b.examples, f"{local.id}: examples drift"

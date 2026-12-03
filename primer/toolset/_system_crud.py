@@ -2715,36 +2715,7 @@ def _document_extras(
         make_tool(
             id="get_document_content",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose="Fetch a document's text content by path, or a line window of it.",
-            when=(
-                "Use when you need the raw body of a document addressed by "
-                "``(collection_id, path)``; the body is read from the content "
-                "store. Returns ``type=not-found`` if no document lives at "
-                "that path. ``offset`` (0-indexed, the ``workspace__read`` "
-                "meaning) and ``limit`` return a line window; ``pattern`` "
-                "keeps only the window's matching lines. Nothing set returns "
-                "the whole body as ``content`` alone; anything set adds "
-                "``total_lines``, ``start_line``, ``end_line`` (1-indexed) "
-                "and ``truncated``, and ``pattern`` also adds ``matches`` "
-                "(the window's matching lines with their line numbers, at "
-                "most 500). An invalid or over-budget pattern is a bad "
-                "request."
-            ),
             args_schema=_GetDocumentArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={"collection_id": "kb-1", "path": "concepts/slo.md"},
-                    returns="``{id, collection_id, path, title, content}``",
-                ),
-                ToolExample(
-                    args={"collection_id": "kb-1", "path": "concepts/slo.md", "offset": 5, "limit": 10, "pattern": "SLO"},
-                    returns=(
-                        "the lines 6-15 as ``content`` (only the ones matching "
-                        "SLO), plus total_lines, start_line, end_line, "
-                        "truncated and the matching lines in matches"
-                    ),
-                ),
-            ],
             required_role="user",
         ),
         _get_content,

@@ -13,11 +13,6 @@ from tests.toolset._desc_conformance import assert_tool_conforms
 _CLASSES = [SandboxLs, SandboxRead, SandboxWrite, SandboxEdit, SandboxGlob, SandboxGrep, SandboxExec]
 
 
-def test_sandbox_tool_classes_have_examples():
-    for cls in _CLASSES:
-        assert cls.examples, f"{cls.id}: no examples ClassVar"
-
-
 def test_workspace_descriptors_conform():
     for cls in _CLASSES:
         inst = cls.__new__(cls)  # parameters() is pure; skip __init__

@@ -171,12 +171,14 @@ class WorkspaceTool(ABC):
     id: ClassVar[str]
     """Short, stable, LLM-facing tool name."""
 
-    description: ClassVar[str]
-    """Long-form markdown description loaded into the agent's system
-    prompt; tells the model when and how to use the tool."""
+    description: ClassVar[str] = ""
+    """Long-form description, used only as the fallback for the tools whose
+    description the registry (``primer.toolset.tool_docs``) does not own yet;
+    a documented tool carries no text here (one source per tool)."""
 
     examples: ClassVar[list["ToolExample"]] = []
-    """Structured worked examples rendered into the LLM-facing description."""
+    """Structured worked examples rendered into the LLM-facing description;
+    empty for a documented tool (the registry doc owns its examples)."""
 
     requires_workspace_context: ClassVar[bool] = True
     """When True, the runtime refuses to dispatch this tool unless the

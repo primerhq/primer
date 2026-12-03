@@ -21,7 +21,6 @@ from primer.common.user_regex import (
     UserRegexTimeout,
     compile_user_regex,
 )
-from primer.model.chat import ToolExample
 from primer.model.except_ import BadRequestError, NotFoundError
 from primer.workspace.tool import ToolCallContext, ToolResult, WorkspaceTool
 from primer.workspace.local.tools._common import (
@@ -96,21 +95,6 @@ class Read(WorkspaceTool):
     self_bounded: ClassVar[bool] = True
 
     id: ClassVar[str] = "read"
-    description: ClassVar[str] = (
-        "Read a file with offset+limit pagination; output prefixes each "
-        "line with its number, and binary files return a summary. "
-        "``pattern`` keeps only the window's lines that match it.\n\n"
-        "Use when you need the contents of a known file path; not for "
-        "finding files (use ``glob``) or searching contents (use "
-        "``grep``)."
-    )
-    examples: ClassVar[list[ToolExample]] = [
-        ToolExample(args={"path": "README.md"}, returns="numbered lines 1..N"),
-        ToolExample(
-            args={"path": "src/big.py", "offset": 100, "limit": 50},
-            returns="lines 101-150",
-        ),
-    ]
 
     def __init__(self, workspace_root: Path) -> None:
         self._root = Path(workspace_root)
