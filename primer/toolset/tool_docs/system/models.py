@@ -133,12 +133,15 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns=_PAGE_RETURNS,
         errors=(
-            ToolErrorDoc(type="bad-request", meaning="offset and cursor supplied together"),
+            ToolErrorDoc(
+                type="bad-request",
+                meaning="offset and cursor supplied together, or a bad order_by direction",
+            ),
             ToolErrorDoc(
                 type="validation-error",
                 meaning=(
-                    "limit outside 1 to 200, or a cursor that does not belong "
-                    "to this request"
+                    "limit outside 1 to 200, an order_by that names a secret "
+                    "field, or a cursor that does not belong to this request"
                 ),
             ),
             ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
@@ -292,15 +295,22 @@ DOCS: dict[str, ToolDoc] = {
         when=(
             "Use when you need the model names the upstream currently offers "
             "for a stored provider, to register them as new model profiles. "
-            "Not for the model names already registered (the generated "
+            "The probe outcome is also stamped onto the row's last_probe_at, "
+            "last_probe_ok and last_error. Not for the model names already "
+            "registered (the generated "
             "llm_providers__get_llm_provider_models tool lists the stored "
             "model-profile rows; the difference between the two answers is "
             "what a discovery can turn into new profiles). Not for the stored "
             "config row (use get_llm_provider). Admin role."
         ),
-        returns="{models: [model names]}.",
+        returns=(
+            "{models: [{name, context_length?}]}; the agent-runtime "
+            "providers (claude_code, codex, antigravity) also answer a "
+            "runtime object."
+        ),
         errors=(
             ToolErrorDoc(type="not-found", meaning="no provider row with that id"),
+            ToolErrorDoc(type="validation-error", meaning="provider_id is missing or empty"),
             ToolErrorDoc(
                 type="provider-error",
                 meaning="the upstream failed or refused the model listing",
@@ -309,7 +319,10 @@ DOCS: dict[str, ToolDoc] = {
         examples=(
             ToolExample(
                 args={"provider_id": "anthropic-1"},
-                returns='{"models": ["claude-sonnet-4-6", "claude-opus-4-1", ...]}',
+                returns=(
+                    '{"models": [{"name": "claude-sonnet-4-6", '
+                    '"context_length": 200000}, ...]}'
+                ),
             ),
             ToolExample(
                 args={"provider_id": "no-such-1"},
@@ -424,10 +437,16 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns=_PAGE_RETURNS,
         errors=(
-            ToolErrorDoc(type="bad-request", meaning="offset and cursor supplied together"),
+            ToolErrorDoc(
+                type="bad-request",
+                meaning="offset and cursor supplied together, or a bad order_by direction",
+            ),
             ToolErrorDoc(
                 type="validation-error",
-                meaning="limit outside 1 to 200, or a cursor that does not belong to this request",
+                meaning=(
+                    "limit outside 1 to 200, an order_by that names a secret "
+                    "field, or a cursor that does not belong to this request"
+                ),
             ),
             ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
         ),
@@ -646,22 +665,24 @@ DOCS: dict[str, ToolDoc] = {
     ),
     "fetch_embedding_provider_models": ToolDoc(
         purpose=(
-            "Fetch the live model list a stored embedding provider reports "
-            "from its server."
+            "List the model names registered on a stored embedding "
+            "provider, from its row."
         ),
         when=(
-            "Use when you need the model names the server currently exposes "
-            "for a stored provider. Not for the stored allowlist (the models "
-            "field on the row, read with get_embedding_provider), not for the "
-            "draft stage before the row exists (use test_embedding_provider). "
-            "Admin role."
+            "Use when you need the models this provider embeds with; they "
+            "are the names registered on the row, read with no network "
+            "call. For a live list from the upstream, use the generated "
+            "embedding_providers__discover_embedding_models tool, fed the "
+            "row's provider and config. Not for the draft stage before the "
+            "row exists (use test_embedding_provider). Admin role."
         ),
-        returns="{models: [names]}.",
+        returns="{models: [names]}: the model names stored on the row's models field.",
         errors=(
             ToolErrorDoc(type="not-found", meaning="no provider row with that id"),
+            ToolErrorDoc(type="validation-error", meaning="provider_id is missing or empty"),
             ToolErrorDoc(
                 type="provider-error",
-                meaning="the upstream failed, or the provider kind has no model listing",
+                meaning="an internal failure while reading the row",
             ),
         ),
         examples=(
@@ -778,10 +799,16 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns=_PAGE_RETURNS,
         errors=(
-            ToolErrorDoc(type="bad-request", meaning="offset and cursor supplied together"),
+            ToolErrorDoc(
+                type="bad-request",
+                meaning="offset and cursor supplied together, or a bad order_by direction",
+            ),
             ToolErrorDoc(
                 type="validation-error",
-                meaning="limit outside 1 to 200, or a cursor that does not belong to this request",
+                meaning=(
+                    "limit outside 1 to 200, an order_by that names a secret "
+                    "field, or a cursor that does not belong to this request"
+                ),
             ),
             ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
         ),
@@ -989,22 +1016,23 @@ DOCS: dict[str, ToolDoc] = {
     ),
     "fetch_cross_encoder_provider_models": ToolDoc(
         purpose=(
-            "Fetch the live model list a stored cross-encoder provider reports "
-            "from the Hugging Face Hub."
+            "List the model names registered on a stored cross-encoder "
+            "provider, from its row."
         ),
         when=(
-            "Use when you need the model names the provider currently serves "
-            "for reranking. Not for the stored model list (the models field on "
-            "the row, read with get_cross_encoder_provider), not for the draft "
-            "stage before the row exists (use test_cross_encoder_provider). "
-            "Admin role."
+            "Use when you need the models this provider reranks with; they "
+            "are the names registered on the row, read with no network "
+            "call (there is no live-list probe for this kind). Not for the "
+            "draft stage before the row exists (use "
+            "test_cross_encoder_provider). Admin role."
         ),
-        returns="{models: [names]}.",
+        returns="{models: [names]}: the model names stored on the row's models field.",
         errors=(
             ToolErrorDoc(type="not-found", meaning="no provider row with that id"),
+            ToolErrorDoc(type="validation-error", meaning="provider_id is missing or empty"),
             ToolErrorDoc(
                 type="provider-error",
-                meaning="the Hub failed, or the provider kind has no model listing",
+                meaning="an internal failure while reading the row",
             ),
         ),
         examples=(
@@ -1133,10 +1161,16 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns=_PAGE_RETURNS,
         errors=(
-            ToolErrorDoc(type="bad-request", meaning="offset and cursor supplied together"),
+            ToolErrorDoc(
+                type="bad-request",
+                meaning="offset and cursor supplied together, or a bad order_by direction",
+            ),
             ToolErrorDoc(
                 type="validation-error",
-                meaning="limit outside 1 to 200, or a cursor that does not belong to this request",
+                meaning=(
+                    "limit outside 1 to 200, an order_by that names a secret "
+                    "field, or a cursor that does not belong to this request"
+                ),
             ),
             ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
         ),
@@ -1438,10 +1472,16 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns=_PAGE_RETURNS,
         errors=(
-            ToolErrorDoc(type="bad-request", meaning="offset and cursor supplied together"),
+            ToolErrorDoc(
+                type="bad-request",
+                meaning="offset and cursor supplied together, or a bad order_by direction",
+            ),
             ToolErrorDoc(
                 type="validation-error",
-                meaning="limit outside 1 to 200, or a cursor that does not belong to this request",
+                meaning=(
+                    "limit outside 1 to 200, an order_by that names a secret "
+                    "field, or a cursor that does not belong to this request"
+                ),
             ),
             ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
         ),
@@ -1550,6 +1590,7 @@ DOCS: dict[str, ToolDoc] = {
                     "or a served mask that cannot be restored"
                 ),
             ),
+            ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
         ),
         examples=(
             ToolExample(
@@ -1855,10 +1896,16 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="a page object like the other list tools; items are the full profile rows.",
         errors=(
-            ToolErrorDoc(type="bad-request", meaning="offset and cursor supplied together"),
+            ToolErrorDoc(
+                type="bad-request",
+                meaning="offset and cursor supplied together, or a bad order_by direction",
+            ),
             ToolErrorDoc(
                 type="validation-error",
-                meaning="limit outside 1 to 200, or a cursor that does not belong to this request",
+                meaning=(
+                    "limit outside 1 to 200, an order_by that names a secret "
+                    "field, or a cursor that does not belong to this request"
+                ),
             ),
             ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
         ),
@@ -2091,8 +2138,9 @@ DOCS: dict[str, ToolDoc] = {
             "mirror named by HF_ENDPOINT) once per model and returns the "
             "results in the order given; a model the Hub refuses is a result, "
             "not a tool error. Not for testing the whole provider draft "
-            "(test_embedding_provider and test_cross_encoder_provider also "
-            "check the models plus the connection). Admin role."
+            "(test_embedding_provider and test_cross_encoder_provider probe "
+            "the draft: its server for openai and gemini, the Hub for "
+            "huggingface). Admin role."
         ),
         returns=(
             "{models: [{name, ok, status, detail}]} in input order; status is "
