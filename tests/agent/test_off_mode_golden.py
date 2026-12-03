@@ -40,6 +40,9 @@ History of the fixture (``captured_from`` is the ``primer/`` tree hash it was ca
    workspace_access, workspace_events, client and system-knowledge toolsets now carry their registry docs, so every turn's tool
    dumps grew and the markers' figures moved with it (turns 1 to 6; the scenario is untouched). Call 0 has no tool dump (the
    summariser call), so its digest below did not move; turn 1's moved with its calls.
+12. re-captured for the description batch 1 pin re-pin (the fix commit): the list_my_sessions and exec registry docs changed
+   (the list example pair and the exec write-locking wording), so the two tools' dump entries and the markers' figures moved
+   with it (turns 1 to 6; call 0 has no tool dump and did not move; the scenario is untouched).
 
 ``tests/_support/off_golden.py`` runs one scripted session through every path the budget work
 touches (tier 1 pruning, tier 2 summarising, the overflow replay, steers deferred during a
@@ -80,7 +83,9 @@ FIXTURE = Path(__file__).parent / "fixtures" / "off_mode_golden.json"
 # is the summarised turn and the first call is its summariser call; see the fixture's recaptures.
 # Moved with the files-and-workspaces registry docs (description batch 1): the workspaces toolset dump now carries the full
 # registry descriptions, so turn 1's unit moved with its calls (call 0 did not; see the fixture's recaptures).
-TURN_1_SHA256 = "8a81fe41ab28cd1c695b8cf76a89f4901d8cd6ffc8a1152032e29d70c45a7a12"
+# Moved with the description batch 1 pin re-pin (fix commit): the list_my_sessions and exec registry docs changed, so turn 1's
+# unit moved with its calls (call 0 did not; see the fixture's recaptures).
+TURN_1_SHA256 = "994259b192d4f6dc384ead0e4a10900411dd945d12295cc138bd7ec557f99ad9"
 CALL_0_SHA256 = "5c638ff787aca185b5d51d3bfcc9bf1f3b5d9935a526ebf7545aa1d4a4d3c3b1"
 
 

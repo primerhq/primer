@@ -28,6 +28,10 @@ def test_agent_doc_covers_access_writes():
 
 
 def test_exec_tool_description_mentions_intent():
+    # The description moved to the registry doc (description batch 1); read the resolved
+    # one (the class attribute is the empty fallback now), the way the LLM sees it.
+    from primer.agent.tool_manager import _workspace_tool_descriptor
     from primer.workspace.local.tools.exec_ import Exec
 
-    assert "access" in Exec.description and "writes" in Exec.description
+    tool = _workspace_tool_descriptor(Exec.__new__(Exec), scoped_id="workspace__exec")
+    assert "access" in tool.description and "writes" in tool.description

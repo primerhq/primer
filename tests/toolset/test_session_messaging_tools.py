@@ -406,10 +406,13 @@ async def test_the_messaging_tools_say_what_the_plan_says():
     assert flat(
         "List the sessions in your own workspace with their state, so you can pick one to message."
     ) in flat(listing.description)
+    # The wording moved to the registry doc (description batch 1); the facts it pins are the same: the ids, agents and
+    # states before message_session, the near misses, parked_on, and the self marker.
     assert flat(
-        "Use when you need the ids, agents and states of the other sessions in your workspace, for example before message_session; "
-        "not for another workspace (use list_workspace_sessions) and not for one session's transcript (use read_workspace_session_messages). "
-        "Each item says what a parked session waits on (parked_on) and marks your own session with self: true."
+        "Use when you need the ids, agents and states of the other sessions in your workspace, for example before ``message_session``; "
+        "not for another workspace (use ``list_workspace_sessions``) and not for one session's transcript (use ``read_workspace_session_messages``). "
+        "Each item says what a parked session waits on (``parked_on``) and marks your own session with ``self: true``. "
+        "Works only inside a workspace session."
     ) in flat(listing.description)
     assert listing.examples[0].args == {} and listing.examples[0].returns == (
         "{workspace_id, items: [{id, title, agent_id, graph_id, status, state, turn_status, parked_on, created_by, parent_session_id, "
@@ -421,21 +424,26 @@ async def test_the_messaging_tools_say_what_the_plan_says():
     assert flat(
         "Send a message to another session: an idle session starts its next turn with it, a busy one reads it at its next turn boundary."
     ) in flat(sending.description)
+    # The wording moved to the registry doc (description batch 1): the refusals the glossary has no type for
+    # (the 8-message chain, 20 per 10 minutes) are prose, not named types.
     assert flat(
         "Use when another session's agent should act on something or learn a result; not for large outputs (write a file and send its path) "
         "and not to answer a session's ask_user (a message is never an answer). "
         "The target sees a user message that starts with [from session <your session id> (agent <your agent id>)]. "
         "A graph session gets the raw text and restarts its graph: the message is recorded in its transcript, but the graph never reads it "
-        "(a run takes its input only from the session's stored graph_input). "
+        "(a run's input comes only from the stored graph_input). "
         "Refusals: bad-request (yourself), not-found (a session in a workspace you hold no access to answers exactly as an unknown id), "
-        "forbidden (you hold less than full access to the session's workspace), hop-limit (a chain of 8 messages), rate-limited (20 messages per 10 minutes), "
-        "conflict (mode if_idle and the session is busy, or an ended session that cannot reopen)."
+        "forbidden (you hold less than full access to the session's workspace), a chain of more than 8 messages, 20 per 10 minutes, "
+        "conflict (mode if_idle on a busy session, or an ended session that cannot reopen). Works only inside a workspace session."
     ) in flat(sending.description)
     assert sending.examples[0].args == {"session_id": "ses-2", "text": "The API spec is in docs/api.md; build the client against it."}
     assert sending.examples[0].returns == (
         '{message_id, session_id, workspace_id, delivery: "woken", hops: 1, target_state, target_parked_on, restarts_graph, note}'
     )
-    assert sending.examples[1].args == {"session_id": "ses-3", "text": "Pick up the next ticket when you are free.", "mode": "if_idle"}
+    assert sending.examples[1].args == {"session_id": "ses-9", "text": "ping"}
+    assert sending.examples[1].returns == (
+        "error not-found: session 'ses-9' does not exist (or you hold no access to its workspace)"
+    )
     assert set(sending.args_schema["required"]) == {"session_id", "text"}
     assert sending.args_schema["properties"]["text"]["maxLength"] == PEER_MESSAGE_MAX_CHARS
     assert sending.args_schema["properties"]["mode"]["enum"] == ["auto", "if_idle"]

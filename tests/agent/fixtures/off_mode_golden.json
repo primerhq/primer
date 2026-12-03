@@ -182,8 +182,8 @@
     ],
     [
      "workspace__exec",
-     3477,
-     "2f6d034c8fb4b01b"
+     3484,
+     "c7b6acaffe516edf"
     ],
     [
      "workspace__glob",
@@ -493,8 +493,8 @@
     ],
     [
      "workspace__exec",
-     3477,
-     "2f6d034c8fb4b01b"
+     3484,
+     "c7b6acaffe516edf"
     ],
     [
      "workspace__glob",
@@ -741,8 +741,8 @@
     ],
     [
      "workspace__exec",
-     3477,
-     "2f6d034c8fb4b01b"
+     3484,
+     "c7b6acaffe516edf"
     ],
     [
      "workspace__glob",
@@ -1032,8 +1032,8 @@
     ],
     [
      "workspace__exec",
-     3477,
-     "2f6d034c8fb4b01b"
+     3484,
+     "c7b6acaffe516edf"
     ],
     [
      "workspace__glob",
@@ -1253,8 +1253,8 @@
     ],
     [
      "workspace__exec",
-     3477,
-     "2f6d034c8fb4b01b"
+     3484,
+     "c7b6acaffe516edf"
     ],
     [
      "workspace__glob",
@@ -1375,8 +1375,8 @@
      "parts": [
       [
        "text",
-       41824,
-       "15f7943415813561"
+       41816,
+       "55e916886f1045fd"
       ]
      ],
      "role": "user"
@@ -1401,8 +1401,8 @@
     ],
     [
      "workspace__exec",
-     3477,
-     "2f6d034c8fb4b01b"
+     3484,
+     "c7b6acaffe516edf"
     ],
     [
      "workspace__glob",
@@ -1566,8 +1566,8 @@
      "parts": [
       [
        "text",
-       41828,
-       "ef9ba4358af6828c"
+       41820,
+       "1c0ef6a5a9fc3f08"
       ]
      ],
      "role": "user"
@@ -1592,8 +1592,8 @@
     ],
     [
      "workspace__exec",
-     3477,
-     "2f6d034c8fb4b01b"
+     3484,
+     "c7b6acaffe516edf"
     ],
     [
      "workspace__glob",
@@ -1623,8 +1623,8 @@
    ]
   }
  ],
- "captured_from": "ba4cfdb24bd529fdb890506d88c379e9b092efbb",
- "captured_from_subject": "docs(tools): describe the files and workspaces tools",
+ "captured_from": "80e7119dd497f9fd0d58157967e57c5135c9ff0d",
+ "captured_from_subject": "test(toolset): re-pin the five description pins batch 1 moved",
  "recaptures": [
   {
    "changed_turns": [
@@ -1737,6 +1737,19 @@
    "previous_captured_from": "b936f191c47786e314c69c065114b461a0ac8bbe",
    "previous_fixture_sha256": "5051813e16968f076947be3d61c13c9582773ee0edbe1dd2bb711a2cf41edded",
    "reason": "the files-and-workspaces tools now carry their registry docs (batch 1: workspaces, workspace, workspaces_api, workspace_providers, workspace_templates, workspace_access, workspace_events, client, system knowledge), so every turn's tool dumps grew and the markers' figures moved with it (turns 1 to 6; the scenario is untouched)"
+  },
+  {
+   "changed_turns": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "previous_captured_from": "ba4cfdb24bd529fdb890506d88c379e9b092efbb",
+   "previous_fixture_sha256": "af0336777d30f0f13b37f0ba172c0becf04d0834ebaded6ade1513dfdc123ed5",
+   "reason": "the description batch 1 pin re-pin (fix commit): the list_my_sessions and exec registry docs changed (the list example pair and the exec write-locking wording), so the two tools' dump entries and the markers' figures moved with it (turns 1 to 6; call 0 has no tool dump and did not move; the scenario is untouched)"
   }
  ],
  "turns": [
@@ -1808,7 +1821,7 @@
       "len": 90690,
       "record": "compaction_marker",
       "seq": 1,
-      "sha": "82b5026119825d80"
+      "sha": "7a840db55418884c"
      },
      {
       "len": 65,
@@ -1820,7 +1833,7 @@
     "markers": [
      {
       "created_at": "<ts>",
-      "fixed_overhead_tokens": 4371,
+      "fixed_overhead_tokens": 4373,
       "kept_tail": [
        {
         "len": 123,
@@ -1848,13 +1861,13 @@
       "seq": 1,
       "summary_len": 51,
       "summary_sha": "a207d3cd49d5e920",
-      "tokens_after": 27005,
-      "tokens_before": 94777,
+      "tokens_after": 27007,
+      "tokens_before": 94779,
       "trigger_tokens": 82627,
       "unreducible": null
      }
     ],
-    "sha256": "8e3a2125c2434f3a5718f1ab9790a32d27bff32b64012d863a37ac5f9f2581fc"
+    "sha256": "2a5c4a2a4c926265d27247d96f50abeabeff313775555df95165e72bbe066395"
    },
    "llm_calls": 2,
    "turn": "1-recent-window-summary"
@@ -1987,7 +2000,7 @@
       "len": 120653,
       "record": "compaction_marker",
       "seq": 1,
-      "sha": "07967c684005a421"
+      "sha": "e9b8bfe82f0031b1"
      },
      {
       "len": 65,
@@ -1999,7 +2012,7 @@
     "markers": [
      {
       "created_at": "<ts>",
-      "fixed_overhead_tokens": 4371,
+      "fixed_overhead_tokens": 4373,
       "kept_tail": [
        {
         "len": 76,
@@ -2033,13 +2046,13 @@
       "seq": 1,
       "summary_len": 51,
       "summary_sha": "b6ebe312fb275ed4",
-      "tokens_after": 34440,
-      "tokens_before": 214879,
+      "tokens_after": 34442,
+      "tokens_before": 214881,
       "trigger_tokens": 82627,
       "unreducible": null
      }
     ],
-    "sha256": "d0297239823646d053df63c63115761307d4e58427fa81c76b859feca3be2706"
+    "sha256": "1e225686a52f6cf06ea05851d99b08d92d38b6f8de77deee92b1b389e41ea37c"
    },
    "llm_calls": 2,
    "turn": "2-tier2-summary"
@@ -2058,7 +2071,7 @@
       "len": 584,
       "record": "compaction_marker",
       "seq": 1,
-      "sha": "1a7b5c82d87fa2d2"
+      "sha": "93890f01eb75ded0"
      },
      {
       "len": 2068,
@@ -2154,7 +2167,7 @@
       "len": 6947,
       "record": "compaction_marker",
       "seq": 2,
-      "sha": "3f73743aa80ca19c"
+      "sha": "63d99fc53833b998"
      },
      {
       "len": 65,
@@ -2166,7 +2179,7 @@
     "markers": [
      {
       "created_at": "<ts>",
-      "fixed_overhead_tokens": 4371,
+      "fixed_overhead_tokens": 4373,
       "kept_tail": [
        {
         "len": 80,
@@ -2195,7 +2208,7 @@
      },
      {
       "created_at": "<ts>",
-      "fixed_overhead_tokens": 4371,
+      "fixed_overhead_tokens": 4373,
       "kept_tail": [
        {
         "len": 76,
@@ -2253,13 +2266,13 @@
       "seq": 2,
       "summary_len": 51,
       "summary_sha": "8c49090b2ac9e12d",
-      "tokens_after": 5995,
-      "tokens_before": 8121,
+      "tokens_after": 5997,
+      "tokens_before": 8123,
       "trigger_tokens": 82627,
       "unreducible": null
      }
     ],
-    "sha256": "99342eae74e3c1af74cfab0038b110eff686a2d991c4175bfb65df90d9e888b2"
+    "sha256": "69a327c5136fe8695d2a3eecc21f9877ef2efdcb663abf70060c8cf9feaa8678"
    },
    "llm_calls": 3,
    "turn": "3-overflow-replay"
@@ -2326,7 +2339,7 @@
       "len": 120589,
       "record": "compaction_marker",
       "seq": 1,
-      "sha": "b3b1ad29ef98ee64"
+      "sha": "de73752994cd4404"
      },
      {
       "len": 76,
@@ -2350,7 +2363,7 @@
     "markers": [
      {
       "created_at": "<ts>",
-      "fixed_overhead_tokens": 4371,
+      "fixed_overhead_tokens": 4373,
       "kept_tail": [
        {
         "len": 76,
@@ -2378,20 +2391,20 @@
       "seq": 1,
       "summary_len": 51,
       "summary_sha": "eac741dd554ebe61",
-      "tokens_after": 34429,
-      "tokens_before": 124461,
+      "tokens_after": 34431,
+      "tokens_before": 124463,
       "trigger_tokens": 82627,
       "unreducible": null
      }
     ],
-    "sha256": "c7cb0e4c2de7d95c5a855fa74561f267c2e5f3f5f24eeeeff54fd686f9c54e62"
+    "sha256": "9464f55b9f933e5091c634dc44aa89de75e2249c9756adda2546fd3eafd0e594"
    },
    "llm_calls": 2,
    "turn": "4-deferred-steers"
   },
   {
    "file": {
-    "bytes": 312666,
+    "bytes": 312658,
     "lines": [
      {
       "len": 56,
@@ -2436,10 +2449,10 @@
       "sha": "5ebd4ca098b68297"
      },
      {
-      "len": 41847,
+      "len": 41839,
       "message": "user",
       "preview": "pppppppppppppppppppppppppppppppppppppppp",
-      "sha": "53dd3ba4931ac389"
+      "sha": "f8cccf030860560a"
      },
      {
       "len": 67,
@@ -2449,7 +2462,7 @@
      }
     ],
     "markers": [],
-    "sha256": "5a90a154d1b54d1acced2a3dadcad8f82a64701a9816787b7b313a6fd6a986fb"
+    "sha256": "ce934b05c8858e19b219d0419f4509ffdd371b967911ed2ef01b78cf07b772e1"
    },
    "llm_calls": 1,
    "target_estimate": 82626,
@@ -2457,7 +2470,7 @@
   },
   {
    "file": {
-    "bytes": 445155,
+    "bytes": 445139,
     "lines": [
      {
       "len": 56,
@@ -2502,16 +2515,16 @@
       "sha": "5ebd4ca098b68297"
      },
      {
-      "len": 41851,
+      "len": 41843,
       "message": "user",
       "preview": "pppppppppppppppppppppppppppppppppppppppp",
-      "sha": "5dadf9ac55a52b29"
+      "sha": "13fc5bf5458bafb6"
      },
      {
-      "len": 132484,
+      "len": 132476,
       "record": "compaction_marker",
       "seq": 1,
-      "sha": "a10c099122e6ed2d"
+      "sha": "95817129d99badde"
      },
      {
       "len": 67,
@@ -2523,7 +2536,7 @@
     "markers": [
      {
       "created_at": "<ts>",
-      "fixed_overhead_tokens": 4371,
+      "fixed_overhead_tokens": 4373,
       "kept_tail": [
        {
         "len": 123,
@@ -2538,10 +2551,10 @@
         "sha": "1d59aabbfa3407b5"
        },
        {
-        "len": 41857,
+        "len": 41849,
         "message": "user",
         "preview": "pppppppppppppppppppppppppppppppppppppppp",
-        "sha": "79f38697313b148c"
+        "sha": "8ae8d2541e71c396"
        }
       ],
       "model": "golden-model",
@@ -2557,7 +2570,7 @@
       "unreducible": null
      }
     ],
-    "sha256": "bf5847d14af5a6a9409545d5df7293ef5565fa974f0569ea3b00ff2e3653e32b"
+    "sha256": "cb0b49ed3ab7167989dc64988749dd8e7f2004014e07fd77118a53adf372cf76"
    },
    "llm_calls": 2,
    "target_estimate": 82627,

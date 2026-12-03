@@ -312,7 +312,7 @@ DOCS: dict[str, ToolDoc] = {
             "call; by default a failing command answers normally and "
             "its exit code shows in the output. ``access`` declares "
             "filesystem intent: ``write`` (the default) serializes "
-            "against same-directory writers, ``read`` stays parallel."
+            "writes against same-directory writers; ``read`` stays parallel."
         ),
         returns=(
             "``<exit code>`` then stdout then stderr; each stream keeps "
