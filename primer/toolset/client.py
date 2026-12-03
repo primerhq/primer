@@ -19,7 +19,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from primer.int.toolset import ToolsetProvider
-from primer.model.chat import NOTIFYING_TOOL_RESULT, Tool, ToolCallResult, ToolExample
+from primer.model.chat import NOTIFYING_TOOL_RESULT, Tool, ToolCallResult
 from primer.model.yield_ import ToolContext
 from primer.toolset._describe import make_tool
 
@@ -46,28 +46,7 @@ def _client_tools() -> list[Tool]:
         make_tool(
             id="open_file",
             toolset_id=CLIENT_TOOLSET_ID,
-            purpose=(
-                "Open a workspace file in the user's console so they can "
-                "see it; returns immediately."
-            ),
-            when=(
-                "Use when you want the user to look at a file you just "
-                "wrote or found. Delivery is best-effort and you never "
-                "wait for it; if nobody has the session open, nothing "
-                "opens and the call still succeeds."
-            ),
             args_schema=_OpenFileArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={"path": "config.yaml"},
-                    returns='{"delivered": true}',
-                    note="notifying; the turn continues immediately",
-                ),
-                ToolExample(
-                    args={"path": "primer/api/app.py", "line": 42},
-                    returns='{"delivered": true}',
-                ),
-            ],
             required_role="user",
             tool_class="notifying",
         ),

@@ -26,7 +26,6 @@ from pydantic import BaseModel
 
 from primer.common.user_regex import UserRegexTimeout, run_bulk
 from primer.int.sandbox import Sandbox
-from primer.model.chat import ToolExample
 from primer.model.except_ import NotFoundError
 from primer.workspace.local.tools.grep import (
     GrepArgs,
@@ -98,27 +97,6 @@ class SandboxGrep(WorkspaceTool):
     read_only: ClassVar[bool] = True
 
     id: ClassVar[str] = "grep"
-    description: ClassVar[str] = (
-        "Search file contents with a regex. Choose output_mode "
-        "('files_with_matches', 'content', or 'count') and optionally "
-        "filter files by glob.\n\n"
-        "Use when searching file contents by regex; not for finding "
-        "files by name (use ``glob``)."
-    )
-    examples: ClassVar[list[ToolExample]] = [
-        ToolExample(
-            args={"pattern": "TODO", "path": "."},
-            returns="files containing TODO",
-        ),
-        ToolExample(
-            args={
-                "pattern": "def .*",
-                "output_mode": "content",
-                "glob": "*.py",
-            },
-            returns="matching lines",
-        ),
-    ]
 
     def __init__(
         self, sandbox: Sandbox, *, workspace_root: str,

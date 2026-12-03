@@ -11,7 +11,6 @@ from typing import ClassVar
 from pydantic import BaseModel
 
 from primer.int.sandbox import Sandbox
-from primer.model.chat import ToolExample
 from primer.model.except_ import BadRequestError
 from primer.workspace.local.tools.exec_ import ExecArgs, nonzero_exit_message
 from primer.workspace.sandbox.tools._common import resolve_sandbox_path
@@ -29,36 +28,6 @@ class SandboxExec(WorkspaceTool):
     self_bounded: ClassVar[bool] = True  # the runtime client keeps only a head and tail of each stream
 
     id: ClassVar[str] = "exec"
-    description: ClassVar[str] = (
-        "Run a shell command in the workspace. Returns "
-        "<exit code>\\n<stdout>\\n<stderr>. Use the optional "
-        "timeout_ms to bound runtime.\n\n"
-        "Use when you need to run a program or inspect the environment; "
-        "not for reading one file (use ``read``).\n\n"
-        "Optional access='read' skips write-locking for read-only commands "
-        "so they run fully parallel; optional writes=[path, ...] narrows "
-        "the write-lock to those specific paths instead of the whole "
-        "working directory. Writers to the same directory serialize; "
-        "writers to different directories run in parallel."
-    )
-    examples: ClassVar[list[ToolExample]] = [
-        ToolExample(
-            args={
-                "command": "pytest -q",
-                "timeout_ms": 60000,
-                "description": "run the test suite",
-            },
-            returns="0\\n...passed",
-        ),
-        ToolExample(
-            args={
-                "command": "ls",
-                "workdir": "src",
-                "description": "list src",
-            },
-            returns="0\\nfoo.py\\n",
-        ),
-    ]
 
     def __init__(self, sandbox: Sandbox, *, workspace_root: str) -> None:
         self._sandbox = sandbox

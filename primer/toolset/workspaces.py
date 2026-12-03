@@ -122,6 +122,7 @@ from primer.tap.reader import read_batch
 from primer.tap.selector import TapSelector, TapSelectorError, TapSelectorTimeout, check_selector
 from primer.session.slot_view import overlay_row_on_slot_info, overlay_rows_on_infos
 from primer.toolset._describe import make_tool
+from primer.toolset.tool_docs import inline_unless_documented
 from primer.toolset._helpers import err as _err, ok as _ok
 from primer.toolset._system_guards import (
     CrudGuards,
@@ -1003,10 +1004,14 @@ def _tool(
         make_tool(
             id=name,
             toolset_id=WORKSPACES_TOOLSET_ID,
-            purpose=purpose,
-            when=when,
             args_schema=args_cls.model_json_schema(),
-            examples=examples,
+            # The registry doc is the one source once a batch lands it:
+            # **inline_unless_documented(...) yields {} then, else the
+            # inline template below.
+            **inline_unless_documented(
+                WORKSPACES_TOOLSET_ID, name,
+                purpose=purpose, when=when, examples=examples,
+            ),
             yields=yields,
             requires_workspace=requires_workspace,
             required_role=required_role,
