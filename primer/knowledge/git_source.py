@@ -120,30 +120,37 @@ def get_sync_lock(collection_id: str) -> asyncio.Lock:
     return lock
 
 
-def _refuse_repo_rel_path(rel: str, doc_path: str) -> None:
-    """Contain a document's repository-relative path at the string level (fix round 1, C1): ``rel`` can
-    come from the client-writable document meta, so an absolute or empty path, any ``..`` component,
-    and a path into the repository's own ``.git`` fail the push with a bad-request naming the document.
+def _unsafe_repo_error(label: str, rel: str) -> BadRequestError:
+    return BadRequestError(
+        f"{label} maps to the unsafe repository path {rel!r}; "
+        "a git path must stay inside the collection's repository"
+    )
+
+
+def _unsafe_repo_path(repo_dir: Path, rel: str, label: str) -> None:
+    """Contain one push-plan entry inside the cache repository (fix rounds 1-2, C1): ``rel`` can come from
+    the client-writable document meta, so an absolute or empty path, any ``..`` component, and any
+    ``.git`` component -- compared case-insensitively, because on a case-insensitive file system a
+    casefolded ``.GIT`` IS the repository's own metadata directory -- fail the push with a bad-request
+    naming the document. The string check is the first layer only: the resolved file must also stay
+    inside the repository, and no EXISTING ancestor of it (or the target itself) may be the
+    repository's ``.git`` directory (a symlink, or a file-system spelling the string check cannot see).
     """
     p = Path(rel)
-    if not rel or p.is_absolute() or ".." in p.parts or p.parts[0] == ".git":
-        raise BadRequestError(
-            f"document {doc_path!r} maps to the unsafe repository path {rel!r}; "
-            "a git path must stay inside the collection's repository"
-        )
-
-
-def _repo_path_inside(repo_dir: Path, rel: str, doc_path: str) -> None:
-    """The resolved file stays inside the repository, a symlink in the cache included (fix round 1, C1):
-    the string shape is checked by :func:`_refuse_repo_rel_path`, this is the resolve check the write
-    and unlink sites repeat, so a symlink planted in the cache after the plan was validated is refused
-    at the file op, not followed.
-    """
+    if not rel or p.is_absolute() or ".." in p.parts or any(part.casefold() == ".git" for part in p.parts):
+        raise _unsafe_repo_error(label, rel)
     if not (repo_dir / rel).resolve().is_relative_to(repo_dir.resolve()):
-        raise BadRequestError(
-            f"document {doc_path!r} maps to the unsafe repository path {rel!r}; "
-            "a git path must stay inside the collection's repository"
-        )
+        raise _unsafe_repo_error(label, rel)
+    git_dir = repo_dir / ".git"
+    if not git_dir.exists():
+        return
+    node = repo_dir / rel
+    if not node.exists():
+        node = node.parent
+    while node != repo_dir and node.exists():
+        if os.path.samefile(node, git_dir):
+            raise _unsafe_repo_error(label, rel)
+        node = node.parent
 
 
 @dataclass
@@ -328,13 +335,10 @@ class GitCollectionSyncer:
             if not plan:
                 return PushReport()
             commit_message = message or f"{len(plan)} local document change(s) in {collection_id}"
-            base = repo_dir.resolve()
+            # C1 (fix round 2): the whole plan was validated in _pending_plan before this loop; the
+            # loop only writes, so a late refusal cannot leave partial writes.
             for rel, body in plan.items():
                 path = repo_dir / rel
-                # C1 (fix round 1): the plan was contained at build time; the file ops repeat the
-                # resolve check so a symlink planted in the cache in between is refused, not followed.
-                if not path.resolve().is_relative_to(base):
-                    raise BadRequestError(f"repository path {rel!r} escapes the collection's repository")
                 if body is None:
                     path.unlink(missing_ok=True)
                 else:
@@ -417,16 +421,19 @@ class GitCollectionSyncer:
             rel = git_meta["path"] if git_meta and git_meta.get("path") else (
                 (f"{source.subdir}/{doc.path}" if source.subdir else doc.path) + ".md"
             )
-            # C1 (fix round 1): rel can come from the client-writable document meta; the plan is
-            # validated in full before any file op, so a refused path changes nothing.
-            _refuse_repo_rel_path(rel, doc.path)
-            _repo_path_inside(repo_dir, rel, doc.path)
+            # C1 (fix rounds 1-2): rel can come from the client-writable document meta; the WHOLE plan
+            # is validated (string shape + on-disk identity) before any file op, so a refused path
+            # changes nothing.
+            _unsafe_repo_path(repo_dir, rel, f"document {doc.path!r}")
             if self._read_file(repo_dir, rel) != body:
                 plan[rel] = body
         prefix = f"{source.subdir}/" if source.subdir else ""
         for rel in self._iter_files(repo_dir, prefix, source.include):
             doc_path = _document_path(rel[len(prefix):])
             if doc_path is not None and doc_path not in docs:
+                # a delete target is a walked repository file (safe by construction); the same
+                # whole-plan validation runs on it, so the loop below only writes.
+                _unsafe_repo_path(repo_dir, rel, f"the repository file {rel!r}")
                 plan[rel] = None
         return plan
 
@@ -441,14 +448,13 @@ class GitCollectionSyncer:
 
     @staticmethod
     def _read_file(repo_dir: Path, rel: str) -> str | None:
-        """The repository file's text, or None: absent, unreadable, or outside the repository (C1,
-        fix round 1: a client meta path must not read a file the cache does not hold)."""
+        """The repository file's text, or None: absent, unreadable, or unsafe (fix round 2, C1: the
+        same containment as the plan checks; an unsafe path reads as absent)."""
         path = repo_dir / rel
         try:
-            if not path.resolve().is_relative_to(repo_dir.resolve()):
-                return None
+            _unsafe_repo_path(repo_dir, rel, "the repository file")
             return path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
+        except (BadRequestError, OSError, UnicodeDecodeError):
             return None
 
     @staticmethod
@@ -585,8 +591,11 @@ class GitCollectionSyncer:
         args: tuple[str, ...],
         env_extra: dict[str, str] | None = None,
         strict: bool = True,
-    ) -> tuple[str, str]:
-        """One git command; (stdout, stderr) as text, or ProviderError on failure/timeout.
+        stdin: bytes | None = None,
+        binary: bool = False,
+    ) -> tuple[str | bytes, str]:
+        """One git command; (stdout, stderr), or ProviderError on failure/timeout. ``binary`` leaves
+        stdout as bytes (object reads such as ``cat-file --batch``), ``stdin`` feeds the command.
 
         ``env_extra`` is the credential environment for the network command;
         every other command runs with only the curated environment.
@@ -598,13 +607,14 @@ class GitCollectionSyncer:
         env = {**_curated_subprocess_env(), **(env_extra or {})}
         proc = await asyncio.create_subprocess_exec(
             *cmd,
+            stdin=asyncio.subprocess.PIPE if stdin is not None else None,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             env=env,
         )
         try:
             stdout, stderr = await asyncio.wait_for(
-                proc.communicate(), timeout=self._timeout
+                proc.communicate(stdin), timeout=self._timeout
             )
         except TimeoutError:
             try:
@@ -620,7 +630,7 @@ class GitCollectionSyncer:
                     pass
                 await proc.wait()
             raise ProviderError(f"git {args[0]} timed out after {self._timeout:.0f}s")
-        out = stdout.decode("utf-8", errors="replace")
+        out: str | bytes = stdout if binary else stdout.decode("utf-8", errors="replace")
         err = stderr.decode("utf-8", errors="replace")
         if proc.returncode != 0 and strict:
             raise ProviderError(f"git {args[0]} failed: {err.strip()}")
@@ -628,14 +638,42 @@ class GitCollectionSyncer:
 
     # ---- planning --------------------------------------------------------
 
+    async def _blob_bodies(self, repo_dir: Path, shas: set[str]) -> dict[str, bytes]:
+        """The blobs' raw bytes from the OBJECT STORE (fix round 2, C1): one ``git cat-file --batch``
+        call, so no working-tree path -- a committed symlink included -- is ever read or followed."""
+        if not shas:
+            return {}
+        ordered = sorted(shas)
+        out, _ = await self._git(
+            str(repo_dir), ("cat-file", "--batch"),
+            stdin="".join(f"{sha}\n" for sha in ordered).encode("ascii"), binary=True,
+        )
+        bodies: dict[str, bytes] = {}
+        i = 0
+        for sha in ordered:
+            end = out.find(b"\n", i)
+            if end < 0:
+                break
+            header = out[i:end].split(b" ")
+            if len(header) == 3 and header[0] == sha.encode("ascii") and header[1] == b"blob":
+                size = int(header[2])
+                bodies[sha] = out[end + 1 : end + 1 + size]
+                i = end + 1 + size + 1
+            else:
+                i = end + 1  # a missing or unexpected answer: the blob stays absent
+        return bodies
+
     async def _map_tree(
         self, source: CollectionSource, collection_id: str, commit: str
     ) -> tuple[dict[str, _NewDoc], list[str]]:
-        """The new document set: one node per included file (plus directory nodes), computed before any write."""
+        """The new document set: one node per included REGULAR file (plus directory nodes), computed
+        before any write. Fix round 2, C1: a committed symlink (mode 120000) is recorded in
+        ``skipped`` and never read, and every body comes from the git object (one ``cat-file --batch``
+        call) instead of the working tree, so no file-system path is followed."""
         repo_dir = self._cache_root / collection_id
         # -z: NUL-separated, unquoted paths, so names with spaces or non-ASCII survive
         out, _ = await self._git(str(repo_dir), ("ls-tree", "-r", "-z", "HEAD"))
-        blobs: dict[str, str] = {}
+        blobs: dict[str, tuple[str, str]] = {}
         for entry in out.split("\0"):
             if not entry:
                 continue
@@ -644,24 +682,38 @@ class GitCollectionSyncer:
                 continue
             parts = meta.split()
             if len(parts) == 3 and parts[1] == "blob":
-                blobs[path] = parts[2]
+                blobs[path] = (parts[0], parts[2])  # mode, blob sha
+
+        bodies = await self._blob_bodies(repo_dir, {sha for _mode, sha in blobs.values()})
 
         new_docs: dict[str, _NewDoc] = {}
         skipped: list[str] = []
         prefix = f"{source.subdir}/" if source.subdir else ""
-        for repo_path, blob_sha in sorted(blobs.items()):
+        for repo_path, (mode, blob_sha) in sorted(blobs.items()):
             if not repo_path.startswith(prefix):
                 continue
             rel = repo_path[len(prefix):]
             if not any(_glob_match(p, rel) for p in source.include):
+                continue
+            if mode not in ("100644", "100755"):
+                # a committed symlink (120000) or any other non-regular entry: it would be followed
+                # from the working tree, so it is never read and never becomes a document.
+                skipped.append(rel)
+                logger.info(
+                    "git sync %s: %s has mode %s in the repository (not a regular file); skipped",
+                    collection_id, rel, mode,
+                )
                 continue
             doc_path = _document_path(rel)
             if not doc_path:
                 skipped.append(rel)
                 logger.info("git sync %s: no slug path for %s; skipped", collection_id, rel)
                 continue
+            raw = bodies.get(blob_sha)
+            if raw is None:
+                raise ProviderError(f"git sync {collection_id}: the blob of {rel!r} is missing from the repository")
             try:
-                body = (repo_dir / repo_path).read_bytes().decode("utf-8")
+                body = raw.decode("utf-8")
             except UnicodeDecodeError:
                 skipped.append(rel)
                 logger.info("git sync %s: non-UTF-8 file %s; skipped", collection_id, rel)

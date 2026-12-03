@@ -24,12 +24,14 @@ from primer.knowledge.document_service import DocumentService
 from primer.knowledge.git_source import GitCollectionSyncer, get_sync_lock
 from primer.knowledge.tree import DocumentTreeService
 from primer.model.access import Access
-from primer.model.collection import Collection, CollectionSource
+from primer.model.collection import Collection, CollectionSource, Document
 from primer.model.except_ import BadRequestError, ConflictError
 from primer.model.provider import (
     SqliteConfig, StorageProviderConfig, StorageProviderType,
 )
+from primer.model.storage import OffsetPage
 from primer.storage.factory import StorageProviderFactory
+from primer.storage.q import Q
 
 TOKEN = "ghp_supersecret123"
 CID = "collection-git1"
@@ -397,25 +399,33 @@ async def test_github_repo_parses_github_removes_only():
 
 
 async def test_push_refuses_meta_paths_that_escape_the_repository(env):
-    """C1: meta.git.path is client-writable; an absolute, parent-climbing or .git path fails the push
-    with a bad-request naming the document, and no file outside the repository (or in its .git) changes."""
+    """C1: meta.git.path is client-writable; an absolute, parent-climbing, or any-casing .git path
+    fails the push with a bad-request naming the document, and no file outside the repository
+    (or in its .git) changes (fix round 2: a casefolded .GIT component is the metadata dir on a
+    case-insensitive file system, and it is not only the first component that counts)."""
     await env.syncer.sync(CID)
     outside = env.cache.parent / "evil.md"
+    git_config = env.cache / CID / ".git" / "config"
     docs = DocumentService(env.provider)
-    cases = {
-        str(outside): outside,  # absolute: pathlib would replace the repo base entirely
-        "../evil.md": env.cache / "evil.md",
-        ".git/config": env.cache / CID / ".git" / "config",
-    }
-    for rel, victim in cases.items():
-        before = victim.read_text(encoding="utf-8") if victim.exists() else None
+    cases = [
+        str(outside),          # absolute: pathlib would replace the repo base entirely
+        "../evil.md",         # parent-climbing
+        ".git/config",        # the metadata directory itself
+        ".GIT/config",        # case alias (APFS/Windows default)
+        ".Git/hooks/pre-commit",  # a hooks path through a case alias
+        "sub/.git/x",         # not only the first component
+        "SUB/.GIT/config",    # a case alias in a nested position
+    ]
+    for rel in cases:
+        before = git_config.read_bytes()
         await docs.upsert(
             collection_id=CID, path="readme", content="evil\n", meta={"git": {"path": rel}},
         )
         with pytest.raises(BadRequestError, match="readme"):
             await env.syncer.push(CID)
-        assert (victim.read_text(encoding="utf-8") if victim.exists() else None) == before
+        assert git_config.read_bytes() == before, rel  # nothing in .git changes
         assert not outside.exists()
+    assert not (env.cache / "evil.md").exists()
 
 
 async def test_push_refuses_a_meta_path_through_a_symlink_in_the_repository(env):
@@ -431,6 +441,74 @@ async def test_push_refuses_a_meta_path_through_a_symlink_in_the_repository(env)
     with pytest.raises(BadRequestError, match="readme"):
         await env.syncer.push(CID)
     assert not (outside / "evil.md").exists()
+
+
+async def test_push_plan_refusal_writes_none_of_the_other_entries(env):
+    """C1 (fix round 2): the WHOLE plan is validated before the first write; an unsafe entry leaves
+    the other pending edits unwritten and the remote untouched."""
+    await env.syncer.sync(CID)
+    docs = DocumentService(env.provider)
+    await docs.upsert(collection_id=CID, path="readme", content="first edit\n")
+    await docs.upsert(collection_id=CID, path="docs/guide", content="second edit\n")
+    await docs.upsert(
+        collection_id=CID, path="docs/new", content="third edit\n",
+        meta={"git": {"path": ".GIT/config"}},
+    )
+    before = _git(env.bare, "rev-parse", "main")
+
+    with pytest.raises(BadRequestError, match="docs/new"):
+        await env.syncer.push(CID)
+
+    # nothing was written: the cache working tree still holds the synced bodies
+    assert (env.cache / CID / "readme.md").read_text(encoding="utf-8") == "readme v1\n"
+    assert (env.cache / CID / "docs" / "guide.md").read_text(encoding="utf-8") == "# guide v1\n"
+    assert _git(env.bare, "rev-parse", "main") == before  # and nothing committed or pushed
+
+
+async def test_samefile_walk_refuses_a_dot_git_alias_the_string_rule_misses(tmp_path):
+    """C1 (fix round 2): the on-disk check is spelling-free; a name the string rule does not catch is
+    refused when it samefiles the repository's .git directory (a symlink here, so the test runs on
+    case-sensitive Linux CI too)."""
+    from primer.knowledge.git_source import _unsafe_repo_path
+
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    (repo / "link").symlink_to(repo / ".git")
+    with pytest.raises(BadRequestError):
+        _unsafe_repo_path(repo, "link/config", "document 'x'")  # through the alias
+    with pytest.raises(BadRequestError):
+        _unsafe_repo_path(repo, "link", "document 'x'")  # the alias itself as the target
+    (repo / "docs").mkdir()
+    _unsafe_repo_path(repo, "docs/a.md", "document 'a'")  # a regular path stays allowed
+
+
+async def test_sync_does_not_follow_symlinks_committed_in_the_tree(env, caplog):
+    """C1 (fix round 2, sync side): a symlink committed in the tree (mode 120000) is never read from
+    the working tree: it becomes no document, it is recorded in ``skipped``, and the file it points
+    at appears in no document, log record or stored error."""
+    secret = "SYMLINK_TARGET_MUST_NOT_LEAK\n"
+    outside = env.work.parent / "outside.txt"  # a file OUTSIDE the repository
+    outside.write_text(secret)
+    (env.work / "notes.md").symlink_to(outside)       # points outside
+    (env.work / "inner.md").symlink_to(env.work / "readme.md")  # points inside
+    _git(env.work, "add", "-A")
+    _git(env.work, "commit", "-q", "-m", "planted symlinks")
+    _git(env.work, "push", "-q", "origin", "main")
+
+    with caplog.at_level("INFO", logger="primer.knowledge.git_source"):
+        report = await env.syncer.sync(CID)
+
+    assert "notes.md" in report.skipped and "inner.md" in report.skipped
+    # the symlink targets are no documents: only the regular files are
+    page = await env.provider.get_storage(Document).find(
+        Q(Document).where("collection_id", CID).build(), OffsetPage(offset=0, length=200),
+    )
+    bodies = [await env.provider.get_content_store().get(d.id) for d in page.items]
+    assert secret.strip() not in "".join(body or "" for body in bodies)  # the outside file's text is in no document
+    assert secret not in caplog.text  # and in no log record
+    paths = {d.path for d in page.items}
+    assert "inner" not in paths and "notes" not in paths
+    assert "readme" in paths  # the regular file is still synced
 
 
 async def test_push_while_the_sync_lock_is_held_is_a_conflict(env):
