@@ -145,7 +145,7 @@ from primer.model.principal import PrincipalRef
 from primer.model.trigger import Parallelism, ReplyTargetInput, SubscriptionConfig
 from primer.trigger.channel_access import require_channel_trigger_access
 from primer.trigger.owner import view_for
-from primer.trigger.reach import SUBSCRIPTION_LIST_REACH_NOTE, SUBSCRIPTION_REACH_NOTE, caller_scope
+from primer.trigger.reach import caller_scope
 from primer.trigger.service import (
     ParkedSessionOnlyFromYield,
     ReplyTargetAnchorInvalid,
@@ -166,7 +166,6 @@ from primer.model.workspace import (
     WorkspaceChannelLink,
 )
 from primer.model.yield_ import ToolContext, Yielded
-from primer.session.peer_messages import ACCESS_NOTE
 from primer.session.mutation_lock import session_lifecycle_lock
 from primer.toolset._system_guards import AGENT_GUARDS, GRAPH_GUARDS, CrudGuards, ToolReference, toolset_guards
 from primer.storage.references import MODEL_PROFILE_GRAPH_REFERENCE
@@ -909,26 +908,7 @@ def build_system_toolset(
         make_tool(
             id="set_reply_binding",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose=(
-                "Set the standing workspace reply binding so that session "
-                "traffic (questions, approval requests, inform and final "
-                "results; there is no start acknowledgement) replies "
-                "to a channel."
-            ),
-            when=(
-                "Use when you want a workspace's session traffic to reply to "
-                "a Slack / Telegram / Discord channel; pass both ids (and an "
-                "optional ``anchor``) and the reply binding is stored on the "
-                "Workspace row. Returns ``type=not-found`` for unknown "
-                "workspace or channel. " + ACCESS_NOTE
-            ),
             args_schema=_SetReplyBindingArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={"workspace_id": "ws-1", "channel_id": "chan-1"},
-                    returns="``{ok: true, workspace_id, channel_id, anchor}``",
-                )
-            ],
             required_role="user",
         ),
         _set_reply_binding_handler,
@@ -968,22 +948,7 @@ def build_system_toolset(
         make_tool(
             id="clear_reply_binding",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose=(
-                "Clear the standing workspace reply binding so that session "
-                "traffic is no longer forwarded to any channel."
-            ),
-            when=(
-                "Use when you want to detach the channel from a workspace; "
-                "safe to call even if no reply binding is set (no-op). "
-                "Returns ``type=not-found`` for an unknown workspace. " + ACCESS_NOTE
-            ),
             args_schema=_ClearReplyBindingArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={"workspace_id": "ws-1"},
-                    returns="``{ok: true, workspace_id}``",
-                )
-            ],
             required_role="user",
         ),
         _clear_reply_binding_handler,
@@ -1105,42 +1070,7 @@ def build_system_toolset(
         make_tool(
             id="create_channel_binding",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose=(
-                "Create an inbound channel binding (a matcher -> action "
-                "subscription) on a channel trigger."
-            ),
-            when=(
-                "Use when mapping a normalized channel event (message.posted "
-                "/ command.invoked) to a platform action (agent_fresh_session "
-                "/ graph_fresh_session / session_append). "
-                "The trigger must already exist as a channel-kind trigger; "
-                "unknown trigger returns ``type=trigger_not_found``, and a "
-                "trigger of another kind answers ``type=validation-error``. "
-                "The saving person needs full access on the target workspace "
-                "or the target session's workspace; an inaccessible target "
-                "answers type=not-found, as an unknown id does. Every fire "
-                "checks the saved owner's access again."
-            ),
             args_schema=_CreateChannelBindingArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={
-                        "trigger_id": "trg-ch-1",
-                        "event_matcher": {
-                            "event_type": "command.invoked",
-                            "command_name": "deploy",
-                        },
-                        "config": {
-                            "kind": "agent_fresh_session",
-                            "workspace_id": "ws-1",
-                            "agent_id": "deployer",
-                        },
-                        "reply_target": "source_thread",
-                    },
-                    returns="the created Subscription",
-                    note="slash /deploy -> run the deployer agent, reply in-thread",
-                ),
-            ],
             required_role="user",
         ),
         _create_channel_binding_handler,
@@ -1176,20 +1106,7 @@ def build_system_toolset(
         make_tool(
             id="list_channel_bindings",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose="List the inbound channel bindings on a channel trigger.",
-            when=(
-                "Use when you need every binding (matcher -> action "
-                "subscription) for a given ``trigger_id``; returns an array "
-                "of Subscription rows, or ``type=trigger_not_found`` if the "
-                "trigger does not exist." + SUBSCRIPTION_LIST_REACH_NOTE
-            ),
             args_schema=_ListChannelBindingsArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={"trigger_id": "trg-ch-1"},
-                    returns="the channel bindings of trg-ch-1",
-                ),
-            ],
             required_role="user",
         ),
         _list_channel_bindings_handler,
@@ -1232,19 +1149,7 @@ def build_system_toolset(
         make_tool(
             id="delete_channel_binding",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose="Delete one inbound channel binding from a channel trigger.",
-            when=(
-                "Use when removing a single binding (Subscription) while "
-                "keeping the trigger and its other bindings. Returns "
-                "``{ok: true}`` or ``type=subscription_not_found``." + SUBSCRIPTION_REACH_NOTE
-            ),
             args_schema=_DeleteChannelBindingArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={"trigger_id": "trg-ch-1", "subscription_id": "sb-1"},
-                    returns="``{ok: true}``",
-                ),
-            ],
             required_role="user",
         ),
         _delete_channel_binding_handler,
@@ -1643,25 +1548,7 @@ def build_system_toolset(
         make_tool(
             id="switch_binding",
             toolset_id=toolset_id,
-            purpose=(
-                "Hand this session off to a different agent or graph from "
-                "the next turn onward."
-            ),
-            when=(
-                "Use when the rest of THIS session should be handled by "
-                "someone else; for a one-off subtask use invoke_agent "
-                "instead, which returns here when it finishes."
-            ),
             args_schema=_SwitchBindingArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={"kind": "agent", "agent_id": "agent-coder",
-                          "reason": "implementation work from here"},
-                    returns="binding switch queued; applies at the end of "
-                            "this turn",
-                    note="sessions only; the current turn finishes first",
-                ),
-            ],
             yields=False,
             # must be explicit: tests/mcp/test_required_role_completeness.py
             required_role="user",

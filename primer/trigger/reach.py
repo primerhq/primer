@@ -176,17 +176,6 @@ async def subscriptions_in_reach(
     return out
 
 
-#: What a caller reads about the tools that name one subscription (ticket 01a16c22).
-SUBSCRIPTION_REACH_NOTE = (
-    " A subscription whose target workspace you do not hold full access to answers ``type=subscription_not_found``, as an unknown id does."
-)
-
-#: What a caller reads about the tools that list a trigger's subscriptions (ticket 01a16c22).
-SUBSCRIPTION_LIST_REACH_NOTE = (
-    " Only the subscriptions whose target workspace you hold full access to are listed; the others are left out, as if they did not exist."
-)
-
-
 async def subscription_reaches_outside(storage_provider: Any, reach: Person | None, sub: Subscription) -> bool:
     """Whether ``sub`` starts or feeds a session in a workspace the caller ``reach`` holds no full on.
 
@@ -296,8 +285,6 @@ async def refuse_fire_out_of_reach(sub: Subscription, storage_provider: Any) -> 
 
 
 __all__ = [
-    "SUBSCRIPTION_LIST_REACH_NOTE",
-    "SUBSCRIPTION_REACH_NOTE",
     "TARGET_OUT_OF_REACH",
     "caller_scope",
     "refuse_fire_out_of_reach",

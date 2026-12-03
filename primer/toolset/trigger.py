@@ -66,7 +66,7 @@ from primer.toolset.internal import InternalToolsetProvider, ToolHandler
 from primer.trigger.channel_access import require_channel_trigger_access
 from primer.trigger.cron import CronInvalid, TimezoneInvalid
 from primer.trigger.owner import view_for
-from primer.trigger.reach import SUBSCRIPTION_LIST_REACH_NOTE, SUBSCRIPTION_REACH_NOTE, caller_scope, refuse_target_out_of_access
+from primer.trigger.reach import caller_scope, refuse_target_out_of_access
 from primer.access.policy import level_of
 from primer.model.except_ import AccessDeniedError, ConflictError
 from primer.trigger.service import (
@@ -205,47 +205,17 @@ class _SubscribeChannelArgs(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-#: What a session outside prime reads about the tools that act on a whole trigger (review of #874, B1).
-_TRIGGER_REACH_NOTE = (
-    " A trigger with a subscription that starts or feeds a session in a workspace "
-    "you do not hold full access to answers ``type=trigger_not_found``, as an "
-    "unknown trigger does."
-)
-
-
 TOOL_LIST = make_tool(
     id="list",
     toolset_id=TRIGGER_TOOLSET_ID,
-    purpose="List triggers as an array of Trigger objects.",
-    when=(
-        "Use when you need to enumerate triggers, optionally filtered by "
-        "``kind`` (delayed / scheduled / webhook / channel) or ``enabled`` "
-        "(true / false); not for one known id (use ``get``)."
-    ),
     args_schema=_ListArgs.model_json_schema(),
-    examples=[
-        ToolExample(args={}, returns="all triggers"),
-        ToolExample(
-            args={"kind": "scheduled", "enabled": True},
-            returns="enabled cron triggers",
-        ),
-    ],
     required_role="user",
 )
 
 TOOL_GET = make_tool(
     id="get",
     toolset_id=TRIGGER_TOOLSET_ID,
-    purpose="Get one trigger by id, returning the full Trigger row.",
-    when=(
-        "Use when you already know the trigger id and want its full row; "
-        "to enumerate or filter many triggers use ``list`` instead. "
-        "A missing id returns ``type=trigger_not_found``."
-    ),
     args_schema=_IdArgs.model_json_schema(),
-    examples=[
-        ToolExample(args={"id": "trg-1"}, returns="the Trigger row"),
-    ],
     required_role="user",
 )
 
@@ -255,37 +225,7 @@ TOOL_CREATE = make_tool(
     # The trigger row, then its claim (a separate lease write): a Stop that cancelled in between would leave a trigger
     # that never fires. A Stop waits for the call (same for update, delete and fire_now below).
     interruptible=False,
-    purpose="Create a new trigger and return the created Trigger.",
-    when=(
-        "Use when registering a new trigger. ``config`` is the "
-        "discriminated union (delayed: ``{kind:'delayed', fire_at}``, an ISO 8601 "
-        "time, read as UTC when it has no zone; "
-        "scheduled: ``{kind:'scheduled', cron, timezone?, catchup?}``; "
-        "webhook: ``{kind:'webhook', token?, hmac_secret?}`` with the "
-        "``token`` server-minted (omit it) and ``hmac_secret`` optional, "
-        "plus ``interactive`` (default off: hold the POST until the fired "
-        "run finishes and return its final text) and ``wait_timeout_seconds`` "
-        "(1-600, default 60, bounds that hold); "
-        "channel: ``{kind:'channel', provider_id, channel_id?, interactive?}`` "
-        "binding an existing channel, ``interactive`` default on (the run's "
-        "result posts back into the channel after every drained turn)). "
-        "Duplicate slug surfaces as ``type=trigger_slug_conflict``; bad "
-        "cron / timezone surface as ``type=cron_invalid`` / "
-        "``type=timezone_invalid``. The save records you as the trigger's "
-        "``owner`` (the calling run, or the MCP person's own call), and a "
-        "run the trigger starts is ranked no higher than it."
-    ),
     args_schema=_CreateArgs.model_json_schema(),
-    examples=[
-        ToolExample(
-            args={
-                "slug": "nightly",
-                "name": "Nightly digest",
-                "config": {"kind": "scheduled", "cron": "0 2 * * *"},
-            },
-            returns="the created Trigger",
-        ),
-    ],
     required_role="user",
 )
 
@@ -293,25 +233,7 @@ TOOL_UPDATE = make_tool(
     id="update",
     toolset_id=TRIGGER_TOOLSET_ID,
     interruptible=False,
-    purpose="Partially update a trigger and return the updated Trigger.",
-    when=(
-        "Use when changing a trigger's name / description / enabled / "
-        "config. Only supplied fields change. Changing ``config.kind`` is "
-        "rejected with ``type=trigger_kind_immutable`` (delete + recreate "
-        "to switch kinds). For subscription fields use "
-        "``update_subscription`` instead. Needs full access to the trigger "
-        "(read access answers ``type=forbidden`` and nothing changes; a "
-        "trigger you cannot read answers ``type=trigger_not_found``). Whoever "
-        "saves a trigger becomes the owner its fires run as." + _TRIGGER_REACH_NOTE
-    ),
     args_schema=_UpdateArgs.model_json_schema(),
-    examples=[
-        ToolExample(
-            args={"id": "trg-1", "enabled": False},
-            returns="the updated Trigger",
-            note="disable without deleting",
-        ),
-    ],
     required_role="user",
 )
 
@@ -319,19 +241,7 @@ TOOL_DELETE = make_tool(
     id="delete",
     toolset_id=TRIGGER_TOOLSET_ID,
     interruptible=False,
-    purpose="Delete a trigger and cascade-delete its subscriptions.",
-    when=(
-        "Use when permanently removing a trigger; this cascade-deletes all "
-        "its subscriptions. To remove a single subscription only, use "
-        "``delete_subscription``. Returns ``{ok: true}`` or "
-        "``type=trigger_not_found``. Only the trigger's owners (or an admin) "
-        "may delete it; anyone else with access gets ``type=forbidden`` and "
-        "nothing is deleted." + _TRIGGER_REACH_NOTE
-    ),
     args_schema=_IdArgs.model_json_schema(),
-    examples=[
-        ToolExample(args={"id": "trg-1"}, returns="{ok: true}"),
-    ],
     required_role="user",
 )
 
@@ -339,146 +249,42 @@ TOOL_FIRE_NOW = make_tool(
     id="fire_now",
     toolset_id=TRIGGER_TOOLSET_ID,
     interruptible=False,
-    purpose="Synchronously fire a trigger now (operator/testing aid).",
-    when=(
-        "Use when you need to fire a trigger immediately, bypassing the "
-        "scheduler, e.g. for testing dispatch. It dispatches every "
-        "subscription kind, as the console's Fire now does, and returns "
-        "``{skipped, fire_id, results: [...]}``: one result per enabled "
-        "subscription (``subscription_id``, ``ok``, ``skipped``, "
-        "``error_code``, ``error_message``, ``artefact_id``: the session it "
-        "started or fed). A disabled trigger answers ``{skipped: true, "
-        "fire_id: null, results: []}`` and fires nothing. Needs full access to "
-        "the trigger (read access answers ``type=forbidden`` and nothing "
-        "fires; a trigger you cannot read answers ``type=trigger_not_found``)."
-        " The fire runs as the trigger's and its subscriptions' owners." + _TRIGGER_REACH_NOTE
-    ),
     args_schema=_IdArgs.model_json_schema(),
-    examples=[
-        ToolExample(
-            args={"id": "trg-1"},
-            returns="{skipped: false, fire_id, results: [...]}",
-            note="bypasses the scheduler",
-        ),
-    ],
     required_role="user",
 )
 
 TOOL_LIST_SUBS = make_tool(
     id="list_subscriptions",
     toolset_id=TRIGGER_TOOLSET_ID,
-    purpose="List the subscriptions bound to one trigger.",
-    when=(
-        "Use when you need all subscriptions for a given ``trigger_id``; "
-        "for one known subscription use ``get_subscription``. Returns an "
-        "array of Subscription rows, or ``type=trigger_not_found`` if the "
-        "parent trigger doesn't exist." + SUBSCRIPTION_LIST_REACH_NOTE
-    ),
     args_schema=_SubListArgs.model_json_schema(),
-    examples=[
-        ToolExample(
-            args={"trigger_id": "trg-1"},
-            returns="subscriptions of trg-1",
-        ),
-    ],
     required_role="user",
 )
 
 TOOL_GET_SUB = make_tool(
     id="get_subscription",
     toolset_id=TRIGGER_TOOLSET_ID,
-    purpose="Get one subscription scoped to its trigger.",
-    when=(
-        "Use when you know both the ``trigger_id`` and the "
-        "``subscription_id`` and want that subscription's full row; to "
-        "enumerate all of a trigger's subscriptions use "
-        "``list_subscriptions``. Missing returns "
-        "``type=subscription_not_found``." + SUBSCRIPTION_REACH_NOTE
-    ),
     args_schema=_SubIdArgs.model_json_schema(),
-    examples=[
-        ToolExample(
-            args={"trigger_id": "trg-1", "subscription_id": "sub-1"},
-            returns="the Subscription row",
-        ),
-    ],
     required_role="user",
 )
 
 TOOL_CREATE_SUB = make_tool(
     id="create_subscription",
     toolset_id=TRIGGER_TOOLSET_ID,
-    purpose="Create a subscription bound to a trigger.",
-    when=(
-        "Use when attaching a delivery to a trigger. ``config`` is the "
-        "subscription-kind discriminated union "
-        "(agent_fresh_session / graph_fresh_session / session_append). Subs "
-        "of kind ``parked_session`` are rejected with "
-        "``type=parked_session_only_from_yield`` (only the "
-        "``subscribe_to_trigger`` yielding tool may create those). From a "
-        "session outside the default workspace (prime) the config may name "
-        "only your own workspace or a session in it: another one answers "
-        "type=not-found, as an unknown id does, and every fire checks it "
-        "again."
-    ),
     args_schema=_SubCreateArgs.model_json_schema(),
-    examples=[
-        ToolExample(
-            args={
-                "trigger_id": "trg-1",
-                "config": {
-                    "kind": "agent_fresh_session",
-                    "workspace_id": "ws-1",
-                    "agent_id": "code-reviewer",
-                },
-            },
-            returns="the created Subscription",
-        ),
-    ],
     required_role="user",
 )
 
 TOOL_UPDATE_SUB = make_tool(
     id="update_subscription",
     toolset_id=TRIGGER_TOOLSET_ID,
-    purpose="Partially update a subscription and return it.",
-    when=(
-        "Use when changing a subscription's payload_template / parallelism "
-        "/ enabled / description; only supplied fields are modified. To "
-        "change trigger-level fields use ``update``. Missing returns "
-        "``type=subscription_not_found``." + SUBSCRIPTION_REACH_NOTE
-    ),
     args_schema=_SubUpdateArgs.model_json_schema(),
-    examples=[
-        ToolExample(
-            args={
-                "trigger_id": "trg-1",
-                "subscription_id": "sub-1",
-                "enabled": False,
-            },
-            returns="the updated Subscription",
-        ),
-    ],
     required_role="user",
 )
 
 TOOL_DELETE_SUB = make_tool(
     id="delete_subscription",
     toolset_id=TRIGGER_TOOLSET_ID,
-    purpose="Delete one subscription, scoped to its trigger.",
-    when=(
-        "Use when removing a single subscription while keeping the trigger "
-        "and its other subscriptions; to remove the whole trigger use "
-        "``delete``. Returns ``{ok: true}`` or "
-        "``type=subscription_not_found``." + SUBSCRIPTION_REACH_NOTE
-    ),
     args_schema=_SubIdArgs.model_json_schema(),
-    examples=[
-        ToolExample(
-            args={"trigger_id": "trg-1", "subscription_id": "sub-1"},
-            returns="{ok: true}",
-        ),
-    ],
     required_role="user",
 )
 
