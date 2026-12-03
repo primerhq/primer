@@ -28,10 +28,12 @@ import pytest
 import pytest_asyncio
 from pydantic import BaseModel
 
+from primer.claim.adapters.collection_sync import CollectionSyncClaimAdapter
 from primer.claim.adapters.sessions import SessionClaimAdapter
 from primer.claim.adapters.tool_calls import ToolCallClaimAdapter
 from primer.claim.adapters.triggers import TriggerClaimAdapter
 from primer.int.claim import ClaimAdapter, ClaimKind
+from primer.model.collection import Collection, CollectionSource
 from primer.model.provider import PoolConfig, PostgresConfig, SqliteConfig
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
 from primer.model.trigger import ChannelTriggerConfig, DelayedTriggerConfig, ScheduledTriggerConfig, Trigger
@@ -74,6 +76,13 @@ def _rows(now: datetime, prefix: str) -> list[_Row]:
             id=sid(name), session_id="sess-1", turn_no=0, tool_name="workspace__write", state=state, record_seq=1, created_at=now,
         )
 
+    def coll(name: str, *, refresh: int | None = 30, next_fire_at: datetime | None = None, source: bool = True) -> Collection:
+        return Collection(
+            id=sid(name), description="git-backed", access=Access.owned_by("u1"),
+            source=CollectionSource(kind="git", url="https://example.com/acme/wiki.git", refresh_minutes=refresh) if source else None,
+            next_fire_at=next_fire_at,
+        )
+
     daily = ScheduledTriggerConfig(cron="0 9 * * *", timezone="UTC")
     tick = timedelta(microseconds=1)
     utc_wall = now.astimezone(timezone.utc).replace(tzinfo=None)
@@ -112,11 +121,32 @@ def _rows(now: datetime, prefix: str) -> list[_Row]:
         _Row("scheduled, stored naive, a second after now in UTC", ClaimKind.TRIGGER,
              trigger("t-naive-next", daily, next_fire_at=now + timedelta(seconds=1)), False,
              naive_key=("next_fire_at", utc_wall + timedelta(seconds=1))),
+        _Row("sync due a second ago", ClaimKind.COLLECTION_SYNC,
+             coll("c-past", next_fire_at=now - timedelta(seconds=1)), True),
+        _Row("sync due exactly now", ClaimKind.COLLECTION_SYNC,
+             coll("c-now", next_fire_at=now), True),
+        _Row("sync due a microsecond after now", ClaimKind.COLLECTION_SYNC,
+             coll("c-next", next_fire_at=now + tick), False),
+        _Row("sync, no next tick", ClaimKind.COLLECTION_SYNC,
+             coll("c-none", next_fire_at=None), False),
+        _Row("sync, manual only (no refresh period)", ClaimKind.COLLECTION_SYNC,
+             coll("c-manual", refresh=None, next_fire_at=now - timedelta(seconds=1)), False),
+        _Row("sync, no source", ClaimKind.COLLECTION_SYNC,
+             coll("c-plain", source=False, next_fire_at=now - timedelta(seconds=1)), False),
+        _Row("sync, source stored without refresh_minutes", ClaimKind.COLLECTION_SYNC,
+             coll("c-no-refresh", next_fire_at=now - timedelta(seconds=1)), False, drop_key="source.refresh_minutes"),
+        _Row("sync, stored naive, a second ago in UTC", ClaimKind.COLLECTION_SYNC,
+             coll("c-naive-past", next_fire_at=now - timedelta(seconds=1)), True,
+             naive_key=("next_fire_at", utc_wall - timedelta(seconds=1))),
+        _Row("sync, stored naive, a second after now in UTC", ClaimKind.COLLECTION_SYNC,
+             coll("c-naive-next", next_fire_at=now + timedelta(seconds=1)), False,
+             naive_key=("next_fire_at", utc_wall + timedelta(seconds=1))),
     ]
 
 
 _MODELS = {
     ClaimKind.SESSION: WorkspaceSession, ClaimKind.TRIGGER: Trigger, ClaimKind.TOOL_CALL: ToolCallTask,
+    ClaimKind.COLLECTION_SYNC: Collection,
 }
 
 
@@ -125,6 +155,7 @@ def _adapters(provider) -> dict[ClaimKind, ClaimAdapter]:
         ClaimKind.SESSION: SessionClaimAdapter(session_storage=provider.get_storage(WorkspaceSession)),
         ClaimKind.TRIGGER: TriggerClaimAdapter(storage=provider.get_storage(Trigger)),
         ClaimKind.TOOL_CALL: ToolCallClaimAdapter(task_storage=provider.get_storage(ToolCallTask)),
+        ClaimKind.COLLECTION_SYNC: CollectionSyncClaimAdapter(storage=provider.get_storage(Collection)),
     }
 
 

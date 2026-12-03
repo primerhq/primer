@@ -78,10 +78,14 @@ from primer.common.entity_checks import EntityCheckError
 from primer.common.line_window import ranged_read
 from primer.common.user_regex import UserRegexError, UserRegexTimeout
 from primer.knowledge.checks import (
+    GIT_COLLECTION_READ_ONLY,
     check_collection_id,
+    check_collection_next_fire,
     check_collection_search_unchanged,
     check_collection_search_use,
     check_collection_system_flag,
+    git_read_only_message,
+    is_git_read_only,
 )
 from primer.model.payload_too_large import PayloadTooLargeError
 from primer.knowledge.grep import grep_collection
@@ -165,6 +169,7 @@ async def _collection_on_pre_create(entity: Collection, request: Request) -> Non
     try:
         check_collection_id(entity)
         check_collection_system_flag(entity)
+        check_collection_next_fire(entity)
         await check_collection_search_use(entity, storage_provider=request.app.state.storage_provider, person=person_from_request(request))
     except EntityCheckError as exc:
         if exc.kind == "validation":
@@ -184,7 +189,6 @@ async def _collection_on_pre_update(entity: Collection, existing: Collection, re
         check_collection_search_unchanged(entity, existing)
     except EntityCheckError as exc:
         raise _system_flag_refusal(exc) from exc
-
 
 async def _collection_on_pre_delete(existing: Collection, request: Request) -> None:
     """Delete what the collection owns BEFORE its row goes (ticket 01a1131f "F"); refuse a system collection (403).
@@ -294,6 +298,14 @@ async def _require_collection(
                 f"Collection {collection_id!r} is system-owned and "
                 "read-only; it is regenerated from platform state."
             ),
+        )
+    if level is AccessLevel.FULL and is_git_read_only(coll):
+        # The git read-only refusal (spec 3.2), on the document doors only: every FULL door of this router is a document
+        # write (the search toggles are OWNER, and collection management -- incl. editing the source settings, spec 3.1 --
+        # never runs through here), so guarding FULL leaves reads and search management open.
+        raise HTTPException(
+            status_code=403,
+            detail={"error": GIT_COLLECTION_READ_ONLY, "message": git_read_only_message()},
         )
     return coll
 

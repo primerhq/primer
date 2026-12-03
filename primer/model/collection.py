@@ -219,6 +219,14 @@ class Collection(Owned, Describeable):
             "without a source behaves exactly as before."
         ),
     )
+    next_fire_at: datetime | None = Field(
+        default=None,
+        description=(
+            "Next scheduled sync of the git source (spec 3.2). Platform-managed by the "
+            "COLLECTION_SYNC claim lease the trigger pattern arms on creation and re-arms on "
+            "each release; None = nothing scheduled. Never client-set."
+        ),
+    )
 
 
 class Document(Identifiable):

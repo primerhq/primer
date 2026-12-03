@@ -36,7 +36,8 @@ from pydantic import BaseModel
 
 from primer.int.document_content import ContentListEntry, DocumentContentStore
 from primer.int.storage import Storage
-from primer.model.collection import Document, _utcnow
+from primer.knowledge.row_writes import bump_pending_changes
+from primer.model.collection import Collection, Document, _utcnow
 from primer.model.except_ import BadRequestError, ConflictError, NotFoundError
 from primer.model.storage import OffsetPage
 from primer.storage.q import Q
@@ -201,6 +202,7 @@ class DocumentService:
             "collection.document_pushed",
             collection_id=collection_id, path=path, document_id=doc.id,
         )
+        await bump_pending_changes(self._sp.get_storage(Collection), collection_id, +1)
         return doc
 
     async def _upsert_once(
@@ -357,6 +359,7 @@ class DocumentService:
         # swallows its own failure.
         if self._unindexer is not None:
             await self._unindexer(document_id=doc_id, collection_id=collection_id)
+        await bump_pending_changes(self._sp.get_storage(Collection), collection_id, -1)
 
     async def move(self, *, collection_id: str, src: str, dst: str) -> None:
         """Move the document from ``src`` to ``dst`` within a collection, as the tree's move route does.

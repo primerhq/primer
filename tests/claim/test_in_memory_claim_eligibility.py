@@ -28,11 +28,14 @@ import pytest
 
 import primer.observability.metrics as metrics
 from primer.api._app_lifespan_phases import recover_sessions
+from primer.claim.adapters.collection_sync import CollectionSyncClaimAdapter
 from primer.claim.adapters.sessions import SessionClaimAdapter
 from primer.claim.adapters.tool_calls import ToolCallClaimAdapter
 from primer.claim.adapters.triggers import TriggerClaimAdapter
 from primer.claim.in_memory import InMemoryClaimEngine
 from primer.int.claim import ClaimAdapter, ClaimKind, ParkRequest, ReleaseOutcome, read_for_eligibility
+from primer.model.access import Access
+from primer.model.collection import Collection, CollectionSource
 from primer.model.provider import SqliteConfig
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
 from primer.model.trigger import ScheduledTriggerConfig, Trigger
@@ -62,6 +65,7 @@ def engine(sp) -> InMemoryClaimEngine:
         ClaimKind.TOOL_CALL: ToolCallClaimAdapter(
             task_storage=sp.get_storage(ToolCallTask), session_storage=sp.get_storage(WorkspaceSession),
         ),
+        ClaimKind.COLLECTION_SYNC: CollectionSyncClaimAdapter(storage=sp.get_storage(Collection)),
     })
 
 
@@ -699,3 +703,78 @@ async def test_session_boot_recovery_over_a_due_parked_session_runs_no_turn_thro
     assert turns == [], "the real claim loop ran a turn over the park"
     assert empty_polls >= 3, "the loop really polled"
     assert await engine.has_lease(ClaimKind.SESSION, "s1"), "the armed lease sat unclaimed over the park: the eligibility predicate admits no parked row"
+
+
+# ---------------------------------------------------------------------------
+# COLLECTION_SYNC: eligible while the row has a scheduled git source and next_fire_at <= now
+# ---------------------------------------------------------------------------
+
+
+def _git_collection(cid: str, *, refresh: int | None = 30, next_fire_at: datetime | None = None) -> Collection:
+    return Collection(
+        id=cid, description="git-backed", access=Access.owned_by("u1"),
+        source=CollectionSource(kind="git", url="https://example.com/acme/wiki.git", refresh_minutes=refresh),
+        next_fire_at=next_fire_at,
+    )
+
+
+async def test_collection_sync_a_due_sync_is_claimed_once_across_two_workers(sp, engine):
+    """The single-flight contract (spec 3.2): one worker runs each due sync; the other cannot claim it while held,
+    and the release requeues it to the next period (the adapter advances ``next_fire_at`` in the release)."""
+    await sp.get_storage(Collection).create(
+        _git_collection("g1", next_fire_at=_now() - timedelta(minutes=1)),
+    )
+    await engine.upsert(ClaimKind.COLLECTION_SYNC, "g1")
+
+    lease = await _claim_one(engine, ClaimKind.COLLECTION_SYNC, "g1")
+
+    assert await _claimable(engine, ClaimKind.COLLECTION_SYNC) == [], "a held sync lease is not claimed by a second worker"
+
+    await engine.release(lease, outcome=ReleaseOutcome(success=True, requeue_after=timedelta(minutes=30)))
+
+    row = await sp.get_storage(Collection).get("g1")
+    assert row.next_fire_at > _now(), "the release advanced next_fire_at one refresh period"
+    assert await _claimable(engine, ClaimKind.COLLECTION_SYNC) == [], "not claimable before the next period"
+
+
+async def test_collection_sync_a_sync_that_is_not_due_is_not_claimed(sp, engine):
+    await sp.get_storage(Collection).create(
+        _git_collection("g1", next_fire_at=_now() + timedelta(hours=1)),
+    )
+    await engine.upsert(ClaimKind.COLLECTION_SYNC, "g1")
+
+    assert await _claimable(engine, ClaimKind.COLLECTION_SYNC) == []
+
+
+async def test_collection_sync_a_manual_only_collection_is_never_claimed(sp, engine):
+    """``refresh_minutes`` null = manual only: no schedule, no lease (spec 3.1)."""
+    await sp.get_storage(Collection).create(
+        _git_collection("g1", refresh=None, next_fire_at=_now() - timedelta(minutes=1)),
+    )
+    await engine.upsert(ClaimKind.COLLECTION_SYNC, "g1")
+
+    assert await _claimable(engine, ClaimKind.COLLECTION_SYNC) == []
+
+
+async def test_collection_sync_a_sourceless_row_is_never_claimed(sp, engine):
+    row = Collection(id="g1", description="plain", access=Access.owned_by("u1"), next_fire_at=_now() - timedelta(minutes=1))
+    await sp.get_storage(Collection).create(row)
+    await engine.upsert(ClaimKind.COLLECTION_SYNC, "g1")
+
+    assert await _claimable(engine, ClaimKind.COLLECTION_SYNC) == []
+
+
+async def test_collection_sync_the_release_drops_the_lease_when_the_schedule_went_away(sp, engine):
+    """A row that lost its source or its schedule in flight: the handler's drop release leaves nothing to re-arm."""
+    await sp.get_storage(Collection).create(
+        _git_collection("g1", next_fire_at=_now() - timedelta(minutes=1)),
+    )
+    await engine.upsert(ClaimKind.COLLECTION_SYNC, "g1")
+    lease = await _claim_one(engine, ClaimKind.COLLECTION_SYNC, "g1")
+    await sp.get_storage(Collection).update(
+        Collection(id="g1", description="plain", access=Access.owned_by("u1")),
+    )
+
+    await engine.release(lease, outcome=ReleaseOutcome(success=True, drop_lease=True))
+
+    assert await _claimable(engine, ClaimKind.COLLECTION_SYNC) == []

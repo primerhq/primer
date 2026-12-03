@@ -107,6 +107,45 @@ def check_collection_system_flag(entity: Collection, existing: Collection | None
 
 #: A whole-row update that changes ``search`` (403 / ``forbidden``).
 COLLECTION_SEARCH_PROTECTED = "collection_search_protected"
+
+#: The read-only refusal of a git-backed collection (spec 3.2), by the code the
+#: document doors answer with (403 / ``forbidden``) and the exact spec message.
+GIT_COLLECTION_READ_ONLY = "git_collection_read_only"
+
+
+def git_read_only_message() -> str:
+    """The spec 3.2 message, verbatim."""
+    return "this collection mirrors a git repository and is read-only"
+
+
+def is_git_read_only(coll: Collection) -> bool:
+    """A git-backed collection whose source is not writable: its documents mirror the
+    repository, so the user document doors refuse them (spec 3.2). The platform's own
+    paths (the sync engine, the push, the collection CRUD) do not consult this: only
+    the ``full`` document doors do. ``getattr`` because the tool door also carries
+    Graph rows, which have no ``source``."""
+    source = getattr(coll, "source", None)
+    return source is not None and not source.writable
+
+
+#: ``next_fire_at`` is the COLLECTION_SYNC claim lease's schedule (spec 3.2): the platform
+#: arms and re-arms it, never the client.
+NEXT_FIRE_AT_PROTECTED = "next_fire_at_protected"
+
+
+def check_collection_next_fire(entity: Collection, existing: Collection | None = None) -> None:
+    """Refuse a client create that sets ``next_fire_at`` (spec 3.2): the schedule pointer is minted by the platform when the
+    lease is armed. An update may carry the field as it reads it back (the whole-row PUT pattern) and may even nudge the
+    pointer: the pointer only times a sync of the collection's own source, which the client already edits through
+    ``source.refresh_minutes`` -- so it is not protected the way ``system`` is, and a PUT that omits the field (the model
+    default is null) does not 403 a scheduled collection.
+    """
+    if existing is None and entity.next_fire_at is not None:
+        raise EntityCheckError(
+            "forbidden",
+            "next_fire_at is the git source's sync schedule and is armed by the platform; create the collection without it",
+            code=NEXT_FIRE_AT_PROTECTED,
+        )
 #: The search block's lifecycle fields: the platform writes them, so a body's copy never counts as a change.
 _SEARCH_LIFECYCLE = {"state", "error"}
 
@@ -155,12 +194,17 @@ __all__ = [
     "COLLECTION_SEARCH_PROTECTED",
     "COLLECTION_ID_RESERVED",
     "GRAPH_ID_INVALID",
+    "GIT_COLLECTION_READ_ONLY",
+    "NEXT_FIRE_AT_PROTECTED",
     "RESERVED_COLLECTION_ID_PREFIX",
     "SYSTEM_FLAG_PROTECTED",
     "check_collection_id",
+    "check_collection_next_fire",
     "check_collection_search_unchanged",
     "check_collection_search_use",
     "check_collection_system_flag",
     "check_graph_id",
+    "git_read_only_message",
+    "is_git_read_only",
     "is_reserved_collection_id",
 ]

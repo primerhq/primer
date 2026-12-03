@@ -100,6 +100,7 @@ def test_factory_in_memory_engine_has_all_four_adapters():
     assert ClaimKind.SESSION in engine._adapters
     assert ClaimKind.TRIGGER in engine._adapters
     assert ClaimKind.TOOL_CALL in engine._adapters
+    assert ClaimKind.COLLECTION_SYNC in engine._adapters
 
 
 def test_factory_postgres_engine_has_all_four_adapters():
@@ -111,6 +112,7 @@ def test_factory_postgres_engine_has_all_four_adapters():
     assert ClaimKind.SESSION in engine._adapters
     assert ClaimKind.TRIGGER in engine._adapters
     assert ClaimKind.TOOL_CALL in engine._adapters
+    assert ClaimKind.COLLECTION_SYNC in engine._adapters
 
 
 # ---------------------------------------------------------------------------

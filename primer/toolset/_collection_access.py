@@ -13,6 +13,7 @@ from typing import Any
 
 from primer.access.person import Person
 from primer.access.policy import readable_parent_filter, require
+from primer.knowledge.checks import GIT_COLLECTION_READ_ONLY, git_read_only_message, is_git_read_only
 from primer.model.access import AccessLevel
 from primer.model.chat import ToolCallResult
 from primer.model.collection import Collection
@@ -51,6 +52,11 @@ async def collection_for(
         return None, err(exc.message, error_type="forbidden")
     if need is not AccessLevel.READ and coll.system:
         return None, err(f"collection {collection_id!r} is system-owned and read-only", error_type="forbidden")
+    if need is AccessLevel.FULL and is_git_read_only(coll):
+        # The git read-only refusal (spec 3.2), on the document doors only (their level is FULL): search management
+        # (OWNER) and the collection CRUD tools (which run through ``_access_for``, not here) stay open, as the REST
+        # router keeps the source settings editable (spec 3.1).
+        return None, err(f"{GIT_COLLECTION_READ_ONLY}: {git_read_only_message()}", error_type="forbidden")
     return coll, None
 
 

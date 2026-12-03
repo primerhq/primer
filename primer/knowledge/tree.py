@@ -16,7 +16,8 @@ from pydantic import BaseModel
 
 from primer.int.document_content import DocumentContentStore
 from primer.int.storage import Storage
-from primer.model.collection import Document, _utcnow
+from primer.knowledge.row_writes import bump_pending_changes
+from primer.model.collection import Collection, Document, _utcnow
 from primer.model.except_ import BadRequestError, ConflictError, NotFoundError
 from primer.model.payload_too_large import PayloadTooLargeError
 from primer.model.storage import OffsetPage
@@ -74,6 +75,14 @@ class DocumentTreeService:
         self._indexer = indexer
         self._unindexer = unindexer
         self._path_rewriter = path_rewriter
+
+    async def _bump_pending(self, collection_id: str, delta: int) -> None:
+        """One user edit to a writable git collection is one local change not yet pushed (spec 3.4).
+
+        The helper is a no-op for a collection without a writable git source, and inside a git sync
+        (whose tree writes mirror the remote rather than edit it).
+        """
+        await bump_pending_changes(self._sp.get_storage(Collection), collection_id, delta)
 
     # ---- resolution ------------------------------------------------------
 
@@ -196,6 +205,7 @@ class DocumentTreeService:
             )
         if self._indexer is not None:
             await self._indexer(document=doc, content=body)
+        await self._bump_pending(collection_id, +1)
         return doc
 
     async def update(self, *, collection_id: str, path: str,
@@ -226,6 +236,7 @@ class DocumentTreeService:
                 continue  # answer as if the move ran first: resolve the path again
         if body is not None and self._indexer is not None:
             await self._indexer(document=updated, content=body)
+        await self._bump_pending(collection_id, +1)
         return updated
 
     async def move(self, *, collection_id: str, path: str,
@@ -315,6 +326,7 @@ class DocumentTreeService:
                     document_id=d.id, collection_id=collection_id,
                     new_path=new_path + d.path[len(old_prefix):],
                 )
+        await self._bump_pending(collection_id, +1)
         return moved
 
     async def delete(self, *, collection_id: str, path: str,
@@ -358,6 +370,7 @@ class DocumentTreeService:
         if self._unindexer is not None:
             for t in targets:
                 await self._unindexer(document_id=t.id, collection_id=collection_id)
+        await self._bump_pending(collection_id, -len(targets))
         return [t.id for t in targets]
 
     async def _descendants(
