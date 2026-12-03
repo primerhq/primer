@@ -275,7 +275,7 @@ async def run_engine_collection_sync(pool: "WorkerPool", engine_lease: "ClaimLea
     on a deleted or source-less row drops its lease: there is nothing left to re-arm.
     """
     from primer.int.claim import ReleaseOutcome
-    from primer.knowledge.git_source import GitCollectionSyncer, default_cache_root
+    from primer.knowledge.git_source import GitCollectionSyncer, default_cache_root, get_sync_lock
     from primer.knowledge.indexing import make_document_indexer, make_document_path_rewriter, make_document_unindexer
     from primer.knowledge.tree import DocumentTreeService
     from primer.model.collection import Collection
@@ -300,7 +300,10 @@ async def run_engine_collection_sync(pool: "WorkerPool", engine_lease: "ClaimLea
     )
     success = False
     try:
-        await syncer.sync(engine_lease.entity_id)
+        # Share the collection's in-process sync lock with the manual POST /sync door (brief ruling 2): a
+        # manual sync running in this process is not run over by the scheduled one (and vice versa).
+        async with get_sync_lock(engine_lease.entity_id):
+            await syncer.sync(engine_lease.entity_id)
         success = True
     except Exception:
         logger.exception("engine collection sync for %s raised", engine_lease.entity_id)

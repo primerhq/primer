@@ -287,6 +287,9 @@ def _make_lifespan(config: AppConfig):
             # publishes on the invalidation bus bound below (01a11358).
             artifact_storage_registry=artifact_storage_registry,
             mcp_oauth=mcp_oauth,
+            # The git collection sync/push tools resolve source.secret_id through it,
+            # like the REST sync/push doors.
+            secret_provider=secret_provider,
         )
         provider_registry._system_toolset_provider = system_toolset  # noqa: SLF001
         # NOTE: the always-on _workspaces toolset is built later in this

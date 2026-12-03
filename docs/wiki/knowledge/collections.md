@@ -6,7 +6,7 @@ tools: [system__list_collections, system__get_collection, system__create_collect
 related: [knowledge/documents, knowledge/search, providers/semantic-search]
 ---
 ## What it is
-A collection is a named tree of documents, optionally searchable by meaning. This page covers the `system` collection tools: create a row, read it back, change it, find it, refresh its index and delete it. Write documents on the row at [write documents](knowledge/documents), read them at [navigate and read documents](knowledge/navigation), and search the row at [search a collection](knowledge/search).
+A collection is a named tree of documents, optionally searchable by meaning. This page covers the `system` collection tools: create a row, read it back, change it, find it, refresh its index and delete it. Write documents on the row at [write documents](knowledge/documents), read them at [navigate and read documents](knowledge/navigation), and search the row at [search a collection](knowledge/search). A collection can also mirror a git repository: at [git-backed collections](knowledge/git-collections).
 
 ## Concepts
 - The fields: `id` (when omitted the server assigns `collection-<hex>`; a sent id must match `[a-z0-9._-]+` and is immutable), `description` (free text; the collection's page in the live map carries it, so it is what a search for the collection matches), `search` (the optional search block), and `system` (platform-owned).

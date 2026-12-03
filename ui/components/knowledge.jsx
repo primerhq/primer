@@ -118,11 +118,14 @@ const KN_SYSTEM_NOTE = "System collection: regenerated from platform state, read
 
 // level: the view's your_level from GET /collections/{id}/access (undefined
 // while that read is in flight); system: the collection's system flag (its row
-// is public, so it answers read to everyone who is not an owner).
+// is public, so it answers read to everyone who is not an owner); gitReadOnly:
+// a git-backed collection whose source is not writable - the server refuses
+// every document write door on it (spec 3.2), so the writes stay drawn but
+// disabled, as for a read level or a system row.
 // ro: the document writes stay drawn but disabled; ownerOnly: the search
 // toggle and the collection delete need the owner.
-function KN_writeGates(level, system) {
-  const ro = !!system || level === "read";
+function KN_writeGates(level, system, gitReadOnly) {
+  const ro = !!system || level === "read" || !!gitReadOnly;
   return { ro, ownerOnly: !ro && level === "full" };
 }
 window.KN_writeGates = KN_writeGates;
@@ -844,6 +847,141 @@ function KN_IndexingStrip({ collection, status, embedProviders, sspProviders, pu
 // Collection detail
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Git source panel (spec 3.1/3.2)
+// ---------------------------------------------------------------------------
+
+// A git-backed collection's source panel: where its documents come from (the
+// repository, the branch, the folder), the last sync (commit, when, status,
+// a failure's message), and - on a writable source - the local edits waiting
+// to be pushed. "Fetch now" runs one sync inline (POST /collections/{id}/sync;
+// a sync already running answers 409, surfaced as a toast). Push commits the
+// pending documents (POST /collections/{id}/push); a non-fast-forward is a
+// conflict that asks for a sync first.
+function KN_SourcePanel({ cid, collection, pushToast, onChanged }) {
+  const { apiFetch } = window.primerApi;
+  // The row the panel shows: seeded from the prop (the list row, or the create
+  // response - which already carries the post-sync state), replaced by the freshest
+  // row a mount refetch, sync or push answers with (the opened row can be stale:
+  // a scheduled sync may have landed after the page opened).
+  const [row, setRow] = React.useState(collection);
+  const [busy, setBusy] = React.useState(false);
+  const [message, setMessage] = React.useState("");
+
+  React.useEffect(() => {
+    let alive = true;
+    apiFetch("GET", `/collections/${encodeURIComponent(cid)}`, null)
+      .then((fresh) => { if (alive) setRow(fresh); })
+      .catch(() => {}); // the opened row stays; the doors toast their own errors
+    return () => { alive = false; };
+  }, [cid]);
+
+  const source = (row && row.source) || (collection && collection.source);
+  if (!source) return null;
+  const state = source.state || {};
+  const writable = !!source.writable;
+  const pending = state.pending_changes || 0;
+
+  const toastDetail = (err) => (
+    window.primerApi.readRefusal
+      ? window.primerApi.readRefusal(err, err && err.message).message
+      : ((err && (err.detail || err.message)) || "refused")
+  );
+
+  const syncNow = async () => {
+    setBusy(true);
+    try {
+      const res = await apiFetch("POST", `/collections/${encodeURIComponent(cid)}/sync`, null);
+      if (res && res.collection) setRow(res.collection);
+      const r = (res && res.report) || {};
+      pushToast && pushToast({
+        kind: "success", title: "Synced",
+        detail: `${(r.created || []).length} created, ${(r.updated || []).length} updated, ${(r.deleted || []).length} deleted`,
+      });
+      onChanged && onChanged();
+    } catch (err) {
+      pushToast && pushToast({ kind: "error", title: "Sync failed", detail: toastDetail(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const push = async () => {
+    setBusy(true);
+    try {
+      const res = await apiFetch(
+        "POST", `/collections/${encodeURIComponent(cid)}/push`,
+        message.trim() !== "" ? { message: message.trim() } : null,
+      );
+      if (res && res.collection) setRow(res.collection);
+      const detail = (res && res.commit ? String(res.commit).slice(0, 12) : null)
+        || (res && res.pr && res.pr.html_url ? res.pr.html_url : null)
+        || (res && res.manual)
+        || "nothing to push";
+      pushToast && pushToast({ kind: "success", title: "Pushed", detail });
+      // The box served its push; the next round of edits gets a fresh message.
+      setMessage("");
+      onChanged && onChanged();
+    } catch (err) {
+      pushToast && pushToast({ kind: "error", title: "Push failed", detail: toastDetail(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="col" style={{ gap: 6, padding: "12px 16px 0" }} data-testid="kn-source-panel">
+      <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <span className="mono muted text-sm" title={source.url} data-testid="kn-source-url">
+          git: {source.url}
+        </span>
+        {source.branch ? <span className="muted text-sm">{source.branch}</span> : null}
+        {source.subdir ? <span className="muted text-sm">/ {source.subdir}</span> : null}
+        <StatusPill
+          status={state.status === "error" ? "error" : state.status === "syncing" ? "paused" : "ok"}
+        />
+        <span className="muted text-sm" data-testid="kn-source-status">{state.status || "idle"}</span>
+        {state.last_commit ? (
+          <span className="mono muted text-sm" data-testid="kn-source-commit">
+            at {String(state.last_commit).slice(0, 8)}
+          </span>
+        ) : null}
+        {state.last_synced_at ? (
+          <span className="muted text-sm">
+            · {relativeTime((Date.now() - new Date(state.last_synced_at).getTime()) / 1000)}
+          </span>
+        ) : null}
+        <Btn kind="ghost" size="sm" data-testid="kn-source-fetch" busy={busy} onClick={syncNow}>
+          Fetch now
+        </Btn>
+      </div>
+      {state.error ? (
+        <div className="muted text-sm" data-testid="kn-source-error">{state.error}</div>
+      ) : null}
+      {writable ? (
+        <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <span className="muted text-sm" data-testid="kn-source-pending">
+            {pending > 0
+              ? `${pending} local change${pending === 1 ? "" : "s"} waiting to push`
+              : "No pending changes"}
+          </span>
+          <input
+            className="input"
+            aria-label="Push commit message"
+            data-testid="kn-push-message"
+            placeholder="Commit message (optional)"
+            value={message}
+            onChange={(e) => setMessage(e.target.value)}
+          />
+          <Btn data-testid="kn-source-push" busy={busy} onClick={push}>
+            Push
+          </Btn>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function KN_CollectionDetail({ collection, embedProviders, sspProviders, cerProviders, pushToast, onBack }) {
   const { useResource, apiFetch } = window.primerApi;
   const [expanded, setExpanded] = React.useState({});
@@ -863,7 +1001,7 @@ function KN_CollectionDetail({ collection, embedProviders, sspProviders, cerProv
     (signal) => apiFetch("GET", `/collections/${encodeURIComponent(cid)}/access`, null, { signal }),
     { pollMs: null, deps: [cid] },
   );
-  const gates = KN_writeGates(access.data?.your_level, collection.system);
+  const gates = KN_writeGates(access.data?.your_level, collection.system, collection.source && !collection.source.writable);
 
   // The Share dialog (the footer's Share button or the palette's
   // entity.share verb).
@@ -1008,6 +1146,14 @@ function KN_CollectionDetail({ collection, embedProviders, sspProviders, cerProv
         <a className="knowledge-mobile-back" onClick={onBack}>
           <Icon name="chevron-left" /> Collections
         </a>
+        {collection.source ? (
+          <KN_SourcePanel
+            cid={cid}
+            collection={collection}
+            pushToast={pushToast}
+            onChanged={bump}
+          />
+        ) : null}
         <KN_IndexingStrip
           collection={collection}
           status={status}
@@ -1097,13 +1243,42 @@ function KN_NewCollectionModal({ pushToast, onClose, onCreate }) {
   const { apiFetch } = window.primerApi;
   const [id, setId] = React.useState("");
   const [description, setDescription] = React.useState("");
+  // "Empty" or "From a git repository" (spec 3.1): the git mode adds the
+  // source the first sync runs at create time (its documents mirror the
+  // repository tree).
+  const [mode, setMode] = React.useState("empty");
+  const [url, setUrl] = React.useState("");
+  const [branch, setBranch] = React.useState("");
+  const [folder, setFolder] = React.useState("");
+  const [files, setFiles] = React.useState("**/*.md");
+  const [secret, setSecret] = React.useState("");
+  const [refresh, setRefresh] = React.useState("");
+  const [writable, setWritable] = React.useState(false);
+  const [pushMode, setPushMode] = React.useState("direct");
   const [busy, setBusy] = React.useState(false);
+
+  const gitReady = mode !== "git" || url.trim() !== "";
 
   const submit = async () => {
     setBusy(true);
     try {
       const body = { description };
       if (id) body.id = id;
+      if (mode === "git") {
+        const src = {
+          kind: "git",
+          url: url.trim(),
+          include: files.split(",").map((s) => s.trim()).filter(Boolean),
+          writable,
+        };
+        if (branch.trim()) src.branch = branch.trim();
+        if (folder.trim()) src.subdir = folder.trim();
+        if (secret.trim()) src.secret_id = secret.trim();
+        const mins = parseInt(refresh, 10);
+        if (refresh.trim() !== "" && !Number.isNaN(mins) && mins > 0) src.refresh_minutes = mins;
+        if (writable) src.push_mode = pushMode;
+        body.source = src;
+      }
       const row = await apiFetch("POST", "/collections", body);
       // Say it worked. The four document actions in this file all
       // confirm themselves; creating the COLLECTION they live in said
@@ -1111,6 +1286,15 @@ function KN_NewCollectionModal({ pushToast, onClose, onCreate }) {
       pushToast && pushToast({
         kind: "success", title: "Collection created", detail: row.id,
       });
+      // A failing first sync still created the collection (201, status=error):
+      // the documents will come from a later sync.
+      if (row.source && row.source.state && row.source.state.status === "error") {
+        pushToast && pushToast({
+          kind: "error", title: "First sync failed",
+          detail: (row.source.state && row.source.state.error)
+            || "the collection was created without its documents; run a sync from its source panel",
+        });
+      }
       onCreate(row);
     } catch (err) {
       pushToast && pushToast({
@@ -1122,12 +1306,27 @@ function KN_NewCollectionModal({ pushToast, onClose, onCreate }) {
     }
   };
 
+  const modeBtn = (m, label, testid) => (
+    <Btn
+      kind={mode === m ? "primary" : "ghost"}
+      data-testid={testid}
+      onClick={() => setMode(m)}
+    >
+      {label}
+    </Btn>
+  );
+
   return (
     <Modal title="New collection" onClose={onClose}>
       <div className="col" style={{ gap: 10 }}>
+        <div className="row" style={{ gap: 6 }} role="radiogroup" aria-label="Collection kind">
+          {modeBtn("empty", "Empty", "kn-create-mode-empty")}
+          {modeBtn("git", "From a git repository", "kn-create-mode-git")}
+        </div>
         <input
           className="input mono"
           aria-label="Collection id"
+          data-testid="kn-create-id"
           placeholder="id (optional)"
           value={id}
           onChange={(e) => setId(e.target.value)}
@@ -1135,17 +1334,109 @@ function KN_NewCollectionModal({ pushToast, onClose, onCreate }) {
         <input
           className="input"
           aria-label="Collection description"
+          data-testid="kn-create-description"
           placeholder="Description"
           value={description}
           onChange={(e) => setDescription(e.target.value)}
         />
+        {mode === "git" ? (
+          <div className="col" style={{ gap: 8 }}>
+            <input
+              className="input mono"
+              aria-label="Repository url"
+              data-testid="kn-create-url"
+              placeholder="Repository url (https://… or a path)"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+            />
+            <div className="row" style={{ gap: 8 }}>
+              <input
+                className="input mono"
+                aria-label="Branch"
+                data-testid="kn-create-branch"
+                placeholder="branch (optional)"
+                style={{ flex: 1 }}
+                value={branch}
+                onChange={(e) => setBranch(e.target.value)}
+              />
+              <input
+                className="input mono"
+                aria-label="Folder"
+                data-testid="kn-create-folder"
+                placeholder="folder (optional)"
+                style={{ flex: 1 }}
+                value={folder}
+                onChange={(e) => setFolder(e.target.value)}
+              />
+            </div>
+            <input
+              className="input mono"
+              aria-label="File globs"
+              data-testid="kn-create-files"
+              placeholder="files (comma-separated globs, e.g. **/*.md)"
+              value={files}
+              onChange={(e) => setFiles(e.target.value)}
+            />
+            {/* The secrets API is not on this branch yet: a plain secret id field; the picker
+                replaces it when the Part 1 surface merges. */}
+            <input
+              className="input mono"
+              aria-label="Secret id"
+              data-testid="kn-create-secret"
+              placeholder="secret id for the remote (optional)"
+              value={secret}
+              onChange={(e) => setSecret(e.target.value)}
+            />
+            <div className="row" style={{ gap: 8, alignItems: "center" }}>
+              <label className="muted text-sm" style={{ flex: 1 }}>
+                <input
+                  type="checkbox"
+                  data-testid="kn-create-writable"
+                  checked={writable}
+                  onChange={(e) => setWritable(e.target.checked)}
+                />
+                writable (local edits can be pushed back)
+              </label>
+              <input
+                className="input mono"
+                aria-label="Refresh minutes"
+                data-testid="kn-create-refresh"
+                placeholder="refresh minutes (blank = manual only)"
+                style={{ width: 180 }}
+                value={refresh}
+                onChange={(e) => setRefresh(e.target.value)}
+              />
+            </div>
+            {writable ? (
+              <div className="row" style={{ gap: 6 }} role="radiogroup" aria-label="Push mode">
+                <Btn
+                  kind={pushMode === "direct" ? "primary" : "ghost"}
+                  data-testid="kn-create-push-direct"
+                  onClick={() => setPushMode("direct")}
+                >
+                  push to the branch
+                </Btn>
+                <Btn
+                  kind={pushMode === "pull_request" ? "primary" : "ghost"}
+                  data-testid="kn-create-push-pr"
+                  onClick={() => setPushMode("pull_request")}
+                >
+                  open a pull request
+                </Btn>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         <div className="muted text-sm">
           A collection is a wiki of text documents. Semantic search is
-          opt-in per collection from its search settings.
+          opt-in per collection from its search settings. A git-backed
+          collection mirrors its repository: the first sync runs at create,
+          and a failing one still creates the collection (you can sync it
+          again from its source panel).
         </div>
         <div className="row" style={{ justifyContent: "flex-end", gap: 6 }}>
           <Btn kind="ghost" onClick={onClose}>Cancel</Btn>
-          <Btn onClick={submit} disabled={busy || !description}>Create</Btn>
+          <Btn data-testid="kn-create-submit" onClick={submit} disabled={busy || !description || !gitReady}>Create</Btn>
         </div>
       </div>
     </Modal>

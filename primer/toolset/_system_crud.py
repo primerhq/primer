@@ -1769,6 +1769,7 @@ def _collection_extras(
     storage_provider: "StorageProvider",
     provider_registry: "ProviderRegistry",
     semantic_search_registry: "SemanticSearchRegistry | None" = None,
+    secret_provider: Any | None = None,
 ) -> dict[str, tuple[Tool, ToolHandler]]:
     collections = storage_provider.get_storage(Collection)
     documents = storage_provider.get_storage(Document)
@@ -2003,6 +2004,179 @@ def _collection_extras(
             required_role="user",
         ),
         _refresh,
+    )
+
+    # ---- git collection sync / push (spec 3.2, 3.4) --------------------
+    # The sync engine is built per call from the process registries, exactly like the REST
+    # /collections/{id}/sync and /push doors: the same cache root, the same in-process
+    # per-collection sync lock (manual and scheduled syncs serialize on it).
+    from primer.knowledge.git_source import GitCollectionSyncer, default_cache_root, get_sync_lock
+    from primer.knowledge.indexing import (
+        make_document_indexer,
+        make_document_path_rewriter,
+        make_document_unindexer,
+    )
+    from primer.knowledge.tree import DocumentTreeService
+
+    def _git_syncer() -> GitCollectionSyncer:
+        tree = DocumentTreeService(
+            storage_provider,
+            indexer=make_document_indexer(
+                storage_provider=storage_provider,
+                provider_registry=provider_registry,
+                semantic_search_registry=semantic_search_registry,
+            ),
+            unindexer=make_document_unindexer(
+                storage_provider=storage_provider, semantic_search_registry=semantic_search_registry,
+            ),
+            path_rewriter=make_document_path_rewriter(
+                storage_provider=storage_provider, semantic_search_registry=semantic_search_registry,
+            ),
+        )
+        return GitCollectionSyncer(
+            storage_provider, tree, cache_root=default_cache_root(), secret_provider=secret_provider,
+        )
+
+    # ---- sync_collection -----------------------------------------------
+    async def _sync_collection(arguments: dict[str, Any], ctx: ToolContext | None = None) -> ToolCallResult:
+        try:
+            args = _CollectionIdArgs.model_validate(arguments)
+        except ValidationError as exc:
+            return _err_from_validation(exc)
+        # Sync is the sync engine applying the remote tree, not a user document write: the
+        # FULL door runs without the git read-only guard (a read-only collection's only way
+        # its documents change), as the REST sync door does.
+        coll, denied = await collection_for(
+            collections, person_for_tool(ctx), args.collection_id, AccessLevel.FULL,
+            agents=_memory_agents, git_read_only_guard=False,
+        )
+        if denied is not None:
+            return denied
+        if coll.source is None:
+            return _err(f"collection {coll.id!r} has no git source to sync", error_type="bad-request")
+        lock = get_sync_lock(coll.id)
+        if lock.locked():
+            return _err("a sync of this collection is already running", error_type="conflict")
+        async with lock:
+            try:
+                report = await _git_syncer().sync(coll.id)
+            except BadRequestError as exc:
+                return _err(exc.message, error_type="bad-request")
+            except Exception as exc:  # noqa: BLE001 - the row records status=error with the redacted message
+                return _err(f"sync failed: {exc}", error_type="tool-error")
+        fresh = await collections.get(coll.id)
+        return _ok({
+            "report": report.to_dict(),
+            "collection": fresh.model_dump(mode="json") if fresh is not None else None,
+        })
+
+    out["sync_collection"] = (
+        make_tool(
+            id="sync_collection",
+            toolset_id=SYSTEM_TOOLSET_ID,
+            purpose=(
+                "Sync a git-backed collection from its source repository now: clone or fetch "
+                "the configured branch and make the collection's documents equal the "
+                "repository tree."
+            ),
+            when=(
+                "Use when the user asks to refresh, fetch, pull, or update a git-backed "
+                "collection's documents from its repository, or right after the remote "
+                "repository changed. Returns the sync report (commit, created/updated/"
+                "deleted paths) and the collection's post-sync state. A collection without a "
+                "git source answers ``type=bad-request``; a second sync while one is running "
+                "answers ``type=conflict``."
+            ),
+            args_schema=_CollectionIdArgs.model_json_schema(),
+            examples=[
+                ToolExample(
+                    args={"collection_id": "kb-1"},
+                    returns=(
+                        "``{\"report\": {\"commit\": \"...\", \"created\": [], \"updated\": "
+                        "[\"docs/a\"], \"deleted\": [], \"skipped\": []}, \"collection\": "
+                        "{\"source\": {\"state\": {\"status\": \"idle\", ...}}}}``"
+                    ),
+                ),
+                ToolExample(
+                    args={"collection_id": "kb-plain"},
+                    note=(
+                        "a collection without a git source: "
+                        "``is_error=true`` ``type=bad-request`` "
+                        "\"collection 'kb-plain' has no git source to sync\""
+                    ),
+                ),
+            ],
+            required_role="user",
+        ),
+        _sync_collection,
+    )
+
+    # ---- push_collection -------------------------------------------------
+    class _PushCollectionArgs(BaseModel):
+        collection_id: str = Field(..., min_length=1, description="Collection id.")
+        message: str | None = Field(
+            default=None, description="The commit message; one is generated when omitted."
+        )
+
+    async def _push_collection(arguments: dict[str, Any], ctx: ToolContext | None = None) -> ToolCallResult:
+        try:
+            args = _PushCollectionArgs.model_validate(arguments)
+        except ValidationError as exc:
+            return _err_from_validation(exc)
+        # The FULL door applies the spec 3.2 read-only refusal: a read-only git
+        # collection cannot push its documents back.
+        coll, denied = await collection_for(
+            collections, person_for_tool(ctx), args.collection_id, AccessLevel.FULL,
+            agents=_memory_agents,
+        )
+        if denied is not None:
+            return denied
+        try:
+            report = await _git_syncer().push(coll.id, message=args.message)
+        except (BadRequestError, ConflictError) as exc:
+            # A non-fast-forward asks for a sync first; a missing cache does too.
+            return _err(exc.message, error_type="conflict" if isinstance(exc, ConflictError) else "bad-request")
+        except Exception as exc:  # noqa: BLE001 - the push never forces; a failure is a tool error, not a crash
+            return _err(f"push failed: {exc}", error_type="tool-error")
+        return _ok(report.to_dict())
+
+    out["push_collection"] = (
+        make_tool(
+            id="push_collection",
+            toolset_id=SYSTEM_TOOLSET_ID,
+            purpose=(
+                "Push a writable git-backed collection's local document changes back to its "
+                "source: one commit of the pending documents, then a direct commit to the "
+                "branch or a pull request against it."
+            ),
+            when=(
+                "Use when the user asks to push, publish, or send a writable git-backed "
+                "collection's local edits to its repository. Returns the push report "
+                "(commit, branch, pr, or a manual note). Refused on a read-only collection "
+                "(``type=forbidden``); a non-fast-forward push answers ``type=conflict`` and "
+                "asks for a sync first."
+            ),
+            args_schema=_PushCollectionArgs.model_json_schema(),
+            examples=[
+                ToolExample(
+                    args={"collection_id": "kb-1", "message": "docs: add runbook"},
+                    returns=(
+                        "``{\"commit\": \"...\", \"branch\": \"main\", \"pr\": null, "
+                        "\"manual\": null}``"
+                    ),
+                ),
+                ToolExample(
+                    args={"collection_id": "kb-ro"},
+                    note=(
+                        "a read-only collection: ``is_error=true`` "
+                        "``type=forbidden`` \"this collection mirrors a git "
+                        "repository and is read-only\""
+                    ),
+                ),
+            ],
+            required_role="user",
+        ),
+        _push_collection,
     )
 
     return out

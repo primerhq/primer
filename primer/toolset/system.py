@@ -181,7 +181,9 @@ from primer.channel.checks import channel_for_binding, check_channel_on_create, 
 from primer.model_profile.checks import check_profile_on_create, check_profile_on_update
 from primer.knowledge.checks import (
     RESERVED_COLLECTION_ID_PREFIX,
+    arm_collection_next_fire,
     check_collection_id,
+    check_collection_next_fire,
     check_collection_search_unchanged,
     check_collection_search_use,
     check_collection_system_flag,
@@ -283,6 +285,7 @@ if TYPE_CHECKING:
     from primer.api.registries.artifact_storage_registry import ArtifactStorageRegistry
     from primer.api.registries.semantic_search_registry import SemanticSearchRegistry
     from primer.api.registries.workspace_registry import WorkspaceRegistry
+    from primer.int.secret_provider import SecretProvider
     from primer.int.storage_provider import StorageProvider
     from primer.toolset.oauth.service import ToolsetOAuthService
 
@@ -356,6 +359,7 @@ def build_system_toolset(
     artifact_storage_registry: "ArtifactStorageRegistry | None" = None,
     channel_registry: "ChannelRegistry | None" = None,
     mcp_oauth: "ToolsetOAuthService | None" = None,
+    secret_provider: "SecretProvider | None" = None,
 ) -> InternalToolsetProvider:
     """Construct the immutable ``_system`` toolset.
 
@@ -551,13 +555,20 @@ def build_system_toolset(
     async def _collection_pre_create(entity: Collection, *, person: Any = None) -> None:
         check_collection_id(entity)
         check_collection_system_flag(entity)
+        check_collection_next_fire(entity)
         await check_collection_search_use(entity, storage_provider=storage_provider, person=person)
+        # The platform arms the schedule pointer from the source, as the REST create door does.
+        arm_collection_next_fire(entity)
 
     _collection_pre_create.takes_person = True  # type: ignore[attr-defined]
 
     async def _collection_pre_update(entity: Collection, existing: Collection) -> None:
         check_collection_system_flag(entity, existing)
         check_collection_search_unchanged(entity, existing)
+        # Re-arm the schedule pointer when the update sets or changes the refresh period, null it when
+        # the schedule or source goes away, and keep the armed pointer otherwise (a whole-row update that
+        # omits the field must not null it), as the REST update door does.
+        arm_collection_next_fire(entity, existing)
 
     async def _graph_pre_create(entity: Graph, *, person: Any = None) -> None:
         check_graph_id(entity)
@@ -1239,6 +1250,7 @@ def build_system_toolset(
             storage_provider=storage_provider,
             provider_registry=provider_registry,
             semantic_search_registry=semantic_search_registry,
+            secret_provider=secret_provider,
         )
     )
     # Registered AFTER the generic CRUD loop on purpose: the document create/update/delete tools in here REPLACE the generic

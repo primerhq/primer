@@ -79,6 +79,7 @@ from primer.common.line_window import ranged_read
 from primer.common.user_regex import UserRegexError, UserRegexTimeout
 from primer.knowledge.checks import (
     GIT_COLLECTION_READ_ONLY,
+    arm_collection_next_fire,
     check_collection_id,
     check_collection_next_fire,
     check_collection_search_unchanged,
@@ -86,6 +87,11 @@ from primer.knowledge.checks import (
     check_collection_system_flag,
     git_read_only_message,
     is_git_read_only,
+)
+from primer.knowledge.git_source import (
+    GitCollectionSyncer,
+    default_cache_root,
+    get_sync_lock,
 )
 from primer.model.payload_too_large import PayloadTooLargeError
 from primer.knowledge.grep import grep_collection
@@ -162,6 +168,56 @@ def _system_flag_refusal(exc: EntityCheckError) -> HTTPException:
     return HTTPException(status_code=403, detail={"error": exc.code, "message": exc.message})
 
 
+def _build_git_syncer(request: Request) -> GitCollectionSyncer:
+    """The git sync/push engine for this request's app state (the index hooks re-index changed
+    documents when search is on; the secret provider resolves ``source.secret_id``)."""
+    from primer.knowledge.indexing import (
+        make_document_indexer,
+        make_document_path_rewriter,
+        make_document_unindexer,
+    )
+
+    sp = request.app.state.storage_provider
+    ssr = getattr(request.app.state, "semantic_search_registry", None)
+    tree = DocumentTreeService(
+        sp,
+        indexer=make_document_indexer(
+            storage_provider=sp,
+            provider_registry=getattr(request.app.state, "provider_registry", None),
+            semantic_search_registry=ssr,
+        ),
+        unindexer=make_document_unindexer(storage_provider=sp, semantic_search_registry=ssr),
+        path_rewriter=make_document_path_rewriter(storage_provider=sp, semantic_search_registry=ssr),
+    )
+    return GitCollectionSyncer(
+        sp, tree,
+        cache_root=default_cache_root(),
+        secret_provider=getattr(request.app.state, "secret_provider", None),
+    )
+
+
+async def _collection_on_create(entity_id: str, request: Request) -> Collection | None:
+    """A create with a git source runs the first sync inline (ruling 1): the collection is created
+    either way (201); a failing first sync leaves the row with ``status=error`` and the message (the
+    sync engine records it) and never a 5xx. Returns the refreshed row so the response carries the
+    post-sync state; None for a collection without a source (the created row stands).
+    """
+    colls = request.app.state.storage_provider.get_storage(Collection)
+    coll = await colls.get(entity_id)
+    if coll is None or coll.source is None:
+        return None
+    lock = get_sync_lock(entity_id)
+    if lock.locked():
+        # A sync of this collection is already running; the response carries the in-flight state.
+        return await colls.get(entity_id)
+    try:
+        async with lock:
+            await _build_git_syncer(request).sync(entity_id)
+    except Exception:  # noqa: BLE001 - a failing first sync still creates the collection (201), never a 5xx
+        logger.exception("first git sync of collection %s failed; the row keeps status=error", entity_id)
+    return await colls.get(entity_id)
+
+
 async def _collection_on_pre_create(entity: Collection, request: Request) -> None:
     """Validate the collection id (422 ``collection_id_invalid`` / ``collection_id_reserved`` at ``body.id``), refuse a create that sets
     the ``system`` flag (403), and one whose ``search`` names a provider the saver may not use (409, the not-registered answer of the
@@ -179,6 +235,9 @@ async def _collection_on_pre_create(entity: Collection, request: Request) -> Non
         if exc.kind == "conflict":
             raise ConflictError(exc.message) from exc
         raise _system_flag_refusal(exc) from exc
+    # After the client-set refusal above: the platform arms the schedule pointer from the source
+    # (ruling 3) so the created row is ready for the COLLECTION_SYNC lease.
+    arm_collection_next_fire(entity)
 
 
 async def _collection_on_pre_update(entity: Collection, existing: Collection, request: Request) -> None:
@@ -189,6 +248,10 @@ async def _collection_on_pre_update(entity: Collection, existing: Collection, re
         check_collection_search_unchanged(entity, existing)
     except EntityCheckError as exc:
         raise _system_flag_refusal(exc) from exc
+    # The platform re-arms the schedule pointer when the update sets or changes
+    # source.refresh_minutes (ruling 3), and nulls it when the schedule or the
+    # source goes away; an unchanged schedule keeps the armed pointer.
+    arm_collection_next_fire(entity, existing)
 
 async def _collection_on_pre_delete(existing: Collection, request: Request) -> None:
     """Delete what the collection owns BEFORE its row goes (ticket 01a1131f "F"); refuse a system collection (403).
@@ -247,6 +310,9 @@ collection_router = make_crud_router(
     on_pre_create=_collection_on_pre_create,
     on_pre_update=_collection_on_pre_update,
     on_pre_delete=_collection_on_pre_delete,
+    # A git-backed create runs the first sync inline (ruling 1) and returns the refreshed row so the
+    # 201 body carries the sync state (idle + last_commit, or error + the message).
+    on_create=_collection_on_create,
     # What the hooks can answer beyond the standard set: 403 (the system flag; a system collection's delete), 409 (a search provider the
     # saver may not use; a writer that keeps adding documents), 502 (a vector store that cannot be reached).
     extra_create_responses=common_responses(403, 409),
@@ -277,6 +343,7 @@ class _DocMoveBody(BaseModel):
 
 async def _require_collection(
     request: Request, collections, collection_id: str, level: AccessLevel,
+    *, git_read_only_guard: bool = True,
 ) -> Collection:
     """Load the collection and enforce ``level`` on it (plan P3 Decision 6); return the row.
 
@@ -284,6 +351,10 @@ async def _require_collection(
     collection, shares it and turns search on or off. A missing row, or one the caller holds no level on, answers the
     same 404 (spec 9); too low a level answers 403 ``access_denied``. Any write to a ``system`` collection is refused
     (403), whoever asks.
+
+    ``git_read_only_guard`` (default True) applies the spec 3.2 read-only refusal on the ``full`` document doors. The
+    sync door passes False: sync is the sync engine applying the remote tree, not a user document write, and it is the
+    only way a read-only git collection's documents change.
     """
     what = f"Collection {collection_id!r}"
     coll = await collections.get(collection_id)
@@ -299,7 +370,7 @@ async def _require_collection(
                 "read-only; it is regenerated from platform state."
             ),
         )
-    if level is AccessLevel.FULL and is_git_read_only(coll):
+    if git_read_only_guard and level is AccessLevel.FULL and is_git_read_only(coll):
         # The git read-only refusal (spec 3.2), on the document doors only: every FULL door of this router is a document
         # write (the search toggles are OWNER, and collection management -- incl. editing the source settings, spec 3.1 --
         # never runs through here), so guarding FULL leaves reads and search management open.
@@ -809,6 +880,77 @@ async def import_collection_zip(
         )
         report.index_failed = True
     return report.model_dump(mode="json")
+
+
+@collection_router.post(
+    "/collections/{collection_id}/sync",
+    summary="Sync a git-backed collection from its source now (Fetch now)",
+    responses=common_responses(400, 403, 404, 409, 500),
+)
+@route_tool(
+    mapping_state="curated",
+    curated_tool_ids=("system__sync_collection",),
+    purpose="Sync a git-backed collection from its source repository now: clone or fetch the configured branch and make the collection's documents equal the repository tree. Returns the sync report and the updated collection.",
+    use_when="Use when the user asks to refresh, fetch, pull, or update a git-backed collection's documents from its repository, or right after the remote repository changed.",
+)
+async def sync_collection_git(
+    request: Request,
+    collection_id: str = Path(..., description="Collection id"),
+    collections=Depends(get_collection_storage),
+) -> dict:
+    """Run one sync inline (spec 3.2) and return the sync report plus the updated collection (its
+    ``source.state``). Manual and scheduled syncs of one collection share one in-process lock; a second
+    sync while one runs answers 409.
+    """
+    coll = await _require_collection(
+        request, collections, collection_id, AccessLevel.FULL,
+        git_read_only_guard=False,  # sync is the sync engine, not a user document write
+    )
+    if coll.source is None:
+        raise BadRequestError(f"collection {collection_id!r} has no git source to sync")
+    lock = get_sync_lock(collection_id)
+    if lock.locked():
+        raise ConflictError("a sync of this collection is already running")
+    async with lock:
+        report = await _build_git_syncer(request).sync(collection_id)
+    fresh = await collections.get(collection_id)
+    return {
+        "report": report.to_dict(),
+        "collection": fresh.model_dump(mode="json") if fresh is not None else None,
+    }
+
+
+class _PushBody(BaseModel):
+    message: str | None = Field(
+        default=None, description="The commit message; one is generated when omitted.",
+    )
+
+
+@collection_router.post(
+    "/collections/{collection_id}/push",
+    summary="Push a writable git collection's pending documents back to its source",
+    responses=common_responses(403, 404, 409, 500),
+)
+@route_tool(
+    mapping_state="curated",
+    curated_tool_ids=("system__push_collection",),
+    purpose="Push a writable git-backed collection's local document changes back to its source: one commit of the pending documents, then a direct commit to the branch or a pull request against it. Returns the push report. Refused on a read-only collection.",
+    use_when="Use when the user asks to push, publish, or send a writable git-backed collection's local edits to its repository.",
+)
+async def push_collection_git(
+    request: Request,
+    collection_id: str = Path(..., description="Collection id"),
+    body: _PushBody | None = Body(default=None),
+    collections=Depends(get_collection_storage),
+) -> dict:
+    """Commit the pending documents of a writable collection and push them (spec 3.4). A read-only
+    collection is refused 403 (the git read-only answer); a non-fast-forward push is a 409 conflict that
+    asks for a sync first; both are RFC 7807 problems.
+    """
+    # The FULL door applies the spec 3.2 read-only refusal (a read-only git collection is forbidden).
+    coll = await _require_collection(request, collections, collection_id, AccessLevel.FULL)
+    report = await _build_git_syncer(request).push(collection_id, message=body.message if body else None)
+    return report.to_dict()
 
 
 @collection_router.post(
