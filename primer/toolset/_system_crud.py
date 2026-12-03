@@ -2708,6 +2708,10 @@ def _document_extras(
             return _err_from_primer(exc, error_type="not-found")
         except ConflictError as exc:
             return _err_from_primer(exc, error_type="conflict")
+        except BadRequestError as exc:
+            # A move into the document's own subtree is a client error, not a
+            # storage fault; answer it the 400 the tree service raises.
+            return _err(exc.message, error_type="bad-request")
         except PrimerError as exc:
             return _err_from_primer(exc, error_type="storage-error")
         return _ok(
