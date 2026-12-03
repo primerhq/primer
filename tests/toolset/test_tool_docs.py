@@ -347,3 +347,88 @@ def test_meta_tool_docs_follow_pending():
             continue
         assert doc is not None, f"{scoped_id} is not pending but has no doc"
         _assert_complete(doc, scoped_id, error_types=META_ERROR_TYPES)
+
+
+# ---------------------------------------------------------------------------
+# The system toolset package: one module per area, merged with a duplicate guard
+# ---------------------------------------------------------------------------
+
+import contextlib  # noqa: E402
+import importlib  # noqa: E402
+import sys  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+_SYSTEM_PKG_DIR = Path(tool_docs.__file__).parent / "system"
+
+_AREA_TEMPLATE = """from primer.model.chat import ToolExample
+from primer.toolset.tool_docs import ToolDoc, ToolErrorDoc
+
+DOCS = {
+    "TOOL_ID": ToolDoc(
+        purpose="A temporary area doc for the merge test.",
+        when="Use when testing the system package merge.",
+        returns="`{ok}`: always true.",
+        errors=(ToolErrorDoc(type="backend-error", meaning="an internal failure"),),
+        examples=(
+            ToolExample(args={}, returns='{"ok":true}'),
+            ToolExample(args={}, returns="error backend-error: internal error"),
+        ),
+    ),
+}
+"""
+
+
+def _reset_system_package_imports() -> None:
+    """Forget the imported system package (and any area modules) so the merge re-runs."""
+    for name in list(sys.modules):
+        if name == "primer.toolset.tool_docs.system" or name.startswith(
+            "primer.toolset.tool_docs.system."
+        ):
+            del sys.modules[name]
+    tool_docs._loaded_modules.pop("system", None)
+
+
+@contextlib.contextmanager
+def _temporary_system_areas(files: dict[str, str]):
+    """Write temporary area modules into the real system package and forget the imports.
+
+    The merge runs at package import time, so the tests write real (unprefixed,
+    i.e. merge-visible) files into the real package and pop the module caches
+    before and after: no test depends on a real batch's files.
+    """
+    _reset_system_package_imports()
+    written: list[Path] = []
+    try:
+        for name, source in files.items():
+            path = _SYSTEM_PKG_DIR / f"{name}.py"
+            path.write_text(source, encoding="utf-8")
+            written.append(path)
+        yield
+    finally:
+        for path in written:
+            path.unlink(missing_ok=True)
+        _reset_system_package_imports()
+
+
+def test_an_area_module_doc_is_found_by_doc_for_and_listed_by_all_docs():
+    with _temporary_system_areas(
+        {"zz_test_area": _AREA_TEMPLATE.replace("TOOL_ID", "zz_test_tool")}
+    ):
+        doc = doc_for("system", "zz_test_tool")
+        assert doc is not None, "the area module's doc is missing from doc_for"
+        assert "temporary area doc" in doc.purpose
+        assert ("system", "zz_test_tool") in all_docs()
+
+
+def test_a_duplicate_id_across_two_system_area_modules_raises():
+    with _temporary_system_areas(
+        {
+            "zz_test_area_a": _AREA_TEMPLATE.replace("TOOL_ID", "zz_test_tool"),
+            "zz_test_area_b": _AREA_TEMPLATE.replace("TOOL_ID", "zz_test_tool"),
+        }
+    ):
+        with pytest.raises(
+            ValueError,
+            match="tool system__zz_test_tool: documented in both zz_test_area_a and zz_test_area_b",
+        ):
+            importlib.import_module("primer.toolset.tool_docs.system")
