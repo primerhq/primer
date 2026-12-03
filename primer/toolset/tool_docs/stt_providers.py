@@ -51,7 +51,7 @@ DOCS: dict[str, ToolDoc] = {
             ),
             ToolErrorDoc(
                 type="validation-error",
-                meaning="limit is outside 1 to 200, or offset is past the page bound",
+                meaning="limit is outside 1 to 200 (it defaults to 20), or offset is past the page bound",
             ),
             ToolErrorDoc(
                 type="backend-error",

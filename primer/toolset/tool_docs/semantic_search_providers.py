@@ -50,7 +50,7 @@ DOCS: dict[str, ToolDoc] = {
             ),
             ToolErrorDoc(
                 type="validation-error",
-                meaning="limit is outside 1 to 200, or offset is past the page bound",
+                meaning="limit is outside 1 to 200 (it defaults to 20), or offset is past the page bound",
             ),
             ToolErrorDoc(
                 type="backend-error",
@@ -139,7 +139,7 @@ DOCS: dict[str, ToolDoc] = {
                     '{"key":"password","label":"Password","type":"password","required":true},'
                     '{"key":"database","label":"Database","type":"text","required":true}],'
                     '"row_fields":[],"discoverable":false},'
-                    '"lancedb":{"label":"LanceDB (embedded)","config_fields":[{"key":"path",'
+                    '"lance":{"label":"LanceDB (embedded)","config_fields":[{"key":"path",'
                     '"label":"Storage directory","type":"text","required":true}],'
                     '"row_fields":[],"discoverable":false}}'
                 ),

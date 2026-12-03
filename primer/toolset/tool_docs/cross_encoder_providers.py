@@ -178,25 +178,21 @@ DOCS: dict[str, ToolDoc] = {
         ),
     ),
     "get_cross_encoder_provider_models": ToolDoc(
-        purpose="Fetch the live model list from this cross-encoder provider.",
+        purpose="List the model names registered on this cross-encoder provider, from its stored row.",
         when=(
-            "Use when you want what the configured cross-encoder adapter "
-            "serves right now; it reads the row's stored (unmasked) config, "
-            "so it works for a saved provider. Admin only."
+            "Use when you need the models this provider reranks with; they "
+            "are the names registered on the row, read with no network "
+            "call (there is no live-list probe for this kind). Admin only."
         ),
-        returns="{models: [names]}: the model names the adapter's list-models call answers.",
+        returns="{models: [names]}: the model names stored on the row's models field.",
         errors=(
             ToolErrorDoc(
                 type="not-found",
                 meaning="no cross-encoder provider with that id",
             ),
             ToolErrorDoc(
-                type="provider-error",
-                meaning="the adapter failed to list its models (the Hub refused or cannot be reached)",
-            ),
-            ToolErrorDoc(
-                type="unavailable",
-                meaning="the network call failed without an answer",
+                type="backend-error",
+                meaning="an internal failure while reading the row",
             ),
         ),
         examples=(

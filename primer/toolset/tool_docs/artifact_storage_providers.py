@@ -173,6 +173,10 @@ DOCS: dict[str, ToolDoc] = {
                 type="backend-error",
                 meaning="an internal failure while running the probe",
             ),
+            ToolErrorDoc(
+                type="validation-error",
+                meaning="the body is missing or is not an object",
+            ),
         ),
         examples=(
             ToolExample(
