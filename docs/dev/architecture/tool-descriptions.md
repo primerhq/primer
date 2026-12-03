@@ -110,7 +110,13 @@ The rules, in force for every doc:
   until their batch removes them). Passing both is a `ValueError` at build.
 - **Length.** A rendered description is at most 2000 characters, asserted per
   tool by the guard. Long tools crowd a bound agent's context; cut the
-  examples first, then the errors, never the purpose.
+  examples first, then the errors, never the purpose. Three
+  workspace-creation tools (`workspaces__create_workspace`,
+  `workspaces__create_workspace_template`,
+  `workspaces__update_workspace_template`) are the exception, at 3000: their
+  pinned provider notes (admin-only fields, placement, caps, env-name rule,
+  docker 503 rule) are what an agent needs to call them correctly, so the cap
+  bends rather than the facts.
 
 ## 5. The error types
 
@@ -257,7 +263,8 @@ the catalogue.
     non-pending live tool has a complete doc (non-empty purpose and returns,
     `when` starting `Use when`, no `REST operation is needed`, at least one
     known error type, at least two examples with at least one error example,
-    rendered length at most 2000);
+    rendered length at most 2000, or 3000 for the three pinned
+    workspace-creation tools);
   - `test_pending_lists_exactly_the_tools_without_docs` and
     `test_no_doc_for_a_tool_that_does_not_exist` pin `PENDING` against the
     registry in both directions (a renamed or removed tool's stale doc fails
