@@ -108,7 +108,7 @@ Reference: [`system__move_document`](reference/tools/system/move_document)
 - `system__create_document` ignores an `id` you send; the service assigns it. `path` must equal the parent's path plus the slug (or just the slug at the root), and `harness_id` cannot be set through the tool.
 - Deleting a node with children needs `recursive` (the `collections` tool) or the children deleted first (the `system` tool refuses the node).
 - Writing to an existing path replaces that document: the path is the document's identity and a natural idempotency key for `system__put_document`.
-- A harness-managed document answers `type=conflict` on every write, and a system collection answers `type=forbidden`; there is no way around it but the harness or the platform.
+- A harness-managed document answers `type=conflict` on every write, and a system collection answers `type=forbidden`; there is no way around it but the platform.
 - The body never goes in `meta`; `meta` is for filtering and display only.
 
 ## Related

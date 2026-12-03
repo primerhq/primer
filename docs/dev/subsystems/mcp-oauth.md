@@ -177,9 +177,7 @@ sign-ins (every person's tokens and the shared ones, its registered client and i
 pending sign-ins): the REST delete and the
 system `delete_toolset` tool through `ToolsetOAuthService.forget` (the tool forgets
 before it deletes the row, and a forget that fails answers `storage-error` and
-leaves the toolset in place), and a harness
-uninstall or a sync that drops the toolset through the store's keyless
-`forget_sign_in`, which the service's `forget` is built on. A toolset created
+leaves the toolset in place), built on the store's keyless `forget_sign_in`. A toolset created
 again under the same id is never connected on the deleted one's sign-in. The
 system tool and the harness paths kept the sign-in before #852, so migration 17
 (`primer/storage/migrations/m017_orphan_mcp_oauth_rows.py`, ticket 01a16a36)
@@ -211,12 +209,7 @@ the separate masked-secret repoint guard. An unchanged save and a refused save k
 the existing sign-in. Every update path applies the one predicate,
 `toolset_checks.oauth_settings_changed`, against the stored row and forgets the
 sign-in, every person's, before it writes the row: the REST update and the system `update_toolset`
-tool in their pre-update hooks, and a harness sync for each toolset it changes
-(`primer/harness/service.py::_forget_sign_in_on_oauth_change`, through the same
-keyless `forget_sign_in`; ticket 01a16a36, L4 of the #852 review). A sync's forget
-that fails leaves that toolset's row as it was and fails the sync
-(`partial_apply_failure`, the snapshot not advanced), so the new settings are never
-stored beside the old sign-in. Headers and the transport are outside the rule.
+tool in their pre-update hooks (ticket 01a16a36, L4 of the #852 review). Headers and the transport are outside the rule.
 
 ## 7. Persistence
 
@@ -328,8 +321,7 @@ a parent of it on the same origin (scheme, host and port), the same rule
 another server's resource, and every write refuses it with a 422 naming
 the field (`toolset_checks.check_oauth_resource_uri`, applied by the REST create and
 update, where the problem's `extensions.errors[].loc` is
-`body.config.config.oauth.resource_uri`, by the system tools as `validation-error`,
-and by a harness install or sync), and a row stored before the rule cannot start a
+`body.config.config.oauth.resource_uri`, by the system tools as `validation-error`), and a row stored before the rule cannot start a
 sign-in or connect.
 
 Every answer body the OAuth client reads (a discovery document, a token or a
@@ -344,14 +336,14 @@ An http / sse MCP toolset is user-tier, and the server sends requests to its URL
 create (the probe) and on every listing. A URL that writes an internal address out
 (a loopback, link-local, private or cloud-metadata IP literal, or `localhost`) is
 admin-only to save: `toolset_admin_reason` (`primer/toolset/toolset_checks.py`)
-returns the reason on the REST route, the system tools and a harness install alike.
+returns the reason on the REST route and the system tools alike.
 A name that resolves to an internal address is caught at connect time:
 `McpToolsetProvider` connects through `primer/toolset/mcp_egress.py`
 (`GuardedNetworkBackend` on the SDK's `httpx2` pool: the name is resolved on every new
 connection, any internal answer is refused with `McpEgressRefused`, and the connection
 goes to the address that passed, so a name re-bound after the save is refused too)
 unless an admin authored the toolset (`author_is_trusted`: an enabled admin owns it, or
-it has no owner, as a platform-seeded or harness-installed row; read per dispatch, so
+it has no owner, as a platform-seeded row; read per dispatch, so
 a role change applies at once). The create probe for a caller below admin goes through
 the same guard and answers 403 `forbidden_role` instead of a port scan. A save by a caller
 below admin also resolves the URL's host once (`check_mcp_url_resolves_public`, bounded

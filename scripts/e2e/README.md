@@ -24,7 +24,7 @@ full detail) — this is just an index.
   with one instance of every fixture-gated entity the console can
   render: approval decisions in all four terminal states plus one left
   genuinely pending, an ask_user park with a `response_schema` enum
-  (radio-button path), one trigger per kind, a channel, a harness, a
+  (radio-button path), one trigger per kind, a channel, a
   Python toolset, a collection + document, a graph
   + bound run session, an API token, an SSO provider, and a disabled +
   non-admin user — plus the in-process multi-scenario mock LLM
@@ -32,7 +32,7 @@ full detail) — this is just an index.
   than once against the same stack: platform entities (providers,
   profiles, agents, policies, toolsets, etc.) have fixed ids and a
   409-on-conflict is treated as success; instance-scoped things
-  (sessions, the workspace instance, the token, harness, service, doc)
+  (sessions, the workspace instance, the token, service, doc)
   create a fresh one every run, which is the right behaviour for them
   — see the module docstring for the full breakdown. Writes
   `tests/.e2e/seed_summary.json` (gitignored) with every entity's id,

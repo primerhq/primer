@@ -398,7 +398,7 @@ function GB_Builder(props) {
 
       {readOnly ? (
         <Banner kind="warning">
-          managed by harness <span className="mono">{loaded.harness_id}</span> - direct edits are blocked; update the harness instead.
+          managed by harness <span className="mono">{loaded.harness_id}</span> - direct edits are blocked.
         </Banner>
       ) : null}
 

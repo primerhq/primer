@@ -65,42 +65,14 @@ async def test_sessions_adapter_forwards_conn():
 
 
 @pytest.mark.asyncio
-async def test_harnesses_adapter_forwards_conn():
-    from primer.claim.adapters.harnesses import HarnessClaimAdapter
-    from primer.model.harness import Harness, HarnessOperation
-
-    row = Harness(
-        id="h1",
-        slug="my-harness",
-        name="My Harness",
-        git_url="https://example.com/repo.git",
-        created_at=_now(),
-        pending_operation=HarnessOperation.FETCH,
-    )
-    storage = _RecordingStorage(row)
-    adapter = HarnessClaimAdapter(harness_storage=storage)
-    sentinel = object()
-    # A FAILED release is the one that finalizes the row (a successful release
-    # that still sees a pending operation leaves it alone: an operation enqueued
-    # in the gap, review 2026-11-23 finding 1.3).
-    await adapter.on_release(
-        sentinel, "h1", outcome=ReleaseOutcome(success=False, drop_lease=True),
-    )
-    assert storage.get_conns == [sentinel]
-    # One field-scoped patch_if on the caller's transaction (no whole-row update that could put back a share).
-    assert storage.patch_conns == [sentinel]
-    assert storage.update_conns == []
-
-
-@pytest.mark.asyncio
 async def test_in_memory_release_is_fenced_on_ownership():
     from primer.claim.in_memory import InMemoryClaimEngine
 
     calls = []
 
     class _Adapter(ClaimAdapter):
-        kind = ClaimKind.HARNESS
-        entity_table = "chat"
+        kind = ClaimKind.TRIGGER
+        entity_table = "trigger"
 
         def eligibility_sql(self):
             return "true"
@@ -108,16 +80,16 @@ async def test_in_memory_release_is_fenced_on_ownership():
         async def on_release(self, conn, entity_id, *, outcome):
             calls.append(entity_id)
 
-    engine = InMemoryClaimEngine(adapters={ClaimKind.HARNESS: _Adapter()})
-    await engine.upsert(ClaimKind.HARNESS, "c1")
+    engine = InMemoryClaimEngine(adapters={ClaimKind.TRIGGER: _Adapter()})
+    await engine.upsert(ClaimKind.TRIGGER, "c1")
     leases = await engine.claim_due("worker-A", max_count=1)
     lease_a = leases[0]
     assert lease_a.claimed_by == "worker-A"
     # Simulate re-claim by worker B.
-    engine._leases[(ClaimKind.HARNESS, "c1")].claimed_by = "worker-B"
+    engine._leases[(ClaimKind.TRIGGER, "c1")].claimed_by = "worker-B"
     await engine.release(lease_a, outcome=ReleaseOutcome(success=True, drop_lease=True))
     assert calls == []  # on_release NOT called (stale worker fenced out)
-    assert engine._leases[(ClaimKind.HARNESS, "c1")].claimed_by == "worker-B"  # lease untouched
+    assert engine._leases[(ClaimKind.TRIGGER, "c1")].claimed_by == "worker-B"  # lease untouched
 
 
 @pytest.mark.asyncio
@@ -127,8 +99,8 @@ async def test_in_memory_release_runs_when_still_owned():
     calls = []
 
     class _Adapter(ClaimAdapter):
-        kind = ClaimKind.HARNESS
-        entity_table = "chat"
+        kind = ClaimKind.TRIGGER
+        entity_table = "trigger"
 
         def eligibility_sql(self):
             return "true"
@@ -136,8 +108,8 @@ async def test_in_memory_release_runs_when_still_owned():
         async def on_release(self, conn, entity_id, *, outcome):
             calls.append(entity_id)
 
-    engine = InMemoryClaimEngine(adapters={ClaimKind.HARNESS: _Adapter()})
-    await engine.upsert(ClaimKind.HARNESS, "c2")
+    engine = InMemoryClaimEngine(adapters={ClaimKind.TRIGGER: _Adapter()})
+    await engine.upsert(ClaimKind.TRIGGER, "c2")
     leases = await engine.claim_due("worker-A", max_count=1)
     await engine.release(leases[0], outcome=ReleaseOutcome(success=True, drop_lease=True))
     assert calls == ["c2"]  # owned -> on_release ran
@@ -160,8 +132,8 @@ async def test_in_memory_release_with_a_stale_claimed_at_still_runs_on_release()
     calls = []
 
     class _Adapter(ClaimAdapter):
-        kind = ClaimKind.HARNESS
-        entity_table = "chat"
+        kind = ClaimKind.TRIGGER
+        entity_table = "trigger"
 
         def eligibility_sql(self):
             return "true"
@@ -169,11 +141,11 @@ async def test_in_memory_release_with_a_stale_claimed_at_still_runs_on_release()
         async def on_release(self, conn, entity_id, *, outcome):
             calls.append(entity_id)
 
-    engine = InMemoryClaimEngine(adapters={ClaimKind.HARNESS: _Adapter()})
-    await engine.upsert(ClaimKind.HARNESS, "c3")
+    engine = InMemoryClaimEngine(adapters={ClaimKind.TRIGGER: _Adapter()})
+    await engine.upsert(ClaimKind.TRIGGER, "c3")
     first = (await engine.claim_due("worker-A", max_count=1))[0]
     # Its heartbeat stalls: the lease expires and the SAME worker claims the row again.
-    engine._leases[(ClaimKind.HARNESS, "c3")].expires_at = _now() - timedelta(seconds=1)
+    engine._leases[(ClaimKind.TRIGGER, "c3")].expires_at = _now() - timedelta(seconds=1)
     second = (await engine.claim_due("worker-A", max_count=1))[0]
     assert second.claimed_by == first.claimed_by == "worker-A"
     assert second.claimed_at != first.claimed_at
@@ -181,7 +153,7 @@ async def test_in_memory_release_with_a_stale_claimed_at_still_runs_on_release()
     await engine.release(first, outcome=ReleaseOutcome(success=True, drop_lease=True))
 
     assert calls == ["c3"], "a release with an older claimed_at was fenced out"
-    assert (ClaimKind.HARNESS, "c3") not in engine._leases
+    assert (ClaimKind.TRIGGER, "c3") not in engine._leases
 
 
 @pytest.mark.asyncio
@@ -440,8 +412,8 @@ async def test_in_memory_entity_noop_release_skips_on_release_and_only_moves_the
     calls = []
 
     class _Adapter(ClaimAdapter):
-        kind = ClaimKind.HARNESS
-        entity_table = "chat"
+        kind = ClaimKind.TRIGGER
+        entity_table = "trigger"
 
         def eligibility_sql(self):
             return "true"
@@ -449,9 +421,9 @@ async def test_in_memory_entity_noop_release_skips_on_release_and_only_moves_the
         async def on_release(self, conn, entity_id, *, outcome):
             calls.append(entity_id)
 
-    engine = InMemoryClaimEngine(adapters={ClaimKind.HARNESS: _Adapter()})
+    engine = InMemoryClaimEngine(adapters={ClaimKind.TRIGGER: _Adapter()})
     for key in ("requeue", "drop"):
-        await engine.upsert(ClaimKind.HARNESS, key)
+        await engine.upsert(ClaimKind.TRIGGER, key)
     leases = {lease.entity_id: lease for lease in await engine.claim_due("worker-A", max_count=8)}
 
     await engine.release(leases["requeue"], outcome=ReleaseOutcome(success=True, entity_noop=True))
@@ -460,8 +432,8 @@ async def test_in_memory_entity_noop_release_skips_on_release_and_only_moves_the
     )
 
     assert calls == [], "entity_noop must not call on_release"
-    assert engine._leases[(ClaimKind.HARNESS, "requeue")].claimed_by is None      # claimable again
-    assert (ClaimKind.HARNESS, "drop") not in engine._leases
+    assert engine._leases[(ClaimKind.TRIGGER, "requeue")].claimed_by is None      # claimable again
+    assert (ClaimKind.TRIGGER, "drop") not in engine._leases
     reclaimed = await engine.claim_due("worker-B", max_count=8)
     assert [x.entity_id for x in reclaimed] == ["requeue"]
 
@@ -475,8 +447,8 @@ async def test_in_memory_entity_noop_requeue_leaves_attempt_count_and_last_error
     from primer.claim.in_memory import InMemoryClaimEngine
 
     class _Adapter(ClaimAdapter):
-        kind = ClaimKind.HARNESS
-        entity_table = "chat"
+        kind = ClaimKind.TRIGGER
+        entity_table = "trigger"
 
         def eligibility_sql(self):
             return "true"
@@ -484,12 +456,12 @@ async def test_in_memory_entity_noop_requeue_leaves_attempt_count_and_last_error
         async def on_release(self, conn, entity_id, *, outcome):
             return None
 
-    engine = InMemoryClaimEngine(adapters={ClaimKind.HARNESS: _Adapter()})
-    await engine.upsert(ClaimKind.HARNESS, "c")
+    engine = InMemoryClaimEngine(adapters={ClaimKind.TRIGGER: _Adapter()})
+    await engine.upsert(ClaimKind.TRIGGER, "c")
     for _ in range(3):                                   # three real failures
         [lease] = await engine.claim_due("worker-A", max_count=1)
         await engine.release(lease, outcome=ReleaseOutcome(success=False, last_error="boom"))
-    row = engine._leases[(ClaimKind.HARNESS, "c")]
+    row = engine._leases[(ClaimKind.TRIGGER, "c")]
     assert (row.attempt_count, row.last_error) == (3, "boom")
     before = row.next_attempt_at
     [lease] = await engine.claim_due("worker-A", max_count=1)

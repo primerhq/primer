@@ -1,7 +1,5 @@
-"""ACL-P3-T7: the console shares collections, triggers and harnesses, and reads
-collections read-only (plan
-docs/superpowers/plans/2026-10-31-access-control-p3-collections-triggers-harnesses.md,
-Task 7; access spec 6.2 and 9, P3 decisions 4 and 5).
+"""ACL-P3-T7: the console shares collections and triggers, and reads
+collections read-only (access spec 6.2 and 9, P3 decisions 4 and 5).
 
 The backend owns the sharing: every row carries ``access``,
 ``GET /v1/{plural}/{id}/access`` answers ``{owners, grants, public,
@@ -18,13 +16,9 @@ access_denied. This file pins the CONSOLE side against that contract:
   reason; at ``full`` the search toggle and the delete are disabled with the
   owner-only reason. The level decision is ``KN_writeGates``, run here in
   MiniRacer against the real source.
-* ``ui/components/triggers.jsx`` / ``ui/components/harnesses.jsx``: the
-  trigger and harness detail surfaces draw the Share button, subscribe to
-  the share seam and open the dialog with their plural.
-* ``ui/components/shared/share-dialog.jsx``: a harness-managed row (a
-  non-null ``harness_id``) draws ``SHR_HarnessShare`` - "Shared through
-  harness <id>", a button that opens the harness - INSTEAD of the Share
-  button, on the agent, graph, toolset and collection detail surfaces.
+* ``ui/components/triggers.jsx``: the trigger detail surface draws the
+  Share button, subscribes to the share seam and opens the dialog with its
+  plural.
 * ``ui/foundation/api.js``: a 409/403 with code ``harness_managed`` renders
   through ``readRefusal`` with a human sentence.
 
@@ -48,11 +42,6 @@ UI = ROOT / "ui"
 INDEX = (UI / "index.html").read_text(encoding="utf-8")
 KNOWLEDGE_SRC = (UI / "components" / "knowledge.jsx").read_text(encoding="utf-8")
 TRIGGERS_SRC = (UI / "components" / "triggers.jsx").read_text(encoding="utf-8")
-HARNESS_SRC = (UI / "components" / "harnesses.jsx").read_text(encoding="utf-8")
-AGENTS_SRC = (UI / "components" / "agents.jsx").read_text(encoding="utf-8")
-GRAPHS_SRC = (UI / "components" / "graphs.jsx").read_text(encoding="utf-8")
-TOOLSETS_SRC = (UI / "components" / "toolsets.jsx").read_text(encoding="utf-8")
-DIALOG_SRC = (UI / "components" / "shared" / "share-dialog.jsx").read_text(encoding="utf-8")
 KNOWLEDGE_PATH = UI / "components" / "knowledge.jsx"
 API_PATH = UI / "foundation" / "api.js"
 
@@ -85,14 +74,14 @@ def _close_isolates():
 
 
 # ===========================================================================
-# The shareable surfaces (collections, triggers, harnesses)
+# The shareable surfaces (collections, triggers)
 # ===========================================================================
 
 
 def _shareable_surface(src: str, plural: str, testid: str) -> None:
     """The detail surface draws the Share button (the entity.share verb),
     subscribes to the seam so the palette's verb reaches it, and opens the
-    dialog with its plural - no public-tools section (none of the three
+    dialog with its plural - no public-tools section (none of the two
     kinds has per-tool public exposure)."""
     btn = _after(src, f'data-testid="{testid}"', 260)
     assert 'data-verb="entity.share"' in btn, "the button is not the share verb"
@@ -110,70 +99,15 @@ def test_the_trigger_detail_is_a_shareable_surface() -> None:
     _shareable_surface(TRIGGERS_SRC, "triggers", "trigger-share")
 
 
-def test_the_harness_detail_is_a_shareable_surface() -> None:
-    _shareable_surface(HARNESS_SRC, "harnesses", "harness-share")
-
-
 def test_the_share_dialog_loads_before_the_p3_surfaces() -> None:
-    """SHR_ShareDialog, SHR_HarnessShare and the seam globals are read at
-    open time, so the dialog script must load before the three surfaces
-    render (ui/index.html discipline: shared components before pages)."""
+    """SHR_ShareDialog and the seam globals are read at open time, so the
+    dialog script must load before the two surfaces render (ui/index.html
+    discipline: shared components before pages)."""
     dlg = INDEX.index('src="components/shared/share-dialog.jsx"')
-    for page in ("knowledge.jsx", "triggers.jsx", "harnesses.jsx"):
+    for page in ("knowledge.jsx", "triggers.jsx"):
         assert dlg < INDEX.index(f'src="components/{page}"'), (
             f"share-dialog.jsx must load before {page}"
         )
-
-
-# ===========================================================================
-# The harness-managed row (a non-null harness_id)
-# ===========================================================================
-
-
-def test_shr_harness_share_is_the_replacement_affordance() -> None:
-    """The link to the harness: drawn instead of the Share button on a row
-    the harness installed (the server answers 409 harness_managed to a
-    direct share), and it opens the harness."""
-    comp = _after(DIALOG_SRC, "function SHR_HarnessShare", 700)
-    assert 'data-testid="shr-harness-share"' in comp, "the affordance carries no testid"
-    assert "Shared through harness" in comp, "the sentence names the harness"
-    assert "window.SHR_HarnessShare = SHR_HarnessShare" in DIALOG_SRC, (
-        "the affordance is not exported for the detail surfaces"
-    )
-
-
-def test_harness_managed_rows_show_the_harness_instead_of_share() -> None:
-    """All four kinds' detail surfaces: a non-null harness_id swaps the
-    Share button for the harness link (agent, graph, toolset, collection)."""
-    # agents.jsx: the edit form's footer (isManaged = the row's harness_id).
-    ag = _after(AGENTS_SRC, "SHR_HarnessShare", 400)
-    assert "harness_id" in _after(AGENTS_SRC, "isManaged", 120) or "harnessId" in ag, (
-        "the agent surface does not branch on the row's harness_id"
-    )
-    # graphs.jsx: the status panel takes the id and opens the harness.
-    assert "harnessId" in _after(GRAPHS_SRC, "SHR_HarnessShare", 400), (
-        "the graph panel does not receive the harness id"
-    )
-    # toolsets.jsx: the detail actions take the id and open the harness.
-    assert "harnessId" in _after(TOOLSETS_SRC, "SHR_HarnessShare", 400), (
-        "the toolset actions do not receive the harness id"
-    )
-    # knowledge.jsx: the collection row's harness_id drives the swap.
-    kn = _after(KNOWLEDGE_SRC, "SHR_HarnessShare", 400)
-    assert "harness_id" in kn, "the collection surface does not branch on harness_id"
-
-
-def test_harness_managed_opening_navigates_to_the_harness() -> None:
-    """The affordance's click opens the harness detail, on every surface
-    that can draw it (a trigger and a harness are not installed by a
-    harness, so they never do)."""
-    for src, name in (
-        (KNOWLEDGE_SRC, "knowledge"),
-        (AGENTS_SRC, "agents"),
-        (GRAPHS_SRC, "graphs"),
-        (TOOLSETS_SRC, "toolsets"),
-    ):
-        assert '"/harnesses/"' in src, f"{name}.jsx does not open the harness detail"
 
 
 # ===========================================================================

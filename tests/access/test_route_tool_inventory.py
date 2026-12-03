@@ -20,7 +20,7 @@ from fastapi.routing import APIRoute, APIWebSocketRoute, _IncludedRouter
 #: The URL collections of the kinds that carry access (owned, grantable) or inherit it (sessions from their workspace, documents from
 #: their collection, runs and approvals from theirs).
 ACCESS_KINDS = frozenset({
-    "agents", "graphs", "toolsets", "workspace_templates", "channels", "workspaces", "collections", "triggers", "harnesses",
+    "agents", "graphs", "toolsets", "workspace_templates", "channels", "workspaces", "collections", "triggers",
     "sessions", "documents", "graph_threads", "tool_approvals", "external_tool_calls",
     "model_profiles", "llm_providers", "embedding_providers", "cross_encoder_providers", "semantic_search_providers",
     "workspace_providers", "channel_providers", "event_subscriptions",
@@ -174,7 +174,7 @@ def test_the_inventory_actually_sees_the_routes(routes):
 
 #: The words in a tool id that name an access-controlled kind (a tool of one of these answers for its rows).
 TOOL_KIND_WORDS = re.compile(
-    r"(agent|graph|toolset|template|channel|workspace|collection|document|trigger|harness|session|approval|model_profile|provider|"
+    r"(agent|graph|toolset|template|channel|workspace|collection|document|trigger|session|approval|model_profile|provider|"
     r"subscription|thread|event|tool_call)"
 )
 
@@ -192,7 +192,6 @@ def _all_tools() -> dict[str, tuple[Any, Any]]:
     from primer.toolset.canvas import build_canvas_toolset
     from primer.toolset.collections import build_collections_toolset
     from primer.toolset.crud import build_crud_toolset
-    from primer.toolset.harness import build_harness_toolset_provider
     from primer.toolset.misc import build_misc_toolset
     from primer.toolset.system import build_system_toolset
     from primer.toolset.trigger import build_trigger_toolset_provider
@@ -211,7 +210,6 @@ def _all_tools() -> dict[str, tuple[Any, Any]]:
             "workspaces": build_workspaces_toolset(storage_provider=sp, workspace_registry=WorkspaceRegistry(sp)),
             "canvas": build_canvas_toolset(storage_provider=sp),
             "trigger": build_trigger_toolset_provider(storage_provider=sp),
-            "harness": build_harness_toolset_provider(storage_provider=sp),
         }
         out: dict[str, tuple[Any, Any]] = {}
         for name, toolset in toolsets.items():

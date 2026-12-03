@@ -20,8 +20,9 @@ import pytest
 import pytest_asyncio
 
 from primer.int.claim import ClaimKind, ReleaseOutcome
-from primer.claim.adapters.harnesses import HarnessClaimAdapter
+from primer.claim.adapters.memory import MemoryClaimAdapter
 from primer.claim.adapters.sessions import SessionClaimAdapter
+from primer.claim.adapters.triggers import TriggerClaimAdapter
 from primer.claim.postgres import PostgresClaimEngine
 from primer.claim.sql import build_claim_query
 from primer.model.provider import PoolConfig, PostgresConfig
@@ -91,7 +92,7 @@ async def pg_engine(pg_storage: PostgresStorageProvider) -> PostgresClaimEngine:
     """PostgresClaimEngine with real adapters (storage=None for unit scope)."""
     adapters = {
         ClaimKind.SESSION: SessionClaimAdapter(session_storage=None),
-        ClaimKind.HARNESS: HarnessClaimAdapter(harness_storage=None),
+        ClaimKind.MEMORY: MemoryClaimAdapter(storage=None),
     }
     return PostgresClaimEngine(storage_provider=pg_storage, adapters=adapters)
 
@@ -114,13 +115,13 @@ async def entity_seeder(pg_storage: PostgresStorageProvider) -> AsyncIterator[En
 @_needs_pg
 @pytest.mark.asyncio
 async def test_postgres_upsert_creates_row(pg_engine, pg_storage, entity_seeder):
-    await entity_seeder.seed("harness", ["c-1"])
-    await pg_engine.upsert(ClaimKind.HARNESS, "c-1", priority=100)
+    await entity_seeder.seed("memoryjob", ["c-1"])
+    await pg_engine.upsert(ClaimKind.MEMORY, "c-1", priority=100)
 
     async with pg_storage.pool.acquire() as conn:
         row = await conn.fetchrow(
             f"SELECT * FROM {pg_storage.leases_table} "
-            f"WHERE kind = 'harness' AND entity_id = 'c-1'"
+            f"WHERE kind = 'memory' AND entity_id = 'c-1'"
         )
 
     assert row is not None
@@ -131,14 +132,14 @@ async def test_postgres_upsert_creates_row(pg_engine, pg_storage, entity_seeder)
 @_needs_pg
 @pytest.mark.asyncio
 async def test_postgres_upsert_updates_priority(pg_engine, pg_storage, entity_seeder):
-    await entity_seeder.seed("harness", ["c-1"])
-    await pg_engine.upsert(ClaimKind.HARNESS, "c-1", priority=100)
-    await pg_engine.upsert(ClaimKind.HARNESS, "c-1", priority=50)
+    await entity_seeder.seed("memoryjob", ["c-1"])
+    await pg_engine.upsert(ClaimKind.MEMORY, "c-1", priority=100)
+    await pg_engine.upsert(ClaimKind.MEMORY, "c-1", priority=50)
 
     async with pg_storage.pool.acquire() as conn:
         row = await conn.fetchrow(
             f"SELECT priority_score FROM {pg_storage.leases_table} "
-            f"WHERE kind = 'harness' AND entity_id = 'c-1'"
+            f"WHERE kind = 'memory' AND entity_id = 'c-1'"
         )
 
     assert row["priority_score"] == 50
@@ -177,14 +178,14 @@ async def test_postgres_upsert_preserves_next_attempt_when_null(pg_engine, pg_st
 @_needs_pg
 @pytest.mark.asyncio
 async def test_postgres_delete_lease_removes_row(pg_engine, pg_storage, entity_seeder):
-    await entity_seeder.seed("harness", ["c-del"])
-    await pg_engine.upsert(ClaimKind.HARNESS, "c-del", priority=100)
-    await pg_engine.delete_lease(ClaimKind.HARNESS, "c-del")
+    await entity_seeder.seed("memoryjob", ["c-del"])
+    await pg_engine.upsert(ClaimKind.MEMORY, "c-del", priority=100)
+    await pg_engine.delete_lease(ClaimKind.MEMORY, "c-del")
 
     async with pg_storage.pool.acquire() as conn:
         row = await conn.fetchrow(
             f"SELECT 1 FROM {pg_storage.leases_table} "
-            f"WHERE kind = 'harness' AND entity_id = 'c-del'"
+            f"WHERE kind = 'memory' AND entity_id = 'c-del'"
         )
 
     assert row is None
@@ -194,7 +195,7 @@ async def test_postgres_delete_lease_removes_row(pg_engine, pg_storage, entity_s
 @pytest.mark.asyncio
 async def test_postgres_delete_lease_noop_on_missing(pg_engine):
     # Must not raise.
-    await pg_engine.delete_lease(ClaimKind.HARNESS, "not-there")
+    await pg_engine.delete_lease(ClaimKind.MEMORY, "not-there")
 
 
 # ---------------------------------------------------------------------------
@@ -217,7 +218,7 @@ async def test_postgres_claim_due_with_no_adapters_returns_empty(pg_storage):
     # Arming a kind the engine has no adapter for is a programming error (the arm
     # reads the entity through the adapter), so it refuses instead of writing a row.
     with pytest.raises(KeyError):
-        await bare_engine.upsert(ClaimKind.HARNESS, "c-bare")
+        await bare_engine.upsert(ClaimKind.MEMORY, "c-bare")
     leases = await bare_engine.claim_due("worker-A", max_count=5)
     # No adapters → no CTEs → no rows claimed.
     assert leases == []
@@ -236,7 +237,7 @@ async def test_postgres_claim_due_respects_max_count(pg_storage, entity_seeder):
     from primer.int.claim import ClaimAdapter
 
     class _NoJoinAdapter(ClaimAdapter):
-        kind = ClaimKind.HARNESS
+        kind = ClaimKind.TRIGGER
         entity_table = "chats"
 
         def eligibility_sql(self) -> str:
@@ -247,12 +248,12 @@ async def test_postgres_claim_due_respects_max_count(pg_storage, entity_seeder):
 
     adapter = _NoJoinAdapter()
     engine = PostgresClaimEngine(
-        storage_provider=pg_storage, adapters={ClaimKind.HARNESS: adapter},
+        storage_provider=pg_storage, adapters={ClaimKind.TRIGGER: adapter},
     )
 
     await entity_seeder.seed(adapter.entity_table, [f"c-{i}" for i in range(5)])
     for i in range(5):
-        await engine.upsert(ClaimKind.HARNESS, f"c-{i}")
+        await engine.upsert(ClaimKind.TRIGGER, f"c-{i}")
 
     leases = await engine.claim_due("worker-A", max_count=3)
     assert len(leases) == 3
@@ -309,17 +310,17 @@ async def test_postgres_claim_due_kinds_restricts_the_claim_to_those_adapters(pg
         _Adapter.kind = kind
         return _Adapter()
 
-    harness, tool = adapter_for(ClaimKind.HARNESS, "chats"), adapter_for(ClaimKind.TOOL_CALL, "toolcalltask")
+    trigger, tool = adapter_for(ClaimKind.TRIGGER, "chats"), adapter_for(ClaimKind.TOOL_CALL, "toolcalltask")
     engine = PostgresClaimEngine(
-        storage_provider=pg_storage, adapters={ClaimKind.HARNESS: harness, ClaimKind.TOOL_CALL: tool},
+        storage_provider=pg_storage, adapters={ClaimKind.TRIGGER: trigger, ClaimKind.TOOL_CALL: tool},
     )
     await entity_seeder.seed("chats", ["h-1"])
     await entity_seeder.seed("toolcalltask", ["t-1"])
-    await engine.upsert(ClaimKind.HARNESS, "h-1")
+    await engine.upsert(ClaimKind.TRIGGER, "h-1")
     await engine.upsert(ClaimKind.TOOL_CALL, "t-1")
 
-    scoped = await engine.claim_due("worker-A", max_count=5, kinds=[ClaimKind.HARNESS])
-    assert [(lse.kind, lse.entity_id) for lse in scoped] == [(ClaimKind.HARNESS, "h-1")]
+    scoped = await engine.claim_due("worker-A", max_count=5, kinds=[ClaimKind.TRIGGER])
+    assert [(lse.kind, lse.entity_id) for lse in scoped] == [(ClaimKind.TRIGGER, "h-1")]
     assert not await engine.has_live_lease(ClaimKind.TOOL_CALL, "t-1"), "an out-of-kinds lease was claimed"
 
     rest = await engine.claim_due("worker-A", max_count=5)
@@ -338,7 +339,7 @@ def test_build_claim_query_empty_adapters():
     assert "WITH" in sql
     assert "UPDATE" in sql
     # No adapter CTEs.
-    assert "harness_cand" not in sql
+    assert "trigger_cand" not in sql
     assert "session_cand" not in sql
 
 
@@ -346,9 +347,9 @@ def test_build_claim_query_empty_adapters():
     "adapters",
     [
         {},
-        {ClaimKind.HARNESS: HarnessClaimAdapter(harness_storage=None)},
+        {ClaimKind.TRIGGER: TriggerClaimAdapter(storage=None)},
         {
-            ClaimKind.HARNESS: HarnessClaimAdapter(harness_storage=None),
+            ClaimKind.TRIGGER: TriggerClaimAdapter(storage=None),
             ClaimKind.SESSION: SessionClaimAdapter(session_storage=None),
         },
     ],
@@ -368,11 +369,10 @@ def test_build_claim_query_references_every_bound_parameter(adapters):
 
 
 def test_build_claim_query_single_adapter():
-    adapters = {ClaimKind.HARNESS: HarnessClaimAdapter(harness_storage=None)}
+    adapters = {ClaimKind.TRIGGER: TriggerClaimAdapter(storage=None)}
     sql = build_claim_query(adapters, '"test"."leases"')
 
-    assert "harness_cand" in sql
-    assert "harness" in sql
+    assert "trigger_cand" in sql
     # Only one kind's CTE (no union ACROSS kinds): its two branches, unclaimed and expired, are checked in test_claim_sql_shape.py.
     assert "session_cand" not in sql
     assert sql.count("UNION ALL") == 1
@@ -380,12 +380,12 @@ def test_build_claim_query_single_adapter():
 
 def test_build_claim_query_multiple_adapters():
     adapters = {
-        ClaimKind.HARNESS: HarnessClaimAdapter(harness_storage=None),
+        ClaimKind.TRIGGER: TriggerClaimAdapter(storage=None),
         ClaimKind.SESSION: SessionClaimAdapter(session_storage=None),
     }
     sql = build_claim_query(adapters, '"test"."leases"')
 
-    assert "harness_cand" in sql
+    assert "trigger_cand" in sql
     assert "session_cand" in sql
     assert "UNION ALL" in sql
     assert "RETURNING" in sql
@@ -393,10 +393,10 @@ def test_build_claim_query_multiple_adapters():
 
 def test_build_claim_query_schema_qualifies_entity_tables():
     """When schema is provided, entity table JOINs use schema-qualified names."""
-    adapters = {ClaimKind.HARNESS: HarnessClaimAdapter(harness_storage=None)}
+    adapters = {ClaimKind.TRIGGER: TriggerClaimAdapter(storage=None)}
     sql = build_claim_query(adapters, '"myschema"."leases"', schema="myschema")
 
-    assert '"myschema"."harness"' in sql
+    assert '"myschema"."trigger"' in sql
 
 
 # ---------------------------------------------------------------------------
@@ -418,12 +418,12 @@ def test_claim_query_for_none_returns_the_prebuilt_all_kinds_query():
     engine = PostgresClaimEngine(
         storage_provider=_StorageProviderStub(),
         adapters={
-            ClaimKind.HARNESS: HarnessClaimAdapter(harness_storage=None),
+            ClaimKind.TRIGGER: TriggerClaimAdapter(storage=None),
             ClaimKind.SESSION: SessionClaimAdapter(session_storage=None),
         },
     )
     assert engine._claim_query_for(None) is engine._claim_query
-    assert "harness_cand" in engine._claim_query_for(None)
+    assert "trigger_cand" in engine._claim_query_for(None)
     assert "session_cand" in engine._claim_query_for(None)
 
 
@@ -436,45 +436,44 @@ def test_claim_query_for_kinds_scopes_to_the_subset_and_caches():
     engine = PostgresClaimEngine(
         storage_provider=_StorageProviderStub(),
         adapters={
-            ClaimKind.HARNESS: HarnessClaimAdapter(harness_storage=None),
+            ClaimKind.TRIGGER: TriggerClaimAdapter(storage=None),
             ClaimKind.SESSION: SessionClaimAdapter(session_storage=None),
         },
     )
-    scoped = engine._claim_query_for([ClaimKind.HARNESS])
-    assert "harness_cand" in scoped
+    scoped = engine._claim_query_for([ClaimKind.TRIGGER])
+    assert "trigger_cand" in scoped
     assert "session_cand" not in scoped
     assert scoped.count("UNION ALL") == 1  # only the kind's own unclaimed/expired branches; nothing across kinds
 
     # Repeat call with an equal (but distinct list object) subset hits
     # the cache - same compiled string, not merely an equal one.
-    again = engine._claim_query_for([ClaimKind.HARNESS])
+    again = engine._claim_query_for([ClaimKind.TRIGGER])
     assert again is scoped
 
     # A different subset gets its own, independently-cached query.
     other = engine._claim_query_for([ClaimKind.SESSION])
     assert "session_cand" in other
-    assert "harness_cand" not in other
+    assert "trigger_cand" not in other
     assert other is not scoped
 
 
 def test_claim_query_for_the_pools_kind_set_omits_tool_call_and_keeps_the_rest():
-    """The pool passes ``list(self._dispatch)`` = SESSION, HARNESS, TRIGGER on every claim; with the
-    TOOL_CALL adapter registered too, that scoped query must drop exactly its CTE and nothing else."""
+    """The pool passes ``list(self._dispatch)`` = SESSION, TRIGGER, TOOL_CALL, MEMORY on every claim;
+    the query scoped to that set minus TOOL_CALL must drop exactly its CTE and nothing else."""
     from primer.claim.adapters.tool_calls import ToolCallClaimAdapter
-    from primer.claim.adapters.triggers import TriggerClaimAdapter
 
     engine = PostgresClaimEngine(
         storage_provider=_StorageProviderStub(),
         adapters={
             ClaimKind.SESSION: SessionClaimAdapter(session_storage=None),
-            ClaimKind.HARNESS: HarnessClaimAdapter(harness_storage=None),
             ClaimKind.TRIGGER: TriggerClaimAdapter(storage=None),
             ClaimKind.TOOL_CALL: ToolCallClaimAdapter(task_storage=None),
+            ClaimKind.MEMORY: MemoryClaimAdapter(storage=None),
         },
     )
-    scoped = engine._claim_query_for([ClaimKind.SESSION, ClaimKind.HARNESS, ClaimKind.TRIGGER])
+    scoped = engine._claim_query_for([ClaimKind.SESSION, ClaimKind.TRIGGER, ClaimKind.MEMORY])
     assert "tool_call_cand" not in scoped
-    assert all(f"{k}_cand" in scoped for k in ("session", "harness", "trigger"))
+    assert all(f"{k}_cand" in scoped for k in ("session", "trigger", "memory"))
     assert scoped.count("UNION ALL") == 3 + 2  # one per kind (unclaimed / expired branches) plus two across the three kinds
     assert "tool_call_cand" in engine._claim_query_for(None)
 
@@ -494,7 +493,7 @@ async def test_postgres_heartbeat_refreshes_expiry(pg_storage, entity_seeder):
     from primer.int.claim import ClaimAdapter
 
     class _NoJoinAdapter(ClaimAdapter):
-        kind = ClaimKind.HARNESS
+        kind = ClaimKind.TRIGGER
         entity_table = "chats"
 
         def eligibility_sql(self) -> str:
@@ -504,29 +503,29 @@ async def test_postgres_heartbeat_refreshes_expiry(pg_storage, entity_seeder):
 
     adapter = _NoJoinAdapter()
     engine = PostgresClaimEngine(
-        storage_provider=pg_storage, adapters={ClaimKind.HARNESS: adapter},
+        storage_provider=pg_storage, adapters={ClaimKind.TRIGGER: adapter},
     )
 
     await entity_seeder.seed(adapter.entity_table, ["hb-1"])
-    await engine.upsert(ClaimKind.HARNESS, "hb-1")
+    await engine.upsert(ClaimKind.TRIGGER, "hb-1")
     [lease] = await engine.claim_due("worker-A", max_count=1)
 
     # Record the expires_at BEFORE heartbeat.
     async with pg_storage.pool.acquire() as conn:
         before_row = await conn.fetchrow(
             f"SELECT expires_at FROM {pg_storage.leases_table} "
-            f"WHERE kind = 'harness' AND entity_id = 'hb-1'"
+            f"WHERE kind = 'trigger' AND entity_id = 'hb-1'"
         )
     import asyncio
     await asyncio.sleep(0.05)
 
-    confirmed = await engine.heartbeat("worker-A", [(ClaimKind.HARNESS, "hb-1")])
-    assert confirmed == [(ClaimKind.HARNESS, "hb-1")]
+    confirmed = await engine.heartbeat("worker-A", [(ClaimKind.TRIGGER, "hb-1")])
+    assert confirmed == [(ClaimKind.TRIGGER, "hb-1")]
 
     async with pg_storage.pool.acquire() as conn:
         after_row = await conn.fetchrow(
             f"SELECT expires_at FROM {pg_storage.leases_table} "
-            f"WHERE kind = 'harness' AND entity_id = 'hb-1'"
+            f"WHERE kind = 'trigger' AND entity_id = 'hb-1'"
         )
     assert after_row["expires_at"] >= before_row["expires_at"]
 
@@ -592,7 +591,7 @@ async def test_postgres_release_drop_lease_deletes_row(pg_storage, entity_seeder
     from primer.int.claim import ClaimAdapter
 
     class _NoJoinAdapter(ClaimAdapter):
-        kind = ClaimKind.HARNESS
+        kind = ClaimKind.TRIGGER
         entity_table = "chats"
 
         def eligibility_sql(self) -> str:
@@ -602,18 +601,18 @@ async def test_postgres_release_drop_lease_deletes_row(pg_storage, entity_seeder
 
     adapter = _NoJoinAdapter()
     engine = PostgresClaimEngine(
-        storage_provider=pg_storage, adapters={ClaimKind.HARNESS: adapter},
+        storage_provider=pg_storage, adapters={ClaimKind.TRIGGER: adapter},
     )
 
     await entity_seeder.seed(adapter.entity_table, ["rel-drop"])
-    await engine.upsert(ClaimKind.HARNESS, "rel-drop")
+    await engine.upsert(ClaimKind.TRIGGER, "rel-drop")
     [lease] = await engine.claim_due("worker-A", max_count=1)
     await engine.release(lease, outcome=ReleaseOutcome(success=True, drop_lease=True))
 
     async with pg_storage.pool.acquire() as conn:
         row = await conn.fetchrow(
             f"SELECT 1 FROM {pg_storage.leases_table} "
-            f"WHERE kind = 'harness' AND entity_id = 'rel-drop'"
+            f"WHERE kind = 'trigger' AND entity_id = 'rel-drop'"
         )
     assert row is None
 
@@ -635,7 +634,7 @@ async def test_postgres_release_with_a_stale_claimed_at_still_runs_on_release(
     calls: list[str] = []
 
     class _NoJoinAdapter(ClaimAdapter):
-        kind = ClaimKind.HARNESS
+        kind = ClaimKind.TRIGGER
         entity_table = "chats"
 
         def eligibility_sql(self) -> str:
@@ -646,16 +645,16 @@ async def test_postgres_release_with_a_stale_claimed_at_still_runs_on_release(
 
     adapter = _NoJoinAdapter()
     engine = PostgresClaimEngine(
-        storage_provider=pg_storage, adapters={ClaimKind.HARNESS: adapter},
+        storage_provider=pg_storage, adapters={ClaimKind.TRIGGER: adapter},
     )
 
     await entity_seeder.seed(adapter.entity_table, ["rel-stale"])
-    await engine.upsert(ClaimKind.HARNESS, "rel-stale")
+    await engine.upsert(ClaimKind.TRIGGER, "rel-stale")
     [first] = await engine.claim_due("worker-A", max_count=1)
     async with pg_storage.pool.acquire() as conn:
         await conn.execute(
             f"UPDATE {pg_storage.leases_table} SET expires_at = now() - interval '1 second' "
-            f"WHERE kind = 'harness' AND entity_id = 'rel-stale'"
+            f"WHERE kind = 'trigger' AND entity_id = 'rel-stale'"
         )
     [second] = await engine.claim_due("worker-A", max_count=1)
     assert second.claimed_by == first.claimed_by == "worker-A"
@@ -667,14 +666,14 @@ async def test_postgres_release_with_a_stale_claimed_at_still_runs_on_release(
     async with pg_storage.pool.acquire() as conn:
         row = await conn.fetchrow(
             f"SELECT 1 FROM {pg_storage.leases_table} "
-            f"WHERE kind = 'harness' AND entity_id = 'rel-stale'"
+            f"WHERE kind = 'trigger' AND entity_id = 'rel-stale'"
         )
     assert row is None
 
 
 @_needs_pg
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", [ClaimKind.SESSION, ClaimKind.HARNESS])
+@pytest.mark.parametrize("kind", [ClaimKind.SESSION, ClaimKind.TRIGGER])
 async def test_postgres_pool_same_worker_reclaim_neither_preempts_nor_redispatches(
     kind, pg_storage, entity_seeder,
 ):
@@ -754,7 +753,7 @@ async def test_postgres_entity_noop_release_skips_on_release_and_only_moves_the_
     calls: list[str] = []
 
     class _NoJoinAdapter(ClaimAdapter):
-        kind = ClaimKind.HARNESS
+        kind = ClaimKind.TRIGGER
         entity_table = "chats"
 
         def eligibility_sql(self) -> str:
@@ -765,11 +764,11 @@ async def test_postgres_entity_noop_release_skips_on_release_and_only_moves_the_
 
     adapter = _NoJoinAdapter()
     engine = PostgresClaimEngine(
-        storage_provider=pg_storage, adapters={ClaimKind.HARNESS: adapter},
+        storage_provider=pg_storage, adapters={ClaimKind.TRIGGER: adapter},
     )
     await entity_seeder.seed(adapter.entity_table, ["noop-requeue", "noop-drop"])
-    await engine.upsert(ClaimKind.HARNESS, "noop-requeue")
-    await engine.upsert(ClaimKind.HARNESS, "noop-drop")
+    await engine.upsert(ClaimKind.TRIGGER, "noop-requeue")
+    await engine.upsert(ClaimKind.TRIGGER, "noop-drop")
     leases = {x.entity_id: x for x in await engine.claim_due("worker-A", max_count=8)}
     assert set(leases) == {"noop-requeue", "noop-drop"}
 
@@ -785,7 +784,7 @@ async def test_postgres_entity_noop_release_skips_on_release_and_only_moves_the_
             r["entity_id"]: r
             for r in await conn.fetch(
                 f"SELECT entity_id, claimed_by, attempt_count, last_error FROM {pg_storage.leases_table} "
-                f"WHERE kind = 'harness'"
+                f"WHERE kind = 'trigger'"
             )
         }
     assert set(rows) == {"noop-requeue"} and rows["noop-requeue"]["claimed_by"] is None
@@ -801,7 +800,7 @@ async def test_postgres_entity_noop_requeue_leaves_the_failure_history_and_place
     from primer.int.claim import ClaimAdapter
 
     class _NoJoinAdapter(ClaimAdapter):
-        kind = ClaimKind.HARNESS
+        kind = ClaimKind.TRIGGER
         entity_table = "chats"
 
         def eligibility_sql(self) -> str:
@@ -811,10 +810,10 @@ async def test_postgres_entity_noop_requeue_leaves_the_failure_history_and_place
 
     adapter = _NoJoinAdapter()
     engine = PostgresClaimEngine(
-        storage_provider=pg_storage, adapters={ClaimKind.HARNESS: adapter},
+        storage_provider=pg_storage, adapters={ClaimKind.TRIGGER: adapter},
     )
     await entity_seeder.seed(adapter.entity_table, ["noop-hist"])
-    await engine.upsert(ClaimKind.HARNESS, "noop-hist")
+    await engine.upsert(ClaimKind.TRIGGER, "noop-hist")
     for _ in range(3):
         [lease] = await engine.claim_due("worker-A", max_count=1)
         await engine.release(lease, outcome=ReleaseOutcome(success=False, last_error="boom"))
@@ -850,7 +849,7 @@ async def test_postgres_release_without_drop_clears_claim_fields(pg_storage, ent
     from primer.int.claim import ClaimAdapter
 
     class _NoJoinAdapter(ClaimAdapter):
-        kind = ClaimKind.HARNESS
+        kind = ClaimKind.TRIGGER
         entity_table = "chats"
 
         def eligibility_sql(self) -> str:
@@ -860,18 +859,18 @@ async def test_postgres_release_without_drop_clears_claim_fields(pg_storage, ent
 
     adapter = _NoJoinAdapter()
     engine = PostgresClaimEngine(
-        storage_provider=pg_storage, adapters={ClaimKind.HARNESS: adapter},
+        storage_provider=pg_storage, adapters={ClaimKind.TRIGGER: adapter},
     )
 
     await entity_seeder.seed(adapter.entity_table, ["rel-clear"])
-    await engine.upsert(ClaimKind.HARNESS, "rel-clear")
+    await engine.upsert(ClaimKind.TRIGGER, "rel-clear")
     [lease] = await engine.claim_due("worker-A", max_count=1)
     await engine.release(lease, outcome=ReleaseOutcome(success=True, drop_lease=False))
 
     async with pg_storage.pool.acquire() as conn:
         row = await conn.fetchrow(
             f"SELECT claimed_by, attempt_count FROM {pg_storage.leases_table} "
-            f"WHERE kind = 'harness' AND entity_id = 'rel-clear'"
+            f"WHERE kind = 'trigger' AND entity_id = 'rel-clear'"
         )
     assert row is not None
     assert row["claimed_by"] is None
@@ -886,7 +885,7 @@ async def test_postgres_release_failure_bumps_attempt_count(pg_storage, entity_s
     from primer.int.claim import ClaimAdapter
 
     class _NoJoinAdapter(ClaimAdapter):
-        kind = ClaimKind.HARNESS
+        kind = ClaimKind.TRIGGER
         entity_table = "chats"
 
         def eligibility_sql(self) -> str:
@@ -896,11 +895,11 @@ async def test_postgres_release_failure_bumps_attempt_count(pg_storage, entity_s
 
     adapter = _NoJoinAdapter()
     engine = PostgresClaimEngine(
-        storage_provider=pg_storage, adapters={ClaimKind.HARNESS: adapter},
+        storage_provider=pg_storage, adapters={ClaimKind.TRIGGER: adapter},
     )
 
     await entity_seeder.seed(adapter.entity_table, ["rel-fail"])
-    await engine.upsert(ClaimKind.HARNESS, "rel-fail")
+    await engine.upsert(ClaimKind.TRIGGER, "rel-fail")
     [lease] = await engine.claim_due("worker-A", max_count=1)
     await engine.release(
         lease,
@@ -914,7 +913,7 @@ async def test_postgres_release_failure_bumps_attempt_count(pg_storage, entity_s
     async with pg_storage.pool.acquire() as conn:
         row = await conn.fetchrow(
             f"SELECT attempt_count, last_error, next_attempt_at FROM {pg_storage.leases_table} "
-            f"WHERE kind = 'harness' AND entity_id = 'rel-fail'"
+            f"WHERE kind = 'trigger' AND entity_id = 'rel-fail'"
         )
     from datetime import datetime, UTC
     assert row is not None
@@ -925,99 +924,6 @@ async def test_postgres_release_failure_bumps_attempt_count(pg_storage, entity_s
 
 
 # ---------------------------------------------------------------------------
-# Tests - on_release transaction integration (harness adapter)
-# ---------------------------------------------------------------------------
-
-
-@_needs_pg
-@pytest.mark.asyncio
-@pytest.mark.parametrize("success", [False, True], ids=["failed_release", "success_with_gap_op"])
-async def test_postgres_release_on_release_runs_in_transaction(pg_storage, success):
-    """release calls adapter.on_release inside the same transaction.
-
-    Scenario: create a Harness entity with a pending operation, upsert +
-    claim its lease, release with drop_lease=True, then verify the lease
-    row is gone AND on_release ran in that same release.
-
-    Contract (review 2026-11-23 finding 1.3): a FAILED release finalises the
-    row (clears ``pending_operation``, status ERROR, error recorded); a
-    SUCCESSFUL release that still sees a pending operation is a gap-enqueued
-    operation, so on_release leaves the row alone.
-    """
-    from datetime import datetime, UTC
-    from primer.model.harness import Harness, HarnessOperation, HarnessStatus
-
-    from primer.int.storage import Storage
-    harness_storage: Storage[Harness] = pg_storage.get_storage(Harness)
-
-    harness = Harness(
-        id="txn-harness-1",
-        slug="txn-harness",
-        name="txn harness",
-        created_at=datetime.now(UTC),
-        status=HarnessStatus.DRAFT,
-        pending_operation=HarnessOperation.INSTALL,
-    )
-    await harness_storage.create(harness)
-
-    try:
-        adapter = HarnessClaimAdapter(harness_storage=harness_storage)
-
-        class _EligibleAdapter(type(adapter)):
-            """Override eligibility so no extra entity state is required."""
-            def eligibility_sql(self) -> str:
-                return "l.kind IS NOT NULL"
-
-        real_adapter = _EligibleAdapter(harness_storage=harness_storage)
-        adapters = {ClaimKind.HARNESS: real_adapter}
-        engine = PostgresClaimEngine(storage_provider=pg_storage, adapters=adapters)
-
-        await engine.upsert(ClaimKind.HARNESS, harness.id)
-        [lease] = await engine.claim_due("worker-txn", max_count=1)
-
-        await engine.release(
-            lease,
-            outcome=ReleaseOutcome(
-                success=success,
-                drop_lease=True,
-                last_error=None if success else "worker bailed before dispatch",
-            ),
-        )
-
-        # Verify lease row is gone.
-        async with pg_storage.pool.acquire() as conn:
-            lease_row = await conn.fetchrow(
-                f"SELECT 1 FROM {pg_storage.leases_table} "
-                f"WHERE kind = 'harness' AND entity_id = $1",
-                harness.id,
-            )
-        assert lease_row is None, "Lease row should have been deleted"
-
-        updated = await harness_storage.get(harness.id)
-        assert updated is not None
-        if success:
-            # Gap-enqueued operation: the row (operation AND status) is untouched.
-            assert updated.pending_operation is HarnessOperation.INSTALL, (
-                f"Expected pending_operation left alone, got {updated.pending_operation!r}"
-            )
-            assert updated.status == HarnessStatus.DRAFT
-            assert updated.last_operation_error is None
-        else:
-            # Failed release: on_release finalised the row in the release transaction.
-            assert updated.pending_operation is None, (
-                f"Expected pending_operation cleared, got {updated.pending_operation!r}"
-            )
-            assert updated.status == HarnessStatus.ERROR
-            assert updated.last_operation_error == "worker bailed before dispatch"
-
-    finally:
-        try:
-            await harness_storage.delete(harness.id)
-        except Exception:
-            pass
-
-
-# ---------------------------------------------------------------------------
 # Tests - fenced release (skip on_release when claimed_by changed)
 # ---------------------------------------------------------------------------
 
@@ -1025,98 +931,81 @@ async def test_postgres_release_on_release_runs_in_transaction(pg_storage, succe
 @_needs_pg
 @pytest.mark.asyncio
 async def test_postgres_release_fenced_when_reclaimed_by_other_worker(
-    pg_storage, caplog,
+    pg_storage, entity_seeder, caplog,
 ):
     """A's release no-ops when worker B re-claimed the lease in between.
 
     Scenario: worker A claims the lease, then worker B re-claims it
     (simulated by updating ``claimed_by`` in the leases table). When A
     then calls ``release`` the fence (``claimed_by = $owner``) matches no
-    row, so neither the lease row NOR the entity row is mutated by A's
-    release, and a warning is logged. This is the live-Postgres analogue
-    of the in-memory fenced-release unit test.
+    row, so neither the lease row NOR the entity is mutated by A's release
+    (on_release is skipped), and a warning is logged. This is the
+    live-Postgres analogue of the in-memory fenced-release unit test.
     """
     import logging
-    from datetime import datetime, UTC
-    from primer.int.storage import Storage
-    from primer.model.harness import Harness, HarnessOperation, HarnessStatus
 
-    harness_storage: Storage[Harness] = pg_storage.get_storage(Harness)
-    harness = Harness(
-        id="fenced-harness-1",
-        slug="fenced-harness",
-        name="fenced harness",
-        created_at=datetime.now(UTC),
-        status=HarnessStatus.DRAFT,
-        pending_operation=HarnessOperation.INSTALL,
+    from primer.int.claim import ClaimAdapter
+
+    calls: list[str] = []
+
+    class _NoJoinAdapter(ClaimAdapter):
+        kind = ClaimKind.TRIGGER
+        entity_table = "chats"
+
+        def eligibility_sql(self) -> str:
+            return "l.kind IS NOT NULL"
+
+        async def on_release(self, conn, entity_id, *, outcome):
+            calls.append(entity_id)
+
+    adapter = _NoJoinAdapter()
+    engine = PostgresClaimEngine(
+        storage_provider=pg_storage, adapters={ClaimKind.TRIGGER: adapter},
     )
-    await harness_storage.create(harness)
-    chat = harness
-    chat_storage = harness_storage
 
-    try:
-        adapter = HarnessClaimAdapter(harness_storage=harness_storage)
+    await entity_seeder.seed(adapter.entity_table, ["fenced-1"])
+    await engine.upsert(ClaimKind.TRIGGER, "fenced-1")
+    [lease_a] = await engine.claim_due("worker-A", max_count=1)
+    assert lease_a.claimed_by == "worker-A"
 
-        class _EligibleAdapter(type(adapter)):
-            """Override eligibility so no extra entity state is required."""
-            def eligibility_sql(self) -> str:
-                return "l.kind IS NOT NULL"
+    # Simulate worker B re-claiming the lease: flip claimed_by to B
+    # directly in the leases table (as a real second worker's
+    # claim_due would have done).
+    async with pg_storage.pool.acquire() as conn:
+        await conn.execute(
+            f"UPDATE {pg_storage.leases_table} "
+            f"   SET claimed_by = 'worker-B' "
+            f" WHERE kind = 'trigger' AND entity_id = $1",
+            "fenced-1",
+        )
 
-        real_adapter = _EligibleAdapter(harness_storage=harness_storage)
-        adapters = {ClaimKind.HARNESS: real_adapter}
-        engine = PostgresClaimEngine(storage_provider=pg_storage, adapters=adapters)
+    # A's release must no-op (fence mismatch). Use drop_lease=True +
+    # success=True so, absent the fence, it would delete the lease row
+    # AND run on_release.
+    with caplog.at_level(logging.WARNING, logger="primer.claim.postgres"):
+        await engine.release(
+            lease_a,
+            outcome=ReleaseOutcome(success=True, drop_lease=True),
+        )
 
-        await engine.upsert(ClaimKind.HARNESS, chat.id)
-        [lease_a] = await engine.claim_due("worker-A", max_count=1)
-        assert lease_a.claimed_by == "worker-A"
+    # Lease row is UNCHANGED: still present and still owned by B.
+    async with pg_storage.pool.acquire() as conn:
+        lease_row = await conn.fetchrow(
+            f"SELECT claimed_by FROM {pg_storage.leases_table} "
+            f"WHERE kind = 'trigger' AND entity_id = $1",
+            "fenced-1",
+        )
+    assert lease_row is not None, "A's release should not delete B's lease"
+    assert lease_row["claimed_by"] == "worker-B"
 
-        # Simulate worker B re-claiming the lease: flip claimed_by to B
-        # directly in the leases table (as a real second worker's
-        # claim_due would have done).
-        async with pg_storage.pool.acquire() as conn:
-            await conn.execute(
-                f"UPDATE {pg_storage.leases_table} "
-                f"   SET claimed_by = 'worker-B' "
-                f" WHERE kind = 'harness' AND entity_id = $1",
-                chat.id,
-            )
+    # on_release was skipped by the fence: the entity is untouched.
+    assert calls == [], "a fenced release must not run on_release"
 
-        # A's release must no-op (fence mismatch). Use drop_lease=True +
-        # success=True so, absent the fence, it would delete the lease row
-        # AND on_release would clear pending_operation.
-        with caplog.at_level(logging.WARNING, logger="primer.claim.postgres"):
-            await engine.release(
-                lease_a,
-                outcome=ReleaseOutcome(success=True, drop_lease=True),
-            )
-
-        # Lease row is UNCHANGED: still present and still owned by B.
-        async with pg_storage.pool.acquire() as conn:
-            lease_row = await conn.fetchrow(
-                f"SELECT claimed_by FROM {pg_storage.leases_table} "
-                f"WHERE kind = 'harness' AND entity_id = $1",
-                chat.id,
-            )
-        assert lease_row is not None, "A's release should not delete B's lease"
-        assert lease_row["claimed_by"] == "worker-B"
-
-        # Entity row is UNCHANGED: on_release was skipped, so the pending
-        # operation is still set.
-        unchanged = await harness_storage.get(harness.id)
-        assert unchanged is not None
-        assert unchanged.pending_operation is HarnessOperation.INSTALL
-
-        # A warning was logged about the skipped (fenced) release.
-        assert any(
-            "release skipped" in rec.getMessage()
-            for rec in caplog.records
-        ), "expected a fenced-release warning"
-
-    finally:
-        try:
-            await chat_storage.delete(chat.id)
-        except Exception:
-            pass
+    # A warning was logged about the skipped (fenced) release.
+    assert any(
+        "release skipped" in rec.getMessage()
+        for rec in caplog.records
+    ), "expected a fenced-release warning"
 
 
 # ---------------------------------------------------------------------------
@@ -1128,13 +1017,13 @@ async def test_postgres_release_fenced_when_reclaimed_by_other_worker(
 @pytest.mark.asyncio
 async def test_postgres_mark_resumable_inserts_with_priority(pg_engine, pg_storage, entity_seeder):
     """mark_resumable inserts a new row with the given priority."""
-    await entity_seeder.seed("harness", ["mr-new"])
-    await pg_engine.mark_resumable(ClaimKind.HARNESS, "mr-new", priority=30)
+    await entity_seeder.seed("memoryjob", ["mr-new"])
+    await pg_engine.mark_resumable(ClaimKind.MEMORY, "mr-new", priority=30)
 
     async with pg_storage.pool.acquire() as conn:
         row = await conn.fetchrow(
             f"SELECT priority_score, claimed_by FROM {pg_storage.leases_table} "
-            f"WHERE kind = 'harness' AND entity_id = 'mr-new'"
+            f"WHERE kind = 'memory' AND entity_id = 'mr-new'"
         )
     assert row is not None
     assert row["priority_score"] == 30
@@ -1147,17 +1036,17 @@ async def test_postgres_mark_resumable_updates_existing_priority(pg_engine, pg_s
     """mark_resumable lowers priority and resets next_attempt_at on conflict."""
     from datetime import datetime, UTC, timedelta
 
-    await entity_seeder.seed("harness", ["mr-exist"])
+    await entity_seeder.seed("memoryjob", ["mr-exist"])
     future = datetime.now(UTC) + timedelta(hours=1)
-    await pg_engine.upsert(ClaimKind.HARNESS, "mr-exist", priority=100, next_attempt_at=future)
+    await pg_engine.upsert(ClaimKind.MEMORY, "mr-exist", priority=100, next_attempt_at=future)
 
     # mark_resumable should bump it to priority=25 and reset next_attempt_at to now.
-    await pg_engine.mark_resumable(ClaimKind.HARNESS, "mr-exist", priority=25)
+    await pg_engine.mark_resumable(ClaimKind.MEMORY, "mr-exist", priority=25)
 
     async with pg_storage.pool.acquire() as conn:
         row = await conn.fetchrow(
             f"SELECT priority_score, next_attempt_at FROM {pg_storage.leases_table} "
-            f"WHERE kind = 'harness' AND entity_id = 'mr-exist'"
+            f"WHERE kind = 'memory' AND entity_id = 'mr-exist'"
         )
     assert row is not None
     assert row["priority_score"] == 25
@@ -1200,7 +1089,7 @@ async def test_postgres_watch_ready_yields_on_mark_resumable(pg_engine, entity_s
     """watch_ready also fires when mark_resumable notifies claim_ready."""
     import asyncio
 
-    await entity_seeder.seed("harness", ["wr-mr-1"])
+    await entity_seeder.seed("memoryjob", ["wr-mr-1"])
     gen = pg_engine.watch_ready()
 
     async def consume_one():
@@ -1209,9 +1098,9 @@ async def test_postgres_watch_ready_yields_on_mark_resumable(pg_engine, entity_s
     task = asyncio.create_task(consume_one())
     await asyncio.sleep(0.05)
     try:
-        await pg_engine.mark_resumable(ClaimKind.HARNESS, "wr-mr-1", priority=40)
+        await pg_engine.mark_resumable(ClaimKind.MEMORY, "wr-mr-1", priority=40)
         result = await asyncio.wait_for(task, timeout=5.0)
-        assert result == (ClaimKind.HARNESS, "wr-mr-1")
+        assert result == (ClaimKind.MEMORY, "wr-mr-1")
     finally:
         # A failing arm (or a timed-out wait) leaves the watcher with no
         # notify to consume: cancel it and close the generator so teardown
@@ -1337,25 +1226,22 @@ async def test_engine_bus_loop_wakes_the_claim_loop_after_its_listen_backend_is_
 # Regression: claim_due must work on a fresh DB where entity tables for the
 # claim kinds have not been created yet (lazily-created by storage on first
 # write). The engine ensures them; the adapter table names match the storage
-# convention (chat/harness/trigger/sessions, not plural).
+# convention (memoryjob/trigger/sessions, not plural).
 # ---------------------------------------------------------------------------
 
 
 @_needs_pg
 @pytest.mark.asyncio
 async def test_claim_due_on_fresh_schema_ensures_entity_tables(pg_storage):
-    from primer.claim.adapters.harnesses import HarnessClaimAdapter
-    from primer.claim.adapters.triggers import TriggerClaimAdapter
-
     schema = pg_storage.schema
     # Simulate a fresh DB: drop the per-kind entity tables.
     async with pg_storage.pool.acquire() as conn:
-        for t in ("harness", "trigger", "sessions"):
+        for t in ("memoryjob", "trigger", "sessions"):
             await conn.execute(f'DROP TABLE IF EXISTS "{schema}"."{t}" CASCADE')
 
     adapters = {
         ClaimKind.SESSION: SessionClaimAdapter(session_storage=None),
-        ClaimKind.HARNESS: HarnessClaimAdapter(harness_storage=None),
+        ClaimKind.MEMORY: MemoryClaimAdapter(storage=None),
         ClaimKind.TRIGGER: TriggerClaimAdapter(storage=None),
     }
     engine = PostgresClaimEngine(storage_provider=pg_storage, adapters=adapters)
@@ -1366,7 +1252,7 @@ async def test_claim_due_on_fresh_schema_ensures_entity_tables(pg_storage):
 
     # The engine created each entity table with the storage-convention name.
     async with pg_storage.pool.acquire() as conn:
-        for t in ("harness", "trigger", "sessions"):
+        for t in ("memoryjob", "trigger", "sessions"):
             reg = await conn.fetchval("SELECT to_regclass($1)", f"{schema}.{t}")
             assert reg is not None, f"entity table {t!r} was not ensured"
 
@@ -1435,7 +1321,7 @@ async def test_heartbeat_binds_configured_lease_ttl():
     engine = PostgresClaimEngine(
         storage_provider=_RecordingSP(conn), adapters={}, lease_ttl_seconds=15,
     )
-    await engine.heartbeat("worker-A", [(ClaimKind.HARNESS, "c1")])
+    await engine.heartbeat("worker-A", [(ClaimKind.TRIGGER, "c1")])
     assert conn.fetch_calls, "heartbeat did not run a fetch"
     query, args = conn.fetch_calls[-1]
     # TTL threaded as the last ($4) param; no hardcoded 60s literal remains.
@@ -1464,7 +1350,7 @@ async def test_postgres_has_lease_counts_armed_claimed_and_expired_rows(
     from primer.int.claim import ClaimAdapter
 
     class _NoJoinAdapter(ClaimAdapter):
-        kind = ClaimKind.HARNESS
+        kind = ClaimKind.TRIGGER
         entity_table = "chats"
 
         def eligibility_sql(self) -> str:
@@ -1474,30 +1360,30 @@ async def test_postgres_has_lease_counts_armed_claimed_and_expired_rows(
 
     adapter = _NoJoinAdapter()
     engine = PostgresClaimEngine(
-        storage_provider=pg_storage, adapters={ClaimKind.HARNESS: adapter},
+        storage_provider=pg_storage, adapters={ClaimKind.TRIGGER: adapter},
     )
     await entity_seeder.seed(adapter.entity_table, ["h-1"])
 
-    assert await engine.has_lease(ClaimKind.HARNESS, "h-1") is False
+    assert await engine.has_lease(ClaimKind.TRIGGER, "h-1") is False
 
-    await engine.upsert(ClaimKind.HARNESS, "h-1")
-    assert await engine.has_lease(ClaimKind.HARNESS, "h-1") is True
-    assert await engine.has_live_lease(ClaimKind.HARNESS, "h-1") is False
+    await engine.upsert(ClaimKind.TRIGGER, "h-1")
+    assert await engine.has_lease(ClaimKind.TRIGGER, "h-1") is True
+    assert await engine.has_live_lease(ClaimKind.TRIGGER, "h-1") is False
 
     (lease,) = await engine.claim_due("worker-A", max_count=1)
-    assert await engine.has_lease(ClaimKind.HARNESS, "h-1") is True
-    assert await engine.has_live_lease(ClaimKind.HARNESS, "h-1") is True
+    assert await engine.has_lease(ClaimKind.TRIGGER, "h-1") is True
+    assert await engine.has_live_lease(ClaimKind.TRIGGER, "h-1") is True
 
     async with pg_storage.pool.acquire() as conn:
         await conn.execute(
             f"UPDATE {pg_storage.leases_table} SET expires_at = now() - interval '1 second' "
-            f"WHERE kind = 'harness' AND entity_id = 'h-1'"
+            f"WHERE kind = 'trigger' AND entity_id = 'h-1'"
         )
-    assert await engine.has_live_lease(ClaimKind.HARNESS, "h-1") is False
-    assert await engine.has_lease(ClaimKind.HARNESS, "h-1") is True
+    assert await engine.has_live_lease(ClaimKind.TRIGGER, "h-1") is False
+    assert await engine.has_lease(ClaimKind.TRIGGER, "h-1") is True
 
     await engine.release(lease, outcome=ReleaseOutcome(success=True, drop_lease=True))
-    assert await engine.has_lease(ClaimKind.HARNESS, "h-1") is False
+    assert await engine.has_lease(ClaimKind.TRIGGER, "h-1") is False
 
 
 # ---------------------------------------------------------------------------
@@ -1509,17 +1395,17 @@ async def test_postgres_has_lease_counts_armed_claimed_and_expired_rows(
 @pytest.mark.asyncio
 async def test_postgres_lease_exists_answers_the_subset_in_one_query(pg_engine, pg_storage, entity_seeder):
     # The arm snapshots each entity's priority, so the rows must exist.
-    await entity_seeder.seed("harness", ["a", "b"])
+    await entity_seeder.seed("memoryjob", ["a", "b"])
     await entity_seeder.seed("sessions", ["c"])
-    await pg_engine.upsert(ClaimKind.HARNESS, "a")
-    await pg_engine.upsert(ClaimKind.HARNESS, "b")
+    await pg_engine.upsert(ClaimKind.MEMORY, "a")
+    await pg_engine.upsert(ClaimKind.MEMORY, "b")
     await pg_engine.upsert(ClaimKind.SESSION, "c")           # other kind
 
-    assert await pg_engine.lease_exists(ClaimKind.HARNESS, ["a", "b", "c", "d"]) == {"a", "b"}
-    assert await pg_engine.lease_exists(ClaimKind.HARNESS, []) == set()
-    assert await pg_engine.lease_exists(ClaimKind.HARNESS, ["a", "a"]) == {"a"}
-    assert await pg_engine.lease_exists(ClaimKind.HARNESS, ["a", "z"]) == {
-        i for i in ["a", "z"] if await pg_engine.has_lease(ClaimKind.HARNESS, i)
+    assert await pg_engine.lease_exists(ClaimKind.MEMORY, ["a", "b", "c", "d"]) == {"a", "b"}
+    assert await pg_engine.lease_exists(ClaimKind.MEMORY, []) == set()
+    assert await pg_engine.lease_exists(ClaimKind.MEMORY, ["a", "a"]) == {"a"}
+    assert await pg_engine.lease_exists(ClaimKind.MEMORY, ["a", "z"]) == {
+        i for i in ["a", "z"] if await pg_engine.has_lease(ClaimKind.MEMORY, i)
     }
 
 
@@ -1530,7 +1416,7 @@ def _tool_call_engine(pg_storage, memory_tasks=None):
         storage_provider=pg_storage,
         adapters={
             ClaimKind.TOOL_CALL: ToolCallClaimAdapter(task_storage=memory_tasks),
-            ClaimKind.HARNESS: HarnessClaimAdapter(harness_storage=None),
+            ClaimKind.TRIGGER: TriggerClaimAdapter(storage=None),
         },
     )
 
@@ -1618,20 +1504,20 @@ async def test_postgres_prune_is_scoped_to_its_kind_and_skips_kinds_with_no_dead
     await entity_seeder.seed("toolcalltask", ["x"], data={"state": "failed", "session_id": "s"})
     engine = _tool_call_engine(pg_storage)
     await engine.upsert(ClaimKind.TOOL_CALL, "x")
-    # Same id, no harness entity row and no dead rule for its kind: such a
+    # Same id, no trigger entity row and no dead rule for its kind: such a
     # lease cannot be armed (the arm requires the entity), so plant the row
     # directly - the point is that prune skips the kind before touching the
     # entity table.
     async with pg_storage.pool.acquire() as conn:
         await conn.execute(
             f"INSERT INTO {pg_storage.leases_table} (kind, entity_id) VALUES ($1, $2)",
-            "harness", "x",
+            "trigger", "x",
         )
 
-    assert await engine.prune_dead_leases(ClaimKind.HARNESS) == 0
-    assert await engine.prune_dead_leases(ClaimKind.TRIGGER) == 0, "no adapter registered"
+    assert await engine.prune_dead_leases(ClaimKind.TRIGGER) == 0
+    assert await engine.prune_dead_leases(ClaimKind.MEMORY) == 0, "no adapter registered"
     assert await engine.prune_dead_leases(ClaimKind.TOOL_CALL) == 1
-    assert await engine.has_lease(ClaimKind.HARNESS, "x") is True
+    assert await engine.has_lease(ClaimKind.TRIGGER, "x") is True
 
 
 @_needs_pg
@@ -1783,7 +1669,7 @@ async def test_postgres_heartbeat_waits_on_an_open_release_and_has_lease_sees_th
     from primer.int.claim import ClaimAdapter
 
     class _NoJoinAdapter(ClaimAdapter):
-        kind = ClaimKind.HARNESS
+        kind = ClaimKind.TRIGGER
         entity_table = "chats"
 
         def eligibility_sql(self) -> str:
@@ -1791,11 +1677,11 @@ async def test_postgres_heartbeat_waits_on_an_open_release_and_has_lease_sees_th
 
         async def on_release(self, conn, entity_id, *, outcome): ...
 
-    engine = PostgresClaimEngine(storage_provider=pg_storage, adapters={ClaimKind.HARNESS: _NoJoinAdapter()})
+    engine = PostgresClaimEngine(storage_provider=pg_storage, adapters={ClaimKind.TRIGGER: _NoJoinAdapter()})
     await entity_seeder.seed("chats", ["rel-lock"])
-    await engine.upsert(ClaimKind.HARNESS, "rel-lock")
+    await engine.upsert(ClaimKind.TRIGGER, "rel-lock")
     [lease] = await engine.claim_due("worker-A", max_count=1)
-    key = [(ClaimKind.HARNESS, "rel-lock")]
+    key = [(ClaimKind.TRIGGER, "rel-lock")]
 
     heartbeat: asyncio.Future | None = None
     try:
@@ -1809,7 +1695,7 @@ async def test_postgres_heartbeat_waits_on_an_open_release_and_has_lease_sees_th
                     lease.kind.value, lease.entity_id, lease.claimed_by,
                 )
                 assert deleted == 1, "precondition: the release transaction deleted the claimed row"
-                assert await engine.has_lease(ClaimKind.HARNESS, "rel-lock") is True, (
+                assert await engine.has_lease(ClaimKind.TRIGGER, "rel-lock") is True, (
                     "another connection stopped seeing the row before the delete committed"
                 )
                 heartbeat = asyncio.ensure_future(engine.heartbeat("worker-A", key))
@@ -1827,10 +1713,10 @@ async def test_postgres_heartbeat_waits_on_an_open_release_and_has_lease_sees_th
         confirmed = await asyncio.wait_for(heartbeat, timeout=10.0)
         if end == "rollback":
             assert confirmed == key, "after the rollback the row is back and the heartbeat refreshes it"
-            assert await engine.has_lease(ClaimKind.HARNESS, "rel-lock") is True
+            assert await engine.has_lease(ClaimKind.TRIGGER, "rel-lock") is True
         else:
             assert confirmed == [], "after the commit the row is gone and the heartbeat confirms nothing"
-            assert await engine.has_lease(ClaimKind.HARNESS, "rel-lock") is False
+            assert await engine.has_lease(ClaimKind.TRIGGER, "rel-lock") is False
     finally:
         # An assertion above can leave the heartbeat pending (it waits on a row lock that the transaction's end then
         # releases): never leave an un-awaited task behind for the pool's close to trip over.

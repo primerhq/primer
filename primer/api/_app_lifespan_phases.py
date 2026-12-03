@@ -287,35 +287,30 @@ async def recover_sessions(claim_engine, scheduler, storage_provider) -> None:
         logger.exception("lifespan: session recovery failed")
 
 
-async def recover_trigger_and_harness_leases(
+async def recover_trigger_leases(
     claim_engine, storage_provider,
 ) -> None:
-    """Re-arm the TRIGGER and HARNESS leases an in-memory engine loses on restart.
+    """Re-arm the TRIGGER leases an in-memory engine loses on restart.
 
     A claim engine (in-memory under the SQLite default, and Postgres without a
     ``scheduler:`` block) keeps its leases in memory, so unlike the persisted
     rows they shadow they do not survive a process restart. :func:`recover_sessions`
     re-arms the SESSION leases, but a TRIGGER lease is armed only by the trigger
-    service on create/update and a HARNESS lease only when an operation is
-    enqueued: after a restart every enabled scheduled/delayed trigger and every
-    harness with a pending operation has no lease and nothing re-arms it, so a
-    cron trigger never fires again and a harness with an operation in flight
-    stays wedged (every later operation answers 409). (Review 2026-11-23
-    finding 1.2.)
+    service on create/update: after a restart every enabled scheduled/delayed
+    trigger has no lease and nothing re-arms it, so a cron trigger never fires
+    again. (Review 2026-11-23 finding 1.2.)
 
     This phase re-arms, exactly once each and idempotently, every enabled
-    scheduled/delayed trigger whose next fire is due or pending and every
-    harness that still carries a pending operation. A lease that already exists
-    (a persistent engine's, or a re-arm that already ran) is left to the
-    upsert's idempotent re-prioritisation, so the phase is safe to run when the
-    engine already holds the lease.
+    scheduled/delayed trigger whose next fire is due or pending. A lease that
+    already exists (a persistent engine's, or a re-arm that already ran) is left
+    to the upsert's idempotent re-prioritisation, so the phase is safe to run
+    when the engine already holds the lease.
     """
     try:
         from primer.int.claim import (
             CLAIM_PRIORITY_OPERATOR,
             ClaimKind as _ClaimKind,
         )
-        from primer.model.harness import Harness as _Harness
         from primer.model.storage import OffsetPage as _OffsetPage
         from primer.model.trigger import Trigger as _Trigger
         from primer.storage.q import Q as _Q
@@ -366,26 +361,14 @@ async def recover_trigger_and_harness_leases(
                 break
             _offset += 200
 
-        _harness_storage = storage_provider.get_storage(_Harness)
-        # The SAME re-arm helper the leader-elected harness sweep runs
-        # (sweep_harnesses, the residual window of review 2026-11-23 finding
-        # 1.3): one code path for "every harness with a pending operation
-        # holds a lease". skip_existing=False so the phase also re-prioritises
-        # a lease a persistent engine already holds, as it always did.
-        from primer.harness.dispatch import rearm_harness_leases as _rearm_harness_leases
-
-        _armed_harnesses = await _rearm_harness_leases(
-            claim_engine, _harness_storage, skip_existing=False,
-        )
-
-        if _armed_triggers or _armed_harnesses:
+        if _armed_triggers:
             logger.info(
-                "lifespan: trigger/harness lease recovery - re-armed %d "
-                "trigger + %d harness lease(s) from persisted state",
-                _armed_triggers, _armed_harnesses,
+                "lifespan: trigger lease recovery - re-armed %d trigger "
+                "lease(s) from persisted state",
+                _armed_triggers,
             )
     except Exception:  # noqa: BLE001 -- never break startup
-        logger.exception("lifespan: trigger/harness lease recovery failed")
+        logger.exception("lifespan: trigger lease recovery failed")
 
 
 async def sweep_orphaned_tool_call_tasks(claim_engine, storage_provider) -> None:
@@ -931,28 +914,6 @@ async def recover_ic_bootstrap(storage_provider) -> None:
                 "restart; re-trigger when ready."
             ),
         }))
-
-
-def assert_harness_kinds_registered() -> None:
-    """Startup invariant: every kind the harness service manages must appear in
-    the CDC kinds registry.
-
-    ``_harness_kind_models()`` ensures the registry is fully populated (handles
-    test-reset and lazy-import cases), then we assert no required kind is
-    missing. Note: EntityType (agent/graph/collection/tool) intentionally omits
-    "document" and "toolset" (no IC vector index for those), so we check
-    harness-managed storage kinds rather than EntityType.
-    """
-    from primer.harness.service import _harness_kind_models  # noqa: PLC0415
-    _required_harness_kinds = frozenset(
-        {"agent", "graph", "collection", "document", "toolset"}
-    )
-    _registered = frozenset(_harness_kind_models().keys())
-    _missing = _required_harness_kinds - _registered
-    assert not _missing, (
-        f"CDC kinds registry is missing harness-managed kinds: {_missing!r}. "
-        "Ensure the corresponding router modules register their kinds."
-    )
 
 
 async def sample_claim_gauges_once(claim_engine) -> None:

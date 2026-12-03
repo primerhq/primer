@@ -34,11 +34,11 @@ async def scheduler():
 
 @pytest.fixture
 def engine():
-    # The pool tests upsert HARNESS/SESSION/TOOL_CALL leases as pure tokens
+    # The pool tests upsert TRIGGER/SESSION/TOOL_CALL leases as pure tokens
     # (the pool here has no storage), so those kinds stand in with the base
     # platform contract (snapshot 0, no entity read).
     return InMemoryClaimEngine(
-        adapters=platform_adapters(ClaimKind.HARNESS, ClaimKind.SESSION, ClaimKind.TOOL_CALL),
+        adapters=platform_adapters(ClaimKind.TRIGGER, ClaimKind.SESSION, ClaimKind.TOOL_CALL),
     )
 
 
@@ -156,23 +156,23 @@ async def test_claim_slice_restricts_to_given_kinds(scheduler, engine):
         return ReleaseOutcome(success=True, drop_lease=True)
 
     pool._dispatch = {
-        ClaimKind.HARNESS: _fake_handler,
+        ClaimKind.TRIGGER: _fake_handler,
         ClaimKind.SESSION: _fake_handler,
     }
-    await engine.upsert(ClaimKind.HARNESS, "h1", priority=100)
+    await engine.upsert(ClaimKind.TRIGGER, "h1", priority=100)
     await engine.upsert(ClaimKind.SESSION, "s1", priority=100)
 
-    claimed = await pool._claim_slice(kinds=[ClaimKind.HARNESS], max_count=10)
+    claimed = await pool._claim_slice(kinds=[ClaimKind.TRIGGER], max_count=10)
 
     assert claimed is True
-    assert (ClaimKind.HARNESS, "h1") in pool._in_flight
+    assert (ClaimKind.TRIGGER, "h1") in pool._in_flight
     assert (ClaimKind.SESSION, "s1") not in pool._in_flight
 
 
 async def test_claim_slice_returns_false_when_nothing_claimed(scheduler, engine):
     pool = _bare_pool(scheduler, engine)
     pool._dispatch = {}
-    claimed = await pool._claim_slice(kinds=[ClaimKind.HARNESS], max_count=10)
+    claimed = await pool._claim_slice(kinds=[ClaimKind.TRIGGER], max_count=10)
     assert claimed is False
     assert pool._in_flight == set()
 
@@ -189,11 +189,11 @@ async def test_reserved_loop_claims_both_slices_independently(scheduler, engine)
         return ReleaseOutcome(success=True, drop_lease=True)
 
     pool._dispatch = {
-        ClaimKind.HARNESS: _fake_handler,
+        ClaimKind.TRIGGER: _fake_handler,
         ClaimKind.SESSION: _fake_handler,
         ClaimKind.TOOL_CALL: _fake_handler,
     }
-    await engine.upsert(ClaimKind.HARNESS, "h1", priority=100)
+    await engine.upsert(ClaimKind.TRIGGER, "h1", priority=100)
     await engine.upsert(ClaimKind.TOOL_CALL, "t1", priority=100)
 
     general = await pool._claim_slice(
@@ -204,7 +204,7 @@ async def test_reserved_loop_claims_both_slices_independently(scheduler, engine)
 
     assert general is True
     assert reserved is True
-    assert (ClaimKind.HARNESS, "h1") in pool._in_flight
+    assert (ClaimKind.TRIGGER, "h1") in pool._in_flight
     assert (ClaimKind.TOOL_CALL, "t1") in pool._in_flight
 
 
@@ -230,7 +230,7 @@ def test_select_claim_loop_flag_on_with_a_reserve_is_reserved(scheduler, engine)
     pool = _bare_pool(
         scheduler, engine, tool_call_reserved_concurrency=1, tool_calls_as_claims_enabled=True,
     )
-    pool._dispatch = {ClaimKind.SESSION: object(), ClaimKind.HARNESS: object()}
+    pool._dispatch = {ClaimKind.SESSION: object(), ClaimKind.TRIGGER: object()}
     assert pool._select_claim_loop() == pool._engine_claim_loop_reserved
     pool._dispatch = {ClaimKind.SESSION: object(), ClaimKind.TOOL_CALL: object()}
     assert pool._select_claim_loop() == pool._engine_claim_loop_reserved

@@ -33,7 +33,7 @@ from primer.model.scheduler import WorkerConfig
 from primer.scheduler.in_memory import InMemoryScheduler
 from primer.worker.pool import WorkerPool
 
-KIND = ClaimKind.HARNESS
+KIND = ClaimKind.TRIGGER
 
 
 class _SpyAdapter(ClaimAdapter):

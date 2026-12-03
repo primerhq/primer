@@ -36,7 +36,6 @@ EXPECTED_CREATE = {
     "triggers": ("modal", "trigger"),
     "collections": ("modal", "collection"),
     "channels": ("modal", "channel"),
-    "harnesses": ("modal", "harness"),
     "agents": ("modal", "agent"),
     "graphs": ("modal", "graph"),
     "approvals": ("modal", "policy"),
@@ -129,7 +128,7 @@ def test_the_platform_page_hosts_the_existing_dialogs() -> None:
     assert "window.TR_CreateTriggerDialog = TR_CreateTriggerDialog;" in TRIGGERS
     # The host components render the entity page's own dialog, unchanged.
     # Each host is bounded at its own closing brace and each mount at its own `) : null}`: a fixed-size window ran from one mount into the next, so the
-    # next mount's lines could satisfy this one's assertions (found on the harness mounts in review of #528).
+    # next mount's lines could satisfy this one's assertions (found on the mounts in review of #528).
     for host_name, dialog in (
         ("NV_ToolsetCreateHost", "window.TS_NewToolsetModal"),
         ("NV_TriggerCreateHost", "window.TR_CreateTriggerDialog"),
@@ -150,31 +149,7 @@ def test_the_platform_page_hosts_the_existing_dialogs() -> None:
         ), f"{kind}: a created row must close the dialog and go through the tested hand-off, with the page's own nav"
 
 
-# ---- harnesses: two hosted forms (register from git, build outbound) ---------------------------------------------------------------
-
-HARNESSES = (UI / "components" / "harnesses.jsx").read_text(encoding="utf-8")
-OUTBOUND_BUILDER = (UI / "components" / "harness_outbound_builder.jsx").read_text(encoding="utf-8")
-
-
-def test_a_created_harness_refreshes_the_cards_and_opens_its_detail() -> None:
-    ctx = _ctx()
-    ctx.eval("function refetch() { refetched++; }")
-
-    ctx.eval('NV_createdRow(con, refetch, "harnesses", { id: "h-new" });')
-
-    assert _js(ctx, "refetched") == 1
-    assert _js(ctx, "overlays") == [["harnesses", None, "h-new"]]
-
-
-def test_build_outbound_is_the_harnesses_page_second_hosted_form() -> None:
-    """The legacy list offered "Register from git" and "Build outbound" side by side; one press of each is one form here too."""
-    ctx = _ctx()
-
-    ctx.eval('NV_PLAT_PAGES.harnesses.extraNav.run(con, setModal);')
-
-    assert _js(ctx, "NV_PLAT_PAGES.harnesses.extraNav.label") == "Build outbound"
-    assert _js(ctx, "modals") == [{"kind": "harness-outbound"}]
-    assert _js(ctx, "overlays") == [], "a hosted form must not also open an overlay"
+# ---- the page's secondary button (extraNav): the channels rules overlay -----------------------------------------------------------------
 
 
 def test_the_channels_rules_button_still_opens_its_overlay() -> None:
@@ -189,39 +164,3 @@ def test_the_channels_rules_button_still_opens_its_overlay() -> None:
 
 def test_the_page_hands_setmodal_to_its_secondary_button() -> None:
     assert re.search(r"page\.extraNav\.run\(con, setModal\)", PLAT), "the secondary button must be able to host a form"
-
-
-def test_the_platform_page_hosts_both_harness_dialogs() -> None:
-    assert "window.HarnessRegisterDialog = HarnessRegisterDialog;" in HARNESSES
-    assert "window.HarnessOutboundBuilder = HarnessOutboundBuilder;" in OUTBOUND_BUILDER
-    host = re.search(r"function NV_HarnessCreateHost\([\s\S]*?\n\}\n", PLAT)  # bounded at the function's own closing brace
-    assert host, "the page needs a host for the harness dialogs"
-    assert "window.HarnessRegisterDialog" in host.group(0) and "window.HarnessOutboundBuilder" in host.group(0)
-    for kind in ("harness", "harness-outbound"):
-        # Each mount is bounded to ITS OWN block (up to its `) : null}`): a wider window ran from the register mount into the outbound one, so the
-        # outbound mount's lines satisfied the register mount's assertions.
-        shown = re.search(r"modal\.kind === \"" + kind + r"\" \? \([\s\S]*?\) : null\}", PLAT)
-        assert shown and "<NV_HarnessCreateHost" in shown.group(0), kind
-        block = shown.group(0)
-        # Closing the dialog (Cancel, or the X) refetches the cards: the register wizard creates its DRAFT row at step 1 and a cancelled wizard leaves it
-        # behind, invisible until a reload, and a builder that failed after its create leaves one too.
-        assert re.search(r"onClose=\{function \(\) \{ setModal\(null\); res\.refetch\(\); \}\}", block), (
-            f"{kind}: closing the dialog must close it AND refetch the cards"
-        )
-        # A created row closes the dialog, then goes through the tested hand-off with the page's own nav.
-        assert re.search(
-            r"onCreated=\{function \(row\) \{\s*setModal\(null\);\s*NV_createdRow\(con, function \(\) \{ res\.refetch\(\); \}, \"harnesses\", row\);\s*\}\}", block
-        ), f"{kind}: a created row must close the dialog and go through NV_createdRow with the page's own nav"
-
-
-def test_only_the_build_outbound_mount_asks_the_host_for_the_outbound_builder() -> None:
-    """Swapping the flag would open the register dialog for "Build outbound" and the builder for "New harness"; only the journeys would notice."""
-    mounts = {
-        kind: re.search(r"modal\.kind === \"" + kind + r"\" \? \([\s\S]*?\) : null\}", PLAT)
-        for kind in ("harness", "harness-outbound")
-    }
-    assert all(mounts.values()), mounts
-    assert "<NV_HarnessCreateHost outbound" in mounts["harness-outbound"].group(0)
-    assert "outbound" not in mounts["harness"].group(0).replace("onCreated", "")
-    host = re.search(r"function NV_HarnessCreateHost\([\s\S]*?\n\}\n", PLAT).group(0)
-    assert re.search(r"props\.outbound\s*\?\s*window\.HarnessOutboundBuilder\s*:\s*window\.HarnessRegisterDialog", host), host

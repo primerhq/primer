@@ -85,9 +85,9 @@ class _SessionNoJoin(ClaimAdapter):
         pass
 
 
-class _HarnessNoJoin(ClaimAdapter):
-    kind = ClaimKind.HARNESS
-    entity_table = "harnesses"
+class _TriggerNoJoin(ClaimAdapter):
+    kind = ClaimKind.TRIGGER
+    entity_table = "trigger"
 
     def eligibility_sql(self) -> str:
         return "l.kind IS NOT NULL"
@@ -126,15 +126,10 @@ async def pg_storage_la() -> AsyncIterator[PostgresStorageProvider]:
 async def pg_engine_la(
     pg_storage_la: PostgresStorageProvider,
 ) -> PostgresClaimEngine:
-    """PostgresClaimEngine with a synthetic adapter per kind under test.
-
-    (This dict used to list ``ClaimKind.HARNESS`` twice - a leftover from a
-    removed kind - so the first adapter was silently shadowed; the test has
-    only ever exercised these two kinds.)
-    """
+    """PostgresClaimEngine with a synthetic adapter per kind under test."""
     adapters = {
         ClaimKind.SESSION: _SessionNoJoin(),
-        ClaimKind.HARNESS: _HarnessNoJoin(),
+        ClaimKind.TRIGGER: _TriggerNoJoin(),
     }
     return PostgresClaimEngine(storage_provider=pg_storage_la, adapters=adapters)
 
@@ -163,9 +158,9 @@ _THROUGHPUT_THRESHOLD = 0.95  # 95 % of 20 leases = 19
 
 
 def _make_lease_ids() -> list[tuple[ClaimKind, str]]:
-    """Return 20 (kind, entity_id) pairs - 10 harness, 10 session."""
+    """Return 20 (kind, entity_id) pairs - 10 trigger, 10 session."""
     items: list[tuple[ClaimKind, str]] = []
-    kinds = [ClaimKind.HARNESS, ClaimKind.SESSION]
+    kinds = [ClaimKind.TRIGGER, ClaimKind.SESSION]
     for i in range(_TOTAL_LEASES):
         kind = kinds[i % len(kinds)]
         items.append((kind, f"la-{kind.value}-{i:02d}"))
@@ -195,7 +190,7 @@ async def test_concurrent_workers_no_double_claim(
     # Seed 20 leases with mixed kinds, plus the entity row each one's
     # INNER JOIN needs (a lease without one is never claimable).
     lease_ids = _make_lease_ids()
-    for entity_table, kind in (("sessions", ClaimKind.SESSION), ("harnesses", ClaimKind.HARNESS)):
+    for entity_table, kind in (("sessions", ClaimKind.SESSION), ("trigger", ClaimKind.TRIGGER)):
         await entity_seeder_la.seed(
             entity_table, [eid for k, eid in lease_ids if k == kind],
         )

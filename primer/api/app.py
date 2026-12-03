@@ -64,7 +64,6 @@ from primer.toolset.workspace_ext import build_workspace_ext_toolset
 from primer.toolset.web import build_web_toolset
 from primer.toolset.workspaces import build_workspaces_toolset
 from primer.toolset.collections import build_collections_toolset
-from primer.toolset.harness import build_harness_toolset_provider
 from primer.toolset.trigger import build_trigger_toolset_provider
 
 # --- Facade re-exports -------------------------------------------------
@@ -367,12 +366,9 @@ def create_test_app(
             semantic_search_registry=_test_ssp_registry,
         )
         provider_registry._collections_toolset_provider = collections_toolset  # noqa: SLF001
-    # Always-on harness and trigger toolsets. No event bus or claim
-    # engine in the test app; both tolerate that (the lifespan builds
-    # them after the bus exists, so their session tools capture it).
-    harness_toolset = build_harness_toolset_provider(
-        storage_provider=storage_provider,
-    )
+    # Always-on trigger toolset. No event bus or claim
+    # engine in the test app; it tolerates that (the lifespan builds
+    # it after the bus exists, so its session tools capture it).
     # The in-memory scheduler, event bus and (with a worker) claim engine that app.state carries below: trigger__fire_now dispatches with the
     # same collaborators as the REST fire_now route, which reads them from app.state.
     from primer.bus.in_memory import InMemoryEventBus
@@ -398,7 +394,6 @@ def create_test_app(
     provider_registry._workspaces_toolset_provider = workspaces_toolset  # noqa: SLF001
     provider_registry._misc_toolset_provider = misc_toolset  # noqa: SLF001
     provider_registry._web_toolset_provider = web_toolset  # noqa: SLF001
-    provider_registry._harness_toolset_provider = harness_toolset  # noqa: SLF001
     provider_registry._trigger_toolset_provider = trigger_toolset  # noqa: SLF001
     provider_registry._workspace_ext_toolset_provider = (  # noqa: SLF001
         workspace_ext_toolset

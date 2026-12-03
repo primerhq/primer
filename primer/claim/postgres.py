@@ -114,7 +114,7 @@ class PostgresClaimEngine(ClaimEngine):
         }
         # Entity tables are created lazily by the storage layer on first write.
         # The claim query JOINs them unconditionally, so on a fresh DB (before
-        # any chat/harness/trigger exists) the JOIN target is missing and the
+        # any session/trigger exists) the JOIN target is missing and the
         # whole query fails with UndefinedTableError. Ensure they exist once,
         # on the first claim, with the same standard (id, data jsonb, ...) shape
         # the storage layer uses.

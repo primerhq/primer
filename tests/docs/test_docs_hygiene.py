@@ -44,7 +44,6 @@ SUBSYSTEM_DOCS = [
     "semantic-search",
     "web-search",
     "triggers",
-    "harness",
     "mcp-oauth",
     "model-providers",
     "speech",

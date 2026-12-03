@@ -326,7 +326,7 @@ def test_diff_is_empty_when_the_code_matches() -> None:
 
 
 # Other models of the synthetic package: a name is "another model" only when it is a real class.
-OTHER_MODELS = "class Harness: ...\nclass Collection: ...\n"
+OTHER_MODELS = "class Trigger: ...\nclass Collection: ...\n"
 
 
 def scan_sources(tmp_path: pathlib.Path, **files: str) -> ScanResult:
@@ -510,7 +510,7 @@ def test_a_parameter_annotated_as_another_models_storage_is_not_a_handle(
     result = scan_sources(
         tmp_path,
         a="""
-        async def f(session_storage: Storage[Harness], h):
+        async def f(session_storage: Storage[Trigger], h):
             await session_storage.update(h)
         """,
     )
@@ -523,12 +523,12 @@ def test_a_call_on_an_unrelated_storage_is_not_a_writer(tmp_path: pathlib.Path) 
         a="""
         from primer.model.workspace_session import WorkspaceSession
 
-        async def f(sp, h, s):
-            harnesses = sp.get_storage(Harness)
-            await harnesses.update(h)
-            await harnesses.update_unless(h, field="x", forbidden=1)
+        async def f(sp, t, s):
+            triggers = sp.get_storage(Trigger)
+            await triggers.update(t)
+            await triggers.update_unless(t, field="x", forbidden=1)
             data = {}
-            data.update(h)
+            data.update(t)
             sessions = sp.get_storage(WorkspaceSession)
             return await sessions.get(s.id)
         """,
@@ -723,7 +723,7 @@ def test_a_whole_document_update_on_an_untyped_receiver_is_unresolved(tmp_path: 
             d.update({"a": 1})
 
         async def typed_elsewhere(sp, row):
-            await sp.get_storage(Harness).update(row.model_copy(update={"a": 1}))
+            await sp.get_storage(Trigger).update(row.model_copy(update={"a": 1}))
         """,
     )
     assert result.writers == ()
@@ -799,7 +799,7 @@ UNKNOWN_MODEL_SOURCES = {
     """,
     "get_storage_of_a_loop_variable": """
         async def f(sp, row):
-            for model in (Harness, Collection):
+            for model in (Trigger, Collection):
                 await sp.get_storage(model).update(row)
     """,
     "update_unless": """
@@ -825,12 +825,12 @@ def test_a_write_on_a_receiver_typed_as_another_concrete_model_is_ignored(
     result = scan_sources(
         tmp_path,
         a="""
-        from primer._models import Harness as _H
+        from primer._models import Trigger as _T
 
-        async def f(sp, h, rows: Storage[Collection]):
-            await sp.get_storage(Harness).update(h.model_copy(update={"a": 1}))
-            await sp.get_storage(_H).update(h)
-            await rows.update(h.model_copy(update={"a": 1}))
+        async def f(sp, t, rows: Storage[Collection]):
+            await sp.get_storage(Trigger).update(t.model_copy(update={"a": 1}))
+            await sp.get_storage(_T).update(t)
+            await rows.update(t.model_copy(update={"a": 1}))
         """,
     )
     assert result.writers == () and result.unresolved == ()
@@ -894,7 +894,7 @@ def test_a_function_local_alias_of_the_model_is_followed(
 CLOSED_SHAPES = {
     "tuple_unpacking": ("f", """
         async def f(sp, row):
-            rows, others = sp.get_storage(WorkspaceSession), sp.get_storage(Harness)
+            rows, others = sp.get_storage(WorkspaceSession), sp.get_storage(Trigger)
             await rows.update(row)
     """),
     "for_target_over_a_literal": ("f", """
@@ -1144,7 +1144,7 @@ KNOWN_LIMITS = {
         from primer.model.workspace_session import WorkspaceSession
 
         async def f(sp, row, make):
-            rows = sp.get_storage(Harness)
+            rows = sp.get_storage(Trigger)
             rows = make()
             await rows.update(row)
     """,

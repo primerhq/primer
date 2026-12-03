@@ -845,8 +845,7 @@ function KN_IndexingStrip({ collection, status, embedProviders, sspProviders, pu
 // ---------------------------------------------------------------------------
 
 function KN_CollectionDetail({ collection, embedProviders, sspProviders, cerProviders, pushToast, onBack }) {
-  const { useResource, useRouter, apiFetch } = window.primerApi;
-  const { navigate } = useRouter();
+  const { useResource, apiFetch } = window.primerApi;
   const [expanded, setExpanded] = React.useState({});
   const [selectedPath, setSelectedPath] = React.useState(null);
   const [reloadKey, setReloadKey] = React.useState(0);
@@ -866,9 +865,8 @@ function KN_CollectionDetail({ collection, embedProviders, sspProviders, cerProv
   );
   const gates = KN_writeGates(access.data?.your_level, collection.system);
 
-  // ACL-P3-T7: the Share dialog (the footer's Share button or the palette's
-  // entity.share verb). A harness-managed row (a non-null harness_id) draws
-  // the link to the harness instead - a direct share 409s harness_managed.
+  // The Share dialog (the footer's Share button or the palette's
+  // entity.share verb).
   const [shareOpen, setShareOpen] = window.SHR_useShareOpen();
 
   // Lifted from the old KN_SearchSettings (uiv2 Wave 2): the header
@@ -961,22 +959,15 @@ function KN_CollectionDetail({ collection, embedProviders, sspProviders, cerProv
       onClose={onBack}
       footer={
         <>
-          {collection.harness_id ? (
-            <SHR_HarnessShare
-              harnessId={collection.harness_id}
-              onOpen={() => navigate("/harnesses/" + encodeURIComponent(collection.harness_id))}
-            />
-          ) : (
-            <Btn
-              kind="ghost"
-              icon="send"
-              data-testid="collection-share"
-              data-verb="entity.share"
-              onClick={() => setShareOpen(true)}
-            >
-              Share
-            </Btn>
-          )}
+          <Btn
+            kind="ghost"
+            icon="send"
+            data-testid="collection-share"
+            data-verb="entity.share"
+            onClick={() => setShareOpen(true)}
+          >
+            Share
+          </Btn>
           <Btn
             kind="ghost"
             icon="upload"

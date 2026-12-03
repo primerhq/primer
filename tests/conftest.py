@@ -1007,7 +1007,7 @@ def _no_unclosed_sqlite_providers(request: pytest.FixtureRequest):
     from tests._support.sqlite_guard import OpenSqliteProviders
 
     # Its own MonkeyPatch, not the test's: a test that calls ``monkeypatch.undo()`` would otherwise unhook the guard and have its
-    # ``aclose()`` go unseen (tests/harness/test_service.py::test_install_document_body_atomic does).
+    # ``aclose()`` go unseen.
     with pytest.MonkeyPatch.context() as guard_patches:
         open_providers = OpenSqliteProviders(guard_patches, test_file=request.node.path)
         yield

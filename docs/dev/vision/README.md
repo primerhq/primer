@@ -34,9 +34,7 @@ codebase-accurate examples you can copy and adapt.
    producer/judge feedback loop the thesis most wanted to test.
 7. [Event-driven execution](07-event-driven-execution.md) - trading compute for time,
    yielding tools, the park/resume model, `ask_user`, and scheduled triggers.
-8. [Harnesses](08-harnesses.md) - making a tuned, context-optimized configuration into a
-   portable, shareable bundle ("Helm for Primer").
-9. [Web search and tool safety](09-web-search-and-safety.md) - the two finishing
+8. [Web search and tool safety](09-web-search-and-safety.md) - the two finishing
    touches: first-class web retrieval and human approval gates on sensitive tool calls.
 
 ## The thesis in one sentence
@@ -60,7 +58,6 @@ implementation.
 | Shared file and process space | [05](05-workspaces.md) | [workspaces](../subsystems/workspaces.md), [sessions](../subsystems/sessions.md) |
 | Directed cyclic graphs | [06](06-graphs.md) | [graphs](../subsystems/graphs.md) |
 | Park and resume; long-running work | [07](07-event-driven-execution.md) | [sessions](../subsystems/sessions.md), [triggers](../subsystems/triggers.md), [channels](../subsystems/channels.md) |
-| Portable, shareable bundles | [08](08-harnesses.md) | [harness](../subsystems/harness.md) |
 | First-class web search; approvals | [09](09-web-search-and-safety.md) | [web-search](../subsystems/web-search.md), [agents](../subsystems/agents.md) |
 | The uniform provider shape underneath | all | [provider-pattern](../architecture/provider-pattern.md) |
 
@@ -76,8 +73,7 @@ flowchart TD
     ctx --> state[State: workspaces as a shared minimal surface]
     state --> seq[Sequencing: directed cyclic graphs]
     seq --> time[Time: event-driven park and resume]
-    time --> share[Sharing: harnesses]
-    share --> edge[Edges: web search and approvals]
+    time --> edge[Edges: web search and approvals]
     edge --> primer[Primer: a microagents orchestration platform]
 ```
 

@@ -102,7 +102,7 @@ record itself. Built-in target handlers apply their normal entity access checks
 too. A private row the person cannot read continues to answer like a missing
 row.
 
-User-created MCP, Python, or harness toolsets are deliberately not re-exported
+User-created MCP and Python toolsets are deliberately not re-exported
 through this endpoint. Registering an external MCP toolset makes it available
 to authorized Primer runs; it does not turn Primer into a relay for that
 server.

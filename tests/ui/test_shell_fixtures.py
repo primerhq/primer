@@ -20,7 +20,7 @@ DOC_KINDS = ["session", "file", "diff", "wiki"]
 OVERLAYS = [
     "providers", "collections", "agents", "graphs", "triggers",
     "toolsets", "approvals",
-    "harnesses", "channels", "workspaces", "new-session",
+    "channels", "workspaces", "new-session",
     # Create-workspace (wiring plan P3).
     "new-workspace",
     "internal-collections",

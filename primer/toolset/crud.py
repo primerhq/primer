@@ -106,7 +106,7 @@ CRUD_TWINS: Mapping[tuple[str, str], str | None] = MappingProxyType({
 })
 
 #: Every ``(toolset_id, tool_name)`` a fresh install gates with an approval policy: the crud writes (not the read ``list_python_tools``), their twins, then the admin-tier writes
-#: (``primer.toolset.admin_gates``: the policy writes, the toolset writes that run code on the host, the harness lifecycle). :func:`shipped_gate`
+#: (``primer.toolset.admin_gates``: the policy writes, the toolset writes that run code on the host). :func:`shipped_gate`
 #: says which gate each gets.
 _BASE_DEFAULT_GATED_TOOLS: frozenset[tuple[str, str]] = frozenset((
     *((CRUD_TOOLSET_ID, name) for name in CRUD_GATED_TOOL_NAMES),

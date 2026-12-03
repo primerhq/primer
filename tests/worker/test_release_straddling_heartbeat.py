@@ -219,15 +219,13 @@ async def test_a_verdict_arriving_while_the_release_is_in_flight_does_not_cancel
 
 
 @pytest.mark.asyncio
-async def test_the_harness_handler_marks_its_scope_before_it_releases():
-    """``run_engine_harness`` releases through the pool too: at the moment ``engine.release`` runs the
+async def test_the_handler_marks_its_scope_before_it_releases():
+    """The kind's engine handler releases through the pool too: at the moment ``engine.release`` runs the
     execution's scope already carries the mark, and a second in-flight key's scope does not."""
-    from primer.model.harness import Harness
-
     storage = _FakeStorageProvider()
-    # The leases are handler tokens (the handler reads the harness row itself,
-    # and h-other has no row), so the kind stands in with the platform contract.
-    engine = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.HARNESS))
+    # The leases are handler tokens (the trigger rows do not exist, so the handler
+    # takes its no-row early-release path), so the kind stands in with the platform contract.
+    engine = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.TRIGGER))
     scheduler = InMemoryScheduler()
     await scheduler.initialize()
     pool = WorkerPool(
@@ -238,13 +236,8 @@ async def test_the_harness_handler_marks_its_scope_before_it_releases():
         engine=engine,
     )
     pool._worker_id = WORKER
-    pool._dispatch = {ClaimKind.HARNESS: pool._run_engine_harness}
-    # A harness row with no pending operation takes the handler's early-release path.
-    await storage.get_storage(Harness).create(
-        Harness(id="h-idle", slug="h-idle", name="idle", created_at=datetime.now(timezone.utc)),
-    )
-    for hid in ("h-idle", "h-other"):
-        await engine.upsert(ClaimKind.HARNESS, hid)
+    for tid in ("t-idle", "t-other"):
+        await engine.upsert(ClaimKind.TRIGGER, tid)
     seen: dict[str, bool] = {}
     real_release = engine.release
 
@@ -262,19 +255,19 @@ async def test_the_harness_handler_marks_its_scope_before_it_releases():
 
     leases = await engine.claim_due(WORKER, max_count=10)
     by_id = {lease.entity_id: lease for lease in leases}
-    assert set(by_id) == {"h-idle", "h-other"}
+    assert set(by_id) == {"t-idle", "t-other"}
     try:
         tasks = [
-            asyncio.create_task(pool._run_engine(by_id["h-idle"], pool._run_engine_harness)),
-            asyncio.create_task(pool._run_engine(by_id["h-other"], other)),
+            asyncio.create_task(pool._run_engine(by_id["t-idle"], pool._run_engine_trigger)),
+            asyncio.create_task(pool._run_engine(by_id["t-other"], other)),
         ]
         await asyncio.wait_for(tasks[0], timeout=5.0)
-        assert seen == {"h-idle": True}
-        other_scope = pool._active_scopes[(ClaimKind.HARNESS, "h-other")]
+        assert seen == {"t-idle": True}
+        other_scope = pool._active_scopes[(ClaimKind.TRIGGER, "t-other")]
         assert other_scope.lease_returned is False   # one execution's release marks only its own scope
         other_gate.set()
         await asyncio.wait_for(tasks[1], timeout=5.0)
-        assert seen == {"h-idle": True, "h-other": True}
+        assert seen == {"t-idle": True, "t-other": True}
     finally:
         other_gate.set()
         await scheduler.aclose()
@@ -428,7 +421,7 @@ async def test_the_drain_timeout_still_aborts_a_release_that_hangs():
     """The mark only silences the lost-lease verdict. ``scope.cancel`` stays unconditional, so a drain
     that times out still delivers ``worker_drain_timeout`` to an execution stuck inside its release
     (a second execution, stuck in its turn, gets the same)."""
-    engine = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.HARNESS, ClaimKind.TRIGGER))
+    engine = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.TOOL_CALL, ClaimKind.TRIGGER))
     scheduler = InMemoryScheduler()
     await scheduler.initialize()
     pool = WorkerPool(
@@ -453,15 +446,15 @@ async def test_the_drain_timeout_still_aborts_a_release_that_hangs():
     async def running(lease) -> None:
         await asyncio.Event().wait()
 
-    pool._dispatch = {ClaimKind.HARNESS: releasing, ClaimKind.TRIGGER: running}
-    for kind, eid in ((ClaimKind.HARNESS, "stuck-release"), (ClaimKind.TRIGGER, "stuck-turn")):
+    pool._dispatch = {ClaimKind.TOOL_CALL: releasing, ClaimKind.TRIGGER: running}
+    for kind, eid in ((ClaimKind.TOOL_CALL, "stuck-release"), (ClaimKind.TRIGGER, "stuck-turn")):
         await engine.upsert(kind, eid)
     leases = await engine.claim_due(WORKER, max_count=10)
     assert len(leases) == 2
     pool._reserve_and_dispatch(leases)
     await asyncio.wait_for(in_release.wait(), timeout=5.0)
     await _until(lambda: len(pool._active_scopes) == 2, "both executions were not in flight")
-    stuck_release = pool._active_scopes[(ClaimKind.HARNESS, "stuck-release")]
+    stuck_release = pool._active_scopes[(ClaimKind.TOOL_CALL, "stuck-release")]
     stuck_turn = pool._active_scopes[(ClaimKind.TRIGGER, "stuck-turn")]
     assert stuck_release.lease_returned is True
     assert stuck_turn.lease_returned is False

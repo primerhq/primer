@@ -199,7 +199,7 @@ async def invoke_exposed(
     ``(toolset_id, bare_name)`` via the precomputed routing map built
     by :func:`primer.mcp.exposure.build_routing_map`: the keys are the
     exact scoped ids the catalogue advertises, so the inverse is exact
-    even when a harness-deployed toolset id contains ``__`` (e.g.
+    even when a toolset id contains ``__`` (e.g.
     ``acme__ts``); a naive first- or last-``__`` split mis-resolves that.
     Then forwards to :func:`primer.agent.tool_manager.invoke_one` so
     OTel + Prometheus instrumentation stays unified with the

@@ -21,8 +21,7 @@ external search engine. It covers four concerns:
   and is never MCP-exposable: `is_exposable` refuses it (`needs_workspace`).
 
 The `web` toolset is built by a factory at app lifespan and stamped on
-`app.state.web_toolset`; the harness wiring for internal toolsets is documented in
-[harness.md](harness.md). This subsystem defines the web-search half of that
+`app.state.web_toolset`. This subsystem defines the web-search half of that
 toolset and the provider model behind it.
 
 ## 2. Conceptual model
@@ -94,7 +93,7 @@ The entities:
   lifespan does, and its handler resolves the workspace through it; a
   `requires_workspace` tool is refused by `is_exposable` (`needs_workspace`,
   `primer/mcp/safety.py`), so `download` is never MCP-exposable) is built at
-  lifespan and registered through the harness; see [harness.md](harness.md).
+  lifespan and registered on the app state.
 
 ## 4. Code layout
 

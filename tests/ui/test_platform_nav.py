@@ -58,7 +58,7 @@ GROUPS = ["Intelligence", "Workbench", "Automation", "Governance"]
 SIDEBAR = [
     ("Intelligence", ["providers", "profiles", "agents", "graphs"]),
     ("Workbench", ["templates", "toolsets", "tools", "collections", "web"]),
-    ("Automation", ["triggers", "channels", "harnesses"]),
+    ("Automation", ["triggers", "channels"]),
     ("Governance", ["approvals"]),
 ]
 

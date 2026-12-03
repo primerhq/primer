@@ -162,7 +162,7 @@ class Kind:
     plural: str
     create: Callable[..., Any]  # async (client, suffix, ctx) -> row id (None: the server cannot make one)
     tools: tuple[str, str, str]  # get, update, delete (built-in MCP tool ids)
-    writable: bool = True  # False: writes are admin-only (a harness): only the read levels are checked
+    writable: bool = True  # False: writes are admin-only: only the read levels are checked
     mcp_update: Callable[[str], dict] = lambda rid: {"id": rid, "entity": {"id": rid, "description": "edited"}}  # noqa: E731
     rest_update: Callable[[dict], dict] = lambda row: {**row, "description": "edited"}  # noqa: E731
     rest_method: str = "put"  # the REST verb that edits the row (a workspace is only renamed: PATCH)
@@ -238,13 +238,6 @@ async def _make_channel(c, suffix, ctx):
     return rid
 
 
-async def _make_harness(c, suffix, ctx):
-    # Harness writes are admin-only: the admin creates it, and the owner column is the admin.
-    made = await c.post("/v1/harnesses", json={"slug": f"mx-hn-{suffix}", "name": "matrix", "git_url": "https://github.com/example/matrix.git"})
-    assert made.status_code in (200, 201), made.text
-    return made.json()["id"]
-
-
 KINDS = [
     Kind("agent", "agents", _make_agent, ("system__get_agent", "system__update_agent", "system__delete_agent")),
     Kind("graph", "graphs", _make_graph, ("system__get_graph", "system__update_graph", "system__delete_graph")),
@@ -258,7 +251,6 @@ KINDS = [
          mcp_update=lambda rid: {"id": rid, "name": "edited"}, rest_update=lambda row: {"name": "edited"}),
     Kind("channel", "channels", _make_channel, ("system__get_channel", "system__update_channel", "system__delete_channel"),
          rest_update=lambda row: row),
-    Kind("harness", "harnesses", _make_harness, ("harness__get", "harness__get", "harness__get"), writable=False),
 ]
 
 
@@ -386,15 +378,14 @@ async def _mcp_door(admin: httpx.AsyncClient, user: httpx.AsyncClient, base_url:
 async def test_every_level_of_every_owned_kind_through_rest_and_mcp(client, base_url, unique_suffix, infra, kind: Kind) -> None:
     all_tools = sorted({t for k in KINDS for t in k.tools})
     ctx: dict = {"infra": infra}
-    maker = client if kind.name == "harness" else None  # a harness is made by the admin; the others by A
     async with (
         _user(client, base_url, f"mx-a-{unique_suffix}") as (a_id, a),
         _user(client, base_url, f"mx-b-{unique_suffix}") as (b_id, b),
         _user(client, base_url, f"mx-c-{unique_suffix}", role="restricted") as (c_id, c),
     ):
-        rid = await kind.create(maker or a, unique_suffix, ctx)
-        owner_client = maker or a
-        owner_id = (await client.get("/v1/auth/status")).json()["principal"]["user_id"] if maker else a_id
+        rid = await kind.create(a, unique_suffix, ctx)
+        owner_client = a
+        owner_id = a_id
         try:
             async with _mcp_door(client, b, base_url, all_tools, f"mx-b-{kind.name}") as b_mcp:
                 for door_name, door in (("rest", RestDoor(b)), ("mcp", b_mcp)):

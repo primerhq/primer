@@ -102,26 +102,6 @@ function SHR_AccessMarkers({ access, me, names }) {
 }
 window.SHR_AccessMarkers = SHR_AccessMarkers;
 
-// ACL-P3-T7: a row the harness installs (a non-null harness_id) answers 409
-// harness_managed to a direct share - its sharing is the harness's to change.
-// Its detail surface draws this INSTEAD of the Share button: it names the
-// harness and opens it, so the operator shares the harness instead.
-function SHR_HarnessShare({ harnessId, onOpen }) {
-  return (
-    <Btn
-      size="sm"
-      kind="ghost"
-      icon="book"
-      data-testid="shr-harness-share"
-      title="This is shared through its harness; share the harness instead"
-      onClick={onOpen}
-    >
-      Shared through harness <span className="mono">{harnessId}</span>
-    </Btn>
-  );
-}
-window.SHR_HarnessShare = SHR_HarnessShare;
-
 // ACL-P4-T7: the card badge of a grantable-infrastructure row (the seven
 // use-grant kinds): "Public" when anyone can use it, "N people" when a use
 // grant exists, else "Admins only" (new rows default private and the CRUD

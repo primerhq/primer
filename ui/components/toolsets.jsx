@@ -16,7 +16,7 @@
 // The built-in toolset ids, in catalogue order: a copy of
 // primer/api/routers/providers.py _BUILTIN_TOOLSETS that
 // tests/ui/test_toolset_builtin_ids.py pins to it. The New toolset hint names them.
-const TS_BUILTIN_RESERVED_IDS = ["system", "workspaces", "collections", "misc", "web", "harness", "trigger", "workspace_ext", "crud", "canvas"];
+const TS_BUILTIN_RESERVED_IDS = ["system", "workspaces", "collections", "misc", "web", "trigger", "workspace_ext", "crud", "canvas"];
 
 // Internal-search status + dialog helpers for the Collections toolset card
 // (Revamp 06 Task 5; Task 6 wires them into the page). Plain JS, no JSX:
@@ -1054,8 +1054,6 @@ function ToolsetDetail({ toolsetId, pushToast }) {
         onInvalidate={() => invalidate.mutate()}
         onDelete={() => { setCascadeError(null); setConfirmDelete(true); }}
         onBack={() => navigate("/toolsets")}
-        harnessId={ts?.harness_id}
-        onOpenHarness={() => navigate("/harnesses/" + encodeURIComponent(ts.harness_id))}
         onShare={() => setShareOpen(true)}
       />
       {ts?.access && (
@@ -1153,17 +1151,11 @@ function ToolsetDetail({ toolsetId, pushToast }) {
 // Internal action bar — rendered INSIDE the page body so the outer
 // page-header (rendered by app.jsx) is supplemented by detail-level
 // actions without double-rendering the title.
-function TS_DetailActions({ onInvalidate, onDelete, onBack, onShare, harnessId, onOpenHarness }) {
+function TS_DetailActions({ onInvalidate, onDelete, onBack, onShare }) {
   return (
     <div className="page-header" style={{ marginBottom: 0, justifyContent: "flex-end" }}>
       <div className="page-actions">
-        {harnessId ? (
-          // ACL-P3-T7: a toolset the harness installed answers 409 harness_managed
-          // to a direct share - the link to the harness replaces the Share button.
-          <SHR_HarnessShare harnessId={harnessId} onOpen={onOpenHarness} />
-        ) : (
-          onShare && <Btn icon="send" kind="ghost" data-testid="toolset-share" data-verb="entity.share" onClick={onShare}>Share</Btn>
-        )}
+        {onShare && <Btn icon="send" kind="ghost" data-testid="toolset-share" data-verb="entity.share" onClick={onShare}>Share</Btn>}
         {onInvalidate && <Btn icon="refresh" kind="ghost" onClick={onInvalidate}>Invalidate</Btn>}
         {onDelete && <Btn icon="trash" kind="danger" onClick={onDelete}>Delete</Btn>}
         {onBack && <Btn icon="chevron-left" kind="ghost" onClick={onBack}>Back</Btn>}
@@ -1198,7 +1190,7 @@ function TS_ConfigTab({ ts, pushToast }) {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10, gap: 10 }}>
         <div className="muted text-sm">
           {isManaged ? (
-            <>Managed by harness <span className="mono">{ts.harness_id}</span>. Update the harness instead.</>
+            <>Managed by harness <span className="mono">{ts.harness_id}</span>. It cannot be edited here.</>
           ) : (
             <>
               PUT-replace edit via the form. Provider <span className="mono">{ts?.provider || ""}</span>

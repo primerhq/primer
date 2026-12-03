@@ -2,20 +2,15 @@
 
 The MCP toolset ``config.url`` and the OIDC ``discovery_url`` are plain ``str`` (a URL is compared and keyed as typed, and a git URL may be a ``file://`` under the operator opt-in), so neither is an ``HttpUrl``; the OpenRouter ``app_url`` is an
 ``HttpUrl | None``. All three used to serve ``user:password@`` in clear next to a masked secret. They serve ``user:**********@`` now (the username stays because a password is present; a lone ``https://TOKEN@host`` is masked whole), a
-python-mode dump and the stored row keep the real URL, a create that carries the served mask is refused, and a full-replace PUT puts the stored credential back for the same origin and user only. ``MaskedGitUrl`` (the harness ``git_url``)
-is the same ``str`` flavour registered on the same serializer, not a copy in ``primer.model.harness`` (the review of #722, nit N6).
+python-mode dump and the stored row keep the real URL, a create that carries the served mask is refused, and a full-replace PUT puts the stored credential back for the same origin and user only.
 """
 
 from __future__ import annotations
-
-from datetime import datetime, timezone
 
 import pytest
 
 from primer.model.common import STORAGE_DUMP_CONTEXT, dump_for_storage, preserve_masked_secrets, refuse_served_masks
 from primer.model.except_ import ValidationError as PrimerValidationError
-from primer.model.harness import Harness, MaskedGitUrl
-from primer.model.masked_url import MaskedUserinfoStr
 from primer.model.oidc import OidcProvider
 from primer.model.providers.llm import OpenRouterConfig
 from primer.model.providers.toolset import HttpConfig
@@ -118,20 +113,3 @@ def test_a_typed_url_is_stored_as_sent() -> None:
     incoming = HttpConfig(url="http://svc:newpass@proxy.local:8080/mcp")
     preserve_masked_secrets(incoming, stored)
     assert incoming.url == "http://svc:newpass@proxy.local:8080/mcp", "a real new password is the person's change"
-
-
-# ---- the #722 nit N6 fold ------------------------------------------------------------------------------------------------------------------------------------------------
-
-
-def test_the_masked_git_url_is_the_shared_str_flavour() -> None:
-    """#722 review nit N6: the harness ``git_url`` mask is the ``str`` flavour registered in ``primer.model.masked_url`` (one rule, one serializer), not a copy in ``primer.model.harness``."""
-    assert MaskedGitUrl is MaskedUserinfoStr
-
-    harness = Harness(
-        id="hns_n00000000001",
-        slug="a-harness",
-        name="A",
-        git_url="https://reader:s3cr3t@git.example.com/org/repo.git",
-        created_at=datetime.now(timezone.utc),
-    )
-    assert harness.model_dump(mode="json")["git_url"] == f"https://reader:{MASK}@git.example.com/org/repo.git"

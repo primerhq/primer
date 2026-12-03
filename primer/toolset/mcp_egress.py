@@ -58,7 +58,7 @@ def guarded_mcp_http_client(
 
 async def author_is_trusted(storage_provider: Any, toolset: Any) -> bool:
     """Whether an admin authored ``toolset`` (so its server may be an internal one): any of its owners is an enabled admin, or it has no owner (a
-    platform-seeded or harness-installed row; harness installs are admin-only). The row is read again so a change of owners or of the owner's
+    platform-seeded row). The row is read again so a change of owners or of the owner's
     role applies on the next dispatch. A toolset owned only by non-admins is guarded."""
     from primer.model.provider import Toolset
     from primer.model.user import User

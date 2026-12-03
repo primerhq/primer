@@ -8,27 +8,23 @@ The rule now: a secret that sits next to an origin (a ``url`` / ``endpoint_url``
 only when that origin (scheme, host and port; for a hostname the host and port) is the stored one. A mask sent back for another origin is REFUSED with a 422 (``re-enter the secret: the stored one is kept
 only for the same origin (scheme, host and port)``); a real new secret is the person's change and is stored as sent; a different path, query, host case or the default port spelled out is the same origin.
 The refusal names no secret. Every family that keeps a secret beside an origin is in ``FAMILIES``: the LLM, embedding and speech providers, the S3 artifact store, the Kubernetes service-account
-connection, a harness and its dependencies, an OIDC provider, an HTTP MCP toolset (its headers) and the Postgres-shaped configs (the vector store and the storage provider).
+connection, an OIDC provider, an HTTP MCP toolset (its headers) and the Postgres-shaped configs (the vector store and the storage provider).
 
 HOW EACH ENTRY IS WRITTEN is in ``HOW`` below, one line per entry, and a test fails if an entry has none (review of #711, round 2, N3: "helper-level" had been used for entries that ARE written by a
 route, with a rule of their own): ``preserve`` entries are written through ``preserve_masked_secrets`` by a REST ``PUT`` and the system ``update_*`` tools (the LLM, embedding and speech providers, the S3
-artifact store, the Kubernetes service-account connection, the HTTP MCP toolset and the vector stores); two entries are written by a route with ITS OWN rule, which this file pins only as the helper's
-rule: ``OIDC provider`` (``_preserve_client_secret_if_blank``, pinned on the route in ``tests/api/test_oidc_client_secret_origin.py``) and ``harness git token`` (``PUT /v1/harnesses/{id}`` runs
-``apply_git_token_update``, which compares ``git_url`` exactly and is stricter, pinned in ``tests/api/test_harness_admin_and_git_args.py``); two are written by NO route and the helper test is the whole
-pin: ``harness dependency git token`` (a ``DependencyRef`` comes only from ``harness.yaml``) and ``storage provider postgres`` (the storage provider comes from the config file). An earlier version of
+artifact store, the Kubernetes service-account connection, the HTTP MCP toolset and the vector stores); one entry is written by a route with ITS OWN rule, which this file pins only as the helper's
+rule: ``OIDC provider`` (``_preserve_client_secret_if_blank``, pinned on the route in ``tests/api/test_oidc_client_secret_origin.py``); one is written by NO route and the helper test is the whole
+pin: ``storage provider postgres`` (the storage provider comes from the config file). An earlier version of
 this table presented the OIDC route as covered while it was not bound at all (review of #711, round 1).
 """
 
 from __future__ import annotations
-
-from datetime import UTC, datetime
 
 import pytest
 from pydantic import SecretStr
 
 from primer.model.common import preserve_masked_secrets
 from primer.model.except_ import ValidationError as PrimerValidationError
-from primer.model.harness import DependencyRef, Harness
 from primer.model.oidc import OidcProvider
 from primer.model.providers.artifact import S3ArtifactConfig
 from primer.model.providers.embedding import OpenAIConfig as EmbeddingOpenAIConfig
@@ -68,14 +64,6 @@ def _k8s(origin: str, secret: str, path: str = ""):
     return K8sConnectionServiceAccountToken(apiserver_url=f"{origin}{path}", ca_data="ca", token=_secret(secret))
 
 
-def _harness(origin: str, secret: str, path: str = "/org/repo.git"):
-    return Harness(id="harness-h", slug="hh", name="h", created_at=datetime.now(UTC), git_url=f"{origin}{path}", git_token=_secret(secret))
-
-
-def _dependency(origin: str, secret: str, path: str = "/org/dep.git"):
-    return DependencyRef(name="d", git_url=f"{origin}{path}", git_token=_secret(secret))
-
-
 def _oidc(origin: str, secret: str, path: str = "/.well-known/openid-configuration"):
     return OidcProvider(name="idp", discovery_url=f"{origin}{path}", client_id="c", client_secret=_secret(secret))
 
@@ -102,9 +90,6 @@ FAMILIES = {
     "text to speech": (_api(TextToSpeechConfig), _ONE, TAIL, "url"),
     "S3 artifact store": (_s3, [lambda m: m.access_key, lambda m: m.secret_key], BARE, "url"),
     "Kubernetes service account": (_k8s, [lambda m: m.token], BARE, "url"),
-    # NOT written through preserve_masked_secrets: see HOW below for what writes each of these.
-    "harness git token": (_harness, [lambda m: m.git_token], BARE, "url"),
-    "harness dependency git token": (_dependency, [lambda m: m.git_token], BARE, "url"),
     "OIDC provider": (_oidc, [lambda m: m.client_secret], BARE, "url"),
     "MCP http headers": (_mcp, [lambda m: m.headers["Authorization"]], BARE, "url"),
     "vector store pgvector": (_pg(PgVectorConfig), [lambda m: m.password], BARE, "host"),
@@ -127,8 +112,6 @@ HOW = {
     "vector store pgvector": _PRESERVE,
     "vector store pgvectorscale": _PRESERVE,
     "OIDC provider": "own rule: PUT /v1/oidc_providers/{id} runs _preserve_client_secret_if_blank (tests/api/test_oidc_client_secret_origin.py)",
-    "harness git token": "own rule: PUT /v1/harnesses/{id} runs apply_git_token_update (tests/api/test_harness_admin_and_git_args.py)",
-    "harness dependency git token": "helper: no route writes a DependencyRef (it comes only from harness.yaml)",
     "storage provider postgres": "helper: no route writes the storage provider (it comes from the config file)",
 }
 
@@ -152,7 +135,7 @@ def test_every_family_says_how_its_secret_is_written() -> None:
     assert set(HOW) == set(FAMILIES), sorted(set(HOW) ^ set(FAMILIES))
     assert all(how.startswith(("preserve:", "own rule:", "helper:")) for how in HOW.values())
     assert sorted(name for name, how in HOW.items() if not how.startswith("preserve:")) == [
-        "OIDC provider", "harness dependency git token", "harness git token", "storage provider postgres",
+        "OIDC provider", "storage provider postgres",
     ]
 
 

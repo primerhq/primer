@@ -901,7 +901,7 @@ def _make_update_handler(
                 f"{cls_name} {args.id!r} does not exist", error_type="not-found"  # type: ignore[attr-defined]
             )
         # The access check runs before the guards' refusals: a row the caller holds no level on answers exactly like a
-        # missing one, whatever the guards would say of it (a reserved id, a managing harness) (spec 9).
+        # missing one, whatever the guards would say of it (a reserved id, a managed row) (spec 9).
         refusal = privilege_check(entity, existing, ctx) if privilege_check is not None else None
         if inspect.isawaitable(refusal):
             refusal = await refusal

@@ -428,7 +428,7 @@ function PR_pagedLoop(size, maxPages, idKey, signal, requestPage) {
 // The find sibling of PR_fetchAllPages (ticket 01a16eaa): the same read of every page, over the server's filter query
 // instead of a whole-table GET. POST <path> (the resource's /find route) with the FindRequest body - the predicate (a
 // predicate tree, or null for every row), an offset page, optional sort keys - and the answer is the same offset page
-// shape, so a panel that wants "the rows of this harness" or "the sessions bound to these agents" pays one request per
+// shape, so a panel that wants "the sessions bound to these agents" pays one request per
 // page of the ANSWER, not of the table. Pinned by tests/ui/test_fetch_all_find.py (the GET form by test_fetch_all_pages.py).
 function PR_fetchAllFind(path, predicate, opts) {
   var o = opts || {};
@@ -454,7 +454,7 @@ function PR_partialFailure(data) {
   return err;
 }
 
-// The noun for a count: `noun` is [one, many], or a plural such as "agents", "approval policies" or "harnesses" whose singular is worked out.
+// The noun for a count: `noun` is [one, many], or a plural such as "agents" or "approval policies" whose singular is worked out.
 function PR_nounFor(noun, n) {
   if (Array.isArray(noun)) return n === 1 ? noun[0] : noun[1];
   var many = noun || "rows";

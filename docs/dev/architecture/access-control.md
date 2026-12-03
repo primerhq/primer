@@ -12,12 +12,11 @@ full user. Admins (and the system principal of an auth-disabled install) hold `o
 account (the onboarding gate) holds nothing. An agent or graph never brings access of its own: what a run may reach is
 decided by the person behind it.
 
-The owned kinds are agents, graphs, toolsets, workspace templates, channels, workspaces, collections, triggers and harnesses.
+The owned kinds are agents, graphs, toolsets, workspace templates, channels, workspaces, collections and triggers.
 Several kinds have no access of their own and inherit a parent's. Everything that lives in a workspace inherits the
 workspace's: sessions and their transcripts, files, the state log, the tap, workspace events, the canvas, yields and
 approvals, external tool calls, the terminal and graph-run logs. A document inherits its collection's and a trigger
-subscription its trigger's (both by CHECKING the parent on every door), and an agent, graph, toolset or collection a
-harness installed carries a COPY of the harness's access, rewritten whenever the harness is shared (6.12). Each turn of
+subscription its trigger's (both by CHECKING the parent on every door). Each turn of
 a session runs as the person whose input started it, and every full user has a private default workspace. Model profiles and the
 providers a user-owned entity references are not owned but grantable: an admin-set use grant says who may USE them (6.17).
 
@@ -75,20 +74,18 @@ flowchart LR
   admins), `readable_ids` (the ids of the rows a person holds a level on, for an inherited kind's `<parent>_id IN`
   filter; `None` for admins) and `tool_is_public`.
 - `primer/access/service.py`: `get_access_view`, `set_access` (owners only; the whole desired state; refuses an empty
-  owner list, unknown, disabled or restricted users, per-tool flags on kinds without tools, and a row a harness
-  installed with 409 `harness_managed`; writes the `access` block alone with `patch_if` guarded on `access.rev`, then
-  runs an optional `after_write` hook), `lookup_users` (username prefix, id and username only), `lookup_user_names`
+  owner list, unknown, disabled or restricted users, per-tool flags on kinds without tools, and a row that carries a
+  `harness_id` with 409 `harness_managed`; writes the `access` block alone with `patch_if` guarded on `access.rev`),
+  `lookup_users` (username prefix, id and username only), `lookup_user_names`
   (the ids form the console's badges call: one query over at most 200 ids, unknown ids absent, disabled and restricted
-  users still named), and the two writers
-  that keep the sharing out of a whole-row write: `update_keeping_access` (every other field, fenced on the rev the
-  caller read: a sharing change in between answers 409) and `rewrite_keeping_access` (every other field, fenced on the
-  rev read fresh and retried, for long operations such as a harness sync whose snapshot may be stale).
+  users still named), and the writer
+  that keeps the sharing out of a whole-row write: `update_keeping_access` (every other field, fenced on the rev the
+  caller read: a sharing change in between answers 409).
 - Field-scoped platform writers: `primer/knowledge/row_writes.py` `write_collection_fields` and
   `primer/trigger/row_writes.py` `write_trigger_fields` (one `patch_if` of the named fields only).
 - Inherited kinds: `primer/toolset/_collection_access.py` (`collection_for`: the tool twin of the REST
   `_require_collection`; `readable_documents`: the document-list filter), the trigger service gate
-  `primer/trigger/service.py` `_require_trigger` (every function that takes `person`), `primer/harness/access.py`
-  `apply_harness_access` (the fan-out of a harness's access to what it installed) and
+  `primer/trigger/service.py` `_require_trigger` (every function that takes `person`) and
   `primer/trigger/channel_access.py` `require_channel_trigger_access` (a channel trigger needs read on its channel).
 - `primer/access/workspaces.py`: `workspace_level(sp, person, workspace_id)` (`None` for a missing row or no level),
   `require_workspace(sp, person, workspace_id, need)` (returns the row), `require_session(sp, person, session_id, need)`
@@ -109,7 +106,7 @@ flowchart LR
   (`primer/api/routers/access.py`): `GET` and `PUT /v1/{plural}/{id}/access` (workspaces included), plus `GET /v1/users/lookup` (the
   username-prefix `q`; the ids form `?ids=` names the ids the console's badges show, at most 200).
 - Tools: `system__get_entity_access`, `system__set_entity_access`, `system__lookup_users`
-  (`primer/toolset/_system_access.py`; the kinds are agent, graph, toolset, workspace template, channel, collection, trigger, harness, workspace and the
+  (`primer/toolset/_system_access.py`; the kinds are agent, graph, toolset, workspace template, channel, collection, trigger, workspace and the
   seven grantable infrastructure kinds); the generated CRUD tools enforce the same levels; the `workspaces` toolset asks `require_workspace` per tool.
 - Console: `SHR_ShareDialog` (`ui/components/shared/share-dialog.jsx`) for every owned kind, workspaces included.
 - Phase 4: `primer/model/access.py` `Grantable` (the mixin of grantable infrastructure) and `TOOLS_PUBLIC_TOKEN`;
@@ -145,9 +142,8 @@ the session's creator on their own say-so. A cross-workspace list ANDs `where_in
 built by hand, since `IN ()` is not SQL). A tool answers a stranger `not-found` in the words of a missing id and a low
 level `forbidden`.
 
-A kind that inherits instead checks its parent on every door (documents: `row_guard` / `list_filter` and
-`collection_for`; subscriptions: the `person` argument of every trigger service function) or carries a copy that the
-parent's `set_access` rewrites (harness contents: `after_write=apply_harness_access`). Never widen a child beyond its
+A kind that inherits checks its parent on every door (documents: `row_guard` / `list_filter` and
+`collection_for`; subscriptions: the `person` argument of every trigger service function). Never widen a child beyond its
 parent.
 
 ## 5. Existing implementations
@@ -165,8 +161,6 @@ parent.
 | Document (inherited) | `knowledge.py` (`/collections/{id}/...` and the flat `/v1/documents`) | `collections` toolset, system document tools, generic `get_document` / `find_documents` | inherits its collection by check (6.8) |
 | Trigger | `primer/api/routers/triggers.py` | `trigger` toolset (re-exported by `crud`), system channel-binding tools | run-as unchanged; the gate is `_require_trigger` (6.10) |
 | Subscription (inherited) | `triggers.py` (`/triggers/{id}/subscriptions...`) | `trigger` toolset, `create/list/delete_channel_binding`, `subscribe_to_trigger`, `subscribe_to_channel_event` | inherits its trigger by check (6.10) |
-| Harness | `primer/api/routers/harness.py` | `harness` toolset | writes stay admin-only; list, get and bundle need read (6.12) |
-| Harness-installed rows (inherited) | the owning kinds' routers | the owning kinds' tools | carry a copy of the harness's access; direct sharing answers 409 `harness_managed` (6.12) |
 | Model profile (grantable) | `primer/api/routers/model_profiles.py` | system CRUD | use grant; the choices list is filtered |
 | LLM provider (grantable) | `primer/api/routers/providers.py` | system CRUD | use grant, checked with the profile that names it |
 | Embedding, cross-encoder, vector store provider (grantable) | `providers.py`, `semantic_search.py` | system CRUD | use grant, checked when search is enabled and at every search |
@@ -357,7 +351,7 @@ input. Once the person no longer holds the level the connect needed, the tap sen
 without passing that input on. A turn already running when a grant is revoked runs to its end, its
 in-session file tools included; the next turn or resume is refused (6.3).
 
-Subsections 6.8 to 6.14 describe Phase 3 (collections, triggers, channel triggers and harnesses), numbered after the Phase 2
+Subsections 6.8 to 6.14 describe Phase 3 (collections, triggers and channel triggers), numbered after the Phase 2
 subsections (workspaces and what inherits from them, the turn person, events, the per-user default workspace); 6.15 to 6.20
 describe Phase 4 (run identity, the tool list, grantable infrastructure, use checks, global settings and the console).
 
@@ -426,19 +420,9 @@ the channel it fires from (`require_channel_trigger_access`): the REST create an
 (`channel_id` null, listening to every channel of the provider) is admin-only (403 `access_denied`). The check at save
 time is the gate: `primer/channel/event_dispatch.py` does not check access when it dispatches an event.
 
-### 6.12 Harnesses
+### 6.12 Harness-managed rows
 
-A harness is owned. What it installs (agents, graphs, toolsets, collections; documents follow their collection) carries
-a COPY of the harness's access: an install or sync creates a row with `access = harness.access`, and a sync updates the
-other fields with `rewrite_keeping_access`, never the access. Sharing the harness (`PUT /v1/harnesses/{id}/access`,
-`set_entity_access` kind `harness`) runs `apply_harness_access` after the write: one field-scoped patch of `access` per
-installed row, ordered by `access.rev` (a row already at a higher rev is left alone, and each write is fenced on the rev
-it read, so two racing fan-outs cannot resurrect a revoked grant) and only while the row still belongs to the harness.
-Sharing an installed row directly answers 409 `harness_managed`. Harness writes (create, update, install, sync, build,
-push, uninstall) stay admin-only in this phase; list, get and the bundle need read, and list filters in storage. A
-non-admin reader (REST list and get, the `list` and `get` tools) is served `overrides` with every value masked
-(`Harness.served_to`): they are the install form's values, secrets among them, and only an admin may change them. The
-outbound export strips `access` from the templates it writes.
+A row that carries a `harness_id` is shared through its manager, never directly: a direct share or share-edit of it answers 409 `harness_managed`. The column is a plain data field (rows that carry it are ordinary and stay); the guard reads it on the access routes and the system tools.
 
 ### 6.13 Whole-row writers
 
@@ -448,7 +432,6 @@ an owner's sharing change made in between is never undone:
 | Writer | How |
 |---|---|
 | Owned CRUD `PUT` and the generated update tools; trigger update and rotate | `update_keeping_access` (409 on a sharing change in between) |
-| Harness syncs, the harness routes and tools that rewrite the row | `rewrite_keeping_access` (fenced on a fresh rev, retried) |
 | The search lifecycle (`_write_search`), internal-collection materialisation, the system wiki's title | `write_collection_fields` |
 | The system wiki's `public` | a rev-guarded `patch_if` of `access` |
 | A fire's bookkeeping (`last_fired_*`), the trigger claim release (`enabled`, `next_fire_at`) | `write_trigger_fields` |
@@ -675,8 +658,6 @@ meanwhile is never lost:
 - the user's grants are dropped everywhere; the grants other people hold on the user's rows are kept; `public` and
   `public_tools` are unchanged;
 - a grantable row (a model profile, a provider) loses only its use grant;
-- a row a harness installed is not touched directly: its harness is handed over and the new access is fanned out to it
-  with `apply_harness_access`, so the direct `harness_managed` refusal is not bypassed;
 - the triggers that run as the user are DISABLED (`enabled` false, `next_fire_at` cleared, counted in the deletion
   summary): their run-as owner is not transferred, because moving it to the heir would let a trigger the deleted user
   configured (a webhook anyone can call) run with the heir's access; their next fire would be refused anyway (a run as a
@@ -738,8 +719,8 @@ workspace's access changes, and a parked turn is re-checked by its own door (6.3
   collections, the live map, revokes racing the platform writers), `tests/trigger/test_trigger_access.py`,
   `tests/toolset/test_trigger_tools_access.py` (including the channel-binding tools),
   `tests/trigger/test_service_calls_name_the_person.py` (the static guard), `tests/trigger/test_channel_trigger_access.py`,
-  `tests/harness/test_harness_access.py`, and `tests/storage/test_m025_collection_ownership.py`,
-  `test_m026_trigger_ownership.py`, `test_m027_harness_ownership.py`, `test_m028_infrastructure_public.py`. The two-user journey is
+  and `tests/storage/test_m025_collection_ownership.py`,
+  `test_m026_trigger_ownership.py`, `test_m028_infrastructure_public.py`. The two-user journey is
   `tests/e2e/test_access_p3_journey.py`.
 - Phase 4: `tests/access/test_tool_use.py` and `tests/agent/test_tool_list_access.py` (the filtered list),
   `tests/access/test_use_grants.py`, `tests/api/test_infra_use_routes.py` and `tests/toolset/test_system_access_infra_kinds.py`
@@ -774,9 +755,7 @@ workspace's access changes, and a parked turn is re-checked by its own door (6.3
   access wherever the run lives.
 - A turn runs as the person whose input started it rather than the session's creator (spec 13 Q1), so access is decided
   per turn, not once per session.
-- Inheritance is by check where the parent is always at hand (documents, subscriptions) and by copy where the child is
-  an independent owned row that other code lists and reads on its own (harness contents): a copy keeps every list a
-  single indexed predicate. Either way a child is never wider than its parent.
+- Inheritance is by check, where the parent is always at hand (documents, subscriptions): a child is never wider than its parent.
 - The trigger rank rules were replaced by the access levels: a rank says who may drive whose automation, a level says
   who was given what, and the owner of a trigger now decides who may fire or edit it.
 

@@ -48,7 +48,7 @@ _BIG_DOCUMENT_CHARS = 1_000_000    # a JSON string bigger than this is text, not
 _DEFAULT_TEXT_CHARS = 40
 
 
-# The fingerprint of a lead path's value (a Rego policy, a python source, a stdio command, a harness's overrides): computed by the PARK, which
+# The fingerprint of a lead path's value (a Rego policy, a python source, a stdio command): computed by the PARK, which
 # holds the call anyway, and stamped as ``preview["digests"][path]``; a card draws it and never reads a withheld value to make one. Text is
 # fingerprinted with its line count, a list or an object as its canonical JSON with its length; a boolean, a number, null or a short one-line
 # string (an enum such as an approval type) is drawn whole and is its own fingerprint (review of #860, R2-2).

@@ -35,7 +35,7 @@ from primer.scheduler.in_memory import InMemoryScheduler
 from primer.worker.pool import WorkerPool
 from tests.claim._platform import platform_adapters
 
-KIND = ClaimKind.HARNESS
+KIND = ClaimKind.TRIGGER
 
 
 def _lease(entity_id: str) -> ClaimLease:
@@ -60,7 +60,7 @@ async def _until(predicate, message: str, timeout: float = 5.0) -> None:
         await asyncio.sleep(0.02)
 
 
-class _Harness:
+class _Cluster:
     """A pool whose handlers block until released, and a scriptable engine.heartbeat."""
 
     def __init__(self) -> None:
@@ -111,7 +111,7 @@ class _Harness:
     def dispatch(self, *ids: str) -> None:
         self.pool._reserve_and_dispatch([_lease(i) for i in ids])
 
-    async def __aenter__(self) -> "_Harness":
+    async def __aenter__(self) -> "_Cluster":
         await self.scheduler.initialize()
         self.engine.heartbeat = self.heartbeat  # type: ignore[method-assign]
         self.loop_task = asyncio.create_task(self.pool._heartbeat_loop())
@@ -133,7 +133,7 @@ class _Harness:
 
 @pytest.mark.asyncio
 async def test_a_key_dispatched_during_the_heartbeat_round_trip_is_not_cancelled():
-    async with _Harness() as h:
+    async with _Cluster() as h:
         h.dispatch("kept", "lost")
         await _until(lambda: len(h.pool._active_scopes) == 2, "the first two never started")
         h.confirm = lambda kind_ids: [k for k in kind_ids if k[1] != "lost"]
@@ -157,7 +157,7 @@ async def test_a_key_dispatched_during_the_heartbeat_round_trip_is_not_cancelled
 async def test_a_key_re_dispatched_during_the_round_trip_keeps_its_new_scope():
     """K is in the snapshot, finishes and is dispatched again while the heartbeat is in flight; the
     engine (rightly) does not confirm the old lease. The cancel must hit the OLD scope, not the new."""
-    async with _Harness() as h:
+    async with _Cluster() as h:
         h.dispatch("k", "other")
         await _until(lambda: len(h.pool._active_scopes) == 2, "the first two never started")
         old_scope = h.pool._active_scopes[(KIND, "k")]
@@ -189,7 +189,7 @@ async def test_a_sent_key_with_no_scope_yet_is_caught_on_the_next_tick():
     "started late" from "re-dispatched", which is the bug). It is caught one interval later."""
     from primer.worker.turn import _CancelScope
 
-    async with _Harness() as h:
+    async with _Cluster() as h:
         h.dispatch("kept")
         await _until(lambda: len(h.pool._active_scopes) == 1, "the first key never started")
         key = (KIND, "pending")
@@ -206,6 +206,5 @@ async def test_a_sent_key_with_no_scope_yet_is_caught_on_the_next_tick():
         assert h.cancels.get("kept", 0) == 0
         h.pool._in_flight.discard(key)
         h.pool._active_scopes.pop(key, None)
-
 
 

@@ -22,8 +22,6 @@ MOBILE_AWARE_PAGES = [
     "toolsets.jsx",
     "provider-catalog.jsx",
     "channels.jsx",
-    "harnesses.jsx",
-    "harness_form.jsx",
     "workers.jsx",
 ]
 

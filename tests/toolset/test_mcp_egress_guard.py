@@ -3,8 +3,8 @@
 An http / sse MCP toolset is user-tier, and its server POSTs JSON-RPC to the URL on create (the probe) and on every listing: ``169.254.169.254``,
 ``10.0.0.5:5432`` or the Kubernetes API were reachable, and the probe's error text scanned the internal network. Now:
 
-* SAVE: a URL whose host is an internal address literal (or ``localhost``) is reserved to an admin, through the one rule the REST route, the system
-  tools and a harness install share (``toolset_admin_reason``). An admin may still configure an internal server.
+* SAVE: a URL whose host is an internal address literal (or ``localhost``) is reserved to an admin, through the one rule the REST route and the system
+  tools share (``toolset_admin_reason``). An admin may still configure an internal server.
 * CONNECT: a toolset an admin did not author connects through the egress guard, which resolves the name and refuses any internal answer at connect
   time (so a name re-bound after the save is refused too) and connects to the vetted address. ``PRIMER_EGRESS_ALLOW`` still opts internal servers in.
 """

@@ -90,7 +90,7 @@ class _World:
         self.pool._worker_id = "w"
         self.pool._dispatch = {
             ClaimKind.SESSION: self._slow_provider_turn,
-            ClaimKind.HARNESS: self._other_turn,
+            ClaimKind.TRIGGER: self._other_turn,
             ClaimKind.TOOL_CALL: self._other_turn,
         }
         loop = self.pool._select_claim_loop()
@@ -151,7 +151,7 @@ async def test_two_turns_waiting_on_a_saturated_limiter_leave_room_for_other_wor
         await w.until(lambda: len(w.pool._rate_waiting) == 2, "both session turns wait for the slow provider")
         assert w.started == []
 
-        w.engine.enqueue(ClaimKind.HARNESS, "h1")  # a different provider's work (no limiter)
+        w.engine.enqueue(ClaimKind.TRIGGER, "h1")  # a different provider's work (no limiter)
         w.pool._wake.set()
         await w.until(lambda: "h1" in w.started, "other work is claimed and runs although both slots are taken by waiters")
         await hold.release()
@@ -164,7 +164,7 @@ async def test_the_overcommit_cap_holds():
         for i in range(6):
             w.engine.enqueue(ClaimKind.SESSION, f"s{i}")
         for i in range(3):
-            w.engine.enqueue(ClaimKind.HARNESS, f"h{i}")
+            w.engine.enqueue(ClaimKind.TRIGGER, f"h{i}")
         await w.until(lambda: len(w.pool._in_flight) == 2 * CONCURRENCY, "the worker carries twice its concurrency")
         await w.quiet()
         assert len(w.pool._in_flight) == 2 * CONCURRENCY, "claiming went past the overcommit cap"
@@ -180,15 +180,15 @@ async def test_a_waiting_turn_that_gets_its_slot_counts_against_the_budget_again
         w.engine.enqueue(ClaimKind.SESSION, "s1")
         w.engine.enqueue(ClaimKind.SESSION, "s2")
         await w.until(lambda: len(w.pool._rate_waiting) == 2, "s1 and s2 wait")
-        w.engine.enqueue(ClaimKind.HARNESS, "h1")
-        w.engine.enqueue(ClaimKind.HARNESS, "h2")
+        w.engine.enqueue(ClaimKind.TRIGGER, "h1")
+        w.engine.enqueue(ClaimKind.TRIGGER, "h2")
         await w.until(lambda: {"h1", "h2"} <= set(w.started), "h1 and h2 use the freed budget")
         # Both waiters are still credited, the cap is reached: nothing more is claimed.
         w.gate("h1").set()
         w.gate("h2").set()
         await w.until(lambda: len(w.pool._in_flight) == 2, "h1 and h2 finish")
-        w.engine.enqueue(ClaimKind.HARNESS, "h3")
-        w.engine.enqueue(ClaimKind.HARNESS, "h4")
+        w.engine.enqueue(ClaimKind.TRIGGER, "h3")
+        w.engine.enqueue(ClaimKind.TRIGGER, "h4")
         await w.until(lambda: {"h3", "h4"} <= set(w.started), "two waiters free two slots again")
         assert len(w.pool._in_flight) == 4
 
@@ -197,7 +197,7 @@ async def test_a_waiting_turn_that_gets_its_slot_counts_against_the_budget_again
         assert len(w.started) == 5  # s? plus h1..h4
         w.gate("h3").set()
         await w.until(lambda: len(w.pool._in_flight) == 3, "h3 finishes")
-        w.engine.enqueue(ClaimKind.HARNESS, "h5")
+        w.engine.enqueue(ClaimKind.TRIGGER, "h5")
         await w.quiet()
         # s? runs (1) + h4 runs (1) = the full concurrency; the other waiter's credit is the only slack, and the cap leaves none.
         assert "h5" not in w.started, "the admitted turn was still treated as waiting: it must count against the budget again"
@@ -249,10 +249,10 @@ async def test_the_claim_stamp_is_taken_before_claim_due_not_after_its_hooks(res
             await w.claim_task
         w.engine.__class__ = _SlowReturnEngine
         before = loop.time()
-        w.engine.enqueue(ClaimKind.HARNESS, "h1")
+        w.engine.enqueue(ClaimKind.TRIGGER, "h1")
         w.claim_task = asyncio.create_task(w.pool._select_claim_loop()())
         await w.until(lambda: "h1" in w.started, "the lease is dispatched")
-        stamp = w.pool._lease_last_confirmed[(ClaimKind.HARNESS, "h1")]
+        stamp = w.pool._lease_last_confirmed[(ClaimKind.TRIGGER, "h1")]
         assert stamp < before + claim_lag / 2, f"stamped {stamp - before:.2f}s after the claim began (after its hooks)"
 
 
@@ -278,10 +278,10 @@ async def test_the_claim_stamp_excludes_the_wait_for_a_pool_connection(reserved)
             await w.claim_task
         w.engine.__class__ = _PoolWaitEngine
         before = loop.time()
-        w.engine.enqueue(ClaimKind.HARNESS, "h1")
+        w.engine.enqueue(ClaimKind.TRIGGER, "h1")
         w.claim_task = asyncio.create_task(w.pool._select_claim_loop()())
         await w.until(lambda: "h1" in w.started, "the lease is dispatched")
-        stamp = w.pool._lease_last_confirmed[(ClaimKind.HARNESS, "h1")]
+        stamp = w.pool._lease_last_confirmed[(ClaimKind.TRIGGER, "h1")]
         assert stamp >= before + pool_wait * 0.9, f"stamped {stamp - before:.2f}s in: it includes the pool wait"
 
 
@@ -293,7 +293,7 @@ async def test_the_real_in_memory_engine_records_the_statement_time_before_its_h
     hook_started: list[float] = []
 
     class _SlowHookAdapter(ClaimAdapter):
-        kind = ClaimKind.HARNESS
+        kind = ClaimKind.TRIGGER
         entity_table = "spy"
 
         def eligibility_sql(self) -> str:
@@ -306,8 +306,8 @@ async def test_the_real_in_memory_engine_records_the_statement_time_before_its_h
             hook_started.append(loop.time())
             await asyncio.sleep(0.2)
 
-    engine = InMemoryClaimEngine(adapters={ClaimKind.HARNESS: _SlowHookAdapter()})
-    await engine.upsert(ClaimKind.HARNESS, "h1")
+    engine = InMemoryClaimEngine(adapters={ClaimKind.TRIGGER: _SlowHookAdapter()})
+    await engine.upsert(ClaimKind.TRIGGER, "h1")
     claim_statement_at.set(None)
     leases = await engine.claim_due("w", max_count=1)
     assert [l.entity_id for l in leases] == ["h1"]
@@ -356,7 +356,7 @@ async def test_a_hung_worker_row_write_does_not_delay_the_lease_heartbeat(hang):
         engine=_Engine(),  # type: ignore[arg-type]
     )
     pool._worker_id = "w"
-    key = (ClaimKind.HARNESS, "h1")
+    key = (ClaimKind.TRIGGER, "h1")
     pool._in_flight.add(key)
     pool._lease_last_confirmed[key] = loop.time()
     task = asyncio.create_task(pool._heartbeat_loop())
@@ -402,14 +402,14 @@ async def test_a_busy_worker_actively_runs_up_to_twice_its_concurrency_and_no_mo
             await w.gate(lease.entity_id).wait()
 
         w.pool._dispatch[ClaimKind.SESSION] = fast_turn
-        w.pool._dispatch[ClaimKind.HARNESS] = other
+        w.pool._dispatch[ClaimKind.TRIGGER] = other
         h1 = await w.limiter.acquire("fast", max_concurrency=2)
         h2 = await w.limiter.acquire("fast", max_concurrency=2)
         w.engine.enqueue(ClaimKind.SESSION, "s1")
         w.engine.enqueue(ClaimKind.SESSION, "s2")
         await w.until(lambda: len(w.pool._rate_waiting) == 2, "both session turns wait")
         for i in range(4):
-            w.engine.enqueue(ClaimKind.HARNESS, f"h{i}")
+            w.engine.enqueue(ClaimKind.TRIGGER, f"h{i}")
         await w.until(lambda: {"h0", "h1"} <= running, "two other turns run in the freed budget")
         await h1.release()
         await h2.release()
@@ -442,7 +442,7 @@ async def test_a_task_that_outlives_its_turn_does_not_leave_a_waiting_credit():
             await w.until(lambda: spawned and (ClaimKind.SESSION, "s1") not in w.pool._in_flight, "the turn returned")
             await w.quiet(0.3)  # the stray task is now waiting on the limiter
             for i in range(3):
-                w.engine.enqueue(ClaimKind.HARNESS, f"h{i}")
+                w.engine.enqueue(ClaimKind.TRIGGER, f"h{i}")
             w.pool._wake.set()
             await w.quiet(0.4)
             assert w.pool._rate_waiting == {}, "a finished turn's key was credited as waiting"

@@ -15,7 +15,6 @@ from primer.int.coordinator import (
     ROLE_TIMER_SCHEDULER,
     ROLE_TIMEOUT_SWEEPER,
     ROLE_STUCK_SESSION_SWEEPER,
-    ROLE_HARNESS_SWEEPER,
     ROLE_WATCHER_MANAGER,
     ROLE_MCP_BRIDGE,
     ROLE_COORDINATOR_SWEEPER,
@@ -31,17 +30,16 @@ def test_invalidation_topic_members():
     assert InvalidationTopic.SEMANTIC_SEARCH_PROVIDER.value == "semantic_search_provider"
     assert InvalidationTopic.CHANNEL_PROVIDER.value == "channel_provider"
     assert InvalidationTopic.WORKSPACE_PROVIDER.value == "workspace_provider"
-    assert InvalidationTopic.HARNESS.value == "harness"
     assert InvalidationTopic.ARTIFACT_STORAGE_PROVIDER.value == "artifact_storage_provider"
 
 
 def test_role_constants_distinct():
     roles = {
         ROLE_TIMER_SCHEDULER, ROLE_TIMEOUT_SWEEPER, ROLE_STUCK_SESSION_SWEEPER,
-        ROLE_HARNESS_SWEEPER, ROLE_WATCHER_MANAGER, ROLE_MCP_BRIDGE,
+        ROLE_WATCHER_MANAGER, ROLE_MCP_BRIDGE,
         ROLE_COORDINATOR_SWEEPER, ROLE_SESSION_MESSAGING_SWEEPER,
     }
-    assert len(roles) == 8
+    assert len(roles) == 7
     assert all(isinstance(r, str) and r for r in roles)
 
 

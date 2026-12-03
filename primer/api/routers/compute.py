@@ -273,7 +273,7 @@ async def agent_status(
     # toolset.
     # The resolution is the one the create / update check uses
     # (primer/agent/agent_checks.py): a built-in toolset (system /
-    # workspaces / misc / web / harness ..., including their retired
+    # workspaces / misc / web ..., including their retired
     # underscore-prefixed ids) has no Toolset row and is skipped; any
     # other must have one.
     for ts_id in await missing_toolset_ids(

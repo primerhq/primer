@@ -14,8 +14,7 @@ delete), and each is constructed by a factory in its
   ``is_exposable`` (``needs_workspace``, ``primer/mcp/safety.py``)).
 * ``build_system_toolset``, ``build_crud_toolset``,
   ``build_canvas_toolset``, ``build_collections_toolset``,
-  ``build_harness_toolset_provider``, ``build_misc_toolset``,
-  ``build_trigger_toolset_provider``, ``build_workspace_ext_toolset`` and
+  ``build_misc_toolset``, ``build_trigger_toolset_provider``, ``build_workspace_ext_toolset`` and
   ``build_workspaces_toolset``.
 """
 

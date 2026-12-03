@@ -57,7 +57,7 @@ files a task touches (never `git add -A`).
   - `primer/<subsystem>/` - the backend, one package per subsystem: `api`,
     `model`, `agent`, `session`, `canvas`, `knowledge`, `speech`, `worker`, `claim`,
     `graph`, `workspace`, `channel`, `toolset`, `llm`, `embedder`, `vector`,
-    `trigger`, `bus`, `mcp`, `harness`, `storage`, `bootstrap`, and more.
+    `trigger`, `bus`, `mcp`, `storage`, `bootstrap`, and more.
   - `ui/` - the workspace shell (JSX components, `window`-exported
     surfaces, one URL grammar; no page router).
   - `tests/` - `tests/<subsystem>/` unit tests, `tests/e2e/` end-to-end against

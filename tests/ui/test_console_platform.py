@@ -82,7 +82,7 @@ def test_cards_open_shared_overlays():
     # Platform view, so no card of this file opens the workspace overlay (the
     # studio rail's workspace menu still does: nv-chrome.jsx).
     assert set(opens) >= {"agents", "graphs", "toolsets", "collections",
-                          "triggers", "channels", "harnesses",
+                          "triggers", "channels",
                           "approvals"}
     assert "providers" not in opens
     assert "workspaces" not in opens and "new-workspace" not in opens

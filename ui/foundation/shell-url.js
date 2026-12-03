@@ -43,7 +43,7 @@ var SH_OVERLAYS = [
   // surface left - an old ?overlay=tools link should fail to parse, not
   // open a blank panel.
   "toolsets", "approvals",
-  "harnesses", "channels", "workspaces", "new-session",
+  "channels", "workspaces", "new-session",
   // Create-workspace (wiring plan P3): the designer's instantiation
   // form, distinct from "workspaces" (the management surface).
   "new-workspace",
@@ -120,7 +120,7 @@ var SH_VIEWS = {
   studio: [],
   platform: [
     "providers", "profiles", "agents", "graphs", "templates", "toolsets",
-    "tools", "collections", "web", "triggers", "channels", "harnesses",
+    "tools", "collections", "web", "triggers", "channels",
     "approvals",
   ],
   system: [

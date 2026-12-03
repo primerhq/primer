@@ -1,15 +1,15 @@
 """A released or armed lease is claimed on the in-memory engine only when its kind says the entity is due (ticket 01a16e79).
 
-One probe per registered claim kind (``ClaimKind``: SESSION, HARNESS, TRIGGER, TOOL_CALL; graph runs ride SESSION, and the scheduler is
+One probe per registered claim kind (``ClaimKind``: SESSION, TRIGGER, TOOL_CALL; graph runs ride SESSION, and the scheduler is
 not a claim kind), each on the real adapter over a real SQLite storage provider, the single-process deployment the in-memory engine
 serves. Each probe runs a release (or an arm) the way the kind's producer does and asks ``claim_due`` whether the lease comes back,
 against what the Postgres engine's claim query answers: a lease is claimable there only when the kind's ``eligibility_sql`` holds for
 its entity. ``claim_due`` now asks the adapter's twin, ``is_eligible``.
 
-* The ``due`` probes pin what must stay claimable (a resumed session's continuation, a retried tool call, a harness with an operation).
-* The ``not due`` probes pin what the Postgres engine would not claim. Four of them were red before the engine applied eligibility (the
-  ticket's measurement): the boot-recovery lease of a parked session, a kept harness lease whose operation finished, a trigger released
-  without a requeue, and a tool-call task failed by an invalid retry release.
+* The ``due`` probes pin what must stay claimable (a resumed session's continuation, a retried tool call).
+* The ``not due`` probes pin what the Postgres engine would not claim. Three of them were red before the engine applied eligibility (the
+  ticket's measurement): the boot-recovery lease of a parked session, a trigger released without a requeue, and a tool-call task failed
+  by an invalid retry release.
 * The engine contract: eligibility is decided before ``max_count``, a missing entity is never claimed, a kind with no adapter or an
   adapter with no storage stays claimable, an unreadable entity is skipped without failing the claim (logged once per row and error
   type, counted every time) while a bug in an adapter propagates, a row written to while its entity was read is not claimed on that
@@ -26,22 +26,18 @@ from unittest.mock import patch
 
 import pytest
 
-import primer.harness.dispatch as harness_dispatch
 import primer.observability.metrics as metrics
 from primer.api._app_lifespan_phases import recover_sessions
-from primer.claim.adapters.harnesses import HarnessClaimAdapter
 from primer.claim.adapters.sessions import SessionClaimAdapter
 from primer.claim.adapters.tool_calls import ToolCallClaimAdapter
 from primer.claim.adapters.triggers import TriggerClaimAdapter
 from primer.claim.in_memory import InMemoryClaimEngine
 from primer.int.claim import ClaimAdapter, ClaimKind, ParkRequest, ReleaseOutcome, read_for_eligibility
-from primer.model.harness import Harness, HarnessOperation, HarnessStatus
 from primer.model.provider import SqliteConfig
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
 from primer.model.trigger import ScheduledTriggerConfig, Trigger
 from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
 from primer.storage.sqlite import SqliteStorageProvider
-from primer.worker.engine_handlers import run_engine_harness
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
@@ -62,7 +58,6 @@ def engine(sp) -> InMemoryClaimEngine:
     """The engine ``ClaimEngineFactory.create`` builds for an in-memory bus: every registered kind, on the deployment's storage."""
     return InMemoryClaimEngine(adapters={
         ClaimKind.SESSION: SessionClaimAdapter(session_storage=sp.get_storage(WorkspaceSession)),
-        ClaimKind.HARNESS: HarnessClaimAdapter(harness_storage=sp.get_storage(Harness)),
         ClaimKind.TRIGGER: TriggerClaimAdapter(storage=sp.get_storage(Trigger)),
         ClaimKind.TOOL_CALL: ToolCallClaimAdapter(
             task_storage=sp.get_storage(ToolCallTask), session_storage=sp.get_storage(WorkspaceSession),
@@ -201,62 +196,6 @@ async def _noop(*_args, **_kwargs) -> None:
 
 
 # ---------------------------------------------------------------------------
-# HARNESS: eligible while pending_operation is set
-# ---------------------------------------------------------------------------
-
-
-def _harness(hid: str, *, pending: HarnessOperation | None) -> Harness:
-    return Harness(id=hid, slug="hh", name="h", status=HarnessStatus.READY, pending_operation=pending, created_at=_now())
-
-
-async def test_harness_a_finished_operation_is_not_claimed_again(sp, engine, monkeypatch):
-    """The worker's harness handler: the operation runs (its dispatch clears ``pending_operation``) and the lease is dropped."""
-    await sp.get_storage(Harness).create(_harness("h1", pending=HarnessOperation.SYNC))
-    await engine.upsert(ClaimKind.HARNESS, "h1")
-    lease = await _claim_one(engine, ClaimKind.HARNESS, "h1")
-
-    async def _operation(deps, *, harness_id, worker_id):
-        await harness_dispatch._release_harness(sp.get_storage(Harness), harness_id, worker_id, next_status=HarnessStatus.READY)
-
-    monkeypatch.setattr(harness_dispatch, "run_one_harness_operation", _operation)
-
-    async def _release(lease, outcome) -> None:
-        await engine.release(lease, outcome=outcome)
-
-    pool = SimpleNamespace(
-        _storage=sp, _engine=engine, _event_bus=None, _provider_registry=None, _semantic_search_registry=None, _worker_id="w",
-        _release_lease=_release,
-    )
-    await run_engine_harness(pool, lease)  # type: ignore[arg-type]
-
-    assert await _claimable(engine, ClaimKind.HARNESS) == []
-
-
-async def test_harness_a_kept_lease_with_an_operation_pending_is_claimed_again(sp, engine):
-    """Due: a lease handed back with its operation still pending (``entity_noop``: the drain hand-back) is claimable."""
-    await sp.get_storage(Harness).create(_harness("h1", pending=HarnessOperation.SYNC))
-    await engine.upsert(ClaimKind.HARNESS, "h1")
-    lease = await _claim_one(engine, ClaimKind.HARNESS, "h1")
-
-    await engine.release(lease, outcome=ReleaseOutcome(success=True, entity_noop=True))
-
-    assert await _claimable(engine, ClaimKind.HARNESS) == ["h1"]
-
-
-async def test_harness_a_kept_lease_whose_operation_is_finished_is_not_claimed(sp, engine):
-    """No production harness release keeps its lease (every one drops it); this is the engine contract: a failed release that keeps the
-    lease finalizes the row (``on_release`` clears ``pending_operation``), so Postgres would not claim it again."""
-    await sp.get_storage(Harness).create(_harness("h1", pending=HarnessOperation.SYNC))
-    await engine.upsert(ClaimKind.HARNESS, "h1")
-    lease = await _claim_one(engine, ClaimKind.HARNESS, "h1")
-
-    await engine.release(lease, outcome=ReleaseOutcome(success=False, last_error="boom"))
-
-    assert (await sp.get_storage(Harness).get("h1")).pending_operation is None
-    assert await _claimable(engine, ClaimKind.HARNESS) == []
-
-
-# ---------------------------------------------------------------------------
 # TRIGGER: eligible while enabled, time-based and next_fire_at <= now
 # ---------------------------------------------------------------------------
 #
@@ -388,8 +327,8 @@ class _Adapter(ClaimAdapter):
     adapter's does.
     """
 
-    kind = ClaimKind.HARNESS
-    entity_table = "harness"
+    kind = ClaimKind.TRIGGER
+    entity_table = "trigger"
 
     def __init__(
         self, eligible: set[str], *, gate: asyncio.Event | None = None, failing: dict[str, BaseException] | None = None,
@@ -424,12 +363,12 @@ async def _suspended_in_the_read(adapter: _Adapter, claim: asyncio.Task) -> None
 
 async def test_engine_decides_eligibility_before_max_count():
     """An ineligible lease ahead in priority does not use up the claim's slots (the query filters before its LIMIT)."""
-    engine = InMemoryClaimEngine(adapters={ClaimKind.HARNESS: _Adapter({"ok"})})
-    await engine.upsert(ClaimKind.HARNESS, "not-due", priority=10)
-    await engine.upsert(ClaimKind.HARNESS, "ok", priority=100)
+    engine = InMemoryClaimEngine(adapters={ClaimKind.TRIGGER: _Adapter({"ok"})})
+    await engine.upsert(ClaimKind.TRIGGER, "not-due", priority=10)
+    await engine.upsert(ClaimKind.TRIGGER, "ok", priority=100)
 
     assert [lease.entity_id for lease in await engine.claim_due("w", max_count=1)] == ["ok"]
-    assert await engine.has_lease(ClaimKind.HARNESS, "not-due"), "an ineligible lease is kept, unclaimed, as on Postgres"
+    assert await engine.has_lease(ClaimKind.TRIGGER, "not-due"), "an ineligible lease is kept, unclaimed, as on Postgres"
 
 
 async def test_engine_never_claims_a_lease_whose_entity_is_missing(engine):
@@ -450,35 +389,35 @@ async def test_arming_requires_a_registered_adapter_and_authoritative_entity_sto
     without an entity read and stays claimable (its adapter cannot judge eligibility)."""
     engine = InMemoryClaimEngine(adapters={
         ClaimKind.SESSION: SessionClaimAdapter(session_storage=None),
-        ClaimKind.HARNESS: HarnessClaimAdapter(harness_storage=None),
+        ClaimKind.TRIGGER: TriggerClaimAdapter(storage=None),
     })
     with pytest.raises(KeyError):
         await engine.upsert(ClaimKind.TOOL_CALL, "x-tool_call")
     with pytest.raises(ValueError, match="authoritative entity storage"):
         await engine.upsert(ClaimKind.SESSION, "x-session")
-    await engine.upsert(ClaimKind.HARNESS, "x-harness")
+    await engine.upsert(ClaimKind.TRIGGER, "x-trigger")
 
     [lease] = await engine.claim_due("w", max_count=10)
-    assert lease.kind is ClaimKind.HARNESS and lease.entity_id == "x-harness"
+    assert lease.kind is ClaimKind.TRIGGER and lease.entity_id == "x-trigger"
 
 
 async def test_engine_skips_an_entity_it_cannot_read_and_claims_the_rest(caplog):
-    engine = InMemoryClaimEngine(adapters={ClaimKind.HARNESS: _Adapter({"ok", "bad"}, failing={"bad": OSError("disk")})})
-    await engine.upsert(ClaimKind.HARNESS, "bad", priority=10)
-    await engine.upsert(ClaimKind.HARNESS, "ok", priority=100)
+    engine = InMemoryClaimEngine(adapters={ClaimKind.TRIGGER: _Adapter({"ok", "bad"}, failing={"bad": OSError("disk")})})
+    await engine.upsert(ClaimKind.TRIGGER, "bad", priority=10)
+    await engine.upsert(ClaimKind.TRIGGER, "ok", priority=100)
 
     with caplog.at_level(logging.WARNING, logger="primer.claim.in_memory"):
         assert [lease.entity_id for lease in await engine.claim_due("w", max_count=10)] == ["ok"]
-    assert "could not read harness/bad" in caplog.text
-    assert await engine.has_lease(ClaimKind.HARNESS, "bad"), "the next poll asks again"
+    assert "could not read trigger/bad" in caplog.text
+    assert await engine.has_lease(ClaimKind.TRIGGER, "bad"), "the next poll asks again"
 
 
 async def test_engine_does_not_claim_a_row_another_claim_took_while_its_entity_was_read():
     """Two claims in one loop: the first is suspended in the entity read, the second claims the row; the first must not claim it too."""
     gate = asyncio.Event()
     adapter = _Adapter({"h1"}, gate=gate)
-    engine = InMemoryClaimEngine(adapters={ClaimKind.HARNESS: adapter})
-    await engine.upsert(ClaimKind.HARNESS, "h1")
+    engine = InMemoryClaimEngine(adapters={ClaimKind.TRIGGER: adapter})
+    await engine.upsert(ClaimKind.TRIGGER, "h1")
 
     first = asyncio.create_task(engine.claim_due("w1", max_count=1))
     await _suspended_in_the_read(adapter, first)
@@ -493,16 +432,16 @@ async def test_engine_does_not_claim_a_row_another_claim_took_while_its_entity_w
 async def test_engine_does_not_claim_a_row_dropped_while_its_entity_was_read():
     gate = asyncio.Event()
     adapter = _Adapter({"h1"}, gate=gate)
-    engine = InMemoryClaimEngine(adapters={ClaimKind.HARNESS: adapter})
-    await engine.upsert(ClaimKind.HARNESS, "h1")
+    engine = InMemoryClaimEngine(adapters={ClaimKind.TRIGGER: adapter})
+    await engine.upsert(ClaimKind.TRIGGER, "h1")
 
     first = asyncio.create_task(engine.claim_due("w1", max_count=1))
     await _suspended_in_the_read(adapter, first)
-    await engine.delete_lease(ClaimKind.HARNESS, "h1")
+    await engine.delete_lease(ClaimKind.TRIGGER, "h1")
     gate.set()
 
     assert await first == []
-    assert not await engine.has_lease(ClaimKind.HARNESS, "h1")
+    assert not await engine.has_lease(ClaimKind.TRIGGER, "h1")
 
 
 # ---------------------------------------------------------------------------
@@ -555,8 +494,8 @@ async def test_an_undecodable_row_is_logged_once_with_its_traceback_counted_ever
 
 async def test_an_unreadable_row_is_logged_again_for_a_different_error_type(caplog):
     adapter = _Adapter(set(), failing={"h1": OSError("disk")})
-    engine = InMemoryClaimEngine(adapters={ClaimKind.HARNESS: adapter})
-    await engine.upsert(ClaimKind.HARNESS, "h1")
+    engine = InMemoryClaimEngine(adapters={ClaimKind.TRIGGER: adapter})
+    await engine.upsert(ClaimKind.TRIGGER, "h1")
 
     with caplog.at_level(logging.WARNING, logger="primer.claim.in_memory"):
         await engine.claim_due("w", max_count=1)
@@ -565,15 +504,15 @@ async def test_an_unreadable_row_is_logged_again_for_a_different_error_type(capl
         await engine.claim_due("w", max_count=1)
         await engine.claim_due("w", max_count=1)
 
-    logged = _warnings_for(caplog, "could not read harness/h1")
+    logged = _warnings_for(caplog, "could not read trigger/h1")
     assert [r.exc_info[1].__cause__.__class__ for r in logged] == [OSError, ValueError]
 
 
 async def test_an_adapter_without_is_eligible_is_a_bug_that_propagates_and_is_not_counted():
-    """Probe p3b of the review: a duck-typed adapter read as "could not read harness/h1" and its kind was never claimed again."""
+    """Probe p3b of the review: a duck-typed adapter read as "could not read trigger/h1" and its kind was never claimed again."""
     class _Duck:
-        kind = ClaimKind.HARNESS
-        entity_table = "harness"
+        kind = ClaimKind.TRIGGER
+        entity_table = "trigger"
 
         def eligibility_sql(self) -> str:
             return "TRUE"
@@ -584,13 +523,13 @@ async def test_an_adapter_without_is_eligible_is_a_bug_that_propagates_and_is_no
         async def on_release(self, conn, entity_id, *, outcome):
             return None
 
-    engine = InMemoryClaimEngine(adapters={ClaimKind.HARNESS: _Duck()})  # type: ignore[dict-item]
-    await engine.upsert(ClaimKind.HARNESS, "h1")
-    before = _read_errors("harness")
+    engine = InMemoryClaimEngine(adapters={ClaimKind.TRIGGER: _Duck()})  # type: ignore[dict-item]
+    await engine.upsert(ClaimKind.TRIGGER, "h1")
+    before = _read_errors("trigger")
 
     with pytest.raises(AttributeError):
         await engine.claim_due("w", max_count=5)
-    assert _read_errors("harness") == before
+    assert _read_errors("trigger") == before
 
 
 async def test_a_type_error_raised_by_an_adapters_own_logic_propagates():
@@ -598,8 +537,8 @@ async def test_a_type_error_raised_by_an_adapters_own_logic_propagates():
         async def is_eligible(self, entity_id: str, now: datetime) -> bool:
             return datetime(2026, 1, 1) <= now      # naive against aware: the adapter's bug, not an unreadable row
 
-    engine = InMemoryClaimEngine(adapters={ClaimKind.HARNESS: _Comparing(set())})
-    await engine.upsert(ClaimKind.HARNESS, "h1")
+    engine = InMemoryClaimEngine(adapters={ClaimKind.TRIGGER: _Comparing(set())})
+    await engine.upsert(ClaimKind.TRIGGER, "h1")
 
     with pytest.raises(TypeError):
         await engine.claim_due("w", max_count=5)
@@ -613,8 +552,8 @@ async def test_a_type_error_raised_by_an_adapters_own_logic_propagates():
 class _FlipAdapter(ClaimAdapter):
     """Decides from the entity as read, then resumes later (the SQLite read runs in its thread); its release finishes the entity."""
 
-    kind = ClaimKind.HARNESS
-    entity_table = "harness"
+    kind = ClaimKind.TRIGGER
+    entity_table = "trigger"
 
     def __init__(self) -> None:
         self.eligible = {"h1"}
@@ -641,8 +580,8 @@ async def test_a_claim_does_not_act_on_eligibility_read_before_an_expired_holder
     it must not claim (the row's generation moved), and a fresh claim on the same state does not claim either."""
     clock = {"now": datetime(2026, 1, 1, tzinfo=timezone.utc)}
     adapter = _FlipAdapter()
-    engine = InMemoryClaimEngine(adapters={ClaimKind.HARNESS: adapter}, clock=lambda: clock["now"])
-    await engine.upsert(ClaimKind.HARNESS, "h1")
+    engine = InMemoryClaimEngine(adapters={ClaimKind.TRIGGER: adapter}, clock=lambda: clock["now"])
+    await engine.upsert(ClaimKind.TRIGGER, "h1")
     [held] = await engine.claim_due("A", max_count=1)
     clock["now"] += timedelta(seconds=engine.lease_ttl_seconds + 1)
 
@@ -667,15 +606,15 @@ async def test_a_claim_does_not_act_on_a_read_the_row_was_rearmed_during(write):
     acted on; the next claim reads it again and claims."""
     gate = asyncio.Event()
     adapter = _Adapter({"h1"}, gate=gate)
-    engine = InMemoryClaimEngine(adapters={ClaimKind.HARNESS: adapter})
-    await engine.upsert(ClaimKind.HARNESS, "h1")
+    engine = InMemoryClaimEngine(adapters={ClaimKind.TRIGGER: adapter})
+    await engine.upsert(ClaimKind.TRIGGER, "h1")
 
     first = asyncio.create_task(engine.claim_due("w1", max_count=1))
     await _suspended_in_the_read(adapter, first)
     if write == "upsert":
-        await engine.upsert(ClaimKind.HARNESS, "h1", priority=10)
+        await engine.upsert(ClaimKind.TRIGGER, "h1", priority=10)
     else:
-        await engine.mark_resumable(ClaimKind.HARNESS, "h1")
+        await engine.mark_resumable(ClaimKind.TRIGGER, "h1")
     gate.set()
 
     assert await first == []
@@ -695,14 +634,14 @@ async def test_the_lease_stamps_are_read_from_the_clock_when_they_are_written():
             clock["now"] = start + timedelta(seconds=7)
             return True
 
-    engine = InMemoryClaimEngine(adapters={ClaimKind.HARNESS: _SlowRead(set())}, clock=lambda: clock["now"])
-    await engine.upsert(ClaimKind.HARNESS, "h1")
+    engine = InMemoryClaimEngine(adapters={ClaimKind.TRIGGER: _SlowRead(set())}, clock=lambda: clock["now"])
+    await engine.upsert(ClaimKind.TRIGGER, "h1")
 
     [lease] = await engine.claim_due("w", max_count=1)
 
     stamped = start + timedelta(seconds=7)
     assert (lease.claimed_at, lease.expires_at) == (stamped, stamped + timedelta(seconds=engine.lease_ttl_seconds))
-    row = engine._leases[(ClaimKind.HARNESS, "h1")]
+    row = engine._leases[(ClaimKind.TRIGGER, "h1")]
     assert (row.claimed_at, row.last_heartbeat_at, row.expires_at) == (lease.claimed_at, stamped, lease.expires_at)
 
 

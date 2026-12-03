@@ -443,8 +443,8 @@ async def build_routing_map(
     (computed via :func:`tool_scoped_id`), so the inverse mapping back to
     ``(toolset_id, bare_name)`` is exact regardless of how many ``__``
     separators a scoped id contains. This is the authoritative resolver the
-    dispatch path uses instead of string-splitting: a harness-deployed
-    toolset whose id itself contains ``__`` (e.g. ``acme__ts``) resolves
+    dispatch path uses instead of string-splitting: a toolset whose id
+    itself contains ``__`` (e.g. ``acme__ts``) resolves
     correctly, where a first- or last-``__`` split cannot.
 
     The result is memoized per storage provider and keyed on the

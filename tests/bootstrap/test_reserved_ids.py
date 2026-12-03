@@ -168,7 +168,7 @@ def test_registry_toolset_ids_unchanged():
     ``search`` left with the search toolset in S2; ``crud`` joined in S5.
     """
     for tid in (
-        "system", "workspaces", "misc", "web", "harness",
+        "system", "workspaces", "misc", "web",
         "trigger", "workspace_ext", "collections", "crud",
     ):
         assert tid in RESERVED_TOOLSET_IDS

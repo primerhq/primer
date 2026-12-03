@@ -248,11 +248,11 @@ def test_the_note_says_one_row_in_the_singular(ctx):
         "Showing the first 1 channel provider; the rest did not load: x")
     assert js(ctx, "PR_pagedNote({ items: [1], truncated: true, serverTotal: null, error: null }, 'approval policies')") == (
         "Showing the first 1 approval policy; there may be more.")
-    assert js(ctx, "PR_pagedNote({ items: [1], truncated: true, serverTotal: null, error: null }, ['harness', 'harnesses'])") == (
-        "Showing the first 1 harness; there may be more.")
-    assert js(ctx, "PR_pagedNote({ items: [1], truncated: true, serverTotal: 9, error: null }, ['harness', 'harnesses'])") == (
-        "Showing the first 1 of 9 harnesses.")
-    assert js(ctx, "[PR_nounFor('harnesses', 1), PR_nounFor('workspaces', 1), PR_nounFor('workspaces', 2)]") == ["harness", "workspace", "workspaces"]
+    assert js(ctx, "PR_pagedNote({ items: [1], truncated: true, serverTotal: null, error: null }, ['address', 'addresses'])") == (
+        "Showing the first 1 address; there may be more.")
+    assert js(ctx, "PR_pagedNote({ items: [1], truncated: true, serverTotal: 9, error: null }, ['address', 'addresses'])") == (
+        "Showing the first 1 of 9 addresses.")
+    assert js(ctx, "[PR_nounFor('addresses', 1), PR_nounFor('workspaces', 1), PR_nounFor('workspaces', 2)]") == ["address", "workspace", "workspaces"]
 
 
 def test_a_cut_short_answer_carries_its_failure_for_a_refresh(ctx):

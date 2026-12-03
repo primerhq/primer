@@ -15,10 +15,9 @@ def _read(relative: str) -> str:
 
 
 def test_claim_machine_documents_all_four_shipped_kinds_and_adapters() -> None:
-    expected = ["SESSION", "HARNESS", "TRIGGER", "TOOL_CALL"]
+    expected = ["SESSION", "TRIGGER", "TOOL_CALL"]
     adapter_names = [
         "SessionClaimAdapter",
-        "HarnessClaimAdapter",
         "TriggerClaimAdapter",
         "ToolCallClaimAdapter",
     ]

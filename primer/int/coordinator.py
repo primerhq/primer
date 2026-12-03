@@ -45,14 +45,12 @@ class InvalidationTopic(str, Enum):
     WEB_FETCH_PROVIDER = "web_fetch_provider"
     TEXT_TO_SPEECH_PROVIDER = "text_to_speech_provider"
     SPEECH_TO_TEXT_PROVIDER = "speech_to_text_provider"
-    HARNESS = "harness"
     ARTIFACT_STORAGE_PROVIDER = "artifact_storage_provider"
     TOOL_APPROVAL_POLICY = "tool_approval_policy"
 
 
 ROLE_TIMER_SCHEDULER = "timer-scheduler"
 ROLE_TIMEOUT_SWEEPER = "timeout-sweeper"
-ROLE_HARNESS_SWEEPER = "harness-sweeper"
 ROLE_WATCHER_MANAGER = "watcher-manager"
 ROLE_MCP_BRIDGE = "mcp-bridge"
 ROLE_COORDINATOR_SWEEPER = "coordinator-sweeper"
@@ -197,7 +195,6 @@ __all__ = [
     "RateLimiter",
     "RateLimiterLease",
     "ROLE_COORDINATOR_SWEEPER",
-    "ROLE_HARNESS_SWEEPER",
     "ROLE_MCP_BRIDGE",
     "ROLE_SESSION_MESSAGING_SWEEPER",
     "ROLE_STUCK_SESSION_SWEEPER",

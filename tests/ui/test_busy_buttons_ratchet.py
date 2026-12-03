@@ -48,8 +48,6 @@ BASELINE: dict[str, int] = {
     "graph-builder/gb-dryrun.jsx": 1,
     "graph-builder/gb-palette.jsx": 1,
     "graph-builder/graph-builder.jsx": 2,
-    "harness_outbound_builder.jsx": 4,
-    "harnesses.jsx": 9,
     "internal-collections.jsx": 5,
     "knowledge.jsx": 9,
     "mcp.jsx": 1,

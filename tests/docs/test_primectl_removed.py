@@ -3,7 +3,7 @@
 The repo-wide grep-clean gate is Task 14; this one is scoped to tests so
 the deletion can land and be proven before the package itself goes.
 
-`COOKBOOK_RECIPES` is the port-then-delete proof. Fifteen of the CLI
+`COOKBOOK_RECIPES` is the port-then-delete proof. Fourteen of the CLI
 cookbook modules had a same-stem API sibling; two did not, and those two
 are the trap this map exists to close: their siblings are real but named
 differently, and a reader skimming filenames would conclude the recipe
@@ -25,7 +25,6 @@ COOKBOOK_RECIPES: dict[str, str] = {
     "code_interpreter": "test_cookbook_code_interpreter.py",
     "compliance_sweep": "test_cookbook_compliance_sweep.py",
     "fanout_code_review": "test_cookbook_fanout_code_review.py",
-    "harness_packaging": "test_cookbook_harness_packaging.py",
     "incident_responder": "test_cookbook_incident_responder.py",
     # Named differently: the CLI module's docstring calls this its sibling.
     "iterative_web_research": "test_cookbook_web_research_loop.py",

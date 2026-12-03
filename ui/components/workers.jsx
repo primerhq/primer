@@ -219,7 +219,7 @@ function WorkersPage({ pushToast }) {
             : `${WK_unreportedText(load.unknown)} · ${totals.cap} parallel slot${totals.cap === 1 ? "" : "s"}`}
           accent={!load.known ? undefined : totals.cap > 0 && totals.flight / totals.cap > 0.8 ? "amber" : "green"}
           title={
-            "Left number: how many leases (agent turns, graph runs, harness ops, "
+            "Left number: how many leases (agent turns, graph runs, "
             + "trigger fires) are being processed right now across all active workers.\n"
             + "Right number: total capacity, sum of every active worker's parallel slot "
             + "count.\n"

@@ -2,18 +2,13 @@
 
 The resource indicator is what the authorization server mints the token for. A ``resource_uri`` on another origin would ask for a token meant for
 another server and send it to this one. Every toolset write refuses it with a 422 whose error names the field: the REST create and update (the
-``loc`` of a validation error, so the console shows it under the field), the system tools (``validation-error`` naming the field) and a harness
-install (a refused bundle).
+``loc`` of a validation error, so the console shows it under the field) and the system tools (``validation-error`` naming the field).
 """
 
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
 
-from primer.harness.service import apply_install
-from primer.model.harness import Harness, RenderedEntry
-from primer.model.principal import PrincipalRef
 from primer.model.provider import Toolset
 from tests.api.test_require_user_admin import _login, _seed
 
@@ -88,16 +83,3 @@ async def test_the_system_tools_refuse_it_naming_the_field(app) -> None:
     assert not ok.is_error, ok.output
     updated = await tools.call(tool_name="update_toolset", arguments={"id": "kb", "entity": _body("https://mcp.example/r")}, ctx=caller("admin"))
     assert updated.is_error and json.loads(updated.output)["type"] == "validation-error"
-
-
-async def test_a_harness_install_refuses_it(app) -> None:
-    admin = PrincipalRef(type="user", id="u-admin", display="admin", role="admin", source="local")
-    harness = Harness(id="acme-id", slug="acme", name="Acme", git_url="https://github.com/x/y", operation_requested_by=admin,
-                      created_at=datetime.now(UTC))
-    payload = {key: value for key, value in _body("https://other.example/mcp").items() if key != "id"}
-    entry = RenderedEntry(kind="toolset", template_name="ts", resolved_id="acme__kb", template_source_hash="h", rendered_hash="r1",
-                          rendered_payload=payload)
-    error = await apply_install(storage_provider=app.state.storage_provider, harness=harness, entries=[entry], rendered_files_by_name={},
-                                bundle_hash="bh", overrides_hash="oh", schema_hash=None)
-    assert error is not None and json.loads(error)["code"] == "invalid_resource_uri", error
-    assert await app.state.storage_provider.get_storage(Toolset).get("acme__kb") is None

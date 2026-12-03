@@ -24,7 +24,6 @@ _FIXED_BUILTIN_IDS = [
     "collections",
     "misc",
     "web",
-    "harness",
     "trigger",
     "workspace_ext",
     "crud",

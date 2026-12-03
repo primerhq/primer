@@ -89,7 +89,7 @@ Reference: [`crud__list_python_tools`](reference/tools/crud/list_python_tools)
 - `crud__list_python_tools` ships ungated. To see the tools, call `system__list_toolset_tools` with the toolset id.
 - An update that changes the source bumps `source_version`. The same source keeps the version, so a parked call still resumes. A source change means the answer is not applied to the parked call. A call parked in one of the toolset's yielding tools does not resume on new code: it ends with an error naming both versions, and the answer is not applied.
 - Nothing survives in memory across a park: the two halves of a yielding tool are separate processes. Put what the companion needs in `meta`. A yield helper called outside a session, or at module level, is an error.
-- A taken id fails the create: update the source instead. A built-in or scope id (`web`, `workspace`) answers `conflict`, and so does editing the source of a toolset a harness manages.
+- A taken id fails the create: update the source instead. A built-in or scope id (`web`, `workspace`) answers `conflict`, and so does editing the source of a harness-managed toolset.
 - Give these tools a Python toolset's id only. Given an MCP toolset's id, they fail with a validation error.
 
 ## Related

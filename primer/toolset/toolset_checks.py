@@ -211,7 +211,7 @@ def toolset_admin_reason(entity: Toolset, existing: Toolset | None = None) -> st
 
 
 #: Where a toolset's OAuth resource indicator sits in a toolset body: a refusal names it (REST: the ``loc`` of the 422 under ``body``; the tools: the
-#: field before the message; a harness: the refused template).
+#: field before the message).
 RESOURCE_URI_FIELD = "config.config.oauth.resource_uri"
 RESOURCE_URI_PROBLEM = (
     "oauth.resource_uri must be the MCP server's url or a parent of it on the same origin (scheme, host and port), such as the origin itself: "

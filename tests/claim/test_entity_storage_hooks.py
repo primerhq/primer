@@ -12,13 +12,11 @@ from pathlib import Path
 import pytest
 import pytest_asyncio
 
-from primer.int.claim import ClaimKind, ReleaseOutcome
-from primer.model.harness import Harness, HarnessOperation, HarnessStatus
+from primer.int.claim import ReleaseOutcome
 from primer.model.workspace_session import WorkspaceSession, SessionStatus, AgentSessionBinding
 from primer.model.provider import SqliteConfig
 from primer.storage.sqlite import SqliteStorageProvider
 from primer.claim.adapters.sessions import SessionClaimAdapter
-from primer.claim.adapters.harnesses import HarnessClaimAdapter
 from primer.claim.adapters.tool_calls import ToolCallClaimAdapter
 from primer.int.claim import ParkRequest
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
@@ -131,78 +129,6 @@ async def test_session_on_release_none_storage_raises(sqlite_provider):
 
 
 
-
-
-# ---------------------------------------------------------------------------
-# HarnessClaimAdapter.on_release
-# ---------------------------------------------------------------------------
-
-def _make_harness(id: str = "harness-1") -> Harness:
-    return Harness(
-        id=id,
-        slug="my-harness",
-        name="My Harness",
-        git_url="https://github.com/example/repo",
-        status=HarnessStatus.DRAFT,
-        pending_operation=HarnessOperation.SYNC,
-        created_at=datetime.now(UTC),
-    )
-
-
-@pytest.mark.asyncio
-async def test_harness_on_release_success_leaves_a_pending_operation_alone(sqlite_provider):
-    """A successful release that still sees a pending operation is an operation
-    enqueued in the gap between the row release and the lease release: the
-    adapter leaves the row (and its lease) alone, so the new operation is not
-    erased and the status is not demoted to READY (review 2026-11-23 finding 1.3)."""
-    storage = sqlite_provider.get_storage(Harness)
-    harness = _make_harness()
-    await storage.create(harness)
-
-    adapter = HarnessClaimAdapter(harness_storage=storage)
-    outcome = ReleaseOutcome(success=True, drop_lease=True)
-    await adapter.on_release(conn=None, entity_id="harness-1", outcome=outcome)
-
-    updated = await storage.get("harness-1")
-    assert updated is not None
-    # The pending operation is preserved (the next claim's to run) and the
-    # status is not clobbered back to READY.
-    assert updated.pending_operation == HarnessOperation.SYNC
-    assert updated.status == HarnessStatus.DRAFT
-
-
-@pytest.mark.asyncio
-async def test_harness_on_release_failure_sets_error_and_records_error_msg(sqlite_provider):
-    storage = sqlite_provider.get_storage(Harness)
-    harness = _make_harness()
-    await storage.create(harness)
-
-    adapter = HarnessClaimAdapter(harness_storage=storage)
-    outcome = ReleaseOutcome(success=False, last_error="git clone failed", drop_lease=True)
-    await adapter.on_release(conn=None, entity_id="harness-1", outcome=outcome)
-
-    updated = await storage.get("harness-1")
-    assert updated is not None
-    assert updated.pending_operation is None
-    assert updated.status == HarnessStatus.ERROR
-    assert updated.last_operation_error == "git clone failed"
-    assert updated.last_operation_at is not None
-
-
-@pytest.mark.asyncio
-async def test_harness_on_release_missing_entity_returns_silently(sqlite_provider):
-    storage = sqlite_provider.get_storage(Harness)
-    adapter = HarnessClaimAdapter(harness_storage=storage)
-    outcome = ReleaseOutcome(success=True, drop_lease=True)
-    await adapter.on_release(conn=None, entity_id="nonexistent", outcome=outcome)
-
-
-@pytest.mark.asyncio
-async def test_harness_on_release_none_storage_raises(sqlite_provider):
-    adapter = HarnessClaimAdapter(harness_storage=None)
-    outcome = ReleaseOutcome(success=True)
-    with pytest.raises(RuntimeError, match="harness_storage"):
-        await adapter.on_release(conn=None, entity_id="harness-1", outcome=outcome)
 
 
 # ---------------------------------------------------------------------------

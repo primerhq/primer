@@ -4,8 +4,8 @@ Against the REAL app over SQLite. A stored row keeps its secrets in clear and se
 such a field answers questions about the value the read hides. These behavioural tests pin the refusals as role=user (and role=admin for the
 admin-tier provider routes):
 
-* a forged cursor naming ``git_token`` on the user-tier ``GET /v1/harnesses`` list is a seek on the stored token (before the fix the page it
-  returns depends on the guessed first character; after it, a 400 and no row);
+* a forged cursor naming ``runtime_meta.token`` on the user-tier ``GET /v1/workspaces`` list is a seek on the stored runtime token (before
+  the fix the page it returns depends on the guessed first character; after it, a 400 and no row);
 * ``?order_by=`` and a find predicate on a secret field answer 422;
 * normal pagination on a plain field, and the default id-order cursor, still work.
 """
@@ -28,7 +28,6 @@ from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry
 from primer.auth.passwords import hash_password
 from primer.model.access import Access
-from primer.model.harness import Harness, HarnessStatus
 from primer.model.provider import SqliteConfig
 from primer.model.user import User
 from primer.model.workspace import (
@@ -39,7 +38,7 @@ from primer.model.workspace import (
 )
 from primer.storage.sqlite import SqliteStorageProvider
 
-_TOKEN = "secret-token-xyz"       # a stored git_token, served masked
+_TOKEN = "ws-runtime-token-xyz"   # a stored workspace runtime token, served masked
 _ENV = "envsecretvalue"           # a stored template env secret
 
 
@@ -81,22 +80,9 @@ async def ctx(tmp_path: Path) -> AsyncIterator[dict]:
         )
         r = await user.post("/v1/auth/login", json={"username": "uu", "password": "uupassword1"})
         assert r.status_code == 200, r.text
-        # Seed a harness with a stored git_token (writes are admin-only, so go
-        # straight to storage), a template with an env secret, and a workspace
-        # with an overrides env secret.
-        await sp.get_storage(Harness).create(
-            Harness(
-                id="hns-secq0001",
-                slug="secq-harness",
-                name="Secq",
-                git_url="https://github.com/example/repo",
-                git_token=SecretStr(_TOKEN),
-                status=HarnessStatus.READY,
-                created_at=datetime.now(timezone.utc),
-                # The user reads it (a harness is owned since access-control P3 Task 6): the oracles below apply to readers.
-                access=Access(grants={"user-u": "read"}),
-            )
-        )
+        # Seed a template with an env secret (a workspace with an overrides env
+        # secret and a stored runtime token is seeded below, straight to
+        # storage since writes are admin-only).
         await admin.post(
             "/v1/workspace_templates",
             json={"id": "tpl-a", "provider_id": "p-loc", "description": "d", "files": [], "env": {"K": _ENV}},
@@ -119,29 +105,31 @@ async def ctx(tmp_path: Path) -> AsyncIterator[dict]:
                 provider_id="p-loc",
                 created_at=datetime.now(timezone.utc),
                 overrides=WorkspaceTemplateOverrides(env={"K": SecretStr("ovsecret")}),
-                runtime_meta=WorkspaceRuntimeMeta(url="ws://127.0.0.1:1/", token=SecretStr("t")),
+                runtime_meta=WorkspaceRuntimeMeta(url="ws://127.0.0.1:1/", token=SecretStr(_TOKEN)),
+                # The user reads it (a workspace is owned): the oracles below apply to readers.
+                access=Access(owners=["user-u"]),
             )
         )
         yield {"admin": admin, "user": user, "sp": sp}
     await sp.aclose()
 
 
-# ---- vector 3: forged cursor on a user-tier list (git_token) ----------------
+# ---- vector 3: forged cursor on a user-tier list (runtime_meta.token) -------
 
 
 @pytest.mark.asyncio
-async def test_forged_cursor_naming_git_token_is_refused(ctx) -> None:
+async def test_forged_cursor_naming_runtime_token_is_refused(ctx) -> None:
     user = ctx["user"]
     # A guess that sorts before the real token and one that sorts after it.
-    before = await user.get("/v1/harnesses", params={"cursor": _forge_cursor("git_token", "a")})
-    after = await user.get("/v1/harnesses", params={"cursor": _forge_cursor("git_token", "z")})
+    before = await user.get("/v1/workspaces", params={"cursor": _forge_cursor("runtime_meta.token", "a")})
+    after = await user.get("/v1/workspaces", params={"cursor": _forge_cursor("runtime_meta.token", "z")})
     assert before.status_code == 400, before.text
     assert after.status_code == 400, after.text
     for r in (before, after):
         assert r.headers["content-type"].startswith("application/problem+json")
         assert _TOKEN not in r.text
         # No row is served on the refusal.
-        assert '"id":"hns-secq0001"' not in r.text
+        assert '"id":"ws-one"' not in r.text
 
 
 # ---- vector 1: find predicate on a secret field -----------------------------
@@ -229,9 +217,9 @@ async def test_admin_order_by_provider_config_url_is_refused(ctx) -> None:
 @pytest.mark.asyncio
 async def test_plain_list_and_order_still_work(ctx) -> None:
     user = ctx["user"]
-    r = await user.get("/v1/harnesses")
+    r = await user.get("/v1/workspaces")
     assert r.status_code == 200, r.text
-    assert any(h["id"] == "hns-secq0001" for h in r.json()["items"])
+    assert any(w["id"] == "ws-one" for w in r.json()["items"])
 
     r = await user.get("/v1/workspace_templates", params={"order_by": "provider_id:asc"})
     assert r.status_code == 200, r.text

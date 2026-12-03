@@ -1012,9 +1012,6 @@ var NV_OVERLAY_MOUNTS = {
       );
     },
   },
-  harnesses: {
-    render: function (state) {
-      return <window.HarnessesPage harnessId={state.id || null} />;
     },
   },
   // Instances plus rules, one overlay.
@@ -1089,7 +1086,6 @@ var NV_OVERLAY_TITLES = {
   triggers: "Triggers",
   toolsets: "Toolsets",
   approvals: "Approvals",
-  harnesses: "Harnesses",
   channels: "Channels",
   workspaces: "Workspaces",
   "internal-collections": "Internal collections",

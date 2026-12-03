@@ -74,8 +74,7 @@ async def ensure_crud_approval_policies(storage_provider) -> list[str]:
     every one of them (audit G6-1), and the admin-tier writes a run at an
     admin's rank could otherwise make (``admin_gates``: the tool
     approval policy writes, the toolset writes whose body runs code on the
-    server host, the harness install, sync and uninstall; ticket
-    01a16a29). Every gate is ``required`` but the toolset writes', a Rego
+    server host; ticket 01a16a29). Every gate is ``required`` but the toolset writes', a Rego
     policy that lets an http, sse or internal toolset through, and the
     admin-tier gates are decided by an admin only (``shipped_approvers``). The rows
     are ordinary storage rows, so an operator can enable or retune any

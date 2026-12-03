@@ -112,7 +112,7 @@ def _mask_value(value: Any) -> Any:
 
 def redact_payload(payload: Any) -> Any:
     """Deep-copy ``payload`` with every sensitive field masked, and the password of every string leaf that is a URL with userinfo
-    (a provider's ``config.url``, a harness ``git_url``: :func:`primer.common.url_userinfo.mask_userinfo`, the same helper the served row uses) and the userinfo of a credentialed URL
+    (a provider's ``config.url``: :func:`primer.common.url_userinfo.mask_userinfo`, the same helper the served row uses) and the userinfo of a credentialed URL
     inside a longer text (:func:`primer.common.log.redact_url_secrets`, which also masks the URL query secrets it knows)."""
     if isinstance(payload, dict):
         return {

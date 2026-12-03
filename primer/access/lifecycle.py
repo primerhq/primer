@@ -5,8 +5,6 @@
 * an owned row the user SOLELY owns goes to the heir (the admin who deleted them); a co-owned row keeps its other owners and the heir is not added;
 * the user's grants are dropped everywhere, and the grants OTHER people hold on the user's rows are kept;
 * a grantable row (a model profile, a provider) only loses the use grant;
-* a row a harness installed is not touched directly: its harness is handed over and the new access is fanned out to it (the direct ``harness_managed`` refusal is not
-  bypassed);
 * the triggers that run as the user are DISABLED (their run-as owner is not transferred: the heir would otherwise lend admin access to a webhook anyone can call);
 * the user's default workspace becomes an ordinary workspace of the heir, renamed so the heir can tell it from their own.
 
@@ -26,7 +24,6 @@ from primer.model.agent import Agent
 from primer.model.channel import Channel, ChannelProvider
 from primer.model.collection import Collection
 from primer.model.graph import Graph
-from primer.model.harness import Harness
 from primer.model.model_profile import ModelProfile
 from primer.model.providers.cross_encoder import CrossEncoderProvider
 from primer.model.providers.embedding import EmbeddingProvider
@@ -41,7 +38,7 @@ from primer.model.workspace import Workspace, WorkspaceProvider, WorkspaceTempla
 logger = logging.getLogger(__name__)
 
 #: Every kind with an ``Owned`` access block. A static test pins that a later ``Owned`` model is added here.
-OWNED_KINDS: tuple[type, ...] = (Agent, Graph, Toolset, WorkspaceTemplate, Channel, Workspace, Collection, Trigger, Harness)
+OWNED_KINDS: tuple[type, ...] = (Agent, Graph, Toolset, WorkspaceTemplate, Channel, Workspace, Collection, Trigger)
 #: Every kind with a ``Grantable`` (use-only) access block.
 GRANTABLE_KINDS: tuple[type, ...] = (
     ModelProfile, LLMProvider, EmbeddingProvider, CrossEncoderProvider, SemanticSearchProvider, WorkspaceProvider, ChannelProvider,
@@ -116,8 +113,6 @@ async def _rewrite(storage: Any, row_id: str, user_id: str, heir_id: str | None,
 
 async def hand_over(sp: Any, user_id: str, heir_id: str | None) -> dict[str, int]:
     """Remove ``user_id`` from the sharing of everything and hand what they solely owned to ``heir_id``; returns the number of rows changed per kind."""
-    from primer.harness.access import apply_harness_access
-
     summary: dict[str, int] = {}
     for model in (*OWNED_KINDS, *GRANTABLE_KINDS):
         owned = model in OWNED_KINDS
@@ -128,10 +123,7 @@ async def hand_over(sp: Any, user_id: str, heir_id: str | None) -> dict[str, int
             if written is None:
                 continue
             changed += 1
-            if model is Harness:
-                await apply_harness_access(sp, written)  # what it installed follows it
         summary[model.__name__] = changed
-    # Rows a harness installed still name the user if their harness did not change in this pass (a copy of an access that never named them is untouched).
     summary["Trigger.disabled"] = await _disable_triggers_run_as(sp, user_id)
     summary["Workspace.renamed"] = await _rename_default_workspace(sp, user_id)
     return summary

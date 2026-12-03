@@ -82,10 +82,10 @@ class Caps:
         for ch in ("slack", "telegram", "discord"):
             if self._truthy(c, "channels", ch):
                 s.add(f"channels:{ch}")
-        # MCP + harness default to in-repo fixtures: always available unless
-        # explicitly pointed elsewhere. The fixture availability is what these
-        # caps gate, so they are always present in the hermetic build.
-        s.update({"mcp:stdio", "mcp:http", "harness"})
+        # MCP defaults to in-repo fixtures: always available unless explicitly
+        # pointed elsewhere. The fixture availability is what these caps gate,
+        # so they are always present in the hermetic build.
+        s.update({"mcp:stdio", "mcp:http"})
         # Reaching a third-party search engine over the public internet. The
         # MCP caps above only gate whether the fixture server can RUN; a test
         # that drives a live query through it depends on something no amount

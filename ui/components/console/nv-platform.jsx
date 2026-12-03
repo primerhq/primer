@@ -31,10 +31,6 @@ var NV_PLAT_ICONS = {
   templates: "M2 2h10v3H2Z M2 6.5h4.5V12H2Z M8 6.5h4V12H8Z",
   triggers: "M8 1 3 8h3.5L6 13l5-7H7.5Z",
   channels: "M2 2.5h10v7H6L3 12V9.5H2Z",
-  harnesses: "M4 4.2a1.4 1.4 0 1 0 0-.01 M4 11.2a1.4 1.4 0 1 0 0-.01 "
-    + "M10.5 4.2a1.4 1.4 0 1 0 0-.01 M4 5.5v4.3 M10.5 5.5c0 2.8-6.5 "
-    + "2-6.5 4.3",
-  // Web (a custom page): a wireframe globe - a circle cut by a meridian and two parallels.
   web: "M7 1.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11Z M7 1.5v11 "
     + "M2 4.8h10 M2 9.2h10",
   approvals: "M7 1.5 12 3v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V3Z "
@@ -48,7 +44,7 @@ var NV_PLAT_GROUPS = [
   { label: "Intelligence", ids: ["providers", "profiles", "agents", "graphs"] },
   { label: "Workbench",
     ids: ["templates", "toolsets", "tools", "collections", "web"] },
-  { label: "Automation", ids: ["triggers", "channels", "harnesses"] },
+  { label: "Automation", ids: ["triggers", "channels"] },
   { label: "Governance", ids: ["approvals"] },
 ];
 
@@ -586,31 +582,6 @@ var NV_PLAT_PAGES = {
     delPath: function (row) { return "/channels/" + encodeURIComponent(row.id); },
     extraNav: { label: "Rules", run: function (con) { con.openOverlay("channels", "rules", null); } },
   },
-  harnesses: {
-    title: "Harnesses", noun: ["harness", "harnesses"], createLabel: "+ Harness",
-    list: function (apiFetch, signal) {
-      return PR_fetchAllPages("/harnesses", { signal: signal, apiFetch: apiFetch });
-    },
-    card: function (row, con) {
-      return {
-        id: row.id, name: row.slug || row.id, sub: row.description || "",
-        badge: row.kind || undefined,
-        // no tile: the page's glyph would repeat on every card (unslop task 4)
-        icon: { path: null },
-        facts: [
-          NV_fact("agent", row.agent_id),
-          NV_fact("workspace", row.workspace_id),
-        ],
-      };
-    },
-    open: function (con, row) { con.openOverlay("harnesses", null, row.id); },
-    create: function (con, setModal) { setModal({ kind: "harness" }); },
-    delPath: function (row) { return "/harnesses/" + encodeURIComponent(row.id); },
-    // The legacy list offered a second create beside "Register from git".
-    extraNav: {
-      label: "Build outbound",
-      run: function (con, setModal) { setModal({ kind: "harness-outbound" }); },
-    },
   },
   approvals: {
     title: "Approval policies", noun: ["approval policy", "approval policies"], createLabel: "+ Policy",
@@ -960,17 +931,6 @@ function NV_ChannelCreateHost(props) {
       </div>
     </Modal>
   );
-}
-
-// Register-from-git or the outbound builder; both pass the created row to
-// onCreated once the harness is installed. Closing either one refetches the
-// cards (the page's mounts): the register wizard creates its DRAFT row at
-// step 1, so a cancelled wizard leaves one that would stay invisible until a
-// reload.
-function NV_HarnessCreateHost(props) {
-  var Dialog = props.outbound
-    ? window.HarnessOutboundBuilder : window.HarnessRegisterDialog;
-  return <Dialog onClose={props.onClose} onCreated={props.onCreated} />;
 }
 
 // The agent, graph and approval-policy dialogs used to be opened ON TOP of the
@@ -1578,22 +1538,6 @@ function NV_PlatListPage(props) {
           <NV_ChannelCreateHost con={con}
             onClose={function () { setModal(null); }}
             onCreated={function () { setModal(null); res.refetch(); }} />
-        ) : null}
-        {modal && modal.kind === "harness" ? (
-          <NV_HarnessCreateHost
-            onClose={function () { setModal(null); res.refetch(); }}
-            onCreated={function (row) {
-              setModal(null);
-              NV_createdRow(con, function () { res.refetch(); }, "harnesses", row);
-            }} />
-        ) : null}
-        {modal && modal.kind === "harness-outbound" ? (
-          <NV_HarnessCreateHost outbound
-            onClose={function () { setModal(null); res.refetch(); }}
-            onCreated={function (row) {
-              setModal(null);
-              NV_createdRow(con, function () { res.refetch(); }, "harnesses", row);
-            }} />
         ) : null}
         {modal && modal.kind === "agent" ? (
           <NV_AgentCreateHost

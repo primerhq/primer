@@ -104,7 +104,6 @@ Everything else a real deployment needs, integrated from day one and self-hostab
 - **Human approvals** - gate sensitive tool calls behind a person's approval from a channel or the console before the agent proceeds.
 - **Web search** - first-class web search built in.
 - **MCP-server toolsets** - connect external MCP servers and expose their tools to your agents.
-- **Harnesses** - package a tuned set of agents, graphs, and collections into a versioned, git-backed bundle you can share and deploy anywhere.
 
 <!-- DEMO GIF: drop the ask_user -> channel reply -> resume capture here once recorded, e.g.
 <div align="center"><img alt="Park on a question, reply from a channel, resume" src="docs/assets/demo-park-resume.gif" width="760"></div>
@@ -214,7 +213,6 @@ Primer is a stack of layers, where each layer keeps the one below it from gettin
 - **State** - workspaces give agents a shared, minimal surface to hand off results without carrying history in-context.
 - **Sequencing** - directed cyclic graphs express multi-step reasoning as structure instead of one giant prompt.
 - **Time** - event-driven park-and-resume frees compute while work waits on a slow tool or a human.
-- **Sharing** - harnesses package a working configuration into a versioned, git-backed bundle.
 - **Edges** - channels, web search, and approval gates handle where agents reach outside the platform.
 
 At runtime, requests arrive from many edges (REST/shell, MCP clients, messaging channels, triggers), become **sessions / graph runs** that a worker pool claims and drives; each turn calls LLM providers, tools, workspaces, and collections, and can park on a human or event and resume later - all backed by Postgres.

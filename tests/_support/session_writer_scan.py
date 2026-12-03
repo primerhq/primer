@@ -9,7 +9,7 @@ sorted, so two runs over the same tree are byte-identical. ``python -m tests._su
 What a handle is
 ================
 A *session handle* is any expression that evaluates to ``Storage[WorkspaceSession]``. The scan tracks
-a set of model names per expression (``Storage[Harness]`` is a handle too, it is just not a session
+a set of model names per expression (``Storage[Agent]`` is a handle too, it is just not a session
 one), flow-insensitively, to a fixpoint over the whole package:
 
 * ``<expr>.get_storage(WorkspaceSession)`` under any local, attribute or closure name, and under any
@@ -52,7 +52,7 @@ a session store is a candidate session writer it could not resolve:
 * a receiver of an UNKNOWN model (``Storage[Any]``, ``Storage[T]``, ``get_storage(model_cls)``, a model
   taken from ``type(row)`` or ``row.__class__``, an alias to something that is not a class of the
   package) is ALWAYS a candidate, whatever it is asked to write: it may be the session model. This is
-  what keeps the generic CRUD factories (``primer/toolset/_system_crud.py``, ``primer/harness/service.py``)
+  what keeps the generic CRUD factories (``primer/toolset/_system_crud.py``)
   visible: adding ``WorkspaceSession`` to a ``crud_specs`` tuple would otherwise ship a whole-document
   ``update_workspace_session`` tool and the pin would stay green;
 * a receiver with NO type at all is a candidate only when the call has the whole-document shape (the

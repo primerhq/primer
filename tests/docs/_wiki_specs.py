@@ -198,14 +198,13 @@ PLANNED_PATHS = frozenset({
     "providers", "providers/llm", "providers/agent-runtimes", "providers/model-profiles", "providers/embedding", "providers/embedding-model-options", "providers/cross-encoder", "providers/semantic-search", "providers/artifact-storage", "providers/web-search-and-fetch",
     "runbooks/configure-internal-collections",
     "approvals", "approvals/policies",
-    "harnesses", "harnesses/what-a-harness-is", "harnesses/install-and-sync",
     "web", "web/search-and-fetch", "web/http-and-downloads",
     "utilities", "utilities/time-ids-hashes-math", "utilities/sleep-and-watch-files",
     "not-agent-callable",
     "cookbook", "cookbook/create-and-run-a-session", "cookbook/monitor-and-resume-a-parked-session", "cookbook/run-a-graph-and-collect-results", "cookbook/workspace-as-build-env", "cookbook/scheduled-summariser", "cookbook/daily-incident-digest", "cookbook/pr-reviewer-on-cron", "cookbook/event-driven-data-pipeline", "cookbook/slack-question-answerer", "cookbook/telegram-personal-assistant", "cookbook/discord-moderation-helper", "cookbook/approval-gated-deploy-bot", "cookbook/multi-agent-graph-research", "cookbook/discover-a-capability", "cookbook/internal-tool-via-mcp", "cookbook/run-a-task-through-prime",
     "start-here", "start-here/reading-this-wiki", "start-here/calling-tools", "start-here/roles-and-approvals", "start-here/errors", "start-here/the-core-kit",
 })
-"""The required core page paths: ``index`` and the 115 PageSpec sources.
+"""The required core page paths: ``index`` and the 112 PageSpec sources.
 
 A spec whose path is not here fails
 ``test_planned_paths_are_slugs_and_cover_every_spec``.

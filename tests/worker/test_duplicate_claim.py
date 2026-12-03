@@ -127,7 +127,7 @@ async def test_reserve_and_dispatch_skips_a_lease_already_in_flight(caplog):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", [ClaimKind.SESSION, ClaimKind.HARNESS])
+@pytest.mark.parametrize("kind", [ClaimKind.SESSION, ClaimKind.TRIGGER])
 async def test_same_worker_reclaim_of_in_flight_key_neither_preempts_nor_redispatches(
     kind, fake_storage_provider, fake_provider_registry,
 ):

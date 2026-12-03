@@ -26,7 +26,7 @@ from tests.docs._live_toolsets import reserved_tools
 
 REPO = Path(__file__).resolve().parents[2]
 # The wiki pages name tools too (the scoped ids in the frontmatter and the call examples), as the dev docs do
-# (``harness__list``, ``workspace_ext__invoke_graph``); the vision documents are not a contract.
+# (``workspace_ext__invoke_graph``); the vision documents are not a contract.
 WIKI_DOCS = sorted(p for p in (REPO / "docs" / "wiki").rglob("*.md") if not p.name.startswith("_"))
 DEV_DOCS = sorted(p for p in (REPO / "docs" / "dev").rglob("*.md") if "vision" not in p.relative_to(REPO / "docs" / "dev").parts)
 TOOL_DOCS = [*WIKI_DOCS, *DEV_DOCS]
@@ -67,8 +67,8 @@ def _tool_references(doc: Path) -> list[tuple[int, str, str]]:
 
 def test_the_built_in_toolsets_are_not_empty_so_the_check_cannot_pass_vacuously() -> None:
     tools = _built_in_tools()
-    assert {"system", "workspaces", "workspace_ext", "trigger", "harness", "crud", "web", "misc"} <= set(tools)
-    # the generated union is merged in too (M3): a guard that only saw the curated ten would pass
+    assert {"system", "workspaces", "workspace_ext", "trigger", "crud", "web", "misc"} <= set(tools)
+    # the generated union is merged in too (M3): a guard that only saw the curated nine would pass
     # vacuously for every doc that cites a generated tool
     from primer.api.registries.provider_registry import RESERVED_TOOLSET_IDS
 

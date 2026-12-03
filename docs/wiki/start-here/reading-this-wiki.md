@@ -32,7 +32,6 @@ The sections, and the task each one covers:
 | list, describe or call a toolset's tools | [toolsets](toolsets) |
 | register a provider an agent runs on (needs an admin) | [providers](providers) |
 | gate a tool call behind a person or a rule (needs an admin) | [approvals](approvals) |
-| install a bundle of agents, graphs and documents | [harnesses](harnesses) |
 | search the web, fetch a page or make a request | [web](web) |
 | get the time, an id, a hash or a math answer | [utilities](utilities) |
 | find human and deployment boundaries | [not-agent-callable](not-agent-callable) |

@@ -2,7 +2,7 @@
 in-memory engine) (ticket 01a16e79).
 
 One table of entities covers every column each clause reads, with the boundary rows: ``parked_status`` null, ``resumable`` and
-``parked`` (a parked session stays RUNNING), ``pending_operation`` set and cleared (a finished operation, a failed one), a trigger's
+``parked`` (a parked session stays RUNNING), a trigger's
 ``next_fire_at`` null, before, EQUAL TO and one microsecond after ``now``, disabled, and an event kind; a tool-call task in each state
 (``failed`` is what a rejected retry release leaves). Three rows are edited in the stored document after they are written, the way a
 hand edit or an older build leaves them (review of #928, round 2): a trigger without ``enabled`` and a task without ``state`` (the SQL
@@ -28,12 +28,10 @@ import pytest
 import pytest_asyncio
 from pydantic import BaseModel
 
-from primer.claim.adapters.harnesses import HarnessClaimAdapter
 from primer.claim.adapters.sessions import SessionClaimAdapter
 from primer.claim.adapters.tool_calls import ToolCallClaimAdapter
 from primer.claim.adapters.triggers import TriggerClaimAdapter
 from primer.int.claim import ClaimAdapter, ClaimKind
-from primer.model.harness import Harness, HarnessOperation, HarnessStatus
 from primer.model.provider import PoolConfig, PostgresConfig, SqliteConfig
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
 from primer.model.trigger import ChannelTriggerConfig, DelayedTriggerConfig, ScheduledTriggerConfig, Trigger
@@ -64,8 +62,6 @@ def _rows(now: datetime, prefix: str) -> list[_Row]:
             id=sid(name), workspace_id="w1", binding=AgentSessionBinding(agent_id="ag1"), created_at=now, turn_no=1, **extra,
         )
 
-    def harness(name: str, *, pending: HarnessOperation | None, status: HarnessStatus) -> Harness:
-        return Harness(id=sid(name), slug=f"h{uuid.uuid4().hex[:8]}", name="h", status=status, pending_operation=pending, created_at=now)
 
     def trigger(name: str, config, *, enabled: bool = True, next_fire_at: datetime | None) -> Trigger:
         return Trigger(
@@ -90,10 +86,6 @@ def _rows(now: datetime, prefix: str) -> list[_Row]:
         _Row("session parked, WAITING", ClaimKind.SESSION, session("s-parked-w", status=SessionStatus.WAITING, parked_status="parked",
                                                                    parked_at=now), False),
         _Row("session ended, no park", ClaimKind.SESSION, session("s-ended", status=SessionStatus.ENDED), True),
-        _Row("harness with an operation", ClaimKind.HARNESS, harness("h-pending", pending=HarnessOperation.SYNC, status=HarnessStatus.READY),
-             True),
-        _Row("harness operation finished", ClaimKind.HARNESS, harness("h-done", pending=None, status=HarnessStatus.INSTALLED), False),
-        _Row("harness operation failed", ClaimKind.HARNESS, harness("h-failed", pending=None, status=HarnessStatus.ERROR), False),
         _Row("scheduled, due a second ago", ClaimKind.TRIGGER, trigger("t-past", daily, next_fire_at=now - timedelta(seconds=1)), True),
         _Row("scheduled, due exactly now", ClaimKind.TRIGGER, trigger("t-now", daily, next_fire_at=now), True),
         _Row("scheduled, due a microsecond after now", ClaimKind.TRIGGER, trigger("t-next", daily, next_fire_at=now + tick), False),
@@ -124,14 +116,12 @@ def _rows(now: datetime, prefix: str) -> list[_Row]:
 
 
 _MODELS = {
-    ClaimKind.SESSION: WorkspaceSession, ClaimKind.HARNESS: Harness, ClaimKind.TRIGGER: Trigger, ClaimKind.TOOL_CALL: ToolCallTask,
 }
 
 
 def _adapters(provider) -> dict[ClaimKind, ClaimAdapter]:
     return {
         ClaimKind.SESSION: SessionClaimAdapter(session_storage=provider.get_storage(WorkspaceSession)),
-        ClaimKind.HARNESS: HarnessClaimAdapter(harness_storage=provider.get_storage(Harness)),
         ClaimKind.TRIGGER: TriggerClaimAdapter(storage=provider.get_storage(Trigger)),
         ClaimKind.TOOL_CALL: ToolCallClaimAdapter(task_storage=provider.get_storage(ToolCallTask)),
     }

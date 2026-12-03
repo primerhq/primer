@@ -1,10 +1,9 @@
 """Every path that deletes a toolset forgets its shared OAuth sign-in (audit G4-02).
 
-The REST delete always did (``_toolset_on_delete``). The system tool ``delete_toolset`` and the harness uninstall and sync deleted the toolset row only,
-so its tokens (the refresh token among them), its registered client and its pending sign-ins stayed behind, and a toolset created again with the same
-id and settings was connected on the old sign-in without an admin connecting it. Each path below deletes a connected OAuth toolset that also has a
-registered client and a pending sign-in, then the toolset is created again as it was: nothing of the old sign-in may be left, and the new toolset needs
-a sign-in.
+The REST delete always did (``_toolset_on_delete``). The system tool ``delete_toolset`` deleted the toolset row only, so its tokens (the refresh token
+among them), its registered client and its pending sign-ins stayed behind, and a toolset created again with the same id and settings was connected on
+the old sign-in without an admin connecting it. Each path below deletes a connected OAuth toolset that also has a registered client and a pending
+sign-in, then the toolset is created again as it was: nothing of the old sign-in may be left, and the new toolset needs a sign-in.
 """
 
 from __future__ import annotations
@@ -18,8 +17,6 @@ import pytest
 from primer.api.registries.provider_registry import _build_default_toolset_factory
 from primer.access.person import Person
 from primer.common.secret_box import SecretBox
-from primer.harness.service import apply_sync, apply_uninstall
-from primer.model.harness import Harness, HarnessRendering, RenderedEntry
 from primer.model.mcp_oauth import McpOAuthClient, McpOAuthPendingSignIn
 from primer.model.provider import Toolset
 from primer.toolset.oauth.service import ToolsetOAuthService, config_fingerprint
@@ -30,7 +27,6 @@ from tests.api.test_require_user_admin import _login, _seed
 from tests.toolset.oauth._service_helpers import SYSTEM, target_of, token_row
 
 NOW = datetime(2026, 10, 18, 12, 0, 0, tzinfo=UTC)
-HARNESS_ID = "acme-id"
 STATE = "pending-state-of-the-deleted-toolset"
 PERSON = Person("u-a", "user")
 
@@ -42,8 +38,8 @@ def _payload() -> dict:
     }
 
 
-def _toolset(toolset_id: str, *, harness_id: str | None = None) -> Toolset:
-    return Toolset.model_validate({"id": toolset_id, **_payload(), "harness_id": harness_id})
+def _toolset(toolset_id: str) -> Toolset:
+    return Toolset.model_validate({"id": toolset_id, **_payload()})
 
 
 @pytest.fixture
@@ -92,53 +88,19 @@ async def _by_the_system_tool(app, raw_client, toolset: Toolset) -> None:
     assert not result.is_error, result.output
 
 
-def _harness() -> Harness:
-    return Harness(id=HARNESS_ID, slug="acme", name="Acme", git_url="https://github.com/x/y", created_at=NOW)
-
-
-def _entry(toolset_id: str) -> RenderedEntry:
-    return RenderedEntry(kind="toolset", template_name="ts", resolved_id=toolset_id, template_source_hash="h", rendered_hash="r1",
-                         rendered_payload=_payload())
-
-
-async def _rendered(storage_provider, toolset_id: str) -> None:
-    await storage_provider.get_storage(Harness).create(_harness())
-    await storage_provider.get_storage(HarnessRendering).create(HarnessRendering(
-        id=HARNESS_ID, harness_id=HARNESS_ID, bundle_hash="old", overrides_hash="oh", schema_hash=None, entries=[_entry(toolset_id)], rendered_at=NOW,
-    ))
-
-
-async def _by_the_harness_uninstall(app, raw_client, toolset: Toolset) -> None:
-    del raw_client
-    await _rendered(app.state.storage_provider, toolset.id)
-    await apply_uninstall(storage_provider=app.state.storage_provider, harness=_harness(), cascade=True)
-
-
-async def _by_a_harness_sync_that_drops_it(app, raw_client, toolset: Toolset) -> None:
-    del raw_client
-    await _rendered(app.state.storage_provider, toolset.id)
-    error = await apply_sync(
-        storage_provider=app.state.storage_provider, harness=_harness(), new_entries=[], rendered_files_by_name={}, bundle_hash="new",
-        overrides_hash="oh", schema_hash=None,
-    )
-    assert error is None, error
-
-
 DeletePath = Callable[..., Awaitable[None]]
-PATHS: dict[str, tuple[DeletePath, str | None]] = {
-    "rest": (_by_rest, None),
-    "system_tool": (_by_the_system_tool, None),
-    "harness_uninstall": (_by_the_harness_uninstall, HARNESS_ID),
-    "harness_sync": (_by_a_harness_sync_that_drops_it, HARNESS_ID),
+PATHS: dict[str, DeletePath] = {
+    "rest": _by_rest,
+    "system_tool": _by_the_system_tool,
 }
 
 
 @pytest.mark.parametrize("path", sorted(PATHS))
 async def test_every_toolset_delete_path_forgets_the_sign_in(path, oauth_app, raw_client) -> None:
-    delete, harness_id = PATHS[path]
+    delete = PATHS[path]
     storage_provider = oauth_app.state.storage_provider
     service: ToolsetOAuthService = oauth_app.state.mcp_oauth
-    toolset = _toolset("acme__kb" if harness_id else "kb", harness_id=harness_id)
+    toolset = _toolset("kb")
     await storage_provider.get_storage(Toolset).create(toolset)
     await _connected(service, toolset)
 

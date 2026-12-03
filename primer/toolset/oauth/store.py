@@ -142,8 +142,7 @@ async def forget_sign_in(storage_provider: StorageProvider, toolset_id: str) -> 
     live ones included.
 
     The same as :meth:`McpOAuthStore.forget`, without a key: nothing is sealed or opened. Every path that deletes a toolset calls one of the two
-    (G4-02), so a toolset created again under the same id and settings is never connected on the sign-in of the one that was deleted. The harness
-    uninstall and sync, which delete toolsets with no OAuth service in reach, call this one.
+    (G4-02), so a toolset created again under the same id and settings is never connected on the sign-in of the one that was deleted.
     """
     await _forget(
         storage_provider.get_storage(McpOAuthTokenSet),

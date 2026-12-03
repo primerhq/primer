@@ -2,8 +2,7 @@
 
 These three were the "form stacked on a table" group: the page's create opened the legacy list overlay with ``section = "new"`` so the list's own ``startCreate``
 effect opened the dialog on top of it. The operator got a modal with the full legacy table (and its own "New ..." button) visible behind it, two surfaces deep for
-one action. The page now hosts the same dialogs (``AG_NewAgentModal``, ``GR_NewGraphModal``, ``AP_NewPolicyModal``) the way toolsets, triggers,
-collections, channels and harnesses are hosted (``test_platform_create_opens_the_form.py`` tabulates what every page's create does).
+one action. The page now hosts the same dialogs (``AG_NewAgentModal``, ``GR_NewGraphModal``, ``AP_NewPolicyModal``) the way toolsets, triggers, collections and channels are hosted (``test_platform_create_opens_the_form.py`` tabulates what every page's create does).
 
 Differences between the three, all pinned here:
 

@@ -117,7 +117,7 @@ async def test_the_write_descriptors_tell_the_agent_the_rule_before_it_writes(wo
 
     assert "lowercase letters, digits, hyphens and single underscores" in described[tool], described[tool]
     assert "must not be blank" in described[tool], described[tool]
-    assert "reserved for the agents a harness installs" in described[tool], described[tool]
+    assert "are the separator of a scoped tool id" in described[tool], described[tool]
 
 
 @pytest.mark.asyncio

@@ -35,7 +35,6 @@ NV_RAIL = (UI / "components" / "console" / "nv-rail.jsx").read_text(encoding="ut
 MOBILE = (UI / "components" / "console" / "nv-mobile-shell.jsx").read_text(encoding="utf-8")
 KNOWLEDGE = (UI / "components" / "knowledge.jsx").read_text(encoding="utf-8")
 TRIGGERS = (UI / "components" / "triggers.jsx").read_text(encoding="utf-8")
-HARNESSES = (UI / "components" / "harnesses.jsx").read_text(encoding="utf-8")
 ADMIN_USERS = (UI / "components" / "admin_users.jsx").read_text(encoding="utf-8")
 MODEL_PROFILES = (UI / "components" / "model-profiles.jsx").read_text(encoding="utf-8")
 REG_LLM = (UI / "components" / "providers" / "register-llm.jsx").read_text(encoding="utf-8")
@@ -148,7 +147,6 @@ def test_every_owned_list_draws_the_markers_from_the_row() -> None:
         ("workspaces/templates.jsx", TEMPLATES, "SHR_accessMarkers(t.access"),
         ("knowledge.jsx", KNOWLEDGE, "SHR_AccessMarkers access={c.access}"),
         ("triggers.jsx", TRIGGERS, "SHR_AccessMarkers access={trigger.access}"),
-        ("harnesses.jsx", HARNESSES, "SHR_AccessMarkers access={h.access}"),
     ):
         assert needle in src, name + " does not draw its ownership markers from the row"
         # The names go through the shared hook (one batched lookup per set).
@@ -168,7 +166,6 @@ def test_every_owned_detail_header_draws_the_markers() -> None:
         ("workspaces.jsx", WORKSPACES, 'data-testid="workspace-access-markers"'),
         ("knowledge.jsx", KNOWLEDGE, 'data-testid="collection-access-markers"'),
         ("triggers.jsx", TRIGGERS, 'data-testid="trigger-access-markers"'),
-        ("harnesses.jsx", HARNESSES, 'data-testid="harness-access-markers"'),
     ):
         assert needle in src, name + " detail does not draw the ownership markers"
 

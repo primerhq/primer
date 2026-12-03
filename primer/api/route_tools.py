@@ -1331,8 +1331,6 @@ def admin_operation_keys(app: FastAPI) -> frozenset[tuple[str, str]]:
         names = _dependency_names(route)
         for dep in inherited:
             names.update(_dependant_names(get_dependant(path=path, call=dep.dependency)))
-        # Harness writes use _require_admin_for_harness_write for a richer
-        # refusal. It is an admin guard too, with the same naming contract.
         if any("require_admin" in name for name in names):
             keys.update((method, _openapi_path(path)) for method in route.methods or ())
     result = frozenset(keys)

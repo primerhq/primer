@@ -49,7 +49,7 @@ class _World:
         # The stuck/fine leases are release-bound tokens (no storage), so the
         # armed kinds stand in with the base platform contract.
         self.engine = InMemoryClaimEngine(
-            adapters=platform_adapters(ClaimKind.HARNESS, ClaimKind.TRIGGER),
+            adapters=platform_adapters(ClaimKind.TOOL_CALL, ClaimKind.TRIGGER),
             **({} if clock is None else {"clock": clock}),
         )
         self.scheduler = InMemoryScheduler()
@@ -71,11 +71,11 @@ class _World:
                 self.outcomes[lease.entity_id] = "timeout"
                 raise
 
-        self.pool._dispatch = {ClaimKind.HARNESS: releasing, ClaimKind.TRIGGER: releasing}
+        self.pool._dispatch = {ClaimKind.TOOL_CALL: releasing, ClaimKind.TRIGGER: releasing}
 
     async def start(self) -> list:
         await self.scheduler.initialize()
-        for kind, eid in ((ClaimKind.HARNESS, "stuck"), (ClaimKind.TRIGGER, "fine")):
+        for kind, eid in ((ClaimKind.TOOL_CALL, "stuck"), (ClaimKind.TRIGGER, "fine")):
             await self.engine.upsert(kind, eid)
         leases = await self.engine.claim_due(WORKER, max_count=10)
         assert len(leases) == 2
@@ -109,7 +109,7 @@ async def test_a_release_that_hangs_is_abandoned_within_the_bound_and_the_other_
         assert w.pool.metrics_snapshot()["primer_worker_release_timeouts_total"] == 1
         # the unrelated execution's lease really went back; the stuck one's lease is left to expire
         assert not await w.engine.has_lease(ClaimKind.TRIGGER, "fine")
-        assert await w.engine.has_lease(ClaimKind.HARNESS, "stuck")
+        assert await w.engine.has_lease(ClaimKind.TOOL_CALL, "stuck")
     finally:
         for task in list(w.pool._turn_tasks):
             task.cancel()
@@ -273,7 +273,7 @@ async def _stall_scenario(heartbeat: int, after_beat: float) -> None:
 
     w.engine.release = release  # type: ignore[method-assign]
     w.engine.heartbeat = heartbeat_  # type: ignore[method-assign]
-    w.pool._dispatch = {ClaimKind.HARNESS: stuck, ClaimKind.TRIGGER: other}
+    w.pool._dispatch = {ClaimKind.TOOL_CALL: stuck, ClaimKind.TRIGGER: other}
     lapsed: list[datetime] = []
 
     async def watch_other() -> None:

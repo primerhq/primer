@@ -1,8 +1,8 @@
 """Deleting a user hands over what they owned (access-control P6 Task 1).
 
 ``hand_over`` removes the user from the ``access`` block of every owned and grantable row that names them: sole-owned rows go to the heir (the deleting
-admin), co-owned rows keep the others, the user's grants go everywhere, other people's grants on the user's rows stay, a harness's contents follow the
-harness, and the triggers that run as the user are disabled. The route runs it between disabling the account and deleting the row.
+admin), co-owned rows keep the others, the user's grants go everywhere, other people's grants on the user's rows stay, and the triggers that run as the
+user are disabled. The route runs it between disabling the account and deleting the row.
 """
 
 from __future__ import annotations
@@ -24,7 +24,6 @@ from primer.model.agent import Agent
 from primer.model.channel import Channel
 from primer.model.collection import Collection
 from primer.model.graph import Graph
-from primer.model.harness import Harness
 from primer.model.model_profile import ModelProfile
 from primer.model.principal import PrincipalRef
 from primer.model.provider import SqliteConfig
@@ -71,8 +70,6 @@ def _row(model: type, rid: str, access: Access, **extra: Any):
         return Collection(id=rid, description="d", access=access, **extra)
     if model is Trigger:
         return Trigger(id=rid, slug=rid, name=rid, created_at=NOW, config=DelayedTriggerConfig(fire_at=NOW), access=access, **extra)
-    if model is Harness:
-        return Harness(id=rid, slug=rid, name=rid, git_url="https://github.com/x/y", created_at=NOW, access=access, **extra)
     raise AssertionError(model)
 
 
@@ -142,19 +139,6 @@ async def test_grantable_rows_drop_the_use_grant(sp) -> None:
     assert (await profiles.get("p1")).access.grants == {PEER: "read"} and (await profiles.get("p1")).access.owners == []
     assert (await sp.get_storage(WorkspaceProvider).get("wp1")).access.grants == {}
     assert summary["ModelProfile"] == 1 and summary["WorkspaceProvider"] == 1
-
-
-async def test_harness_contents_follow_the_harness(sp) -> None:
-    harness = Harness(id="hns_1", slug="hh", name="h", git_url="https://github.com/x/y", created_at=NOW, access=Access(owners=[GONE], grants={PEER: "read"}))
-    await sp.get_storage(Harness).create(harness)
-    installed = Agent(id="ag-h", description="d", harness_id="hns_1", model={"profile_id": "p--m"}, access=harness.access)
-    await sp.get_storage(Agent).create(installed)
-
-    await hand_over(sp, GONE, HEIR)
-
-    assert (await sp.get_storage(Harness).get("hns_1")).access.owners == [HEIR]
-    after = (await sp.get_storage(Agent).get("ag-h")).access
-    assert after.owners == [HEIR] and after.grants == {PEER: "read"}, "the fan-out reached the installed row; the direct refusal was not bypassed"
 
 
 async def test_default_workspace_becomes_an_ordinary_workspace_of_the_heir(sp) -> None:

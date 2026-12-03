@@ -12,7 +12,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from primer.bus.in_memory import InMemoryEventBus
-from primer.claim.adapters.harnesses import HarnessClaimAdapter
 from primer.claim.adapters.sessions import SessionClaimAdapter
 from primer.claim.adapters.tool_calls import ToolCallClaimAdapter
 from primer.claim.adapters.triggers import TriggerClaimAdapter
@@ -52,10 +51,9 @@ class ClaimEngineFactory:
         so this is always the SAME registry, not a second one. Optional
         (``None`` degrades exactly like the pre-01a068ea default: no
         terminal-error write) so callers that only exercise the
-        harness/trigger adapters don't need one.
+        trigger adapter don't need one.
         """
         from primer.model.workspace_session import WorkspaceSession
-        from primer.model.harness import Harness
         from primer.model.tool_call_task import ToolCallTask
         from primer.model.trigger import Trigger
 
@@ -64,9 +62,6 @@ class ClaimEngineFactory:
                 session_storage=storage_provider.get_storage(WorkspaceSession),
                 workspace_registry=workspace_registry,
                 event_bus=event_bus,
-            ),
-            ClaimKind.HARNESS: HarnessClaimAdapter(
-                harness_storage=storage_provider.get_storage(Harness),
             ),
             ClaimKind.TRIGGER: TriggerClaimAdapter(
                 storage=storage_provider.get_storage(Trigger),
