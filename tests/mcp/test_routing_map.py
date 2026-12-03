@@ -36,7 +36,7 @@ def _tool(toolset_id: str, name: str) -> Tool:
 
 
 @pytest.mark.asyncio
-async def test_routing_map_resolves_harness_deployed_toolset_with_dunder_id(
+async def test_routing_map_resolves_deployed_toolset_with_dunder_id(
     fake_storage_provider,
 ) -> None:
     """A toolset id containing ``__`` resolves exactly.
