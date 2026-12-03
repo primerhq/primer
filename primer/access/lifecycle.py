@@ -94,10 +94,10 @@ def _without(access: Access, user_id: str, heir_id: str | None, *, owned: bool) 
 
 
 async def _rewrite(storage: Any, row_id: str, user_id: str, heir_id: str | None, *, owned: bool) -> Any | None:
-    """Remove the user from one row, guarded on the ``access`` rev; ``None`` when the row needed no change (or is managed by a harness)."""
+    """Remove the user from one row, guarded on the ``access`` rev; ``None`` when the row needed no change."""
     for _ in range(_ATTEMPTS):
         row = await storage.get(row_id)
-        if row is None or (owned and getattr(row, "harness_id", None)):
+        if row is None:
             return None
         new = _without(row.access, user_id, heir_id, owned=owned)
         if new is None:

@@ -252,7 +252,6 @@ async def test_fanin_fires_after_all_workers_complete() -> None:
             _StaticEdge(from_node="join", to_node="end"),
         ],
         max_iterations=10,
-        harness_id=None,
     )
     llm = _FakeLLM()
     executor, _thread, _ts = await _build_executor(graph=graph, llm=llm)

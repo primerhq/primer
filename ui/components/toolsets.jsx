@@ -1171,7 +1171,6 @@ function TS_DetailActions({ onInvalidate, onDelete, onBack, onShare }) {
 function TS_ConfigTab({ ts, pushToast }) {
   const hl = window.primerVendor?.highlightJson;
   const transport = _tsTransport(ts);
-  const isManaged = !!ts?.harness_id;
   const pretty = React.useMemo(() => JSON.stringify(ts, null, 2), [ts]);
   const [editing, setEditing] = React.useState(false);
 
@@ -1189,19 +1188,11 @@ function TS_ConfigTab({ ts, pushToast }) {
     <div style={{ padding: 14 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10, gap: 10 }}>
         <div className="muted text-sm">
-          {isManaged ? (
-            <>Managed by harness <span className="mono">{ts.harness_id}</span>. It cannot be edited here.</>
-          ) : (
-            <>
-              PUT-replace edit via the form. Provider <span className="mono">{ts?.provider || ""}</span>
-              {transport && <> · transport <span className="mono">{transport}</span></>}
-            </>
-          )}
+          PUT-replace edit via the form. Provider <span className="mono">{ts?.provider || ""}</span>
+          {transport && <> · transport <span className="mono">{transport}</span></>}
         </div>
         <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
-          {!isManaged && (
-            <Btn size="sm" icon="edit" kind="secondary" onClick={() => setEditing(true)}>Edit</Btn>
-          )}
+          <Btn size="sm" icon="edit" kind="secondary" onClick={() => setEditing(true)}>Edit</Btn>
         </div>
       </div>
       {ts?.provider === "mcp" && (transport === "http" || transport === "sse") ? (

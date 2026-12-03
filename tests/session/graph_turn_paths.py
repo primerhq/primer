@@ -73,7 +73,7 @@ def fanout(on_failure: str = "fail_fast", *, end_template: str | None = "{{ node
             end,
         ],
         edges=[_StaticEdge(from_node="begin", to_node="fan"), _StaticEdge(from_node="worker", to_node="agg"), _StaticEdge(from_node="agg", to_node="end")],
-        max_iterations=max_iterations, harness_id=None,
+        max_iterations=max_iterations,
     )
 
 
@@ -83,7 +83,7 @@ def one_worker(*, end_template: str | None = "{{ nodes.worker.text }}", max_iter
         id="g-paths", description="one worker",
         nodes=[_BeginNode(id="begin"), _AgentNodeRef(id="worker", agent_id="x", input_template="go"), end],
         edges=[_StaticEdge(from_node="begin", to_node="worker"), _StaticEdge(from_node="worker", to_node="end")],
-        max_iterations=max_iterations, harness_id=None,
+        max_iterations=max_iterations,
     )
 
 

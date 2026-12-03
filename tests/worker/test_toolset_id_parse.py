@@ -1,7 +1,7 @@
 """Toolset-id extraction from scoped tool ids.
 
-Regression for the ``__`` overload bug: harness rewrites agent tool refs to
-3-segment resolved ids ``slug__template__tool``. The toolset row id is the
+Regression for the ``__`` overload bug: a scoped tool id can be three segments,
+``slug__template__tool``. The toolset row id is the
 full ``slug__template`` (everything before the LAST ``__``), not ``slug``.
 """
 
@@ -10,7 +10,7 @@ from __future__ import annotations
 from primer.worker.pool import _toolset_ids_from_scoped
 
 
-def test_three_segment_harness_id_keeps_full_toolset_id():
+def test_three_segment_id_keeps_full_toolset_id():
     assert _toolset_ids_from_scoped(["acme__assistant__search"]) == ["acme__assistant"]
 
 

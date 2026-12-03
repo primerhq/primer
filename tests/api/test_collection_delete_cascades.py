@@ -249,21 +249,6 @@ async def test_a_collection_without_search_is_deleted_without_asking_any_vector_
 
 
 @pytest.mark.asyncio
-async def test_a_harness_managed_collection_is_refused_and_nothing_is_cascaded(client, provider, vectors):
-    """The managed-by guard runs first, so a refused delete must not have emptied the collection on its way."""
-    managed = Collection(id="owned", description="owned by a harness", harness_id="hns_x")
-    await provider.get_storage(Collection).create(managed)
-    await DocumentService(provider).upsert(collection_id="owned", path="a.md", content="keep me")
-
-    resp = await client.delete("/v1/collections/owned")
-
-    assert resp.status_code in (403, 409), resp.text
-    assert await provider.get_storage(Collection).get("owned") is not None
-    assert [d.path for d in await _documents_of(provider, "owned")] == ["a.md"]
-    assert await _content_rows(provider, "owned", ["a.md"]) == ["a.md"]
-
-
-@pytest.mark.asyncio
 async def test_a_system_collection_cannot_be_deleted_and_nothing_is_cascaded(client, provider, vectors):
     """The model promises a system collection is read-only through every path; the generic delete was the one that did not keep it
     (RUN: 204), and with the cascade it would now also have emptied it. It is regenerated from platform state, not edited by hand."""

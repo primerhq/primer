@@ -10,7 +10,7 @@ A graph is a stored workflow: nodes that run agents, tools or other graphs, join
 You write a graph with the graph tools ([create and edit a graph](graphs/create-and-edit)) and run it in a session ([run a graph](graphs/run-a-graph)).
 
 ## Concepts
-- A `Graph` row holds `id`, `description`, `nodes`, `edges`, `max_iterations`, `on_max_iterations`, `default_priority` and `harness_id`. There is no entry field and no sink field: a run starts at the one `begin` node and stops at an `end` node.
+- A `Graph` row holds `id`, `description`, `nodes`, `edges`, `max_iterations`, `on_max_iterations` and `default_priority`. There is no entry field and no sink field: a run starts at the one `begin` node and stops at an `end` node.
 - `default_priority` is a JSON integer from 0 to 1,000,000 inclusive, default 0. Scheduled and delayed triggers use the graph's value for a fresh graph session. Webhook and channel triggers use it only when their saved configuration is noninteractive at fire time. Interactive fires select 0. A nonzero default starts its fresh session at that urgency.
 - The graph builder keeps the stored priority when you edit steps or edges. The JSON editor includes it in the exported spec. Saving a replacement spec that omits `default_priority` resets it to 0.
 - A run moves in steps (supersteps). Each step runs every ready node at once. When a node finishes, its output joins the run's context, and the edges out of it pick the nodes that run in the next step. `iteration` counts the steps: `begin` runs at 0, so the first node after it runs at 1.
@@ -60,7 +60,6 @@ The rest is checked only when a session binds the graph: at least one node, exac
 - Agent nodes do not auto-compact. A node keeps its own history across the passes of a loop and sends it whole every pass. Bound loops with `max_iterations` and keep tool output short.
 - An agent node that stops at its agent's `max_tool_turns` fails the run with `tool_turn_cap`.
 - A save does not check that an `agent_id`, `graph_id` or `tool_id` exists. A missing one fails the run when its node runs.
-- A graph whose `harness_id` is set belongs to a harness: the graph tools refuse to change it.
 
 ## Related
 [create and edit a graph](graphs/create-and-edit), [run a graph](graphs/run-a-graph), [what an agent is](agents/what-an-agent-is).

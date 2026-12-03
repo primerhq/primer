@@ -74,7 +74,7 @@ FULL = {
     "compaction_prune_total_threshold": 30_000,
     "allow_external_tools": True, "use_workspace_instructions": False,
     "response_format": {"type": "object", "properties": {"verdict": {"type": "string"}}, "required": ["verdict"]},
-    "tts_voice": "alloy", "reasoning_only_retries": 1, "max_turn_seconds": 3600, "turn_continuation_steps": 3, "harness_id": None,
+    "tts_voice": "alloy", "reasoning_only_retries": 1, "max_turn_seconds": 3600, "turn_continuation_steps": 3,
 }
 # An agent row that keeps every default of the model.
 DEFAULTS = {
@@ -82,12 +82,10 @@ DEFAULTS = {
     "max_output_tokens": None, "tools": [], "system_prompt": [], "compaction_prompt": [], "compaction_tool_access": False,
     "compaction_trigger_ratio": None, "compaction_prune_per_output_tokens": None, "compaction_prune_total_threshold": None,
     "allow_external_tools": False, "use_workspace_instructions": True, "response_format": None, "tts_voice": None,
-    "reasoning_only_retries": 2, "max_turn_seconds": None, "turn_continuation_steps": 0, "harness_id": None,
+    "reasoning_only_retries": 2, "max_turn_seconds": None, "turn_continuation_steps": 0,
 }
-# A row a harness manages: the form shows a locked summary instead of inputs.
-MANAGED = {**FULL, "harness_id": "h1"}
-# What an edit of FULL that changes nothing sends (the form does not send harness_id).
-FULL_SENT = {k: v for k, v in FULL.items() if k != "harness_id"}
+# What an edit of FULL that changes nothing sends (the form sends every field of the row).
+FULL_SENT = dict(FULL)
 
 _FILES = (
     "foundation/escape-stack.js", "foundation/use-mutation.js", "components/shared/form-field.jsx", "components/shared/share-dialog.jsx",

@@ -3,8 +3,7 @@ collections read-only (access spec 6.2 and 9, P3 decisions 4 and 5).
 
 The backend owns the sharing: every row carries ``access``,
 ``GET /v1/{plural}/{id}/access`` answers ``{owners, grants, public,
-public_tools, rev, your_level}``, a direct share of a harness-installed row
-answers 409 code harness_managed, and a read-level save answers 403 code
+public_tools, rev, your_level}``, and a read-level save answers 403 code
 access_denied. This file pins the CONSOLE side against that contract:
 
 * ``ui/components/knowledge.jsx``: the collection detail is a shareable
@@ -19,12 +18,9 @@ access_denied. This file pins the CONSOLE side against that contract:
 * ``ui/components/triggers.jsx``: the trigger detail surface draws the
   Share button, subscribes to the share seam and opens the dialog with its
   plural.
-* ``ui/foundation/api.js``: a 409/403 with code ``harness_managed`` renders
-  through ``readRefusal`` with a human sentence.
-
 The JSX wiring is source-checked against the real lines (the house style of
-tests/ui/test_workspace_sharing_ui.py); the two pure decisions (the level
-gates, the refusal sentence) run in MiniRacer against the real source.
+tests/ui/test_workspace_sharing_ui.py); the pure decisions (the level gates)
+run in MiniRacer against the real source.
 """
 
 from __future__ import annotations
@@ -43,7 +39,6 @@ INDEX = (UI / "index.html").read_text(encoding="utf-8")
 KNOWLEDGE_SRC = (UI / "components" / "knowledge.jsx").read_text(encoding="utf-8")
 TRIGGERS_SRC = (UI / "components" / "triggers.jsx").read_text(encoding="utf-8")
 KNOWLEDGE_PATH = UI / "components" / "knowledge.jsx"
-API_PATH = UI / "foundation" / "api.js"
 
 _OPEN_CONTEXTS: list = []
 
@@ -190,30 +185,3 @@ def test_the_document_writes_are_drawn_but_disabled() -> None:
     assert RO_NOTE in KNOWLEDGE_SRC or "KN_RO_NOTE" in KNOWLEDGE_SRC
 
 
-# ===========================================================================
-# The 409 answer (api.js)
-# ===========================================================================
-
-
-def test_harness_managed_reads_as_a_human_sentence() -> None:
-    """readRefusal against the REAL ui/foundation/api.js (loaded raw, as
-    ui/index.html loads it first): with the server's own words it says
-    them; bare (code only) it falls back to the harness_managed sentence,
-    not the code or the HTTP title. A regression in _BARE_SENTENCES fails
-    here, not in a stand-in copy."""
-    ctx = _mini_ctx(API_PATH.read_text(encoding="utf-8"))
-
-    def refusal(spec: str) -> dict:
-        return json.loads(
-            ctx.eval("JSON.stringify(window.primerApi.readRefusal(" + spec + "))")
-        )
-
-    with_words = refusal(
-        '{status: 409, detail: "this row is managed by harness h-1",'
-        " envelope: {extensions: {code: 'harness_managed'}}}"
-    )
-    assert with_words["code"] == "harness_managed"
-    assert with_words["message"] == "this row is managed by harness h-1"
-
-    bare = refusal("{status: 409, envelope: {extensions: {code: 'harness_managed'}}}")
-    assert bare["message"] == "This is shared through its harness; share the harness instead."

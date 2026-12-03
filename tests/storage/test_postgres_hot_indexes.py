@@ -39,7 +39,7 @@ def test_registry_declares_the_hot_tables():
     assert set(_HOT_FIELD_INDEXES) == {
         "apitoken", "sessions", "channel", "useridentity",
         "webhookdelivery", "toolapprovalrecord", "artifactlocation", "document",
-        "agent", "graph", "toolset", "workspacetemplate", "workspace", "externaltoolcall", "collection", "trigger", "harness",
+        "agent", "graph", "toolset", "workspacetemplate", "workspace", "externaltoolcall", "collection", "trigger",
         "modelprofile", "workspaceprovider", "channelprovider", "semanticsearchprovider", "embeddingprovider", "crossencoderprovider", "llmprovider",
         "user", "subscription",
         "toolcalltask", "sessioncreationintent",

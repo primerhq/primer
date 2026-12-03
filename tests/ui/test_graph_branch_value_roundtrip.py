@@ -497,14 +497,10 @@ def test_deleting_a_branch_does_not_hand_its_half_typed_text_to_the_branch_that_
     assert branches[0]["conditions"][0]["value"] == {"a": 1}, "the stored value of the remaining branch is untouched"
 
 
-def test_a_read_only_builder_does_not_point_the_boxes_at_a_help_line_it_does_not_draw(builder) -> None:
-    spec = {**_spec(), "harness_id": "managed"}                                    # a managed graph opens read-only
-    _open(builder, spec)
-    described = json.loads(builder.eval("JSON.stringify(boxes().map(function (b) { return b.props['aria-describedby'] || null; }))"))
-    assert described and all(d is None for d in described), described
+def test_a_builder_points_the_boxes_at_their_help_line(builder) -> None:
     _open(builder, _spec())
-    editable = json.loads(builder.eval("JSON.stringify(boxes().map(function (b) { return b.props['aria-describedby'] || null; }))"))
-    assert editable and all(editable), "an editable builder describes each box by its help line"
+    described = json.loads(builder.eval("JSON.stringify(boxes().map(function (b) { return b.props['aria-describedby'] || null; }))"))
+    assert described and all(described), "the builder describes each box by its help line"
 
 
 def test_a_help_line_says_what_the_box_takes(builder) -> None:

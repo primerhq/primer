@@ -85,7 +85,7 @@ def test_worked_definitions_validate_as_real_models_and_graphs_are_runnable(path
             entity = Agent.model_validate(call["arguments"]["entity"])
             assert entity.model.profile_id == "team-profile"
             assert entity.tools == ["system__wiki_read"]
-            assert entity.max_tool_turns == 8 and entity.harness_id is None
+            assert entity.max_tool_turns == 8
         if _name(call) in {"create_graph", "update_graph"}:
             graph = Graph.model_validate(call["arguments"]["entity"])
             graph.assert_runnable()

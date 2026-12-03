@@ -1,13 +1,10 @@
-"""The system CRUD tools carry the guards the REST routers carry (task 01a111d1, D5 phase 1: managed, reserved, references, cache).
+"""The system CRUD tools carry the guards the REST routers carry (task 01a111d1, D5 phase 1: reserved, references, cache).
 
 ``make_crud_router`` gives every REST router declarative guards; the system toolset's generic ``create_/update_/delete_<entity>``
 tools re-implemented the six verbs with none of them (the audit behind this file, reproduced on a real sqlite store through the
-real toolset). Through a tool an agent could create, edit and delete harness-managed rows, create and delete the reserved
-bootstrap providers, and delete a model profile that agents still use. This pins the same behaviour as REST for each:
+real toolset). Through a tool an agent could create and delete the reserved bootstrap providers, and delete a model profile that
+agents still use. This pins the same behaviour as REST for each:
 
-* **managed rows** (agent, graph, collection, model_profile, toolset): a body that sets ``harness_id`` is refused on create; an update or a
-  delete of a row that has one is refused (REST 422 / 409 / 409), and so is SETTING it on an unmanaged row (stricter than REST,
-  which only looks at the stored row; a tool must not claim a row for a harness);
 * **reserved ids**: creating a reserved id is a conflict, deleting one is forbidden even when no row exists (REST 409 / 403),
   updating one stays allowed (REST allows it): embedding ``huggingface``, cross-encoder ``huggingface-ce``, semantic search
   ``lance``, the toolset scopes ``external`` / ``workspace`` / ``workspace_ext`` (create only), the default artifact provider
@@ -105,64 +102,7 @@ MANAGED_KINDS = {
 
 
 @pytest.mark.parametrize("kind", sorted(MANAGED_KINDS))
-class TestHarnessManagedRowsAreNotWritableThroughATool:
-    @pytest.mark.asyncio
-    async def test_a_body_that_sets_harness_id_is_refused_on_create(self, world, kind) -> None:
-        sp, toolset, _ = world
-        model, body, entity_id = MANAGED_KINDS[kind]
-
-        is_error, answer = await _call(toolset, f"create_{kind}", entity={**body(), "harness_id": "hns_x"})
-
-        assert is_error and answer["type"] == "bad-request"
-        assert await sp.get_storage(model).get(entity_id) is None, "a managed row was created through a tool"
-
-    @pytest.mark.asyncio
-    async def test_a_managed_row_cannot_be_updated(self, world, kind) -> None:
-        sp, toolset, _ = world
-        model, body, entity_id = MANAGED_KINDS[kind]
-        await sp.get_storage(model).create(model.model_validate({**body(), "harness_id": "hns_x"}))
-        _, served = await _call(toolset, f"get_{kind}", id=entity_id)
-
-        is_error, answer = await _call(toolset, f"update_{kind}", id=entity_id, entity=served)
-
-        assert is_error and answer["type"] == "conflict"
-
-    @pytest.mark.asyncio
-    async def test_a_managed_row_cannot_be_released_by_an_update_that_omits_harness_id(self, world, kind) -> None:
-        sp, toolset, _ = world
-        model, body, entity_id = MANAGED_KINDS[kind]
-        await sp.get_storage(model).create(model.model_validate({**body(), "harness_id": "hns_x"}))
-        _, served = await _call(toolset, f"get_{kind}", id=entity_id)
-        without_owner = {key: value for key, value in served.items() if key != "harness_id"}
-
-        is_error, answer = await _call(toolset, f"update_{kind}", id=entity_id, entity=without_owner)
-
-        assert is_error and answer["type"] == "conflict"
-        assert (await sp.get_storage(model).get(entity_id)).harness_id == "hns_x", "an update released a managed row"
-
-    @pytest.mark.asyncio
-    async def test_a_managed_row_cannot_be_deleted(self, world, kind) -> None:
-        sp, toolset, _ = world
-        model, body, entity_id = MANAGED_KINDS[kind]
-        await sp.get_storage(model).create(model.model_validate({**body(), "harness_id": "hns_x"}))
-
-        is_error, answer = await _call(toolset, f"delete_{kind}", id=entity_id)
-
-        assert is_error and answer["type"] == "conflict"
-        assert await sp.get_storage(model).get(entity_id) is not None
-
-    @pytest.mark.asyncio
-    async def test_harness_id_cannot_be_set_on_an_unmanaged_row_by_an_update(self, world, kind) -> None:
-        sp, toolset, _ = world
-        model, body, entity_id = MANAGED_KINDS[kind]
-        await sp.get_storage(model).create(model.model_validate(body()))
-        _, served = await _call(toolset, f"get_{kind}", id=entity_id)
-
-        is_error, answer = await _call(toolset, f"update_{kind}", id=entity_id, entity={**served, "harness_id": "hns_x"})
-
-        assert is_error and answer["type"] in ("bad-request", "conflict")
-        assert (await sp.get_storage(model).get(entity_id)).harness_id is None
-
+class TestUnmanagedRowsPassThroughTheTools:
     @pytest.mark.asyncio
     async def test_an_unmanaged_row_is_created_updated_and_deleted_as_before(self, world, kind) -> None:
         sp, toolset, _ = world
@@ -245,7 +185,7 @@ class TestReservedIds:
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
         "builtin",
-        ["system", "workspaces", "misc", "web", "harness", "trigger", "collections", "crud"],
+        ["system", "workspaces", "misc", "web", "trigger", "collections", "crud"],
     )
     async def test_a_toolset_cannot_take_a_built_in_toolset_id(self, world, builtin) -> None:
         """The registry answers these ids from its own providers before it reads storage, so a stored row under one is a ghost

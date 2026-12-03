@@ -207,14 +207,6 @@ class ModelProfile(Grantable, Describeable):
             "member's own config applies to the calls that member serves."
         ),
     )
-    harness_id: str | None = Field(
-        default=None,
-        description=(
-            "Set when this row is managed by a harness; direct CRUD is then "
-            "rejected with 409 and the row changes only by re-running the "
-            "harness."
-        ),
-    )
 
     @model_validator(mode="after")
     def _check_kind_shape(self) -> "ModelProfile":

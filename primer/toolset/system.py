@@ -451,13 +451,10 @@ def build_system_toolset(
     from primer.model.providers.vector import ssp_save_violation
 
     guards_by_label: dict[str, CrudGuards] = {
-        # harness-managed rows (REST ``managed_by_field="harness_id"``)
         "agent": AGENT_GUARDS,
         "graph": GRAPH_GUARDS,
-        "collection": CrudGuards(kind="collection", managed_by_field="harness_id"),
         "model_profile": CrudGuards(
             kind="model_profile",
-            managed_by_field="harness_id",
             references=(
                 ToolReference("agent", Agent, "model.profile_id"),
                 ToolReference("model_profile (aggregate member)", ModelProfile, "members", op=Op.CONTAINS),

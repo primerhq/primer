@@ -80,7 +80,7 @@ The default preview withholds prompt text and description. A permitted approver 
 
 ## Steps
 
-1. Create the definition through [`system__create_agent`](reference/tools/system/create_agent). While the gate it ships is enabled (it seeds disabled), the turn parks until a person approves; do not retry. After approval, the stored row must carry your user id as owner. `harness_id` must be unset; managed rows are changed through their harness.
+1. Create the definition through [`system__create_agent`](reference/tools/system/create_agent). While the gate it ships is enabled (it seeds disabled), the turn parks until a person approves; do not retry. After approval, the stored row must carry your user id as owner.
 
 ```json
 {"tool": "system__create_agent", "arguments": {"entity": {"id": "w7-agent", "description": "Answer a bounded review task", "model": {"profile_id": "team-profile"}, "tools": ["system__wiki_read"], "system_prompt": ["Answer the supplied task concisely. Read the wiki before using platform capabilities."], "max_tool_turns": 8, "max_output_tokens": 1024}}}
@@ -142,7 +142,7 @@ The invocation must return a real answer for the supplied prompt. A subagent sha
 | not-found | the row or reference is absent or unreadable; reread the id and sharing, without probing private rows |
 | forbidden | the caller lacks the role, access or profile/toolset use; ask an owner or administrator |
 | validation-error | inspect the named field; verify profile use, nonblank description, id and scoped grants before a new intentional write |
-| conflict | duplicate id, harness-managed row, or `in_use_by` references block the write; keep the existing row or remove intended references first |
+| conflict | duplicate id or `in_use_by` references block the write; keep the existing row or remove intended references first |
 | tool-turn-cap | the invoked agent hit its tool-round cap; `partial_output` is diagnostic, not a completed answer |
 | provider-error or bad-request | provider/stream failure or invocation-depth limit; stop and report the named cause; do not label an empty output successful |
 

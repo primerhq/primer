@@ -35,12 +35,11 @@ An agent row is created and edited through the `crud` and `system` agent tools, 
 - `use_workspace_instructions` - whether the agent reads the workspace's `agents.md` instructions; default `true`.
 - `response_format` - a JSON schema the final message must match; the session's persistent response format beats the agent's.
 - `tts_voice` - the voice spoken TTS uses for the final message.
-- `harness_id` - set only by a harness install. A non-null row is managed: public CRUD cannot create with it set or modify it.
 - `access` - the row's ownership and sharing: `owners` (user ids), `grants` (user id to `read` or `full`), `public` (read for every full user) and the derived `members` tokens the list queries filter on. It is not writable in a create or update body: only the access sub-resource changes it, `GET /v1/agents/{entity_id}/access` to read it and `PUT /v1/agents/{entity_id}/access` (owners only) to change it. A caller with no access reads the row as a `not-found`; a caller below the needed level gets a `403` `access_denied`.
 
 ### The create checks
 
-A create refusing one of the checks answers a `validation-error` that names the field: `agent_id_invalid` at `id`, `agent_description_blank` at `description`, `model_profile_not_found` at `model.profile_id`, `toolset_not_found` at `tools` (every missing toolset named once). A body that sets `harness_id` is refused with `managed_field_set`. A duplicate id is a `conflict`.
+A create refusing one of the checks answers a `validation-error` that names the field: `agent_id_invalid` at `id`, `agent_description_blank` at `description`, `model_profile_not_found` at `model.profile_id`, `toolset_not_found` at `tools` (every missing toolset named once). A duplicate id is a `conflict`.
 
 ### The update is a replace
 
@@ -141,7 +140,6 @@ Reference: [`system__find_agents`](reference/tools/system/find_agents).
 - A tool id naming the `canvas` toolset resolves while the canvas setting `agent_tools_enabled` is on, which it is by default now that the canvas panel ships; switched off, a `canvas` grant is refused like a toolset that does not exist.
 - Deleting an agent that a graph agent node, an open session or a trigger subscription still targets is refused with `type=conflict` and the `in_use_by` list. Detach them first.
 - Deleting the seeded `operator` or `builder` marks the install as not set up: admins see the Finish setup screen from their next page load and every other user waits on a setup screen until the agent is back. `POST /v1/setup/seed` (or the next boot) re-seeds.
-- A `harness_id` row is managed by its harness: create with `harness_id` set is refused (`managed_field_set`), and update and delete are refused with `managed_entity`. Sync the harness instead of editing the row.
 
 ## Related
 

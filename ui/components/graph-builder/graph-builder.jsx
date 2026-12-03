@@ -1,4 +1,4 @@
-/* global React, Btn, Banner, GB_reducer, GB_stripAll, GB_validate, GB_api, GB_Canvas,
+/* global React, Btn, GB_reducer, GB_stripAll, GB_validate, GB_api, GB_Canvas,
    GB_Outline, GB_Inspector, GB_AddStepPalette, GB_ReadinessChip, GB_ReadinessPopover,
    GB_DryRunDrawer, GB_Starters, GB_makeNode, GB_applyImport, GR_ImportSpecModal, GR_stripCoords */
 // GB_Builder - the graph builder shell. Owns the draft (same staged-local +
@@ -55,8 +55,6 @@ function GB_Builder(props) {
   const { useResource, useMutation } = window.primerApi;
   const { navigate } = window.primerApi.useRouter();
 
-  const readOnly = !!(loaded && loaded.harness_id);
-
   const seed = useMemo(() => ({
     ...(loaded || {}),
     nodes: ((loaded || {}).nodes || []).map((n) => ({ ...n })),
@@ -97,14 +95,13 @@ function GB_Builder(props) {
   // fall through to the reducer's default branch and silently do nothing.
   // Undo bookkeeping therefore happens here, around a plain action dispatch.
   const dispatch = useCallback((action) => {
-    if (readOnly) return;
     const prev = draftRef.current;
     if (action && action.type !== "SET_DRAFT" && GB_reducer(prev, action) !== prev) {
       undoRef.current = [...undoRef.current.slice(-49), prev];
       redoRef.current = [];
     }
     rawDispatch(action);
-  }, [readOnly]);
+  }, []);
 
   useEffect(() => { rawDispatch({ type: "SET_DRAFT", draft: seed }); undoRef.current = []; redoRef.current = []; }, [seed]);
 
@@ -146,8 +143,7 @@ function GB_Builder(props) {
       // Cmd-K that the shell's command palette will take (UI-M15).
       const t = e.target;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
-      // A harness-managed builder (readOnly) drops staged edits silently (dispatch is a no-op), so a palette whose picks go nowhere must not open: the shortcut does nothing there, as the outline's add button is already hidden.
-      if (!readOnly && mod && e.key.toLowerCase() === "k") { e.preventDefault(); setPaletteAfter(selectedId || null); }
+      if (mod && e.key.toLowerCase() === "k") { e.preventDefault(); setPaletteAfter(selectedId || null); }
       if (mod && e.key.toLowerCase() === "z" && !e.shiftKey && undoRef.current.length) {
         e.preventDefault();
         undo();
@@ -165,7 +161,7 @@ function GB_Builder(props) {
     // palette (nv-palette returns on ev.defaultPrevented).
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [selectedId, undo, readOnly]);
+  }, [selectedId, undo]);
 
   const dirty = useMemo(
     () => JSON.stringify(GB_stripAll(draft)) !== JSON.stringify(GB_stripAll(seed)),
@@ -211,12 +207,12 @@ function GB_Builder(props) {
   }, [validation]);
 
   const hasJsonError = Object.keys(jsonErrors).some((k) => jsonErrors[k]);
-  const canSave = dirty && !validation.blocking.length && !hasJsonError && !readOnly;
+  const canSave = dirty && !validation.blocking.length && !hasJsonError;
   const canRun = !validation.blocking.length && !validation.runnable.length;
 
   // Send an explicit body rather than spreading the draft. The draft is seeded
   // from the GET response, so a spread would PUT server-managed fields
-  // (created_at / updated_at / harness_id ...) straight back and the write is
+  // (created_at / updated_at ...) straight back and the write is
   // rejected. Mirrors the previous editor's whitelist, plus the two graph-level
   // fields this builder can edit.
   const buildSaveBody = () => ({
@@ -351,37 +347,31 @@ function GB_Builder(props) {
         </div>
 
         <div className="row" style={{ marginLeft: "auto", gap: 8, alignItems: "center" }}>
-          {!readOnly ? (
-            <GB_ReadinessChip
-              validation={validation}
-              serverIssues={serverIssues}
-              open={readyOpen}
-              onToggle={() => setReadyOpen(!readyOpen)}
-            />
-          ) : null}
+          <GB_ReadinessChip
+            validation={validation}
+            serverIssues={serverIssues}
+            open={readyOpen}
+            onToggle={() => setReadyOpen(!readyOpen)}
+          />
           <Btn size="sm" kind="ghost" onClick={openDryRun}>Dry run</Btn>
           <Btn size="sm" kind="ghost" data-testid="gb-json-tab" onClick={() => setImportOpen(true)}>JSON</Btn>
-          {!readOnly ? (
-            <Btn
-              size="sm"
-              kind="ghost"
-              data-testid="gb-discard"
-              disabled={!dirty || save.loading}
-              onClick={discard}
-            >
-              Discard
-            </Btn>
-          ) : null}
-          {!readOnly ? (
-            <Btn
-              size="sm"
-              data-testid="gb-save"
-              disabled={!canSave || save.loading}
-              onClick={() => save.mutate()}
-            >
-              {save.loading ? "Saving…" : "Save draft"}
-            </Btn>
-          ) : null}
+          <Btn
+            size="sm"
+            kind="ghost"
+            data-testid="gb-discard"
+            disabled={!dirty || save.loading}
+            onClick={discard}
+          >
+            Discard
+          </Btn>
+          <Btn
+            size="sm"
+            data-testid="gb-save"
+            disabled={!canSave || save.loading}
+            onClick={() => save.mutate()}
+          >
+            {save.loading ? "Saving…" : "Save draft"}
+          </Btn>
         </div>
 
         {readyOpen ? (
@@ -396,13 +386,7 @@ function GB_Builder(props) {
         ) : null}
       </div>
 
-      {readOnly ? (
-        <Banner kind="warning">
-          managed by harness <span className="mono">{loaded.harness_id}</span> - direct edits are blocked.
-        </Banner>
-      ) : null}
-
-      {isEmpty && !readOnly ? (
+      {isEmpty ? (
         <GB_Starters
           tools={tools}
           catalogue={catalogue}
@@ -436,25 +420,23 @@ function GB_Builder(props) {
                 runStates={statusTint}
               />
             </div>
-            {!readOnly ? (
-              <div className="col" style={{ gap: 6, marginTop: "auto", padding: 10, borderTop: "1px solid var(--border)" }}>
-                <button
-                  type="button"
-                  data-testid="gb-outline-add"
-                  onClick={() => setPaletteAfter(selectedId || null)}
-                  style={{
-                    display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: 8,
-                    borderRadius: 9, background: "var(--bg-2)", border: "1px dashed var(--border-strong)",
-                    color: "var(--text-2)", fontSize: "var(--fs-12)", cursor: "pointer", width: "100%",
-                  }}
-                >
-                  + Add a step <span className="mono" style={{ fontSize: 11, color: "var(--text-3)" }}>⌘K</span>
-                </button>
-                <div className="muted" style={{ fontSize: 11, padding: "0 2px 2px" }}>
-                  Every step is created finished - pick what it should do first, and it gets a real name.
-                </div>
+            <div className="col" style={{ gap: 6, marginTop: "auto", padding: 10, borderTop: "1px solid var(--border)" }}>
+              <button
+                type="button"
+                data-testid="gb-outline-add"
+                onClick={() => setPaletteAfter(selectedId || null)}
+                style={{
+                  display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: 8,
+                  borderRadius: 9, background: "var(--bg-2)", border: "1px dashed var(--border-strong)",
+                  color: "var(--text-2)", fontSize: "var(--fs-12)", cursor: "pointer", width: "100%",
+                }}
+              >
+                + Add a step <span className="mono" style={{ fontSize: 11, color: "var(--text-3)" }}>⌘K</span>
+              </button>
+              <div className="muted" style={{ fontSize: 11, padding: "0 2px 2px" }}>
+                Every step is created finished - pick what it should do first, and it gets a real name.
               </div>
-            ) : null}
+            </div>
           </div>
 
           {/* Canvas */}
@@ -478,18 +460,16 @@ function GB_Builder(props) {
                 if (nodeId) setSelectedId(nodeId);
               }}
             />
-            {!readOnly ? (
-              <div className="row" style={{ position: "absolute", left: 12, bottom: 12, gap: 6 }}>
-                <Btn
-                  size="sm"
-                  kind={addEdgeMode ? "primary" : "ghost"}
-                  onClick={() => setAddEdgeMode(addEdgeMode ? null : {})}
-                >
-                  {addEdgeMode ? "Connecting… (click a step, then another)" : "Connect steps"}
-                </Btn>
-                <Btn size="sm" kind="ghost" data-testid="gb-tidy" onClick={() => { dispatch({ type: "AUTO_LAYOUT" }); setLayoutNonce((n) => n + 1); }}>Tidy up</Btn>
-              </div>
-            ) : null}
+            <div className="row" style={{ position: "absolute", left: 12, bottom: 12, gap: 6 }}>
+              <Btn
+                size="sm"
+                kind={addEdgeMode ? "primary" : "ghost"}
+                onClick={() => setAddEdgeMode(addEdgeMode ? null : {})}
+              >
+                {addEdgeMode ? "Connecting… (click a step, then another)" : "Connect steps"}
+              </Btn>
+              <Btn size="sm" kind="ghost" data-testid="gb-tidy" onClick={() => { dispatch({ type: "AUTO_LAYOUT" }); setLayoutNonce((n) => n + 1); }}>Tidy up</Btn>
+            </div>
           </div>
 
           {/* Inspector */}
@@ -501,7 +481,6 @@ function GB_Builder(props) {
               dispatch={dispatch}
               tools={tools}
               catalogue={inspectorCatalogue}
-              readOnly={readOnly}
               problems={selectedId ? problemsByNode[selectedId] : null}
               onSelectNode={(id) => { setSelectedId(id); setSelectedEdge(null); }}
               onJsonError={(key, err) => setJsonErrors((s) => ({ ...s, [key]: err }))}

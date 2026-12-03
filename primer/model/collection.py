@@ -114,10 +114,6 @@ class Collection(Owned, Describeable):
         default=False,
         description="System-owned: its documents cannot be written and the collection cannot be deleted through any user path, but its description and search config can still be edited. Set by the platform only: a create that sets it and an update that changes it are refused.",
     )
-    harness_id: str | None = Field(
-        default=None,
-        description="When set, this row is managed by the named harness.",
-    )
 
 
 class Document(Identifiable):
@@ -147,7 +143,7 @@ class Document(Identifiable):
         ..., min_length=1,
         description="Path segment under the parent. Strict charset [a-z0-9-] "
         "is enforced at the API/tree-service edge; the model accepts "
-        "[a-z0-9._-] for transitional and harness-managed rows.",
+        "[a-z0-9._-] for transitional rows.",
     )
     title: str | None = Field(
         default=None, description="Display title; defaults to the slug when unset.",
@@ -157,7 +153,6 @@ class Document(Identifiable):
         description="Derived slug-chain mirror maintained by the tree service.",
     )
     meta: dict[str, Any] = Field(default_factory=dict)
-    harness_id: str | None = Field(default=None)
     created_at: datetime = Field(default_factory=_utcnow)
     updated_at: datetime = Field(default_factory=_utcnow)
 

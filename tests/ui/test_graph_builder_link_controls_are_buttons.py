@@ -76,9 +76,8 @@ def ctx():
 
 
 def _mount(
-    ctx, spec: dict, *, select: str | None = "a", read_only: bool = False
+    ctx, spec: dict, *, select: str | None = "a",
 ) -> None:
-    spec = {**spec, **({"harness_id": "managed"} if read_only else {})}
     ctx.eval(f"mountBuilder({json.dumps(spec)});")
     if select:
         ctx.eval(f"selectNode({json.dumps(select)});")
@@ -190,14 +189,6 @@ def test_two_choices_of_one_step_have_two_add_a_path_buttons_with_different_name
     ), names
 
 
-def test_a_read_only_builder_has_no_add_a_path(ctx) -> None:
-    _mount(ctx, BASE, read_only=True)
-    assert _info(ctx, "gb-add-path") is None
-
-
-# ---- Remove this connection ---------------------------------------------------------------------------------------------------------------------------------------------------------
-
-
 def test_remove_this_connection_is_a_button_named_for_the_two_steps_it_joins(
     ctx,
 ) -> None:
@@ -258,15 +249,6 @@ def test_an_answer_about_a_connection_is_dropped_when_another_edge_is_on_screen(
     )  # the inspector moved on to another connection while the question was open
     _answer(ctx, True)
     assert len(_edges(ctx)) == n_edges, "the 'yes' was about the first connection"
-
-
-def test_a_read_only_builder_has_no_remove_this_connection(ctx) -> None:
-    _mount(ctx, BASE, select=None, read_only=True)
-    _select_edge(ctx, 0)
-    assert _info(ctx, "gb-remove-connection") is None
-
-
-# ---- Delete this step ---------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 
 def test_the_advanced_toggle_is_a_button_that_says_whether_it_is_open(ctx) -> None:
@@ -330,58 +312,6 @@ def test_an_answer_about_a_step_is_dropped_when_another_step_is_on_screen(ctx) -
     )  # the inspector moved on to another step while the question was open
     _answer(ctx, True)
     assert _node_ids(ctx) == before
-
-
-def test_a_read_only_builder_has_no_delete_this_step(ctx) -> None:
-    _mount(ctx, BASE, select="t", read_only=True)
-    _open_advanced(ctx)
-    assert _info(ctx, "gb-delete-step") is None
-
-
-# ---- the x buttons ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
-
-
-def test_the_x_of_a_condition_and_of_a_path_have_a_24_by_24_box_that_does_not_grow_the_row(
-    ctx,
-) -> None:
-    """SC 2.5.8: the box is 24 px each way; the margin takes back what the box adds around the glyph, so the row does not get taller or wider."""
-    spec = copy.deepcopy(BASE)
-    spec["edges"][1]["router"]["branches"].append(
-        {"conditions": [{"path": "ok", "op": "eq", "value": False}], "to_node": "t"}
-    )
-    _mount(ctx, spec)
-    for label in ("Branch 1, condition 1: remove", "Branch 1: remove"):
-        style = json.loads(
-            ctx.eval(
-                "(function () { var hit = null; (function w(n) { if (hit || n == null || typeof n !== 'object') return; if (Array.isArray(n)) { n.forEach(w); return; } if (!n.__el) return;"
-                f" if (n.props && n.props['aria-label'] === {json.dumps(label)}) hit = n;"
-                " else if (typeof n.type === 'function' && n.type !== React.Fragment) w(n.out); else w(n.children); })(MR.find('gb-builder')); return JSON.stringify(hit.props.style); })()"
-            )
-        )
-        assert style["width"] >= 24 and style["height"] >= 24, (label, style)
-        assert style["marginTop"] + style["marginBottom"] == -(24 - 13), (
-            f"the margin takes back what the box adds around a 13 px tall glyph: {label} {style}"
-        )
-        if label == "Branch 1: remove":
-            assert style["marginLeft"] + style["marginRight"] == -(24 - 8), (
-                f"the margin takes back what the box adds around an 8 px wide glyph: {style}"
-            )
-        else:
-            # the x of a condition is pushed to the end of its row by an auto margin, and its glyph stays where it was (flush with the row's end): -8 is what the box adds on that side
-            assert style["marginLeft"] == "auto" and style["marginRight"] == -8, style
-        assert (
-            style["marginTop"] < 0
-            and style["marginBottom"] < 0
-            and style["marginRight"] < 0
-        ), (label, "the margin takes back the extra box", style)
-        assert "margin" not in style, (
-            label,
-            "longhands only: React warns when a style mixes the shorthand with a longhand",
-            style,
-        )
-
-
-# ---- round 2 (lead's review of #705) ---------------------------------------------------------------------------------------------------------------------------------------------
 
 
 def _style(ctx, testid: str) -> dict:

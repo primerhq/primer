@@ -377,7 +377,7 @@ var NV_PLAT_PAGES = {
     },
     // The card is MP_profileCard's (model-profiles.jsx, design 7.1): an
     // "imported" single profile or an "aggregated" one, its context window,
-    // who uses it and the harness that manages it.
+    // who uses it.
     card: function (row) { return window.MP_profileCard(row); },
     // The profile form is its OWN modal (MP_ProfileModal): opening the
     // Providers overlay for a profile action was a straight mis-route
@@ -385,10 +385,8 @@ var NV_PLAT_PAGES = {
     open: function (con, row, setModal) {
       setModal({ kind: "profile", row: row });
     },
-    // A harness-managed profile answers 409 to a DELETE, so its card's menu
-    // offers none (its facts say who manages it).
     delPath: function (row) {
-      return row.harness_id ? null : "/model_profiles/" + encodeURIComponent(row.id);
+      return "/model_profiles/" + encodeURIComponent(row.id);
     },
   },
   agents: {

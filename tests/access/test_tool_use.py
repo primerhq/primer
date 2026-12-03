@@ -64,7 +64,7 @@ async def test_toolset_use_matrix(sp, who, expected) -> None:
 
 @pytest.mark.parametrize("who", [OWNER, GRANTEE, STRANGER], ids=["owner", "grantee", "stranger"])
 async def test_a_toolset_whose_row_is_gone_is_not_available_never_built_in(sp, who) -> None:
-    """GX-2: a deleted toolset (a harness uninstall removed its row) answers "no tools", not "every tool"; a built-in or scope id keeps none-means-all."""
+    """GX-2: a deleted toolset (its row was removed out of band) answers "no tools", not "every tool"; a built-in or scope id keeps none-means-all."""
     got = await toolset_use(sp, who, ["deleted-by-uninstall", "acme__gone", "system", "workspaces", "client", "external"])
     assert got["deleted-by-uninstall"] == frozenset() and got["acme__gone"] == frozenset()
     assert got["system"] is None and got["workspaces"] is None and got["client"] is None and got["external"] is None

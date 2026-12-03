@@ -10,7 +10,7 @@ Adjacent surfaces are documented elsewhere and cross-linked here rather than dup
 
 ## 2. Conceptual model
 
-A `Graph` (a `Describeable` subclass) carries a list of `nodes` (a discriminated union of seven node kinds), a list of `edges` (static or conditional), an optional `max_iterations` cap, and an optional `harness_id` marking the row as harness-managed. The entry point is the unique Begin node; there is no separate `entry_node_id` field. At runtime the executor builds a `GraphContext` whose `nodes` dict holds each completed node's `NodeOutput` (or, for fan-out targets, a `list[NodeOutput]`). Templates and routers read from this context.
+A `Graph` (a `Describeable` subclass) carries a list of `nodes` (a discriminated union of seven node kinds), a list of `edges` (static or conditional), and an optional `max_iterations` cap. The entry point is the unique Begin node; there is no separate `entry_node_id` field. At runtime the executor builds a `GraphContext` whose `nodes` dict holds each completed node's `NodeOutput` (or, for fan-out targets, a `list[NodeOutput]`). Templates and routers read from this context.
 
 The seven node kinds are:
 
@@ -151,7 +151,7 @@ The graph package re-exports `Graph`, `GraphExecutor`, `WorkspaceGraphExecutor`,
 
 REST endpoints live in `primer/api/routers/compute.py`:
 
-- Standard CRUD under `/v1/graphs` via `make_crud_router` with `cdc_kind='graph'` and `managed_by_field='harness_id'` (rows with a `harness_id` reject direct CRUD mutation with 409).
+- Standard CRUD under `/v1/graphs` via `make_crud_router` with `cdc_kind='graph'`.
 - `GET /v1/graphs/{id}/status` resolves agent-node and subgraph-node references and returns `{"ok", "issues"}`. Topology validity is enforced by the Pydantic validator at read time, so broken topologies never reach storage. A dangling reference is therefore no longer something deleting an agent or a graph through the API can cause: `DELETE /v1/agents/{id}` and `DELETE /v1/graphs/{id}` (and the system `delete_agent` / `delete_graph` tools) answer 409 `in_use_by` while a graph node, a session that is not ended or a trigger subscription names the row (`primer/storage/references.py`; a disabled subscription and a graph row that cannot be read also block, and the check is not atomic with the delete, see [rest-api.md](../architecture/rest-api.md)). `/status` still reports a graph that names something that never existed, or whose target was removed behind the API (a direct storage edit).
 - `GET /v1/graphs/{id}/runs/{run_id}/turn_log` (graph-level superstep events) and `GET /v1/graphs/{id}/runs/{run_id}/nodes/{node_id}/turn_log` (per-node), each accepting `limit` (default 200, max 1000), `offset`, and `since_seq`. The handler dispatches workspace-backed vs storage-backed by checking whether `run_id` resolves to a `WorkspaceSession` with a graph binding or to a `GraphThread`; a missing workspace or file returns an empty page so the UI can still render the tab. Full REST coverage is in `docs/dev/architecture/rest-api.md`.
 

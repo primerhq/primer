@@ -198,7 +198,7 @@ model of its own - `provider_id`, `model_name` and `context_length` are
 null on it - and `resolve_model` (`primer/model_profile/resolver.py`)
 reports the SMALLEST context length over the resolved members as the
 profile's window, so a caller never overpromises it. (The rest of the row
-shape, including `config` and `harness_id`, is the same as a single
+shape, including `config`, is the same as a single
 profile's; see "Model profiles" below.)
 
 The three routing fields ride on the row with these defaults (from
@@ -556,7 +556,7 @@ An operator who needs reasoning control against vLLM must use `openchat`.
 `ui/components/console/nv-platform.jsx`) lists every profile as a card: a single profile is badged
 "imported" and shows its provider and model, an aggregated one is badged "aggregated" and shows how many
 profiles it chains and how it routes. Each card shows the context window and who uses the profile
-(`agent_count`, `graph_node_count`), and a harness-managed profile has no Delete. An aggregate's window is
+(`agent_count`, `graph_node_count`). An aggregate's window is
 the smallest of its members' windows, worked out by the console from the list it loaded (`MP_withWindows`
 in `ui/components/model-profiles.jsx`; the resolver takes the same minimum at resolve time and no route
 serves it), and "unknown" when a member is not in that list. There is no single-profile create: a single

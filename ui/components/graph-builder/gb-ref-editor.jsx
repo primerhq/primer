@@ -26,7 +26,7 @@ function GB_domToTemplate(root) {
 }
 
 function GB_RefEditor(props) {
-  const { value, onChange, draft, nodeId, placeholder, readOnly, sampleByExpr, label } = props;
+  const { value, onChange, draft, nodeId, placeholder, sampleByExpr, label } = props;
   const { useRef, useEffect, useState } = React;
   const ref = useRef(null);
   const lastEmitted = useRef(value == null ? "" : String(value));
@@ -95,7 +95,7 @@ function GB_RefEditor(props) {
       <div
         data-testid="gb-ref-editor"
         ref={ref}
-        contentEditable={!readOnly}
+        contentEditable
         suppressContentEditableWarning
         role="textbox"
         aria-multiline
@@ -122,14 +122,12 @@ function GB_RefEditor(props) {
         <span className="muted" style={{ fontSize: "var(--fs-11)" }}>
           Type <span className="mono" style={{ color: "var(--text-2)" }}>/</span> or use Insert to add a value from an earlier step. Chips stay correct when steps are renamed.
         </span>
-        {!readOnly ? (
-          <span
-            onClick={() => setPicker({ slashLen: 0 })}
-            style={{ marginLeft: "auto", fontSize: "var(--fs-11)", color: "var(--accent)", cursor: "pointer" }}
-          >
-            Insert…
-          </span>
-        ) : null}
+        <span
+          onClick={() => setPicker({ slashLen: 0 })}
+          style={{ marginLeft: "auto", fontSize: "var(--fs-11)", color: "var(--accent)", cursor: "pointer" }}
+        >
+          Insert…
+        </span>
       </div>
 
       {picker ? (

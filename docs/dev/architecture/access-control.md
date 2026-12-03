@@ -18,12 +18,12 @@ workspace's: sessions and their transcripts, files, the state log, the tap, work
 approvals, external tool calls, the terminal and graph-run logs. A document inherits its collection's and a trigger
 subscription its trigger's (both by CHECKING the parent on every door). Each turn of
 a session runs as the person whose input started it, and every full user has a private default workspace. Model profiles and the
-providers a user-owned entity references are not owned but grantable: an admin-set use grant says who may USE them (6.17).
+providers a user-owned entity references are not owned but grantable: an admin-set use grant says who may USE them (6.16).
 
 The caller behind every door is a PERSON: a `Person` pairs a user id with a role, derived per request from the cookie user, the
 bearer token's owner or the system principal of an auth-disabled install; a run's door asks for the turn's person, and an MCP
-door asks for the caller (6.3, 6.15, 6.21). The entity acting is an ACTOR: the innermost entity the run works through (the
-session's agent, a graph node's agent, a sub-agent, a ToolCall node's graph, or the user themselves over MCP; `ActorRef`, 6.15).
+door asks for the caller (6.3, 6.14, 6.20). The entity acting is an ACTOR: the innermost entity the run works through (the
+session's agent, a graph node's agent, a sub-agent, a ToolCall node's graph, or the user themselves over MCP; `ActorRef`, 6.14).
 The actor never adds access: every decision is the person's, and the role decides only the role floors, not the rows.
 
 A row the person holds no level on answers like a missing one (REST 404 with the missing-row text, a tool `not-found`), and a
@@ -74,8 +74,8 @@ flowchart LR
   admins), `readable_ids` (the ids of the rows a person holds a level on, for an inherited kind's `<parent>_id IN`
   filter; `None` for admins) and `tool_is_public`.
 - `primer/access/service.py`: `get_access_view`, `set_access` (owners only; the whole desired state; refuses an empty
-  owner list, unknown, disabled or restricted users, per-tool flags on kinds without tools, and a row that carries a
-  `harness_id` with 409 `harness_managed`; writes the `access` block alone with `patch_if` guarded on `access.rev`),
+  owner list, unknown, disabled or restricted users, and per-tool flags on kinds without tools; writes the `access`
+  block alone with `patch_if` guarded on `access.rev`),
   `lookup_users` (username prefix, id and username only), `lookup_user_names`
   (the ids form the console's badges call: one query over at most 200 ids, unknown ids absent, disabled and restricted
   users still named), and the writer
@@ -321,18 +321,18 @@ the gate and skip-as-failure guard ensure they execute there.
 - Migration 24 (`m024_cross_workspace_list_field.py`) stamps `workspace_id` on external tool calls and tool approval
   records from their session, so the cross-workspace lists can filter in storage (6.7).
 - Migration 25 (`m025_collection_ownership.py`) gives an ownerless collection to the first enabled admin, makes `system`
-  public and leaves `_internal_*` unset (6.14).
+  public and leaves `_internal_*` unset (6.13).
 - Migration 26 (`m026_trigger_ownership.py`) gives an ownerless trigger to the user behind its run-as owner (else the
-  first enabled admin), and an ownerless subscription its trigger's run-as owner, disabled (6.14).
+  first enabled admin), and an ownerless subscription its trigger's run-as owner, disabled (6.13).
 - Migration 27 (`m027_harness_ownership.py`) gives an ownerless harness to the first enabled admin, and every installed
-  row a copy of its harness's access (6.14).
+  row a copy of its harness's access (6.13).
 - Migration 28 (`m028_infrastructure_public.py`) makes every existing model profile and provider with no sharing public,
   on the seven grantable tables; a row that already carries grants or `public` is left alone, so a re-run never undoes an
-  admin's choice (6.17).
+  admin's choice (6.16).
 - Migration 29 (`m029_mcp_oauth_per_user.py`) makes a browser MCP sign-in per person: each token row that names no user
   moves to the user who connected it (`connected_by`), else the enabled admin whose username it is, else the first
   enabled admin (never the toolset's owner: the token is an upstream account); a client-credentials sign-in stays the
-  shared row under the bare toolset id (6.22).
+  shared row under the bare toolset id (6.21).
 - "The first admin" of migrations 21 to 23 is the oldest ENABLED admin, as in migrations 25 to 27: a disabled admin is
   skipped. An install that ran them before this rule keeps what they wrote (there is no re-run).
 
@@ -351,8 +351,8 @@ input. Once the person no longer holds the level the connect needed, the tap sen
 without passing that input on. A turn already running when a grant is revoked runs to its end, its
 in-session file tools included; the next turn or resume is refused (6.3).
 
-Subsections 6.8 to 6.14 describe Phase 3 (collections, triggers and channel triggers), numbered after the Phase 2
-subsections (workspaces and what inherits from them, the turn person, events, the per-user default workspace); 6.15 to 6.20
+Subsections 6.8 to 6.13 describe Phase 3 (collections, triggers and channel triggers), numbered after the Phase 2
+subsections (workspaces and what inherits from them, the turn person, events, the per-user default workspace); 6.14 to 6.19
 describe Phase 4 (run identity, the tool list, grantable infrastructure, use checks, global settings and the console).
 
 ### 6.8 Collections and what documents inherit
@@ -420,11 +420,7 @@ the channel it fires from (`require_channel_trigger_access`): the REST create an
 (`channel_id` null, listening to every channel of the provider) is admin-only (403 `access_denied`). The check at save
 time is the gate: `primer/channel/event_dispatch.py` does not check access when it dispatches an event.
 
-### 6.12 Harness-managed rows
-
-A row that carries a `harness_id` is shared through its manager, never directly: a direct share or share-edit of it answers 409 `harness_managed`. The column is a plain data field (rows that carry it are ordinary and stay); the guard reads it on the access routes and the system tools.
-
-### 6.13 Whole-row writers
+### 6.12 Whole-row writers
 
 Every writer that changes some fields of an owned row writes those fields only, or writes every field but `access`, so
 an owner's sharing change made in between is never undone:
@@ -436,7 +432,7 @@ an owner's sharing change made in between is never undone:
 | The system wiki's `public` | a rev-guarded `patch_if` of `access` |
 | A fire's bookkeeping (`last_fired_*`), the trigger claim release (`enabled`, `next_fire_at`) | `write_trigger_fields` |
 
-### 6.14 Phase 3 migrations
+### 6.13 Phase 3 migrations
 
 Phase 2 owns migrations 22 to 24 (6.6), so Phase 3's follow them.
 
@@ -450,7 +446,7 @@ Phase 2 owns migrations 22 to 24 (6.6), so Phase 3's follow them.
 - `m027_harness_ownership` (migration 27): an unset harness is owned by the first enabled admin; every installed row takes a copy of
   its harness's access.
 
-### 6.15 Run identity
+### 6.14 Run identity
 
 Every run carries a composite identity: the person behind it plus the entity acting. The person is
 `ToolContext.initiated_by` (the turn person of a steered turn, a token's owner for an API-token run); the actor is
@@ -470,7 +466,7 @@ owner's username from the `User` row when a gate fires, and `tool_identity(ctx, 
 {"user": {"id": "u-7", "name": "bob", "role": "user"}, "actor": {"kind": "agent", "id": "agent-builder"}}
 ```
 
-### 6.16 The person-filtered tool list
+### 6.15 The person-filtered tool list
 
 A run's tool list holds only the tools its person may use. `toolset_use(sp, person, toolset_ids)`
 (`primer/access/tools.py`) answers, for each toolset id as spelled, `None` (every tool), a set (only those tools) or an
@@ -496,7 +492,7 @@ short-circuit with no read.
   (`TOOLS_PUBLIC_TOKEN`), and show only the public tools of a row the person holds no level on. `visible_predicate` never
   matches that token, so the row itself stays unlisted and unreadable.
 
-### 6.17 Grantable infrastructure
+### 6.16 Grantable infrastructure
 
 Model profiles and the providers a user-owned entity references carry a use grant: `Grantable`
 (`primer/model/access.py`) gives them an `access` block with no owners, every grant `read` (meaning *use*) and `public`.
@@ -510,7 +506,7 @@ fetch, speech and artifact storage providers stay global settings (below), not g
   `_crud_tools_for(grantable=True)`.
 - The sub-resource `GET` / `PUT /v1/{plural}/{id}/access` is mounted on the USER tier before the admin CRUD routers
   (`primer/api/routers/infra_access.py`), and the service decides: `set_access(use_only=True)` refuses owners, `full`
-  grants and per-tool flags and skips the harness-managed refusal, and only an admin holds `owner`, so only an admin can
+  grants and per-tool flags, and only an admin holds `owner`, so only an admin can
   change it. A grantee (or any reader of a public row) reads the view, but a non-admin's view lists no owners and no
   grants, only `your_level` and `public` (`get_access_view(use_only=True)`), so a colleague's grant cannot be enumerated.
   A stranger gets 404. `system__get_entity_access` / `set_entity_access` take the seven kinds (`_USE_ONLY` in
@@ -527,7 +523,7 @@ fetch, speech and artifact storage providers stay global settings (below), not g
 - The choices lists (`GET /v1/model_profiles/choices`, `system__list_model_profile_choices`,
   `GET /v1/workspace_providers/_choices`, `list_workspace_provider_choices`) take the person's `visible_predicate`.
 
-### 6.18 Use checks on profiles and providers
+### 6.17 Use checks on profiles and providers
 
 The saver is checked when an entity that names infrastructure is written, and the person a run acts as is checked when it
 is used. An unchanged reference is not re-checked on an edit, so an edit by a full grantee checks the grantee only on
@@ -563,7 +559,7 @@ what the edit adds.
   embed through a provider no owner of the collection may use (`owners_may_use`; an owner with no user row counts as
   unable), failing closed: a backfill records the reason on the search block (`state: error`).
 
-### 6.19 Global settings
+### 6.18 Global settings
 
 Install-wide settings every feature already uses are readable by every full user, secrets masked, and writable only by
 admins: the web search and fetch providers and their active configs, the speech providers and active config, the artifact
@@ -577,7 +573,7 @@ A non-admin's read is served stricter than an admin's: the read parts mount with
 serializers serve every API key fully masked (`_mask_with_tail` drops the tail) and every URL with no userinfo at all
 (`MaskedUserinfoUrl`, and `NonAdminStrippedUrlStr` for the S3 `endpoint_url`, which an admin still sees as typed).
 
-### 6.20 Console (Phase 4)
+### 6.19 Console (Phase 4)
 
 The share dialog (`ui/components/shared/share-dialog.jsx`) has a `useOnly` mode for the seven grantable kinds: no owners
 and no level picker, only "People who can use" and an "Everyone can use" switch; admins edit it, everyone else sees it
@@ -589,7 +585,7 @@ use as "<id> (not available to you)" with a warning, and a paused session whose 
 `model_profile_unusable` shows a banner saying its model profile is not available to the person who sent the turn and that
 an admin can grant its use before Resume. Tests: `tests/ui/test_p4_use_grants_ui.py`.
 
-### 6.21 The acting person
+### 6.20 The acting person
 
 `primer/access/acting.py` holds who the current code acts for. The auth middleware sets it for every authenticated
 request, REST, WebSocket and MCP alike: the user, the owner of a bearer token (never the token), and the system person
@@ -600,7 +596,7 @@ context (an approved re-run), and the MCP task bridge polls a parked task call a
 its `initiated_by`. Two things read it: `person_for_tool` with no `ToolContext` (so an MCP OAuth listing sends the
 acting person's token) and the event writers. Worker internals, trigger dispatch and the dispatcher act for nobody.
 
-### 6.22 MCP OAuth per person
+### 6.21 MCP OAuth per person
 
 A browser (authorization-code) MCP sign-in belongs to one person: its token row is keyed by
 `token_key(toolset_id, user_id)` and names both, and a call or listing sends only the token of
@@ -616,7 +612,7 @@ calls it when a user is removed). The per-user OAuth migration hands each existi
 connected it (`connected_by`), else the first admin; never the toolset's owner, who may never have held that upstream
 account. Details: [mcp-oauth](../subsystems/mcp-oauth.md).
 
-### 6.23 The MCP server catalogue
+### 6.22 The MCP server catalogue
 
 What an MCP client may list and call is the exposure allowlist AND `is_exposable`, which refuses every tool whose
 toolset is not a reserved built-in (`not_system_toolset`; stored toolset rows cannot take a built-in id). So no owned
@@ -624,7 +620,7 @@ toolset, and no person's MCP OAuth sign-in, is ever reachable over `/v1/mcp`, wh
 pinned by `tests/mcp/test_safety.py`. The exposed built-in tools run as the MCP caller's person (`current_actor`, and
 the acting person the middleware set) and check access like any other door.
 
-### 6.24 Event attribution
+### 6.23 Event attribution
 
 Every CRUD and action event names the person behind it. Both storages' CRUD writers (`_append_crud_event`) and
 `EventRecorder.emit(actor=None)` record `actor_label(acting_person())`: `user:<user id>` for a person (a bearer call is

@@ -28,7 +28,7 @@ Store the toolset with `system__create_toolset`:
 Response:
 
 ```json
-{"id": "internal-kb", "provider": "mcp", "config": {"transport": "http", "config": {"url": "https://kb.internal.example.com/mcp", "headers": {"Authorization": "**********"}, "oauth": null}}, "harness_id": null}
+{"id": "internal-kb", "provider": "mcp", "config": {"transport": "http", "config": {"url": "https://kb.internal.example.com/mcp", "headers": {"Authorization": "**********"}, "oauth": null}}
 ```
 
 The id is the toolset's name in every scoped id, so pick a short, stable one; the built-in names (`system`, `web`, `workspace` and the rest) are refused. The tool does not contact the server: unlike the console and `POST /v1/toolsets`, it runs no reachability check. Step 3 does.
@@ -44,7 +44,7 @@ Fetch the stored row with `system__get_toolset`:
 Response:
 
 ```json
-{"id": "internal-kb", "provider": "mcp", "config": {"transport": "http", "config": {"url": "https://kb.internal.example.com/mcp", "headers": {"Authorization": "**********"}, "oauth": null}}, "harness_id": null}
+{"id": "internal-kb", "provider": "mcp", "config": {"transport": "http", "config": {"url": "https://kb.internal.example.com/mcp", "headers": {"Authorization": "**********"}, "oauth": null}}
 ```
 
 The row is the connection, not the tools: it holds no tool list. A set `oauth` block means the server signs in with OAuth.

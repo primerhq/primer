@@ -291,7 +291,6 @@ async def test_collect_stamps_node_error_and_lets_fanin_branch() -> None:
             _StaticEdge(from_node="agg", to_node="end"),
         ],
         max_iterations=10,
-        harness_id=None,
     )
     llm = _FailingFakeLLM(fail_marker="W1")
     executor, thread, thread_storage = await _build_executor(graph=graph, llm=llm)
@@ -358,7 +357,6 @@ async def test_collect_stamps_node_output_error_field() -> None:
             _StaticEdge(from_node="agg", to_node="end"),
         ],
         max_iterations=10,
-        harness_id=None,
     )
     llm = _FailingFakeLLM(fail_marker="W1")
     executor, thread, thread_storage = await _build_executor(graph=graph, llm=llm)

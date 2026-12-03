@@ -267,7 +267,6 @@ async def test_map_spawns_one_instance_per_source_item() -> None:
             _StaticEdge(from_node="planner", to_node="fan"),
         ],
         max_iterations=10,
-        harness_id=None,
     )
     # Planner returns its parsed JSON; workers each return a short reply.
     llm = _ScriptedLLM(

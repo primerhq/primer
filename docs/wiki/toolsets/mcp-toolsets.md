@@ -100,7 +100,6 @@ Reference: [`system__delete_toolset`](reference/tools/system/delete_toolset)
 - A masked secret sent back unchanged keeps the stored value only for the same origin (scheme, host and port). Move the URL to another origin and the update answers `validation-error` ("re-enter the secret"): send the real value. A create that carries a mask, such as a row copied under a new id, is refused the same way.
 - A user-role run's `stdio` write parks first and is then refused `forbidden` once approved. Nothing is stored either way: ask an admin.
 - `system__delete_toolset` answers `conflict` while an approval policy names the toolset. Deleting an OAuth toolset forgets its sign-in, so one created again under the same id needs an admin to connect it.
-- A toolset a harness manages (`harness_id` set) cannot be changed or deleted here (`conflict`): change it through its harness.
 - An operator can limit which commands a `stdio` toolset may start (`mcp_stdio_allowed_commands`). A command outside the list fails when the toolset lists or runs.
 - At the start of a turn, a server that is down, needs a sign-in or does not list within 60 seconds is left out of that turn, and the system message says why. A cold `stdio` start counts against those 60 seconds. See [tools and grants](agents/tools-and-grants).
 - The shared sign-in means every agent acts as whoever connected it. Use separate toolsets for separate identities.

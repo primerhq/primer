@@ -2143,7 +2143,6 @@ toolset_router = make_crud_router(
     on_delete=_toolset_on_delete,
     on_pre_create=_toolset_on_pre_create,
     on_pre_update=_toolset_on_pre_update,
-    managed_by_field="harness_id",
     references=[
         ReferenceCheck(
             child_kind="tool_approval_policy",
@@ -2404,7 +2403,6 @@ async def get_toolset_with_builtin_shim(
             "tagline": tagline,
             "icon": spec["icon"] if spec else "box",
             "builtin": True,
-            "harness_id": None,
         }
 
     row = await storage_provider.get_storage(Toolset).get(toolset_id)

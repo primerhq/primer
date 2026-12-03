@@ -1,4 +1,4 @@
-/* global React, Btn, Banner, PK_FormOverlay, PK_Field, PK_Grid, PK_Section, PK_Fold, PK_Segmented, PK_CheckTable, PR_fetchAllPages, PR_PagedNote, MPS_SettingsForm, MPS_initialDraft */
+/* global React, Btn, PK_FormOverlay, PK_Field, PK_Grid, PK_Section, PK_Fold, PK_Segmented, PK_CheckTable, PR_fetchAllPages, PR_PagedNote, MPS_SettingsForm, MPS_initialDraft */
 // LLM profiles: a "single" profile is one (provider, model) pair plus its API-level config; an "aggregated" one (kind="aggregated", 01a067c4) is an
 // ORDERED chain of single profiles with a routing and failover policy, and has no provider of its own.
 //
@@ -45,11 +45,6 @@ function MP_fmtTokens(n) {
 
 function MP_isSingle(row) {
   return !(row && row.kind === "aggregated");
-}
-
-// A row a harness owns: the server refuses its PUT and DELETE (409), so the console offers neither.
-function MP_isManaged(row) {
-  return !!(row && row.harness_id);
 }
 
 // The context window of a listed profile, or null when it has none a person can read (an aggregated row stores none).
@@ -146,8 +141,7 @@ function MP_windowText(members, rows) {
 
 // Whether the Advanced fold holds a choice that is not the model's default. The fold is folded on a create and on an edit that left both choices alone; an edit whose failover_point
 // or failover_on differs from MP_AGGREGATE_DEFAULTS starts it open, so a person sees what is set without asking. A field the row does not carry reads as its default, the way the
-// overlay's own state reads it. `row` is the stored profile, or null on a create. A harness-managed row is a different reason to start open (its toggle is disabled with the rest of
-// the form), and the overlay adds it: this answers only "is something in there set".
+// overlay's own state reads it. `row` is the stored profile, or null on a create.
 function MP_advancedIsSet(row) {
   if (!row) return false;
   var point = row.failover_point || MP_AGGREGATE_DEFAULTS.failover_point;
@@ -201,7 +195,7 @@ function MP_copyId(id) {
 
 // The body of a duplicate (plan 03 Task 8, design 20 Q3): a FRESH single profile for the same provider and model, differing in the settings its calls apply.
 // EXACTLY these keys and no more: `kind` is single, the provider and the model are the original's, and `config` is built fresh from the form's two
-// settings (reasoning, extended). Nothing the original carries over: no `harness_id` (a copy of a managed profile is unmanaged), no `members` or
+// settings (reasoning, extended). Nothing the original carries over: no `members` or
 // routing fields, no counts of the list route. `existing` is not changed.
 function MP_duplicateBody(existing, draft) {
   return {
@@ -330,8 +324,7 @@ function MP_usageText(row) {
 
 // One profile's card. A single profile is "imported" (it comes from the Register provider overlay's import) and its type line is its provider and model; an aggregated one
 // is "aggregated" and its type line says how many profiles it chains and how. The facts: the context window (an aggregate's is the smallest of its members', which
-// MP_withWindows worked out from the loaded list into `_window`; "unknown" when it could not, never a guess), who uses it, and the harness that manages it when one does
-// (such a row has no Delete: the entry's delPath answers null for it).
+// MP_withWindows worked out from the loaded list into `_window`; "unknown" when it could not, never a guess), and who uses it.
 function MP_profileCard(row) {
   var single = MP_isSingle(row);
   var members = Array.isArray(row.members) ? row.members : [];
@@ -340,7 +333,6 @@ function MP_profileCard(row) {
     ["context window", tokens ? tokens + (single ? " tokens" : " tokens (smallest)") : "unknown"],
     ["usage", MP_usageText(row)],
   ];
-  if (MP_isManaged(row)) facts.push(["managed by", String(row.harness_id)]);
   return {
     id: row.id,
     name: row.id,
@@ -392,26 +384,21 @@ function MP_ProfileModal(props) {
   return <MP_AggregateOverlay key={existing ? existing.id : "new"} existing={existing} providers={props.providers || []} onClose={props.onClose} onSaved={props.onSaved} />;
 }
 
-// A harness-managed profile is shown, not edited: its fields sit in a disabled fieldset, so every native control under it (the kit's checkboxes and segmented buttons too) is
-// read-only without the kit growing a prop for it. The fieldset takes over the column layout of the overlay body it sits in.
-const MP_READONLY_FIELDSET = { display: "flex", flexDirection: "column", gap: 16, minWidth: 0, margin: 0, padding: 0, border: "none" };
-
 // The single profile's overlay (design 7.1: "opening a profile shows its overlay for viewing and editing the fields the model allows"): the id (fixed: the profile exists),
 // the description, the provider and the model it names, the context window, and the MODEL SETTINGS its calls apply (plan 03 Task 7): the reasoning level and the extended
-// JSON of its `config`. It is an edit or, for a harness-managed row, a view, and it offers one create: a Duplicate (plan 03 Task 8, design 20 Q3) that makes a variant of
-// the same model with other settings, under a new id. The Duplicate verb sits in the footer's left side after Cancel, in edit and managed modes; it switches the overlay to
+// JSON of its `config`. It is an edit, and it offers one create: a Duplicate (plan 03 Task 8, design 20 Q3) that makes a variant of
+// the same model with other settings, under a new id. The Duplicate verb sits in the footer's left side after Cancel, in edit mode; it switches the overlay to
 // the duplicate form, whose title is "Duplicate LLM profile" and whose id is editable and pre-filled from MP_copyId (the original's id with "-copy"), whose description is
 // pre-filled from the original, whose provider and model are read-only (the copy is a variant of the SAME model), and whose context window, reasoning and extended settings
-// are editable (the form's own draft state, so the variant can differ in the settings its calls apply); it has no managed note, because the copy is never managed. The Create
+// are editable (the form's own draft state, so the variant can differ in the settings its calls apply). The Create
 // is a POST of MP_duplicateBody (exactly the copy's keys: id, description, kind "single", the original's provider and model, the window, and a `config` built from the two
-// settings: no `harness_id`, no `members`, no counts) to `/model_profiles`, toasts "Created <id>", then onSaved and onClose; a 409 (a taken copy id) lands under Id, the way
+// settings: no `members`, no counts) to `/model_profiles`, toasts "Created <id>", then onSaved and onClose; a 409 (a taken copy id) lands under Id, the way
 // it does on the aggregate's create. A single profile of its own comes from the Register provider overlay's import, never here. An
 // edit sends the stored row back with the form's fields laid over it (MP_editBody), and `config` is the stored one with the two settings laid over it, so every field the form
-// does not draw round-trips untouched. The Extended fold starts open when the profile holds extended settings (or is managed, whose fold cannot be toggled), like the
+// does not draw round-trips untouched. The Extended fold starts open when the profile holds extended settings, like the
 // aggregate's Advanced fold. The fields start from the profile the overlay is mounted with and then belong to the person typing: a new `providers` array (the host hands over
 // a fresh empty one on every render until its list loads) must not wipe a draft.
 function MP_SingleProfileOverlay({ existing, providers, providersList, onClose, onSaved }) {
-  const managed = MP_isManaged(existing);
   const [description, setDescription] = React.useState(() => existing.description || "");
   const [provider, setProvider] = React.useState(() => existing.provider_id || "");
   const [modelName, setModelName] = React.useState(() => existing.model_name || "");
@@ -440,8 +427,8 @@ function MP_SingleProfileOverlay({ existing, providers, providersList, onClose, 
   const modelError = modelName.trim() ? null : "Enter the model name.";
   const contextError = MP_contextError(contextText);
   const settingsOk = !settings.errors.reasoning && !settings.errors.extended && !settings.errors.body;
-  const formReady = !managed && !descriptionError && !!provider && !modelError && !contextError && settingsOk;
-  // The duplicate's id is the form's own (MP_nameError's rule), and a copy is never blocked by the original being managed: the copy is unmanaged.
+  const formReady = !descriptionError && !!provider && !modelError && !contextError && settingsOk;
+  // The duplicate's id is the form's own (MP_nameError's rule).
   const idError = MP_nameError(dupId);
   const dupReady = !!dupId.trim() && !idError && !descriptionError && !contextError && settingsOk;
   // A blank field is not a mistake until it has been typed in; a complaint from the server is about what was in the field, so editing the field takes it away.
@@ -549,14 +536,14 @@ function MP_SingleProfileOverlay({ existing, providers, providersList, onClose, 
         <input type="number" min={1} step={1} value={contextText} data-testid="mp-single-context" onChange={typed("context", setContextText)} />
       </PK_Field>
       {/* The model settings (PMS Task 7): the shared form from model-profile-settings.jsx, which owns the reasoning pick, the catalogue's typed controls, the body box and the Extended fold, and pushes the draft this Save gates on and sends. */}
-      <MPS_SettingsForm provider={provider} initial={settings} managed={managed} sectionTestid="mp-single-settings" onDraft={setSettings} />
+      <MPS_SettingsForm provider={provider} initial={settings} sectionTestid="mp-single-settings" onDraft={setSettings} />
     </>
   );
 
   // The duplicate's fields (plan 03 Task 8): the id is editable (pre-filled from MP_copyId) and the description pre-filled from the original; the
   // provider and the model are fixed to the original's, so the copy is a variant of the same model; the context window and the model settings are
   // editable, so the variant can differ in the settings its calls apply. The fields and the refusals are the form's own (the same draft state as the
-  // edit), and the form has no managed note: the copy is never managed.
+  // edit).
   const dupFields = (
     <>
       <PK_Field label="Id" error={shown("id", idError) || refused.fields.id}>
@@ -580,40 +567,35 @@ function MP_SingleProfileOverlay({ existing, providers, providersList, onClose, 
         <input type="number" min={1} step={1} value={contextText} data-testid="mp-single-context" onChange={typed("context", setContextText)} />
       </PK_Field>
       {/* The same model settings form as the edit, starting from the edit's current draft (initial is the draft, not the stored row), so the variant differs only in what the copy asks for. */}
-      <MPS_SettingsForm provider={provider} initial={settings} managed={false} sectionTestid="mp-single-settings" onDraft={setSettings} />
+      <MPS_SettingsForm provider={provider} initial={settings} sectionTestid="mp-single-settings" onDraft={setSettings} />
     </>
   );
 
   return (
     <PK_FormOverlay
-      title={dup ? "Duplicate LLM profile" : managed ? "LLM profile" : "Edit LLM profile"}
+      title={dup ? "Duplicate LLM profile" : "Edit LLM profile"}
       testid="mp-single"
       onClose={onClose}
       footer={{
-        // The Duplicate verb sits in the footer's left side after Cancel, in edit and managed modes (plan 03 Task 8).
+        // The Duplicate verb sits in the footer's left side after Cancel, in edit mode (plan 03 Task 8).
         left: dup ? (
           <Btn data-testid="mp-single-cancel" onClick={onClose}>Cancel</Btn>
         ) : (
           <>
-            <Btn data-testid="mp-single-cancel" onClick={onClose}>{managed ? "Close" : "Cancel"}</Btn>
+            <Btn data-testid="mp-single-cancel" onClick={onClose}>Cancel</Btn>
             <Btn data-testid="mp-single-duplicate" onClick={enterDuplicate}>Duplicate</Btn>
           </>
         ),
         right: dup ? (
           <Btn kind="primary" data-testid="mp-single-submit" disabled={!dupReady} busy={saving} onClick={dupSubmit}>Create</Btn>
-        ) : managed ? null : (
+        ) : (
           <Btn kind="primary" data-testid="mp-single-submit" disabled={!formReady} busy={saving} onClick={submit}>Save</Btn>
         ),
       }}
     >
       <SHR_UseShare plural="model_profiles" id={existing.id} title={existing.id} />
       {!dup ? <div className="field-help" data-testid="mp-kind-fixed">Kind: single. A profile's kind is fixed when it is created.</div> : null}
-      {!dup && managed ? (
-        <div data-testid="mp-single-managed">
-          <Banner kind="info" title={"Managed by harness " + existing.harness_id + ". It cannot be changed here."} />
-        </div>
-      ) : null}
-      {dup ? dupFields : managed ? <fieldset disabled style={MP_READONLY_FIELDSET}>{fields}</fieldset> : fields}
+      {dup ? dupFields : fields}
       <div className="field-help" data-testid="profile-modal-footnote">
         Agents bind to a profile. A session, a binding switch or a graph node can override it. Deleting is refused while anything uses it.
       </div>
@@ -626,12 +608,11 @@ function MP_SingleProfileOverlay({ existing, providers, providersList, onClose, 
 
 // The aggregated profile's overlay (design 7.2): create with no `existing`, view and edit with one. Name, the members table with the order (the failover chain), the routing
 // switch, the Advanced choices and the smallest context window of the picked members. The Advanced fold is folded on a create and starts open on an edit that holds a choice
-// that is not the model's default (MP_advancedIsSet) or on a harness-managed row. The model requires a description the design has no field for: a create writes
+// that is not the model's default (MP_advancedIsSet). The model requires a description the design has no field for: a create writes
 // "Aggregate of <ids>", an edit shows the stored one. `existing` is the row the page listed; an edit sends it back with the form's fields laid over it (MP_editBody),
 // because PUT is a full replace, minus `config`: an aggregated profile carries no settings of its own and the model's kind now refuses one on such a row.
 function MP_AggregateOverlay({ existing, providers, onClose, onSaved }) {
   const isEdit = existing != null;
-  const managed = MP_isManaged(existing);
   const selfId = isEdit ? existing.id : null;
   const [name, setName] = React.useState("");
   const [description, setDescription] = React.useState(() => (isEdit ? existing.description || "" : ""));
@@ -666,7 +647,7 @@ function MP_AggregateOverlay({ existing, providers, onClose, onSaved }) {
   const shownName = isEdit ? existing.id : name;
   const nameError = !isEdit && name.trim() ? MP_nameError(name) : null;
   const membersRule = members.length === 1 ? "Pick at least two profiles." : null;
-  const formReady = !managed && (isEdit ? description.trim() !== "" : MP_nameError(name) === null) && members.length >= 2;
+  const formReady = (isEdit ? description.trim() !== "" : MP_nameError(name) === null) && members.length >= 2;
 
   // A complaint about a field is about what was in it: editing the field takes the complaint away.
   const forget = (field) => setRefused((r) => {
@@ -727,7 +708,7 @@ function MP_AggregateOverlay({ existing, providers, onClose, onSaved }) {
       </PK_Field>
       {isEdit ? (
         <PK_Field label="Description" error={description.trim() ? refused.fields.description || undefined : "Enter a description."}>
-          <input value={description} readOnly={managed} data-testid="mp-aggregate-description"
+          <input value={description} data-testid="mp-aggregate-description"
             onChange={(e) => { setDescription(e.target.value); forget("description"); }} />
         </PK_Field>
       ) : null}
@@ -738,9 +719,8 @@ function MP_AggregateOverlay({ existing, providers, onClose, onSaved }) {
             key: r.id,
             label: r.id,
             checked: r.checked,
-            disabled: managed,
             extra: (
-              <MP_MemberExtra id={r.id} tokens={r.window} order={r.order} movable={!managed}
+              <MP_MemberExtra id={r.id} tokens={r.window} order={r.order}
                 onUp={r.order > 1 ? () => changeMembers(MP_moveMember(members, r.id, -1)) : null}
                 onDown={r.order && r.order < members.length ? () => changeMembers(MP_moveMember(members, r.id, 1)) : null} />
             ),
@@ -769,7 +749,7 @@ function MP_AggregateOverlay({ existing, providers, onClose, onSaved }) {
         <PK_Segmented testid="mp-aggregate-routing" ariaLabel="Routing" options={MP_ROUTING_OPTIONS} value={strategy}
           onChange={(v) => setStrategy(v)} />
       </PK_Field>
-      <PK_Fold label="Advanced" testid="mp-aggregate-advanced" open={managed || MP_advancedIsSet(existing)}>
+      <PK_Fold label="Advanced" testid="mp-aggregate-advanced" open={MP_advancedIsSet(existing)}>
         <PK_Grid cols={1}>
           <PK_Field label="Fail over" help={MP_FAILOVER_POINT_HELP}>
             <PK_Segmented testid="mp-aggregate-failover-point" ariaLabel="Fail over" options={MP_FAILOVER_POINT_OPTIONS}
@@ -800,12 +780,12 @@ function MP_AggregateOverlay({ existing, providers, onClose, onSaved }) {
 
   return (
     <PK_FormOverlay
-      title={managed ? "Aggregated profile" : isEdit ? "Edit aggregated profile" : "New aggregated profile"}
+      title={isEdit ? "Edit aggregated profile" : "New aggregated profile"}
       testid="mp-aggregate"
       onClose={onClose}
       footer={{
-        left: <Btn data-testid="mp-aggregate-cancel" onClick={onClose}>{managed ? "Close" : "Cancel"}</Btn>,
-        right: managed ? null : (
+        left: <Btn data-testid="mp-aggregate-cancel" onClick={onClose}>Cancel</Btn>,
+        right: (
           <Btn kind="primary" data-testid="mp-aggregate-submit" disabled={!formReady} busy={saving} onClick={submit}>
             {isEdit ? "Save" : "Create"}
           </Btn>
@@ -814,12 +794,7 @@ function MP_AggregateOverlay({ existing, providers, onClose, onSaved }) {
     >
       {isEdit ? <SHR_UseShare plural="model_profiles" id={existing.id} title={existing.id} /> : null}
       {isEdit ? <div className="field-help" data-testid="mp-kind-fixed">Kind: aggregated. A profile's kind is fixed when it is created.</div> : null}
-      {managed ? (
-        <div data-testid="mp-aggregate-managed">
-          <Banner kind="info" title={"Managed by harness " + existing.harness_id + ". It cannot be changed here."} />
-        </div>
-      ) : null}
-      {managed ? <fieldset disabled style={MP_READONLY_FIELDSET}>{fields}</fieldset> : fields}
+      {fields}
       {refused.form ? (
         <div className="field-help" role="alert" data-testid="mp-aggregate-error" style={{ color: "var(--red)" }}>{refused.form}</div>
       ) : null}
@@ -830,8 +805,8 @@ function MP_AggregateOverlay({ existing, providers, onClose, onSaved }) {
 // The "extra" cell of a row of the members table. PK_CheckTable has ONE extra column and design 7.2 wants two (the context window, the order), so the cell holds both: the
 // profile's window and, for a ticked row, its place in the failover chain with the two buttons that move it. The button that cannot move a row at an end of the chain says
 // aria-disabled and keeps its tab stop (never `disabled`). `tokens` is the window, a number or null; it is not called `window`, which would hide the global in this function.
-// `movable` is false on a row nobody may change (a harness-managed aggregate): the order is told, the buttons are not drawn.
-function MP_MemberExtra({ id, tokens, order, onUp, onDown, movable }) {
+// `tokens` is the window, a number or null; it is not called `window`, which would hide the global in this function.
+function MP_MemberExtra({ id, tokens, order, onUp, onDown }) {
   const arrow = { minWidth: 24, minHeight: 24, padding: "2px 6px", lineHeight: 1.2 };
   return (
     <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
@@ -841,16 +816,14 @@ function MP_MemberExtra({ id, tokens, order, onUp, onDown, movable }) {
       {order ? (
         <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
           <span data-testid={"mp-member-order:" + id} style={{ minWidth: 14, textAlign: "right", fontWeight: 600 }}>{order}</span>
-          {movable ? (
-            <>
-              <button type="button" className="btn btn-ghost btn-sm" style={arrow} data-testid={"mp-member-up:" + id}
-                aria-label={"Move " + id + " up"} aria-disabled={onUp ? undefined : "true"}
-                onClick={() => { if (onUp) onUp(); }}>↑</button>
-              <button type="button" className="btn btn-ghost btn-sm" style={arrow} data-testid={"mp-member-down:" + id}
-                aria-label={"Move " + id + " down"} aria-disabled={onDown ? undefined : "true"}
-                onClick={() => { if (onDown) onDown(); }}>↓</button>
-            </>
-          ) : null}
+          <>
+            <button type="button" className="btn btn-ghost btn-sm" style={arrow} data-testid={"mp-member-up:" + id}
+              aria-label={"Move " + id + " up"} aria-disabled={onUp ? undefined : "true"}
+              onClick={() => { if (onUp) onUp(); }}>↑</button>
+            <button type="button" className="btn btn-ghost btn-sm" style={arrow} data-testid={"mp-member-down:" + id}
+              aria-label={"Move " + id + " down"} aria-disabled={onDown ? undefined : "true"}
+              onClick={() => { if (onDown) onDown(); }}>↓</button>
+          </>
         </span>
       ) : null}
     </span>

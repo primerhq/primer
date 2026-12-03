@@ -73,7 +73,7 @@ def test_editing_one_field_of_a_fully_set_agent_sends_every_other_field_back_unc
     click(ctx, "agent-form-submit")
     [call] = calls(ctx)
     assert (call["method"], call["path"]) == ("PUT", "/agents/refund-triage")
-    assert call["body"] == {**{k: v for k, v in FULL.items() if k != "harness_id"}, "description": "Triages refund requests"}
+    assert call["body"] == {**FULL, "description": "Triages refund requests"}
 
 
 def test_a_voice_set_while_text_to_speech_is_off_is_still_sent_back():
@@ -127,7 +127,7 @@ def test_an_unbounded_turn_cap_left_alone_is_saved_back_unbounded(ctx):
     mount(ctx, existing=UNBOUNDED)
     type_into(ctx, "agent-description", "Triages refund requests")
     click(ctx, "agent-form-submit")
-    assert body(ctx) == {**{k: v for k, v in UNBOUNDED.items() if k != "harness_id"}, "description": "Triages refund requests"}
+    assert body(ctx) == {**UNBOUNDED, "description": "Triages refund requests"}
 
 
 def test_an_unbounded_turn_cap_shows_as_an_empty_field_that_says_no_limit(ctx):
@@ -173,7 +173,7 @@ def test_a_multi_part_compaction_prompt_left_alone_is_saved_back_as_its_parts(ct
     mount(ctx, existing=MULTI_PART)
     type_into(ctx, "agent-description", "Triages refund requests")
     click(ctx, "agent-form-submit")
-    assert body(ctx) == {**{k: v for k, v in MULTI_PART.items() if k != "harness_id"}, "description": "Triages refund requests"}
+    assert body(ctx) == {**MULTI_PART, "description": "Triages refund requests"}
 
 
 def test_a_multi_part_compaction_prompt_shows_as_one_text_with_a_blank_line_between_the_parts(ctx):
@@ -554,7 +554,7 @@ def test_the_toggle_turns_it_back_on(ctx):
     mount(ctx, existing=FULL)
     click(ctx, "na-use-workspace-instructions")
     click(ctx, "agent-form-submit")
-    assert body(ctx) == {**{k: v for k, v in FULL.items() if k != "harness_id"}, "use_workspace_instructions": True}
+    assert body(ctx) == {**FULL, "use_workspace_instructions": True}
 
 
 def test_a_new_agent_sends_it_on(ctx):

@@ -107,7 +107,7 @@ function MPS_settingField(props) {
 
 function MPS_SettingsForm(props) {
   // props: provider (the chosen provider's id, or none), initial (the overlay's current draft: {reasoning, extended}),
-  // managed (the fold starts open and cannot be toggled), sectionTestid, onDraft (the draft the overlay gates and sends).
+  // sectionTestid, onDraft (the draft the overlay gates and sends).
   var init = props.initial || {};
   var reasoning0 = init.reasoning == null ? null : init.reasoning;
   var isCustom0 = reasoning0 != null && typeof reasoning0 === "object";
@@ -224,7 +224,7 @@ function MPS_SettingsForm(props) {
       ) : null}
       {/* A folded box hides its error, so the fold's label says the JSON is not an object (Save is off until it is). */}
       <PK_Fold label={extError ? "Extended settings (not a JSON object)" : "Extended settings"} testid="mp-single-extended-fold"
-        open={props.managed || Object.keys(extended).length > 0}>
+        open={Object.keys(extended).length > 0}>
         <PK_Field label="Extended (JSON)" help={MP_EXTENDED_HELP} error={extError || undefined}>
           <textarea value={extText} rows={6} spellCheck={false} className="mono" data-testid="mp-single-extended" onChange={typeExt} />
         </PK_Field>

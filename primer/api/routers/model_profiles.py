@@ -271,7 +271,6 @@ model_profile_router = make_crud_router(
         },
     ),
     tag="model-profiles",
-    managed_by_field="harness_id",
     search_fields=["id", "description", "model_name"],
     on_pre_create=_on_pre_create,
     on_pre_update=_on_pre_update,

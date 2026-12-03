@@ -82,7 +82,7 @@ function GB_DeleteStep({ node, dispatch }) {
 // profile that is not in the list is not deleted - it is not available to
 // the caller: the id stays the selection, it is named, and the warning says
 // who can fix it.
-function GB_ProfileField({ node, patch, readOnly }) {
+function GB_ProfileField({ node, patch }) {
   const api = window.primerApi || {};
   // The user-tier choices the agent form reads (gb-api names the URL; the builder's one reader).
   const choices = api.useResource
@@ -101,7 +101,6 @@ function GB_ProfileField({ node, patch, readOnly }) {
         data-testid="gb-profile-picker"
         aria-label="Model profile"
         value={profileId}
-        disabled={readOnly}
         onChange={(e) => patch({ profile_id: e.target.value || null })}
       >
         <option value="">(the agent's profile)</option>
@@ -119,7 +118,7 @@ function GB_ProfileField({ node, patch, readOnly }) {
 
 function GB_Inspector(props) {
   const {
-    draft, node, edgeIdx, dispatch, tools, catalogue, readOnly, problems,
+    draft, node, edgeIdx, dispatch, tools, catalogue, problems,
     onSelectNode, sampleByExpr, onJsonError,
   } = props;
   const { useState } = React;
@@ -148,7 +147,6 @@ function GB_Inspector(props) {
               draft={draft}
               sourceNode={source}
               dispatch={dispatch}
-              readOnly={readOnly}
               onJsonError={onJsonError}
               onRemoved={() => onSelectNode(edge.from_node)}
               onAddResponseFormat={(nodeId, paths) => {
@@ -166,22 +164,18 @@ function GB_Inspector(props) {
               <div style={{ fontSize: "var(--fs-12)", color: "var(--text-2)" }}>
                 Always continues to “{((draft.nodes || []).find((n) => n.id === edge.to_node) || {}).description || edge.to_node}”.
               </div>
-              {!readOnly ? (
-                <button
-                  type="button"
-                  onClick={() => dispatch({
-                    type: "UPDATE_EDGE", idx: edgeIdx,
-                    patch: { kind: "conditional", to_node: undefined, router: { kind: "json_path", branches: [{ conditions: [{ path: "", op: "eq", value: "" }], to_node: edge.to_node }], default_to: edge.to_node } },
-                  })}
-                  style={{ alignSelf: "flex-start", padding: "8px 12px", borderRadius: 8, background: "var(--bg-2)", border: "1px solid var(--border)", color: "var(--text)", fontSize: "var(--fs-11)", cursor: "pointer" }}
-                >
-                  Make this a choice between paths
-                </button>
-              ) : null}
-              {!readOnly ? (
-                <GB_RemoveConnection key={edgeIdx} edge={edge} edgeIdx={edgeIdx} dispatch={dispatch} onRemoved={() => onSelectNode(edge.from_node)}
-                  labelOf={(id) => ((draft.nodes || []).find((n) => n.id === id) || {}).description || id} />
-              ) : null}
+              <button
+                type="button"
+                onClick={() => dispatch({
+                  type: "UPDATE_EDGE", idx: edgeIdx,
+                  patch: { kind: "conditional", to_node: undefined, router: { kind: "json_path", branches: [{ conditions: [{ path: "", op: "eq", value: "" }], to_node: edge.to_node }], default_to: edge.to_node } },
+                })}
+                style={{ alignSelf: "flex-start", padding: "8px 12px", borderRadius: 8, background: "var(--bg-2)", border: "1px solid var(--border)", color: "var(--text)", fontSize: "var(--fs-11)", cursor: "pointer" }}
+              >
+                Make this a choice between paths
+              </button>
+              <GB_RemoveConnection key={edgeIdx} edge={edge} edgeIdx={edgeIdx} dispatch={dispatch} onRemoved={() => onSelectNode(edge.from_node)}
+                labelOf={(id) => ((draft.nodes || []).find((n) => n.id === id) || {}).description || id} />
             </div>
           )}
         </div>
@@ -215,7 +209,6 @@ function GB_Inspector(props) {
             className="gb-title-input"
             data-testid="gb-inspector-title"
             value={node.description || ""}
-            readOnly={readOnly}
             placeholder="Name this step"
             onChange={(e) => patch({ description: e.target.value })}
             style={{
@@ -243,7 +236,7 @@ function GB_Inspector(props) {
               />
             </GB_Section>
             <GB_Section title="Model profile" hint="optional · overrides the agent's default for this step">
-              <GB_ProfileField node={node} patch={patch} readOnly={readOnly} />
+              <GB_ProfileField node={node} patch={patch} />
             </GB_Section>
             <GB_Section title="What it gets" hint="from earlier steps">
               <GB_RefEditor
@@ -251,7 +244,6 @@ function GB_Inspector(props) {
                 onChange={(v) => patch({ input_template: v })}
                 draft={draft}
                 nodeId={node.id}
-                readOnly={readOnly}
                 sampleByExpr={sampleByExpr}
                 label="What it gets"
               />
@@ -272,9 +264,9 @@ function GB_Inspector(props) {
         {node.kind === "tool_call" ? (
           <>
             <GB_Section title="Which tool">
-              <GB_ToolPicker tools={tools} catalogue={catalogue} readOnly={readOnly} value={node.tool_id || ""} onChange={(v) => patch({ tool_id: v })} />
+              <GB_ToolPicker tools={tools} catalogue={catalogue} value={node.tool_id || ""} onChange={(v) => patch({ tool_id: v })} />
             </GB_Section>
-            <GB_ToolArguments node={node} tools={tools} draft={draft} patch={patch} readOnly={readOnly} sampleByExpr={sampleByExpr} />
+            <GB_ToolArguments node={node} tools={tools} draft={draft} patch={patch} sampleByExpr={sampleByExpr} />
           </>
         ) : null}
 
@@ -284,7 +276,7 @@ function GB_Inspector(props) {
               <EntityPicker path="/graphs" value={node.graph_id || ""} onChange={(v) => patch({ graph_id: v })} placeholder="Search graphs" testid="gb-graph-picker" />
             </GB_Section>
             <GB_Section title="What it gets">
-              <GB_RefEditor value={node.input_template || ""} onChange={(v) => patch({ input_template: v })} draft={draft} nodeId={node.id} readOnly={readOnly} sampleByExpr={sampleByExpr} label="What it gets" />
+              <GB_RefEditor value={node.input_template || ""} onChange={(v) => patch({ input_template: v })} draft={draft} nodeId={node.id} sampleByExpr={sampleByExpr} label="What it gets" />
             </GB_Section>
           </>
         ) : null}
@@ -304,7 +296,7 @@ function GB_Inspector(props) {
         {node.kind === "end" ? (
           <>
             <GB_Section title="What it returns">
-              <GB_RefEditor value={node.output_template || ""} onChange={(v) => patch({ output_template: v })} draft={draft} nodeId={node.id} readOnly={readOnly} sampleByExpr={sampleByExpr} label="What it returns" />
+              <GB_RefEditor value={node.output_template || ""} onChange={(v) => patch({ output_template: v })} draft={draft} nodeId={node.id} sampleByExpr={sampleByExpr} label="What it returns" />
             </GB_Section>
             <GB_Section title="Shape of the result" hint="optional">
               <GB_SchemaBuilder value={node.output_schema} onChange={(v) => patch({ output_schema: v })} onError={onJsonError} errorKey={`os:${node.id}`} />
@@ -314,12 +306,12 @@ function GB_Inspector(props) {
 
         {node.kind === "fan_in" ? (
           <GB_Section title="How to merge" hint="waits for all">
-            <GB_RefEditor value={node.aggregate_template || ""} onChange={(v) => patch({ aggregate_template: v })} draft={draft} nodeId={node.id} readOnly={readOnly} sampleByExpr={sampleByExpr} label="How to merge" />
+            <GB_RefEditor value={node.aggregate_template || ""} onChange={(v) => patch({ aggregate_template: v })} draft={draft} nodeId={node.id} sampleByExpr={sampleByExpr} label="How to merge" />
           </GB_Section>
         ) : null}
 
         {node.kind === "fan_out" ? (
-          <GB_FanOutBody node={node} draft={draft} dispatch={dispatch} readOnly={readOnly} />
+          <GB_FanOutBody node={node} draft={draft} dispatch={dispatch} />
         ) : null}
 
         {outgoing.map(({ e, i }) => (
@@ -330,7 +322,6 @@ function GB_Inspector(props) {
               draft={draft}
               sourceNode={node}
               dispatch={dispatch}
-              readOnly={readOnly}
               onJsonError={onJsonError}
               onAddResponseFormat={(nodeId, paths) => {
                 const props2 = {};
@@ -362,7 +353,6 @@ function GB_Inspector(props) {
               <input
                 className="mono"
                 defaultValue={node.id}
-                readOnly={readOnly}
                 onBlur={(e) => {
                   const v = e.target.value.trim();
                   if (v && v !== node.id) dispatch({ type: "RENAME_NODE", id: node.id, newId: v });
@@ -375,16 +365,13 @@ function GB_Inspector(props) {
                 <span className="muted mono" style={{ fontSize: "var(--fs-11)" }}>{f}</span>
                 <textarea
                   value={node[f] || ""}
-                  readOnly={readOnly}
                   onChange={(e) => patch({ [f]: e.target.value })}
                   rows={4}
                   style={{ background: "var(--bg-1)", border: "1px solid var(--border)", borderRadius: 6, padding: "8px 8px", color: "var(--text-2)", fontSize: "var(--fs-11)", fontFamily: "var(--font-mono)" }}
                 />
               </label>
             ))}
-            {!readOnly ? (
-              <GB_DeleteStep key={node.id} node={node} dispatch={dispatch} />
-            ) : null}
+            <GB_DeleteStep key={node.id} node={node} dispatch={dispatch} />
           </div>
         ) : null}
       </div>
@@ -393,7 +380,7 @@ function GB_Inspector(props) {
 }
 
 // Tool arguments rendered FROM the tool's input_schema (no free-text map).
-function GB_ToolArguments({ node, tools, draft, patch, readOnly, sampleByExpr }) {
+function GB_ToolArguments({ node, tools, draft, patch, sampleByExpr }) {
   const tool = (tools || []).find((t) => t.id === node.tool_id);
   const schema = tool && tool.input_schema;
   const useTemplate = node.arguments_template != null;
@@ -406,11 +393,11 @@ function GB_ToolArguments({ node, tools, draft, patch, readOnly, sampleByExpr })
       <div className="col" style={{ gap: 8 }}>
         <div className="row" style={{ gap: 12, alignItems: "center", fontSize: "var(--fs-11)" }}>
           <label className="row" style={{ gap: 4, alignItems: "center", cursor: "pointer" }}>
-            <input type="radio" checked={!useTemplate} readOnly={readOnly} onChange={() => patch({ arguments_template: null })} />
+            <input type="radio" checked={!useTemplate} onChange={() => patch({ arguments_template: null })} />
             <span>Fill in the fields</span>
           </label>
           <label className="row" style={{ gap: 4, alignItems: "center", cursor: "pointer" }}>
-            <input type="radio" checked={useTemplate} readOnly={readOnly} onChange={() => patch({ arguments_template: node.arguments_template || "{}" })} />
+            <input type="radio" checked={useTemplate} onChange={() => patch({ arguments_template: node.arguments_template || "{}" })} />
             <span>Build the whole argument object</span>
           </label>
         </div>
@@ -418,7 +405,6 @@ function GB_ToolArguments({ node, tools, draft, patch, readOnly, sampleByExpr })
         {useTemplate ? (
           <textarea aria-label="Argument object template"
             value={node.arguments_template || ""}
-            readOnly={readOnly}
             onChange={(e) => patch({ arguments_template: e.target.value })}
             rows={5}
             style={{ background: "var(--bg-1)", border: "1px solid var(--border)", borderRadius: 8, padding: 8, color: "var(--text-2)", fontSize: "var(--fs-11)", fontFamily: "var(--font-mono)" }}
@@ -444,7 +430,6 @@ function GB_ToolArguments({ node, tools, draft, patch, readOnly, sampleByExpr })
                 onChange={(v) => patch({ arguments: { ...(node.arguments || {}), [name]: v } })}
                 draft={draft}
                 nodeId={node.id}
-                readOnly={readOnly}
                 sampleByExpr={sampleByExpr}
                 label={name}
               />
@@ -457,7 +442,7 @@ function GB_ToolArguments({ node, tools, draft, patch, readOnly, sampleByExpr })
 }
 
 // "How to split" in plain language - the panel that replaces drawing an edge.
-function GB_FanOutBody({ node, draft, dispatch, readOnly }) {
+function GB_FanOutBody({ node, draft, dispatch }) {
   const specs = node.specs || [];
   const spec = specs[0] || { kind: "broadcast", count: 3, on_failure: "collect" };
   const setSpec = (p) => (specs.length
@@ -486,7 +471,7 @@ function GB_FanOutBody({ node, draft, dispatch, readOnly }) {
             return (
               <div
                 key={k.id}
-                onClick={() => !readOnly && setSpec({
+                onClick={() => setSpec({
                   kind: k.id,
                   target_node_ids: k.id === "tee" ? (spec.target_node_ids || []) : undefined,
                   target_node_id: k.id === "tee" ? undefined : spec.target_node_id,
@@ -517,7 +502,6 @@ function GB_FanOutBody({ node, draft, dispatch, readOnly }) {
           <div className="row" style={{ gap: 6, alignItems: "center" }}>
             <select aria-label="The list comes from"
               value={spec.source_node_id || ""}
-              disabled={readOnly}
               onChange={(e) => setSpec({ source_node_id: e.target.value })}
               style={{ padding: "6px 8px", borderRadius: 7, background: "var(--bg-1)", border: "1px solid var(--border)", color: "var(--text)", fontSize: "var(--fs-11)" }}
             >
@@ -526,7 +510,6 @@ function GB_FanOutBody({ node, draft, dispatch, readOnly }) {
             </select>
             <input aria-label="Field holding the list"
               value={spec.source_path || ""}
-              disabled={readOnly}
               placeholder="field holding the list, e.g. items"
               onChange={(e) => setSpec({ source_path: e.target.value })}
               className="mono"
@@ -542,7 +525,6 @@ function GB_FanOutBody({ node, draft, dispatch, readOnly }) {
             type="number"
             min={1}
             value={spec.count || 1}
-            disabled={readOnly}
             onChange={(e) => setSpec({ count: Number(e.target.value) })}
             style={{ width: 90, padding: "6px 8px", borderRadius: 7, background: "var(--bg-1)", border: "1px solid var(--border)", color: "var(--text)", fontSize: "var(--fs-11)" }}
           />
@@ -559,7 +541,6 @@ function GB_FanOutBody({ node, draft, dispatch, readOnly }) {
                   <input
                     type="checkbox"
                     checked={on}
-                    disabled={readOnly}
                     onChange={() => setSpec({
                       target_node_ids: on
                         ? (spec.target_node_ids || []).filter((t) => t !== n.id)
@@ -574,7 +555,6 @@ function GB_FanOutBody({ node, draft, dispatch, readOnly }) {
         ) : (
           <select aria-label="Step that does the work"
             value={spec.target_node_id || ""}
-            disabled={readOnly}
             onChange={(e) => setSpec({ target_node_id: e.target.value })}
             style={{ padding: "6px 8px", borderRadius: 7, background: "var(--bg-1)", border: "1px solid var(--border)", color: "var(--text)", fontSize: "var(--fs-11)" }}
           >
@@ -594,7 +574,7 @@ function GB_FanOutBody({ node, draft, dispatch, readOnly }) {
             return (
               <span
                 key={f.id}
-                onClick={() => !readOnly && setSpec({ on_failure: f.id })}
+                onClick={() => setSpec({ on_failure: f.id })}
                 style={{
                   flex: 1, padding: "8px 8px", borderRadius: 8, textAlign: "center", cursor: "pointer",
                   fontSize: "var(--fs-11)", fontWeight: on ? 500 : 400,

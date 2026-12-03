@@ -19,7 +19,6 @@ import pytest
 from tests.ui._agent_form_harness import (
     FULL,
     FULL_SENT,
-    MANAGED,
     PROFILE_CHOICES_KEY,
     PROFILE_ROWS,
     agent_form,
@@ -68,26 +67,13 @@ def fill_required(ctx) -> None:
 
 
 def test_the_title_says_what_the_overlay_does():
-    for existing, title in ((None, "New agent"), (FULL, "Edit agent"), (MANAGED, "Managed agent")):
+    for existing, title in ((None, "New agent"), (FULL, "Edit agent")):
         with agent_form() as ctx:
             mount(ctx, existing=existing)
             assert prop(ctx, "agent-form", "data-title") == title
             ids = testids_under(ctx, "agent-form")
-            assert ("agent-form-submit" in ids) == (existing is not MANAGED)
-            assert ("agent-form-close" in ids) == (existing is MANAGED)
-
-
-def test_a_managed_agent_is_a_locked_summary_and_close_closes_it():
-    with agent_form() as ctx:
-        mount(ctx, existing=MANAGED)
-        shown = texts(ctx)
-        assert "Managed by harness h1" in shown
-        assert "Direct edits are blocked. Update the harness's sync or uninstall flow instead." in shown
-        assert "refund-triage" in shown  # the locked summary
-        assert not [t for t in testids_under(ctx, "agent-form") if t.startswith("field:")]
-        assert testids_under(ctx, "overlay-footer-right") == ["agent-form-close"]
-        click(ctx, "agent-form-close")
-        assert recorded(ctx)["closes"] == 1
+            assert "agent-form-submit" in ids
+            assert "agent-form-close" not in ids
 
 
 def test_cancel_closes_the_overlay(ctx):
@@ -323,7 +309,7 @@ def test_a_bad_response_format_reopens_advanced_and_sends_nothing(ctx):  # Revie
 # (reject_with). The server says a field in two shapes (audit G3-03): request validation lists the field in extensions.errors, at
 # ["body", "<field>"] on the create route and at ["<field>"] on the edit route (it validates the body itself); a refused tool binding or
 # profile is {error, field, message} with no list. Both are drawn under the field. The stand-in shapes these tests used to write by hand
-# ({"loc": ["body", "tools"]}, a harness_id the Agent model never refuses) hid that the real ones landed above the footer or in a toast.
+# ({"loc": ["body", "tools"]}, a field the Agent model never refuses) hid that the real ones landed above the footer or in a toast.
 
 # A change of FULL the edit route refuses, for each field the overlay shows: the envelope is the router's answer to that body. The form cannot
 # send some of them (a prompt part that is a number), so they stand for any refusal of the field; the tests after this one send what the

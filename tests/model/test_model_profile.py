@@ -63,7 +63,6 @@ class TestModelProfile:
         p = _profile()
         assert p.config.reasoning is None
         assert p.config.extended == {}
-        assert p.harness_id is None
 
     def test_id_prefix(self) -> None:
         assert ModelProfile._id_prefix == "model-profile"

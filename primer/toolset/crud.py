@@ -170,11 +170,11 @@ def shipped_gate(toolset_id: str, tool_name: str) -> RequiredApprovalConfig | Po
 # "Show all" (the session's own pending-yields route) still returns the whole call to whoever may decide it. Checked against each tool's schema when it is built.
 _AGENT_PREVIEW = (
     "entity.id", "entity.model", "entity.temperature", "entity.max_tool_turns", "entity.max_output_tokens", "entity.tools",
-    "entity.compaction_tool_access", "entity.allow_external_tools", "entity.use_workspace_instructions", "entity.tts_voice", "entity.harness_id",
+    "entity.compaction_tool_access", "entity.allow_external_tools", "entity.use_workspace_instructions", "entity.tts_voice",
 )
 _GRAPH_PREVIEW = (
     "entity.id", "entity.nodes.kind", "entity.nodes.id", "entity.nodes.agent_id", "entity.nodes.graph_id", "entity.nodes.tool_id", "entity.nodes.profile_id",
-    "entity.edges.kind", "entity.edges.from_node", "entity.edges.to_node", "entity.max_iterations", "entity.on_max_iterations", "entity.harness_id",
+    "entity.edges.kind", "entity.edges.from_node", "entity.edges.to_node", "entity.max_iterations", "entity.on_max_iterations",
 )
 _TRIGGER_CONFIG_PREVIEW = (
     "config.kind", "config.cron", "config.timezone", "config.catchup", "config.provider_id", "config.channel_id", "config.interactive", "config.fire_at",
@@ -262,8 +262,8 @@ def build_crud_toolset(
         ("graph", "graphs", Graph, GRAPH_GUARDS),
     ):
         pre_create, pre_update = pre_checks_by_label.get(label, (None, None))
-        # The factory's default is NO guards, so they are passed here: a builder must not be able to create a row that claims a
-        # harness, or edit and release a managed one, through a scope the system toolset's own guards do not cover.
+        # The factory's default is NO guards, so they are passed here: a builder must not be able to create or delete a row
+        # through a scope the system toolset's own guards do not cover.
         produced = _crud_tools_for(
             entity_label=label,
             entity_label_plural=plural,

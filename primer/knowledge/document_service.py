@@ -219,13 +219,7 @@ class DocumentService:
             doc_id = existing_id or _new_document_id()
             stored = await self._docs.get(existing_id, conn=conn) if existing_id else None
             if stored is not None:
-                if stored.harness_id:
-                    # As the entity doors refuse it: the harness owns this row (its sync would overwrite the edit, uninstall would delete it).
-                    raise ConflictError(
-                        f"the document at {path!r} is managed by harness {stored.harness_id!r}; change it through the harness",
-                        code="harness_managed",
-                    )
-                # An update keeps every field the body does not set (parent, harness lock, created_at ...): the row just read, with only the
+                # An update keeps every field the body does not set (parent, created_at ...): the row just read, with only the
                 # title and meta the caller named, in the same transaction.
                 doc = stored.model_copy(update={
                     "title": stored.title if title is None else title,

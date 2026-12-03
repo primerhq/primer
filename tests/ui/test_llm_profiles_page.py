@@ -12,8 +12,7 @@ What it pins:
 * a single profile's card says "imported", its provider and model, its window and who uses it; an aggregated one says "aggregated", how many profiles it
   chains and how, and the SMALLEST window of its members, which the list works out from the rows it loaded (the server computes the same minimum only
   when it resolves the profile, and serves it on no route), or "unknown" when a member is not among them, never a guess;
-* every fact is a ``[label, value]`` pair of strings, at most three: the phone's fact sheet draws ``f[0]`` and ``f[1]``;
-* a harness-managed profile has no Delete (the server answers 409) and says who manages it.
+* every fact is a ``[label, value]`` pair of strings, at most three: the phone's fact sheet draws ``f[0]`` and ``f[1]``.
 
 The desktop page draws the card through ``PK_Card``; the last tests mount the real page (``tests/ui/_platform_page_harness.py``) to see the badge and the
 menu the card view model turns into.
@@ -38,11 +37,11 @@ START = "// ---- MP helpers: plain JS, no JSX (tests/ui/test_llm_profiles_helper
 END = "// ---- end MP helpers ----"
 
 A = {"id": "vllm-gx10--qwen3.8-27b", "kind": "single", "provider_id": "vllm-gx10", "model_name": "qwen3.8-27b",
-     "context_length": 262144, "agent_count": 2, "graph_node_count": 1, "harness_id": None}
+     "context_length": 262144, "agent_count": 2, "graph_node_count": 1}
 B = {"id": "openrouter--claude", "kind": "single", "provider_id": "openrouter", "model_name": "anthropic/claude",
-     "context_length": 200000, "agent_count": 0, "graph_node_count": 0, "harness_id": None}
+     "context_length": 200000, "agent_count": 0, "graph_node_count": 0}
 AGG = {"id": "fast-with-fallback", "kind": "aggregated", "members": [A["id"], B["id"]], "strategy": "sequential",
-       "agent_count": 1, "graph_node_count": 0, "harness_id": None}
+       "agent_count": 1, "graph_node_count": 0}
 
 
 def helper_block() -> str:
@@ -153,18 +152,14 @@ def test_usage_says_unbound_at_zero(ctx) -> None:
     assert ["usage", "unbound"] in card(ctx, {"id": "bare"})["facts"], "a row the list route did not count is not counted as used"
 
 
-def test_a_managed_profile_has_no_delete_and_says_who_manages_it(ctx) -> None:
-    managed = {**A, "harness_id": "h"}
-    assert js(ctx, f"NV_PLAT_PAGES.profiles.delPath({json.dumps(managed)})") is None
-    assert card(ctx, managed)["facts"][-1] == ["managed by", "h"]
+def test_the_delete_path_points_at_the_profile_encoded(ctx) -> None:
     assert js(ctx, f"NV_PLAT_PAGES.profiles.delPath({json.dumps(A)})") == "/model_profiles/vllm-gx10--qwen3.8-27b"
     assert js(ctx, 'NV_PLAT_PAGES.profiles.delPath({ id: "a b" })') == "/model_profiles/a%20b"
-    assert ["managed by", "h"] not in card(ctx, A)["facts"] + card(ctx, {**A, "harness_id": ""})["facts"]
 
 
 def test_every_fact_is_a_label_value_pair_of_strings(ctx) -> None:
     items = list_items(ctx, [A, B, AGG])
-    for row in [*items, {**A, "harness_id": "h"}, {**items[2], "harness_id": "h"}, {"id": "bare"}, {"id": "bare-agg", "kind": "aggregated"}]:
+    for row in [*items, {"id": "bare"}, {"id": "bare-agg", "kind": "aggregated"}]:
         facts = card(ctx, row)["facts"]
         assert 1 <= len(facts) <= 3, (row["id"], facts)
         for fact in facts:
@@ -206,15 +201,14 @@ def page_ctx():
         c.close()
 
 
-def test_the_desktop_cards_draw_the_badge_and_a_managed_card_has_no_menu(page_ctx) -> None:
-    rows = [A, AGG, {**B, "harness_id": "h1"}]
+def test_the_desktop_cards_draw_the_badge_and_the_delete_menu(page_ctx) -> None:
+    rows = [A, AGG, B]
     page_ctx.eval(f"CON.view = {{ name: 'platform', nav: 'profiles', sub: null }}; ITEMS = {json.dumps(rows)};"
                   " MR.mount(NV_PlatListPage, { nav: 'profiles' });")
     assert js(page_ctx, f"MR.find('pk-card-badge:{A['id']}').props.children") == "imported"
     assert js(page_ctx, f"MR.find('pk-card-badge:{AGG['id']}').props.children") == "aggregated"
-    assert page_ctx.eval(f"!!MR.find('pk-card-menu:{A['id']}')"), "an unmanaged profile can be deleted from its card's menu"
-    assert page_ctx.eval(f"MR.find('pk-card-menu:{B['id']}') === null"), "a harness-managed profile offers no Delete: the server answers 409"
-    assert "managed by" in js(page_ctx, "MR.texts()")
+    for row_id in (A["id"], AGG["id"], B["id"]):
+        assert page_ctx.eval(f"!!MR.find('pk-card-menu:{row_id}')"), "every profile offers its Delete from the card's menu"
 
 
 def test_the_entry_hands_its_card_and_list_to_the_helpers() -> None:

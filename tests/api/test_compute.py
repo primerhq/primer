@@ -93,7 +93,7 @@ class TestAgentStatus:
     async def test_status_ignores_builtin_toolsets(
         self, client, fake_storage_provider,
     ) -> None:
-        """Built-in toolsets (web/search/system/workspaces/misc/harness)
+        """Built-in toolsets (web/search/system/workspaces/misc/canvas)
         have no Toolset storage row — the live registry resolves them
         directly. The status check must NOT flag them as missing."""
         from primer.model.provider import (
