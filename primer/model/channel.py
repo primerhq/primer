@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, m
 from primer.common.url_userinfo import MASK
 from primer.model.access import Owned, Grantable
 from primer.model.common import Identifiable
+from primer.secret.placeholders import is_placeholder, placeholder_name
 
 
 class ChannelProviderType(str, Enum):
@@ -45,10 +46,12 @@ def _token_or_served_mask(v: SecretStr, problem: Callable[[str], str | None]) ->
     back. The rule cannot judge the mask, so it lets the mask through for the update to restore the stored token
     (:func:`~primer.model.common.preserve_masked_secrets`); the REST route and the system tool then run
     :func:`channel_token_problem` on the RESTORED body, which refuses a mask that was not restored, so a mask is never stored.
-    A create refuses the mask outright (:func:`~primer.model.common.refuse_served_masks`).
+    A create refuses the mask outright (:func:`~primer.model.common.refuse_served_masks`). A value that is exactly one
+    ``${secret:NAME}`` placeholder (spec 2.4) passes too: its platform shape is judged on the RESOLVED value at provider
+    build (:func:`placeholder_token_violations`).
     """
     plain = v.get_secret_value()
-    if plain == MASK:
+    if plain == MASK or is_placeholder(plain):
         return v
     message = problem(plain)
     if message is not None:
@@ -164,16 +167,44 @@ def channel_token_problem(config: BaseModel) -> tuple[str, str] | None:
     Run on a body AFTER its served masks were restored (audit G2-01): the field validators let the served mask through so the
     update can restore the stored token, and this applies every token's platform rule to the value that will actually be
     stored. A mask that was NOT restored never gets here: :func:`primer.channel.checks.check_channel_provider_secrets` refuses
-    it first, naming its field (and a bare mask breaks every platform's rule anyway).
+    it first, naming its field (and a bare mask breaks every platform's rule anyway). A token that is exactly one
+    ``${secret:NAME}`` placeholder (spec 2.4) is skipped: the rule applies to the RESOLVED value at provider build
+    (:func:`placeholder_token_violations`).
     """
     for name, problem in _TOKEN_RULES.get(type(config), {}).items():
         value = getattr(config, name, None)
         if not isinstance(value, SecretStr):
             continue
-        message = problem(value.get_secret_value())
+        plain = value.get_secret_value()
+        if is_placeholder(plain):
+            continue
+        message = problem(plain)
         if message is not None:
             return name, message
     return None
+
+
+def placeholder_token_violations(raw_config: BaseModel, config: BaseModel) -> list[tuple[str, str]]:
+    """The ``(secret_name, message)`` of every token field that holds exactly one ``${secret:NAME}`` placeholder in
+    ``raw_config`` and whose RESOLVED value in ``config`` breaks the platform's rule (spec 2.4).
+
+    ``raw_config`` is the stored row's config (placeholder still in place), ``config`` the resolved one; a field the model
+    validators already judged (a literal token, or a placeholder embedded in a longer value the rule must not pass) is not
+    here - only the whole-placeholder fields the model let through are re-judged on their resolved value.
+    """
+    violations: list[tuple[str, str]] = []
+    for name, problem in _TOKEN_RULES.get(type(raw_config), {}).items():
+        raw = getattr(raw_config, name, None)
+        if not isinstance(raw, SecretStr):
+            continue
+        secret_name = placeholder_name(raw.get_secret_value())
+        if secret_name is None:
+            continue
+        resolved = getattr(config, name, None)
+        message = problem(resolved.get_secret_value()) if isinstance(resolved, SecretStr) else None
+        if message is not None:
+            violations.append((secret_name, message))  # the NAME, never the value
+    return violations
 
 
 class ChannelProvider(Grantable, Identifiable):

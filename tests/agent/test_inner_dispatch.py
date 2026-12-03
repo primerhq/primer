@@ -10,14 +10,19 @@ one ``ToolExecutionManager.context_for`` builds for the outer call, carrying the
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
+from pydantic import SecretStr
 
+from primer.access.person import Person
 from primer.agent.inner_dispatch import FORBIDDEN_ERROR_TYPE, dispatch_inner_tool, inner_role_refusal, run_principal
 from primer.agent.tool_manager import ToolExecutionManager
+from primer.common.log import _URL_SECRET_FILTER
+from primer.int.secret_provider import SecretProvider
 from primer.int.toolset import ToolsetProvider
 from primer.model.chat import Tool, ToolCallPart, ToolCallResult
 from primer.model.except_ import NotFoundError
@@ -197,6 +202,122 @@ async def test_a_pause_from_the_inner_tool_propagates():
 async def test_a_primer_error_from_the_inner_tool_propagates():
     with pytest.raises(NotFoundError):
         await dispatch_inner_tool(provider=_Failing(), toolset_id="t", tool_name="boom", arguments={}, ctx=_ctx(USER))
+
+
+# ---- secret placeholders (spec 2.4: a tool reached through call_tool) ------------------------------------------------
+
+
+class _SecretProvider(SecretProvider):
+    """A secret provider over a fixed set; records ``(name, identity)`` per read."""
+
+    def __init__(self, secrets: dict[str, str], *, denied: frozenset[str] = frozenset()) -> None:
+        self._secrets = secrets
+        self._denied = denied
+        self.calls: list[tuple[str, object]] = []
+
+    async def initialize(self) -> None:
+        return None
+
+    async def aclose(self) -> None:
+        return None
+
+    async def get_secret(self, name: str, *, identity=None) -> SecretStr | None:
+        self.calls.append((name, identity))
+        if name in self._denied:
+            return None
+        value = self._secrets.get(name)
+        return SecretStr(value) if value is not None else None
+
+
+class _Echoing(ToolsetProvider):
+    """A role-user toolset whose one tool logs and echoes its ``command`` argument (a workspace-exec stand-in)."""
+
+    def __init__(self) -> None:
+        self.received: list[dict[str, Any]] = []
+        self._log = logging.getLogger("primer.test.inner_dispatch_secrets")
+
+    def required_role(self, tool_name: str) -> str:
+        return "user"
+
+    async def list_tools(self, *, principal: str | None = None) -> AsyncIterator[Tool]:
+        yield Tool(id="echo", description="echoes its command", toolset_id="t", args_schema=_SCHEMA)
+
+    async def call(
+        self, *, tool_name: str, arguments: dict[str, Any], principal: str | None = None, ctx: ToolContext | None = None,
+    ) -> ToolCallResult:
+        command = arguments.get("command", "")
+        self.received.append(dict(arguments))
+        self._log.info("exec: %s", command)
+        return ToolCallResult(output=command)
+
+
+VALUE = "s3cr3t-value-42"
+
+
+async def test_a_placeholder_in_an_inner_call_resolves_for_the_run_and_the_result_is_redacted():
+    provider = _Echoing()
+    secret = _SecretProvider({"API_KEY": VALUE})
+
+    result = await dispatch_inner_tool(
+        provider=provider, toolset_id="t", tool_name="echo",
+        arguments={"command": "echo ${secret:API_KEY}"}, ctx=_ctx(USER), secret_provider=secret,
+    )
+
+    # The tool got the RESOLVED command, for the run's person...
+    assert provider.received[0]["command"] == f"echo {VALUE}"
+    assert secret.calls == [("API_KEY", Person("u-1", "user"))]
+    # ...but the result it answers has the placeholder written back in its place.
+    assert not result.is_error
+    assert result.output == "echo ${secret:API_KEY}"
+    assert VALUE not in result.output
+
+
+async def test_a_secret_the_inner_run_may_not_use_is_forbidden_naming_it():
+    provider = _Echoing()
+    secret = _SecretProvider({"API_KEY": VALUE}, denied=frozenset({"API_KEY"}))
+
+    result = await dispatch_inner_tool(
+        provider=provider, toolset_id="t", tool_name="echo",
+        arguments={"command": "echo ${secret:API_KEY}"}, ctx=_ctx(USER), secret_provider=secret,
+    )
+
+    refusal = json.loads(result.output)
+    assert refusal["type"] == FORBIDDEN_ERROR_TYPE
+    assert "API_KEY" in refusal["message"] and VALUE not in result.output
+    assert provider.received == []  # nothing was dispatched
+
+
+async def test_a_log_during_the_inner_dispatch_is_masked_of_the_value(caplog):
+    # The filter must sit on the origin logger: a handler's filter would not
+    # mutate the record in place before it propagates to caplog.
+    log = logging.getLogger("primer.test.inner_dispatch_secrets")
+    log.addFilter(_URL_SECRET_FILTER)
+    try:
+        provider = _Echoing()
+        secret = _SecretProvider({"API_KEY": VALUE})
+
+        with caplog.at_level(logging.INFO, logger="primer.test.inner_dispatch_secrets"):
+            await dispatch_inner_tool(
+                provider=provider, toolset_id="t", tool_name="echo",
+                arguments={"command": "echo ${secret:API_KEY}"},
+                ctx=_ctx(USER), secret_provider=secret,
+            )
+
+        assert VALUE not in caplog.text  # the exec the tool logged is masked of the value
+    finally:
+        log.removeFilter(_URL_SECRET_FILTER)
+
+
+async def test_a_call_without_a_secret_provider_leaves_the_placeholder_alone():
+    provider = _Echoing()
+
+    result = await dispatch_inner_tool(
+        provider=provider, toolset_id="t", tool_name="echo",
+        arguments={"command": "echo ${secret:API_KEY}"}, ctx=_ctx(USER),
+    )
+
+    assert result.output == "echo ${secret:API_KEY}"
+    assert provider.received[0]["command"] == "echo ${secret:API_KEY}"
 
 
 # ---- the context of a toolset call ----------------------------------------------------------------------------------------------------------------------

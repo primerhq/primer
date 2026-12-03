@@ -76,6 +76,19 @@ def find_placeholders(text: str) -> list[str]:
     return seen
 
 
+def is_placeholder(value: str) -> bool:
+    """``True`` when ``value`` is exactly one ``${secret:NAME}`` placeholder -
+    nothing before or after it (spec 2.4: a channel token field may hold one
+    whole, resolved at provider build)."""
+    return placeholder_name(value) is not None
+
+
+def placeholder_name(value: str) -> str | None:
+    """The secret NAME when ``value`` is exactly one ``${secret:NAME}`` placeholder, else ``None``."""
+    match = PLACEHOLDER_RE.fullmatch(value)
+    return match.group(1) if match else None
+
+
 async def resolve(
     text: str,
     *,

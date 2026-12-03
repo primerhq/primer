@@ -13,12 +13,13 @@ from primer.int.storage import Storage
 from primer.model.channel import (
     Channel,
     ChannelProvider,
+    placeholder_token_violations,
 )
 from primer.model.channel_correlation import ChannelCorrelation
 from primer.model.workspace import Workspace
 from primer.model.workspace_session import WorkspaceSession
 from primer.storage.q import Q
-from primer.model.except_ import NotFoundError
+from primer.model.except_ import ConfigError, NotFoundError
 from primer.model.storage import CursorPage, OffsetPage
 from primer.int.coordinator import InvalidationTopic
 from primer.secret.placeholders import resolve_row
@@ -129,11 +130,21 @@ class ChannelRegistry:
                 await self._close_locked(cid)
         # Spec 2.4: a channel token (bot/app token, signing secret) may hold
         # ${secret:NAME}; the adapter build is the process's one moment of
-        # knowing the value.
+        # knowing the value. A whole-placeholder token skipped the model's
+        # platform check: the rule applies to the RESOLVED value here, and a
+        # miss fails closed naming the secret (never the value).
         channel = await resolve_row(channel, self._secret_provider, site="channel")
+        raw_provider = provider
         provider = await resolve_row(
             provider, self._secret_provider, site="channel provider"
         )
+        for secret_name, message in placeholder_token_violations(
+            raw_provider.config, provider.config
+        ):
+            raise ConfigError(
+                f"channel provider {provider.id!r}: secret {secret_name} "
+                f"does not resolve to a valid token ({message})"
+            )
         adapter = await build_adapter(
             provider, channel, self._inbox, storage_provider=self._storage_provider,
             event_bus=self._event_bus, claim_engine=self._claim_engine,

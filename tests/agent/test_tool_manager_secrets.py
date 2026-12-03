@@ -1,5 +1,6 @@
 """The tool manager's secret hook (spec 2.2): the listed argument fields resolve for the run's person after the approval gate and before dispatch; an unknown or forbidden name is a forbidden tool error naming the secret, never a silent empty string; the result is redacted before it reaches the model, the transcript or an event."""
 
+import json
 import logging
 import types
 from collections.abc import AsyncIterator
@@ -8,10 +9,13 @@ import pytest
 from pydantic import SecretStr
 
 from primer.access.person import Person
+from primer.agent.inner_dispatch import FORBIDDEN_ERROR_TYPE
 from primer.agent.tool_manager import ToolExecutionManager
+from primer.api.registries.provider_registry import ProviderRegistry
 from primer.common.log import _URL_SECRET_FILTER
 from primer.int.secret_provider import SecretProvider
 from primer.int.toolset import ToolsetProvider
+from primer.model.access import Access
 from primer.model.chat import (
     Tool,
     ToolCallPart,
@@ -19,6 +23,14 @@ from primer.model.chat import (
 )
 from primer.model.except_ import PrimerError
 from primer.model.principal import PrincipalRef
+from primer.model.provider import Toolset
+from primer.model.providers.toolset import (
+    HttpConfig,
+    McpConfig,
+    ToolsetProviderType,
+    TransportType,
+)
+from primer.toolset._system_crud import _call_tool_tool
 
 VALUE = "s3cr3t-value-42"
 
@@ -269,3 +281,159 @@ async def test_a_manager_without_a_secret_provider_leaves_placeholders_alone() -
     result = await manager.execute(call)
     assert not result.error
     assert result.output == "echo ${secret:API_KEY}"
+
+
+# ---- the same hook on the call_tool inner path (spec 2.4) ----------------------------------------------------
+#
+# Primer and most agents reach a tool THROUGH system::call_tool: the call_tool
+# handler re-dispatches the inner tool via dispatch_inner_tool. Without the
+# hook there, a placeholder in an inner command would reach the backend
+# literally and its value would come back into the outer result.
+
+
+class _LoggingEcho(_EchoProvider):
+    """The inner stand-in, logging the command it receives (the logs surface)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._log = logging.getLogger("primer.test.call_tool_secrets")
+
+    async def call(
+        self, *, tool_name: str, arguments: dict, principal: str | None = None, ctx=None
+    ) -> ToolCallResult:
+        result = await super().call(
+            tool_name=tool_name, arguments=arguments, principal=principal, ctx=ctx
+        )
+        self._log.info("exec: %s", arguments.get("command", ""))
+        return result
+
+
+class _CallToolProvider(ToolsetProvider):
+    """The system toolset: one tool, ``call_tool``, whose handler is the REAL call_tool handler."""
+
+    def __init__(self, handler) -> None:
+        self._handler = handler
+
+    def required_role(self, tool_name: str) -> str:
+        return "user"
+
+    async def list_tools(self, *, principal: str | None = None) -> AsyncIterator[Tool]:
+        yield Tool(
+            id="call_tool",
+            description="meta-dispatch",
+            toolset_id="system",
+            args_schema={},
+        )
+
+    async def call(
+        self, *, tool_name: str, arguments: dict, principal: str | None = None, ctx=None
+    ) -> ToolCallResult:
+        return await self._handler(dict(arguments or {}), ctx=ctx)
+
+
+async def _call_tool_world(
+    sp, secret: _FakeSecretProvider
+) -> tuple[ToolExecutionManager, _LoggingEcho, _Recorder]:
+    """A manager whose ``system`` toolset is the real call_tool handler, whose inner toolset
+    (``tset``) is the recording echo stand-in, and a secret provider wired into the registry."""
+    await sp.get_storage(Toolset).create(
+        Toolset(
+            id="tset",
+            provider=ToolsetProviderType.MCP,
+            config=McpConfig(
+                transport=TransportType.HTTP,
+                config=HttpConfig(
+                    url="https://mcp.example/mcp",
+                    headers={"Authorization": SecretStr("literal")},
+                ),
+            ),
+            access=Access(public=True),
+        )
+    )
+    inner = _LoggingEcho()
+    registry = ProviderRegistry(
+        sp, toolset_factory=lambda row: inner, secret_provider=secret
+    )
+    _tool_id, (_tool, handler) = _call_tool_tool(registry)
+    recorder = _Recorder()
+    manager = ToolExecutionManager(
+        toolset_providers={"system": _CallToolProvider(handler)},
+        provider_registry=registry,
+        event_recorder=recorder,
+        initiated_by=PrincipalRef(
+            type="user",
+            id="u-1",
+            display="u1",
+            source="local",
+            user_id="u-1",
+            role="user",
+        ),
+    )
+    return manager, inner, recorder
+
+
+@pytest.mark.asyncio
+async def test_a_call_tool_inner_call_resolves_and_no_surface_carries_the_value(
+    fake_storage_provider, caplog: pytest.LogCaptureFixture
+) -> None:
+    sp = fake_storage_provider
+    secret = _FakeSecretProvider({"API_KEY": VALUE})
+    manager, inner, recorder = await _call_tool_world(sp, secret)
+    log = logging.getLogger("primer.test.call_tool_secrets")
+    log.addFilter(_URL_SECRET_FILTER)
+    try:
+        call = ToolCallPart(
+            id="c1",
+            name="system__call_tool",
+            arguments={
+                "tool": "tset__echo",
+                "arguments": {"command": "echo ${secret:API_KEY}"},
+            },
+        )
+        with caplog.at_level(logging.INFO, logger="primer.test.call_tool_secrets"):
+            result = await manager.execute(call)
+    finally:
+        log.removeFilter(_URL_SECRET_FILTER)
+
+    # The inner tool got the RESOLVED command, for the run's person...
+    assert inner.received[0]["command"] == f"echo {VALUE}"
+    assert ("API_KEY", Person("u-1", "user")) in secret.calls
+    # ...and the value is back in the inner result the outer one carries...
+    assert not result.error
+    assert result.output == "echo ${secret:API_KEY}"
+    assert VALUE not in result.output
+    # ...nor in the transcript (the call the model wrote keeps the placeholder)...
+    assert call.arguments["arguments"]["command"] == "echo ${secret:API_KEY}"
+    assert VALUE not in str(call.arguments)
+    # ...nor in any event this run emitted...
+    for _type, payload in recorder.events:
+        assert VALUE not in str(payload)
+    # ...nor in any log record the inner dispatch produced.
+    assert VALUE not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_call_tool_inner_call_with_a_denied_secret_is_forbidden(
+    fake_storage_provider,
+) -> None:
+    sp = fake_storage_provider
+    secret = _FakeSecretProvider({"API_KEY": VALUE}, denied=frozenset({"API_KEY"}))
+    manager, inner, _recorder = await _call_tool_world(sp, secret)
+
+    call = ToolCallPart(
+        id="c1",
+        name="system__call_tool",
+        arguments={
+            "tool": "tset__echo",
+            "arguments": {"command": "echo ${secret:API_KEY}"},
+        },
+    )
+    result = await manager.execute(call)
+
+    # The inner refusal answers through the outer result: forbidden, naming the
+    # secret, with nothing dispatched and never a silent empty string.
+    assert result.error
+    refusal = json.loads(result.output)
+    assert refusal["type"] == FORBIDDEN_ERROR_TYPE and "API_KEY" in refusal["message"]
+    assert VALUE not in result.output
+    assert inner.received == []

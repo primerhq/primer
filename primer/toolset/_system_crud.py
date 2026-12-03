@@ -1532,6 +1532,7 @@ def _call_tool_tool(
                 arguments=args.arguments,
                 ctx=ctx,
                 storage_provider=registry.storage_provider,
+                secret_provider=getattr(registry, "secret_provider", None),
             )
         except PrimerError as exc:
             return _err_from_primer(exc, error_type="tool-call-error")

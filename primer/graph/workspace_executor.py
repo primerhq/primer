@@ -632,6 +632,7 @@ provider_registry: Any | None = None,
                 arguments=call.arguments,
                 ctx=(await self._manager_for(node)).context_for(call.id, principal=self._principal),
                 storage_provider=getattr(self._provider_registry, "storage_provider", None),
+                secret_provider=getattr(self._provider_registry, "secret_provider", None),
             )
         except YieldToWorker:
             raise
