@@ -203,8 +203,16 @@ async def test_a_failing_scheduler_heartbeat_does_not_skip_the_engine_heartbeat(
         with caplog.at_level(logging.ERROR, logger="primer.worker.pool"):
             await _until(lambda: engine.calls >= 1, "the engine heartbeat never ran", timeout=4.0)
             await _until(lambda: pool._active_scopes[lost].cancelled, "the lost lease was not preempted")
+            # The scheduler heartbeat runs on the tick's spawned worker-row pass, after the
+            # engine path: wait for its failure log instead of racing that task.
+            await _until(
+                lambda: any(
+                    "scheduler heartbeat failed" in r.getMessage()
+                    for r in caplog.records
+                ),
+                "the scheduler heartbeat failure was not logged",
+            )
         assert not pool._active_scopes[kept].cancelled
-        assert any("scheduler heartbeat failed" in r.getMessage() for r in caplog.records)
     finally:
         pool._stopping.set()
         task.cancel()
