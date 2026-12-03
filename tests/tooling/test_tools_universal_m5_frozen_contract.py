@@ -1,16 +1,14 @@
 """M5 frozen contract: the reviewed Tools Universal universe, digested.
 
-Restamped four times since the publisher: the curated system__inspect_service_bundle descriptor (one tool id),
-the parked-session priority route (one generated id and one operation), the model settings
-catalogue route (one generated id and one operation), and the console-only
-workspace skips (the system__search_tools route in, the eight console-only
-workspace routes out of the agent catalogue, and system__read_doc_content
-gone with its tool). From the live
-production projection and the reviewed manifest:
+The service feature (its /svc and /v1/services routes and the curated
+system__publish_service / system__inspect_service_bundle tools) is removed
+from the console-only-skips surface, so the reviewed surface is restamped to
+the service-free universe. From the live production projection and the
+reviewed manifest:
 
-* 410 operation identities (operationId, method, path)
-* 486 scoped tool ids (exact set, from the reviewed tool catalogue)
-* 258 generated declared ids
+* 399 operation identities (operationId, method, path)
+* 473 scoped tool ids (exact set, from the reviewed tool catalogue)
+* 247 generated declared ids
 * the 136 curated pairs (operation -> canonically sorted ids)
 * the 16 skips (method, path, skip_code), cross-checked against the manifest's
   reviewed skip digest
@@ -43,11 +41,8 @@ MANIFEST_PATH = Path("scripts/data/tools_universal_m0_manifest.json")
 BASE_COMMIT = "fb18c24b92bec57131bc5e49959344a4d7d97960"
 
 PARKED_TOOL = "sessions__set_parked_session_priority"
-PARKED_OP = "set_parked_session_priority_v1_workspaces__workspace_id__sessions__session_id__priority_put"
 MODEL_SETTINGS_TOOL = "llm_providers__get_llm_provider_model_settings"
-MODEL_SETTINGS_OP = "get_llm_provider_model_settings_v1_llm_providers__provider_id__model_settings_get"
 SEARCH_TOOL = "system__search_tools"
-SEARCH_OP = "search_tools_v1_tools_search_get"
 READ_DOC_TOOL = "system__read_doc_content"
 #: The eight console-only workspace tools that left the agent catalogue with
 #: their routes' skip classification (the REST routes themselves are unchanged).
@@ -63,33 +58,61 @@ CONSOLE_TOOL_IDS = frozenset(
         "workspace_sessions__detach_session",
     }
 )
-IDENTITIES_408_SHA256 = "24df669d34275864bd36cdef528915c306f6d7b6caf2ad6ee306a53c4874c9a3"
-IDENTITIES_409_SHA256 = "b4993ba3670a0782e5df1afa72b89cb396b31b528c6ecd8fbc565d3e9d7c259e"
-TOOLS_493_SHA256 = "e2259c2b01de2c2698acd4b8181ad7086639e233dde1f838d312c1e04f0453ba"
-TOOLS_494_SHA256 = "f0ca47325cb1d4ede7484b096dc6da190c1b498b5918629b363bcffafe5e6d07"
-PRE_INSPECT_TOOLS_492_SHA256 = "d89346aa99e7b2707e5009969e20000f5e1484333313dcae99671f105fd6cb1a"
-GENERATED_265_SHA256 = "e48ba071de262ffc3a6e9cb30c681592a361b366adb9b96aff7eb500e7d99bdd"
-GENERATED_266_SHA256 = "6857dc30b6f2ec356f211d49a0fab8e51e96fd531b8057bdafafebd523e714cf"
+#: The service removal's delta: the eleven generated route operations (the
+#: /v1/services CRUD and version routes, plus the svc serving plane) as
+#: (operationId, method, path).
+SERVICES_OPS = frozenset(
+    {
+        ("_create_v1_services_post", "POST", "/v1/services"),
+        ("_delete_v1_services__entity_id__delete", "DELETE", "/v1/services/{entity_id}"),
+        ("_find_v1_services_find_post", "POST", "/v1/services/find"),
+        ("_get_v1_services__entity_id__get", "GET", "/v1/services/{entity_id}"),
+        ("_list_v1_services_get", "GET", "/v1/services"),
+        ("_update_v1_services__entity_id__put", "PUT", "/v1/services/{entity_id}"),
+        ("activate_service_version_v1_services__service_id___activate_post", "POST", "/v1/services/{service_id}/_activate"),
+        ("list_service_versions_v1_services__service_id__versions_get", "GET", "/v1/services/{service_id}/versions"),
+        ("publish_service_version_v1_services__service_id__versions_post", "POST", "/v1/services/{service_id}/versions"),
+        ("svc_gateway_function_svc__name___gateway_functions__fn__post", "POST", "/svc/{name}/_gateway/functions/{fn}"),
+        ("svc_serve_svc__name___path__get", "GET", "/svc/{name}/{path}"),
+    }
+)
+#: The thirteen removed tool ids: the eleven generated service route tools
+#: plus the two curated service tools.
+SERVICES_TOOL_IDS = frozenset(
+    {
+        "services__activate_service_version",
+        "services__create",
+        "services__delete",
+        "services__find",
+        "services__get",
+        "services__list",
+        "services__list_service_versions",
+        "services__publish_service_version",
+        "services__update",
+        "svc__svc_gateway_function",
+        "svc__svc_serve",
+        "system__inspect_service_bundle",
+        "system__publish_service",
+    }
+)
+SERVICES_GENERATED_IDS = frozenset(item for item in SERVICES_TOOL_IDS if item.startswith(("services__", "svc__")))
 
-# Frozen digests (sha256 over canonical JSON of the sorted values).
-IDENTITIES_407_SHA256 = "495473987d4a6db1d31f5fc7f4b08791ecbc8e3bd7b673cb02e5f6162916862b"
-PRE_PARKED_TOOLS_492_SHA256 = "6a3a0e67b7dbadc2f6917f885435eaab5dd14d268b5a5e07df79343d4558d59b"
-PRE_INSPECT_TOOLS_491_SHA256 = "ef5c4ee79ee60787daaac54cebeebd3d27f8b6a1bee371f290c230c466ad2695"
-PRE_PUBLISHER_TOOLS_490_SHA256 = "92c82e578e8e345ebcfbbf3930e6425f96b1e51bd6e2f2b5597809ce7316e9f7"
-GENERATED_264_SHA256 = "1aa65d250b41f173af758dfb2a2b5f36c7d8d80d5dbaead5b15e219c0e081cac"
-CURATED_PAIRS_135_SHA256 = "c4e02bffd013b8b430467a2ac8c5a6132cd6fd86d4c70ac82861524f58172d7e"
-SKIPS_8_SHA256 = "48dce3e34e1e74800dfba42fb9130d43d0bc0b75d0387c7bd252ef7622099abf"
-EMPTY_SET_SHA256 = "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
-REVIEWED_SKIP_SHA256 = "1db0ea6f6f63eb30bd781f84e212dd9c3829fe48af05fbecde59ad80f288ffe1"
-
-# This stamp (console-only workspace skips: the search route in, the eight
-# console-only workspace routes out of the catalogue, read_doc_content gone).
+# This stamp (the console-only-skips surface minus the service feature).
+IDENTITIES_399_SHA256 = "f5eaf902933c4fcb69d9607e436aaa46d4555f7e6b7cf360ffe93497f28f8144"
+TOOLS_473_SHA256 = "e26f3d266597d5edb2bb756cc99bc2127690009696f15d3eefa3aa7dce40619e"
+GENERATED_247_SHA256 = "1b119b87fafb0801f38865e83300234f721d5f2525e4fedaa5a74bd3aa525494"
+# The pre-removal (console-only-skips surface) frozen digests: re-adding the
+# service removal's delta reproduces them.
 IDENTITIES_410_SHA256 = "d1a1630b9e95ae95f599bac0c76a76dc05ffd31b8144ab90c3a4466ea83fce59"
 TOOLS_486_SHA256 = "a79dcd86ebebebd5923dbf942b1f27e58816d168980203eaaf2454edbc4caaa5"
 GENERATED_258_SHA256 = "6c91c2f6482759df88a878e40c6e4398f76ac66f3fa35197e4d4a021344eec0f"
+# Frozen digests (sha256 over canonical JSON of the sorted values).
 CURATED_PAIRS_136_SHA256 = "c083915cba9e22bf10d670072f79ba3c84b457ad3e90c64f5dcba56e83f539e5"
 SKIPS_16_SHA256 = "17eed349d375dc7687e244806731e1dddd5522f6967ecf6b738aaa0cc39f6662"
+SKIPS_8_SHA256 = "48dce3e34e1e74800dfba42fb9130d43d0bc0b75d0387c7bd252ef7622099abf"
+EMPTY_SET_SHA256 = "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
 REVIEWED_SKIP_16_SHA256 = "776e519fee02ba5a8196f7eeb75dd8c26054a64acc701786d31b6f1ca8906d4c"
+REVIEWED_SKIP_SHA256 = "1db0ea6f6f63eb30bd781f84e212dd9c3829fe48af05fbecde59ad80f288ffe1"
 
 
 def _digest(items: Sequence[object]) -> str:
@@ -116,67 +139,49 @@ def projection(built_app) -> tuple:
 @pytest.fixture(scope="module")
 def live_catalogue(built_app):
     # Build first so inventory enumerates this app's generated providers.
-    assert len(built_app.state.generated_route_toolsets.operations) == 258
+    assert len(built_app.state.generated_route_toolsets.operations) == 247
     return asyncio.run(inventory.build_builtin_catalogue())
 
 
 def test_operation_identity_is_frozen(projection) -> None:
     rows = list(projection)
-    assert len(rows) == 410
-    assert len({(row.operation_id, row.method, row.path) for row in rows}) == 410
+    assert len(rows) == 399
+    assert len({(row.operation_id, row.method, row.path) for row in rows}) == 399
     identities = [[row.operation_id, row.method, row.path] for row in rows]
-    assert _digest(identities) == IDENTITIES_410_SHA256
-    # The restamped delta is exactly the search route: dropping it reproduces
-    # the previously frozen 409 universe, and the older lineage pins hold on it.
-    previous = [item for item in identities if item[0] != SEARCH_OP]
-    assert _digest(previous) == IDENTITIES_409_SHA256
-    assert _digest([item for item in previous if item[0] != MODEL_SETTINGS_OP]) == IDENTITIES_408_SHA256
-    assert _digest(
-        [item for item in previous if item[0] not in {MODEL_SETTINGS_OP, PARKED_OP}]
-    ) == IDENTITIES_407_SHA256
+    assert _digest(identities) == IDENTITIES_399_SHA256
+    # Re-adding the service removal's delta reproduces the pre-removal
+    # (console-only-skips) frozen universe.
+    previous = identities + [list(op) for op in SERVICES_OPS]
+    assert len(previous) == 410
+    assert _digest(previous) == IDENTITIES_410_SHA256
 
 
 def test_the_stable_tool_id_set_is_frozen(manifest, live_catalogue) -> None:
     ids = [tool.scoped_id for tool in live_catalogue]
-    assert len(ids) == len(set(ids)) == 486
+    assert len(ids) == len(set(ids)) == 473
     assert all(item.count("__") == 1 for item in ids)
-    assert _digest(ids) == TOOLS_486_SHA256
-    inspect = "system__inspect_service_bundle"
-    assert {PARKED_TOOL, inspect, "system__publish_service", MODEL_SETTINGS_TOOL, SEARCH_TOOL} <= set(ids)
-    assert not (set(ids) & (CONSOLE_TOOL_IDS | {READ_DOC_TOOL}))
-    # Re-adding the reviewed removals (the eight console-only tools and the
-    # removed document reader) and dropping the search tool reproduces the
-    # previously frozen 494 set, and its older lineage pins hold on it.
-    previous = [item for item in ids if item != SEARCH_TOOL] + sorted(CONSOLE_TOOL_IDS) + [READ_DOC_TOOL]
-    assert _digest(previous) == TOOLS_494_SHA256
-    before_model_settings = [item for item in previous if item != MODEL_SETTINGS_TOOL]
-    assert _digest(before_model_settings) == TOOLS_493_SHA256
-    assert _digest([item for item in before_model_settings if item != inspect]) == PRE_INSPECT_TOOLS_492_SHA256
-    assert _digest([item for item in before_model_settings if item != PARKED_TOOL]) == PRE_PARKED_TOOLS_492_SHA256
-    previous_ids = [item for item in before_model_settings if item not in {PARKED_TOOL, inspect}]
-    assert _digest(previous_ids) == PRE_INSPECT_TOOLS_491_SHA256
-    assert _digest([item for item in previous_ids if item != "system__publish_service"]) == PRE_PUBLISHER_TOOLS_490_SHA256
+    assert _digest(ids) == TOOLS_473_SHA256
+    assert {PARKED_TOOL, MODEL_SETTINGS_TOOL, SEARCH_TOOL} <= set(ids)
+    assert not (set(ids) & (CONSOLE_TOOL_IDS | {READ_DOC_TOOL} | SERVICES_TOOL_IDS))
+    # Re-adding the removed service tools reproduces the pre-removal frozen
+    # catalogue.
+    previous = ids + sorted(SERVICES_TOOL_IDS)
+    assert len(previous) == 486
+    assert _digest(previous) == TOOLS_486_SHA256
     assert set(ids) == {tool["scoped_id"] for tool in manifest["tool_catalogue"]}
-    assert next(tool for tool in manifest["tool_catalogue"] if tool["scoped_id"] == "system__publish_service") == {
-        "bare_id": "publish_service", "exposable": False, "exposure_reason": "needs_workspace",
-        "required_role": "admin", "scoped_id": "system__publish_service", "toolset_id": "system",
-    }
 
 
 def test_the_generated_declared_ids_are_frozen(projection, built_app) -> None:
     generated = [row for row in projection if row.state == "generated"]
-    assert len(generated) == 258
+    assert len(generated) == 247
     ids = [row.tool_ids[0] for row in generated]
-    assert len(set(ids)) == 258
-    assert _digest(ids) == GENERATED_258_SHA256
-    # The restamped delta is exactly the eight console-only tools: adding them
-    # back reproduces the previously frozen 266 set, and its lineage pins hold.
-    previous = sorted(set(ids) | CONSOLE_TOOL_IDS)
-    assert _digest(previous) == GENERATED_266_SHA256
-    assert _digest([item for item in previous if item != MODEL_SETTINGS_TOOL]) == GENERATED_265_SHA256
-    assert _digest(
-        [item for item in previous if item not in {MODEL_SETTINGS_TOOL, PARKED_TOOL}]
-    ) == GENERATED_264_SHA256
+    assert len(set(ids)) == 247
+    assert _digest(ids) == GENERATED_247_SHA256
+    # Re-adding the removed service route tools reproduces the pre-removal
+    # frozen generated set.
+    previous = sorted(set(ids) | SERVICES_GENERATED_IDS)
+    assert len(previous) == 258
+    assert _digest(previous) == GENERATED_258_SHA256
     # Origin is descriptor-owned and must retain the same operation coordinates.
     by_operation = {row.operation_id: row for row in generated}
     for operation in built_app.state.generated_route_toolsets.operations:
@@ -189,12 +194,12 @@ def test_the_curated_pairs_are_frozen(projection) -> None:
     curated = [row for row in projection if row.state == "curated"]
     assert len(curated) == 136
     pairs = [[row.operation_id, list(row.tool_ids)] for row in curated]
-    # 145 id declarations: 127 single + 9 one-to-many.
+    # 145 id declarations: 127 single + 9 one-to-many. The service removal
+    # touches no curated pair (the two curated service tools are not pair
+    # members), so the digest is the pre-removal one.
     assert sum(len(pair[1]) for pair in pairs) == 145
     assert sum(1 for pair in pairs if len(pair[1]) == 2) == 9
     assert _digest(pairs) == CURATED_PAIRS_136_SHA256
-    previous = [pair for pair in pairs if pair[0] != SEARCH_OP]
-    assert _digest(previous) == CURATED_PAIRS_135_SHA256
 
 
 def test_the_skip_set_and_its_reviewed_digest_are_frozen(projection, manifest) -> None:
@@ -205,8 +210,8 @@ def test_the_skip_set_and_its_reviewed_digest_are_frozen(projection, manifest) -
     console = [row for row in skips if row.skip_code == "console_only"]
     assert len(human) == 8 and len(console) == 8
     assert _digest([[row.method, row.path, row.skip_code] for row in skips]) == SKIPS_16_SHA256
-    # The restamped delta is exactly the eight console-only routes: the human
-    # sign-in rows are byte-identical to the previously frozen skip set.
+    # The eight console-only routes went in with the console-only skips; the
+    # human sign-in rows are byte-identical to the long-frozen skip set.
     assert _digest([[row.method, row.path, row.skip_code] for row in human]) == SKIPS_8_SHA256
     # The manifest's reviewed digest is recomputed over the same identities.
     manifest_skips = [row for row in manifest["rows"] if row["state"] == "skip"]
@@ -233,17 +238,19 @@ def test_the_aggregation_set_is_frozen_empty(projection) -> None:
 def test_the_manifest_baseline_is_frozen(manifest) -> None:
     assert manifest["schema_version"] == 1
     assert manifest["base_commit"] == BASE_COMMIT
+    # The last revision before the services removal stays the revision: the
+    # restamp rewrites the rows and counts, not the reviewed-surface name.
     assert manifest["reviewed_surface_revision"] == "console-only-workspace-skips-v1"
-    assert manifest["expected_operation_count"] == 410
-    assert manifest["expected_path_count"] == 279
+    assert manifest["expected_operation_count"] == 399
+    assert manifest["expected_path_count"] == 272
 
 
 def test_every_tool_has_exactly_one_reference_path(live_catalogue) -> None:
-    """Reference-path freeze: unique reference/tools/<toolset>/<tool> for all 486."""
+    """Reference-path freeze: unique reference/tools/<toolset>/<tool> for all 473."""
     paths = []
     for tool in live_catalogue:
         path = reference_path(tool.toolset_id, tool.bare_id)
         assert re.fullmatch(r"reference/tools/[^/]+/[^/]+", path)
         assert tool.scoped_id == f"{tool.toolset_id}__{tool.bare_id}"
         paths.append(path)
-    assert len(set(paths)) == 486
+    assert len(set(paths)) == 473

@@ -29,11 +29,14 @@ async def test_seeds_one_policy_per_default_gated_tool(fake_storage_provider):
     assert set(created) == {default_policy_id(t, n) for t, n in DEFAULT_GATED_TOOLS}
     parked_priority = ("sessions", "set_parked_session_priority")
     assert parked_priority in generated_mutators
-    # 124: the four console-only mutators (files dir/move, session attach/detach)
-    # left the generated set when their routes were skipped for the agent catalogue.
-    assert len(generated_mutators - {parked_priority}) == 124
+    # 118: 124 after the console-only skips (the four console-only mutators,
+    # files dir/move, session attach/detach, left the generated set when their
+    # routes were skipped for the agent catalogue), 118 after the services removal.
+    assert len(generated_mutators - {parked_priority}) == 118
     assert {("auth", "acknowledge_welcome"), ("auth", "reopen_welcome")} <= generated_mutators
-    assert len(curated_gates) == 29
+    # 28: 29 after the console-only skips, 28 after the services removal (the
+    # workspace-service admin gate went with the feature).
+    assert len(curated_gates) == 28
     assert set(DEFAULT_GATED_TOOLS) == generated_mutators | curated_gates
     assert {crud_policy_id(n) for n in CRUD_GATED_TOOL_NAMES} <= set(created), "the crud rows keep their ids"
     store = fake_storage_provider.get_storage(ToolApprovalPolicy)
@@ -50,9 +53,10 @@ async def test_seeds_one_policy_per_default_gated_tool(fake_storage_provider):
     assert (twin.toolset_id, twin.tool_name, twin.enabled, twin.approval.type.value) == ("system", "update_agent", False, "required")
     assert len(CRUD_GATED_TOOL_NAMES) == 8
     assert len(CRUD_TWINS) == 9
-    assert len(ADMIN_GATES) == 12
+    assert len(ADMIN_GATES) == 11
     # 151 = 155 (before the console-only skips) minus the four skipped mutators above.
-    assert len(DEFAULT_GATED_TOOLS) == len(set(created)) == 151
+    # 144: 151 after the console-only skips, 144 after the services removal.
+    assert len(DEFAULT_GATED_TOOLS) == len(set(created)) == 144
     for (toolset_id, tool_name), shipped in ADMIN_GATES.items():
         row = await store.get(default_policy_id(toolset_id, tool_name))
         assert (row.toolset_id, row.tool_name, row.enabled, row.approval) == (toolset_id, tool_name, False, shipped)
