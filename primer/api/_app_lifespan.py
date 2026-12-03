@@ -125,8 +125,24 @@ def _make_lifespan(config: AppConfig):
         from primer.model.provider import SecretProviderConfig
         from primer.secret.factory import SecretProviderFactory
 
+        # The store secret backend opens sealed values with the same box the
+        # MCP OAuth store uses (GS-14), so the box resolves before the
+        # provider builds; the env backend ignores it.
+        from primer.auth.secret import resolve_secret_box, resolve_session_secret
+
+        # Resolved once (env var > db > generated and stored) and shared by the
+        # cookie signer below, the token box and the secret box, so they never
+        # disagree (GS-14).
+        session_secret = (
+            await resolve_session_secret(storage=storage_provider, auth_config=config.auth)
+            if config.auth.enabled or config.encryption_key is None else None
+        )
+        secret_box = await resolve_secret_box(config, storage_provider, session_secret=session_secret)
+
         secret_provider = SecretProviderFactory.create(
-            config.secrets or SecretProviderConfig()
+            config.secrets or SecretProviderConfig(),
+            storage_provider=storage_provider,
+            secret_box=secret_box,
         )
         await secret_provider.initialize()
 
@@ -227,18 +243,11 @@ def _make_lifespan(config: AppConfig):
             secret_provider=secret_provider,
             local_policy=local_workspace_policy,
         )
-        from primer.auth.secret import resolve_secret_box, resolve_session_secret
         from primer.toolset.oauth.service import ToolsetOAuthService
 
-        # Resolved once (env var > db > generated and stored) and shared by the
-        # cookie signer below and the token box, so they never disagree (GS-14).
-        session_secret = (
-            await resolve_session_secret(storage=storage_provider, auth_config=config.auth)
-            if config.auth.enabled or config.encryption_key is None else None
-        )
         mcp_oauth = ToolsetOAuthService(
             storage_provider=storage_provider,
-            secret_box=await resolve_secret_box(config, storage_provider, session_secret=session_secret),
+            secret_box=secret_box,
             public_url=config.public_url,
             auth_enabled=config.auth.enabled,
         )

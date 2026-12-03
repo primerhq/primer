@@ -9,10 +9,14 @@ Resolves a secret ``name`` to the env var ``<prefix><NAME>`` where
 from __future__ import annotations
 
 import os
+from typing import TYPE_CHECKING
 
 from pydantic import SecretStr
 
 from primer.int.secret_provider import SecretProvider
+
+if TYPE_CHECKING:
+    from primer.access.person import Person
 
 
 class EnvSecretProvider(SecretProvider):
@@ -27,7 +31,9 @@ class EnvSecretProvider(SecretProvider):
     async def aclose(self) -> None:
         return None
 
-    async def get_secret(self, name: str) -> SecretStr | None:
+    async def get_secret(
+        self, name: str, *, identity: "Person | None" = None
+    ) -> SecretStr | None:
         raw = os.environ.get(f"{self._prefix}{name.upper()}")
         if raw is None:
             return None

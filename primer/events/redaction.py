@@ -83,6 +83,13 @@ def secret_field_names() -> frozenset[str]:
                 ):
                     continue
                 for fname, finfo in cls.model_fields.items():
+                    # The Secret model's write-only field is named "value": a
+                    # generic payload key (a canvas event's value, a message
+                    # body), not a secret marker. Real secret values are
+                    # masked by the in-flight registry (spec 2.2), never by
+                    # field name.
+                    if mod.__name__ == "primer.model.secret" and fname == "value":
+                        continue
                     if _mentions_secretstr(finfo.annotation):
                         names.add(fname)
         _secret_field_names = frozenset(names)
