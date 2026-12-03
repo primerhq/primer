@@ -130,7 +130,11 @@ DOCS: dict[str, ToolDoc] = {
         errors=(
             ToolErrorDoc(
                 type="validation-error",
-                meaning="limit is outside 1 to 200, or offset and cursor are both given",
+                meaning="limit is outside 1 to 200",
+            ),
+            ToolErrorDoc(
+                type="bad-request",
+                meaning="offset and cursor are both given",
             ),
             ToolErrorDoc(type="forbidden", meaning="the caller is not an admin"),
             ToolErrorDoc(

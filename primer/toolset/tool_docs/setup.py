@@ -129,6 +129,14 @@ DOCS: dict[str, ToolDoc] = {
                 meaning="no model profile exists yet; finish first-run setup first",
             ),
             ToolErrorDoc(
+                type="conflict",
+                meaning=(
+                    "an agent kept changing while it was being reset "
+                    "(a share or edit landed mid-reset after the fenced "
+                    "retries); try again"
+                ),
+            ),
+            ToolErrorDoc(
                 type="backend-error",
                 meaning="an internal failure while writing the agents; retry",
             ),

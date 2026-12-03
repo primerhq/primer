@@ -32,7 +32,11 @@ DOCS: dict[str, ToolDoc] = {
             "`{owners, grants, public, public_tools, rev, your_level}`: "
             "owners and grant users are `{id, username}`; each grant carries "
             "its level (read or full); your_level is read, full or owner, or "
-            "null when you hold no access."
+            "null when you hold no access. A non-admin reading grantable "
+            "infrastructure (a model profile or provider) gets the masked "
+            "view: owners, grants and public_tools empty and rev 0, only "
+            "public and your_level filled, so it reads like nothing is "
+            "shared."
         ),
         errors=(
             ToolErrorDoc(
