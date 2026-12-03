@@ -133,8 +133,8 @@ def test_confirming_the_delete_deletes_the_row_says_so_and_refreshes_the_list(pa
 
 def test_a_setup_agents_menu_prompt_names_the_consequence(page_ctx) -> None:
     """The prompt text is the entity's own (NV_deleteConfirm); moving Delete into the menu must not return to the generic sentence."""
-    page_ctx.eval("ITEMS = [{ id: 'operator' }]; CONFIRM = false; MR.mount(NV_PlatListPage, { nav: 'agents' });")
-    page_ctx.eval("MR.click('pk-card-menu:operator'); MR.click('nv-plat-delete:operator');")
+    page_ctx.eval("ITEMS = [{ id: 'primer' }]; CONFIRM = false; MR.mount(NV_PlatListPage, { nav: 'agents' });")
+    page_ctx.eval("MR.click('pk-card-menu:primer'); MR.click('nv-plat-delete:primer');")
     assert "not set up" in js(page_ctx, "DIALOGS[0].message")
 
 

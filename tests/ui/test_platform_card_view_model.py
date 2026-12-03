@@ -118,7 +118,7 @@ def test_each_entry_names_its_badge(page_ctx, nav, row, expected) -> None:
 def test_agents_and_graphs_carry_their_type_icon(page_ctx) -> None:
     # The page's glyph, one per kind, on every card of the page that keeps it; no tone of its own
     # (unslop task 4: the kit's tile is the one neutral surface, unslop task 3)
-    agent = card(page_ctx, "agents", '{ id: "operator" }')
+    agent = card(page_ctx, "agents", '{ id: "primer" }')
     assert agent["icon"] == {"path": page_ctx.eval("NV_PLAT_ICONS.agents")}, "the page's glyph, no tone"
     graph = card(page_ctx, "graphs", '{ id: "g" }')
     assert graph["icon"] == {"path": page_ctx.eval("NV_PLAT_ICONS.graphs")}

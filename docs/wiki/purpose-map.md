@@ -1,6 +1,6 @@
 ---
 title: Purpose-mapped index
-summary: What I want to do, mapped to the page that says how; the runbook set, the admin configuration flows, and the operator's own roles.
+summary: What I want to do, mapped to the page that says how; the runbook set, the admin configuration flows, and Primer's own roles.
 audience: admin
 order: 1
 related: [start-here/reading-this-wiki, runbooks, not-agent-callable]
@@ -8,7 +8,7 @@ related: [start-here/reading-this-wiki, runbooks, not-agent-callable]
 The map of "what I want to do" to the page that says how. This is the first stop for any goal before acting: find the row for the goal, read the page it names, and follow the exact scoped tool calls and approval gates that page documents. A row marked "pending" names the milestone that lands the page; until it lands, the flow is not documented here, and an agent says so instead of exploring the raw REST API or probing the database for the mechanism.
 
 ## Admin configuration flows
-The platform is configured through the operator (an admin tells the operator to configure; the operator walks the documented flow and makes the scoped tool calls). The access model and its roles: [start-here/roles-and-approvals](start-here/roles-and-approvals).
+The platform is configured through Primer (an admin tells Primer to configure; Primer walks the documented flow and makes the scoped tool calls). The access model and its roles: [start-here/roles-and-approvals](start-here/roles-and-approvals).
 
 | I want to... | read |
 |---|---|
@@ -58,13 +58,13 @@ One row per runbook as it lands (the authoring rule and the citation rule: [runb
 | configure artifact storage and verify old and new reads | [runbooks/configure-artifact-storage](runbooks/configure-artifact-storage) |
 | the authoring rule for a new runbook (structure, citation, index row) | [runbooks/conventions](runbooks/conventions) |
 
-## The operator's own roles
-The operator (the seeded `operator` agent) carries these roles; the pages that document them:
+## Primer's own roles
+Primer (the seeded `primer` agent) carries these roles; the pages that document them:
 
 | role | what it is | documented at |
 |---|---|---|
-| identity | the operator knows who is prompting this session (the session's initiator: person id and role) and what that role may do; it is carried in the operator's context per run | [start-here/roles-and-approvals](start-here/roles-and-approvals) (the access model the identity states) |
-| moderator | a normal user's request: the operator plans it (the planner), creates a separate workspace, and launches the respective agents/sessions in it | [runbooks/moderate-a-request](runbooks/moderate-a-request) |
+| identity | Primer knows who is prompting this session (the session's initiator: person id and role) and what that role may do; it is carried in its context per run | [start-here/roles-and-approvals](start-here/roles-and-approvals) (the access model the identity states) |
+| moderator | a normal user's request: Primer plans it (the planner), creates a separate workspace, and launches the respective agents/sessions in it | [runbooks/moderate-a-request](runbooks/moderate-a-request) |
 | bookkeeper | the workspace-level status view: which workspaces, which sessions, which are parked or running | [runbooks/workspace-status](runbooks/workspace-status) |
 
 ## Related

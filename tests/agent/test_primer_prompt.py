@@ -1,0 +1,108 @@
+"""The Primer prompt (spec 5): the ten parts render, the manager part only in the prime
+workspace, and the wiki entry point by role.
+
+The prompt is rendered per run by the existing mechanism (``render_system_prompt_or_raw``
+against the ``ExecutionContext``). The renderer is StrictUndefined and falls back to the RAW
+joined prompt on any render error, so an unguarded reference (a ``ctx.identity.role`` read
+when identity is None, a ``ctx.workspace_is_prime`` miss) would degrade the whole prompt to
+raw template text. The branches are pinned here:
+
+* the manager part renders only when ``workspace_is_prime`` is true (the flag the
+  ``build_execution_context`` caller sets from ``SystemState.default_workspace_id``);
+* the wiki entry point is ``start-here/admin`` for an admin identity and ``start-here/user``
+  for every other identity (a normal user, a non-person initiator, no identity);
+* neither branch leaves Jinja markers in the output (a degraded raw fallback would);
+* the ten parts appear in spec 5's order.
+"""
+
+from __future__ import annotations
+
+from primer.agent.prompt_render import render_system_prompt_or_raw
+from primer.bootstrap.primer_defaults import PRIMER_PROMPT
+from primer.model.graph import build_execution_context
+from primer.model.principal import PrincipalRef
+
+
+def _primer_prompt() -> list[str]:
+    return list(PRIMER_PROMPT)
+
+
+def _render(*, identity: PrincipalRef | None = None, prime: bool = False) -> str:
+    return render_system_prompt_or_raw(
+        _primer_prompt(),
+        build_execution_context(
+            surface="workspace",
+            session_id="s",
+            workspace_id="ws-1",
+            identity=identity,
+            workspace_is_prime=prime,
+        ),
+    )
+
+
+def test_the_identity_part_states_what_primer_is():
+    rendered = _render(identity=PrincipalRef(type="user", id="p-1", display="Ada", role="admin", source="local"))
+    assert "You are Primer, the default agent of this install and its main entry point" in rendered
+
+
+def test_the_ten_parts_render_in_order():
+    rendered = _render(
+        identity=PrincipalRef(type="user", id="p-1", display="Ada", role="admin", source="local"),
+        prime=True,
+    )
+    markers = [
+        "You are Primer, the default agent of this install",  # 1 identity
+        "Ada (person id p-1), role admin",  # 2 the person
+        "Do the task yourself when it is small",  # 3 working pattern
+        "you manage the other workspaces and sessions",  # 4 manager (prime)
+        "search_tools finds a tool from a few words",  # 5 finding and calling tools
+        "wiki_search and wiki_read for the platform wiki",  # 6 knowledge
+        "the workspace file and exec tools",  # 7 workspaces
+        "web__web_search and web__web_fetch for information outside the install",  # 8 web
+        "start-here/admin",  # 9 wiki entry point (admin)
+        "${secret:NAME}",  # 10 rules
+    ]
+    positions = [rendered.index(m) for m in markers]
+    assert positions == sorted(positions)
+    assert "{%" not in rendered and "{{" not in rendered
+
+
+def test_the_manager_part_renders_only_in_the_prime_workspace():
+    identity = PrincipalRef(type="user", id="p-1", display="Ada", role="admin", source="local")
+    assert "you manage the other workspaces and sessions" in _render(identity=identity, prime=True)
+    assert "you manage the other workspaces and sessions" not in _render(identity=identity, prime=False)
+
+
+def test_the_wiki_entry_point_is_the_admin_page_for_an_admin():
+    identity = PrincipalRef(type="user", id="p-1", display="Ada", role="admin", source="local")
+    rendered = _render(identity=identity)
+    assert "start-here/admin" in rendered
+    assert "start-here/user" not in rendered
+
+
+def test_the_wiki_entry_point_is_the_user_page_for_a_user():
+    identity = PrincipalRef(type="user", id="p-2", display="Bo", role="user", source="local")
+    rendered = _render(identity=identity)
+    assert "start-here/user" in rendered
+    assert "start-here/admin" not in rendered
+
+
+def test_the_wiki_entry_point_falls_back_to_the_user_page_without_a_role():
+    # a non-person initiator (a trigger) and a run with no identity get the user page:
+    # the admin page is rendered from the role, and no role is no admin.
+    for identity in (
+        PrincipalRef(type="trigger", id="trg-9", display="nightly", role=None, source="internal"),
+        None,
+    ):
+        rendered = _render(identity=identity)
+        assert "start-here/user" in rendered
+        assert "start-here/admin" not in rendered
+        assert "{%" not in rendered and "{{" not in rendered
+
+
+def test_the_manager_part_renders_without_an_identity_in_prime():
+    """A system or unattributed run in prime still gets the manager part: the flag is
+    workspace-scoped, not identity-scoped."""
+    rendered = _render(identity=None, prime=True)
+    assert "you manage the other workspaces and sessions" in rendered
+    assert "{%" not in rendered and "{{" not in rendered

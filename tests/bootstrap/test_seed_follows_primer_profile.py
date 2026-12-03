@@ -1,12 +1,12 @@
-"""GI-2: a re-created seeded agent binds to the profile the install's operator agent uses, and only an install that was never seeded publishes a profile."""
+"""GI-2: a re-created seeded agent binds to the profile the install's primer agent uses, and only an install that was never seeded publishes a profile."""
 
 from __future__ import annotations
 
 import pytest
 from pydantic import SecretStr
 
-from primer.bootstrap.defaults import RESERVED_OPERATOR_AGENT
-from primer.bootstrap.operator_defaults import SEEDED_AGENT_FACTORIES
+from primer.bootstrap.defaults import RESERVED_PRIMER_AGENT
+from primer.bootstrap.primer_defaults import SEEDED_AGENT_FACTORIES
 from primer.bootstrap.seed import ensure_seeded_agents
 from primer.model.access import Access
 from primer.model.agent import Agent
@@ -42,7 +42,7 @@ async def _bound(sp, agent_id: str) -> str:
     return (await sp.get_storage(Agent).get(agent_id)).model.profile_id
 
 
-async def test_a_recreated_agent_takes_the_operators_profile(sp):
+async def test_a_recreated_agent_takes_the_primers_profile(sp):
     await _profile(sp, "seeded")
     await ensure_seeded_agents(sp)
     await _profile(sp, "aaa-private")                      # an admin's later profile, which lists first
@@ -53,19 +53,19 @@ async def test_a_recreated_agent_takes_the_operators_profile(sp):
     assert created == ["explorer"] and await _bound(sp, "explorer") == "seeded"
 
 
-async def test_with_no_operator_row_another_seeded_agents_profile_is_used_then_the_first(sp):
+async def test_with_no_primer_row_another_seeded_agents_profile_is_used_then_the_first(sp):
     await _profile(sp, "seeded")
     await ensure_seeded_agents(sp)
     await _profile(sp, "aaa-private")
     agents = sp.get_storage(Agent)
-    await agents.delete(RESERVED_OPERATOR_AGENT)
+    await agents.delete(RESERVED_PRIMER_AGENT)
     await ensure_seeded_agents(sp)
-    assert await _bound(sp, RESERVED_OPERATOR_AGENT) == "seeded"          # the builder (or any survivor) still names it
+    assert await _bound(sp, RESERVED_PRIMER_AGENT) == "seeded"          # the builder (or any survivor) still names it
 
     for agent_id in SEEDED_AGENT_FACTORIES:
         await agents.delete(agent_id)
     await ensure_seeded_agents(sp)
-    assert await _bound(sp, RESERVED_OPERATOR_AGENT) == "aaa-private"     # no seeded agent exists: the first profile, as on a fresh install
+    assert await _bound(sp, RESERVED_PRIMER_AGENT) == "aaa-private"     # no seeded agent exists: the first profile, as on a fresh install
 
 
 async def test_deleting_the_whole_roster_publishes_nothing(sp):

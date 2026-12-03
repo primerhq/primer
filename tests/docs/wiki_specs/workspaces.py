@@ -51,7 +51,7 @@ SPECS = (
              related=("agents/prompts-and-parts", "workspaces/prime", "workspaces/in-session-file-tools"),
              must=("agents.md", "AGENTS.md", "32768", "every turn")),
     PageSpec("workspaces/prime", "The prime workspace",
-             "The permanent default workspace where the operator runs the platform: what it holds, why it cannot be deleted and how to reset its instructions.",
+             "The permanent default workspace where Primer runs the platform: what it holds, why it cannot be deleted and how to reset its instructions.",
              "feature", 8,
              tools=scoped("system", "reset_prime_instructions"),
              related=("workspaces/agents-md", "sessions/find-sessions", "cookbook/run-a-task-through-prime"),

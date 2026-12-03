@@ -34,7 +34,7 @@ SPECS = (
              related=("toolsets/mcp-toolsets", "agents/tools-and-grants"),
              max_chars=10000),
     PageSpec("cookbook/run-a-task-through-prime", "Run a task through prime",
-             "Give the operator in prime a task: it creates a workspace, starts sessions, keeps a ledger and reports.",
+             "Give Primer in prime a task: it creates a workspace, starts sessions, keeps a ledger and reports.",
              "recipe", 16,
              tools=scoped("workspaces", "list_workspace_templates create_workspace create_workspace_session") + scoped("workspace", "write") + scoped("workspaces", "find_sessions read_workspace_session_messages message_session") + scoped("system", "wait_for_event"),
              related=("workspaces/prime", "sessions/messaging-other-sessions"),

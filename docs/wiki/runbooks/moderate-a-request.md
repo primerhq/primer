@@ -7,7 +7,7 @@ related: [purpose-map, runbooks/conventions, runbooks/workspace-status, workspac
 ---
 
 ## Goal
-Run a user's request - one that should live apart from the operator's own session - in a separate workspace, with the agents or sessions the plan names in it.
+Run a user's request - one that should live apart from Primer's own session - in a separate workspace, with the agents or sessions the plan names in it.
 
 ## Preconditions
 - the request is stated: what the work is, in one paragraph.
@@ -24,7 +24,7 @@ Run a user's request - one that should live apart from the operator's own sessio
     expected on a fresh install: no approval gate (the table below is what a fresh install ships; the operator can retune it, and the answer you just read is the truth for this install). If a gate IS live, step 3 parks on it and a person decides.
 
 ## Roles and gates
-- runner: `user` (a normal user's request: the operator acts as the session's initiator).
+- runner: `user` (a normal user's request: Primer acts as the session's initiator).
 - gated steps (the live gate at run time is read with `system__describe_tool`; the table is what a fresh install ships):
   - step 3 (create the workspace): `workspaces__create_workspace` - shipped gate: none; approver: n/a unless the operator has installed one via [runbooks/approval-policy](runbooks/approval-policy); card shows: the template id and the overrides.
   - step 4 (launch a session): `workspaces__create_workspace_session` - shipped gate: none (as above).
@@ -56,7 +56,7 @@ Call `workspaces__create_workspace` ([reference](reference/tools/workspaces/crea
 {"tool": "workspaces__create_workspace", "arguments": {"template_id": "<the template id from step 2>"}}
 ```
 
-Expected: the new `Workspace` row (`id`, `phase`). The caller is stamped owner of the workspace - full control of it - which is what lets the operator launch sessions in it next. If the precondition read found a live gate, the turn parks here until a person approves; do not retry the gated call.
+Expected: the new `Workspace` row (`id`, `phase`). The caller is stamped owner of the workspace - full control of it - which is what lets Primer launch sessions in it next. If the precondition read found a live gate, the turn parks here until a person approves; do not retry the gated call.
 
 ### 4. Launch the sessions the plan names
 One `workspaces__create_workspace_session` ([reference](reference/tools/workspaces/create_workspace_session)) per session in the plan, in the new workspace:

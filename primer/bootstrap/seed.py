@@ -155,8 +155,8 @@ async def _ensure_default_workspace(
 
     Returns ``(id, deferred)``: the id only when THIS call created the row (a concurrent creator's ``ConflictError`` is not an error and
     returns ``None``), and ``deferred`` True when another boot holds the claim to create it and this one stepped aside (the row may not exist
-    yet: the holder may have died, so the caller retries until the row exists or the claim goes stale). The workspace's main operator session is not seeded here: it is per user, made on request by
-    ``POST /v1/workspaces/{id}/main_session`` (see :func:`ensure_main_operator_session`).
+    yet: the holder may have died, so the caller retries until the row exists or the claim goes stale). The workspace's main primer session is not seeded here: it is per user, made on request by
+    ``POST /v1/workspaces/{id}/main_session`` (see :func:`ensure_main_primer_session`).
     """
     from primer.api.registries.workspace_registry import new_workspace_row
     from primer.bootstrap.defaults import (
@@ -300,18 +300,18 @@ async def default_profile_id(storage_provider) -> str | None:
     """Id of the profile seeded agents bind to, or None when none exists.
 
     On a fresh install the wizard has made exactly one profile, so the first row is unambiguous. Once a seeded agent exists the profile is the one
-    the install's seeded agents already run on (the ``operator`` agent's, else any seeded agent's): a re-created agent must not land on whichever
+    the install's seeded agents already run on (the ``primer`` agent's, else any seeded agent's): a re-created agent must not land on whichever
     profile an admin added since, which may list first and be private (GI-2).
     """
-    from primer.bootstrap.defaults import RESERVED_OPERATOR_AGENT
-    from primer.bootstrap.operator_defaults import SEEDED_AGENT_FACTORIES
+    from primer.bootstrap.defaults import RESERVED_PRIMER_AGENT
+    from primer.bootstrap.primer_defaults import SEEDED_AGENT_FACTORIES
     from primer.model.agent import Agent
     from primer.model.model_profile import ModelProfile
     from primer.model.storage import OffsetPage
 
     agents = storage_provider.get_storage(Agent)
     profiles = storage_provider.get_storage(ModelProfile)
-    for agent_id in (RESERVED_OPERATOR_AGENT, *[a for a in SEEDED_AGENT_FACTORIES if a != RESERVED_OPERATOR_AGENT]):
+    for agent_id in (RESERVED_PRIMER_AGENT, *[a for a in SEEDED_AGENT_FACTORIES if a != RESERVED_PRIMER_AGENT]):
         agent = await agents.get(agent_id)
         if agent is not None and agent.model.profile_id and await profiles.get(agent.model.profile_id) is not None:
             return agent.model.profile_id
@@ -322,8 +322,8 @@ async def default_profile_id(storage_provider) -> str | None:
 async def publish_default_profile(storage_provider, profile_id: str) -> None:
     """Make the profile the public seeded agents run on, and what it resolves to, public (access-control P4 Task 3).
 
-    A new profile or provider is private (an admin opts a costly model in), but the seeded operator and builder are public agents bound
-    to this profile: without a public profile a new user's operator session could not run. The ensure pass calls it only while it writes
+    A new profile or provider is private (an admin opts a costly model in), but the seeded primer and builder are public agents bound
+    to this profile: without a public profile a new user's primer session could not run. The ensure pass calls it only while it writes
     the seeded roster for the first time (the install's setup). Only a row no admin ever shared (``rev`` 0) is touched, so it never undoes
     an admin's deliberate choice, and the write is fenced on that rev.
     """
@@ -361,8 +361,8 @@ async def ensure_seeded_agents(storage_provider) -> list[str]:
     here; POST /v1/setup/reset_agents is the explicit, admin-only way
     back to these defaults.
     """
-    from primer.bootstrap.defaults import RESERVED_OPERATOR_AGENT
-    from primer.bootstrap.operator_defaults import SEEDED_AGENT_FACTORIES
+    from primer.bootstrap.defaults import RESERVED_PRIMER_AGENT
+    from primer.bootstrap.primer_defaults import SEEDED_AGENT_FACTORIES
     from primer.model.agent import Agent
 
     profile_id = await default_profile_id(storage_provider)
@@ -393,8 +393,8 @@ async def ensure_seeded_agents(storage_provider) -> list[str]:
             continue
         created.append(agent_id)
     state = await storage_provider.get_system_state()
-    if state.default_agent_id != RESERVED_OPERATOR_AGENT:
-        await storage_provider.set_default_agent_id(RESERVED_OPERATOR_AGENT)
+    if state.default_agent_id != RESERVED_PRIMER_AGENT:
+        await storage_provider.set_default_agent_id(RESERVED_PRIMER_AGENT)
     if created:
         logger.info("seed: created agents %r", created)
     return created
@@ -588,7 +588,7 @@ async def run_ensure_pass(
     """
     from primer.bootstrap.defaults import (
         RESERVED_BUILDER_AGENT,
-        RESERVED_OPERATOR_AGENT,
+        RESERVED_PRIMER_AGENT,
     )
     from primer.knowledge.system_collection import regenerate_system_collection
 
@@ -617,7 +617,7 @@ async def run_ensure_pass(
     # amendment C3's, and its cause is the absent profile.
     if await default_profile_id(storage_provider) is None:
         result.skipped.extend(
-            [RESERVED_OPERATOR_AGENT, RESERVED_BUILDER_AGENT]
+            [RESERVED_PRIMER_AGENT, RESERVED_BUILDER_AGENT]
         )
 
     created_subs = await _step(

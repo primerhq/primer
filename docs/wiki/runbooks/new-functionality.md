@@ -12,7 +12,7 @@ Give the platform a capability that does not exist yet, through the cheapest suf
 ## Preconditions
 - the requirement is stated: what the capability must do, in one paragraph.
   - check: none (the user states it; if it is ambiguous, `system__ask_user` before step 1).
-- the operator's turn can reach the web and the construction tools.
+- Primer's turn can reach the web and the construction tools.
   - check: `system__list_toolsets` ([reference](reference/tools/system/list_toolsets)) -> expected: the `web`, `system` and `crud` toolsets are listed.
 
 ## Roles and gates
@@ -50,7 +50,7 @@ Check sign-in state with `system__get_toolset_auth_status` ([reference](referenc
 Grant the new toolset's tools to the agent that needs them with `system__update_agent` ([reference](reference/tools/system/update_agent)), adding the scoped ids to the agent's `tools` list.
 
 ### 5. Delegate to the builder (branch B: nothing sufficient exists)
-Call `system__invoke_agent` ([reference](reference/tools/system/invoke_agent)) with `agent_id` `builder` and a precise brief: the capability to implement, the toolset id to create, and the python source to write. The builder runs inline inside the operator's turn and returns what it built. Its construction path registers the python toolset with `crud__create_python_toolset` ([reference](reference/tools/crud/create_python_toolset)) (or `crud__update_python_toolset_source` to change the source after), and lists what it wrote with `crud__list_python_tools` ([reference](reference/tools/crud/list_python_tools)) - see [toolsets/python-toolsets](toolsets/python-toolsets).
+Call `system__invoke_agent` ([reference](reference/tools/system/invoke_agent)) with `agent_id` `builder` and a precise brief: the capability to implement, the toolset id to create, and the python source to write. The builder runs inline inside Primer's turn and returns what it built. Its construction path registers the python toolset with `crud__create_python_toolset` ([reference](reference/tools/crud/create_python_toolset)) (or `crud__update_python_toolset_source` to change the source after), and lists what it wrote with `crud__list_python_tools` ([reference](reference/tools/crud/list_python_tools)) - see [toolsets/python-toolsets](toolsets/python-toolsets).
 
 ### 6. Grant and verify the new capability
 Add the new toolset's scoped ids to the consuming agent with `system__update_agent` (as in step 4), then verify the tool resolves:

@@ -1,11 +1,11 @@
 """Deleting a built-in setup agent from the Platform agents card says what it does (ADM-13).
 
-The agents card used to ask the generic "Permanently delete operator?" for the ``operator`` and ``builder`` rows, and a
+The agents card used to ask the generic "Permanently delete primer?" for the ``primer`` and ``builder`` rows, and a
 single confirm then made ``GET /v1/auth/status`` report ``setup_complete: false``: every admin was sent to the Finish setup screen
 and every other user parked on a waiting screen. The unit tests (``tests/ui/test_platform_delete_confirm.py``)
 run the prompt and the confirm-then-DELETE flow through MiniRacer; this journey drives the real card on the real server.
 
-The operator is only ever CANCELLED here: confirming it would take the shared server out of setup and fail every other
+The primer agent is only ever CANCELLED here: confirming it would take the shared server out of setup and fail every other
 journey. A throwaway agent covers the confirm path (the plain prompt, one DELETE, the card leaves the list).
 """
 
@@ -41,19 +41,19 @@ def _open_agents_filtered(page, console_url: str, query: str) -> None:
     box.fill(query)
 
 
-def test_the_operator_card_names_the_consequence_and_cancel_deletes_nothing(
+def test_the_primer_card_names_the_consequence_and_cancel_deletes_nothing(
     page, base_url: str, console_url: str,
 ) -> None:
-    _open_agents_filtered(page, console_url, "operator")
-    menu = page.get_by_test_id("pk-card-menu:operator")
+    _open_agents_filtered(page, console_url, "primer")
+    menu = page.get_by_test_id("pk-card-menu:primer")
     expect(menu).to_be_visible(timeout=15_000)
     menu.click()
-    delete = page.get_by_test_id("nv-plat-delete:operator")
+    delete = page.get_by_test_id("nv-plat-delete:primer")
     expect(delete).to_be_visible()
     delete.click()
 
     dialog = page.locator(".modal-overlay")
-    expect(dialog).to_contain_text("Delete operator", timeout=5_000)
+    expect(dialog).to_contain_text("Delete primer", timeout=5_000)
     expect(dialog).to_contain_text("not set up")
     expect(dialog).to_contain_text("Finish setup screen")
     expect(dialog).to_contain_text("Re-run seed")
@@ -62,7 +62,7 @@ def test_the_operator_card_names_the_consequence_and_cancel_deletes_nothing(
     dialog.get_by_role("button", name="Cancel").click()
     expect(page.locator(".modal-overlay")).to_have_count(0)
     with httpx.Client(base_url=base_url, timeout=30.0) as c:
-        assert c.get("/v1/agents/operator").status_code == 200, "cancelling the prompt deleted the operator"
+        assert c.get("/v1/agents/primer").status_code == 200, "cancelling the prompt deleted the primer"
         assert c.get("/v1/auth/status").json().get("setup_complete") is True
 
 

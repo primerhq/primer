@@ -29,7 +29,7 @@ import pytest
 from primer.bootstrap.defaults import (
     RESERVED_BUILDER_AGENT,
     RESERVED_EXPLORER_AGENT,
-    RESERVED_OPERATOR_AGENT,
+    RESERVED_PRIMER_AGENT,
     RESERVED_PLANNER_AGENT,
     RESERVED_TOOL_RUNNER_AGENT,
 )
@@ -106,7 +106,7 @@ def test_the_backend_constant_is_the_rule_the_console_form_and_these_tests_spell
 def test_the_seeded_agents_and_the_generated_prefix_satisfy_the_rule() -> None:
     """They are written straight to storage, so the rule never sees them; still, nothing the platform makes may break it."""
     for seeded in (
-        RESERVED_OPERATOR_AGENT, RESERVED_BUILDER_AGENT, RESERVED_PLANNER_AGENT, RESERVED_EXPLORER_AGENT, RESERVED_TOOL_RUNNER_AGENT,
+        RESERVED_PRIMER_AGENT, RESERVED_BUILDER_AGENT, RESERVED_PLANNER_AGENT, RESERVED_EXPLORER_AGENT, RESERVED_TOOL_RUNNER_AGENT,
     ):
         assert re.fullmatch(AGENT_ID_PATTERN, seeded), seeded
     generated = Agent(description="d", model=AgentModel(profile_id="mp-1")).id

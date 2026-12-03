@@ -49,7 +49,7 @@ RESERVED_LOCAL_WORKSPACE_TEMPLATE: str = "local-default"
 # that set is consumed by the provider router guards (POST -> 409,
 # DELETE -> 403) and these are not provider rows. They are ensure-seeded
 # by primer.bootstrap.seed and remain user-editable and deletable.
-RESERVED_OPERATOR_AGENT: str = "operator"
+RESERVED_PRIMER_AGENT: str = "primer"
 RESERVED_BUILDER_AGENT: str = "builder"
 RESERVED_PLANNER_AGENT: str = "planner"
 RESERVED_EXPLORER_AGENT: str = "explorer"
@@ -192,7 +192,7 @@ RESERVED_WORKSPACE_TEMPLATES: dict[str, dict] = {
 
 
 __all__ = [
-    "RESERVED_OPERATOR_AGENT",
+    "RESERVED_PRIMER_AGENT",
     "RESERVED_BUILDER_AGENT",
     "RESERVED_PLANNER_AGENT",
     "RESERVED_EXPLORER_AGENT",

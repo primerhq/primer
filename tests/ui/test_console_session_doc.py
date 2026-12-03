@@ -1166,12 +1166,12 @@ def test_trace_line_is_one_line_and_never_expandable_via_mini_racer():
 
     agent = render(
         {"kind": "llm_call", "model": "gpt-4o", "duration_ms": 900}, 0, 1,
-        agent_name="operator",
+        agent_name="primer",
     )
     tree = json.dumps(agent, ensure_ascii=False)
     assert '"A"' in tree
     assert '"kind": "agent"' in tree
-    assert "operator" in tree, "a plain agent-bound session shows its own agent name"
+    assert "primer" in tree, "a plain agent-bound session shows its own agent name"
 
 
 def test_trace_line_agent_name_falls_back_to_node_attribution_for_graphs():
@@ -1256,18 +1256,18 @@ def test_trace_row_expand_toggle_via_mini_racer():
     llm = render(
         {"kind": "llm_call", "model": "gpt-4o", "profile_id": "mp-1",
          "input_tokens": 10, "output_tokens": 5},
-        0, 2, open_=False, agent_name="operator",
+        0, 2, open_=False, agent_name="primer",
     )
     line = llm["children"][0]
     assert line["type"] == "button", "llm_call is now ALSO expandable"
     tree = json.dumps(llm, ensure_ascii=False)
     assert '"A"' in tree
-    assert "operator" in tree
+    assert "primer" in tree
 
     opened_llm = render(
         {"kind": "llm_call", "model": "gpt-4o", "profile_id": "mp-1",
          "input_tokens": 10, "output_tokens": 5},
-        0, 2, open_=True, agent_name="operator",
+        0, 2, open_=True, agent_name="primer",
     )
     tree = json.dumps(opened_llm, ensure_ascii=False)
     assert '"model": "gpt-4o"' in tree or '\\"model\\": \\"gpt-4o\\"' in tree

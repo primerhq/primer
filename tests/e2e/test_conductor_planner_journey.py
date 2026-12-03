@@ -1,4 +1,4 @@
-"""The conductor loop end to end: operator -> planner -> tool-runner.
+"""The conductor loop end to end: primer -> planner -> tool-runner.
 
 Phase 1 of the base-agents design, rescripted for the S6 core-kit topology:
 the seeded agents now all carry the SAME core kit (system__call_tool plus
@@ -10,7 +10,7 @@ instead (mock_llm.py keys its rules on the request model): one model per
 role on the scripted provider.
 
 The chain still proves the same four things at once: invoke_agent nesting
-(planner and tool-runner both run inline in the operator's turn, through
+(planner and tool-runner both run inline in Primer's turn, through
 call_tool), the planner grounding itself through the unified search before
 planning, every role reaching capability through system__call_tool rather
 than a direct grant, and the nested call landing on the unified search
@@ -18,7 +18,7 @@ with a mode_used report.
 
 The journey also asserts the S6 grant topology of the seeded roster
 before any repoint: every seeded agent carries exactly the core kit, the
-operator adds the two workspaces messaging tools on top.
+Primer adds the discovery, workspaces and web grants on top.
 """
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ from tests._support.mock_llm import Rule
 from tests._support.model_profiles import profile_id_for
 
 #: The S6 core kit as the seeded agents carry it (source:
-#: primer/toolset/core_kit.py; grants: primer/bootstrap/operator_defaults.py).
+#: primer/toolset/core_kit.py; grants: primer/bootstrap/primer_defaults.py).
 CORE_KIT_EXPECTED = [
     "system__call_tool",
     "system__wiki_read",
@@ -42,11 +42,20 @@ CORE_KIT_EXPECTED = [
     "misc__inform_user",
 ]
 
-#: The two workspaces messaging tools the operator adds on top of the kit
-#: (source: OPERATOR_MESSAGING_TOOLS in primer/bootstrap/operator_defaults.py).
-OPERATOR_MESSAGING_EXPECTED = [
+#: The grants primer adds on top of the kit (source: PRIMER_EXTRA_TOOLS in
+#: primer/bootstrap/primer_defaults.py).
+PRIMER_EXTRA_EXPECTED = [
+    "system__search_tools",
+    "system__describe_tool",
     "workspaces__list_my_sessions",
     "workspaces__message_session",
+    "workspaces__list_workspace_files",
+    "workspaces__get_workspace_file_info",
+    "workspaces__read_workspace_file",
+    "workspaces__delete_workspace_file",
+    "workspaces__write_workspace_file",
+    "web__web_search",
+    "web__web_fetch",
 ]
 
 
@@ -71,7 +80,7 @@ async def _wait_for(
 
 
 @pytest.mark.asyncio
-async def test_operator_plans_then_executes_the_plan(
+async def test_primer_plans_then_executes_the_plan(
     client: httpx.AsyncClient, mock_llm, unique_suffix: str,
 ) -> None:
     registry, mock_url = mock_llm
@@ -198,13 +207,13 @@ async def test_operator_plans_then_executes_the_plan(
 
     originals: dict[str, dict] = {}
     try:
-        for agent_id in ("operator", "planner", "tool-runner"):
+        for agent_id in ("primer", "planner", "tool-runner"):
             got = await client.get(f"/v1/agents/{agent_id}")
             assert got.status_code == 200, got.text
             row = got.json()
             originals[agent_id] = row
         # The S6 grant topology, before any repoint: everyone carries
-        # exactly the core kit; the operator adds the messaging tools.
+        # exactly the core kit; Primer adds the extra grants.
         assert originals["planner"]["tools"] == CORE_KIT_EXPECTED, (
             f"the planner must carry exactly the S6 core kit "
             f"(got {originals['planner']['tools']})"
@@ -213,14 +222,14 @@ async def test_operator_plans_then_executes_the_plan(
             f"the tool-runner must carry exactly the S6 core kit "
             f"(got {originals['tool-runner']['tools']})"
         )
-        assert originals["operator"]["tools"] == (
-            CORE_KIT_EXPECTED + OPERATOR_MESSAGING_EXPECTED
+        assert originals["primer"]["tools"] == (
+            CORE_KIT_EXPECTED + PRIMER_EXTRA_EXPECTED
         ), (
-            f"the operator must carry the S6 core kit plus the messaging tools "
-            f"(got {originals['operator']['tools']})"
+            f"primer must carry the core kit plus its extra grants "
+            f"(got {originals['primer']['tools']})"
         )
         for agent_id, profile in (
-            ("operator", op_profile),
+            ("primer", op_profile),
             ("planner", planner_profile),
             ("tool-runner", tr_profile),
         ):
@@ -234,7 +243,7 @@ async def test_operator_plans_then_executes_the_plan(
         # ----- Drive the loop -----------------------------------------
         sess = await client.post(
             f"/v1/workspaces/{wid}/sessions",
-            json={"binding": {"kind": "agent", "agent_id": "operator"}},
+            json={"binding": {"kind": "agent", "agent_id": "primer"}},
         )
         assert sess.status_code in (200, 201), sess.text
         session_id = sess.json()["id"]
@@ -248,8 +257,8 @@ async def test_operator_plans_then_executes_the_plan(
 
         # ----- The loop's shape, not just its ending -------------------
         text = json.dumps(log)
-        assert '"planner"' in text, "the operator must plan first"
-        assert plan_step in text, "the planner's plan must reach the operator"
+        assert '"planner"' in text, "primer must plan first"
+        assert plan_step in text, "the planner's plan must reach primer"
         assert '"tool-runner"' in text, "the named specialist must be invoked"
         assert "system__call_tool" in text, (
             "every role must reach capability through the meta-tool (S6 core kit)"

@@ -3,14 +3,14 @@ from __future__ import annotations
 
 from primer.bootstrap.defaults import (
     RESERVED_BUILDER_AGENT,
-    RESERVED_OPERATOR_AGENT,
+    RESERVED_PRIMER_AGENT,
 )
 from primer.bootstrap.setup_state import (
     MISSING_BUILDER_AGENT,
     MISSING_DEFAULT_WORKSPACE,
     MISSING_LLM_PROVIDER,
     MISSING_MODEL_PROFILE,
-    MISSING_OPERATOR_AGENT,
+    MISSING_PRIMER_AGENT,
     MISSING_SYSTEM_COLLECTION,
     evaluate_setup_state,
 )
@@ -61,7 +61,7 @@ async def _seed_everything(sp):
     # The default workspace is named by system state, never by a constant: a fresh install records "prime".
     await _seed_workspace(sp, "prime")
     await sp.set_default_workspace_id("prime")
-    for agent_id in (RESERVED_OPERATOR_AGENT, RESERVED_BUILDER_AGENT):
+    for agent_id in (RESERVED_PRIMER_AGENT, RESERVED_BUILDER_AGENT):
         await sp.get_storage(Agent).create(
             Agent(
                 id=agent_id,
@@ -99,7 +99,7 @@ async def test_empty_install_reports_every_missing_piece(fake_storage_provider):
         MISSING_LLM_PROVIDER,
         MISSING_MODEL_PROFILE,
         MISSING_DEFAULT_WORKSPACE,
-        MISSING_OPERATOR_AGENT,
+        MISSING_PRIMER_AGENT,
         MISSING_BUILDER_AGENT,
         MISSING_SYSTEM_COLLECTION,
     ]
@@ -116,10 +116,10 @@ async def test_fully_seeded_install_is_complete(fake_storage_provider):
 async def test_a_deleted_operator_reopens_the_gate(fake_storage_provider):
     fake_storage_provider.get_storage(ModelProfile)._data.clear()
     await _seed_everything(fake_storage_provider)
-    await fake_storage_provider.get_storage(Agent).delete(RESERVED_OPERATOR_AGENT)
+    await fake_storage_provider.get_storage(Agent).delete(RESERVED_PRIMER_AGENT)
     state = await evaluate_setup_state(fake_storage_provider)
     assert state.complete is False
-    assert state.missing == [MISSING_OPERATOR_AGENT]
+    assert state.missing == [MISSING_PRIMER_AGENT]
 
 
 async def test_an_unrecorded_install_with_a_legacy_row_is_complete(fake_storage_provider):

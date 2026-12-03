@@ -10,7 +10,7 @@ related: [purpose-map, workspaces/create-and-delete, workspaces/templates, works
 Create a separate workspace from a readable template, use its files and start an agent session, then verify the result. Deletion is an optional, deliberate final step: it destroys the backend resources, files, session histories and workspace row; it cannot be undone. Obtain the user's agreement for the specific workspace and this consequence before deletion. Keep the caller's default workspace untouched.
 
 ## Preconditions
-Every check below is a read; finish these checks before any write. The worked values are `local-default` (template), `operator` (agent), and `w7-workspace` (new workspace). Use the actual readable template and agent IDs returned on this install, choose a fresh workspace ID, and carry the workspace/session IDs returned by creation into every subsequent call. An example ID is not evidence that the row exists.
+Every check below is a read; finish these checks before any write. The worked values are `local-default` (template), `primer` (agent), and `w7-workspace` (new workspace). Use the actual readable template and agent IDs returned on this install, choose a fresh workspace ID, and carry the workspace/session IDs returned by creation into every subsequent call. An example ID is not evidence that the row exists.
 
 The caller must be able to reach the documented tools. An external MCP client uses the endpoint's `call_tool` meta-tool with the scoped ID and arguments; the envelopes below are the in-platform `system__call_tool` form. If external discovery is empty or calls answer `code=tool_unavailable`, stop and ask the operator to check endpoint exposure, credentials and grants. That response does not identify the cause; do not bypass it through another interface.
 
@@ -31,7 +31,7 @@ Expected: the template's provider and recipe. Do not invent a provider ID or cop
 2. Read the agent with `system__get_agent` ([reference](reference/tools/system/get_agent)) and its available profile choices with `system__list_model_profile_choices` ([reference](reference/tools/system/list_model_profile_choices)):
 
 ```json
-{"tool":"system__get_agent","arguments":{"id":"operator"}}
+{"tool":"system__get_agent","arguments":{"id":"primer"}}
 ```
 
 ```json
@@ -129,7 +129,7 @@ Expected: `{commits: [...]}`, newest first, from the workspace's state-repo hist
 Call `workspaces__create_workspace_session` ([reference](reference/tools/workspaces/create_workspace_session)) with the verified agent binding:
 
 ```json
-{"tool":"workspaces__create_workspace_session","arguments":{"workspace_id":"w7-workspace","binding":{"kind":"agent","agent_id":"operator"},"initial_instructions":"Read notes/welcome.txt and report its contents. Do not write files.","auto_start":true}}
+{"tool":"workspaces__create_workspace_session","arguments":{"workspace_id":"w7-workspace","binding":{"kind":"agent","agent_id":"primer"},"initial_instructions":"Read notes/welcome.txt and report its contents. Do not write files.","auto_start":true}}
 ```
 
 Expected: a created session with an ID. Save that returned ID; `w7-session` below is only a worked example. Read it with `workspaces__get_workspace_session` ([reference](reference/tools/workspaces/get_workspace_session)):

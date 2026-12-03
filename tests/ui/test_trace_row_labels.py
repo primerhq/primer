@@ -1,6 +1,6 @@
 """A trace row says what its badge means and what the model call cost (console review C-017, 2026-10-08).
 
-The trace pane drew its rows as ``T 12:32 AM workspace__ls 0s`` and ``A 12:32 AM operator 1s``: the badges were single letters with no legend or tooltip
+The trace pane drew its rows as ``T 12:32 AM workspace__ls 0s`` and ``A 12:32 AM primer 1s``: the badges were single letters with no legend or tooltip
 (T for a tool call, A for a model call), and a model call's token counts, which the timeline node already carries (``input_tokens``, ``output_tokens``), were
 nowhere. The badge is now named (``title`` and an accessible name) and a model call's row says its tokens, compactly, before its duration.
 
@@ -93,7 +93,7 @@ def test_the_badges_are_named(ctx) -> None:
 
 
 def _line(ctx, node: dict) -> None:
-    ctx.eval(f"MR.mount(NV_TraceLine, {{ node: {json.dumps(node)}, index: 0, depth: 0, agentName: 'operator', isGraph: false }});")
+    ctx.eval(f"MR.mount(NV_TraceLine, {{ node: {json.dumps(node)}, index: 0, depth: 0, agentName: 'primer', isGraph: false }});")
 
 
 def _glyphs(ctx) -> list[dict]:
@@ -106,7 +106,7 @@ def _glyphs(ctx) -> list[dict]:
 def test_a_model_call_row_names_its_badge_and_says_its_tokens(ctx) -> None:
     _line(ctx, {"kind": "llm_call", "ts": None, "duration_ms": 1000, "input_tokens": 1234, "output_tokens": 56})
     text = ctx.eval("MR.texts().join(' | ')")
-    assert "1.2k in · 56 out" in text and "1s" in text and "operator" in text
+    assert "1.2k in · 56 out" in text and "1s" in text and "primer" in text
     assert text.index("1.2k in") < text.index("1s"), "the tokens sit before the duration"
     glyph = _glyphs(ctx)
     assert glyph and glyph[-1] == {"role": "img", "title": "Model call", "label": "Model call", "kind": "agent"}, glyph

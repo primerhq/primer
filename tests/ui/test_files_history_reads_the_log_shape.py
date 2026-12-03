@@ -24,7 +24,7 @@ MOBILE_SHELL = (CONSOLE / "nv-mobile-shell.jsx").read_text(encoding="utf-8")
 REAL_LOG_BODY = {
     "commits": [
         {"sha": "a" * 40, "subject": "turn[2] write notes.md", "committed_at": "2026-10-08T10:00:00Z", "workspace_id": "primer",
-         "session_id": "sess-1", "agent_id": "operator", "op": "write", "tool": "files__write", "call_id": "c2",
+         "session_id": "sess-1", "agent_id": "primer", "op": "write", "tool": "files__write", "call_id": "c2",
          "files": [{"path": "notes.md", "additions": 3, "deletions": 0, "binary": False}]},
         {"sha": "b" * 40, "subject": "turn[1] init", "committed_at": "2026-10-08T09:59:00Z", "workspace_id": "primer",
          "session_id": None, "agent_id": None, "op": None, "tool": None, "call_id": None, "files": None},

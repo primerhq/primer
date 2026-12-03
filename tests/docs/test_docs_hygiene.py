@@ -50,7 +50,7 @@ SUBSYSTEM_DOCS = [
     "ui-foundation",
     "ui-pages",
     "modularity",
-    "bootstrap-operator",
+    "bootstrap-primer",
     "external-tools",
     "python-runner-toolset",
     "artifact-storage",

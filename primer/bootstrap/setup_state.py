@@ -2,7 +2,7 @@
 
 Setup is complete iff an LLMProvider row exists, a ModelProfile row
 exists, and the seeded objects of spec section 4 exist. There is NO
-stamp: every predicate is evaluated live, so deleting the operator (or
+stamp: every predicate is evaluated live, so deleting the primer agent (or
 the last profile) honestly reopens the wizard. Auth-disabled mode is
 unaffected because nothing here keys on users.
 """
@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 
 from primer.bootstrap.defaults import (
     RESERVED_BUILDER_AGENT,
-    RESERVED_OPERATOR_AGENT,
+    RESERVED_PRIMER_AGENT,
 )
 from primer.bootstrap.prime import resolve_default_workspace_id
 from primer.knowledge.system_collection import SYSTEM_COLLECTION_ID
@@ -28,7 +28,7 @@ from primer.model.workspace import Workspace
 MISSING_LLM_PROVIDER = "llm_provider"
 MISSING_MODEL_PROFILE = "model_profile"
 MISSING_DEFAULT_WORKSPACE = "default_workspace"
-MISSING_OPERATOR_AGENT = "operator_agent"
+MISSING_PRIMER_AGENT = "primer_agent"
 MISSING_BUILDER_AGENT = "builder_agent"
 MISSING_SYSTEM_COLLECTION = "system_collection"
 
@@ -63,8 +63,8 @@ async def evaluate_setup_state(storage_provider) -> SetupState:
     if default_id is None or await workspaces.get(default_id) is None:
         missing.append(MISSING_DEFAULT_WORKSPACE)
     agents = storage_provider.get_storage(Agent)
-    if await agents.get(RESERVED_OPERATOR_AGENT) is None:
-        missing.append(MISSING_OPERATOR_AGENT)
+    if await agents.get(RESERVED_PRIMER_AGENT) is None:
+        missing.append(MISSING_PRIMER_AGENT)
     if await agents.get(RESERVED_BUILDER_AGENT) is None:
         missing.append(MISSING_BUILDER_AGENT)
     collections = storage_provider.get_storage(Collection)
@@ -78,7 +78,7 @@ __all__ = [
     "MISSING_DEFAULT_WORKSPACE",
     "MISSING_LLM_PROVIDER",
     "MISSING_MODEL_PROFILE",
-    "MISSING_OPERATOR_AGENT",
+    "MISSING_PRIMER_AGENT",
     "MISSING_SYSTEM_COLLECTION",
     "SetupState",
     "evaluate_setup_state",

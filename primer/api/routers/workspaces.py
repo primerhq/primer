@@ -1575,7 +1575,7 @@ async def ensure_main_session(
     await _require_workspace(request, workspace_id, AccessLevel.FULL)
     await workspace_registry.get_workspace(workspace_id)
 
-    from primer.bootstrap.prime import ensure_main_operator_session
+    from primer.bootstrap.prime import ensure_main_primer_session
     from primer.model.principal import PrincipalRef
     from primer.workspace.session_factory import SessionFactoryDeps
 
@@ -1583,7 +1583,7 @@ async def ensure_main_session(
     initiated_by = (
         PrincipalRef.from_principal(actor) if actor is not None else PrincipalRef.system()
     )
-    row, created = await ensure_main_operator_session(
+    row, created = await ensure_main_primer_session(
         storage_provider,
         workspace_id=workspace_id,
         initiated_by=initiated_by,

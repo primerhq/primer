@@ -83,7 +83,7 @@ var CALLS = [];
 var TOASTS = [];
 var STAMPS = [];
 var PENDING = null;
-var ROW = { id: "sess-prime-main-1", name: "main", workspace_id: "prime", binding: { kind: "agent", agent_id: "operator" }, status: "created" };
+var ROW = { id: "sess-prime-main-1", name: "main", workspace_id: "prime", binding: { kind: "agent", agent_id: "primer" }, status: "created" };
 var REPLY = { ok: Object.assign({ created: true }, ROW) };
 window.primerApi.apiFetch = function (method, path, body) {
   CALLS.push([method, path, body]);
@@ -148,7 +148,7 @@ def test_the_first_login_opens_the_main_session_the_call_created(hook) -> None:
     hook.mount()
     assert hook.js("CALLS") == [["POST", "/workspaces/prime/main_session", None]]
     assert hook.js("tabIds()") == ["session:sess-prime-main-1 (preview)"]
-    assert hook.js("STAMPS") == [["sess-prime-main-1", {"wid": "prime", "name": "main", "binding": {"kind": "agent", "agent_id": "operator"}}]]
+    assert hook.js("STAMPS") == [["sess-prime-main-1", {"wid": "prime", "name": "main", "binding": {"kind": "agent", "agent_id": "primer"}}]]
     assert hook.js("TOASTS") == []
 
 
@@ -233,8 +233,8 @@ def test_a_tab_opened_before_the_answer_is_kept(hook) -> None:
 def test_a_refused_call_opens_nothing_and_says_nothing(hook) -> None:
     """The open is a landing nicety, not something the person asked for: a refusal leaves the console as it is, with no toast."""
     hook.run(
-        "REPLY = { err: { status: 404, detail: \"Agent 'operator' does not exist\", requestId: 'req-main', "
-        "envelope: { detail: \"Agent 'operator' does not exist\", extensions: { code: 'not_found' } } } }"
+        "REPLY = { err: { status: 404, detail: \"Agent 'primer' does not exist\", requestId: 'req-main', "
+        "envelope: { detail: \"Agent 'primer' does not exist\", extensions: { code: 'not_found' } } } }"
     )
     hook.mount()
     hook.rerender()

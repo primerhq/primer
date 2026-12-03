@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 from primer.bootstrap.defaults import (
     RESERVED_LOCAL_WORKSPACE_TEMPLATE,
-    RESERVED_OPERATOR_AGENT,
+    RESERVED_PRIMER_AGENT,
     RESERVED_WORKSPACE_TEMPLATES,
 )
 from primer.bootstrap.prime import shipped_prime_agents_md
@@ -88,7 +88,7 @@ async def test_pass_runs_even_when_the_bootstrap_marker_is_stamped(
         fake_storage_provider, workspace_registry=registry,
     )
     assert result.errors == []
-    assert RESERVED_OPERATOR_AGENT in result.created
+    assert RESERVED_PRIMER_AGENT in result.created
     # The same pass writes prime's shipped agents.md into the workspace it just created.
     assert registry.live["prime"].files["agents.md"] == shipped_prime_agents_md()
     # A fresh install creates "prime" and records it (the pass reports the id it created).
@@ -121,7 +121,7 @@ async def test_a_failing_step_does_not_stop_the_others(fake_storage_provider):
     )
     assert [step for step, _ in result.errors] == ["default_workspace"]
     assert await fake_storage_provider.get_storage(Agent).get(
-        RESERVED_OPERATOR_AGENT
+        RESERVED_PRIMER_AGENT
     ) is not None
     assert await fake_storage_provider.get_storage(Workspace).get("prime") is None
     # The id is recorded before the attempt (so the delete guard already names it); the next pass creates the row.

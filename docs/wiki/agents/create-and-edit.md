@@ -47,7 +47,7 @@ A create refusing one of the checks answers a `validation-error` that names the 
 
 ### The seeded roster
 
-Five agents seed an install, each with the [core kit](start-here/the-core-kit): `operator` (the front door of the install: it answers, delegates and conducts, and alone of the five also holds `workspaces__list_my_sessions` and `workspaces__message_session`), `builder` (builds and edits platform objects), `planner` (turns a task into a stepwise plan), `explorer` (finds what exists on the platform for a topic) and `tool-runner` (finds and runs the right tool for one self-contained request). `POST /v1/setup/reset_agents` re-applies the default prompt, grants and description of exactly those rows, preserving the `model.profile_id` each row runs under.
+Five agents seed an install, each with the [core kit](start-here/the-core-kit): `primer` (the front door of the install: it answers, delegates and conducts, and alone of the five also holds the discovery tools `system__search_tools` and `system__describe_tool`, the workspaces messaging and file tools, and the web tools `web__web_search` and `web__web_fetch`), `builder` (builds and edits platform objects), `planner` (turns a task into a stepwise plan), `explorer` (finds what exists on the platform for a topic) and `tool-runner` (finds and runs the right tool for one self-contained request). `POST /v1/setup/reset_agents` re-applies the default prompt, grants and description of exactly those rows, preserving the `model.profile_id` each row runs under.
 
 ### Choosing a model profile
 
@@ -139,7 +139,7 @@ Reference: [`system__find_agents`](reference/tools/system/find_agents).
 - A tool id with no `__` is checked as a toolset name but matches no tool, so it never provides one. Always write `<toolset_id>__<tool_name>`.
 - A tool id naming the `canvas` toolset resolves while the canvas setting `agent_tools_enabled` is on, which it is by default now that the canvas panel ships; switched off, a `canvas` grant is refused like a toolset that does not exist.
 - Deleting an agent that a graph agent node, an open session or a trigger subscription still targets is refused with `type=conflict` and the `in_use_by` list. Detach them first.
-- Deleting the seeded `operator` or `builder` marks the install as not set up: admins see the Finish setup screen from their next page load and every other user waits on a setup screen until the agent is back. `POST /v1/setup/seed` (or the next boot) re-seeds.
+- Deleting the seeded `primer` or `builder` marks the install as not set up: admins see the Finish setup screen from their next page load and every other user waits on a setup screen until the agent is back. `POST /v1/setup/seed` (or the next boot) re-seeds.
 
 ## Related
 

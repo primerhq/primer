@@ -6,12 +6,12 @@ from primer.bootstrap.defaults import (
     RESERVED_PLANNER_AGENT,
     RESERVED_TOOL_RUNNER_AGENT,
     RESERVED_BUILDER_AGENT,
-    RESERVED_OPERATOR_AGENT,
+    RESERVED_PRIMER_AGENT,
 )
-from primer.bootstrap.operator_defaults import (
+from primer.bootstrap.primer_defaults import (
     BUILDER_TOOLS,
     CORE_KIT_TOOLS,
-    OPERATOR_TOOLS,
+    PRIMER_TOOLS,
 )
 from primer.bootstrap.seed import ensure_seeded_agents
 from primer.model.agent import Agent
@@ -35,7 +35,7 @@ async def test_no_profile_means_no_agents(fake_storage_provider):
     fake_storage_provider.get_storage(ModelProfile)._data.clear()
     assert await ensure_seeded_agents(fake_storage_provider) == []
     assert await fake_storage_provider.get_storage(Agent).get(
-        RESERVED_OPERATOR_AGENT
+        RESERVED_PRIMER_AGENT
     ) is None
 
 
@@ -45,20 +45,20 @@ async def test_the_next_pass_repairs_the_agents(fake_storage_provider):
     profile_id = await _seed_profile(fake_storage_provider)
     created = await ensure_seeded_agents(fake_storage_provider)
     assert set(created) == {
-        RESERVED_OPERATOR_AGENT, RESERVED_BUILDER_AGENT,
+        RESERVED_PRIMER_AGENT, RESERVED_BUILDER_AGENT,
         RESERVED_PLANNER_AGENT, RESERVED_EXPLORER_AGENT,
         RESERVED_TOOL_RUNNER_AGENT,
     }
     agents = fake_storage_provider.get_storage(Agent)
-    operator = await agents.get(RESERVED_OPERATOR_AGENT)
+    operator = await agents.get(RESERVED_PRIMER_AGENT)
     builder = await agents.get(RESERVED_BUILDER_AGENT)
     assert operator.model.profile_id == profile_id
-    assert operator.tools == list(OPERATOR_TOOLS)
+    assert operator.tools == list(PRIMER_TOOLS)
     assert builder.tools == list(BUILDER_TOOLS)
     assert "system__call_tool" in builder.tools
     assert not any(t.startswith("crud__") for t in operator.tools)
     state = await fake_storage_provider.get_system_state()
-    assert state.default_agent_id == RESERVED_OPERATOR_AGENT
+    assert state.default_agent_id == RESERVED_PRIMER_AGENT
 
 
 async def test_user_edits_survive_the_next_pass(fake_storage_provider):
@@ -66,12 +66,12 @@ async def test_user_edits_survive_the_next_pass(fake_storage_provider):
     await _seed_profile(fake_storage_provider)
     await ensure_seeded_agents(fake_storage_provider)
     agents = fake_storage_provider.get_storage(Agent)
-    operator = await agents.get(RESERVED_OPERATOR_AGENT)
+    operator = await agents.get(RESERVED_PRIMER_AGENT)
     operator.system_prompt = ["my own prompt"]
     operator.tools = ["system__ask_user"]
     await agents.update(operator)
     assert await ensure_seeded_agents(fake_storage_provider) == []
-    again = await agents.get(RESERVED_OPERATOR_AGENT)
+    again = await agents.get(RESERVED_PRIMER_AGENT)
     assert again.system_prompt == ["my own prompt"]
     assert again.tools == ["system__ask_user"]
 
@@ -134,7 +134,7 @@ async def test_descriptions_carry_the_advertisement_convention(
 
 async def test_the_seed_iterates_the_factory_mapping(fake_storage_provider, monkeypatch):
     """Audit G7-11: the seed's roster is SEEDED_AGENT_FACTORIES, not a list of its own."""
-    from primer.bootstrap.operator_defaults import (
+    from primer.bootstrap.primer_defaults import (
         SEEDED_AGENT_FACTORIES,
         tool_runner_agent,
     )

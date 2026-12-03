@@ -335,7 +335,7 @@ function NV_resetOutcome(result) {
 
 var NV_RESET_AGENTS_CONFIRM = {
   title: "Reset default agents",
-  message: "This restores the description, system prompt and tools of operator, builder, planner, explorer and tool-runner to their defaults. Your edits to those agents are lost; the model profile each one runs on is kept.",
+  message: "This restores the description, system prompt and tools of primer, builder, planner, explorer and tool-runner to their defaults. Your edits to those agents are lost; the model profile each one runs on is kept.",
   confirmLabel: "Reset agents",
   danger: true,
 };

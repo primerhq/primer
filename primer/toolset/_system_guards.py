@@ -170,12 +170,12 @@ async def refuse_delete_if_referenced(
 
 
 async def _default_agent_blocker(storage_provider: Any, existing: Any) -> str | None:
-    """The system default agent cannot be deleted while it is the default, except the seeded operator (the REST route's
+    """The system default agent cannot be deleted while it is the default, except the seeded primer agent (the REST route's
     ``_agent_pre_delete`` asks the same function)."""
     # Function-local: ``primer.bootstrap`` imports the toolset layer, so a module-level import here would be a cycle.
-    from primer.bootstrap.defaults import RESERVED_OPERATOR_AGENT
+    from primer.bootstrap.defaults import RESERVED_PRIMER_AGENT
 
-    return await default_agent_refusal(storage_provider, existing.id, exempt=RESERVED_OPERATOR_AGENT)
+    return await default_agent_refusal(storage_provider, existing.id, exempt=RESERVED_PRIMER_AGENT)
 
 
 # The managed-row declarations for the two entities whose generic create/update tools are exposed by MORE than one toolset: the system

@@ -6,7 +6,7 @@ tools: [workspaces__find_sessions]
 related: [sessions/observe-a-session, sessions/messaging-other-sessions, workspaces/prime]
 ---
 ## What it is
-`workspaces__find_sessions` finds sessions across workspaces by workspace, agent, state or the principal that started them, newest first. It is how the operator in prime watches and manages the sessions of other workspaces.
+`workspaces__find_sessions` finds sessions across workspaces by workspace, agent, state or the principal that started them, newest first. It is how Primer in prime watches and manages the sessions of other workspaces.
 
 ## Concepts
 - **Filters.** Every argument is optional, and the ones you give are ANDed:

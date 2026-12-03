@@ -1,4 +1,4 @@
-"""Setup router: explicit seeding, the operator/builder reset and the reset of prime's agents.md.
+"""Setup router: explicit seeding, the primer/builder reset and the reset of prime's agents.md.
 
 Every endpoint is admin-only. ``/setup/seed`` is what the first-run
 wizard calls the moment it has created a model profile, which is the
@@ -24,7 +24,7 @@ from primer.api.deps import (
     get_workspace_registry,
 )
 from primer.api.errors import common_responses
-from primer.bootstrap.operator_defaults import SEEDED_AGENT_FACTORIES
+from primer.bootstrap.primer_defaults import SEEDED_AGENT_FACTORIES
 from primer.bootstrap.prime import reset_prime_agents_md, resolve_default_workspace_id
 from primer.bootstrap.seed import builtin_toolset_providers, default_profile_id, run_ensure_pass
 from primer.bootstrap.setup_state import (
@@ -32,7 +32,7 @@ from primer.bootstrap.setup_state import (
     MISSING_DEFAULT_WORKSPACE,
     MISSING_LLM_PROVIDER,
     MISSING_MODEL_PROFILE,
-    MISSING_OPERATOR_AGENT,
+    MISSING_PRIMER_AGENT,
     MISSING_SYSTEM_COLLECTION,
     evaluate_setup_state,
 )
@@ -102,9 +102,9 @@ async def reset_agents(request: Request) -> dict:
     """Re-apply the DEFAULT prompt, grants and description of every seeded agent.
 
     The roster is ``SEEDED_AGENT_FACTORIES``, the one mapping the seed and
-    migrations 11 and 15 iterate too. Explicitly overwrites exactly those
+    migrations 11, 15, 30, 34 and 38 iterate too. Explicitly overwrites exactly those
     rows and nothing else. The model profile each row runs under is
-    PRESERVED: repointing the operator at a better model is a
+    PRESERVED: repointing the primer agent at a better model is a
     configuration choice, not a drift.
     """
     storage_provider = get_storage_provider(request)
@@ -207,7 +207,7 @@ _PREDICATE_LABELS: dict[str, str] = {
     MISSING_LLM_PROVIDER: "LLM provider responds",
     MISSING_MODEL_PROFILE: "Model profile registered",
     MISSING_DEFAULT_WORKSPACE: "Default workspace reachable",
-    MISSING_OPERATOR_AGENT: "Operator agent seeded",
+    MISSING_PRIMER_AGENT: "Primer agent seeded",
     MISSING_BUILDER_AGENT: "Builder agent seeded",
     MISSING_SYSTEM_COLLECTION: "System collection exists",
 }
@@ -219,7 +219,7 @@ _PREDICATE_ORDER: list[str] = [
     MISSING_LLM_PROVIDER,
     MISSING_MODEL_PROFILE,
     MISSING_DEFAULT_WORKSPACE,
-    MISSING_OPERATOR_AGENT,
+    MISSING_PRIMER_AGENT,
     MISSING_BUILDER_AGENT,
     MISSING_SYSTEM_COLLECTION,
 ]

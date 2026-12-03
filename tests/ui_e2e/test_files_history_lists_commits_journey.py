@@ -27,7 +27,7 @@ SHA = "c" * 40
 LOG_BODY = {
     "commits": [
         {"sha": SHA, "subject": "turn[1] write notes.md", "committed_at": "2026-10-08T10:00:00Z", "workspace_id": "w",
-         "session_id": "sess-c026", "agent_id": "operator", "op": "write", "tool": "files__write", "call_id": "call-1",
+         "session_id": "sess-c026", "agent_id": "primer", "op": "write", "tool": "files__write", "call_id": "call-1",
          "files": [{"path": "notes.md", "additions": 3, "deletions": 0, "binary": False}]},
     ]
 }

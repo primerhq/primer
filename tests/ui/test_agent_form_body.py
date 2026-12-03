@@ -479,18 +479,18 @@ def test_a_stored_part_typed_twice_excuses_only_the_first(ctx):
 # ---- the stored tool order and description (audit G3-05) ---------------------------------------------------------------------------------------------
 # The order of Agent.tools is the order the model is shown the tools, and the seeded agents store theirs unsorted. A save sorted and de-duplicated the
 # list and trimmed the description, so a one-field edit of a seeded agent rewrote two fields the operator never touched. The FULL fixture's tools are
-# already sorted, which is why no test saw it: these use the seeded operator's own list.
+# already sorted, which is why no test saw it: these use the seeded primer's own list.
 
 
-def _seeded_operator_tools() -> list[str]:
-    from primer.bootstrap.operator_defaults import SEEDED_AGENT_FACTORIES
+def _seeded_primer_tools() -> list[str]:
+    from primer.bootstrap.primer_defaults import SEEDED_AGENT_FACTORIES
 
-    return list(SEEDED_AGENT_FACTORIES["operator"]("slow").tools)
+    return list(SEEDED_AGENT_FACTORIES["primer"]("slow").tools)
 
 
 def test_a_one_field_edit_keeps_the_seeded_tool_order(ctx):
-    tools = _seeded_operator_tools()
-    assert tools != sorted(tools), "the seeded operator's list is not sorted, so a sort would show"
+    tools = _seeded_primer_tools()
+    assert tools != sorted(tools), "the seeded primer's list is not sorted, so a sort would show"
     mount(ctx, existing={**FULL, "tools": tools})
     type_into(ctx, "agent-temperature", "0.5")
     click(ctx, "agent-form-submit")
@@ -505,7 +505,7 @@ def test_an_untouched_list_keeps_a_stored_duplicate(ctx):
 
 
 def test_a_new_pick_is_added_after_the_stored_tools_and_an_unpicked_one_leaves_only_its_place(ctx):
-    tools = _seeded_operator_tools()
+    tools = _seeded_primer_tools()
     picked = [t for t in tools if t != tools[1]] + ["web__fetch", "collections__search"]
     mount(ctx, existing={**FULL, "tools": tools})
     set_picker_selection(ctx, picked)

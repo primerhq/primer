@@ -326,7 +326,7 @@ def test_tool_result_metadata_survives_the_class_to_kind_clone() -> None:
           var frame = {
             cursor: "c2", seq: 43,
             workspace_id: "ws-3f8a9bc1d4e2", session_id: "sess-4f1a2b3c",
-            agent_id: "operator", graph_id: null, node_id: null,
+            agent_id: "primer", graph_id: null, node_id: null,
             "class": "tool_result", ts: "2026-08-16T09:40:05+00:00",
             payload: {
               tool_call_id: "tc-1",

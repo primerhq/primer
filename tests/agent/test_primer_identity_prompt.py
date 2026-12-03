@@ -1,11 +1,11 @@
-"""The operator's identity block (B1 of wiki-first M1): both branches render, neither degrades.
+"""The Primer identity block (B1 of wiki-first M1, carried into the Primer prompt): both branches render, neither degrades.
 
 The block is a guarded Jinja section rendered per run by the existing
 mechanism (``render_system_prompt_or_raw`` against the ``ExecutionContext``).
 The renderer is StrictUndefined and falls back to the RAW joined prompt on
 any render error, so an unguarded ``ctx.identity`` reference in a run whose
 identity is None (a system or unattributed run) would degrade the whole
-operator prompt to raw template text. Both branches are pinned here:
+primer prompt to raw template text. Both branches are pinned here:
 
 * with identity (a user initiator, admin role): the block states who
   (person id), the role, and what the admin role may do;
@@ -22,13 +22,13 @@ extension, not M1.
 from __future__ import annotations
 
 from primer.agent.prompt_render import render_system_prompt_or_raw
-from primer.bootstrap.operator_defaults import OPERATOR_PROMPT
+from primer.bootstrap.primer_defaults import PRIMER_PROMPT
 from primer.model.graph import build_execution_context
 from primer.model.principal import PrincipalRef
 
 
-def _operator_prompt() -> list[str]:
-    return list(OPERATOR_PROMPT)
+def _primer_prompt() -> list[str]:
+    return list(PRIMER_PROMPT)
 
 
 def test_the_identity_block_renders_the_person_and_the_admin_role():
@@ -37,7 +37,7 @@ def test_the_identity_block_renders_the_person_and_the_admin_role():
         session_id="s",
         identity=PrincipalRef(type="user", id="person-1", display="Ada", role="admin", source="local"),
     )
-    rendered = render_system_prompt_or_raw(_operator_prompt(), ctx)
+    rendered = render_system_prompt_or_raw(_primer_prompt(), ctx)
     assert "Ada (person id person-1), role admin" in rendered
     assert "An admin may configure the platform through you" in rendered
     assert "A normal user runs the normal workflow" not in rendered
@@ -52,7 +52,7 @@ def test_the_identity_block_renders_the_normal_user_role():
         session_id="s",
         identity=PrincipalRef(type="user", id="person-2", display="Bo", role="user", source="local"),
     )
-    rendered = render_system_prompt_or_raw(_operator_prompt(), ctx)
+    rendered = render_system_prompt_or_raw(_primer_prompt(), ctx)
     assert "Bo (person id person-2), role user" in rendered
     assert "A normal user runs the normal workflow" in rendered
     assert "An admin may configure the platform through you" not in rendered
@@ -61,7 +61,7 @@ def test_the_identity_block_renders_the_normal_user_role():
 
 def test_the_identity_block_renders_the_no_identity_branch():
     ctx = build_execution_context(surface="chat", session_id="s")  # identity=None
-    rendered = render_system_prompt_or_raw(_operator_prompt(), ctx)
+    rendered = render_system_prompt_or_raw(_primer_prompt(), ctx)
     assert "No identity is recorded for this run" in rendered
     assert "An admin may configure the platform through you" not in rendered
     assert "A normal user runs the normal workflow" not in rendered
@@ -76,7 +76,7 @@ def test_the_identity_block_renders_a_non_user_initiator():
         session_id="s",
         identity=PrincipalRef(type="trigger", id="trg-9", display="nightly", role=None, source="internal"),
     )
-    rendered = render_system_prompt_or_raw(_operator_prompt(), ctx)
+    rendered = render_system_prompt_or_raw(_primer_prompt(), ctx)
     assert "initiated by a trigger named nightly (id trg-9)" in rendered
     assert "No identity is recorded" not in rendered
     # a non-user initiator gets no role statement at all
@@ -85,17 +85,17 @@ def test_the_identity_block_renders_a_non_user_initiator():
     assert "{%" not in rendered and "{{" not in rendered
 
 
-def test_the_rest_of_the_operator_prompt_is_untouched_by_the_block():
+def test_the_rest_of_the_primer_prompt_is_untouched_by_the_block():
     """The block adds its section; the rest of the prompt renders through."""
     ctx = build_execution_context(
         surface="chat",
         session_id="s",
         identity=PrincipalRef(type="user", id="person-1", display="Ada", role="admin", source="local"),
     )
-    rendered = render_system_prompt_or_raw(_operator_prompt(), ctx)
-    assert "You are the operator of this primer install" in rendered
-    assert "purpose-map" in rendered
-    assert "raw REST API" in rendered
+    rendered = render_system_prompt_or_raw(_primer_prompt(), ctx)
+    assert "You are Primer, the default agent of this install" in rendered
+    assert "search_tools" in rendered
+    assert "call_tool" in rendered
 
 
 def test_an_unguarded_identity_reference_degrades_to_the_raw_prompt():

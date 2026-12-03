@@ -17,8 +17,8 @@ One row per runbook as it lands; the purpose-mapped index ([purpose-map](purpose
 | [runbooks/configure-provider](runbooks/configure-provider) | configure a provider (LLM provider row, model check, model profile, bind) |
 | [runbooks/configure-internal-collections](runbooks/configure-internal-collections) | enable the internal collections subsystem (the platform's own wiki store: model choice, config write, bootstrap, verify) |
 | [runbooks/change-search-engine](runbooks/change-search-engine) | change the semantic search engine (the vector store provider) |
-| [runbooks/moderate-a-request](runbooks/moderate-a-request) | the operator's moderator flow: plan with the planner, create a separate workspace, launch the agents and sessions in it |
-| [runbooks/workspace-status](runbooks/workspace-status) | the operator's bookkeeper flow: status across all visible workspaces and sessions, with the park reasons |
+| [runbooks/moderate-a-request](runbooks/moderate-a-request) | Primer's moderator flow: plan with the planner, create a separate workspace, launch the agents and sessions in it |
+| [runbooks/workspace-status](runbooks/workspace-status) | Primer's bookkeeper flow: status across all visible workspaces and sessions, with the park reasons |
 | [runbooks/manage-a-workspace](runbooks/manage-a-workspace) | create from a template, verify files and a session, then deliberately destroy the workspace |
 | [runbooks/create-an-agent](runbooks/create-an-agent) | select a usable profile, approve a full agent definition and verify invocation |
 | [runbooks/create-and-run-a-graph](runbooks/create-and-run-a-graph) | approve a graph definition, run its nodes and verify the session output |

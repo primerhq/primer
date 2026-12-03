@@ -44,7 +44,7 @@ async def test_a_database_predating_the_column_is_upgraded(tmp_path):
             ")"
         )
         await conn.execute(
-            "INSERT INTO system_state (id, default_agent_id) VALUES ('singleton', 'operator')"
+            "INSERT INTO system_state (id, default_agent_id) VALUES ('singleton', 'primer')"
         )
         await conn.commit()
 
@@ -53,7 +53,7 @@ async def test_a_database_predating_the_column_is_upgraded(tmp_path):
     try:
         state = await provider.get_system_state()
         assert state.default_workspace_id is None
-        assert state.default_agent_id == "operator", "the upgrade must not disturb the neighbouring column"
+        assert state.default_agent_id == "primer", "the upgrade must not disturb the neighbouring column"
         await provider.set_default_workspace_id("primer")
         assert (await provider.get_system_state()).default_workspace_id == "primer"
     finally:
@@ -102,13 +102,13 @@ async def test_setting_the_id_leaves_the_default_agent_alone(tmp_path):
     provider = SqliteStorageProvider(SqliteConfig(path=tmp_path / "cols.sqlite"))
     await provider.initialize()
     try:
-        await provider.set_default_agent_id("operator")
+        await provider.set_default_agent_id("primer")
         await provider.set_default_workspace_id("prime")
         state = await provider.get_system_state()
-        assert (state.default_agent_id, state.default_workspace_id) == ("operator", "prime")
+        assert (state.default_agent_id, state.default_workspace_id) == ("primer", "prime")
         await provider.set_default_workspace_id(None)
         state = await provider.get_system_state()
-        assert (state.default_agent_id, state.default_workspace_id) == ("operator", None)
+        assert (state.default_agent_id, state.default_workspace_id) == ("primer", None)
     finally:
         await provider.aclose()
 
@@ -148,7 +148,7 @@ async def test_a_postgres_database_predating_the_column_is_upgraded():
         first = PostgresStorageProvider(cfg)
         await first.initialize()
         try:
-            await first.set_default_agent_id("operator")
+            await first.set_default_agent_id("primer")
             async with first.pool.acquire() as conn:
                 await conn.execute(f"ALTER TABLE {first.system_state_table} DROP COLUMN default_workspace_id")
         finally:
@@ -159,7 +159,7 @@ async def test_a_postgres_database_predating_the_column_is_upgraded():
         try:
             state = await upgraded.get_system_state()
             assert state.default_workspace_id is None
-            assert state.default_agent_id == "operator", "the upgrade must not disturb the neighbouring column"
+            assert state.default_agent_id == "primer", "the upgrade must not disturb the neighbouring column"
             await upgraded.set_default_workspace_id("primer")
             assert (await upgraded.get_system_state()).default_workspace_id == "primer"
         finally:

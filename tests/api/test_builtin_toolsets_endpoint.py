@@ -176,11 +176,11 @@ async def test_every_catalogue_id_opens_its_detail(client):
 
 def test_every_toolset_a_seeded_agent_binds_is_in_the_catalogue():
     from primer.agent.agent_checks import toolset_id_of
-    from primer.bootstrap.operator_defaults import (
-        BUILDER_TOOLS, EXPLORER_TOOLS, OPERATOR_TOOLS, PLANNER_TOOLS, TOOL_RUNNER_TOOLS,
+    from primer.bootstrap.primer_defaults import (
+        BUILDER_TOOLS, EXPLORER_TOOLS, PRIMER_TOOLS, PLANNER_TOOLS, TOOL_RUNNER_TOOLS,
     )
 
     catalogue = {spec["id"] for spec in providers._BUILTIN_TOOLSETS}
-    seeded = (OPERATOR_TOOLS, BUILDER_TOOLS, PLANNER_TOOLS, EXPLORER_TOOLS, TOOL_RUNNER_TOOLS)
+    seeded = (PRIMER_TOOLS, BUILDER_TOOLS, PLANNER_TOOLS, EXPLORER_TOOLS, TOOL_RUNNER_TOOLS)
     bound = {toolset_id_of(tool) for tools in seeded for tool in tools}
     assert bound <= catalogue, sorted(bound - catalogue)

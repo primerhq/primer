@@ -230,7 +230,7 @@ async def test_cookie_rest_path_can_still_update_exposure(client):
 # call that originated from an api_token is an api_token actor everywhere.
 
 
-from primer.bootstrap.defaults import RESERVED_OPERATOR_AGENT  # noqa: E402
+from primer.bootstrap.defaults import RESERVED_PRIMER_AGENT  # noqa: E402
 from primer.model.agent import Agent, AgentModel  # noqa: E402
 from primer.model.workspace_session import WorkspaceSession  # noqa: E402
 from tests.session._peer_fakes import FakeRegistry  # noqa: E402
@@ -283,11 +283,11 @@ async def _seed_world(app) -> None:
             runtime_meta=WorkspaceRuntimeMeta(url="ws://127.0.0.1:5959/", token="t"),
         )
     )
-    if await sp.get_storage(Agent).get(RESERVED_OPERATOR_AGENT) is None:
+    if await sp.get_storage(Agent).get(RESERVED_PRIMER_AGENT) is None:
         await sp.get_storage(Agent).create(
             Agent(
-                id=RESERVED_OPERATOR_AGENT,
-                description=RESERVED_OPERATOR_AGENT,
+                id=RESERVED_PRIMER_AGENT,
+                description=RESERVED_PRIMER_AGENT,
                 model=AgentModel(profile_id="p--m"),
                 tools=[],
                 system_prompt=[],

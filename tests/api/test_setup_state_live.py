@@ -15,7 +15,7 @@ from primer.model.workspace import Workspace, WorkspaceRuntimeMeta
 
 _ALL_KEYS = {
     "llm_provider", "model_profile", "default_workspace",
-    "operator_agent", "builder_agent", "system_collection",
+    "primer_agent", "builder_agent", "system_collection",
 }
 
 
@@ -32,8 +32,8 @@ async def test_state_returns_six_predicates_default_fixture(client, app):
     # fixture's ensure-pass (no backend to actually attach to), so
     # default_workspace stays genuinely missing here too - covered below.
     assert by_key["model_profile"]["ok"] is True
-    assert by_key["operator_agent"] == {
-        "key": "operator_agent", "label": "Operator agent seeded",
+    assert by_key["primer_agent"] == {
+        "key": "primer_agent", "label": "Primer agent seeded",
         "ok": True, "live": False, "detail": None,
     }
     assert by_key["builder_agent"]["ok"] is True

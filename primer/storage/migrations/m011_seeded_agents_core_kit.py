@@ -27,7 +27,7 @@ import logging
 
 from pydantic import ConfigDict, Field
 
-from primer.bootstrap.operator_defaults import SEEDED_AGENT_FACTORIES
+from primer.bootstrap.primer_defaults import SEEDED_AGENT_FACTORIES
 from primer.bootstrap.seeded_agents_v1 import PREVIOUS_SHIPPED
 from primer.int.storage_provider import StorageProvider
 from primer.model.agent import AgentModel

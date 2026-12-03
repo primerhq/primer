@@ -9,11 +9,11 @@ from primer.bootstrap.defaults import (
     RESERVED_PLANNER_AGENT,
     RESERVED_TOOL_RUNNER_AGENT,
     RESERVED_BUILDER_AGENT,
-    RESERVED_OPERATOR_AGENT,
+    RESERVED_PRIMER_AGENT,
 )
-from primer.bootstrap.operator_defaults import (
-    OPERATOR_PROMPT,
-    OPERATOR_TOOLS,
+from primer.bootstrap.primer_defaults import (
+    PRIMER_PROMPT,
+    PRIMER_TOOLS,
 )
 from primer.bootstrap.prime import shipped_prime_agents_md
 from primer.model.agent import Agent
@@ -53,7 +53,7 @@ async def test_seed_errors_are_redacted_before_they_leave_the_server(
 
 async def test_reset_agents_restores_prompt_and_grants(client, app):
     agents = app.state.storage_provider.get_storage(Agent)
-    operator = await agents.get(RESERVED_OPERATOR_AGENT)
+    operator = await agents.get(RESERVED_PRIMER_AGENT)
     original_profile = operator.model.profile_id
     operator.system_prompt = ["wrecked"]
     operator.tools = []
@@ -64,16 +64,16 @@ async def test_reset_agents_restores_prompt_and_grants(client, app):
     assert r.status_code == 200
     # Phase 1 widened the reset to the whole base roster.
     assert r.json()["reset"] == [
-        RESERVED_OPERATOR_AGENT,
+        RESERVED_PRIMER_AGENT,
         RESERVED_BUILDER_AGENT,
         RESERVED_PLANNER_AGENT,
         RESERVED_EXPLORER_AGENT,
         RESERVED_TOOL_RUNNER_AGENT,
     ]
 
-    restored = await agents.get(RESERVED_OPERATOR_AGENT)
-    assert restored.system_prompt == list(OPERATOR_PROMPT)
-    assert restored.tools == list(OPERATOR_TOOLS)
+    restored = await agents.get(RESERVED_PRIMER_AGENT)
+    assert restored.system_prompt == list(PRIMER_PROMPT)
+    assert restored.tools == list(PRIMER_TOOLS)
     assert restored.description != "wrecked"
     assert restored.model.profile_id == original_profile
 
@@ -254,7 +254,7 @@ async def test_seed_adopts_a_legacy_primer_workspace(client, app):
 
 async def test_reset_agents_iterates_the_factory_mapping(client, app, monkeypatch):
     """Audit G7-11: the reset's roster is SEEDED_AGENT_FACTORIES, not a list of its own."""
-    from primer.bootstrap.operator_defaults import (
+    from primer.bootstrap.primer_defaults import (
         SEEDED_AGENT_FACTORIES,
         tool_runner_agent,
     )
@@ -410,7 +410,7 @@ async def test_reset_agents_keeps_a_share_that_lands_between_its_read_and_write(
 
     async def get_then_share(agent_id, *a, **kw):
         row = await real_get(agent_id, *a, **kw)
-        if agent_id == RESERVED_OPERATOR_AGENT and not shared["done"]:
+        if agent_id == RESERVED_PRIMER_AGENT and not shared["done"]:
             shared["done"] = True
             await agents.patch_if(
                 agent_id,
@@ -425,9 +425,9 @@ async def test_reset_agents_keeps_a_share_that_lands_between_its_read_and_write(
     finally:
         del agents.get
     assert r.status_code == 200, r.text
-    operator = await real_get(RESERVED_OPERATOR_AGENT)
+    operator = await real_get(RESERVED_PRIMER_AGENT)
     assert operator.access.grants == {"u-friend": "read"}
-    assert operator.system_prompt == list(OPERATOR_PROMPT)
+    assert operator.system_prompt == list(PRIMER_PROMPT)
 
 
 async def test_live_check_reads_the_default_profiles_provider_by_id(client, app, monkeypatch):

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from primer.bootstrap.defaults import RESERVED_LOCAL_WORKSPACE_TEMPLATE, RESERVED_WORKSPACE_TEMPLATES
-from primer.bootstrap.operator_defaults import SEEDED_AGENT_FACTORIES
+from primer.bootstrap.primer_defaults import SEEDED_AGENT_FACTORIES
 from primer.model.access import Access
 from primer.model.agent import Agent, AgentModel
 from primer.model.provider import SqliteConfig

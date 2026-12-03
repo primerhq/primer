@@ -138,11 +138,11 @@ async def test_a_profile_made_private_changes_the_agent_pages_that_name_it(sp) -
     profiles = sp.get_storage(ModelProfile)
     await profiles.create(ModelProfile(id="prof", description="d", provider_id="prov", model_name="m", context_length=1000,
                                        access=Access(owners=["u1"], public=True)))
-    from primer.bootstrap.operator_defaults import operator_agent
+    from primer.bootstrap.primer_defaults import primer_agent
 
-    await sp.get_storage(Agent).create(operator_agent("prof").model_copy(update={"access": Access(public=True)}))
+    await sp.get_storage(Agent).create(primer_agent("prof").model_copy(update={"access": Access(public=True)}))
     await regenerate_system_collection(sp, toolset_providers={})
-    page = "this-install/agents/operator"
+    page = "this-install/agents/primer"
     assert "`prof`" in await _read(sp, page)
 
     row = await profiles.get("prof")

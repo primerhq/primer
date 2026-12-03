@@ -21,12 +21,12 @@ pytestmark = [smk("SMK-UI-06", status="partial"), pytest.mark.ui_e2e]
 def _default_provider_answers(base_url: str, mock_base_url: str) -> Iterator[None]:
     """Point the provider the live check probes at the mock LLM for the journey, and put it back after.
 
-    The check probes the provider of the profile the seeded agents run on (the operator's, GI-2), which is the run's setup provider: an
+    The check probes the provider of the profile the seeded agents run on (the primer's, GI-2), which is the run's setup provider: an
     Ollama nobody listens on (conftest.install_is_set_up). The card used to read green only when the check fell through to another
     journey's leftover mock provider, so run alone this journey was always red.
     """
     with httpx.Client(base_url=base_url, timeout=30.0) as c:
-        profile_id = c.get("/v1/agents/operator").json()["model"]["profile_id"]
+        profile_id = c.get("/v1/agents/primer").json()["model"]["profile_id"]
         url = "/v1/llm_providers/" + c.get(f"/v1/model_profiles/{profile_id}").json()["provider_id"]
         original = c.get(url).json()
         r = c.put(url, json={**original, "provider": "openchat", "config": {"url": mock_base_url, "flavor": "other"}})
@@ -65,7 +65,7 @@ def test_a_failing_check_is_listed_with_its_fix_and_open_providers_goes_there(
                 },
                 {"key": "model_profile", "label": "Model profile registered", "ok": True, "detail": None},
                 {"key": "default_workspace", "label": "Default workspace reachable", "ok": True, "detail": None},
-                {"key": "operator_agent", "label": "Operator agent seeded", "ok": False, "detail": "not found"},
+                {"key": "primer_agent", "label": "Primer agent seeded", "ok": False, "detail": "not found"},
                 {"key": "builder_agent", "label": "Builder agent seeded", "ok": True, "detail": None},
                 {"key": "system_collection", "label": "System collection exists", "ok": True, "detail": None},
             ]
@@ -83,7 +83,7 @@ def test_a_failing_check_is_listed_with_its_fix_and_open_providers_goes_there(
 
     fix_llm = page.get_by_test_id("nv-sys-setup-fix:llm_provider")
     expect(fix_llm).to_have_text("Open Providers")
-    fix_op = page.get_by_test_id("nv-sys-setup-fix:operator_agent")
+    fix_op = page.get_by_test_id("nv-sys-setup-fix:primer_agent")
     expect(fix_op).to_have_text("Re-run seed")
 
     fix_llm.click()
@@ -129,7 +129,7 @@ def test_reset_default_agents_asks_first_and_cancel_resets_nothing(
         route.fulfill(
             status=200,
             content_type="application/json",
-            body=json.dumps({"reset": ["operator", "builder", "planner", "explorer", "tool-runner"]}),
+            body=json.dumps({"reset": ["primer", "builder", "planner", "explorer", "tool-runner"]}),
         )
 
     page.route(re.compile(r".*/v1/setup/reset_agents$"), handle_reset)

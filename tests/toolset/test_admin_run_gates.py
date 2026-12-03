@@ -105,7 +105,7 @@ _GATES_OF_851 = (*(("crud", name) for name in CRUD_TOOL_NAMES), *CRUD_TWINS)
 class _Session:
     session_id = "sess-1"
     workspace_id = "ws-1"
-    agent_id = "operator"
+    agent_id = "primer"
     workspace_tools: list = []
 
 

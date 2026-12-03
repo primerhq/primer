@@ -1,7 +1,7 @@
 """Prime: the default workspace.
 
 Every rule about the default workspace lives in this module (pivot plan P2): which id it has (below), adopting an existing
-install's legacy row, the caller's main operator session (per user, made on demand by the ensure route), seeding its
+install's legacy row, the caller's main primer session (per user, made on demand by the ensure route), seeding its
 ``agents.md`` and the reset of that file.
 
 The default workspace is the one a person meets on first login, and it can never be deleted. Its id is not a
@@ -24,11 +24,11 @@ whose migrations were baselined (``auto_bootstrap: false``) ends up where an upg
 There is exactly one recorded id, so there can never be two default workspaces: an install that has both a ``primer`` and
 a ``prime`` row records ``primer`` and leaves ``prime`` an ordinary workspace.
 
-The main operator session
+The main primer session
 --------------------------
 
-The default workspace's main operator session is NOT seeded at boot: each user has their own, made on demand by
-``POST /v1/workspaces/{id}/main_session`` (:func:`ensure_main_operator_session`) and created as the caller, so it runs at
+The default workspace's main primer session is NOT seeded at boot: each user has their own, made on demand by
+``POST /v1/workspaces/{id}/main_session`` (:func:`ensure_main_primer_session`) and created as the caller, so it runs at
 exactly the caller's rank. The id is :func:`main_session_id`.
 
 Prime's agents.md
@@ -53,7 +53,7 @@ from typing import TYPE_CHECKING, Any
 from primer.bootstrap.defaults import (
     LEGACY_DEFAULT_WORKSPACE_ID,
     PRIME_WORKSPACE_NAME,
-    RESERVED_OPERATOR_AGENT,
+    RESERVED_PRIMER_AGENT,
 )
 from primer.model.except_ import NotFoundError, PrimerError, WorkspaceUnreachableError
 from primer.model.user import User
@@ -81,7 +81,7 @@ PRIME_AGENTS_MD_CHECK_TIMEOUT_S: float = 10.0
 #: The display name a created main session carries (task 14 finds it by this name).
 MAIN_SESSION_NAME: str = "main"
 
-#: The most open operator sessions of ONE caller on one workspace the lookup reads (one query, filtered in storage). A caller has one in
+#: The most open primer sessions of ONE caller on one workspace the lookup reads (one query, filtered in storage). A caller has one in
 #: practice; the cap only bounds the read.
 _MAIN_SESSION_PAGE: int = 200
 
@@ -209,7 +209,7 @@ async def ensure_user_default_workspace(
     template_id: str | None = None,
     session_deps: "SessionFactoryDeps | None" = None,
 ) -> str:
-    """The user's private default workspace id, created (with the operator session on it) when they have none (access-control spec 6.7).
+    """The user's private default workspace id, created (with the primer session on it) when they have none (access-control spec 6.7).
 
     Only a full user (role ``user`` or ``admin``, not disabled) has one: any other raises ``ValueError``, so a restricted user
     gets none until promoted, and the first full sign-in after the promotion creates it. The workspace is ``ws-<user id>`` from the
@@ -218,7 +218,7 @@ async def ensure_user_default_workspace(
     prime as an upgraded one does (migration 23).
 
     Idempotent, and one workspace under concurrent sign-ins: the id is fixed, the work runs under a per-user lock, and a lost create race
-    (another process) reads as success. Returns the id; the operator session is ensured on every call.
+    (another process) reads as success. Returns the id; the primer session is ensured on every call.
     """
     from primer.access.person import Person
     from primer.auth.user_writes import write_user_fields
@@ -236,7 +236,7 @@ async def ensure_user_default_workspace(
             workspace_id = await _create_user_default(storage_provider, workspace_registry, user, workspace_id, template_id)
         if stored is not None and stored.default_workspace_id != workspace_id:
             await write_user_fields(users, user.id, {"default_workspace_id": workspace_id}, bump_epoch=False)
-        await ensure_main_operator_session(
+        await ensure_main_primer_session(
             storage_provider,
             workspace_id=workspace_id,
             initiated_by=PrincipalRef(
@@ -324,7 +324,7 @@ async def _create_user_default(
 
 
 def main_session_id(workspace_id: str, n: int) -> str:
-    """The deterministic id of the n-th main operator session on the workspace.
+    """The deterministic id of the n-th main primer session on the workspace.
 
     ``sess-<workspace id>-main-<n>``: it never collides with a route-made ``sess-<12 hex>`` id, and two concurrent
     callers pick the same id for the same slot, so at most one of them wins the create; the other's ``ConflictError`` is
@@ -333,20 +333,20 @@ def main_session_id(workspace_id: str, n: int) -> str:
     return f"sess-{workspace_id}-main-{n}"
 
 
-async def ensure_main_operator_session(
+async def ensure_main_primer_session(
     storage_provider: Any,
     *,
     workspace_id: str,
     initiated_by: "PrincipalRef",
     session_deps: "SessionFactoryDeps | None" = None,
 ) -> tuple["WorkspaceSession", bool]:
-    """The caller's own main operator session on the workspace, created as the caller when they have none.
+    """The caller's own main primer session on the workspace, created as the caller when they have none.
 
     Returns ``(row, created)``; ``created`` is True only when THIS call made the row.
 
     * **The lookup is the caller's own.** The caller's open (status not ``ended``) sessions on the workspace bound to
-      the ``operator`` agent; when more than one is open, the most recently active wins, so a person lands in the
-      conversation they were in, never a fresh one. Another user's session, a non-operator binding and an ended session
+      the ``primer`` agent; when more than one is open, the most recently active wins, so a person lands in the
+      conversation they were in, never a fresh one. Another user's session, a non-primer binding and an ended session
       never qualify. "The caller's" is the principal's type and id and nothing else (lead ruling 4 of the G7 fixes, audit
       G7-12): a new display name, another login source (password or SSO) or a role change keeps the same session; an API
       token is its own principal. One query, filtered in storage on the workspace, ``initiated_by.id``,
@@ -357,12 +357,12 @@ async def ensure_main_operator_session(
       it was created with.
     * **A created session is named ``main`` and runs as the caller.** ``initiated_by`` carries the caller's role, so the
       session clears exactly the caller's role floor (A-20): an admin's main session can call the admin tools through
-      the operator, a user's cannot. It is made exactly as the workspace-create seed makes its ``main`` (the plain
+      the primer agent, a user's cannot. It is made exactly as the workspace-create seed makes its ``main`` (the plain
       ``create_session`` with ``auto_start=False``) and gets its on-disk slot at once when the deps carry a workspace registry; otherwise
       the slot is allocated when its first turn is built.
     * **One main session under concurrency.** The id is :func:`main_session_id` with the smallest free ``n`` and the
       create is the claim: a concurrent caller that picks the same id loses the insert and re-reads the row; it returns
-      the row only when it is this caller's open operator session, and takes the next free ``n`` otherwise (an ended
+      the row only when it is this caller's open primer session, and takes the next free ``n`` otherwise (an ended
       main or another user's main does not belong to this caller).
     """
     from primer.model.agent import Agent
@@ -378,13 +378,13 @@ async def ensure_main_operator_session(
         create_session,
     )
 
-    def _is_callers_open_operator(row: WorkspaceSession) -> bool:
+    def _is_callers_open_primer(row: WorkspaceSession) -> bool:
         return (
             row.workspace_id == workspace_id
             and row.status is not SessionStatus.ENDED
             and row.initiated_by is not None
             and (row.initiated_by.type, row.initiated_by.id) == (initiated_by.type, initiated_by.id)
-            and getattr(row.binding, "agent_id", None) == RESERVED_OPERATOR_AGENT
+            and getattr(row.binding, "agent_id", None) == RESERVED_PRIMER_AGENT
         )
 
     def _eq(field: str, value: str) -> Predicate:
@@ -394,20 +394,20 @@ async def ensure_main_operator_session(
     predicate = _eq("workspace_id", workspace_id)
     for part in (
         _eq("initiated_by.id", initiated_by.id),
-        _eq("binding.agent_id", RESERVED_OPERATOR_AGENT),
+        _eq("binding.agent_id", RESERVED_PRIMER_AGENT),
         Predicate(left=FieldRef(name="status"), op=Op.NE, right=Value(value=SessionStatus.ENDED.value)),
     ):
         predicate = Predicate(left=predicate, op=Op.AND, right=part)
     page = await sessions.find(predicate, OffsetPage(offset=0, length=_MAIN_SESSION_PAGE))
-    candidates = [row for row in page.items if _is_callers_open_operator(row)]
+    candidates = [row for row in page.items if _is_callers_open_primer(row)]
     if candidates:
         newest = max(
             candidates, key=lambda row: (row.last_turn_at or row.created_at, row.created_at),
         )
         return newest, False
 
-    if await storage_provider.get_storage(Agent).get(RESERVED_OPERATOR_AGENT) is None:
-        raise NotFoundError(f"Agent {RESERVED_OPERATOR_AGENT!r} does not exist")
+    if await storage_provider.get_storage(Agent).get(RESERVED_PRIMER_AGENT) is None:
+        raise NotFoundError(f"Agent {RESERVED_PRIMER_AGENT!r} does not exist")
 
     deps = session_deps or SessionFactoryDeps(
         storage_provider=storage_provider, claim_engine=None, scheduler=None, workspace_registry=None,
@@ -418,7 +418,7 @@ async def ensure_main_operator_session(
         try:
             row = await create_session(
                 workspace_id=workspace_id,
-                binding=AgentSessionBinding(agent_id=RESERVED_OPERATOR_AGENT),
+                binding=AgentSessionBinding(agent_id=RESERVED_PRIMER_AGENT),
                 initial_instructions=None,
                 graph_input=None,
                 auto_start=False,
@@ -429,14 +429,14 @@ async def ensure_main_operator_session(
                 deps=deps,
             )
             logger.info(
-                "prime: created the caller's main operator session",
+                "prime: created the caller's main primer session",
                 extra={"session_id": candidate_id, "workspace_id": workspace_id},
             )
             await _allocate_main_slot(storage_provider, deps, row)
             return row, True
         except ConflictError:
             existing = await sessions.get(candidate_id)
-            if existing is not None and _is_callers_open_operator(existing):
+            if existing is not None and _is_callers_open_primer(existing):
                 return existing, False
             n += 1
 
@@ -452,7 +452,7 @@ async def _allocate_main_slot(storage_provider: Any, deps: Any, row: Any) -> Non
     if deps.workspace_registry is None:
         return
     try:
-        agent = await storage_provider.get_storage(Agent).get(RESERVED_OPERATOR_AGENT)
+        agent = await storage_provider.get_storage(Agent).get(RESERVED_PRIMER_AGENT)
         workspace = await deps.workspace_registry.get_workspace(row.workspace_id)
         if agent is not None and workspace is not None:
             await ensure_agent_slot(workspace, row, agent)
@@ -631,7 +631,7 @@ __all__ = [
     "PRIME_AGENTS_MD",
     "PRIME_AGENTS_MD_CHECK_TIMEOUT_S",
     "adopt_legacy_default_workspace",
-    "ensure_main_operator_session",
+    "ensure_main_primer_session",
     "ensure_prime_agents_md",
     "main_session_id",
     "record_default_workspace_id",
