@@ -30,6 +30,11 @@ History of the fixture (``captured_from`` is the ``primer/`` tree hash it was ca
    tier-2 input keeps the raw results, and the at-the-trigger boundary turn summarises and writes a marker instead of pruning in
    memory (turns 1, 2 and 6; the one-token-under boundary turn and the overflow/steer turns are byte-identical). The placeholder an
    elided output is replaced with now says to re-invoke the tool.
+10. re-captured for the tool-surface ranged/pattern reads (review fix round 1): the workspace read tool's description states the
+   pattern argument (tools[5] in the tool dump grew 1011 to 1351 chars), so the seven calls that carry the workspace toolset dump
+   moved, the fixed overhead grew by 85 tokens (the markers' figures moved with it), one kept tail shrank by 340 chars (four chars
+   per token) and the persisted marker lines followed (turns 1 to 6; the scenario is untouched). Call 0 has no tool dump (the
+   summariser call), so its digest below did not move; turn 1's moved with its calls.
 
 ``tests/_support/off_golden.py`` runs one scripted session through every path the budget work
 touches (tier 1 pruning, tier 2 summarising, the overflow replay, steers deferred during a
@@ -68,7 +73,7 @@ FIXTURE = Path(__file__).parent / "fixtures" / "off_mode_golden.json"
 # (messages.0001.jsonl ...), so the system message of every call is 210 characters longer (1539 -> 1749); the capture's reason is on the fixture's `recaptures`.
 # Moved with the tier-1 recency window: turn 1 is now tier 2 after the window (its four newest results are kept whole), so the unit
 # is the summarised turn and the first call is its summariser call; see the fixture's recaptures.
-TURN_1_SHA256 = "3bfe2cfaf826c0922942244eeb6f43d3f3cf0b55b3fe4884da704cc36301984b"
+TURN_1_SHA256 = "4b58b4375bda527c1fb8a56d21ab54e024e3483599d472b977ded7d199d2f0cb"
 CALL_0_SHA256 = "5c638ff787aca185b5d51d3bfcc9bf1f3b5d9935a526ebf7545aa1d4a4d3c3b1"
 
 

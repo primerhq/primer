@@ -197,11 +197,23 @@ async def test_a_default_listing_is_bounded_by_the_page_limit(
 
 @pytest.mark.asyncio
 async def test_a_limit_outside_the_page_range_is_400(client, collection_id):
-    r = await client.get(_docs_url(collection_id), params={"limit": 0})
-    assert r.status_code == 400, r.text
-    assert r.headers["content-type"].startswith("application/problem+json")
     r = await client.get(_docs_url(collection_id), params={"limit": 1001})
     assert r.status_code == 400, r.text
+    assert r.headers["content-type"].startswith("application/problem+json")
+
+
+@pytest.mark.asyncio
+async def test_a_zero_limit_is_a_route_validation_error(client, collection_id):
+    """The limit's ge=1 bound lives at the route (the tool's bound): ?limit=0 is a 422 on both
+    branches, never an empty window or a zero page."""
+    r = await client.get(_docs_url(collection_id), params={"limit": 0})
+    assert r.status_code == 422, r.text
+    r = await client.put(
+        _docs_url(collection_id), params={"path": "ranged.txt"}, json={"content": BODY_10}
+    )
+    assert r.status_code in (200, 201), r.text
+    g = await client.get(_docs_url(collection_id), params={"path": "ranged.txt", "limit": 0})
+    assert g.status_code == 422, g.text
 
 
 @pytest.mark.asyncio
