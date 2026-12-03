@@ -273,7 +273,7 @@ async def test_the_session_yields_lister_and_the_inbox_serve_the_gate_id(app, cl
 
 @pytest.mark.asyncio
 async def test_the_session_yields_lister_serves_the_choices_fields(app, client):
-    # 01a2371f: the per-session lister's hand-built resume_metadata carries a
+    # The per-session lister's hand-built resume_metadata carries a
     # choices question's fields the way the aggregated route does, so the
     # console card built from either list can draw the options.
     await app.state.storage_provider.get_storage(Workspace).create(

@@ -1,4 +1,4 @@
-"""A choices question's console card (01a2371f): the options render as
+"""A choices question's console card: the options render as
 radios (single) or checkboxes (multiple) with a write-your-own box that
 reveals a focused textarea, Answer stays disabled until an answer is
 ready, and the posted body is the {choices, other} object the respond
@@ -167,6 +167,12 @@ def test_multiple_question_draws_checkboxes_and_posts_presentation_order(card):
     card.eval('MR.click("nv-ask-submit");')
     posted = json.loads(card.eval("JSON.stringify(SH_api.last)"))
     assert posted["payload"] == {"choices": ["Green"], "other": None}
+    # Write-your-own toggled on with no text posts other: null (a blank
+    # other is not an answer and must not reach the model as blank text).
+    card.eval("changeOther();")
+    card.eval('MR.click("nv-ask-submit");')
+    posted = json.loads(card.eval("JSON.stringify(SH_api.last)"))
+    assert posted["payload"] == {"choices": ["Green"], "other": None}
 
 
 def test_write_your_own_cannot_be_hidden_away_except_by_the_tool(card):
@@ -212,11 +218,62 @@ def ctx_eval(ctx, expr: str) -> str:
 
 
 def test_attention_items_carry_the_choices_fields():
-    # The card's fields read off the attention item; the item builds them off
-    # the pending route's resume_metadata (with a top-level alias, the same
-    # pattern responseSchema already uses).
-    builder = ATTENTION[ATTENTION.index("function SH_toAttentionItems"):]
-    assert "row.choices" in builder
-    assert "(row.resume_metadata || {}).choices" in builder
-    assert "askMultiple: row.multiple != null" in builder
-    assert "(row.resume_metadata || {}).allow_other !== false" in builder
+    """The card's fields come off the attention item, which builds them off
+    the pending route's shape: the resume_metadata the list routes fill, and
+    the top-level fields the dedicated ask_user/pending route fills (the same
+    forwards-compatible alias pattern responseSchema already uses)."""
+    from py_mini_racer import MiniRacer
+
+    choices = [
+        {"label": "Blue", "description": "the safe one"},
+        {"label": "Green"},
+    ]
+    ctx = MiniRacer()
+    try:
+        ctx.eval("var window = globalThis;")
+        ctx.eval(ATTENTION)
+
+        def item_of(row_json: str):
+            return json.loads(ctx.eval(
+                "JSON.stringify(SH_toAttentionItems({pending: [" + row_json
+                + "], records: []})[0])"
+            ))
+
+        # The list routes' shape: the fields live in resume_metadata.
+        row = {
+            "session_id": "s-1", "kind": "ask_user", "tool_call_id": "tc-1",
+            "parked_at": "2026-12-03T09:00:00+00:00",
+            "resume_metadata": {
+                "prompt": "Which colour?",
+                "choices": choices,
+                "multiple": True,
+                "allow_other": False,
+            },
+        }
+        item = item_of(json.dumps(row))
+        assert item["choices"] == choices
+        assert item["askMultiple"] is True
+        assert item["askAllowOther"] is False
+        # The dedicated route's top-level shape feeds the same fields.
+        row = {
+            "session_id": "s-1", "kind": "ask_user", "tool_call_id": "tc-1",
+            "gate_id": "g-1",
+            "choices": choices,
+            "multiple": False,
+            "allow_other": True,
+        }
+        item = item_of(json.dumps(row))
+        assert item["choices"] == choices
+        assert item["askMultiple"] is False
+        assert item["askAllowOther"] is True
+        # A row without any of them stays a free-text question.
+        row = {
+            "session_id": "s-1", "kind": "ask_user", "tool_call_id": "tc-1",
+            "resume_metadata": {"prompt": "anything?"},
+        }
+        item = item_of(json.dumps(row))
+        assert item["choices"] is None
+        assert item["askMultiple"] is False
+        assert item["askAllowOther"] is True
+    finally:
+        ctx.close()

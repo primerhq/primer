@@ -201,6 +201,33 @@ async def test_a_plain_text_answer_is_refused_for_a_choices_question(fake_storag
     assert parked == "parked"
 
 
+async def test_a_blank_other_is_stored_and_resumed_as_null(
+    fake_storage_provider, fake_provider_registry,
+) -> None:
+    """The resumed tool result carries the NORMALISED answer: a pick plus a
+    blank other is stamped {choices, other: null}, not the blank text."""
+    app = create_test_app(storage_provider=fake_storage_provider, provider_registry=fake_provider_registry)
+    bus = InMemoryEventBus()
+    await bus.initialize()
+    app.state.event_bus = bus
+    store = fake_storage_provider.get_storage(WorkspaceSession)
+    await store.create(_parked_choices("s-1", _CHOICE_SET, multiple=True, allow_other=True))
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
+            await c.post("/v1/auth/register", json={"username": "admin", "password": "testpassword"})
+            resp = await c.post("/v1/sessions/s-1/ask_user/respond",
+                                json={"tool_call_id": "tc-1",
+                                      "response": {"choices": ["Green"], "other": "   "}})
+    finally:
+        await bus.aclose()
+    assert resp.status_code == 202, resp.text
+    row = await store.get("s-1")
+    assert row.parked_status == "resumable"
+    assert row.parked_state.get("resume_event_payload") == {
+        "response": {"choices": ["Green"], "other": None},
+    }
+
+
 _OBJ = {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}
 
 CASES = {

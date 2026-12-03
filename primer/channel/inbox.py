@@ -147,6 +147,10 @@ class ChannelInbox:
                 if answer is None:
                     raise ChoicesAnswerRefusedError(notice or "Please answer with a number.")
                 env.response = answer
+        if asked is not None:
+            # Counted after the choices parse (like the approval count after
+            # the approver check): a refused reply is not a response.
+            count_gate_token(kind="ask_user", session_id=env.session_id, token=env.gate_id)
         if captured is not None:
             self._enforce_approvers(env, captured["gate"])
             # Counted after the approver check, as the REST route does: a refused decision is not counted as one that named the right gate.
@@ -269,8 +273,8 @@ class ChannelInbox:
         """Refuse an ask_user reply that names a prompt which is no longer the pending one (C-033), before anything is published; return the gate it answers.
 
         Only a reply that carries a token is judged. A reply that names none answers whatever is pending (a thread reply whose correlation row
-        predates gate ids has no token to bring back), so it is accepted, and counted ``absent`` when it reaches a pending ask_user prompt, so the
-        flip to refusing tokenless replies can be scheduled from one number. A call id with no pending ask_user entry at all is left to the lookup
+        predates gate ids has no token to bring back), so it is accepted, and :meth:`handle_response` counts it ``absent`` once the reply is
+        admitted (after the choices parse), so the flip to refusing tokenless replies can be scheduled from one number. A call id with no pending ask_user entry at all is left to the lookup
         that follows and is not counted.
 
         The returned entry is the SPECIFIC gate the reply resolved to (the one carrying the named token, else the first match by raw id), and its
@@ -287,13 +291,9 @@ class ChannelInbox:
             return None
         blob = getattr(row, "parked_state", None) or {}
         if env.gate_id is None:
-            gate = resolve_pending_gate(blob, tool_call_id=env.tool_call_id, kind="ask_user")
-            if gate is not None:
-                count_gate_token(kind="ask_user", session_id=env.session_id, token=None)
-            return gate
+            return resolve_pending_gate(blob, tool_call_id=env.tool_call_id, kind="ask_user")
         gate = resolve_pending_gate(blob, tool_call_id=env.tool_call_id, kind="ask_user", gate_id=env.gate_id)
         if gate is not None:
-            count_gate_token(kind="ask_user", session_id=env.session_id, token=env.gate_id)
             return gate
         if resolve_pending_gate(blob, tool_call_id=env.tool_call_id, kind="ask_user") is not None:
             count_gate_token(kind="ask_user", session_id=env.session_id, token=env.gate_id, stale=True)

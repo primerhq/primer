@@ -451,7 +451,7 @@ class TestListPendingYields:
 
     @pytest.mark.asyncio
     async def test_ask_user_choices_are_returned(self, client, sp) -> None:
-        """01a2371f: a choices question's options must ride the aggregate
+        """A choices question's options must ride the aggregate
         route's resume_metadata the way response_schema does, so the
         console card (built from this list) can draw the options and
         post the {choices, other} answer the respond route validates."""

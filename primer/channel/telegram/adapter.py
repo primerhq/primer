@@ -7,11 +7,12 @@ from typing import Any
 
 from primer.channel.adapter import (
     DEFAULT_CACHE_MAXSIZE, BoundedDict, ChannelAdapter, PromptEnvelope,
-    attribution_header, split_text,
+    ask_choices_listing, attribution_header, split_text,
 )
 from primer.channel.telegram.connection import TELEGRAM_CONNECTIONS
 from primer.channel.telegram.render import (
     _esc,
+    ask_user_parts_text,
     build_ask_user_message,
     build_tool_approval_message,
     compute_tag,
@@ -136,10 +137,23 @@ class TelegramChannelAdapter(ChannelAdapter):
                 for part in split_text(header + envelope.prompt, _TELEGRAM_TEXT_MAX, utf16=True)
             ]
             return {"message_id": getattr(msgs[0], "message_id", 0)}
+        body: dict[str, Any] | None = None
+        parts: list[str] | None = None
         if envelope.kind == "ask_user":
-            body = build_ask_user_message(
-                chat_id=self._channel.external_id, envelope=envelope,
-            )
+            if envelope.ask_choices:
+                # A choices question (prompt plus the numbered options) can exceed
+                # the 4096 UTF-16-unit single-message cap: the same multi-part
+                # split the inform path uses, so every post stays under it.
+                plain = envelope.prompt + "\n\n" + "\n".join(
+                    ask_choices_listing(envelope),
+                )
+                parts = ask_user_parts_text(
+                    split_text(plain, _TELEGRAM_TEXT_MAX, utf16=True),
+                )
+            else:
+                body = build_ask_user_message(
+                    chat_id=self._channel.external_id, envelope=envelope,
+                )
         elif envelope.kind == "tool_approval":
             body = build_tool_approval_message(
                 chat_id=self._channel.external_id, envelope=envelope,
@@ -147,7 +161,10 @@ class TelegramChannelAdapter(ChannelAdapter):
         else:
             raise ProviderError(f"unknown envelope kind {envelope.kind!r}")
         if header:
-            body["text"] = _esc(header) + body["text"]   # these bodies are Telegram HTML
+            if parts is not None:
+                parts[0] = _esc(header) + parts[0]   # these bodies are Telegram HTML
+            else:
+                body["text"] = _esc(header) + body["text"]   # these bodies are Telegram HTML
         tag = compute_tag(
             workspace_id=envelope.workspace_id,
             session_id=envelope.session_id,
@@ -163,8 +180,17 @@ class TelegramChannelAdapter(ChannelAdapter):
             # The full id lives in the tag's cache entry (callback_data is 64 bytes); a click on this button brings it back to the inbox (C-033).
             ids["gate_id"] = envelope.gate_id
         self._tag_cache[tag] = ids
-        msg = await self._app.bot.send_message(**body)
-        message_id = getattr(msg, "message_id", 0)
+        if parts is not None:
+            msgs = [
+                await self._app.bot.send_message(
+                    chat_id=self._channel.external_id, text=text, parse_mode="HTML",
+                )
+                for text in parts
+            ]
+            message_id = getattr(msgs[0], "message_id", 0)
+        else:
+            msg = await self._app.bot.send_message(**body)
+            message_id = getattr(msg, "message_id", 0)
         # ask_user is answered by a text reply -> persist correlation in store.
         # tool_approval is answered by the inline buttons (callback_data).
         if envelope.kind == "ask_user" and message_id:

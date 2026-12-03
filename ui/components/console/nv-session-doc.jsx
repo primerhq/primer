@@ -1706,7 +1706,7 @@ function NV_AskCard(props) {
     options && options.length ? String(options[0].value) : "");
   var val = valState[0];
   var setVal = valState[1];
-  // A choices question (ask_user with `choices`, 01a2371f): the options as
+  // A choices question (ask_user with `choices`): the options as
   // asked render as radios (single) or checkboxes (multiple) with a
   // write-your-own box when allow_other (default true). The posted answer
   // is the {choices, other} object the respond route validates
@@ -1760,10 +1760,13 @@ function NV_AskCard(props) {
     var payload = val;
     if (askChoices) {
       if (!choicesReady) return;
+      // A blank write-your-own text is no answer: post other: null, never
+      // blank text (the respond route normalises the same way).
+      var own = otherOn ? otherText.trim() : "";
       payload = {
         choices: askChoices.map(function (c) { return c.label; })
           .filter(function (l) { return picked.indexOf(l) >= 0; }),
-        other: otherOn ? otherText : null,
+        other: own === "" ? null : own,
       };
     }
     answeringLive.current = true;

@@ -561,20 +561,23 @@ async def _validate_response_against_schema(
 
 def _validate_choices_answer(
     *, response: Any, metadata: dict[str, Any] | None,
-) -> None:
+) -> Any:
     """A choices question's answer is the ``{choices: [...], other: ...}`` object (primer.model.ask_choices), not whatever the question's prompt says.
 
-    A park without ``choices`` (a free-text or schema question) answers exactly as before. Called where the schema is validated: the same
-    rule, a 422 naming it, for a bad-shape answer.
+    Returns the NORMALISED answer (other stripped, a blank one null) for the
+    caller to store and resume; a park without ``choices`` (a free-text or
+    schema question) answers exactly as before and the response is returned
+    untouched. Called where the schema is validated: the same rule, a 422
+    naming it, for a bad-shape answer.
     """
     from primer.model.ask_choices import validate_choices_answer
 
     meta = metadata or {}
     choices = meta.get("choices")
     if not choices:
-        return
+        return response
     try:
-        validate_choices_answer(
+        return validate_choices_answer(
             response, choices,
             multiple=bool(meta.get("multiple", False)),
             allow_other=bool(meta.get("allow_other", True)),
@@ -665,7 +668,7 @@ async def post_ask_user_respond(
         await _validate_response_against_schema(
             response=body.response, schema=metadata.get("response_schema"),
         )
-        _validate_choices_answer(response=body.response, metadata=metadata)
+        body.response = _validate_choices_answer(response=body.response, metadata=metadata)
         if engine is None:
             raise PrimerError(
                 "claim_engine is required to resolve a task ask_user gate"
@@ -756,7 +759,7 @@ async def post_ask_user_respond(
             await _validate_response_against_schema(
                 response=body.response, schema=ay_meta.get("response_schema"),
             )
-            _validate_choices_answer(response=body.response, metadata=ay_meta)
+            body.response = _validate_choices_answer(response=body.response, metadata=ay_meta)
             ay_event_key = ay.get("event_key")
             if not ay_event_key:
                 raise NotFoundError(
@@ -802,7 +805,7 @@ async def post_ask_user_respond(
         await _validate_response_against_schema(
             response=body.response, schema=disp_meta.get("response_schema"),
         )
-        _validate_choices_answer(response=body.response, metadata=disp_meta)
+        body.response = _validate_choices_answer(response=body.response, metadata=disp_meta)
         tc_event_key = tc.get("parked_event_key")
         if not tc_event_key:
             raise NotFoundError(
@@ -841,7 +844,7 @@ async def post_ask_user_respond(
     await _validate_response_against_schema(
         response=body.response, schema=metadata.get("response_schema"),
     )
-    _validate_choices_answer(response=body.response, metadata=metadata)
+    body.response = _validate_choices_answer(response=body.response, metadata=metadata)
     event_key = yielded.get("event_key")
     if not event_key:
         # Defensive — every park has one in current code.

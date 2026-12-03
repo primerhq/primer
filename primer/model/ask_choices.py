@@ -38,13 +38,15 @@ def validate_choices_answer(
     *,
     multiple: bool,
     allow_other: bool,
-) -> None:
-    """Raise ``ValueError`` naming the rule when ``answer`` is not a valid answer to this question.
+) -> dict[str, Any]:
+    """Validate ``answer`` as the answer to this question and return it normalised.
 
     The rules: an object carrying only ``choices`` (a list of the question's
-    labels, each at most once) and ``other`` (a string or null, only when
-    the question allows it); at least one pick or a non-empty other; at most
-    one of them in total when the question is single.
+    labels, each at most once) and ``other`` (a string or null, only when the
+    question allows it); at least one pick or a non-empty other; at most one
+    of them in total when the question is single. The returned object is the
+    full ``{choices, other}`` shape with ``other`` stripped - a blank one
+    becomes null - so the caller stores and resumes exactly that.
     """
     if not isinstance(answer, dict):
         raise ValueError("the answer must be an object {choices: [...], other: ...}")
@@ -72,6 +74,7 @@ def validate_choices_answer(
         raise ValueError("answer with at least one choice")
     if not multiple and (len(picked) + (1 if other_text else 0)) > 1:
         raise ValueError("this question takes a single answer")
+    return {"choices": picked, "other": other_text or None}
 
 
 _NUM_TOKEN = re.compile(r"^\d+$")

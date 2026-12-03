@@ -144,7 +144,9 @@ class DiscordChannelAdapter(ChannelAdapter):
                 # Numbered options: the person replies with the number(s); the inbox
                 # (primer.channel.inbox) reads the reply into the {choices, other} answer.
                 content += "\n\n" + "\n".join(ask_choices_listing(envelope))
-            msg = await thread.send(content=content)
+            # A choices question can exceed the 2000-char message cap: the same
+            # multi-part split the inform path uses, so every part stays under it.
+            msgs = [await thread.send(content=part) for part in split_text(content, _DISCORD_MESSAGE_MAX)]
             # Persist the correlation so inbound reply routing is durable.
             if self._sp is not None:
                 from primer.channel.correlation import CorrelationStore
@@ -162,7 +164,7 @@ class DiscordChannelAdapter(ChannelAdapter):
                         "discord: failed to persist ask_user correlation "
                         "for thread %s", thread.id, exc_info=True,
                     )
-            return {"message_id": getattr(msg, "id", 0), "thread_id": thread.id}
+            return {"message_id": getattr(msgs[0], "id", 0), "thread_id": thread.id}
         elif envelope.kind == "inform":
             msgs = [await thread.send(content=part) for part in split_text(header + envelope.prompt, _DISCORD_MESSAGE_MAX)]
             return {"message_id": getattr(msgs[0], "id", 0), "thread_id": thread.id}

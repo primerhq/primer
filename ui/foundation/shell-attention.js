@@ -263,7 +263,7 @@ function SH_toAttentionItems(input) {
       responseSchema: row.responseSchema
         || ((row.resume_metadata || {}).response_schema)
         || null,
-      // A choices question (ask_user with `choices`, 01a2371f): the options
+      // A choices question (ask_user with `choices`): the options
       // as asked (each {label, description}), whether several may be picked
       // and whether a write-your-own answer is allowed. The respond route
       // validates the {choices, other} answer against these
