@@ -553,6 +553,10 @@ DOCS: dict[str, ToolDoc] = {
                 meaning="the id is unknown",
             ),
             ToolErrorDoc(
+                type="conflict",
+                meaning="a Channel still references the provider; the delete is refused until it is removed or points elsewhere",
+            ),
+            ToolErrorDoc(
                 type="storage-error",
                 meaning="a backend storage failure while deleting the row; retry",
             ),
@@ -644,6 +648,10 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
+                type="validation-error",
+                meaning="workspace_id or channel_id is missing or empty",
+            ),
+            ToolErrorDoc(
                 type="not-found",
                 meaning="the workspace or channel is unknown, or the caller holds no level on it",
             ),
@@ -686,6 +694,10 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="``{ok: true, workspace_id}``.",
         errors=(
+            ToolErrorDoc(
+                type="validation-error",
+                meaning="workspace_id is missing or empty",
+            ),
             ToolErrorDoc(
                 type="not-found",
                 meaning="the workspace is unknown, or the caller holds no level on it",
@@ -874,6 +886,10 @@ DOCS: dict[str, ToolDoc] = {
             "applies at the end of this turn\"."
         ),
         errors=(
+            ToolErrorDoc(
+                type="validation-error",
+                meaning="kind is missing or is not agent / graph",
+            ),
             ToolErrorDoc(
                 type="bad-request",
                 meaning="the call is not inside a workspace session, or the named kind has no id",

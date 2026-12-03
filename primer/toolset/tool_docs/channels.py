@@ -32,11 +32,13 @@ DOCS: dict[str, ToolDoc] = {
         errors=(
             ToolErrorDoc(
                 type="validation-error",
-                meaning="the page or sort is not parseable (a missing length, an unknown order-by field) or the cursor is forged or does not belong to this request",
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="the predicate is not translatable to the backend (a field or operator it cannot interpret)",
+                meaning=(
+                    "the page or sort is not parseable (a missing length, an "
+                    "unknown order-by field), the cursor is forged or does "
+                    "not belong to this request, or the predicate is not "
+                    "translatable to the backend (a field or operator it "
+                    "cannot interpret)"
+                ),
             ),
             ToolErrorDoc(
                 type="backend-error",
