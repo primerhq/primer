@@ -52,6 +52,12 @@ the registry and fails the build when they drift.
   exporting `DOCS: dict[str, ToolDoc]` keyed by the bare tool id. The module
   name is the canonical toolset id (`primer/common/toolset_ids.py`), so the
   retired spellings (`_misc`, `_system`, ...) resolve to the same module.
+  The `system` toolset is the exception to one module per toolset: it spans
+  every content batch, so its docs live in `tool_docs/system/<area>.py`
+  (area names: `access`, `web`, `models`, `agents`, `knowledge`, `toolsets`,
+  `automation`, `sessions`), one per batch area; the package's `__init__`
+  merges the area modules into its `DOCS` and fails the build when a bare
+  tool id appears in two of them.
 - `tests/toolset/test_tool_docs.py` - the guard: layout, builders, and the
   catalogue lockstep check.
 - `tests/toolset/_tool_docs_pending.py` - `PENDING`, the frozenset of live
