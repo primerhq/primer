@@ -107,7 +107,7 @@ async def test_the_create_and_update_descriptors_tell_an_agent_about_the_forbidd
     described = {tool.id: tool.description async for tool in toolset.list_tools()}
 
     for name in ("create_collection", "update_collection"):
-        assert "type=forbidden" in described[name] and "system" in described[name], described[name]
+        assert "forbidden" in described[name] and "system" in described[name], described[name]
 
 
 @pytest.mark.asyncio

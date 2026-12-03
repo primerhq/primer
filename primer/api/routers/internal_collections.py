@@ -123,8 +123,6 @@ class InternalCollectionsConfigBody(BaseModel):
 )
 @route_tool(
     scoped_id="internal_collections__put_config",
-    purpose="Activate or re-configure the internal collections subsystem with the embedding provider and model that vectorise the platform's own corpus, and the semantic search provider that backs the four reserved internal collections.",
-    use_when="Use when the operator turns the internal collections subsystem on or changes its config; the vector-space fields (embedding provider, model, search provider) freeze once the subsystem is activated, so a change needs a deactivation first.",
     preview_args=(
         "body.embedding_provider_id",
         "body.embedding_model",
@@ -221,8 +219,6 @@ class InternalCollectionsNotConfigured(BaseModel):
 )
 @route_tool(
     scoped_id="internal_collections__get_config",
-    purpose="Read the internal collections subsystem's activation config.",
-    use_when="Use to read the subsystem's current state (a 404 when it is not configured, or an unconfigured marker with allow_missing) and to verify a config write.",
 )
 async def get_config(
     allow_missing: bool = Query(
@@ -254,8 +250,6 @@ async def get_config(
 )
 @route_tool(
     scoped_id="internal_collections__delete_config",
-    purpose="Clear the internal collections subsystem config: deactivate the subsystem, disable semantic search on the system collection and drop the four reserved collections from the backing search provider.",
-    use_when="Use when the operator turns the internal collections subsystem off, or to change its vector space once it is active; the optional reranker stays editable without a deactivation.",
     # A zero-argument write: the card is an intentional bounded card - it names the call and shows no value.
     preview_args=(),
 )
@@ -363,8 +357,6 @@ async def _upsert_status(
 )
 @route_tool(
     scoped_id="internal_collections__bootstrap",
-    purpose="Enable semantic search on the system collection and run the embedding pass over its documents, inline.",
-    use_when="Use after writing the internal collections subsystem config to index the system collection inline. If the generated dispatch times out, read bootstrap_status to check the durable outcome.",
     # A zero-argument write: the card is an intentional bounded card - it names the call and shows no value.
     preview_args=(),
 )
@@ -432,8 +424,6 @@ async def bootstrap(
 )
 @route_tool(
     scoped_id="internal_collections__bootstrap_status",
-    purpose="Read the system collection's search state in the console's polling vocabulary (idle, succeeded or failed) with the indexed document counts.",
-    use_when="Use to verify the bootstrap's durable outcome after the bootstrap call, or to poll the subsystem's state.",
 )
 async def bootstrap_status(
     request: Request,

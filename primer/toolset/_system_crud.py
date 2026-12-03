@@ -1927,20 +1927,7 @@ def _collection_extras(
         make_tool(
             id="list_collection_documents",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose="List documents belonging to a collection.",
-            when=(
-                "Use when you want every document under a collection id "
-                "(server-side filter on ``Document.collection_id``); same "
-                "pagination contract as the entity ``list`` tools. Returns "
-                "``type=not-found`` if the collection itself does not exist."
-            ),
             args_schema=_CollectionDocumentsListArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={"collection_id": "kb-1", "limit": 20},
-                    returns="a page of documents in the collection",
-                )
-            ],
             required_role="user",
         ),
         _list_docs,
@@ -1991,21 +1978,7 @@ def _collection_extras(
         make_tool(
             id="find_collection_documents_by_meta",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose="Find documents in a collection by metadata equality.",
-            when=(
-                "Use when you want exact metadata matching (``meta_filter`` "
-                "is a flat dict of ``{key: value}`` joined with AND); not "
-                "for free-text relevance (use ``search_collection``) nor "
-                "richer predicates like range/OR/IN (use ``find_documents`` "
-                "with a hand-built Predicate)."
-            ),
             args_schema=_CollectionFindByMetaArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={"collection_id": "kb-1", "meta_filter": {"source": "web"}},
-                    returns="documents whose meta.source equals 'web'",
-                )
-            ],
             required_role="user",
         ),
         _find_by_meta,
@@ -2114,25 +2087,7 @@ def _collection_extras(
         make_tool(
             id="search_collection",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose="Run semantic search over a collection's document contents.",
-            when=(
-                "Use when you want free-text relevance ranking over "
-                "document content; for exact metadata matching use "
-                "``find_collection_documents_by_meta`` instead. Returns "
-                "ranked chunk hits ``{document_id, chunk_id, score, text, "
-                "meta}`` scoped to the collection."
-            ),
             args_schema=_CollectionSearchArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={"collection_id": "kb-1", "query": "onboarding"},
-                    returns=(
-                        "``{'hits': [{document_id, chunk_id, score, text, "
-                        "meta}, ...]}`` ranked most-relevant first; an empty "
-                        "list when nothing is indexed yet"
-                    ),
-                )
-            ],
             required_role="user",
         ),
         _search,
@@ -2159,23 +2114,7 @@ def _collection_extras(
         make_tool(
             id="refresh_collection",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose="Re-embed every document in a collection.",
-            when=(
-                "Use when you have swapped the embedder and want existing "
-                "documents re-vectorised against the new model."
-            ),
             args_schema=_CollectionIdArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={"collection_id": "kb-1"},
-                    returns="a refresh acknowledgement once implemented",
-                    note=(
-                        "STUB: returns ``is_error=true`` "
-                        "``type=not-implemented`` until the SearchService "
-                        "ingestion pipeline lands."
-                    ),
-                )
-            ],
             required_role="user",
         ),
         _refresh,
@@ -2507,24 +2446,7 @@ def _document_write_tools(
             # DocumentTreeService.create: a transaction over the entity and content rows, then the indexer on another store.
             # A Stop waits for the call.
             interruptible=False,
-            purpose=(
-                "Create an EMPTY document at ``parent_id``/``slug`` in a collection and return it; "
-                "the service assigns the id."
-            ),
-            when=(
-                "Use when you want a document node with no body yet (put the text in afterwards with "
-                "``put_document``, or create it with its body in one call using ``put_document`` alone). "
-                "Any ``id`` in ``entity`` is IGNORED: read the id from the result. ``path`` must equal the parent's path "
-                "plus ``/slug`` (or just ``slug`` at the root), ``slug`` matches ``[a-z0-9-]+``. ``type=conflict`` when the path exists, ``type=not-found`` for an unknown collection or "
-                "parent, ``type=forbidden`` for a system-owned collection."
-            ),
             args_schema=_create_schema(Document),
-            examples=[
-                ToolExample(
-                    args={"entity": {"collection_id": "kb-1", "slug": "notes", "path": "notes", "title": "Notes"}},
-                    returns="the created Document, with its assigned id",
-                ),
-            ],
             required_role="user",
         ),
         _create,
@@ -2587,26 +2509,7 @@ def _document_write_tools(
         make_tool(
             id="update_document",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose="Change a document's ``title`` and ``meta`` by ``id``; the body, path and place in the tree are untouched.",
-            when=(
-                "Use when renaming or re-labelling a document: send the full entity you read with ``get_document``. A "
-                "changed ``path``, ``slug``, ``parent_id`` or ``collection_id`` is refused (``type=bad-request``): use "
-                "``move_document``. The body is written with ``put_document``. ``type=forbidden`` for a system-owned "
-                "collection, ``type=not-found`` for an unknown id."
-            ),
             args_schema=_update_schema(Document),
-            examples=[
-                ToolExample(
-                    args={
-                        "id": "document-0123456789ab",
-                        "entity": {
-                            "id": "document-0123456789ab", "collection_id": "kb-1", "slug": "notes", "path": "notes",
-                            "title": "Meeting notes", "meta": {"owner": "ops"},
-                        },
-                    },
-                    returns="the updated Document",
-                ),
-            ],
             required_role="user",
         ),
         _update,
@@ -2654,13 +2557,7 @@ def _document_write_tools(
             # DocumentTreeService.delete: a transaction over the entity and content rows, then the unindexer on another store.
             # A Stop waits for the call.
             interruptible=False,
-            purpose="Delete a document by ``id``: its entity, its body and its search index entries; returns ``{deleted, id}``.",
-            when=(
-                "Use when removing one document. A document with child documents is refused (``type=conflict``): delete "
-                "the children first. ``type=forbidden`` for a system-owned collection, ``type=not-found`` for an unknown id."
-            ),
             args_schema=_DeleteByIdArgs.model_json_schema(),
-            examples=[ToolExample(args={"id": "document-0123456789ab"}, returns="{deleted: true, id: ...}")],
             required_role="user",
         ),
         _delete,
@@ -2752,28 +2649,7 @@ def _document_extras(
             toolset_id=SYSTEM_TOOLSET_ID,
             # DocumentService.upsert: a transaction, then the indexer on another store. A Stop waits for the call.
             interruptible=False,
-            purpose="Upsert a document body at a path within a collection.",
-            when=(
-                "Use when you have raw text to store at a path; the body is "
-                "written to the content store addressed by "
-                "``(collection_id, path)`` (not ``meta``) and the entity is "
-                "created or replaced at that path. When the collection has "
-                "search on, the document is re-indexed best-effort after the "
-                "write. Use ``create_document`` / ``update_document`` for raw "
-                "row-level CRUD without content semantics."
-            ),
             args_schema=_PutDocumentArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={
-                        "collection_id": "kb-1",
-                        "path": "onboarding.md",
-                        "content": "Welcome to the team.",
-                        "title": "Onboarding Guide",
-                    },
-                    returns="the stored Document entity",
-                )
-            ],
             required_role="user",
         ),
         _put_document,
@@ -2810,27 +2686,7 @@ def _document_extras(
         make_tool(
             id="list_documents",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose="List a collection's documents by path (no bodies).",
-            when=(
-                "Use when you want the path hierarchy of a collection; pass "
-                "an optional ``prefix`` to scope to a subtree. Returns at "
-                f"most {MAX_LIST_LIMIT} entries per page as "
-                "``{documents: [{path, document_id, size}], "
-                "next_after_path}`` (``next_after_path`` is null on the last "
-                "page; pass it back as ``after_path`` for the next page) "
-                "without loading any body; use ``get_document_content`` to "
-                "read a body."
-            ),
             args_schema=_ListDocumentsArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={"collection_id": "kb-1", "prefix": "concepts/"},
-                    returns=(
-                        "``{documents: [{path, document_id, size}, ...], "
-                        "next_after_path: null}``"
-                    ),
-                )
-            ],
             required_role="user",
         ),
         _list_documents,
@@ -2867,24 +2723,7 @@ def _document_extras(
         make_tool(
             id="move_document",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose="Move a document from one path to another within a collection.",
-            when=(
-                "Use when you want to rename or relocate a document; the same "
-                "entity keeps its id and body, only the path changes. Returns "
-                "``type=not-found`` if ``from`` does not exist and "
-                "``type=conflict`` if ``to`` is already taken."
-            ),
             args_schema=_MoveDocumentArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={
-                        "collection_id": "kb-1",
-                        "from": "draft.md",
-                        "to": "concepts/final.md",
-                    },
-                    returns="``{moved: true, collection_id, from, to}``",
-                )
-            ],
             required_role="user",
         ),
         _move_document,

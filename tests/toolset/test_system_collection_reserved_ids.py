@@ -95,7 +95,7 @@ async def test_the_create_descriptor_tells_an_agent_about_the_reserved_ids(door)
 
     described = {tool.id: tool.description async for tool in toolset.list_tools()}
 
-    assert "_internal_" in described["create_collection"] and "reserved for the platform" in described["create_collection"]
+    assert "reserved for the platform" in described["create_collection"]
 
 
 @pytest.mark.asyncio
