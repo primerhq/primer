@@ -47,6 +47,7 @@ from primer.model.mcp_oauth import McpSignInRequiredError
 from primer.model.provider import Toolset
 from primer.toolset._describe import make_tool
 from primer.toolset._helpers import ok as _ok
+from primer.toolset.tool_docs import inline_unless_documented
 from primer.model.collection import Collection, Document
 from primer.model.common import Identifiable, dump_for_storage, preserve_masked_secrets, refuse_served_masks
 from primer.model.except_ import (
@@ -501,22 +502,26 @@ def _crud_tools_for(
         make_tool(
             id=f"list_{entity_label_plural}",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose=(
-                f"List {cls_name} rows as a page object (``items``, "
-                "``length``, ``total``, ``next_cursor``)."
-            ),
-            when=(
-                "Use when you need to browse or paginate this entity type; "
-                f"not for one known id (use ``get_{entity_label}``) or a "
-                f"predicate (use ``find_{entity_label_plural}``)."
+            **inline_unless_documented(
+                SYSTEM_TOOLSET_ID,
+                f"list_{entity_label_plural}",
+                purpose=(
+                    f"List {cls_name} rows as a page object (``items``, "
+                    "``length``, ``total``, ``next_cursor``)."
+                ),
+                when=(
+                    "Use when you need to browse or paginate this entity type; "
+                    f"not for one known id (use ``get_{entity_label}``) or a "
+                    f"predicate (use ``find_{entity_label_plural}``)."
+                ),
+                examples=[
+                    ToolExample(
+                        args={"offset": 0, "limit": 20},
+                        returns=f"a page of {entity_label_plural}",
+                    )
+                ],
             ),
             args_schema=_PaginationArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={"offset": 0, "limit": 20},
-                    returns=f"a page of {entity_label_plural}",
-                )
-            ],
             required_role=required_role,
         ),
         _list_handler,
@@ -550,12 +555,16 @@ def _crud_tools_for(
         make_tool(
             id=f"get_{entity_label}",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose=f"Fetch one {cls_name} by ``id``; returns the full entity.",
-            when="Use when you know the exact id; returns ``type=not-found`` otherwise.",
+            **inline_unless_documented(
+                SYSTEM_TOOLSET_ID,
+                f"get_{entity_label}",
+                purpose=f"Fetch one {cls_name} by ``id``; returns the full entity.",
+                when="Use when you know the exact id; returns ``type=not-found`` otherwise.",
+                examples=[
+                    ToolExample(args={"id": hint.sample_id}, returns=f"the {entity_label}")
+                ],
+            ),
             args_schema=_GetByIdArgs.model_json_schema(),
-            examples=[
-                ToolExample(args={"id": hint.sample_id}, returns=f"the {entity_label}")
-            ],
             required_role=required_role,
         ),
         _get_handler,
@@ -640,18 +649,22 @@ def _crud_tools_for(
         make_tool(
             id=f"create_{entity_label}",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose=(
-                f"Create a new {cls_name} from the full ``entity`` body; "
-                "the ``id`` must be unique."
+            **inline_unless_documented(
+                SYSTEM_TOOLSET_ID,
+                f"create_{entity_label}",
+                purpose=(
+                    f"Create a new {cls_name} from the full ``entity`` body; "
+                    "the ``id`` must be unique."
+                ),
+                when=create_when,
+                examples=[
+                    ToolExample(
+                        args={"entity": hint.create_body},
+                        returns=f"the stored {entity_label}",
+                    )
+                ],
             ),
-            when=create_when,
             args_schema=_create_schema(model_cls),
-            examples=[
-                ToolExample(
-                    args={"entity": hint.create_body},
-                    returns=f"the stored {entity_label}",
-                )
-            ],
             required_role=required_role,
         ),
         _create_handler,
@@ -771,18 +784,22 @@ def _crud_tools_for(
         make_tool(
             id=f"update_{entity_label}",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose=(
-                f"Replace an existing {cls_name}; pass ``id`` and the full "
-                "``entity`` (replaces, does not patch)."
+            **inline_unless_documented(
+                SYSTEM_TOOLSET_ID,
+                f"update_{entity_label}",
+                purpose=(
+                    f"Replace an existing {cls_name}; pass ``id`` and the full "
+                    "``entity`` (replaces, does not patch)."
+                ),
+                when=update_when,
+                examples=[
+                    ToolExample(
+                        args={"id": hint.sample_id, "entity": hint.create_body},
+                        returns=f"the updated {entity_label}",
+                    )
+                ],
             ),
-            when=update_when,
             args_schema=_update_schema(model_cls),
-            examples=[
-                ToolExample(
-                    args={"id": hint.sample_id, "entity": hint.create_body},
-                    returns=f"the updated {entity_label}",
-                )
-            ],
             required_role=required_role,
             # An entity with an ``on_update`` hook is a row write and then the hook that drops the cached adapter: a
             # Stop that cancelled in between would leave the adapter built from the old row. A Stop waits for the
@@ -863,12 +880,16 @@ def _crud_tools_for(
         make_tool(
             id=f"delete_{entity_label}",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose=f"Delete a {cls_name} by ``id``; returns ``{{deleted, id}}``.",
-            when=delete_when,
+            **inline_unless_documented(
+                SYSTEM_TOOLSET_ID,
+                f"delete_{entity_label}",
+                purpose=f"Delete a {cls_name} by ``id``; returns ``{{deleted, id}}``.",
+                when=delete_when,
+                examples=[
+                    ToolExample(args={"id": hint.sample_id}, returns="deletion ack")
+                ],
+            ),
             args_schema=_DeleteByIdArgs.model_json_schema(),
-            examples=[
-                ToolExample(args={"id": hint.sample_id}, returns="deletion ack")
-            ],
             required_role=required_role,
             interruptible=(on_delete is None or durable_refresh) and pre_delete is None and post_delete is None,   # as update_: the row delete, then the hook; a pre_delete is more steps
         ),
@@ -912,28 +933,32 @@ def _crud_tools_for(
         make_tool(
             id=f"find_{entity_label_plural}",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose=(
-                f"Find {cls_name} rows matching a predicate tree; same "
-                f"pagination as ``list_{entity_label_plural}``."
-            ),
-            when=(
-                "Use when filtering by field values; pass ``predicate=null`` "
-                f"to match all (equivalent to ``list_{entity_label_plural}``)."
+            **inline_unless_documented(
+                SYSTEM_TOOLSET_ID,
+                f"find_{entity_label_plural}",
+                purpose=(
+                    f"Find {cls_name} rows matching a predicate tree; same "
+                    f"pagination as ``list_{entity_label_plural}``."
+                ),
+                when=(
+                    "Use when filtering by field values; pass ``predicate=null`` "
+                    f"to match all (equivalent to ``list_{entity_label_plural}``)."
+                ),
+                examples=[
+                    ToolExample(
+                        args={
+                            "predicate": {
+                                "kind": "predicate",
+                                "left": {"kind": "field", "name": "id"},
+                                "op": "=",
+                                "right": {"kind": "value", "value": hint.sample_id},
+                            }
+                        },
+                        returns="rows whose id equals the sample",
+                    )
+                ],
             ),
             args_schema=_FindArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={
-                        "predicate": {
-                            "kind": "predicate",
-                            "left": {"kind": "field", "name": "id"},
-                            "op": "=",
-                            "right": {"kind": "value", "value": hint.sample_id},
-                        }
-                    },
-                    returns="rows whose id equals the sample",
-                )
-            ],
             required_role=required_role,
         ),
         _find_handler,
@@ -1006,24 +1031,28 @@ def _fetch_models_tool(
         make_tool(
             id=name,
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose=(
-                f"Fetch the live model list reported by a configured "
-                f"{pretty} provider."
-            ),
-            when=(
-                "Use when you need the model identifiers the provider "
-                "currently exposes; differs from "
-                f"{registered_models} (what the app is permitted to send) "
-                f"and from ``get_{label}`` (the stored "
-                "config row)."
+            **inline_unless_documented(
+                SYSTEM_TOOLSET_ID,
+                name,
+                purpose=(
+                    f"Fetch the live model list reported by a configured "
+                    f"{pretty} provider."
+                ),
+                when=(
+                    "Use when you need the model identifiers the provider "
+                    "currently exposes; differs from "
+                    f"{registered_models} (what the app is permitted to send) "
+                    f"and from ``get_{label}`` (the stored "
+                    "config row)."
+                ),
+                examples=[
+                    ToolExample(
+                        args={"provider_id": "anthropic-1"},
+                        returns="the provider's available model catalogue",
+                    )
+                ],
             ),
             args_schema=_ProviderIdArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={"provider_id": "anthropic-1"},
-                    returns="the provider's available model catalogue",
-                )
-            ],
             required_role="admin",
         ),
         _handler,

@@ -44,6 +44,7 @@ from primer.model.web_search import (
 from primer.toolset._describe import make_tool
 from primer.toolset._helpers import err as _err, ok as _ok
 from primer.toolset._system_common import SYSTEM_TOOLSET_ID, _err_from_primer, _err_from_validation
+from primer.toolset.tool_docs import inline_unless_documented
 from primer.web_fetch import active_config as _fetch_config
 from primer.web_search import active_config as _search_config
 
@@ -222,10 +223,14 @@ def web_active_config_tools(*, storage_provider: StorageProvider) -> dict[str, t
             make_tool(
                 id=get_id,
                 toolset_id=SYSTEM_TOOLSET_ID,
-                purpose=spec.get_purpose,
-                when=spec.get_when,
+                **inline_unless_documented(
+                    SYSTEM_TOOLSET_ID,
+                    get_id,
+                    purpose=spec.get_purpose,
+                    when=spec.get_when,
+                    examples=[ToolExample(args={}, returns=spec.get_returns)],
+                ),
                 args_schema=_GetActiveConfigArgs.model_json_schema(),
-                examples=[ToolExample(args={}, returns=spec.get_returns)],
                 required_role="admin",
             ),
             _get_handler(spec, storage_provider),
@@ -234,10 +239,14 @@ def web_active_config_tools(*, storage_provider: StorageProvider) -> dict[str, t
             make_tool(
                 id=set_id,
                 toolset_id=SYSTEM_TOOLSET_ID,
-                purpose=spec.set_purpose,
-                when=spec.set_when,
+                **inline_unless_documented(
+                    SYSTEM_TOOLSET_ID,
+                    set_id,
+                    purpose=spec.set_purpose,
+                    when=spec.set_when,
+                    examples=[spec.set_example],
+                ),
                 args_schema=spec.set_args.model_json_schema(),
-                examples=[spec.set_example],
                 required_role="admin",
                 preview_args=("config",),
             ),
