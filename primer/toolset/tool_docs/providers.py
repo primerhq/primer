@@ -136,7 +136,10 @@ DOCS: dict[str, ToolDoc] = {
         when=(
             "Use when you want to verify a half-filled embedding provider "
             "form before creating the row; it stores nothing, so a draft "
-            "can be tested as often as it is edited. Admin only."
+            "can be tested as often as it is edited. "
+            "discover_embedding_models probes the same draft against the "
+            "upstream's own list, but answers bad-request on any failure "
+            "and has no Hub check for huggingface names. Admin only."
         ),
         returns=(
             "openai and gemini: {ok, models}, the model names the server "
@@ -149,6 +152,10 @@ DOCS: dict[str, ToolDoc] = {
             ToolErrorDoc(
                 type="backend-error",
                 meaning="an internal failure while running the probe (an upstream the probe calls cannot even be asked)",
+            ),
+            ToolErrorDoc(
+                type="validation-error",
+                meaning="the body is missing or is not an object",
             ),
         ),
         examples=(
@@ -214,6 +221,10 @@ DOCS: dict[str, ToolDoc] = {
             ToolErrorDoc(
                 type="backend-error",
                 meaning="an internal failure while running the probe (an upstream the probe calls cannot even be asked)",
+            ),
+            ToolErrorDoc(
+                type="validation-error",
+                meaning="the body is missing or is not an object",
             ),
         ),
         examples=(

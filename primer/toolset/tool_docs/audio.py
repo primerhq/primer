@@ -50,6 +50,10 @@ DOCS: dict[str, ToolDoc] = {
                     "audio at all"
                 ),
             ),
+            ToolErrorDoc(
+                type="validation-error",
+                meaning="the input text is missing, empty, or over 100000 characters",
+            ),
         ),
         examples=(
             ToolExample(
@@ -97,6 +101,10 @@ DOCS: dict[str, ToolDoc] = {
             ToolErrorDoc(
                 type="provider-error",
                 meaning="the provider refused the transcription or failed on the audio",
+            ),
+            ToolErrorDoc(
+                type="validation-error",
+                meaning="the audio file is missing from the request",
             ),
         ),
         examples=(

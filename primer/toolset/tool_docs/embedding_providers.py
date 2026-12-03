@@ -181,7 +181,9 @@ DOCS: dict[str, ToolDoc] = {
             "real model list before saving it. A huggingface draft answers "
             "bad-request here on purpose: there is no inventory to list, the "
             "operator names the models and the console's suggest fallback "
-            "fills the form. Admin only."
+            "fills the form. draft_test_embedding_provider probes the same "
+            "draft but answers the probe as a 200 with ok false on failure "
+            "and Hub-checks named huggingface models. Admin only."
         ),
         returns=(
             "{models: [{name, context_length?}]}: what the openai "
@@ -233,25 +235,23 @@ DOCS: dict[str, ToolDoc] = {
         ),
     ),
     "get_embedding_provider_models": ToolDoc(
-        purpose="Fetch the live model list from this embedding provider's upstream.",
+        purpose="List the model names registered on this embedding provider, from its stored row.",
         when=(
-            "Use when you want what the configured upstream serves right "
-            "now; it reads the row's stored (unmasked) config, so it works "
-            "for a saved provider. Admin only."
+            "Use when you need the models this provider embeds with; they "
+            "are the names registered on the row, read with no network "
+            "call. For a live list from the upstream, use "
+            "discover_embedding_models, fed the row's provider and config. "
+            "Admin only."
         ),
-        returns="{models: [names]}: the model names the upstream's list-models call answers.",
+        returns="{models: [names]}: the model names stored on the row's models field.",
         errors=(
             ToolErrorDoc(
                 type="not-found",
                 meaning="no embedding provider with that id",
             ),
             ToolErrorDoc(
-                type="provider-error",
-                meaning="the upstream refused the call or cannot be reached",
-            ),
-            ToolErrorDoc(
-                type="unavailable",
-                meaning="the network call to the upstream failed without an answer",
+                type="backend-error",
+                meaning="an internal failure while reading the row",
             ),
         ),
         examples=(
