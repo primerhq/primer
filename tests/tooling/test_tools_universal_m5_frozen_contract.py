@@ -1,15 +1,16 @@
 """M5 frozen contract: the reviewed Tools Universal universe, digested.
 
-The service feature (its /svc and /v1/services routes and the curated
-system__publish_service / system__inspect_service_bundle tools) is removed
-from the console-only-skips surface, so the reviewed surface is restamped to
-the service-free universe. From the live production projection and the
-reviewed manifest:
+The agent memory feature (its /v1/agents/{agent_id}/memory routes and the
+curated system__approve_agent_memory_entry / system__archive_agent_memory_entry
+/ system__edit_agent_memory_entry / system__list_agent_memory tools) is
+removed from the services-removed surface, so the reviewed surface is
+restamped to the memory-free universe. From the live production projection
+and the reviewed manifest:
 
-* 399 operation identities (operationId, method, path)
-* 473 scoped tool ids (exact set, from the reviewed tool catalogue)
-* 247 generated declared ids
-* the 136 curated pairs (operation -> canonically sorted ids)
+* 390 operation identities (operationId, method, path)
+* 463 scoped tool ids (exact set, from the reviewed tool catalogue)
+* 241 generated declared ids
+* the 133 curated pairs (operation -> canonically sorted ids)
 * the 16 skips (method, path, skip_code), cross-checked against the manifest's
   reviewed skip digest
 * the aggregation set == empty
@@ -58,56 +59,51 @@ CONSOLE_TOOL_IDS = frozenset(
         "workspace_sessions__detach_session",
     }
 )
-#: The service removal's delta: the eleven generated route operations (the
-#: /v1/services CRUD and version routes, plus the svc serving plane) as
+#: The memory removal's delta: the nine removed route operations (the
+#: /v1/agents/{agent_id}/memory CRUD, activity, purge and settings routes) as
 #: (operationId, method, path).
-SERVICES_OPS = frozenset(
+MEMORY_OPS = frozenset(
     {
-        ("_create_v1_services_post", "POST", "/v1/services"),
-        ("_delete_v1_services__entity_id__delete", "DELETE", "/v1/services/{entity_id}"),
-        ("_find_v1_services_find_post", "POST", "/v1/services/find"),
-        ("_get_v1_services__entity_id__get", "GET", "/v1/services/{entity_id}"),
-        ("_list_v1_services_get", "GET", "/v1/services"),
-        ("_update_v1_services__entity_id__put", "PUT", "/v1/services/{entity_id}"),
-        ("activate_service_version_v1_services__service_id___activate_post", "POST", "/v1/services/{service_id}/_activate"),
-        ("list_service_versions_v1_services__service_id__versions_get", "GET", "/v1/services/{service_id}/versions"),
-        ("publish_service_version_v1_services__service_id__versions_post", "POST", "/v1/services/{service_id}/versions"),
-        ("svc_gateway_function_svc__name___gateway_functions__fn__post", "POST", "/svc/{name}/_gateway/functions/{fn}"),
-        ("svc_serve_svc__name___path__get", "GET", "/svc/{name}/{path}"),
+        ("approve_memory_entry_v1_agents__agent_id__memory_entries__name__approve_post", "POST", "/v1/agents/{agent_id}/memory/entries/{name}/approve"),
+        ("archive_memory_entry_v1_agents__agent_id__memory_entries__name__archive_post", "POST", "/v1/agents/{agent_id}/memory/entries/{name}/archive"),
+        ("get_memory_entry_v1_agents__agent_id__memory_entries__name__get", "GET", "/v1/agents/{agent_id}/memory/entries/{name}"),
+        ("get_memory_settings_v1_agents__agent_id__memory_settings_get", "GET", "/v1/agents/{agent_id}/memory/settings"),
+        ("list_memory_entries_v1_agents__agent_id__memory_entries_get", "GET", "/v1/agents/{agent_id}/memory/entries"),
+        ("memory_activity_v1_agents__agent_id__memory_activity_get", "GET", "/v1/agents/{agent_id}/memory/activity"),
+        ("patch_memory_entry_v1_agents__agent_id__memory_entries__name__patch", "PATCH", "/v1/agents/{agent_id}/memory/entries/{name}"),
+        ("purge_memory_v1_agents__agent_id__memory_purge_post", "POST", "/v1/agents/{agent_id}/memory/purge"),
+        ("put_memory_settings_v1_agents__agent_id__memory_settings_put", "PUT", "/v1/agents/{agent_id}/memory/settings"),
     }
 )
-#: The thirteen removed tool ids: the eleven generated service route tools
-#: plus the two curated service tools.
-SERVICES_TOOL_IDS = frozenset(
+#: The ten removed tool ids: the six generated agent_memory route tools plus
+#: the four curated agent-memory tools.
+MEMORY_TOOL_IDS = frozenset(
     {
-        "services__activate_service_version",
-        "services__create",
-        "services__delete",
-        "services__find",
-        "services__get",
-        "services__list",
-        "services__list_service_versions",
-        "services__publish_service_version",
-        "services__update",
-        "svc__svc_gateway_function",
-        "svc__svc_serve",
-        "system__inspect_service_bundle",
-        "system__publish_service",
+        "agent_memory__get_memory_entry",
+        "agent_memory__get_memory_settings",
+        "agent_memory__memory_activity",
+        "agent_memory__patch_memory_entry",
+        "agent_memory__purge_memory",
+        "agent_memory__put_memory_settings",
+        "system__approve_agent_memory_entry",
+        "system__archive_agent_memory_entry",
+        "system__edit_agent_memory_entry",
+        "system__list_agent_memory",
     }
 )
-SERVICES_GENERATED_IDS = frozenset(item for item in SERVICES_TOOL_IDS if item.startswith(("services__", "svc__")))
+MEMORY_GENERATED_IDS = frozenset(item for item in MEMORY_TOOL_IDS if item.startswith("agent_memory__"))
 
-# This stamp (the console-only-skips surface minus the service feature).
+# This stamp (the services-removed surface minus the agent memory feature).
+IDENTITIES_390_SHA256 = "3cc6d203056e138154f9777db979a8d944af72b8b5c8bd25c92bdfd90c6a2bb5"
+TOOLS_463_SHA256 = "5d2c4e3e3cd0969566fa140db3535fa92b339f199adeca335ccb5a69e1c15cc5"
+GENERATED_241_SHA256 = "d4fb040db61dba85db1b7dd5daf59a29e608729730f395148b6d90c558069074"
+# The services-removed surface's frozen digests: re-adding the memory
+# removal's delta reproduces them.
 IDENTITIES_399_SHA256 = "f5eaf902933c4fcb69d9607e436aaa46d4555f7e6b7cf360ffe93497f28f8144"
 TOOLS_473_SHA256 = "e26f3d266597d5edb2bb756cc99bc2127690009696f15d3eefa3aa7dce40619e"
 GENERATED_247_SHA256 = "1b119b87fafb0801f38865e83300234f721d5f2525e4fedaa5a74bd3aa525494"
-# The pre-removal (console-only-skips surface) frozen digests: re-adding the
-# service removal's delta reproduces them.
-IDENTITIES_410_SHA256 = "d1a1630b9e95ae95f599bac0c76a76dc05ffd31b8144ab90c3a4466ea83fce59"
-TOOLS_486_SHA256 = "a79dcd86ebebebd5923dbf942b1f27e58816d168980203eaaf2454edbc4caaa5"
-GENERATED_258_SHA256 = "6c91c2f6482759df88a878e40c6e4398f76ac66f3fa35197e4d4a021344eec0f"
 # Frozen digests (sha256 over canonical JSON of the sorted values).
-CURATED_PAIRS_136_SHA256 = "c083915cba9e22bf10d670072f79ba3c84b457ad3e90c64f5dcba56e83f539e5"
+CURATED_PAIRS_133_SHA256 = "cd76b8e913213fb122cb527fbc67856bf5d8c308b1761b3561a6265e35624cbe"
 SKIPS_16_SHA256 = "17eed349d375dc7687e244806731e1dddd5522f6967ecf6b738aaa0cc39f6662"
 SKIPS_8_SHA256 = "48dce3e34e1e74800dfba42fb9130d43d0bc0b75d0387c7bd252ef7622099abf"
 EMPTY_SET_SHA256 = "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
@@ -139,49 +135,49 @@ def projection(built_app) -> tuple:
 @pytest.fixture(scope="module")
 def live_catalogue(built_app):
     # Build first so inventory enumerates this app's generated providers.
-    assert len(built_app.state.generated_route_toolsets.operations) == 247
+    assert len(built_app.state.generated_route_toolsets.operations) == 241
     return asyncio.run(inventory.build_builtin_catalogue())
 
 
 def test_operation_identity_is_frozen(projection) -> None:
     rows = list(projection)
-    assert len(rows) == 399
-    assert len({(row.operation_id, row.method, row.path) for row in rows}) == 399
+    assert len(rows) == 390
+    assert len({(row.operation_id, row.method, row.path) for row in rows}) == 390
     identities = [[row.operation_id, row.method, row.path] for row in rows]
-    assert _digest(identities) == IDENTITIES_399_SHA256
-    # Re-adding the service removal's delta reproduces the pre-removal
-    # (console-only-skips) frozen universe.
-    previous = identities + [list(op) for op in SERVICES_OPS]
-    assert len(previous) == 410
-    assert _digest(previous) == IDENTITIES_410_SHA256
+    assert _digest(identities) == IDENTITIES_390_SHA256
+    # Re-adding the memory removal's delta reproduces the services-removed
+    # frozen universe.
+    previous = identities + [list(op) for op in MEMORY_OPS]
+    assert len(previous) == 399
+    assert _digest(previous) == IDENTITIES_399_SHA256
 
 
 def test_the_stable_tool_id_set_is_frozen(manifest, live_catalogue) -> None:
     ids = [tool.scoped_id for tool in live_catalogue]
-    assert len(ids) == len(set(ids)) == 473
+    assert len(ids) == len(set(ids)) == 463
     assert all(item.count("__") == 1 for item in ids)
-    assert _digest(ids) == TOOLS_473_SHA256
+    assert _digest(ids) == TOOLS_463_SHA256
     assert {PARKED_TOOL, MODEL_SETTINGS_TOOL, SEARCH_TOOL} <= set(ids)
-    assert not (set(ids) & (CONSOLE_TOOL_IDS | {READ_DOC_TOOL} | SERVICES_TOOL_IDS))
-    # Re-adding the removed service tools reproduces the pre-removal frozen
-    # catalogue.
-    previous = ids + sorted(SERVICES_TOOL_IDS)
-    assert len(previous) == 486
-    assert _digest(previous) == TOOLS_486_SHA256
+    assert not (set(ids) & (CONSOLE_TOOL_IDS | {READ_DOC_TOOL} | MEMORY_TOOL_IDS))
+    # Re-adding the removed memory tools reproduces the services-removed
+    # frozen catalogue.
+    previous = ids + sorted(MEMORY_TOOL_IDS)
+    assert len(previous) == 473
+    assert _digest(previous) == TOOLS_473_SHA256
     assert set(ids) == {tool["scoped_id"] for tool in manifest["tool_catalogue"]}
 
 
 def test_the_generated_declared_ids_are_frozen(projection, built_app) -> None:
     generated = [row for row in projection if row.state == "generated"]
-    assert len(generated) == 247
+    assert len(generated) == 241
     ids = [row.tool_ids[0] for row in generated]
-    assert len(set(ids)) == 247
-    assert _digest(ids) == GENERATED_247_SHA256
-    # Re-adding the removed service route tools reproduces the pre-removal
+    assert len(set(ids)) == 241
+    assert _digest(ids) == GENERATED_241_SHA256
+    # Re-adding the removed memory route tools reproduces the services-removed
     # frozen generated set.
-    previous = sorted(set(ids) | SERVICES_GENERATED_IDS)
-    assert len(previous) == 258
-    assert _digest(previous) == GENERATED_258_SHA256
+    previous = sorted(set(ids) | MEMORY_GENERATED_IDS)
+    assert len(previous) == 247
+    assert _digest(previous) == GENERATED_247_SHA256
     # Origin is descriptor-owned and must retain the same operation coordinates.
     by_operation = {row.operation_id: row for row in generated}
     for operation in built_app.state.generated_route_toolsets.operations:
@@ -192,14 +188,13 @@ def test_the_generated_declared_ids_are_frozen(projection, built_app) -> None:
 
 def test_the_curated_pairs_are_frozen(projection) -> None:
     curated = [row for row in projection if row.state == "curated"]
-    assert len(curated) == 136
+    assert len(curated) == 133
     pairs = [[row.operation_id, list(row.tool_ids)] for row in curated]
-    # 145 id declarations: 127 single + 9 one-to-many. The service removal
-    # touches no curated pair (the two curated service tools are not pair
-    # members), so the digest is the pre-removal one.
-    assert sum(len(pair[1]) for pair in pairs) == 145
+    # 142 id declarations: 124 single + 9 one-to-many. The memory removal
+    # drops the three curated memory pairs (approve, archive, list).
+    assert sum(len(pair[1]) for pair in pairs) == 142
     assert sum(1 for pair in pairs if len(pair[1]) == 2) == 9
-    assert _digest(pairs) == CURATED_PAIRS_136_SHA256
+    assert _digest(pairs) == CURATED_PAIRS_133_SHA256
 
 
 def test_the_skip_set_and_its_reviewed_digest_are_frozen(projection, manifest) -> None:
@@ -238,19 +233,19 @@ def test_the_aggregation_set_is_frozen_empty(projection) -> None:
 def test_the_manifest_baseline_is_frozen(manifest) -> None:
     assert manifest["schema_version"] == 1
     assert manifest["base_commit"] == BASE_COMMIT
-    # The last revision before the services removal stays the revision: the
-    # restamp rewrites the rows and counts, not the reviewed-surface name.
-    assert manifest["reviewed_surface_revision"] == "console-only-workspace-skips-v1"
-    assert manifest["expected_operation_count"] == 399
-    assert manifest["expected_path_count"] == 272
+    # The restamp names the surface for this removal, as the branch's
+    # original restamp did: the reviewed surface is the agent-memory-free one.
+    assert manifest["reviewed_surface_revision"] == "agent-memory-removed-v1"
+    assert manifest["expected_operation_count"] == 390
+    assert manifest["expected_path_count"] == 265
 
 
 def test_every_tool_has_exactly_one_reference_path(live_catalogue) -> None:
-    """Reference-path freeze: unique reference/tools/<toolset>/<tool> for all 473."""
+    """Reference-path freeze: unique reference/tools/<toolset>/<tool> for all 463."""
     paths = []
     for tool in live_catalogue:
         path = reference_path(tool.toolset_id, tool.bare_id)
         assert re.fullmatch(r"reference/tools/[^/]+/[^/]+", path)
         assert tool.scoped_id == f"{tool.toolset_id}__{tool.bare_id}"
         paths.append(path)
-    assert len(set(paths)) == 473
+    assert len(set(paths)) == 463

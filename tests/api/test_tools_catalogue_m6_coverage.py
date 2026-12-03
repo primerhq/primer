@@ -52,7 +52,9 @@ async def test_admin_fields_match_projection_and_all_nine_curated_pairs(client, 
         assert "operation" in item and "default_approval" in item
     generated = [row for row in rows if row.state == "generated"]
     # 247: 258 after the console-only skips, 247 after the services removal.
-    assert len(generated) == 247
+    # 241: 258 after the console-only skips, 247 after the services removal,
+    # 241 after the memory removal.
+    assert len(generated) == 241
     for row in generated:
         assert items[row.tool_ids[0]]["operation"] == {
             "operation_id": row.operation_id, "method": row.method, "path": row.path,
@@ -105,7 +107,7 @@ async def test_reviewed_skips_counts_and_shipped_approval(client, user):
     assert all(row["reason"] == row["skip_code"].replace("_", " ") for row in body["skips"])
     assert (await _catalogue(user))["skips"] == body["skips"]
     # 399/247: the console-only skips and the services removal.
-    assert body["coverage_counts"] == {"operations": 399, "generated": 247, "curated": 136, "skip": 16}
+    assert body["coverage_counts"] == {"operations": 390, "generated": 241, "curated": 133, "skip": 16}
     items = {i["id"]: i for i in body["items"]}
     assert items["internal_collections__put_config"]["default_approval"] == "required"
     assert items["internal_collections__get_config"]["default_approval"] is None
@@ -201,8 +203,9 @@ async def test_full_lifespan_catalogue_covers_the_reviewed_tool_inventory(tmp_pa
     ))
     manifest = json.loads(Path("scripts/data/tools_universal_m0_manifest.json").read_text())
     reviewed = {tool["scoped_id"] for tool in manifest["tool_catalogue"]}
-    # 473: 486 after the console-only skips, 473 after the services removal.
-    assert len(reviewed) == 473
+    # 463: 486 after the console-only skips, 473 after the services removal,
+    # 463 after the memory removal.
+    assert len(reviewed) == 463
     async with app.router.lifespan_context(app):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
             body = await _catalogue(client)

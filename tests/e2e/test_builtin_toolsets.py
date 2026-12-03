@@ -600,12 +600,14 @@ async def test_the_builtin_catalogue_lists_every_wired_toolset_with_its_tools(cl
     reviewed_generated = _reviewed_generated_tools()
     generated_ids = sorted(reviewed_generated)
     # workspace_files and workspace_log hold no generated tools left: every one of their routes is console-only.
-    # 55/247: 57/258 after the console-only skips, 55/247 after the services removal.
-    assert len(generated_ids) == 55
-    assert sum(map(len, reviewed_generated.values())) == 247
+    # 54/241: 57/258 after the console-only skips, 55/247 after the services
+    # removal, 54/241 after the memory removal.
+    assert len(generated_ids) == 54
+    assert sum(map(len, reviewed_generated.values())) == 241
     assert ids == [*_FIXED_BUILTIN_IDS, *generated_ids]
-    # 65: 67 after the console-only skips, 65 after the services removal.
-    assert len(ids) == len(set(ids)) == 65
+    # 64: 67 after the console-only skips, 65 after the services removal,
+    # 64 after the memory removal.
+    assert len(ids) == len(set(ids)) == 64
     grouped = {it["id"]: it for it in (await client.get("/v1/tools")).json()["items"]}
     for tid in ids:
         assert grouped[tid]["builtin"] is True, grouped[tid]
