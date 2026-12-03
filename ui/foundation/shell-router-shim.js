@@ -97,7 +97,6 @@ var SH_SHIM_LIST_TARGETS = {
   toolsets: { name: "platform", nav: "toolsets" },
   triggers: { name: "platform", nav: "triggers" },
   harnesses: { name: "platform", nav: "harnesses" },
-  services: { name: "platform", nav: "services" },
   approvals: { name: "platform", nav: "approvals" },
   workspaces: { name: "studio", nav: null },
   "workspaces/templates": { name: "platform", nav: "templates" },

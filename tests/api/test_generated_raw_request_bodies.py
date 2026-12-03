@@ -12,7 +12,6 @@ from primer.access.person import Person
 from primer.model.harness import Harness
 from primer.model.user import User
 from primer.model.webhook_delivery import WebhookDelivery
-from tests.api.test_svc_gateway import _publish_fn_app
 from tests.api.test_webhook_endpoint import _create_webhook_trigger, _make_hmac_sig
 
 
@@ -66,18 +65,6 @@ async def test_generated_overrides_update_and_validation(app, fake_storage_provi
     _output(await _call(app, "harnesses__put_harness_overrides", {**args, "body": []}, role="user"), 403)
     _output(await _call(app, "harnesses__put_harness_overrides", {**args, "harness_id": "absent", "body": []}), 404)
     assert (await store.get(row.id)).model_dump() == before
-
-
-async def test_generated_function_arguments_execute_and_validate(app, client, raw_client):
-    await _publish_fn_app(client, "generated-function")
-    args = {"name": "generated-function", "fn": "add", "body": {"a": 19, "b": 23}}
-    assert _output(await _call(app, "svc__svc_gateway_function", args)) == 42
-    _output(await _call(app, "svc__svc_gateway_function", {**args, "body": {"a": "bad", "b": 23}}), 422)
-    _output(await _call(app, "svc__svc_gateway_function", {**args, "body": []}), 422)
-    _output(await _call(app, "svc__svc_gateway_function", {**args, "fn": "absent"}), 404)
-    # Authentication still precedes body parsing for a console-gated service.
-    denied = await raw_client.post("/svc/generated-function/_gateway/functions/add", content=b"not json")
-    assert denied.status_code == 401
 
 
 async def test_generated_webhook_preserves_signed_bytes_and_query(app, fake_storage_provider):
@@ -156,7 +143,7 @@ async def test_generated_webhook_unsigned_binary_and_limits(app, fake_storage_pr
 
 def test_generated_raw_body_schemas(app):
     operations = {f"{op.tool.toolset_id}__{op.tool.id}": op.tool for op in app.state.generated_route_toolsets.operations}
-    for scoped in ("harnesses__put_harness_overrides", "svc__svc_gateway_function"):
+    for scoped in ("harnesses__put_harness_overrides",):
         schema = operations[scoped].args_schema
         assert "body" in schema["required"]
         assert schema["properties"]["body"]["type"] == "object"
@@ -179,10 +166,10 @@ async def test_raw_body_tools_keep_default_approval_requirements(app, fake_stora
     # No tool is approval-gated by default; the gate these tools keep is the stored row, put on here as an
     # operator would.
     store = fake_storage_provider.get_storage(ToolApprovalPolicy)
-    for toolset, tool in (("harnesses", "put_harness_overrides"), ("svc", "svc_gateway_function"), ("webhooks", "receive_webhook")):
+    for toolset, tool in (("harnesses", "put_harness_overrides"), ("webhooks", "receive_webhook")):
         await ensure_policy_enabled(fake_storage_provider, toolset, tool)
     resolver = ApprovalResolver(store)
-    for toolset, tool in (("harnesses", "put_harness_overrides"), ("svc", "svc_gateway_function"), ("webhooks", "receive_webhook")):
+    for toolset, tool in (("harnesses", "put_harness_overrides"), ("webhooks", "receive_webhook")):
         policy = await resolver.find(toolset_id=toolset, tool_name=tool)
         assert policy is not None and policy.approval.type.value == "required"
 

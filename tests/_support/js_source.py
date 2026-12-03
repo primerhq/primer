@@ -15,9 +15,9 @@ guess costs one line at most. Division and JSX text (``and/or``, ``</p>``) are l
 
 * A regex that stands after ``)`` (``if (x) /re/.test(y)``), ``+``, ``-``, ``*``, ``%``, ``<``, a ``>`` that is not an arrow, or ``.`` is read as a DIVISION, because there a ``/`` is far more
   often a division (``f(x) / 2``, ``a < b / c``) and the two cannot be told apart without a parser. A quote or a backtick inside such a regex then opens a string or a template and hides the rest
-  of its line. None is known under ``ui/components`` today (the review of #720 round 2 compared the titles this lexer sees with a Babel parse: 445 against 445); ``tests/ui/test_js_source_lexer.py`` pins the positions as division.
+  of its line. None is known under ``ui/components`` today (the review of #720 round 2 compared the titles this lexer sees with a Babel parse: 443 against 443); ``tests/ui/test_js_source_lexer.py`` pins the positions as division.
 * JSX text is read as a regex when its ``/`` stands where a regex may: after ``}`` (``{providerId}/{modelName}</span>``), after the ``;`` of an entity (``&lt;sid&gt;/</span>``) or after the word
-  ``in`` (``Open in /find</Btn>``). Eight lines of ``ui/`` are read that way today (agents.jsx:203 and :267, services.jsx:417, internal-collections.jsx:484, graphs.jsx:147, sessions-list.jsx:678,
+  ``in`` (``Open in /find</Btn>``). Seven lines of ``ui/`` are read that way today (agents.jsx:203 and :267, internal-collections.jsx:484, graphs.jsx:147, sessions-list.jsx:678,
   predicate-builder.jsx:245 and design-canvas.jsx:927). The text from that slash to the next ``/`` of the line is blanked when strings are (``strings=True``); none of those stretches holds a title
   prop, a ``.envelope`` or a ``mutate`` call, and a new one would hide at most the rest of its own line.
 

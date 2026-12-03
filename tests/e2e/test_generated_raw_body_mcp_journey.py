@@ -13,11 +13,10 @@ from mcp.shared._httpx_utils import create_mcp_http_client
 
 from primer.bootstrap.seed import default_policy_id
 from tests._support.harness_git import build_harness_repo
-from tests.e2e.test_services_publish_serve import FN, _tar
 from tests.e2e.test_smk_harness import _wait_idle
 from tests.e2e.test_webhook_trigger_e2e import _create_webhook_trigger, _hmac_sig
 
-_TOOLS = ("harnesses__put_harness_overrides", "svc__svc_gateway_function", "webhooks__receive_webhook")
+_TOOLS = ("harnesses__put_harness_overrides", "webhooks__receive_webhook")
 
 
 def _text(result):
@@ -66,7 +65,7 @@ async def test_generated_raw_body_mcp_journey(client, base_url, unique_suffix, t
             policies[scoped] = (path, policy.json())
             cleanup.push_async_callback(put, path, policy.json())
         # First demonstrate the normal approval gate. Only then does this test's
-        # operator opt these three tools out for the isolated roundtrip.
+        # operator opt these two tools out for the isolated roundtrip.
         await put(policies[_TOOLS[0]][0], {**policies[_TOOLS[0]][1], "enabled": True})
         await put("/v1/mcp_exposure", {"enabled": True, "mode": "allowlist", "allowed_tools": list(_TOOLS)})
         token = await client.post("/v1/auth/tokens", json={"name": f"raw-{unique_suffix}", "scopes": ["mcp"]})
@@ -84,14 +83,6 @@ async def test_generated_raw_body_mcp_journey(client, base_url, unique_suffix, t
         assert fetched.status_code == 202, fetched.text
         harness = await _wait_idle(client, hid)
         assert harness.get("overrides_schema") is not None, harness
-
-        name = f"raw-function-{unique_suffix}"
-        service = await client.post("/v1/services", json={"name": name, "description": "MCP function arguments"})
-        assert service.status_code == 201, service.text
-        sid = service.json()["id"]
-        cleanup.push_async_callback(remove, f"/v1/services/{sid}")
-        published = await client.post(f"/v1/services/{sid}/versions", content=_tar({"index.html": b"test", "functions.py": FN.encode()}), headers={"content-type": "application/gzip"})
-        assert published.status_code == 201, published.text
 
         secret = "isolated-mcp-webhook-secret"
         trigger = await _create_webhook_trigger(client, slug=f"raw-{unique_suffix}", hmac_secret=secret)
@@ -123,11 +114,9 @@ async def test_generated_raw_body_mcp_journey(client, base_url, unique_suffix, t
                     assert saved["overrides"] == overrides
                     await _call(session, _TOOLS[0], {"harness_id": hid, "body": {"profile_id": 12}}, error_status=422)
                     assert (await client.get(f"/v1/harnesses/{hid}")).json()["overrides"] == overrides
-                    assert await _call(session, _TOOLS[1], {"name": name, "fn": "double", "body": {"n": 21}}) == 42
-                    await _call(session, _TOOLS[1], {"name": name, "fn": "double", "body": {"n": "bad"}}, error_status=422)
-                    accepted = await _call(session, _TOOLS[2], webhook)
+                    accepted = await _call(session, _TOOLS[1], webhook)
                     assert accepted["status"] == "accepted"
-                    await _call(session, _TOOLS[2], {**webhook, "signature": "sha256=bad"}, error_status=401)
+                    await _call(session, _TOOLS[1], {**webhook, "signature": "sha256=bad"}, error_status=401)
                     delivery = await client.get(f"/v1/webhooks/{webhook['token']}/deliveries/{accepted['delivery_id']}")
                     assert delivery.status_code == 200, delivery.text
                     assert delivery.json()["delivery_id"] == accepted["delivery_id"]

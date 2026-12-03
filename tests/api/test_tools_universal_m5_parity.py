@@ -1,6 +1,6 @@
 """M5 representative REST / in-platform / MCP parity (matrix section 7).
 
-The ten representatives span every mount_auth class, every rbac class, all
+The nine representatives span every mount_auth class, every rbac class, all
 three mapping states, and the distinct operation shapes (simple CRUD read,
 nested body, one-to-many, approval-gated, endpoint-enforced visibility).
 For each: the REST status/visibility, the ``GET /v1/tools/catalogue``
@@ -12,11 +12,6 @@ refusals.
 Observed deviations from the matrix wording, asserted here as actual
 behavior and reported to the lead:
 
-* The catalogue's built-in side is NOT role-filtered (``tools.py`` filters
-  only the user-defined toolset rows), so a user sees admin-only built-in
-  tool ids in the catalogue while the MCP side hides them (row 9).
-* Row 9's matrix label "(curated)" is stale: ``_create_v1_services_post``
-  is generated ``services__create``.
 * Row 7's malformed-path RFC 7807 body identity is unreachable: the
   generated argument schema is stricter than the REST body (jsonschema
   gates before dispatch), so parity is asserted on the success-path body
@@ -513,42 +508,6 @@ async def test_generated_runtime_error_preserves_the_rest_problem_envelope(clien
         assert call_tool_rejection.get() is None
     finally:
         _reset(tokens)
-
-
-# --- row 9: administrator (generated services create; the matrix "(curated)" label is stale) --
-
-
-async def test_row9_services_create_user_refused_no_mcp_id_leak(client, user2, mcp) -> None:
-    r = await user2.post("/v1/services", json={"name": "svc-m5-parity", "description": "d"})
-    assert r.status_code == 403
-    assert r.json()["type"] == "/errors/forbidden"
-    assert r.json()["extensions"]["error"] == "forbidden_role"
-    # Deviation, asserted as actual behavior: the catalogue's built-in side is
-    # not role-filtered, so the user's catalogue still lists the admin-only
-    # id. The MCP side applies the role floor and must not leak it.
-    r = await user2.get("/v1/tools/catalogue")
-    assert "services__create" in {item["id"] for item in r.json()["items"]}
-    bob_id = await _user_id(user2)
-    toks = _set_context(role="user", user_id=bob_id)
-    try:
-        assert "services__create" not in await _catalogue_ids(mcp)
-        out = await call_tool(
-            mcp,
-            {
-                "scoped_id": "services__create",
-                "arguments": {"entity": {"name": "svc-m5-parity", "description": "d"}},
-            },
-        )
-        assert out == {
-            "ok": False,
-            "error": {"code": "tool_unavailable", "message": "Tool is unavailable."},
-        }
-        assert call_tool_rejection.get() is None
-    finally:
-        _reset(toks)
-    # The admin REST surface succeeds: the refusal is role-scoped, not a door.
-    r = await client.post("/v1/services", json={"name": "svc-m5-parity-admin", "description": "d"})
-    assert r.status_code == 201
 
 
 # --- row 10: user, endpoint-enforced visibility ---------------------------------------------

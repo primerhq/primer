@@ -262,9 +262,6 @@ async def test_the_ids_the_console_warns_about_are_exactly_the_agents_whose_abse
         # trigger::delete cascade-deletes subscriptions (docs/agents/triggers-and-subscriptions.md).
         # A session parked on subscribe_to_trigger waits through a parked_session subscription, which the cascade deletes too: the fire can no longer wake it.
         ("triggers", {"id": "tr-1"}, ["subscriptions are deleted with it", "will run again", "parked", "never be woken"]),
-        # services router: every version (and its artifacts) is deleted before the service row; the public URL is /svc/{name}/.
-        # The resolver caches name -> service per process for RESOLVE_TTL_SECONDS (5 s, primer/service/serve.py), so the URL can answer briefly after the delete.
-        ("services", {"id": "service-1", "name": "status-page"}, ["Every version and its files", "/svc/status-page/ stops answering", "cache"]),
     ],
 )
 def test_deleting_an_entity_that_holds_data_says_what_goes_with_it(nav: str, row: dict, must_say: list[str]) -> None:
@@ -275,24 +272,13 @@ def test_deleting_an_entity_that_holds_data_says_what_goes_with_it(nav: str, row
     for phrase in must_say:
         assert phrase in message, (nav, phrase, message)
     assert message.startswith("Permanently delete "), message
-    # These four have no "referenced" refusal, so the generic sentence would state something untrue about them.
+    # These three have no "referenced" refusal, so the generic sentence would state something untrue about them.
     assert "Referenced entities refuse deletion" not in message, message
-
-
-def test_the_service_prompt_names_the_service_not_its_generated_id() -> None:
-    """The public URL is built from the name, and the card shows the generated id: the prompt has to give the name the operator knows."""
-    ctx = _ctx()
-    _delete(ctx, "services", {"id": "service-1b2c3d", "name": "status-page"}, "/services/service-1b2c3d")
-
-    message = _js(ctx, "dialogs[0].message")
-    assert message.startswith("Permanently delete status-page?"), message
-    assert "service-1b2c3d" not in message
-    assert _js(ctx, "dialogs[0].title") == "Delete status-page"
 
 
 @pytest.mark.parametrize("nav", ["graphs", "toolsets", "channels", "profiles", "templates", "harnesses", "approvals"])
 def test_every_other_entity_keeps_the_plain_prompt_this_change_only_names_what_it_checked(nav: str) -> None:
-    """Unchanged on purpose: only the four entities whose delete consequence was read from the code or the docs get their own copy."""
+    """Unchanged on purpose: only the three entities whose delete consequence was read from the code or the docs get their own copy."""
     ctx = _ctx()
     _delete(ctx, nav, {"id": "x-1"}, f"/{nav}/x-1")
 

@@ -34,9 +34,7 @@ var NV_PLAT_ICONS = {
   harnesses: "M4 4.2a1.4 1.4 0 1 0 0-.01 M4 11.2a1.4 1.4 0 1 0 0-.01 "
     + "M10.5 4.2a1.4 1.4 0 1 0 0-.01 M4 5.5v4.3 M10.5 5.5c0 2.8-6.5 "
     + "2-6.5 4.3",
-  services: "M7 1.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11Z M1.5 7h11 "
-    + "M7 1.5c2.4 2.6 2.4 8.4 0 11-2.4-2.6-2.4-8.4 0-11",
-  // Web (a custom page): a wireframe globe, a circle cut by a meridian and two parallels, so it reads apart from services' globe (an equator and a lens).
+  // Web (a custom page): a wireframe globe - a circle cut by a meridian and two parallels.
   web: "M7 1.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11Z M7 1.5v11 "
     + "M2 4.8h10 M2 9.2h10",
   approvals: "M7 1.5 12 3v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V3Z "
@@ -50,7 +48,7 @@ var NV_PLAT_GROUPS = [
   { label: "Intelligence", ids: ["providers", "profiles", "agents", "graphs"] },
   { label: "Workbench",
     ids: ["templates", "toolsets", "tools", "collections", "web"] },
-  { label: "Automation", ids: ["triggers", "channels", "harnesses", "services"] },
+  { label: "Automation", ids: ["triggers", "channels", "harnesses"] },
   { label: "Governance", ids: ["approvals"] },
 ];
 
@@ -82,8 +80,7 @@ var NV_SETUP_AGENT_IDS = ["operator", "builder"];
 // (admin review ADM-31), each read from the code or doc that states it:
 // docs/agents/workspaces.md (destroy, workspace_lost), docs/agents/knowledge.md
 // (the delete cascade), docs/agents/triggers-and-subscriptions.md
-// (trigger::delete cascade-deletes subscriptions) and the services router
-// (every version and its artifacts go first). They have no "referenced"
+// (trigger::delete cascade-deletes subscriptions). They have no "referenced"
 // refusal, so the plain sentence would be untrue for them. Every other
 // entity keeps the plain prompt.
 function NV_deleteConfirm(nav, row) {
@@ -113,16 +110,6 @@ function NV_deleteConfirm(nav, row) {
     message = "Permanently delete " + id + "? Its subscriptions are deleted "
       + "with it, so nothing that trigger was routing will run again, and a "
       + "session parked waiting on it will never be woken by it.";
-  } else if (nav === "services") {
-    // The public URL is built from the name, and the card shows the
-    // generated id: the prompt gives the name the operator knows.
-    var svc = row.name || id;
-    // The resolver caches name -> service per process for a few seconds
-    // (RESOLVE_TTL_SECONDS, primer/service/serve.py), so the URL can answer
-    // briefly after the delete.
-    message = "Permanently delete " + svc + "? Every version and its files "
-      + "are deleted, and /svc/" + svc + "/ stops answering (a server "
-      + "process may keep answering from its cache for a few seconds).";
   }
   if (nav === "agents" && NV_SETUP_AGENT_IDS.indexOf(row.id) !== -1) {
     message = id + " is a built-in agent that setup checks for. "
@@ -625,29 +612,6 @@ var NV_PLAT_PAGES = {
       run: function (con, setModal) { setModal({ kind: "harness-outbound" }); },
     },
   },
-  services: {
-    title: "Services", noun: ["service", "services"], createLabel: "+ Service",
-    list: function (apiFetch, signal) {
-      return PR_fetchAllPages("/services", { signal: signal, apiFetch: apiFetch });
-    },
-    card: function (row, con) {
-      return {
-        id: row.id, name: row.id, sub: row.description || "",
-        // no tile: the page's glyph would repeat on every card (unslop task 4)
-        icon: { path: null },
-        status: row.state ? {
-          label: row.state, tone: row.state === "running" ? "ok" : "muted",
-        } : undefined,
-        facts: [
-          NV_fact("workspace", row.workspace_id),
-          NV_fact("version", row.active_version || row.version),
-        ],
-      };
-    },
-    open: function (con, row) { con.openOverlay("services", null, row.id); },
-    create: function (con, setModal) { setModal({ kind: "service" }); },
-    delPath: function (row) { return "/services/" + encodeURIComponent(row.id); },
-  },
   approvals: {
     title: "Approval policies", noun: ["approval policy", "approval policies"], createLabel: "+ Policy",
     list: function (apiFetch, signal) {
@@ -671,7 +635,7 @@ var NV_PLAT_PAGES = {
       };
     },
     // uiv2 Wave 3 routing fix (item 0, approved): thread row.id through
-    // like every sibling entity (services et al.) - the "approvals"
+    // like every sibling entity - the "approvals"
     // overlay now dispatches on the id slot itself (nv-overlays.jsx),
     // landing on AP_PolicyDetail's edit-mode AP_NewPolicyModal instead
     // of the generic records sheet. "new" mirrors AgentsPage's own
@@ -904,7 +868,7 @@ function NV_PlatNav() {
 }
 
 // Hosts of the create dialogs the entity pages already own (toolsets.jsx,
-// triggers.jsx, services.jsx): the dialog is that page's form, unchanged; the Platform page
+// triggers.jsx): the dialog is that page's form, unchanged; the Platform page
 // only decides what happens when it closes or creates a row (NV_createdRow).
 function NV_ToolsetCreateHost(props) {
   var Dialog = window.TS_NewToolsetModal;
@@ -926,15 +890,6 @@ function NV_TriggerCreateHost(props) {
   return <Dialog onClose={props.onClose} onCreated={props.onCreated} />;
 }
 
-function NV_ServiceCreateHost(props) {
-  var Dialog = window.SV_ServiceModal;
-  return <Dialog onClose={props.onClose} onSaved={props.onCreated} />;
-}
-
-// The collection dialog confirms itself ("Collection created") only through
-// the pushToast it is given. The just-created cache is primed BEFORE the row is
-// handed on: the detail overlay can open on a list that does not have it yet
-// (knowledge.jsx, KN_rememberJustCreated).
 function NV_CollectionCreateHost(props) {
   var Dialog = window.KN_NewCollectionModal;
   return (
@@ -1609,14 +1564,6 @@ function NV_PlatListPage(props) {
             onCreated={function (row) {
               setModal(null);
               NV_createdRow(con, function () { res.refetch(); }, "triggers", row);
-            }} />
-        ) : null}
-        {modal && modal.kind === "service" ? (
-          <NV_ServiceCreateHost
-            onClose={function () { setModal(null); }}
-            onCreated={function (row) {
-              setModal(null);
-              NV_createdRow(con, function () { res.refetch(); }, "services", row);
             }} />
         ) : null}
         {modal && modal.kind === "collection" ? (

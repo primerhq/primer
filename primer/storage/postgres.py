@@ -737,10 +737,6 @@ _HOT_FIELD_INDEXES: dict[str, list[tuple[str, bool, str]]] = {
     "apitoken": [
         ("token_hash_uniq", True, "((data->>'token_hash'))"),
     ],
-    "service": [
-        # The name is the /svc/{name}/ URL (GS-9); tolerant of rows that already share one, like the others in _DUP_TOLERANT_UNIQUE_INDEX_NAMES.
-        ("name_uniq", True, "((data->>'name'))"),
-    ],
     "user": [
         # Two concurrent creates of one name (GS-20); created only when no duplicates exist (see _DUP_TOLERANT_UNIQUE_INDEX_NAMES).
         ("username_uniq", True, "((data->>'username'))"),
@@ -887,30 +883,22 @@ _HOT_FIELD_INDEXES: dict[str, list[tuple[str, bool, str]]] = {
     "workspacetemplate": [
         ("access_members", False, "USING GIN ((data->'access'->'members'))"),
     ],
-    "serviceversion": [
-        # KN-19j: two concurrent publishes compute the same next number
-        # from the same read; the unique (service_id, version) makes the
-        # loser's create a ConflictError, which primer/service/publish.py
-        # retries on the freshly read next number.
-        ("service_version_uniq", True, "((data->>'service_id'), (data->>'version'))"),
-    ],
 }
 
 
-# The hot-field indexes created over possibly-dirty rows (KN-19j, GS-20): a
-# pre-fix database can already hold duplicate (service_id, version) pairs or
-# duplicate usernames -- the races the indexes exist to stop -- and CREATE
-# UNIQUE INDEX over them would fail inside _ensure_table and break every
-# later read and write of the table. Their creation runs under a savepoint
-# that tolerates the unique violation (log and continue without the index,
-# for an admin to resolve); every other hot-field index keeps raising.
+# The hot-field index created over possibly-dirty rows (GS-20): a pre-fix
+# database can already hold duplicate usernames -- the race the index exists
+# to stop -- and CREATE UNIQUE INDEX over them would fail inside _ensure_table
+# and break every later read and write of the table. Its creation runs under
+# a savepoint that tolerates the unique violation (log and continue without
+# the index, for an admin to resolve); every other hot-field index keeps raising.
 # A hot index missing from a table that already exists is built off the request path (finding 3.4) with its own long timeout,
 # not the pool's 30 s command timeout, and a failed build is retried after these delays.
 _INDEX_BUILD_TIMEOUT = 3600.0
 _INDEX_BUILD_SLOTS = 2
 _INDEX_RETRY_BACKOFF = (30.0, 120.0, 600.0, 1800.0)
 
-_DUP_TOLERANT_UNIQUE_INDEX_NAMES = ("serviceversion_service_version_uniq", "user_username_uniq", "service_name_uniq")
+_DUP_TOLERANT_UNIQUE_INDEX_NAMES = ("user_username_uniq",)
 
 
 # Trigram indexes for the console's `?q=` search (an ILIKE '%q%' over each field; a btree cannot serve a leading wildcard). table -> the
@@ -918,7 +906,6 @@ _DUP_TOLERANT_UNIQUE_INDEX_NAMES = ("serviceversion_service_version_uniq", "user
 # skipped with ONE log line and the search stays a scan. They are never part of the table's transaction and never fail a boot.
 _TRIGRAM_FIELDS: dict[str, tuple[str, ...]] = {
     "modelprofile": ("id", "description", "model_name"),
-    "service": ("id", "name", "description"),
     "agent": ("id", "description"),
     "graph": ("id", "description"),
 }
@@ -1043,7 +1030,7 @@ class PostgresStorage(Storage[ModelT]):
                         if name in _DUP_TOLERANT_UNIQUE_INDEX_NAMES:
                             # A failed statement aborts the whole
                             # Postgres transaction, so this one index
-                            # (possibly dirty rows, KN-19j) runs under a
+                            # (possibly dirty rows, GS-20) runs under a
                             # savepoint; the others keep raising.
                             await self._create_dup_tolerant_index(conn, ddl)
                         else:
@@ -1156,7 +1143,7 @@ class PostgresStorage(Storage[ModelT]):
             msg = f"could not create the unique index {name} on {self._qualified}: duplicate rows already exist"
             if name not in _DUP_TOLERANT_UNIQUE_INDEX_NAMES:
                 raise ProviderError(f"{msg}; resolve them and restart", cause=exc) from exc
-            logger.warning("%s; continuing without it until an admin resolves them (KN-19j, GS-20)", msg)
+            logger.warning("%s; continuing without it until an admin resolves them (GS-20)", msg)
 
     async def _maintain_indexes(self) -> None:
         """Bring a pre-existing table's non-unique indexes up to date in the background, retrying with backoff until done."""
@@ -1214,14 +1201,14 @@ class PostgresStorage(Storage[ModelT]):
             logger.warning("could not create the trigram indexes of %s", self._qualified, exc_info=True)
 
     async def _create_dup_tolerant_index(self, conn: Any, ddl: str) -> None:
-        """Create a duplicate-tolerant unique index (serviceversion, user) over possibly-dirty rows.
+        """Create a duplicate-tolerant unique index (user) over possibly-dirty rows.
 
-        Pre-fix databases hold duplicate (service_id, version) pairs --
-        the race the index exists to stop (KN-19j) -- and CREATE UNIQUE
-        INDEX over them fails. A failed statement aborts the whole
-        Postgres transaction, so the index runs under a SAVEPOINT: on a
-        unique violation roll back to it, warn once, and continue
-        without the index (the enclosing commit releases the savepoint).
+        Pre-fix databases hold duplicate usernames -- the race the index
+        exists to stop (GS-20) -- and CREATE UNIQUE INDEX over them fails.
+        A failed statement aborts the whole Postgres transaction, so the
+        index runs under a SAVEPOINT: on a unique violation roll back to it,
+        warn once, and continue without the index (the enclosing commit
+        releases the savepoint).
         """
         await conn.execute("SAVEPOINT tolerant_unique_index")
         try:
@@ -1232,7 +1219,7 @@ class PostgresStorage(Storage[ModelT]):
             )
             logger.warning(
                 "could not create the unique index in %r: duplicate rows already "
-                "exist; continuing without it until an admin resolves them (KN-19j, GS-20)",
+                "exist; continuing without it until an admin resolves them (GS-20)",
                 ddl,
             )
 

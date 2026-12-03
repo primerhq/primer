@@ -2,7 +2,7 @@
 
 ``<Btn disabled={busy || !name.trim() || ...}>`` turned the focused "Create" natively disabled the moment Enter was pressed, and Chromium moves the focus of a disabled control to ``<body>``: the keyboard user
 lost their place in the dialog and the next Tab began at the top of the page behind the scrim. The button is ``aria-disabled`` and ``aria-busy`` now (``Btn busy``): it keeps the focus, a second Enter sends
-nothing, and Tab stays in the dialog. The New service dialog stands for the create/edit forms converted in this PR (it needs no other entity); the POST is held by the test, so it does not race the server.
+nothing, and Tab stays in the dialog. The Create user dialog stands for the create/edit forms converted in this PR (it needs no other entity); the POST is held by the test, so it does not race the server.
 """
 
 from __future__ import annotations
@@ -20,36 +20,28 @@ _WHERE = """() => {
 }"""
 
 
-def _delete_services_named(base_url: str, name: str) -> None:
-    with httpx.Client(base_url=base_url, timeout=30.0) as client:
-        for row in client.get("/v1/services", params={"limit": 200}).json().get("items", []):
-            if row.get("name") == name:
-                client.delete(f"/v1/services/{row['id']}")
-
-
 @pytest.mark.ui_e2e
 def test_the_focused_create_button_keeps_the_focus_while_the_post_is_out(page: Page, base_url: str, console_url: str, unique_suffix: str) -> None:
-    name = f"busy-{unique_suffix}"
+    username = f"busy-{unique_suffix}"
     held: list = []
-    page.route("**/v1/services", lambda route: held.append(route) if route.request.method == "POST" else route.continue_())
+    page.route("**/v1/admin/users", lambda route: held.append(route) if route.request.method == "POST" else route.continue_())
     try:
         expect(page.get_by_test_id("nv-root")).to_be_visible(timeout=20_000)
-        open_view(page, console_url, default_wid(console_url), "platform:services")
-        expect(page.get_by_test_id("nv-plat-page:services")).to_be_visible(timeout=20_000)
-        page.get_by_test_id("nv-plat-create").click()
-        expect(page.locator(".modal-overlay")).to_contain_text("New service", timeout=10_000)
-        page.get_by_test_id("service-name-input").fill(name)
-        page.get_by_test_id("service-description-input").fill(f"busy journey {unique_suffix}")
-        save = page.get_by_test_id("service-save-btn")
+        open_view(page, console_url, default_wid(console_url), "system:users")
+        page.get_by_test_id("create-user-btn").click()
+        expect(page.locator(".modal-overlay")).to_contain_text("Create user", timeout=10_000)
+        page.get_by_label("Username").fill(username)
+        page.get_by_label("Password").fill(f"busy-{unique_suffix}-pw")
+        save = page.get_by_test_id("create-user-submit")
         expect(save).to_be_enabled(timeout=5_000)
         save.focus()
         page.keyboard.press("Enter")
-        page.wait_for_function("() => { const b = document.querySelector('[data-testid=service-save-btn]'); return b && (b.disabled || b.getAttribute('aria-busy') === 'true'); }", timeout=5_000)
+        page.wait_for_function("() => { const b = document.querySelector('[data-testid=create-user-submit]'); return b && (b.disabled || b.getAttribute('aria-busy') === 'true'); }", timeout=5_000)
         page.wait_for_timeout(400)                                      # Chromium hands the focus of a disabled control to <body> within about 50 ms
         state = page.evaluate(_WHERE)
         assert len(held) == 1, f"the POST was sent {len(held)} times"
         assert state["inside"] and not state["body"], f"the focus left the dialog when the request went out: {state}"
-        assert state["testid"] == "service-save-btn" and state["busy"] == "true" and not state["disabled"], f"the focused button is not the busy Create: {state}"
+        assert state["testid"] == "create-user-submit" and state["busy"] == "true" and not state["disabled"], f"the focused button is not the busy Create: {state}"
 
         page.keyboard.press("Enter")                                    # a second Enter on a busy button sends nothing
         page.wait_for_timeout(300)
@@ -64,4 +56,7 @@ def test_the_focused_create_button_keeps_the_focus_while_the_post_is_out(page: P
             route.continue_()
         page.wait_for_timeout(300)
         page.unroute_all(behavior="ignoreErrors")
-        _delete_services_named(base_url, name)
+        with httpx.Client(base_url=base_url, timeout=30.0) as client:
+            for row in client.get("/v1/admin/users", params={"limit": 200}).json().get("items", []):
+                if row.get("username") == username:
+                    client.delete(f"/v1/admin/users/{row['id']}")

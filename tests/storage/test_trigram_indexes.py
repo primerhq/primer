@@ -11,12 +11,11 @@ import pytest
 import primer.storage.postgres as pg
 from primer.model.agent import Agent
 from primer.model.model_profile import ModelProfile
-from primer.model.service import Service
 from primer.storage._predicate import _render_field_expr
 
 
 def test_each_index_is_on_the_expression_the_ilike_predicate_renders():
-    for model, table in ((ModelProfile, "modelprofile"), (Service, "service"), (Agent, "agent")):
+    for model, table in ((ModelProfile, "modelprofile"), (Agent, "agent")):
         for field in pg._TRIGRAM_FIELDS[table]:
             ddl = pg._trigram_index_ddl(table, '"s"."t"', field)
             assert f"(({_render_field_expr(model, field)}) gin_trgm_ops)" in ddl and "IF NOT EXISTS" in ddl and "CONCURRENTLY" not in ddl

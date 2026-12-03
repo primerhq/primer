@@ -59,7 +59,6 @@ LEGACY_FORMS: dict[str, list[Form]] = {
     "toolsets": [Form("New toolset", MODAL)],
     "approvals": [],
     "harnesses": [Form("Register harness", MODAL)],
-    "services": [Form("New service", MODAL)],
     "workspaces/providers": [_register()],
     "channels": [Form("New channel", MODAL)],          # enabled only while a channel provider exists: the sweep seeds one
     "channels/rules": [Form("New rule", MODAL)],        # its toolbar draws only while a channel provider exists
@@ -85,7 +84,6 @@ LEGACY_TITLES: dict[str, str] = {
     "toolsets": "Toolsets",
     "approvals": "Approvals",
     "harnesses": "Harnesses",
-    "services": "Services",
     "workspaces/providers": "Providers",
     "channels": "Channels",
     "channels/rules": "Channel rules",
@@ -124,7 +122,6 @@ PLATFORM_FORMS: dict[str, list[Form]] = {
     "triggers": [Form("+ Trigger", MODAL)],
     "channels": [Form("+ Channel", MODAL)],
     "harnesses": [Form("+ Harness", MODAL), Form("Build outbound", MODAL)],
-    "services": [Form("+ Service", MODAL)],
     "approvals": [Form("+ Policy", MODAL)],
     "web": [Form("+ Fetcher", MODAL)],                 # the Web page (Plan 04): "+ Fetcher" opens the Register overlay locked to Web Fetch
 }
@@ -243,8 +240,6 @@ FLOORS: dict[str, int] = {
     "overlay-page approvals": 0,                        # a list page whose body, on a fresh install, is its empty state with no control in it (the policies are created on the Platform view)
     "overlay-page harnesses": 3,
     "overlay-page harnesses / Register harness": 3,
-    "overlay-page services": 1,
-    "overlay-page services / New service": 1,
     "overlay-page workspaces/providers": 2,
     "overlay-page workspaces/providers / + Register": 3,
     "overlay-page channels": 1,
@@ -297,8 +292,6 @@ FLOORS: dict[str, int] = {
     "platform-view harnesses": 1,
     "platform-view harnesses / + Harness": 3,
     "platform-view harnesses / Build outbound": 3,
-    "platform-view services": 1,
-    "platform-view services / + Service": 1,
     "platform-view approvals": 5,
     "platform-view approvals / + Policy": 8,
     "platform-view web": 4,                             # not measured by a run yet: about half of the eight a fresh install draws (two Mode switches of two buttons, two default

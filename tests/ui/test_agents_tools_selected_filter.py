@@ -10,7 +10,7 @@ shared tool picker component here first" per the synthesis doc), so
 every assertion here now reads that file instead. The behavior itself
 is unchanged, just relocated + renamed to a controlled-component
 contract (`selected`/`onChange` props instead of agent-specific state
-names) so graphs/policies/services/the MCP allowlist can adopt it later.
+names) so graphs/policies/the MCP allowlist can adopt it later.
 
 Static-source checks only (the tests/ui suite convention — no DOM/browser
 harness; see test_studio_activity.py's docstring for the rationale).

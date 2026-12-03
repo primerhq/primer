@@ -317,11 +317,9 @@ A release that adds a non-unique index to a large table therefore no longer
 makes every request retry the build and fail: the table keeps working while the
 index builds. The scalar and compound entries cover:
 
-- bearer auth (`apitoken.token_hash`, UNIQUE), services (`service.name`,
-  UNIQUE), usernames (`user.username`, UNIQUE), artifact locations
-  (`artifactlocation.provider_id`), user identities (`provider_id` plus
-  `subject`, UNIQUE, and `user_id`), and service-version publishing
-  (`service_id` plus `version`, UNIQUE);
+- bearer auth (`apitoken.token_hash`, UNIQUE), usernames (`user.username`,
+  UNIQUE), artifact locations (`artifactlocation.provider_id`), and user
+  identities (`provider_id` plus `subject`, UNIQUE, and `user_id`);
 - session recovery, claiming and lists (`status`, `workspace_id`,
   `parent_session_id`, `last_worker_id`, the binding agent/graph ids,
   `turn_status`, `parked_status`, and the default `created_at DESC, id`
@@ -346,13 +344,12 @@ the sixteen sharing-bearing tables: `agent`, `workspace`, `collection`,
 the seven infrastructure tables (`modelprofile` plus the LLM, embedding,
 cross-encoder, semantic-search, workspace and channel providers).
 
-The three UNIQUE indexes that may meet dirty legacy rows
-(`serviceversion_service_version_uniq`, `user_username_uniq`, and
-`service_name_uniq`) are created under a savepoint; SQLite lists the same
-three in `_DUP_TOLERANT_UNIQUE_INDEXES`. A database that already holds a
+The one UNIQUE index that may meet dirty legacy rows
+(`user_username_uniq`) is created under a savepoint; SQLite lists the same
+one in `_DUP_TOLERANT_UNIQUE_INDEXES`. A database that already holds a
 duplicate boots, logs a warning and runs without that index until an admin
 repairs the rows and the process restarts. Beside those, `_TRIGRAM_FIELDS`
-gives `modelprofile`, `service`, `agent` and `graph` a `pg_trgm` GIN over the
+gives `modelprofile`, `agent` and `graph` a `pg_trgm` GIN over the
 exact `ILIKE '%...%'` expression their router `?q=` search renders. A role
 that may not create the extension gets one log line and the search stays a
 scan; these indexes never fail a boot.
@@ -582,8 +579,9 @@ serial SQLite/fake checks alone do not establish PostgreSQL acceptance.
 
 ### Workspace publisher approval migration
 
-`m035_workspace_publish_gate.py` creates the missing `system::publish_service`
-policy with required approval and admin-only approvers. It is a forward migration;
+`m035_workspace_publish_gate.py` creates the missing `publish_service` tool approval
+policy with required approval and admin-only approvers (a tool of the removed
+services feature; the row is inert data now that the tool is gone). It is a forward migration;
 M016's frozen table and text are unchanged. Existing policies under any id and
 `system` or `_system`, including disabled or custom operator choices, remain
 untouched. The canonical policy ID is the same as the fresh-install seed. A

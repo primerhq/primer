@@ -6,7 +6,7 @@ from primer.workspace.runtime.protocol import (
 
 def test_op_names_complete():
     expected = {"hello", "health", "read_file", "write_file", "append_line",
-                "list_dir", "stat", "delete", "archive", "capture_service_bundle",
+                "list_dir", "stat", "delete", "archive",
                 "exec", "exec_cancel", "watch_start", "watch_cancel",
                 "events_subscribe",
                 "state_commit", "state_read", "state_history", "state_show_commit",

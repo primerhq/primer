@@ -41,7 +41,7 @@ Each is a self-contained management surface, opened over the shell and
 addressable in the URL. Names are the registry keys:
 
 `providers`, `collections`, `agents`, `graphs`, `triggers`, `toolsets`,
-`approvals`, `harnesses`, `services`,
+`approvals`, `harnesses`,
 `channels`, `workspaces`, `new-session`, `new-workspace`,
 `internal-collections`, `activity`.
 

@@ -40,7 +40,7 @@ flowchart TD
     wfetch[web_fetch]
     wsearch[web_search]
 
-    runtime["runtime component - 23 subpackages, one strongly connected<br/>import cycle: access, agent, artifact, bootstrap, bus, canvas,<br/>channel, claim, coordinator, events, graph, harness, knowledge,<br/>memory, model_profile, service, session, storage, tap, toolset,<br/>trigger, worker, workspace"]
+    runtime["runtime component - 22 subpackages, one strongly connected<br/>import cycle: access, agent, artifact, bootstrap, bus, canvas,<br/>channel, claim, coordinator, events, graph, harness, knowledge,<br/>memory, model_profile, session, storage, tap, toolset,<br/>trigger, worker, workspace"]
 
     sched[scheduler]
     vec[vector]
@@ -188,9 +188,7 @@ refactor plan - breaking the cycle is real work and is not recorded here):
 - [web-search](subsystems/web-search.md) - live web retrieval for agents: the search
   provider entity and registry, the active-config singleton with its fallback chain,
   and the `web` MCP toolset agents call.
-- [artifact-storage](subsystems/artifact-storage.md) - where message media and service bundle
-  files are kept: the database, filesystem and S3 backends, the active store new files go
-  to, and the per-artifact record that keeps older files readable after a switch.
+- [artifact-storage](subsystems/artifact-storage.md) - where message media is kept: the database, filesystem and S3 backends, the active store new files go to, and the per-artifact record that keeps older files readable after a switch.
 - [triggers](subsystems/triggers.md) - "do something later, or on a schedule" as a
   first-class primitive: a fire source plus delivery subscriptions, riding the claim
   engine for timing and the park machinery for `subscribe_to_trigger`.
@@ -203,9 +201,6 @@ refactor plan - breaking the cycle is real work and is not recorded here):
 - [mcp-oauth](subsystems/mcp-oauth.md) - the shared, admin-owned OAuth sign-in for
   outbound MCP toolsets, including encrypted persistence, cross-pod refresh, REST
   routes, and agent-visible status.
-- [services](subsystems/services.md) - versioned web apps: immutable bundles published
-  through REST and served at /svc/{name}/ by any API replica, with bundle python executing
-  per-request in the python-runner sandbox.
 - [external-tools](subsystems/external-tools.md) - invoker-supplied tool calls: an
   API caller attaches tool definitions to an invocation, the model calls them, the
   turn parks, and the caller resumes it with the result through the same

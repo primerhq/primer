@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 import uuid as _uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -62,13 +61,9 @@ logger = logging.getLogger(__name__)
 
 
 def _make_lifespan(config: AppConfig):
-    # Only the full API route graph is authoritative for the shared wiki.
-    # Capture the serving-only selection alongside create_app's route mount;
-    # a later environment change must not change that graph's authority.
-    seed_system_collection = (
-        config.runtime_mode != RuntimeMode.WORKER
-        and os.environ.get("PRIMER_SERVE_ONLY") != "1"
-    )
+    # Only the full API route graph is authoritative for the shared wiki: a
+    # worker's reduced surface must not publish or republish it.
+    seed_system_collection = config.runtime_mode != RuntimeMode.WORKER
 
     @asynccontextmanager
     async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -76,13 +71,12 @@ def _make_lifespan(config: AppConfig):
         from primer.common.hardening import make_non_dumpable
         from primer.toolset.python_runner.runners import detect_local_isolation, warn_if_unconfined
         make_non_dumpable()
-        from primer.service.gateway import configure_limits
-        configure_limits(global_cap=config.limits.gateway_max_concurrent, per_service_cap=config.limits.gateway_max_per_service)
         warn_if_unconfined(detect_local_isolation())
 
         # --- Observability wiring ----------------------------------------
-        # Import tracing here; start its owners only after critical publisher
-        # storage preflight succeeds, so refusal cannot leak exporter threads.
+        # Import tracing here; start its owners only after storage
+        # initialisation succeeds, so a refused boot cannot leak exporter
+        # threads.
         from primer.observability import tracing as _tracing
 
         # Outbound request guard: the operator's internal-target allowlist
@@ -114,23 +108,16 @@ def _make_lifespan(config: AppConfig):
         # single-module patch seam after the app.py split.
         from primer.api import app as _app_facade
         storage_provider = _app_facade._build_storage_provider(config)
-        # Establish the publisher gate before tracing workers, secret providers,
-        # schedulers, listeners or channel owners exist. Baseline schema alone
-        # is not proof of approval seeding. A refused preflight owns only storage.
+        await storage_provider.initialize()
+        # Content and event schemas, then the ordered data migrations
+        # (``primer init`` runs the same preamble). Runs BEFORE auto-bootstrap
+        # so a migration never has to reason about whether a reserved row
+        # exists yet: it only ever transforms rows that were already there. A
+        # fresh install baselines straight to LATEST_VERSION instead of
+        # running the chain against an empty database.
         from primer.storage.migrations import prepare_storage
-        from primer.bootstrap.seed import ensure_workspace_publisher_policy, require_workspace_publisher_policy
 
-        try:
-            await storage_provider.initialize()
-            await prepare_storage(storage_provider)
-            await ensure_workspace_publisher_policy(storage_provider)
-            await require_workspace_publisher_policy(storage_provider)
-        except BaseException:
-            try:
-                await storage_provider.aclose()
-            except Exception:
-                logger.exception("publisher preflight storage cleanup failed")
-            raise
+        await prepare_storage(storage_provider)
 
         _tracing.setup(config.observability)
         if config.observability.enabled:

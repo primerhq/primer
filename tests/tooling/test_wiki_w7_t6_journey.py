@@ -85,19 +85,13 @@ def valid_evidence():
             {"kind": "begin", "id": "begin"}, {"kind": "agent", "id": "answer", "agent_id": agent.id}, {"kind": "end", "id": "end"}], edges=[
             {"kind": "static", "from_node": "begin", "to_node": "answer"}, {"kind": "static", "from_node": "answer", "to_node": "end"}])
         trace["entities_" + version] = {"agent": agent.model_dump(mode="json"), "graph": graph.model_dump(mode="json")}
-    versions, contents = [{"id": "v1"}, {"id": "v2"}], ["DB bytes", "FS bytes"]
     active = {"provider_id": "store", "provider": "filesystem"}
-    def digest(value):
-        import hashlib
-        return hashlib.sha256(value.encode()).hexdigest()
     trace["artifact"] = {"original": original, "restored": original, "default_before": default_provider, "default_after": copy.deepcopy(default_provider),
-        "created": provider, "probe": {"ok": True}, "active": active, "missing_selection": {"ok": False}, "versions": versions, "contents": contents,
-        "reads": [{"version": versions[i], "http": 200, "content": contents[i], "sha256": digest(contents[i])} for i in (1, 0)],
-        "stored_sha256": digest(contents[1]), "old_on_fs": {"http": 200, "content": contents[0], "active": active},
+        "created": provider, "probe": {"ok": True}, "active": active, "missing_selection": {"ok": False},
         "blocked_active": {"extensions": {"error": "cascade_blocked"}},
         "blocked_held": {"extensions": {"error": "artifact_provider_holds_artifacts", "count": 1}},
         "blocked_move": {"extensions": {"error": "artifact_provider_holds_artifacts", "count": 1}},
-        "moved_root_exists": False, "service_delete": 204, "blobs_after": [], "provider_deleted": {"deleted": True, "id": "store"}, "provider_missing": {"ok": False}}
+        "moved_root_exists": False, "blobs_after": [], "provider_deleted": {"deleted": True, "id": "store"}, "provider_missing": {"ok": False}}
     def call(scoped, args, value):
         trace["calls"].append({"actor": "runner", "scoped_id": scoped, "arguments": args, "envelope": {"ok": True, "output": json.dumps(value)}})
     for page in journey.PAGES:call("system__wiki_read", {"path": page}, trace["wiki"][page])
@@ -138,8 +132,7 @@ def valid_evidence():
     (("entities_v2", "agent", "harness_id"), "another"), (("uninstalled", "agent"), 200),
     (("uninstalled", "list", "items"), [{"id": "hns"}]), (("calls", 0, "envelope", "ok"), True),
     (("artifact", "restored", "provider_id"), "store"), (("artifact", "probe", "ok"), False),
-    (("artifact", "old_on_fs", "content"), "wrong"), (("artifact", "reads", 0, "content"), "wrong"),
-    (("artifact", "stored_sha256"), "wrong"), (("artifact", "blocked_held", "extensions", "count"), 0),
+    (("artifact", "blocked_held", "extensions", "count"), 0),
     (("artifact", "moved_root_exists"), True), (("artifact", "blobs_after"), ["leftover"]),
     (("artifact", "default_after", "provider"), "filesystem"), (("default", "after", "access"), {"owners": ["approver"]}),
     (("default", "directory_exists"), False),

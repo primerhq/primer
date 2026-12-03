@@ -23,9 +23,9 @@ to function at all, so it repairs on every boot. Neither reads the other's state
 See [bootstrap-operator](../subsystems/bootstrap-operator.md) for that half.
 
 The system-collection step requires a complete API tool catalog. Full `api` and
-`api+worker` processes run it; worker-only and `PRIMER_SERVE_ONLY=1` processes
-retain the other ensure steps but leave the shared wiki and live map unchanged.
-Their reduced public routes produce a partial generated catalog, which must not
+`api+worker` processes run it; worker-only processes retain the other ensure
+steps but leave the shared wiki and live map unchanged. Their reduced public
+routes produce a partial generated catalog, which must not
 replace or prune the full API's pages or claim its wiki stamp. Explicit setup
 seeding retains the normal full-API behavior and stamp/degraded-build guards.
 

@@ -90,7 +90,6 @@
     "toolsets",
     "approvals",
     "harnesses",
-    "services",
     "channels",
     "workspaces",
     "new-session",
@@ -112,7 +111,6 @@
       "triggers",
       "channels",
       "harnesses",
-      "services",
       "approvals"
     ],
     "system": [

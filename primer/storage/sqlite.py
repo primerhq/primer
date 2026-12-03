@@ -178,10 +178,6 @@ _SQLITE_HOT_FIELD_INDEXES: dict[str, list[tuple[str, bool, str]]] = {
         ),
         ("user_id", False, "(json_extract(data,'$.user_id'))"),
     ],
-    "service": [
-        # Mirrors the postgres entry (GS-9): the name is the /svc URL; created only when no duplicate name exists.
-        ("name_uniq", True, "(json_extract(data,'$.name'))"),
-    ],
     "user": [
         # Mirrors the postgres entry (GS-20); created only when no duplicate username exists.
         ("username_uniq", True, "(json_extract(data,'$.username'))"),
@@ -206,28 +202,16 @@ _SQLITE_HOT_FIELD_INDEXES: dict[str, list[tuple[str, bool, str]]] = {
             "json_extract(data,'$.gate_occurrence_token'))",
         ),
     ],
-    "serviceversion": [
-        # Mirrors the postgres entry (KN-19j): two concurrent publishes
-        # compute the same next number from the same read; the unique
-        # (service_id, version) makes the loser's create a ConflictError.
-        (
-            "service_version_uniq",
-            True,
-            "(json_extract(data,'$.service_id'), json_extract(data,'$.version'))",
-        ),
-    ],
 }
 
 
 # The one hot-field index that may be created over pre-existing
-# conflicting rows (KN-19j): a pre-fix database can already hold
-# duplicate (service_id, version) pairs -- the race the index exists to
-# stop -- and CREATE UNIQUE INDEX over them would fail inside
-# _ensure_table and break every later ServiceVersion read and write.
-# Tolerate the violation for this (table, suffix) pair only (log and
-# continue without the index); every other hot-field index keeps
-# raising.
-_DUP_TOLERANT_UNIQUE_INDEXES = (("serviceversion", "service_version_uniq"), ("user", "username_uniq"), ("service", "name_uniq"))
+# conflicting rows (GS-20): a pre-fix database can already hold duplicate
+# usernames -- the race the index exists to stop -- and CREATE UNIQUE INDEX
+# over them would fail inside _ensure_table and break every later user read
+# and write. Tolerate the violation for this (table, suffix) pair only (log
+# and continue without the index); every other hot-field index keeps raising.
+_DUP_TOLERANT_UNIQUE_INDEXES = (("user", "username_uniq"),)
 
 
 def _table_name_for(model_class: type[BaseModel]) -> str:
@@ -951,15 +935,14 @@ class SqliteStorage(Storage[ModelT]):
                         if (self._table, suffix) not in _DUP_TOLERANT_UNIQUE_INDEXES:
                             raise
                         # A pre-fix database already holds duplicate
-                        # (service_id, version) rows (KN-19j): skip this
-                        # index. The failed CREATE does not abort the
-                        # open transaction, so the table DDL still
-                        # commits and reads work without the index.
+                        # usernames (GS-20): skip this index. The failed
+                        # CREATE does not abort the open transaction, so the
+                        # table DDL still commits and reads work without the
+                        # index.
                         logger.warning(
                             "could not create unique index %s_%s: "
                             "duplicate rows already exist; continuing "
-                            "without it until an admin resolves them "
-                            "(KN-19j, GS-20)",
+                            "without it until an admin resolves them (GS-20)",
                             self._table, suffix,
                         )
                 if should_commit:

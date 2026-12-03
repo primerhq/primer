@@ -1,8 +1,8 @@
-"""Deleting a collection or a service from its Platform card says what goes with it (ADM-31 of the 2026-10-08 admin review).
+"""Deleting a collection or a trigger from its Platform card says what goes with it (ADM-31 of the 2026-10-08 admin review).
 
 Every card asked the same "Permanently delete <id>? Referenced entities refuse deletion." even for entities that hold data. The unit tests
 (``tests/ui/test_platform_delete_confirm.py``) run the prompt text through MiniRacer; these journeys drive the real card on the real server with a throwaway
-collection and a throwaway service, read the dialog, confirm, and check the row is gone from the card grid and from the API.
+collection and a throwaway trigger, read the dialog, confirm, and check the row is gone from the card grid and from the API.
 """
 
 from __future__ import annotations
@@ -65,34 +65,37 @@ def test_a_collection_card_says_its_documents_and_index_go_with_it_and_confirmin
                 pass
 
 
-def test_a_service_card_names_the_service_and_its_url_not_its_generated_id(page, base_url: str, console_url: str, unique_suffix: str) -> None:
-    name = f"del-{unique_suffix}"
+def test_a_trigger_card_says_its_subscriptions_go_with_it_and_confirming_deletes_it(page, base_url: str, console_url: str, unique_suffix: str) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    suffix = f"del-{unique_suffix}"
     with httpx.Client(base_url=base_url, timeout=30.0) as c:
-        r = c.post("/v1/services", json={"name": name, "description": f"delete-consequence journey {unique_suffix}", "viewer_auth": "console"})
+        fire_at = (datetime.now(UTC) + timedelta(days=30)).isoformat()
+        r = c.post("/v1/triggers", json={"slug": suffix, "name": suffix, "description": f"delete-consequence journey {unique_suffix}", "config": {"kind": "delayed", "fire_at": fire_at}})
         assert r.status_code == 201, r.text
-        service_id = r.json()["id"]
+        trigger_id = r.json()["id"]
     try:
-        _open_filtered(page, console_url, "services", f"journey {unique_suffix}")
-        menu = page.get_by_test_id(f"pk-card-menu:{service_id}")
+        _open_filtered(page, console_url, "triggers", f"journey {unique_suffix}")
+        menu = page.get_by_test_id(f"pk-card-menu:{trigger_id}")
         expect(menu).to_be_visible(timeout=15_000)
         menu.click()
-        delete = page.get_by_test_id(f"nv-plat-delete:{service_id}")
+        delete = page.get_by_test_id(f"nv-plat-delete:{trigger_id}")
         expect(delete).to_be_visible()
         delete.click()
 
         dialog = page.locator(".modal-overlay")
-        expect(dialog).to_contain_text(f"Permanently delete {name}?", timeout=5_000)
-        expect(dialog).to_contain_text("Every version and its files")
-        expect(dialog).to_contain_text(f"/svc/{name}/ stops answering")
-        expect(dialog).not_to_contain_text(service_id)
+        expect(dialog).to_contain_text(f"Permanently delete {trigger_id}?", timeout=5_000)
+        expect(dialog).to_contain_text("Its subscriptions are deleted with it")
+        expect(dialog).to_contain_text("never be woken")
+        expect(dialog).not_to_contain_text("Referenced entities refuse deletion")
 
         dialog.get_by_role("button", name="Confirm").click()
-        expect(page.get_by_test_id(f"pk-card:{service_id}")).to_have_count(0, timeout=15_000)
+        expect(page.get_by_test_id(f"pk-card:{trigger_id}")).to_have_count(0, timeout=15_000)
         with httpx.Client(base_url=base_url, timeout=30.0) as c:
-            assert c.get(f"/v1/services/{service_id}").status_code == 404
+            assert c.get(f"/v1/triggers/{trigger_id}").status_code == 404
     finally:
         with httpx.Client(base_url=base_url, timeout=30.0) as c:
             try:
-                c.delete(f"/v1/services/{service_id}")
+                c.delete(f"/v1/triggers/{trigger_id}")
             except Exception:  # noqa: BLE001 - best-effort cleanup
                 pass

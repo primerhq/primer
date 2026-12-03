@@ -53,7 +53,6 @@ class _BodyTooLarge(HTTPException):
 # before routing, where `/files/` is still a different path from `/files` (FastAPI redirects it afterwards).
 _OVERRIDES: tuple[tuple[str, str, str], ...] = (
     ("PUT", rf"^/{API_VERSION}/workspaces/[^/]+/files/?$", "workspace_file_max_body_bytes"),
-    ("POST", rf"^/{API_VERSION}/services/[^/]+/versions/?$", "service_publish_max_body_bytes"),
 )
 
 
