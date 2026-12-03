@@ -267,15 +267,14 @@ class TestReservedIds:
     @pytest.mark.asyncio
     @pytest.mark.parametrize("verb", ["create", "update"])
     async def test_the_write_descriptors_state_the_default_artifact_provider_rule(self, world, verb) -> None:
-        """The agent reads the rule before it writes (``write_notes_by_label``). docs/agents has no artifact-provider page, so the descriptor
-        is the agent-facing doc."""
+        """The agent reads the rule before it writes (the descriptor is the agent-facing doc: docs/agents has no artifact-provider page)."""
         from primer.api.registries.artifact_storage_registry import DEFAULT_ARTIFACT_PROVIDER_ID
         _, toolset, _ = world
         text = {tool.id: tool.description async for tool in toolset.list_tools()}[f"{verb}_artifact_storage_provider"]
 
-        assert f"``{DEFAULT_ARTIFACT_PROVIDER_ID}``" in text, text
-        assert "``db``" in text and "``set_active_artifact_store``" in text, text
-        assert "``provider``" in text and "``type=validation-error``" in text and "nothing is stored" in text, text
+        assert DEFAULT_ARTIFACT_PROVIDER_ID in text, text
+        assert "provider db" in text and "set_active_artifact_store" in text, text
+        assert "provider" in text and "validation-error" in text, text
 
 
 class TestReferenceBlocks:

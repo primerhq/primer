@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, ValidationError
 from primer.artifact.active import read_active_artifact_store, set_active_artifact_store
 from primer.artifact.probe import probe_artifact_provider
 from primer.common.entity_checks import EntityCheckError
-from primer.model.chat import Tool, ToolCallResult, ToolExample
+from primer.model.chat import Tool, ToolCallResult
 from primer.model.provider import ArtifactStorageProvider
 from primer.toolset._describe import make_tool
 from primer.toolset._helpers import err, ok
@@ -59,19 +59,7 @@ def artifact_store_tools(
     test_tool = make_tool(
         id="test_artifact_storage_provider",
         toolset_id=SYSTEM_TOOLSET_ID,
-        purpose="Test a saved artifact-storage provider with a live round trip.",
-        when=(
-            "Use when validating a saved provider before selecting it. "
-            "Returns ``{ok: true}``, a failing ``step`` and redacted ``error``, "
-            "or ``type=not-found`` for an unknown id."
-        ),
         args_schema=_ArtifactProviderIdArgs.model_json_schema(),
-        examples=[
-            ToolExample(
-                args={"id": "artifact-storage-1"},
-                returns="``{ok: true}`` or a failing step and redacted error",
-            ),
-        ],
         required_role="admin",
         interruptible=False,
         preview_args=("id",),
@@ -106,28 +94,13 @@ def artifact_store_tools(
     get_tool = make_tool(
         id="get_active_artifact_store",
         toolset_id=SYSTEM_TOOLSET_ID,
-        purpose="Read the artifact store selected for new writes.",
-        when=(
-            "Use when reading which artifact store is selected for new writes, "
-            "such as before changing providers. Returns the selected provider id and backend kind."
-        ),
         args_schema=_GetActiveArtifactStoreArgs.model_json_schema(),
-        examples=[ToolExample(args={}, returns='``{provider_id: "artifact-storage-default", provider: "db"}``')],
         required_role="admin",
     )
     set_tool = make_tool(
         id="set_active_artifact_store",
         toolset_id=SYSTEM_TOOLSET_ID,
-        purpose="Probe an artifact-storage provider and select it for new writes.",
-        when=(
-            "Use when switching where new artifact bytes are written, after testing or registering the provider. "
-            "An unknown or unusable provider returns ``type=validation-error`` and the current selection is unchanged. "
-            "A provider deleted while it was being checked, or a selection someone else made meanwhile, returns ``type=conflict`` "
-            "and the current selection is unchanged. "
-            "Existing artifacts remain where they were written."
-        ),
         args_schema=_SetActiveArtifactStoreArgs.model_json_schema(),
-        examples=[ToolExample(args={"provider_id": "artifact-storage-1"}, returns="the selected provider id and backend kind")],
         required_role="admin",
         interruptible=False,
         preview_args=("provider_id",),

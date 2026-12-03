@@ -11,7 +11,7 @@ from typing import Any
 from pydantic import BaseModel, Field, ValidationError
 
 from primer.common.hf_hub import MAX_MODELS_PER_CHECK, check_hf_models
-from primer.model.chat import Tool, ToolCallResult, ToolExample
+from primer.model.chat import Tool, ToolCallResult
 from primer.toolset._describe import make_tool
 from primer.toolset._helpers import ok as _ok
 from primer.toolset._system_common import SYSTEM_TOOLSET_ID, _err_from_validation
@@ -47,23 +47,7 @@ def _check_huggingface_models_tool() -> tuple[str, tuple[Tool, ToolHandler]]:
         make_tool(
             id=name,
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose="Check that Hugging Face Hub models exist and that a token can pull them.",
-            when=(
-                "Use when you are about to register a Hugging Face embedding or cross-encoder provider and want to confirm that each model exists and that the token can "
-                "pull it. It stores nothing. It asks the Hub (or the mirror named by HF_ENDPOINT) once per model and returns ``{models: [{name, ok, status, detail}]}`` in the "
-                "order given; ``status`` is one of ok, gated, not_found, bad_token, disabled, invalid_name or error, and a model the Hub refuses is a result, not a tool error."
-            ),
             args_schema=_CheckHuggingFaceArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={"models": ["BAAI/bge-small-en-v1.5", "BAAI/bge-reranker-v2-m3"]},
-                    returns="``{models: [{name, ok, status, detail}, ...]}``, one entry per model",
-                ),
-                ToolExample(
-                    args={"models": ["org/gated-model"], "token": "hf_xxxxxxxx"},
-                    returns="``status`` is ``gated`` until the token's account has accepted the model's terms",
-                ),
-            ],
             required_role="admin",
         ),
         _handler,
@@ -120,29 +104,7 @@ def _test_embedding_provider_tool() -> tuple[str, tuple[Tool, ToolHandler]]:
         make_tool(
             id=name,
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose="Test a draft embedding provider before creating it: list the models its server offers, or check Hugging Face models on the Hub.",
-            when=(
-                "Use when you are about to create an embedding provider and want to know whether it would work. It stores nothing. ``openai`` lists the models the server "
-                "answers on ``<url>/models`` (chat models included) and ``gemini`` lists Google's embedContent models: ``{ok: true, models: [names]}``. ``huggingface`` checks "
-                "each model in ``models`` on the Hub with ``config.token``: ``{ok, models: [names that passed], checks: [{name, ok, status, detail}], error?}``. A draft that "
-                "cannot be a provider row is ``{ok: false, error: 'invalid draft: ...'}`` and an upstream failure is ``{ok: false, error}``: both are answers, not tool errors. "
-                "``id`` and ``limits`` are ignored."
-            ),
             args_schema=_DraftTestArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={"provider": "openai", "config": {"url": "http://localhost:1234/v1"}},
-                    returns="``{ok: true, models: [...]}``, the model names the server lists",
-                ),
-                ToolExample(
-                    args={"provider": "gemini", "config": {"api_key": "AIza-xxxxxxxx"}},
-                    returns="``{ok: true, models: ['gemini-embedding-001', ...]}``",
-                ),
-                ToolExample(
-                    args={"provider": "huggingface", "config": {}, "models": [{"name": "BAAI/bge-small-en-v1.5"}]},
-                    returns="``{ok, models, checks}``; ``ok`` is false, with ``error`` naming them, when a model fails the Hub check",
-                ),
-            ],
             required_role="admin",
         ),
         _test_embedding_provider_handler,
@@ -155,20 +117,7 @@ def _test_cross_encoder_provider_tool() -> tuple[str, tuple[Tool, ToolHandler]]:
         make_tool(
             id=name,
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose="Test a draft cross-encoder provider before creating it: check its Hugging Face models on the Hub.",
-            when=(
-                "Use when you are about to create a cross-encoder (reranker) provider and want to know whether each of its models exists and can be pulled with the token. "
-                "It stores nothing. Answers ``{ok, models: [names that passed], checks: [{name, ok, status, detail}], error?}``; ``ok`` is false, with ``error`` naming them, "
-                "when a model fails the Hub check. A draft with no model, or one that cannot be a provider row, is ``{ok: false, error: 'invalid draft: ...'}``: an answer, "
-                "not a tool error. ``provider`` may be left out (``huggingface`` is the only kind); ``id`` and ``limits`` are ignored."
-            ),
             args_schema=_DraftTestArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={"config": {}, "models": [{"name": "BAAI/bge-reranker-v2-m3", "max_pair_length": 512}]},
-                    returns="``{ok, models, checks}``",
-                ),
-            ],
             required_role="admin",
         ),
         _test_cross_encoder_provider_handler,

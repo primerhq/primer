@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, Field, ValidationError
 
 from primer.access.person import person_for_tool
-from primer.model.chat import Tool, ToolExample
+from primer.model.chat import Tool
 from primer.model.except_ import PrimerError
 from primer.model.model_profile import ModelProfile
 from primer.model.storage import CursorPage, OffsetPage
@@ -68,26 +68,7 @@ def model_profile_choices_tools(*, storage_provider: StorageProvider) -> dict[st
     tool = make_tool(
         id="list_model_profile_choices",
         toolset_id=SYSTEM_TOOLSET_ID,
-        purpose=(
-            "List the model profiles an agent may name, sorted by id: a page of ``{id, description, kind, context_length}``. ``kind`` is "
-            "``single`` or ``aggregated``; ``context_length`` is the stored window in tokens, null for an aggregated profile. Never "
-            "returns a profile's provider, model name, members or config."
-        ),
-        when=(
-            "Use when you are not an admin and need the id to put in an agent's ``model.profile_id`` (``create_agent``, "
-            "``update_agent``): ``list_model_profiles`` is admin-only because a profile is provider configuration. Not for reading "
-            "a profile's provider or config (an admin uses ``get_model_profile``)."
-        ),
         args_schema=_ListModelProfileChoicesArgs.model_json_schema(),
-        examples=[
-            ToolExample(
-                args={},
-                returns=(
-                    '{"kind": "offset", "offset": 0, "length": 1, "total": 1, "items": [{"id": "lp-claude--claude-sonnet-4-6", '
-                    '"description": "Claude Sonnet on the lp-claude provider", "kind": "single", "context_length": 200000}]}'
-                ),
-            ),
-        ],
         required_role="user",
     )
     return {tool.id: (tool, _handler(storage_provider))}
