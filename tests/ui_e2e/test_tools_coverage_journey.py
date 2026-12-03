@@ -39,8 +39,9 @@ def test_admin_tools_show_mapping_reference_default_policy_and_reviewed_skips(pa
         expect(_find(page, scoped)).to_contain_text("POST /v1/agents")
     skips = page.get_by_test_id("nv-plat-skips")
     expect(skips.get_by_role("heading", name="Reviewed skips")).to_be_visible()
-    expect(skips.locator("[data-testid^='nv-plat-skip:']")).to_have_count(8)
-    expect(page.get_by_test_id("nv-plat-coverage-counts")).to_contain_text("409 operations")
+    # 8 human sign-in skips plus 8 console-only skips.
+    expect(skips.locator("[data-testid^='nv-plat-skip:']")).to_have_count(16)
+    expect(page.get_by_test_id("nv-plat-coverage-counts")).to_contain_text("410 operations")
     for action in ("acknowledge", "reopen"):
         card = _find(page, f"auth__{action}_welcome")
         expect(card).to_contain_text("generated")
@@ -81,7 +82,7 @@ def test_mobile_uses_the_same_coverage_facts_and_reviewed_skips(page: Page, cons
     page.get_by_test_id("nv-mob-plat-filter").fill("internal_collections__put_config")
     row = page.get_by_test_id("nv-mob-plat-row:internal_collections__put_config")
     expect(row).to_be_visible(timeout=SLOW)
-    expect(page.get_by_test_id("nv-plat-skips").locator("[data-testid^='nv-plat-skip:']")).to_have_count(8)
+    expect(page.get_by_test_id("nv-plat-skips").locator("[data-testid^='nv-plat-skip:']")).to_have_count(16)
     row.click()
     sheet = page.get_by_test_id("nv-mob-fact-body")
     expect(sheet).to_contain_text("generated")
