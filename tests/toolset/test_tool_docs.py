@@ -63,6 +63,16 @@ KNOWN_ERROR_TYPES = frozenset({
     "route-tool-timeout",
 })
 
+# The three workspace-creation tools whose pinned provider notes (admin-only
+# fields, placement, caps, env-name rule, docker 503 rule) are what an agent
+# needs to call them correctly, so the cap bends rather than the facts: they
+# render longer than the 2000 default.
+_LONG_DOC_CAPS = {
+    "workspaces__create_workspace": 3000,
+    "workspaces__create_workspace_template": 3000,
+    "workspaces__update_workspace_template": 3000,
+}
+
 # The MCP meta tools answer with fixed in-band codes instead; those join the
 # known list for the mcp_endpoint module only.
 META_ERROR_TYPES = KNOWN_ERROR_TYPES | frozenset({
@@ -397,8 +407,9 @@ def _assert_complete(doc: ToolDoc, scoped_id: str, *, error_types: frozenset[str
     assert any(_ERROR_EXAMPLE_RE.match(ex.returns or "") for ex in doc.examples), (
         f"{scoped_id}: no example shows an error result"
     )
-    assert len(rendered) <= 2000, (
-        f"{scoped_id}: rendered description is {len(rendered)} chars (cap 2000)"
+    cap = _LONG_DOC_CAPS.get(scoped_id, 2000)
+    assert len(rendered) <= cap, (
+        f"{scoped_id}: rendered description is {len(rendered)} chars (cap {cap})"
     )
 
 
