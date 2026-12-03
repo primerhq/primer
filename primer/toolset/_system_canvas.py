@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 
 from primer.canvas.settings import read_canvas_settings, write_canvas_settings
 from primer.model.canvas import CANVAS_SETTINGS_ID, CanvasSettings
-from primer.model.chat import Tool, ToolCallResult, ToolExample
+from primer.model.chat import Tool, ToolCallResult
 from primer.toolset._describe import make_tool
 from primer.toolset._helpers import ok
 from primer.toolset._system_common import SYSTEM_TOOLSET_ID, _err_from_validation
@@ -72,34 +72,13 @@ def canvas_settings_tools(storage_provider: "StorageProvider") -> dict[str, tupl
     get_tool = make_tool(
         id="get_canvas_settings",
         toolset_id=SYSTEM_TOOLSET_ID,
-        purpose="Read the canvas settings: media policy, strict mode and limits.",
-        when=(
-            "Use when checking where session canvases may load images and audio from, whether an Html element waits for the user's "
-            "Run, whether agents have the canvas tools, or the canvas limits. Returns the stored settings, or the defaults when none "
-            "were saved."
-        ),
         args_schema=_GetCanvasSettingsArgs.model_json_schema(),
-        examples=[ToolExample(args={}, returns='``{media_policy: "any-https", strict_mode: false, max_elements: 200, ...}``')],
         required_role="admin",
     )
     update_tool = make_tool(
         id="update_canvas_settings",
         toolset_id=SYSTEM_TOOLSET_ID,
-        purpose="Change the canvas settings; fields you leave out keep their values.",
-        when=(
-            "Use when an operator asks to change where canvases load media from (``media_policy``: ``any-https``, ``allowlist`` "
-            "with ``media_allowlist`` hosts, or ``none``), strict mode, whether agents have the canvas tools, or a canvas limit. "
-            "Returns the stored settings. A value out of range, an unknown setting or a host that is not one returns "
-            "``type=validation-error`` and nothing changes."
-        ),
         args_schema=_UpdateCanvasSettingsArgs.model_json_schema(),
-        examples=[
-            ToolExample(
-                args={"media_policy": "allowlist", "media_allowlist": ["media.example.com", "*.cdn.example.com"]},
-                returns="the stored settings",
-            ),
-            ToolExample(args={"strict_mode": True}, returns="the stored settings, every other field as it was"),
-        ],
         required_role="admin",
         preview_args=tuple(name for name in CanvasSettings.model_fields if name != "id"),
     )

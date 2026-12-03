@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field, HttpUrl, ValidationError
 from primer.common.validation_errors import without_input
 from primer.common.bounded_read import ACCEPT_ENCODING, UnsupportedContentEncoding, read_capped
 from primer.common.netguard import EgressRefused
-from primer.model.chat import Tool, ToolCallResult, ToolExample
+from primer.model.chat import Tool, ToolCallResult
 from primer.model.except_ import BadRequestError, NotFoundError
 from primer.model.yield_ import ToolContext
 from primer.toolset._describe import make_tool
@@ -184,20 +184,7 @@ def make_web_search_descriptor(toolset_id: str) -> Tool:
     return make_tool(
         id="web_search",
         toolset_id=toolset_id,
-        purpose=(
-            "Search the public web and return up to ``count`` "
-            "title/url/snippet results."
-        ),
-        when=(
-            "Use when you need fact lookup, current events, or to find canonical "
-            "documentation pages. To READ a result page, use ``web_fetch`` (not "
-            "``http_request``)."
-        ),
         args_schema=WebSearchArgs.model_json_schema(),
-        examples=[
-            ToolExample(args={"query": "python 3.13 release notes"}, returns="up to 5 title/url/snippet hits"),
-            ToolExample(args={"query": "anthropic api pricing", "count": 10}, returns="up to 10 hits"),
-        ],
         required_role="user",
     )
 
@@ -206,20 +193,7 @@ def make_http_request_descriptor(toolset_id: str) -> Tool:
     return make_tool(
         id="http_request",
         toolset_id=toolset_id,
-        purpose=(
-            "Perform an HTTP request against ``url`` and return JSON with "
-            "the response status, headers, and (byte-capped) body."
-        ),
-        when=(
-            "Use when you need JSON/API endpoints, webhooks, or to inspect raw "
-            "status/headers/bytes; NOT for reading human web pages (use "
-            "``web_fetch``). The body is truncated past the configured byte cap."
-        ),
         args_schema=HttpRequestArgs.model_json_schema(),
-        examples=[
-            ToolExample(args={"url": "https://api.github.com/repos/python/cpython"}, returns="status, headers, JSON body"),
-            ToolExample(args={"url": "https://api.example.com/items", "method": "POST", "body": "{\"x\": 1}"}, returns="the POST response"),
-        ],
         required_role="user",
     )
 
@@ -228,20 +202,7 @@ def make_web_fetch_descriptor(toolset_id: str) -> Tool:
     return make_tool(
         id="web_fetch",
         toolset_id=toolset_id,
-        purpose=(
-            "Fetch a URL and return clean markdown of the page's main content "
-            "(navigation, sidebars, and scripts removed)."
-        ),
-        when=(
-            "Use when you need to READ a web page or document. For JSON/API "
-            "endpoints or to inspect raw headers/bytes, use ``http_request`` "
-            "instead. Pass ``max_chars``/``max_lines`` to bound the output."
-        ),
         args_schema=WebFetchArgs.model_json_schema(),
-        examples=[
-            ToolExample(args={"url": "https://docs.python.org/3/whatsnew/3.13.html"}, returns="clean markdown of the page"),
-            ToolExample(args={"url": "https://example.com/article", "max_chars": 4000}, returns="first ~4000 chars of clean markdown"),
-        ],
         required_role="user",
     )
 
@@ -250,25 +211,7 @@ def make_download_descriptor(toolset_id: str) -> Tool:
     return make_tool(
         id="download",
         toolset_id=toolset_id,
-        purpose="Download the file at a URL into the agent's workspace at a path.",
-        when=(
-            "Use when you need to save a remote file (dataset, asset, "
-            "release artifact) into the workspace for later processing "
-            "(workspace only). To READ a web page as text use ``web_fetch``; "
-            "to inspect raw bytes/headers use ``http_request``."
-        ),
         args_schema=DownloadArgs.model_json_schema(),
-        examples=[
-            ToolExample(
-                args={"url": "https://example.com/data.csv"},
-                returns="``{path: 'data.csv', bytes: 1234, url: '...'}``",
-                note="writes data.csv at the workspace root",
-            ),
-            ToolExample(
-                args={"url": "https://example.com/a.pdf", "path": "docs/a.pdf"},
-                returns="``{path: 'docs/a.pdf', bytes: ..., url: '...'}``",
-            ),
-        ],
         yields=False,
         requires_workspace=True,
         required_role="user",
