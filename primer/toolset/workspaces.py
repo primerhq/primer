@@ -97,6 +97,7 @@ from primer.model.workspace import (
     WorkspaceProvider,
     WorkspaceTemplate,
     WorkspaceTemplateOverrides,
+    env_uses_secret,
 )
 from primer.model.workspace_refusal import ReservedWorkspaceError, WorkspaceNotImplementedError, WorkspaceRefusedError
 from primer.model.work_priority import SessionPriorityRequest
@@ -1702,9 +1703,10 @@ def build_workspaces_toolset(
         return await resolve_default_workspace_id(storage_provider, person_for_tool(ctx))
 
     def _with_is_default(row: WorkspaceRow, default_id: str | None) -> dict[str, Any]:
-        """A served workspace row: the stored row plus ``is_default``, the response-only flag the REST rows carry (G7-09, lead ruling 5): an
-        agent finds the default workspace (prime) by it, never by its name, which is a label anyone may give any workspace."""
-        return {**row.model_dump(mode="json"), "is_default": row.id == default_id}
+        """A served workspace row: the stored row plus ``is_default`` and ``env_uses_secret``, the response-only flags the REST rows carry (G7-09,
+        lead ruling 5; fix round 1, item 2): an agent finds the default workspace (prime) by the first, never by its name, which is a label anyone
+        may give any workspace; the second says the env names a ``${secret:NAME}`` placeholder, the boundary note the console's share dialog reads."""
+        return {**row.model_dump(mode="json"), "is_default": row.id == default_id, "env_uses_secret": env_uses_secret(row)}
 
     async def _workspace_page_served(page: Any, ctx: ToolContext | None) -> dict[str, Any]:
         default_id = await _default_workspace_id(ctx)

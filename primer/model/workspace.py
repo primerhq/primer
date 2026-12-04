@@ -50,6 +50,7 @@ from pydantic import ValidationError as PydanticValidationError
 from primer.model.access import Owned, Grantable
 from primer.model.common import Describeable, Identifiable, reading_a_stored_row
 from primer.model.masked_url import MaskedUserinfoUrl
+from primer.secret.placeholders import PLACEHOLDER_RE
 
 _log = logging.getLogger(__name__)
 
@@ -1884,6 +1885,19 @@ class Workspace(Owned, Identifiable):
         return data
 
 
+def env_uses_secret(row: Workspace) -> bool:
+    """Whether the workspace's own env names a secret (spec 2.4): a ``${secret:NAME}`` placeholder in the template snapshot's env or the row's override env.
+
+    The response-only flag the REST rows and the tool rows both serve (one derivation for both doors), because the env values themselves are served
+    masked (the ``SecretStr`` JSON serializer) and a reader cannot tell a placeholder from a literal."""
+    envs: list[dict[str, SecretStr]] = []
+    if row.template_snapshot is not None:
+        envs.append(row.template_snapshot.env)
+    if row.overrides is not None:
+        envs.append(row.overrides.env)
+    return any(PLACEHOLDER_RE.search(value.get_secret_value()) for env in envs for value in env.values())
+
+
 # ===========================================================================
 # Re-exports
 # ===========================================================================
@@ -1958,6 +1972,7 @@ __all__ = [
     "WorkspaceTemplate",
     "WorkspaceTemplateBackendConfig",
     "WorkspaceTemplateOverrides",
+    "env_uses_secret",
     "validate_kubernetes_workspace_volume_identity",
     "validate_workspace_root",
 ]
