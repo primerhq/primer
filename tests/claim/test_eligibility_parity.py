@@ -250,7 +250,19 @@ async def test_sql_half_eligibility_sql_agrees_with_is_eligible_row_by_row(sqlit
                     await pg.get_storage(_MODELS[row.kind]).create(row.entity, conn=conn)
                     table = f'"{pg.schema}"."{_table_name_for(_MODELS[row.kind])}"'
                     if row.drop_key is not None:
-                        await conn.execute(f"UPDATE {table} SET data = data - $1::text WHERE id = $2", row.drop_key, row.entity.id)
+                        if "." in row.drop_key:
+                            # ``jsonb - text`` removes a TOP-LEVEL key only: for a nested path it is
+                            # a no-op and the row keeps the key, so the SQL half would test a row
+                            # that is not the row the label names. Remove the leaf inside its
+                            # parent object instead.
+                            parent, leaf = row.drop_key.split(".", 1)
+                            await conn.execute(
+                                f"UPDATE {table} SET data = jsonb_set(data, ARRAY[$1::text], "
+                                f"COALESCE(data->$1, '{{}}'::jsonb) - $2::text) WHERE id = $3",
+                                parent, leaf, row.entity.id,
+                            )
+                        else:
+                            await conn.execute(f"UPDATE {table} SET data = data - $1::text WHERE id = $2", row.drop_key, row.entity.id)
                     if row.naive_key is not None:
                         key, value = row.naive_key
                         await conn.execute(
