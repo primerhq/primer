@@ -120,6 +120,7 @@ PLATFORM_FORMS: dict[str, list[Form]] = {
     "triggers": [Form("+ Trigger", MODAL)],
     "channels": [Form("+ Channel", MODAL)],
     "approvals": [Form("+ Policy", MODAL)],
+    "secrets": [Form("+ Secret", MODAL)],                # the secrets form (secrets.jsx): a write-only value, never pre-filled
     "web": [Form("+ Fetcher", MODAL)],                 # the Web page (Plan 04): "+ Fetcher" opens the Register overlay locked to Web Fetch
 }
 
@@ -286,6 +287,8 @@ FLOORS: dict[str, int] = {
     "platform-view channels / + Channel": 2,
     "platform-view approvals": 5,
     "platform-view approvals / + Policy": 8,
+    "platform-view secrets": 1,                        # on a fresh install, the empty state's "+ Secret" button
+    "platform-view secrets / + Secret": 3,             # the create form's body: the name, the description and the value (password) inputs; the footer buttons are chrome
     "platform-view web": 4,                             # not measured by a run yet: about half of the eight a fresh install draws (two Mode switches of two buttons, two default
                                                         # selects, the Providers link, the local card's Open); the filter, the pager and "+ Fetcher" are the kit header's chrome
     "platform-view web / + Fetcher": 2,                 # not measured by a run yet: as Providers › Web Search's register form (Id, Type, API key)

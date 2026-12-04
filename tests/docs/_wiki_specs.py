@@ -185,6 +185,7 @@ PLANNED_PATHS = frozenset({
     'approvals/decision-context', 'triggers/event-security',
     'providers/speech', 'start-here/accounts-and-tokens', 'sessions/operations', 'toolsets/mcp-exposure', 'toolsets/sign-in', 'graphs/ask-a-person', 'workspaces/write-safety',
     "index",
+    "secrets",
     "agents", "agents/what-an-agent-is", "agents/create-and-edit", "agents/prompts-and-parts", "agents/tools-and-grants", "agents/invoke-an-agent", "agents/switch-and-binding", "agents/compaction", "agents/wiki-driven-agent",
     "sessions", "sessions/what-a-session-is", "sessions/start-a-session", "sessions/observe-a-session", "sessions/control-a-session", "sessions/messaging-other-sessions", "sessions/find-sessions",
     "collaboration", "collaboration/coordinator-pattern", "collaboration/other-patterns",
@@ -204,7 +205,7 @@ PLANNED_PATHS = frozenset({
     "cookbook", "cookbook/create-and-run-a-session", "cookbook/monitor-and-resume-a-parked-session", "cookbook/run-a-graph-and-collect-results", "cookbook/workspace-as-build-env", "cookbook/scheduled-summariser", "cookbook/daily-incident-digest", "cookbook/pr-reviewer-on-cron", "cookbook/event-driven-data-pipeline", "cookbook/slack-question-answerer", "cookbook/telegram-personal-assistant", "cookbook/discord-moderation-helper", "cookbook/approval-gated-deploy-bot", "cookbook/multi-agent-graph-research", "cookbook/discover-a-capability", "cookbook/internal-tool-via-mcp", "cookbook/run-a-task-through-prime",
     "start-here", "start-here/reading-this-wiki", "start-here/calling-tools", "start-here/roles-and-approvals", "start-here/errors", "start-here/the-core-kit", "start-here/user", "start-here/admin",
 })
-"""The required core page paths: ``index`` and the 115 PageSpec sources.
+"""The required core page paths: ``index`` and the 116 PageSpec sources.
 
 A spec whose path is not here fails
 ``test_planned_paths_are_slugs_and_cover_every_spec``.

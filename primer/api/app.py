@@ -190,9 +190,13 @@ def create_test_app(
     from primer.common.secret_box import SecretBox
     from primer.toolset.oauth.service import ToolsetOAuthService
 
+    # The secrets write surfaces seal with this box; the test key material matches
+    # the box the model and store tests use.
+    test_secret_box = SecretBox.from_key_material("test-encryption-key-0123456789")
+    app.state.secret_box = test_secret_box
     mcp_oauth = ToolsetOAuthService(
         storage_provider=storage_provider,
-        secret_box=SecretBox.from_key_material("test-encryption-key-0123456789"),
+        secret_box=test_secret_box,
     )
     # secret_provider omitted: this lightweight app path does not wire
     # secret-sourced file mounts (they raise a clear error if declared).
@@ -249,6 +253,7 @@ def create_test_app(
             artifact_storage_registry=_test_artifact_registry,
             channel_registry=_test_channel_registry,
             mcp_oauth=mcp_oauth,
+            secret_box=test_secret_box,
         )
     if workspaces_toolset is None:
         # The test factory builds its scheduler/event_bus/claim_engine

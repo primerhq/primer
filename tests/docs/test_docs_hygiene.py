@@ -48,6 +48,7 @@ SUBSYSTEM_DOCS = [
     "mcp-oauth",
     "model-providers",
     "speech",
+    "secrets",
     "ui-foundation",
     "ui-pages",
     "modularity",

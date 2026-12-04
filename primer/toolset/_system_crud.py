@@ -280,6 +280,15 @@ _ENTITY_HINTS: dict[str, _EntityHint] = {
             "external_id": "C12345",
         },
     ),
+    "secret": _EntityHint(
+        sample_id="secret-1",
+        create_body={
+            "id": "secret-1",
+            "name": "deploy_key",
+            "description": "Deploy key for the CI runner",
+            "value": "sk-x",
+        },
+    ),
 }
 
 

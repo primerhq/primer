@@ -377,7 +377,7 @@ def test_every_sub_list_belongs_to_a_nav_of_the_grammar() -> None:
 
 PLATFORM_NAVS = [
     "providers", "profiles", "agents", "graphs", "templates", "toolsets", "tools", "collections", "web",
-    "triggers", "channels", "approvals",
+    "triggers", "channels", "approvals", "secrets",
 ]
 SYSTEM_NAVS = ["dashboard", "users", "apikeys", "sso", "mcp", "internal", "activity", "profile"]
 

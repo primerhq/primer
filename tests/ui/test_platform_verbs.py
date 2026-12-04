@@ -10,7 +10,7 @@ not know or a ``goView`` call with the wrong arguments fails here and not as an 
 Custom pages (``web``, ``templates``) have a row and a ``data-verb`` but NO verb in ``NV_platVerbSpecs``: a custom page registers its own, right after the loop, in the plan that ships
 the page (Plans 04 and 08). ``tests/ui/test_shell_dual_render_guard.py`` holds the other half: the nav-row verbs count as rendered there.
 
-The palette ranks a verb's whole label first (lead ruling): the shell's own core verb effect runs against the real registry and the real ``SH_rankVerbs``, so the 12 core verbs and the 22
+The palette ranks a verb's whole label first (lead ruling): the shell's own core verb effect runs against the real registry and the real ``SH_rankVerbs``, so the 12 core verbs and the 23
 Platform verbs are the population, and every label (exact and in lower case), the four that used to lose to an earlier verb, a prefix and the empty query are pinned.
 """
 
@@ -31,7 +31,7 @@ SHELL = (ROOT / "ui" / "components" / "console" / "nv-shell.jsx").read_text(enco
 PLATFORM = (ROOT / "ui" / "components" / "console" / "nv-platform.jsx").read_text(encoding="utf-8")
 
 TYPES = ["llm", "agent_runtime", "embedding", "ssp", "cross_encoder", "workspace", "web_search", "channel", "artifact_storage", "tts", "stt"]
-NON_CUSTOM = ("profiles", "agents", "graphs", "toolsets", "tools", "collections", "triggers", "channels", "approvals")
+NON_CUSTOM = ("profiles", "agents", "graphs", "toolsets", "tools", "collections", "triggers", "channels", "approvals", "secrets")
 IDS = ["platform.open.providers"] + ["platform.open.providers." + t for t in TYPES] + ["platform.open." + nav for nav in NON_CUSTOM]
 LABELS = [
     "Open Providers",
@@ -39,7 +39,7 @@ LABELS = [
     "Open Providers: Workspace", "Open Providers: Web Search", "Open Providers: Channels", "Open Providers: Artifact Store",
     "Open Providers: TTS", "Open Providers: ASR",
     "Open LLM Profiles", "Open Agents", "Open Graphs", "Open Toolsets", "Open Tools", "Open Collections", "Open Triggers", "Open Channels",
-    "Open Approval Policies",
+    "Open Approval Policies", "Open Secrets",
 ]
 CORE = (
     "view.studio", "view.platform", "view.system", "view.profile", "theme.light", "theme.dark", "theme.system", "workspace.switch", "session.create", "workspace.create",
@@ -189,7 +189,7 @@ def test_the_loop_registers_on_the_palette_and_the_platform_nav_surface(ctx) -> 
 
 
 def test_the_loop_is_inside_the_core_verb_effect_and_after_the_core_verbs() -> None:
-    """The palette lists the first eight verbs of an empty query in registration order, so the 22 Platform verbs follow the core ones (Studio, Platform,
+    """The palette lists the first eight verbs of an empty query in registration order, so the 23 Platform verbs follow the core ones (Studio, Platform,
     System, Profile, the themes, Switch Workspace ...) and never push them off the list."""
     effect = SHELL.index("// --- Core verbs (chrome-level; view bodies add their own)")
     loop = SHELL.index("window.NV_platVerbSpecs().forEach(")

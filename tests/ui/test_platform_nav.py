@@ -59,7 +59,7 @@ SIDEBAR = [
     ("Intelligence", ["providers", "profiles", "agents", "graphs"]),
     ("Workbench", ["templates", "toolsets", "tools", "collections", "web"]),
     ("Automation", ["triggers", "channels"]),
-    ("Governance", ["approvals"]),
+    ("Governance", ["approvals", "secrets"]),
 ]
 
 

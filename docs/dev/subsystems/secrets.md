@@ -1,0 +1,226 @@
+# Secrets
+
+## 1. Purpose
+
+Named secrets the platform substitutes into a run on the caller's behalf.
+A secret's value is accepted in plaintext on a write, sealed with the app's
+`SecretBox` before anything is stored, and served as the mask `***` and a
+fingerprint by every read of every surface. Agents and operators use the
+value through a `${secret:NAME}` placeholder in prompts, graph inputs, tool
+arguments and other resolved fields; the substituted value never appears in
+an answer, a tool output or an error message.
+
+The design rationale and decision trail live in the (local, not committed)
+design 2026-12-03 (section 2.1 the value model, 2.2 the placeholder, 2.3 the
+provider, 2.4 the leak redaction), the same reference the module docstrings
+carry.
+
+## 2. Conceptual model
+
+A secret is a name and a sealed value. The name is the identity a
+`${secret:NAME}` placeholder names, unique across the install; the value is
+write-only, so the only things a read can show are the mask and the
+fingerprint, the first 8 hex characters of the value's SHA-256.
+
+The run never sees the stored row. It sees a placeholder in a field; the
+platform resolves the name through a `SecretProvider` (the `Secret` table
+first, then the process environment under the `PRIMER_SECRET_` prefix),
+judges the run's person against the row's access, and substitutes the value
+in memory. The `(name, value)` pairs a resolution uses are kept for the
+duration of the call so that any text that would quote a value, including
+an exception message raised by the thing the value was sent to, can be
+scrubbed before it is reported.
+
+## 3. Architecture patterns implemented
+
+- **The provider pattern.** `SecretProvider` is a discriminated config
+  (`primer/model/provider.py`: `SecretProviderConfig`, `SecretProviderType`)
+  with a factory (`primer/secret/factory.py`) and two backends: `store`
+  (the `Secret` table plus the `SecretBox`, falling through to the process
+  env only when the table holds no row for the name) and `env` (the process
+  env under a configurable prefix, default `PRIMER_SECRET_`).
+- **The owned-entity pattern.** `Secret` inherits `Owned` and rides the
+  standard access machinery: `read` means "may be resolved in a placeholder",
+  `full` means "may update, share or delete". The six CRUD routes and the
+  `/access` sub-resource come from the shared factories
+  (`make_crud_router(owned=True)` plus the stock access router), so the
+  visibility rule (admin sees all; a user sees their own, the granted and
+  the public) is the one `visible_predicate` every owned kind uses.
+- **One write surface, two callers.** Sealing, fingerprinting and the
+  mask-on-write rules live in `prepare_secret_write` (module level in
+  `primer/model/secret.py`), called by the REST pre-write hooks and by the
+  system tool pre-checks alike, with the row being replaced passed as
+  `existing` (`None` on a create). A rule that the two surfaces could
+  phrase differently is a rule that will be different.
+- **Redaction at the seams, not at the source.** The value is substituted
+  and then the text it travels in is scrubbed at the two places a value can
+  escape into reported text: the direct tool path
+  (`primer/agent/tool_manager.py`, `_execute_inner`) and the inner dispatch
+  (`primer/agent/inner_dispatch.py`, `dispatch_inner_tool`). Both wrap their
+  work in a try/except that calls `redact_exception_message` with the
+  resolution's `(name, value)` pairs and re-raises the original exception.
+
+## 4. Code layout
+
+- `primer/model/secret.py` - the `Secret` entity (name rule, fingerprint
+  validator, the JSON-mode serializer that serves the mask), `MASK`,
+  `fingerprint_of`, and `prepare_secret_write`, the shared write-surface rule.
+- `primer/secret/` - the subsystem: `checks.py` (the name-uniqueness check),
+  `placeholders.py` (the placeholder grammar, resolution, and the redaction
+  helpers), `provider.py`-level pieces via `store.py` and `env.py` (the two
+  `SecretProvider` backends), `factory.py` (the discriminated-config
+  factory), `__init__.py` (exports).
+- `primer/common/secret_box.py` - `SecretBox`: the Fernet box the app owns
+  (`SecretBox.from_key_material`), `encrypt`, and `is_sealed`, the marker
+  that a value is already ciphertext.
+- `primer/api/routers/secrets.py` - `make_secret_router` (the six CRUD
+  routes with the pre-write hooks and the curated tool declarations) and
+  `make_secret_access_router` (the stock access sub-resource), mounted in
+  `primer/api/_app_routes.py` with the access router before the CRUD router.
+- `primer/api/_app_lifespan.py` and `primer/api/app.py` - the app's
+  `state.secret_box`, built from the configured key material at startup and
+  passed to the system toolset and the store provider.
+- `primer/toolset/system.py` - the four curated secret tools (see 8), with
+  their pre-checks wired through `pre_checks_by_label["secret"]` and the
+  secret row in `crud_specs` (appended last so the `get`/`find` generated
+  for the route surface are popped out of the toolset output).
+- `ui/components/secrets.jsx` - the console form (the Platform page's
+  `window.SEC_SecretModal`): a password field that is never pre-filled, the
+  mask-aware update, and the share dialog over the access sub-resource.
+
+## 5. Data model
+
+`Secret` (owned, describeable; `primer/model/secret.py`):
+
+- `id` - `secret-<hex>`, optional on create.
+- `name` - unique across the install; `[A-Za-z_][A-Za-z0-9_]{0,63}`. The
+  placeholder's identity.
+- `value` - a `SecretStr`; plaintext in, sealed out. The JSON-mode
+  field serializer serves `MASK` on every dump (REST reads, tool outputs);
+  the python-mode dump keeps the `SecretStr` so `dump_for_storage` stores
+  the ciphertext. The serializer deliberately has no return annotation: a
+  `str` return makes pydantic warn `PydanticSerializationUnexpectedValue`
+  on every python-mode dump.
+- `fingerprint` - the first 8 hex of the value's SHA-256, stamped when a
+  write seals the value; validated `[0-9a-f]{8}` when present.
+- `last_used_at` - moved by the store provider on each successful
+  resolution.
+- `created_at` / `updated_at`, and the owned `access` block.
+
+`SecretProviderConfig` (`primer/model/provider.py`): the discriminated
+config, `provider` in `{store, env}` with the env prefix.
+
+## 6. Lifecycle
+
+A write (REST or tool) validates the entity, then runs the shared rule: a
+body carrying the mask a read served keeps the stored value and
+fingerprint (a create carrying the mask is refused, since there is nothing
+stored to restore); a sealed value is refused (the platform seals, so the
+fingerprint always comes from a plaintext the platform held); a plaintext
+is sealed and re-fingerprinted. A name another row holds is a conflict
+(`check_secret_name` fetches two rows so the row being replaced cannot hide
+another holder behind itself).
+
+A resolution looks the name up through the active provider. The store
+backend opens the row's sealed value with the box and returns it only when
+the run's person holds at least `read` (or, with no person, the row is
+public); a row the person may not use answers `None` and does not fall
+through to the env, so an operator variable of the same name cannot paper
+over a store refusal. Only a name with no row at all resolves from the
+env. A name that resolves nowhere is a `SecretNotAvailableError` raised
+before any substitution happens.
+
+A delete removes the row; runs that still name it get the refusal until the
+row is recreated.
+
+## 7. Persistence
+
+The row's `value` column holds only ciphertext (the `SecretBox` output); no
+plaintext touches the database. The fingerprint is a non-secret digest and
+is stored in clear. The box key material is configuration of the
+deployment (`SecretBox.from_key_material` at app startup); the module has no
+key of its own.
+
+## 8. Public surfaces
+
+- **REST** (`/v1/secrets`): the six CRUD routes (`POST`, `GET` list, `GET`
+  by id, `PUT`, `DELETE`, `POST /find`) plus `PUT /v1/secrets/{id}/access`.
+  A create/update body takes the `value` in plaintext; every response serves
+  `"***"` and the fingerprint. Name conflict is a 409 at `name`; a mask on
+  create, a sealed value, a bad name or a bad fingerprint is a 422
+  (RFC 7807).
+- **System tools**: exactly `system__list_secrets`,
+  `system__create_secret`, `system__update_secret`, `system__delete_secret`.
+  No tool returns a value: the tool payloads dump the model in JSON mode,
+  which is where the mask serializer serves. A generated route tool
+  (`secrets__get`, `secrets__find`, and the two access tools) still exists
+  on the route surface but is not offered in the system toolset.
+- **The console**: the Platform > Secrets page (the page config in
+  `ui/components/console/nv-platform.jsx`, the form in
+  `ui/components/secrets.jsx`). The value is a password field that is never
+  pre-filled; an update with nothing re-entered posts the served mask back
+  and keeps the stored value; sharing is the shared share dialog over the
+  access sub-resource.
+- **The placeholder**: `${secret:NAME}` in any field the resolution seam
+  resolves (`resolve_row` for the row-backed fields the REST surfaces
+  carry, `resolve_arguments` for tool arguments on the direct tool path and
+  the inner dispatch).
+
+## 9. Internal contracts
+
+- `prepare_secret_write(entity, existing, *, box)` mutates the entity in
+  place and raises `EntityCheckError` (kind `validation`, field `value`) on
+  a refusal; callers translate it to their surface's error shape (422 /
+  `type=validation-error`).
+- `check_secret_name(entity, *, storage_provider, ignore_id=None)` raises
+  `EntityCheckError` (kind `conflict`, field `name`).
+- `resolve(text, *, identity, provider)` returns `(text, used)` where
+  `used` is the `(name, value)` pairs, first-appearance order; the pairs
+  feed `redact` and `redact_exception_message`, which replace every value
+  with the placeholder it came from (the value is never replaced by the
+  mask: the mask would leak that the name resolved).
+- The store provider answers `None` for a name it may not show and moves
+  `last_used_at` on each successful store resolution.
+
+## 10. Testing patterns
+
+- `tests/model/test_secret.py` - the entity: name rule, fingerprint
+  stamping and validation, the mask serializer in JSON mode and the
+  `SecretStr` passthrough in python mode, and `prepare_secret_write`'s
+  four cases (plaintext, mask on an update, mask on a create, sealed).
+- `tests/secret/` - `test_placeholders.py` (the grammar, resolution,
+  redaction and the exception-message scrub), `test_checks.py` (name
+  uniqueness, the two-row fetch), and the provider tests.
+- `tests/api/test_secrets_router.py` - the REST contract on a real SQLite
+  storage: seal at rest, mask and fingerprint on read, the 409/422 shapes,
+  the mask-aware update, visibility (owner/granted/admin), the access
+  round trip, the rev-stale 409, and the 404s out of access.
+- `tests/toolset/test_system_secret_tools.py` - the tool surface: exactly
+  the four tools, seal at rest, the same refusal shapes as the REST,
+  metadata-only list output, visibility, and delete.
+- `tests/agent/test_inner_dispatch.py` and
+  `tests/agent/test_tool_manager_secrets.py` - the leak redaction at the two
+  seams: a failure that would quote a resolved value is scrubbed before it
+  is reported, on both the direct tool path and the inner dispatch.
+- `tests/ui/test_platform_secrets_page.py` - the console wiring and the
+  form itself, run in V8 on the mini_react harness: no pre-fill, the
+  mask-aware update body, the local name refusal, and the share dialog.
+
+## 11. Historical decisions
+
+- The mask is served by a JSON-mode field serializer rather than by
+  response shaping at each surface, so the REST reads and the tool outputs
+  get it from one place; the python-mode passthrough keeps
+  `dump_for_storage` honest.
+- `prepare_secret_write` raises `EntityCheckError` instead of a pydantic
+  `ValidationError` because both surfaces already translate
+  `EntityCheckError` into their error shape, and a pre-hook that raised a
+  `ValidationError` would have needed its own conversion at each surface.
+- The store provider's env fall-through is one-directional by design: a
+  store refusal is final for that name, so an operator cannot bypass a
+  grant they set. Only an absent row falls through to the env.
+- The leak redaction lives at the two seams where a resolved value can
+  reach reported text (the tool manager's direct path and the inner
+  dispatch), not at every tool or every exception: a value that was never
+  resolved into the call has nothing to scrub, and the seams hold the
+  `(name, value)` pairs of the resolution that ran.

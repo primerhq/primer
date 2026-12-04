@@ -35,6 +35,7 @@ var NV_PLAT_ICONS = {
     + "M2 4.8h10 M2 9.2h10",
   approvals: "M7 1.5 12 3v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V3Z "
     + "M4.8 7l1.6 1.6L9.6 5.4",
+  secrets: "M4.5 6.5v-2a2.5 2.5 0 0 1 5 0v2 M3 6.5h8v6H3Z M7 8.7v1.6",
 };
 
 // The sidebar's groups (design 4.1), in the order of the grammar (ui/foundation/shell-url.js SH_VIEWS.platform, held equal by
@@ -45,7 +46,7 @@ var NV_PLAT_GROUPS = [
   { label: "Workbench",
     ids: ["templates", "toolsets", "tools", "collections", "web"] },
   { label: "Automation", ids: ["triggers", "channels"] },
-  { label: "Governance", ids: ["approvals"] },
+  { label: "Governance", ids: ["approvals", "secrets"] },
 ];
 
 // IA restructure 01a04d6a: the old family-pill registry that used to
@@ -614,6 +615,32 @@ var NV_PLAT_PAGES = {
       return "/tool_approval_policies/" + encodeURIComponent(row.id);
     },
   },
+  secrets: {
+    title: "Secrets", noun: ["secret", "secrets"], createLabel: "+ Secret",
+    list: function (apiFetch, signal) {
+      return PR_fetchAllPages("/secrets", { signal: signal, apiFetch: apiFetch });
+    },
+    // The card says the value only as its served form: the fingerprint and
+    // the last resolution (a read carries no value, and neither does a card).
+    card: function (row) {
+      return {
+        id: row.id, name: row.name, sub: row.description || "",
+        // no tile: the page's glyph would repeat on every card (unslop task 4)
+        icon: { path: null },
+        facts: [
+          NV_fact("fingerprint", row.fingerprint),
+          NV_fact("last used", row.last_used_at),
+        ],
+      };
+    },
+    // The value is write-only, so Open is the edit form (a value is never
+    // pre-filled there), not a detail overlay: the mask and fingerprint
+    // ride along in the form's facts, and the row's sharing opens from the
+    // form's Share button (the shared share dialog).
+    open: function (con, row, setModal) { setModal({ kind: "secret", row: row }); },
+    create: function (con, setModal) { setModal({ kind: "secret" }); },
+    delPath: function (row) { return "/secrets/" + encodeURIComponent(row.id); },
+  },
 };
 
 // Approval-policy card helpers (rev-2 synthesis Wave 3 item 49) - kept
@@ -968,6 +995,14 @@ function NV_PolicyCreateHost(props) {
       pushToast={window.primerApi.toastPush}
       onClose={props.onClose} />
   );
+}
+
+// The secret form is its own component (secrets.jsx): the value is a
+// write-only password field (never pre-filled), and an edit is also the row's
+// sharing surface (the form's Share button opens the shared share dialog).
+function NV_SecretModalHost(props) {
+  var Dialog = window.SEC_SecretModal;
+  return <Dialog row={props.row} onClose={props.onClose} onSaved={props.onSaved} />;
 }
 
 // Model-profile create/edit, inline on the platform page. The form is
@@ -1555,6 +1590,11 @@ function NV_PlatListPage(props) {
         {modal && modal.kind === "policy" ? (
           <NV_PolicyCreateHost
             onClose={function () { setModal(null); res.refetch(); }} />
+        ) : null}
+        {modal && modal.kind === "secret" ? (
+          <NV_SecretModalHost row={modal.row}
+            onClose={function () { setModal(null); }}
+            onSaved={function () { setModal(null); res.refetch(); }} />
         ) : null}
         {nav === "approvals" ? <NV_ApprovalsAudit /> : null}
       </div>

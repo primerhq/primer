@@ -121,7 +121,7 @@ var SH_VIEWS = {
   platform: [
     "providers", "profiles", "agents", "graphs", "templates", "toolsets",
     "tools", "collections", "web", "triggers", "channels",
-    "approvals",
+    "approvals", "secrets",
   ],
   system: [
     "dashboard", "users", "apikeys", "sso", "mcp", "internal",
