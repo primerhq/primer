@@ -1,11 +1,11 @@
 """M5 frozen contract: the reviewed Tools Universal universe, digested.
 
-The harness feature (its /v1/harnesses routes and the curated
-harness__fetch / harness__install / harness__list / harness__sync /
-harness__update tools plus the generated harnesses__* route tools) is
-removed from the memory-removed surface, so the reviewed surface is
-restamped to the harness-free universe. From the live production
-projection and the reviewed manifest:
+The secrets feature (the /v1/secrets routes and the four curated
+system__create_secret / system__update_secret / system__list_secrets /
+system__delete_secret tools plus the four generated secrets__* route tools)
+is added on the harness-free surface, so the reviewed surface is restamped
+to the secrets universe. From the live production projection and the
+reviewed manifest:
 
 * 377 operation identities (operationId, method, path)
 * 446 scoped tool ids (exact set, from the reviewed tool catalogue)
@@ -170,6 +170,34 @@ HARNESS_CURATED_PAIRS = frozenset(
         ("update_harness_v1_harnesses__harness_id__put", "harness__update"),
     }
 )
+#: The secrets addition's delta: the eight /v1/secrets route operations as
+#: (operationId, method, path).
+SECRETS_OPS = frozenset(
+    {
+        ("_create_v1_secrets_post", "POST", "/v1/secrets"),
+        ("_delete_v1_secrets__entity_id__delete", "DELETE", "/v1/secrets/{entity_id}"),
+        ("_find_v1_secrets_find_post", "POST", "/v1/secrets/find"),
+        ("_get_access_v1_secrets__entity_id__access_get", "GET", "/v1/secrets/{entity_id}/access"),
+        ("_get_v1_secrets__entity_id__get", "GET", "/v1/secrets/{entity_id}"),
+        ("_list_v1_secrets_get", "GET", "/v1/secrets"),
+        ("_put_access_v1_secrets__entity_id__access_put", "PUT", "/v1/secrets/{entity_id}/access"),
+        ("_update_v1_secrets__entity_id__put", "PUT", "/v1/secrets/{entity_id}"),
+    }
+)
+#: The eight added tool ids: the four curated system tools bound to the
+#: secrets CRUD verbs plus the four generated secrets route tools.
+SECRETS_TOOLS = frozenset(
+    {
+        "system__create_secret",
+        "system__delete_secret",
+        "system__list_secrets",
+        "system__update_secret",
+        "secrets__find",
+        "secrets__get",
+        "secrets__get_access",
+        "secrets__put_access",
+    }
+)
 
 # This stamp (the agent-memory-removed surface plus the two git-collection
 # routes, each curated by its system tool).
@@ -226,7 +254,7 @@ def projection(built_app) -> tuple:
 @pytest.fixture(scope="module")
 def live_catalogue(built_app):
     # Build first so inventory enumerates this app's generated providers.
-    assert len(built_app.state.generated_route_toolsets.operations) == 231
+    assert len(built_app.state.generated_route_toolsets.operations) == 235
     return asyncio.run(inventory.build_builtin_catalogue())
 
 
@@ -254,6 +282,7 @@ def test_the_stable_tool_id_set_is_frozen(manifest, live_catalogue) -> None:
     assert all(item.count("__") == 1 for item in ids)
     assert _digest(ids) == TOOLS_446_SHA256
     assert {PARKED_TOOL, MODEL_SETTINGS_TOOL, SEARCH_TOOL} <= set(ids)
+    assert SECRETS_TOOLS <= set(ids)
     assert not (set(ids) & (CONSOLE_TOOL_IDS | {READ_DOC_TOOL} | MEMORY_TOOL_IDS | HARNESS_TOOL_IDS))
     # Removing this branch's two git-collection tools reproduces the
     # agent-memory-removed frozen catalogue.
@@ -270,13 +299,18 @@ def test_the_stable_tool_id_set_is_frozen(manifest, live_catalogue) -> None:
 
 def test_the_generated_declared_ids_are_frozen(projection, built_app) -> None:
     generated = [row for row in projection if row.state == "generated"]
-    assert len(generated) == 231
+    assert len(generated) == 235
     ids = [row.tool_ids[0] for row in generated]
-    assert len(set(ids)) == 231
-    assert _digest(ids) == GENERATED_231_SHA256
+    assert len(set(ids)) == 235
+    assert _digest(ids) == GENERATED_235_SHA256
+    # Removing the secrets surface's delta reproduces the harness-free
+    # frozen generated set.
+    pre_secrets = sorted(set(ids) - SECRETS_TOOLS)
+    assert len(pre_secrets) == 231
+    assert _digest(pre_secrets) == GENERATED_231_SHA256
     # Re-adding the removed harness route tools reproduces the memory-removed
     # frozen generated set.
-    previous = sorted(set(ids) | HARNESS_GENERATED_IDS)
+    previous = sorted(set(pre_secrets) | HARNESS_GENERATED_IDS)
     assert len(previous) == 241
     assert _digest(previous) == GENERATED_241_SHA256
     # Origin is descriptor-owned and must retain the same operation coordinates.

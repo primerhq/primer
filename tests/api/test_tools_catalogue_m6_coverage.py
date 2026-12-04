@@ -52,9 +52,10 @@ async def test_admin_fields_match_projection_and_all_nine_curated_pairs(client, 
         assert "operation" in item and "default_approval" in item
     generated = [row for row in rows if row.state == "generated"]
     # 247: 258 after the console-only skips, 247 after the services removal.
-    # 231: 258 after the console-only skips, 247 after the services removal,
-    # 241 after the memory removal, 231 after the harnesses removal.
-    assert len(generated) == 231
+    # 235: 258 after the console-only skips, 247 after the services removal,
+    # 241 after the memory removal, 231 after the harnesses removal, 235
+    # after the secrets addition (the four generated secrets route tools).
+    assert len(generated) == 235
     for row in generated:
         assert items[row.tool_ids[0]]["operation"] == {
             "operation_id": row.operation_id, "method": row.method, "path": row.path,

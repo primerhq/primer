@@ -285,6 +285,27 @@
       "aggregation_id": null,
       "declared_generated_tool_id": null,
       "method": "POST",
+      "mount_auth": "user",
+      "operation_id": "_create_v1_secrets_post",
+      "path": "/v1/secrets",
+      "rbac_class": "user",
+      "reason": "existing curated built-in tool with reviewed equivalent operation semantics",
+      "resource": "secrets",
+      "route_source": "primer.api.routers._crud:_create",
+      "skip_code": null,
+      "source": "builtin-catalogue:system__create_secret",
+      "state": "curated",
+      "tags": [
+        "secrets"
+      ],
+      "tool_ids": [
+        "system__create_secret"
+      ]
+    },
+    {
+      "aggregation_id": null,
+      "declared_generated_tool_id": null,
+      "method": "POST",
       "mount_auth": "admin",
       "operation_id": "_create_v1_ssp_post",
       "path": "/v1/ssp",
@@ -742,6 +763,27 @@
       ],
       "tool_ids": [
         "system__delete_model_profile"
+      ]
+    },
+    {
+      "aggregation_id": null,
+      "declared_generated_tool_id": null,
+      "method": "DELETE",
+      "mount_auth": "user",
+      "operation_id": "_delete_v1_secrets__entity_id__delete",
+      "path": "/v1/secrets/{entity_id}",
+      "rbac_class": "user",
+      "reason": "existing curated built-in tool with reviewed equivalent operation semantics",
+      "resource": "secrets",
+      "route_source": "primer.api.routers._crud:_delete",
+      "skip_code": null,
+      "source": "builtin-catalogue:system__delete_secret",
+      "state": "curated",
+      "tags": [
+        "secrets"
+      ],
+      "tool_ids": [
+        "system__delete_secret"
       ]
     },
     {
@@ -1209,6 +1251,27 @@
     },
     {
       "aggregation_id": null,
+      "declared_generated_tool_id": "secrets__find",
+      "method": "POST",
+      "mount_auth": "user",
+      "operation_id": "_find_v1_secrets_find_post",
+      "path": "/v1/secrets/find",
+      "rbac_class": "user",
+      "reason": "generated from immutable route metadata and dispatched through the REST operation",
+      "resource": "secrets",
+      "route_source": "primer.api.routers._crud:_find",
+      "skip_code": null,
+      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
+      "state": "generated",
+      "tags": [
+        "secrets"
+      ],
+      "tool_ids": [
+        "secrets__find"
+      ]
+    },
+    {
+      "aggregation_id": null,
       "declared_generated_tool_id": "semantic_search_providers__find",
       "method": "POST",
       "mount_auth": "admin",
@@ -1584,6 +1647,27 @@
       ],
       "tool_ids": [
         "model_profiles__get_access"
+      ]
+    },
+    {
+      "aggregation_id": null,
+      "declared_generated_tool_id": "secrets__get_access",
+      "method": "GET",
+      "mount_auth": "user",
+      "operation_id": "_get_access_v1_secrets__entity_id__access_get",
+      "path": "/v1/secrets/{entity_id}/access",
+      "rbac_class": "user",
+      "reason": "generated from immutable route metadata and dispatched through the REST operation",
+      "resource": "secrets",
+      "route_source": "primer.api.routers.access:_get_access",
+      "skip_code": null,
+      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
+      "state": "generated",
+      "tags": [
+        "secrets"
+      ],
+      "tool_ids": [
+        "secrets__get_access"
       ]
     },
     {
@@ -1983,6 +2067,27 @@
       ],
       "tool_ids": [
         "system__get_model_profile"
+      ]
+    },
+    {
+      "aggregation_id": null,
+      "declared_generated_tool_id": "secrets__get",
+      "method": "GET",
+      "mount_auth": "user",
+      "operation_id": "_get_v1_secrets__entity_id__get",
+      "path": "/v1/secrets/{entity_id}",
+      "rbac_class": "user",
+      "reason": "generated from immutable route metadata and dispatched through the REST operation",
+      "resource": "secrets",
+      "route_source": "primer.api.routers._crud:_get",
+      "skip_code": null,
+      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
+      "state": "generated",
+      "tags": [
+        "secrets"
+      ],
+      "tool_ids": [
+        "secrets__get"
       ]
     },
     {
@@ -2450,6 +2555,27 @@
     },
     {
       "aggregation_id": null,
+      "declared_generated_tool_id": null,
+      "method": "GET",
+      "mount_auth": "user",
+      "operation_id": "_list_v1_secrets_get",
+      "path": "/v1/secrets",
+      "rbac_class": "user",
+      "reason": "existing curated built-in tool with reviewed equivalent operation semantics",
+      "resource": "secrets",
+      "route_source": "primer.api.routers._crud:_list",
+      "skip_code": null,
+      "source": "builtin-catalogue:system__list_secrets",
+      "state": "curated",
+      "tags": [
+        "secrets"
+      ],
+      "tool_ids": [
+        "system__list_secrets"
+      ]
+    },
+    {
+      "aggregation_id": null,
       "declared_generated_tool_id": "semantic_search_providers__list",
       "method": "GET",
       "mount_auth": "admin",
@@ -2846,6 +2972,27 @@
       ],
       "tool_ids": [
         "model_profiles__put_access"
+      ]
+    },
+    {
+      "aggregation_id": null,
+      "declared_generated_tool_id": "secrets__put_access",
+      "method": "PUT",
+      "mount_auth": "user",
+      "operation_id": "_put_access_v1_secrets__entity_id__access_put",
+      "path": "/v1/secrets/{entity_id}/access",
+      "rbac_class": "user",
+      "reason": "generated from immutable route metadata and dispatched through the REST operation",
+      "resource": "secrets",
+      "route_source": "primer.api.routers.access:_put_access",
+      "skip_code": null,
+      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
+      "state": "generated",
+      "tags": [
+        "secrets"
+      ],
+      "tool_ids": [
+        "secrets__put_access"
       ]
     },
     {
@@ -3247,6 +3394,27 @@
       ],
       "tool_ids": [
         "system__update_model_profile"
+      ]
+    },
+    {
+      "aggregation_id": null,
+      "declared_generated_tool_id": null,
+      "method": "PUT",
+      "mount_auth": "user",
+      "operation_id": "_update_v1_secrets__entity_id__put",
+      "path": "/v1/secrets/{entity_id}",
+      "rbac_class": "user",
+      "reason": "existing curated built-in tool with reviewed equivalent operation semantics",
+      "resource": "secrets",
+      "route_source": "primer.api.routers._crud:_update",
+      "skip_code": null,
+      "source": "builtin-catalogue:system__update_secret",
+      "state": "curated",
+      "tags": [
+        "secrets"
+      ],
+      "tool_ids": [
+        "system__update_secret"
       ]
     },
     {
@@ -9031,6 +9199,38 @@
       "bare_id": "find",
       "exposable": true,
       "exposure_reason": null,
+      "required_role": "user",
+      "scoped_id": "secrets__find",
+      "toolset_id": "secrets"
+    },
+    {
+      "bare_id": "get",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "user",
+      "scoped_id": "secrets__get",
+      "toolset_id": "secrets"
+    },
+    {
+      "bare_id": "get_access",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "user",
+      "scoped_id": "secrets__get_access",
+      "toolset_id": "secrets"
+    },
+    {
+      "bare_id": "put_access",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "user",
+      "scoped_id": "secrets__put_access",
+      "toolset_id": "secrets"
+    },
+    {
+      "bare_id": "find",
+      "exposable": true,
+      "exposure_reason": null,
       "required_role": "admin",
       "scoped_id": "semantic_search_providers__find",
       "toolset_id": "semantic_search_providers"
@@ -9412,6 +9612,14 @@
       "toolset_id": "system"
     },
     {
+      "bare_id": "create_secret",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "user",
+      "scoped_id": "system__create_secret",
+      "toolset_id": "system"
+    },
+    {
       "bare_id": "create_semantic_search_provider",
       "exposable": true,
       "exposure_reason": null,
@@ -9537,6 +9745,14 @@
       "exposure_reason": null,
       "required_role": "admin",
       "scoped_id": "system__delete_model_profile",
+      "toolset_id": "system"
+    },
+    {
+      "bare_id": "delete_secret",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "user",
+      "scoped_id": "system__delete_secret",
       "toolset_id": "system"
     },
     {
@@ -10036,6 +10252,14 @@
       "toolset_id": "system"
     },
     {
+      "bare_id": "list_secrets",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "user",
+      "scoped_id": "system__list_secrets",
+      "toolset_id": "system"
+    },
+    {
       "bare_id": "list_semantic_search_providers",
       "exposable": true,
       "exposure_reason": null,
@@ -10321,6 +10545,14 @@
       "exposure_reason": null,
       "required_role": "admin",
       "scoped_id": "system__update_model_profile",
+      "toolset_id": "system"
+    },
+    {
+      "bare_id": "update_secret",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "user",
+      "scoped_id": "system__update_secret",
       "toolset_id": "system"
     },
     {
