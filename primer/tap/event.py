@@ -51,6 +51,13 @@ class TapEventClass(StrEnum):
     # not activity: the tap reader skips it (see primer/tap/reader.py) so it is
     # never surfaced on the activity rail.
     COMPACTION_MARKER = "compaction_marker"
+    # Mirrors SessionMessageKind.HISTORY_EDIT so record_to_tap_event maps it
+    # 1:1 rather than crashing on the new kind (keeps the enum invariant the
+    # tap tests assert). Unlike the marker it is NOT skipped by the tap
+    # reader: the record is the session's history-edited event (op, anchor
+    # count, tokens before and after), surfaced on the rail like the note's
+    # sibling records.
+    HISTORY_EDIT = "history_edit"
     # Structural marker for a rewind: the replay walk drops visible rows
     # past its to_seq. Nothing is deleted, so the log stays append-only.
     REWIND_MARKER = "rewind_marker"

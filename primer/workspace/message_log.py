@@ -21,8 +21,9 @@ from __future__ import annotations
 import asyncio
 import os
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
+from primer.agent.context_edits import AnchoredMessage
 from primer.model.chat import Message
 from primer.workspace.segments import SessionLog
 from primer.workspace.session import CompactionFold, HistoryFold, LastCompaction, last_compaction_state, reconstruct_compacted_history
@@ -49,6 +50,10 @@ class LogView:
     """The log's logical size: the bytes the single file would hold, segments counted."""
     start_offset: int = 0
     """Where in the log the folded range began (0 unless the read started at a later segment, the one that holds the newest compaction marker)."""
+    anchored_history: list[AnchoredMessage] = field(default_factory=list)
+    """The same history with each message's anchor in the log's anchor stream (the soft-compaction layer's view; the plain ``history`` is its projection)."""
+    next_anchor: int = 0
+    """The anchor stream's next number: the Message lines and replace records the log holds. A writer of a ``history_edit`` replace record (or a marker's ``kept_tail_anchors``) counts from this so the fold re-anchors what it wrote the same way."""
 
 
 _verify_configured = False
@@ -175,6 +180,7 @@ class MessageLogCache:
         return LogView(
             history=self._history.messages(), compaction=self._compaction.state(), max_seq=self._compaction.max_seq,
             size=self._start + self._consumed, start_offset=self._start,
+            anchored_history=self._history.messages_anchored(), next_anchor=self._history.next_anchor,
         )
 
     @staticmethod
@@ -183,7 +189,10 @@ class MessageLogCache:
         history, compaction = HistoryFold(), CompactionFold()
         history.feed(lines)
         compaction.feed(lines)
-        return LogView(history=history.messages(), compaction=compaction.state(), max_seq=compaction.max_seq, size=len(raw))
+        return LogView(
+            history=history.messages(), compaction=compaction.state(), max_seq=compaction.max_seq, size=len(raw),
+            anchored_history=history.messages_anchored(), next_anchor=history.next_anchor,
+        )
 
     def _check(self, raw: bytes, view: LogView) -> None:
         lines = raw.decode("utf-8").splitlines()

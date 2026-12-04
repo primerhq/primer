@@ -23,9 +23,10 @@ from contextlib import aclosing
 from typing import TYPE_CHECKING, Protocol
 
 from primer.agent.base import _BaseAgentExecutor, refuse_compaction_summaries
-from primer.agent.compaction import CompactionStrategy
+from primer.agent.compaction import CompactionStrategy, effective_budget
+from primer.agent.context_edits import AnchoredMessage
 from primer.agent.tool_manager import ToolExecutionManager
-from primer.model.chat import Message, TextPart
+from primer.model.chat import CompactionSummary, Message, TextPart
 from primer.model.except_ import ConflictError
 from primer.model.graph import build_execution_context
 from primer.model.workspace_session import (
@@ -49,15 +50,48 @@ class _EventLog(Protocol):
 
 
 if TYPE_CHECKING:
+    from primer.agent.context_edits import HistoryEdit
+    from primer.agent.loop import PromptGuard
     from primer.int.artifact_storage import ArtifactStorage
     from primer.int.llm import LLM
     from primer.model.agent import Agent
     from primer.model.principal import PrincipalRef
     from primer.model_profile import ResolvedModel
+    from primer.workspace.message_log import LogView
     from primer.workspace.session import AgentSession
 
 
 logger = logging.getLogger(__name__)
+
+
+def _anchor_history(history: list[Message], view: "LogView") -> "list[AnchoredMessage]":
+    """The turn's prompt history with each message's anchor from the log's fold (compaction controls).
+
+    The guard's view is built from this, so it must be message-for-message the prompt's history portion
+    (the guard slices the prompt's rest off it). The fold holds the same lines -- the prompt's history is
+    the fold's projection -- except a compaction this turn whose snapshot predates a steer: the carried
+    lines the steer wrote after the snapshot sit in the fold but not in this turn's prompt (they show on
+    the next turn's, where they take exactly these anchors), so they are skipped. A message the fold does
+    not hold (the history changed under the turn) takes ``None``: it renders as is and cannot be named.
+    """
+    anchored = view.anchored_history
+    out: list[AnchoredMessage] = []
+    j = 0
+    for m in history:
+        while j < len(anchored):
+            candidate = anchored[j]
+            if candidate.message is m or candidate.message == m:
+                break
+            # A summary pair that differs only in whitespace: the marker stores the stripped text.
+            if isinstance(m, CompactionSummary) and isinstance(candidate.message, CompactionSummary):
+                break
+            j += 1
+        if j < len(anchored):
+            out.append(anchored[j])
+            j += 1
+        else:
+            out.append(AnchoredMessage(None, m))
+    return out
 
 
 class WorkspaceAgentExecutor(_BaseAgentExecutor):
@@ -308,8 +342,10 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         async with self._session.messages_lock:
             view = await self._log_view()
             boundary_seq = view.max_seq
+            strategy_tail = kept_tail
             carried = self._lines_after_snapshot(view.history, snapshot)
-            kept_tail = [*kept_tail, *carried]
+            kept_tail_anchors = self._kept_tail_anchors(view, strategy_tail, carried, snapshot)
+            kept_tail = [*strategy_tail, *carried]
             now = datetime.now(timezone.utc)
             marker = SessionMessageRecord(
                 seq=reserved if reserved is not None else boundary_seq + 1,
@@ -321,6 +357,13 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
                     **(
                         {"kept_tail_messages": [json.loads(m.model_dump_json()) for m in kept_tail]}
                         if kept_tail else {}
+                    ),
+                    # The anchors the tail holds in the log's anchor stream (compaction controls),
+                    # parallel to the messages above: the reader re-anchors the tail exactly as
+                    # counted here, so an edit that names one of them stays valid across the compaction.
+                    **(
+                        {"kept_tail_anchors": kept_tail_anchors}
+                        if kept_tail_anchors else {}
                     ),
                     **({"summary_after": summary_after} if summary_after and kept_tail else {}),
                     "replaced_from_seq": 1,
@@ -376,6 +419,112 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
             )
             return []
         return list(current[len(snapshot):])
+
+    def _kept_tail_anchors(
+        self, view, strategy_tail: "list[Message]", carried: "list[Message]", snapshot: "list[Message] | None",
+    ) -> "list[int] | None":
+        """The anchors the marker's kept tail holds in the log's anchor stream (compaction controls), parallel to
+        ``[*strategy_tail, *carried]``: the next fold hands the tail back exactly these anchors, so an edit that
+        names one of them stays valid across the compaction.
+
+        ``None`` -- and the marker omits the field, so the fold gives the tail its deterministic placeholders
+        (Review Focus 4) -- when the tail's positions cannot be read off the fold: the snapshot is not a prefix of
+        the history as it is now (a concurrent rewrite), or a tail position holds an unanchored message (an older
+        marker's synthetic summary reached the tail).
+        """
+        if not strategy_tail and not carried:
+            return None
+        if not snapshot or len(view.anchored_history) < len(snapshot):
+            return None
+        if [m.role for m in view.history[: len(snapshot)]] != [m.role for m in snapshot]:
+            logger.warning(
+                "session %s: the history changed under a compaction; the marker's kept tail "
+                "carries no anchors (the fold gives it deterministic ones)",
+                self._session.session_id,
+            )
+            return None
+        anchors = [
+            am.anchor
+            for am in view.anchored_history[len(snapshot) - len(strategy_tail) : len(snapshot) + len(carried)]
+        ]
+        if len(anchors) != len(strategy_tail) + len(carried) or any(a is None for a in anchors):
+            return None
+        return anchors
+
+    # ---- Soft compaction (compaction controls) --------------------------------
+
+    async def _soft_compaction_guard(self, history: "list[Message]") -> "PromptGuard | None":
+        """This turn's soft-compaction guard (compaction controls), or ``None`` when the agent has no
+        ``soft_compaction`` setting. The history is the turn's prompt history re-anchored from the log's
+        fold (the ``ctx__`` tools name those anchors, and a persisted edit is replayed against them), the
+        budget is the model's usable context (the soft and hard triggers agree on the figure), and the
+        ``persist`` callback writes each edit as a ``history_edit`` record beside the turn's messages.
+        """
+        if self._agent.soft_compaction is None:
+            return None
+        from primer.agent.soft_compaction import SoftCompactionGuard
+
+        view = await self._log_view()
+        return SoftCompactionGuard(
+            agent=self._agent,
+            usable_tokens=effective_budget(self._model.context_length, self._compaction.reserved_output_tokens),
+            system_count=1 if self._agent.system_prompt else 0,
+            history=_anchor_history(history, view),
+            edits=[],
+            persist=self._persist_history_edit,
+            hard_pct=int(round(self._compaction.trigger_ratio * 100)),
+        )
+
+    async def _persist_history_edit(self, plan: "HistoryEdit", tokens_before: int, tokens_after: int) -> "HistoryEdit":
+        """Store a context edit as one ``history_edit`` record -- the marker's own pattern: a reserved seq
+        (when there is a turn's event-log writer), the messages lock, the payload the fold applies on replay.
+
+        The record rides the tap as the session's history-edited event (its ``count``, ``tokens_before`` and
+        ``tokens_after`` are the event's figures); its replay data is what ``reconstruct_compacted_history``
+        applies after the last compaction marker. A replace's summary anchor is the anchor stream's next
+        number counted from the log (Message lines and replace records): the fold counts the same way, so a
+        re-fold stands the summary in at exactly the anchor the writer counted.
+        """
+        import dataclasses
+
+        from primer.agent.context_edits import HistoryEdit
+
+        reserved = await self._event_log.reserve_seq() if self._event_log is not None else None
+        async with self._session.messages_lock:
+            view = await self._log_view()
+            boundary_seq = view.max_seq
+            now = datetime.now(timezone.utc)
+            payload = {
+                "op": plan.op,
+                "anchors": list(plan.anchors),
+                "count": len(plan.anchors),
+                "tokens_before": tokens_before,
+                "tokens_after": tokens_after,
+                # The store fills the planned edit's ``summary_anchor`` (left ``None`` by the planner) from the
+                # log it is counted on: the fold reuses the recorded number, so writer and replay agree.
+                **(
+                    {"text": plan.text, "summary_anchor": view.next_anchor}
+                    if plan.op == "replace"
+                    else {}
+                ),
+                "created_at": now.isoformat(),
+            }
+            record = SessionMessageRecord(
+                seq=reserved if reserved is not None else boundary_seq + 1,
+                kind=SessionMessageKind.HISTORY_EDIT,
+                payload=payload,
+                created_at=now,
+            )
+            summary = f"{self._session.session_id}: history edit"
+            if self._append_only():
+                await self._session.commit_state(
+                    summary=summary, op="message", appends={"messages.jsonl": (record.model_dump_json() + "\n").encode()}
+                )
+            else:
+                await self._rewrite_log(summary=summary, op="message", new_lines=(record.model_dump_json() + "\n").encode())
+        if plan.op == "replace":
+            return dataclasses.replace(plan, summary_anchor=view.next_anchor)
+        return plan
 
     async def _open_compaction_window(self) -> list["Message"]:
         """Set the ``compacting`` flag AND snapshot history atomically.

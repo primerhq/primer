@@ -1471,6 +1471,20 @@ class SessionMessageKind(StrEnum):
     # ``outcome: "insufficient"`` in its marker's payload instead. Display and
     # derivation only: never history, and the transcript renderers hide it.
     COMPACTION_NOTE = "compaction_note"
+    # One record per agent-driven history edit (compaction controls).
+    # Payload: ``{"op": "delete" | "replace", "anchors": [int],
+    # "count": int, "tokens_before": int, "tokens_after": int, "text": str
+    # (a replace only), "summary_anchor": int (a replace only), "created_at":
+    # iso}``. The record rides the tap as the session's history-edited event
+    # (op, anchor count, tokens before and after); its replay data is what
+    # ``reconstruct_compacted_history`` applies after the last compaction
+    # marker, in log order: a delete hides the messages its anchors name, a
+    # replace hides its range and stands a summary-shaped message in at
+    # ``summary_anchor`` (the next anchor counted from the log when it was
+    # written). A later compaction marker supersedes every record before it,
+    # and a rewind to before one drops it, as for the markers. Never history:
+    # the fold derives the history.
+    HISTORY_EDIT = "history_edit"
     # 01a08c08: written by wake_session whenever an operator's pause is
     # touched by an incoming wake, so a superseded pause is never silent.
     # Payload: ``{"action": "cleared" | "queued", "pending_id": str | None}``.
