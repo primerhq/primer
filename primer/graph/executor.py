@@ -18,7 +18,7 @@ import logging
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from primer.agent.tool_manager import ToolExecutionManager
 from primer.graph.base import DEFAULT_MAX_PARALLEL_NODES, _BaseGraphExecutor
@@ -305,6 +305,8 @@ class GraphExecutor(_BaseGraphExecutor):
         node_id: str,
         iteration: int,
         new_messages: list[Message],
+        *,
+        context_edits: list[dict[str, Any]] | None = None,
     ) -> None:
         next_seq = await self._next_sequence(node_id)
         now = datetime.now(timezone.utc)
@@ -321,6 +323,26 @@ class GraphExecutor(_BaseGraphExecutor):
                     sequence=next_seq + i,
                 )
             )
+        if context_edits is None:
+            return
+        # Compaction controls: the node's edits live beside its message rows,
+        # on the thread row itself (this backend has no per-node history
+        # table): written with the turn's messages, so a crash between the
+        # two cannot split them.
+        thread = await self._threads.get(self._thread_id)
+        if thread is None:
+            return
+        node_context_edits = dict(thread.node_context_edits)
+        node_context_edits[node_id] = list(context_edits)
+        await self._threads.update(
+            thread.model_copy(update={"node_context_edits": node_context_edits})
+        )
+
+    async def _load_node_context_edits(self, node_id: str) -> list[dict[str, Any]]:
+        thread = await self._threads.get(self._thread_id)
+        if thread is None:
+            return []
+        return list(thread.node_context_edits.get(node_id) or [])
 
     async def _save_state(
         self,

@@ -96,6 +96,7 @@ def _pending_agent_yield_record(p: _PendingAgentYield) -> dict[str, Any]:
         "remaining_calls": list(p.remaining_calls),
         "remaining_scoped_call_ids": dict(p.remaining_scoped_call_ids),
         "deadline": p.deadline,
+        "context_edits": list(p.context_edits),
     }
 
 
@@ -337,6 +338,7 @@ class _CheckpointMixin:
                     "llm_messages": list(p.llm_messages),
                     "iteration": p.iteration,
                     "call_ids": dict(p.call_ids),
+                    "context_edits": list(p.context_edits),
                 }
                 for p in self._pending_tool_waits
             ],
@@ -552,6 +554,8 @@ class _CheckpointMixin:
                 remaining_calls=_list_or_empty(raw.get("remaining_calls")),
                 remaining_scoped_call_ids=_dict_or_empty(raw.get("remaining_scoped_call_ids")),
                 deadline=raw.get("deadline"),
+                # Compaction controls: absent in a checkpoint written before the park carried the node's in-turn edits.
+                context_edits=_list_or_empty(raw.get("context_edits")),
             )
             for raw in (payload.get("pending_agent_yields") or [])
         ]
@@ -566,6 +570,7 @@ class _CheckpointMixin:
                 llm_messages=list(raw.get("llm_messages") or []),
                 iteration=raw["iteration"],
                 call_ids=dict(raw.get("call_ids") or {}),
+                context_edits=_list_or_empty(raw.get("context_edits")),
             )
             for raw in (payload.get("pending_tool_waits") or [])
         ]

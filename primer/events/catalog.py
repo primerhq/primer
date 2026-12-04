@@ -31,6 +31,7 @@ ACTION_EVENT_TYPES: frozenset[str] = frozenset({
     "tool.called",
     "turn.started",
     "llm.called",
+    "run.history_edited",
     "graph.node_entered",
     "graph.node_exited",
     "session.wake",

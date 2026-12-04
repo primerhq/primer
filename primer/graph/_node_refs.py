@@ -1059,6 +1059,13 @@ class _PendingAgentYield:
     remaining_scoped_call_ids: dict[str, str] = field(default_factory=dict)
     # GR-4: when the wait ends, as ``_PendingToolCall.deadline``.
     deadline: str | None = None
+    # Compaction controls: the soft-compaction edits the node's in-progress
+    # turn made before it parked (HistoryEdit dicts), not yet persisted with
+    # the turn's messages (persistence happens at end-of-turn, so they ride
+    # the checkpoint instead). ``_resume_agent_node`` reloads them into the
+    # guard and re-parks carry the turn's additions forward. Empty for a park
+    # before an edit (and checkpoints written before this field existed).
+    context_edits: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def is_own_approval_gate(self) -> bool:
@@ -1105,4 +1112,8 @@ class _PendingToolWait:
     iteration: int
     # scoped call id -> the provider's raw id for every call of this node's batch (S1b); see ``ToolWaitPark.call_ids``.
     call_ids: dict[str, str] = field(default_factory=dict)
+    # Compaction controls: same doctrine as _PendingAgentYield.context_edits -
+    # the node's ctx__ edits this batch's park was made after, carried so the
+    # claims-batch resume rebuilds the guard with them.
+    context_edits: list[dict[str, Any]] = field(default_factory=list)
 

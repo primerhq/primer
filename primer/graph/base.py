@@ -1046,6 +1046,9 @@ class _BaseGraphExecutor(
                             # looked up by that stash (its raw ids can repeat the old round's).
                             remaining_scoped_call_ids=dict(getattr(yld, "remaining_scoped_call_ids", None) or {}),
                             deadline=wait_deadline(yld.yielded.timeout),
+                            # Compaction controls: the entry's own in-turn edits (not persisted: the prior turn never ended) plus this
+                            # continuation's (stamped on the yield by _resume_agent_node).
+                            context_edits=[*ay.context_edits, *list(getattr(yld, "context_edits", None) or [])],
                         )
                     )
                     continue
@@ -1074,6 +1077,8 @@ class _BaseGraphExecutor(
                             llm_messages=list(twp.llm_messages or []),
                             iteration=ay.iteration,
                             call_ids=dict(twp.call_ids),
+                            # Compaction controls: same carry-forward as this loop's YieldToWorker re-park.
+                            context_edits=[*ay.context_edits, *list(getattr(twp, "context_edits", None) or [])],
                         )
                     )
                     continue
@@ -1194,6 +1199,8 @@ class _BaseGraphExecutor(
                             # Ticket 01a15327: the round the continued turn parked in, as its batch stamped it.
                             **ParkedRound.of_park(yld).stored_fields(),
                             deadline=wait_deadline(yld.yielded.timeout),
+                            # Compaction controls: same carry-forward as the ay_pending loop's re-park (the entry's un-persisted edits plus this continuation's).
+                            context_edits=[*tw.context_edits, *list(getattr(yld, "context_edits", None) or [])],
                         )
                     )
                     continue
@@ -1229,6 +1236,8 @@ class _BaseGraphExecutor(
                             llm_messages=list(twp.llm_messages or []),
                             iteration=tw.iteration,
                             call_ids=dict(twp.call_ids),
+                            # Compaction controls: same carry-forward as this loop's YieldToWorker re-park.
+                            context_edits=[*tw.context_edits, *list(getattr(twp, "context_edits", None) or [])],
                         )
                     )
                     continue
@@ -1446,8 +1455,19 @@ class _BaseGraphExecutor(
         node_id: str,
         iteration: int,
         new_messages: list[Message],
+        *,
+        context_edits: list[dict[str, Any]] | None = None,
     ) -> None:
-        """Append ``new_messages`` to the node's history."""
+        """Append ``new_messages`` to the node's history.
+
+        ``context_edits`` (compaction controls): the node's FULL soft-compaction
+        edit list (HistoryEdit dicts) to store beside the node's messages,
+        replacing whatever is stored; ``None`` (the default) stores nothing,
+        which is every turn of every agent without ``soft_compaction``."""
+
+    @abstractmethod
+    async def _load_node_context_edits(self, node_id: str) -> list[dict[str, Any]]:
+        """The node's stored soft-compaction edits (HistoryEdit dicts); empty when it never made one."""
 
     @abstractmethod
     async def _save_state(

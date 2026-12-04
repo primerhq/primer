@@ -13,6 +13,9 @@ from typing import TYPE_CHECKING, Any
 
 from primer.access.person import Person, person_from_ref
 from primer.agent.call_scope import current_interrupt
+from primer.agent.context_edits import AnchoredMessage, HistoryEdit, edit_to_dict
+from primer.agent.context_tools import CTX_TOOLS
+from primer.agent.soft_compaction import anchor_stream, build_soft_turn
 from primer.model.chat import Message, TextPart, ToolTurnCapReached, TurnWallClockReached
 
 
@@ -348,6 +351,36 @@ async def run_subagent(
         agent=agent, context=context, storage_provider=storage_provider,
     )
 
+    # Compaction controls (task 5): a subagent with soft_compaction on runs its
+    # turns with the soft layer installed - the two ctx__ tools on the call
+    # and the anchored guard. The anchored region is the persisted prefix: on
+    # the first run that is only the task message (the run's own messages are
+    # not written yet, so they take no anchor), which the plan rules refuse
+    # to edit while it is the unanswered input. Edits are saved with the run:
+    # they ride the parked context (``context.context_edits``) beside the
+    # frame's ``llm_messages``.
+    turn_tools = None
+    soft_budget = None
+    turn_edits: list[HistoryEdit] = []
+    if agent.soft_compaction is not None:
+        sc = 1 if prompt_msgs and prompt_msgs[0].role == "system" else 0
+        region = list(prompt_msgs[sc:])
+        turn_tools = [*await tool_manager.list_tools(principal=principal), *CTX_TOOLS]
+        soft_budget, guard, turn_edits = build_soft_turn(
+            agent=agent,
+            llm_model=llm_model,
+            system_count=sc,
+            anchored=[
+                AnchoredMessage(a, m) for a, m in zip(anchor_stream(region, []), region)
+            ],
+            stored_edits=[],
+            tools=turn_tools,
+            recorder=tool_manager.event_recorder,
+            session_id=context.session_id,
+            workspace_id=context.workspace_id,
+        )
+        tool_manager.context_edit_handler = guard
+
     # ``produced`` is the authoritative in-progress conversation at the yield
     # point: run_agent_turn appends the assistant message that carried the
     # tool_use into this buffer BEFORE dispatching the tool (loop.py), and the
@@ -382,6 +415,8 @@ async def run_subagent(
             wall_capped_out=wall_capped,
             # The agent's own structured-output schema (AG-M3, ruling D14), on the first run and on every resume.
             response_format=agent.response_format,
+            tools=turn_tools,
+            budget=soft_budget,
         ):
             if _sink is not None:
                 await _sink.on_event(
@@ -390,6 +425,11 @@ async def run_subagent(
                     delegate_depth=_DEPTH.get(), delegate_node_id=node_id,
                 )
     except YieldToWorker as yld:
+        # Compaction controls (task 5): the turn's edits made before the park
+        # are not persisted anywhere else (the run has no message store), so
+        # they ride the frame's context beside the llm_messages.
+        if turn_edits:
+            context.context_edits = [edit_to_dict(e) for e in turn_edits]
         _push_agent_frame_on_yield(
             yld,
             agent_id=agent_id,
@@ -554,6 +594,38 @@ async def resume_subagent(
         answered,
     ]
 
+    # Compaction controls (task 5): the resumed turn's soft layer. The stored
+    # edits are the run's parked ones (``context.context_edits``: made by the
+    # earlier, never-finished turns, so not persisted anywhere else). The
+    # anchored region is the PERSISTED prefix - the task message plus the
+    # rehydrated parked history; the injected tool result and this turn's own
+    # messages are not written yet (no anchors). A legacy frame (no stored
+    # prompt) has no task message, so the region is the rehydrated history
+    # alone.
+    turn_tools = None
+    soft_budget = None
+    turn_edits: list[HistoryEdit] = []
+    stored_edits: list[dict[str, Any]] = []
+    if agent.soft_compaction is not None:
+        sc = 1 if resume_prompt and resume_prompt[0].role == "system" else 0
+        region = list(resume_prompt[sc:-1])
+        stored_edits = list(getattr(context, "context_edits", None) or [])
+        turn_tools = [*await tool_manager.list_tools(principal=context.principal), *CTX_TOOLS]
+        soft_budget, guard, turn_edits = build_soft_turn(
+            agent=agent,
+            llm_model=llm_model,
+            system_count=sc,
+            anchored=[
+                AnchoredMessage(a, m) for a, m in zip(anchor_stream(region, stored_edits), region)
+            ],
+            stored_edits=stored_edits,
+            tools=turn_tools,
+            recorder=tool_manager.event_recorder,
+            session_id=context.session_id,
+            workspace_id=context.workspace_id,
+        )
+        tool_manager.context_edit_handler = guard
+
     produced: list[Message] = []
     capped: list[bool] = []
     wall_capped: list[bool] = []
@@ -581,6 +653,8 @@ async def resume_subagent(
                 principal=context.principal, messages_out=produced, capped_out=capped,
                 wall_capped_out=wall_capped,
                 turn_no=getattr(context, "turn_no", None), response_format=agent.response_format,
+                tools=turn_tools,
+                budget=soft_budget,
             ):
                 if _sink is not None:
                     # The delegating call's id is ``invoke_tool_call_id`` (the frame's ``tool_call_id``): this used to read
@@ -593,6 +667,12 @@ async def resume_subagent(
                         delegate_depth=depth, delegate_node_id=node_id,
                     )
     except YieldToWorker as yld:
+        # Compaction controls (task 5): the turn's own edits (beyond the
+        # stored ones the guard was rebuilt with) extend the run's parked
+        # edits, so the re-park carries the whole list.
+        new_edits = turn_edits[len(stored_edits):]
+        if new_edits:
+            context.context_edits = [*stored_edits, *[edit_to_dict(e) for e in new_edits]]
         # The frame holds every message after the system and task prefix, as run_subagent's does: what was parked, the
         # answer to that park, and the continuation (it held only the continuation, so a second resume lost the rest, AG-H4).
         _push_agent_frame_on_yield(

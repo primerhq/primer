@@ -661,6 +661,8 @@ provider_registry: Any | None = None,
         node_id: str,
         iteration: int,
         new_messages: list[Message],
+        *,
+        context_edits: list[dict[str, Any]] | None = None,
     ) -> None:
         """Buffer a node's appended jsonl; the next ``_save_state`` commits it.
 
@@ -693,6 +695,22 @@ provider_registry: Any | None = None,
         # Buffer instead of committing; flushed in the next _save_state.
         self._pending_node_writes[rel_path] = appended
         self._pending_node_turn_tags.append(f"{node_id}#{iteration}")
+        if context_edits is None:
+            return
+        # Compaction controls: the node's FULL edit list beside its messages,
+        # one snapshot file (not an append: the turn's new edits ride on the
+        # same _save_state commit as the messages).
+        edits_path = self._state_rel(f"nodes/{node_id}/context_edits.json")
+        self._pending_node_writes[edits_path] = json.dumps(context_edits)
+
+    async def _load_node_context_edits(self, node_id: str) -> list[dict[str, Any]]:
+        raw = await self._state_repo.read_state_file(
+            self._state_rel(f"nodes/{node_id}/context_edits.json")
+        )
+        if raw is None:
+            return []
+        loaded = json.loads(raw.decode("utf-8"))
+        return list(loaded) if isinstance(loaded, list) else []
 
     def _state_payload(
         self,
