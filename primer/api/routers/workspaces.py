@@ -39,7 +39,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic import ValidationError as PydanticValidationError
 from pydantic_core import to_jsonable_python
 
@@ -95,7 +95,6 @@ from primer.model.common import preserve_masked_secrets, refuse_served_masks
 from primer.api.routers._references import ReferenceCheck
 from primer.bootstrap.defaults import RESERVED_WORKSPACE_TEMPLATES
 from primer.bootstrap.prime import resolve_default_workspace_id
-from primer.secret.placeholders import PLACEHOLDER_RE
 from primer.model.except_ import (
     AccessDeniedError,
     ConfigError,
@@ -128,6 +127,7 @@ from primer.model.workspace import (
     WorkspaceProviderChoices,
     WorkspaceTemplate,
     WorkspaceTemplateOverrides,
+    env_uses_secret,
 )
 from primer.workspace.provider_choices import list_provider_choices
 from primer.workspace.state_helpers import has_unsafe_commit_chars
@@ -870,24 +870,6 @@ class WorkspaceRowOut(WorkspaceRow):
     )
 
 
-def _env_uses_secret(row: "WorkspaceRow") -> bool:
-    """Whether the workspace's own env names a secret (spec 2.4): a
-    ``${secret:NAME}`` placeholder in the template snapshot's env or the
-    row's override env. A boolean, because the env values themselves are
-    served masked (the ``SecretStr`` JSON serializer) and the console cannot
-    tell a placeholder from a literal."""
-    envs: list[dict[str, SecretStr]] = []
-    if row.template_snapshot is not None:
-        envs.append(row.template_snapshot.env)
-    if row.overrides is not None:
-        envs.append(row.overrides.env)
-    return any(
-        PLACEHOLDER_RE.search(value.get_secret_value())
-        for env in envs
-        for value in env.values()
-    )
-
-
 class WorkspaceRowWithUsage(WorkspaceRowOut):
     """Response-only shape: a Workspace plus its live session count (and ``is_default``, from :class:`WorkspaceRowOut`).
 
@@ -929,7 +911,7 @@ async def _enrich_with_session_counts(
             **dict(item),
             session_count=counts.get(item.id, 0),
             is_default=item.id == default_id,
-            env_uses_secret=_env_uses_secret(item),
+            env_uses_secret=env_uses_secret(item),
         )
         for item in resp.items
     ]
@@ -1043,7 +1025,7 @@ async def get_workspace(
     default_id = await resolve_default_workspace_id(storage_provider, person_from_request(request))
     # The stored field values, not a dump: a dump would re-validate the stored snapshot (see _enrich_with_session_counts).
     return WorkspaceRowOut(
-        **dict(row), is_default=row.id == default_id, env_uses_secret=_env_uses_secret(row)
+        **dict(row), is_default=row.id == default_id, env_uses_secret=env_uses_secret(row)
     )
 
 
