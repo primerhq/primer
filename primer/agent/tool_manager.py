@@ -73,6 +73,7 @@ from primer.secret.placeholders import (
     resolve_arguments,
     secret_redaction,
 )
+from primer.secret.registry import all_pairs
 from primer.observability import tracing as _tracing
 import primer.observability.metrics as _metrics
 
@@ -1183,13 +1184,14 @@ class ToolExecutionManager:
                     )
             except Exception as exc:
                 # A tool that raised after its arguments were resolved can carry a
-                # resolved value in its message: scrub it in place, so the exception
-                # keeps its type and its propagation and every envelope, log record
-                # or event the caller builds from it carries the placeholder (spec 2.4).
-                if used:
-                    redact_exception_message(exc, used)
+                # resolved value in its message: scrub it in place (this call's
+                # pairs plus the process-wide registry, so a value resolved at
+                # config time is scrubbed too), so the exception keeps its type
+                # and its propagation and every envelope, log record or event the
+                # caller builds from it carries the placeholder (spec 2.4).
+                redact_exception_message(exc, used)
                 raise
-            if used and result.output:
+            if result.output and (used or all_pairs()):
                 result = result.model_copy(update={"output": redact(result.output, used)})
         return result
 

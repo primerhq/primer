@@ -7,7 +7,12 @@ argument, a provider credential, a template env); ``redact`` writes the
 placeholder back into the text that comes back (a tool output). While a
 resolution is in flight, :func:`secret_redaction` lets the log filter and
 :func:`primer.events.redaction.redact_payload` mask the value wherever it
-appears in a log record or an event payload.
+appears in a log record or an event payload. Every resolution also registers
+its pairs in the process-wide registry (:mod:`primer.secret.registry`), and
+every redaction point masks against the whole registry: a value resolved at
+config time (a provider build, a workspace attach) stays redacted in a later
+tool output, error, event or log record that the call's own window no longer
+covers.
 """
 
 from __future__ import annotations
@@ -21,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, SecretStr
 
 from primer.model.except_ import ConfigError, PrimerError
+from primer.secret.registry import all_pairs, register_pairs
 
 if TYPE_CHECKING:
     from primer.access.person import Person
@@ -118,36 +124,46 @@ async def resolve(
     return text, used
 
 
-def redact(text: str, used: list[tuple[str, str]]) -> str:
-    """Write the placeholder back in place of every resolved value (spec 2.2:
-    the value never comes back). Longest value first, so one value that is a
-    prefix of another cannot break the other's write-back."""
-    for name, value in sorted(used, key=lambda pair: len(pair[1]), reverse=True):
+def _write_back(text: str, pairs: dict[str, str]) -> str:
+    """The shared write-back: every value replaced by the placeholder it came
+    from, longest value first, so one value that is a prefix of another cannot
+    break the other's write-back."""
+    for name, value in sorted(pairs.items(), key=lambda pair: len(pair[1]), reverse=True):
         if value:
             text = text.replace(value, f"${{secret:{name}}}")
     return text
 
 
-def redact_exception_message(exc: BaseException, used: list[tuple[str, str]]) -> None:
-    """Write the placeholders back into an exception's message, in place (spec 2.4).
+def redact(text: str, used: list[tuple[str, str]]) -> str:
+    """Write the placeholder back in place of every resolved value (spec 2.2:
+    the value never comes back): this call's ``used`` pairs plus every value
+    the process has resolved (the process-wide registry, so a value resolved
+    at config time is redacted from a later tool output, not only the call
+    that resolved it)."""
+    pairs = dict(all_pairs())
+    for name, value in used:
+        if value:
+            pairs[name] = value
+    return _write_back(text, pairs)
 
-    A tool that raised after its arguments were resolved can carry a resolved
-    value in its message; that message reaches the caller's envelope, the log
-    records and the events OUTSIDE the redaction context, where the filter no
-    longer sees the in-flight set. Scrubbing the same exception object in place
-    keeps its type, its traceback and the pinned propagation contract (the
-    caller re-raises or envelopes the object it already holds), so every sink
-    that renders the message sees the placeholder. A no-op when nothing was
-    resolved or the message holds no value. A type that keeps its message in
-    ``message`` (:class:`primer.model.except_.PrimerError`) is scrubbed there;
-    every other type in ``args``, which ``str`` and ``repr`` both render."""
-    if not used:
-        return
+
+#: The most chain links a scrub walks (the exception's ``__cause__`` and
+#: ``__context__``): a bound, so a hand-built cycle or an absurd chain cannot
+#: loop the scrub (the seen set below makes a cycle moot anyway).
+_CHAIN_LINKS = 32
+
+
+def _scrub_one(exc: BaseException, pairs: dict[str, str]) -> None:
+    """The message scrub of ONE exception object (the body of
+    :func:`redact_exception_message`): a type that keeps its message in
+    ``message`` (:class:`primer.model.except_.PrimerError`) is scrubbed there,
+    every other type in ``args``, which ``str`` and ``repr`` both render.
+    A no-op when the message holds no value."""
     stored = getattr(exc, "message", None)
     if isinstance(stored, str):
         # Its ``__str__`` renders this attribute, so the scrub belongs here
         # (``args`` is kept in line for a ``repr`` that shows it).
-        scrubbed = redact(stored, used)
+        scrubbed = _write_back(stored, pairs)
         exc.message = scrubbed
         exc.args = (scrubbed,)
         return
@@ -155,9 +171,46 @@ def redact_exception_message(exc: BaseException, used: list[tuple[str, str]]) ->
         text = str(exc)
     except Exception:  # noqa: BLE001 - an exception whose str() raises keeps its message
         return
-    redacted = redact(text, used)
+    redacted = _write_back(text, pairs)
     if redacted != text:
         exc.args = (redacted,)
+
+
+def redact_exception_message(exc: BaseException, used: list[tuple[str, str]]) -> None:
+    """Write the placeholders back into an exception's message, in place (spec 2.4),
+    and into the ``__cause__``/``__context__`` chain it carries.
+
+    A tool that raised after its arguments were resolved can carry a resolved
+    value in its message; that message reaches the caller's envelope, the log
+    records and the events OUTSIDE the redaction context, where the filter no
+    longer sees the in-flight set. A failure it wraps (``raise ... from ...``,
+    or the ``__context__`` Python sets on an exception raised during handling)
+    carries its own message, and a log formatted with ``exc_info`` renders the
+    whole chain. Scrubbing the same objects in place keeps their type, their
+    traceback and the pinned propagation contract (the caller re-raises or
+    envelopes the object it already holds), so every sink that renders a
+    message sees the placeholder. The pairs are this call's ``used`` plus the
+    process-wide registry (a value resolved at config time is scrubbed too).
+    The chain walk is bounded and cycle-safe. A no-op when nothing was
+    resolved or a message holds no value."""
+    pairs = dict(all_pairs())
+    for name, value in used:
+        if value:
+            pairs[name] = value
+    if not pairs:
+        return
+    seen: set[int] = set()
+    pending: list[BaseException] = [exc]
+    while pending and len(seen) < _CHAIN_LINKS:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        _scrub_one(current, pairs)
+        if current.__cause__ is not None:
+            pending.append(current.__cause__)
+        if current.__context__ is not None:
+            pending.append(current.__context__)
 
 
 def resolved_values() -> frozenset[str] | None:
@@ -178,15 +231,17 @@ def secret_redaction(values: Iterable[str]) -> Iterator[None]:
 
 
 def mask_values(text: str, *, mask: str = "***") -> str:
-    """Replace every in-flight resolved value with ``mask``; the text is
-    returned untouched outside a resolution. An empty value masks nothing
-    (it would scatter the mask through the whole string)."""
-    values = _in_flight.get()
+    """Replace every resolved value with ``mask``: the in-flight window plus
+    the process-wide registry (every resolution registers its pairs, so the
+    window is a subset of what is registered). The text is returned untouched
+    when nothing is registered. An empty value masks nothing (it would scatter
+    the mask through the whole string)."""
+    values = set(_in_flight.get() or ())
+    values.update(value for _name, value in all_pairs())
     if not values:
         return text
     for value in sorted(values, key=len, reverse=True):
-        if value:
-            text = text.replace(value, mask)
+        text = text.replace(value, mask)
     return text
 
 
@@ -204,7 +259,9 @@ async def resolve_arguments(
 
     Returns the input dict unchanged (the same object) when nothing in it
     carries a placeholder; otherwise a new dict with the resolved fields.
-    A refused name raises :class:`SecretNotAvailableError`.
+    A refused name raises :class:`SecretNotAvailableError`. The pairs used
+    are registered in the process-wide registry, so the values stay
+    redacted where they surface later (fix round 1, C-1).
     """
     if not args:
         return args, []
@@ -250,6 +307,8 @@ async def resolve_arguments(
                 out[key] = value
         else:
             out[key] = value
+    if used:
+        register_pairs(used)
     return (out if changed else args), used
 
 
@@ -267,26 +326,38 @@ async def resolve_row(
     its nested models, and its ``dict[str, SecretStr]`` fields. ``provider``
     of ``None`` (an unwired install or test) and a row without placeholders
     return the row itself; anything else gets a ``model_copy`` with the
-    resolved fields. A name the process may not use (``identity=None`` reads
-    only public and env secrets) is refused with a :class:`ConfigError`
-    naming the secret - fail closed, never a silent literal.
+    resolved fields. The pairs used are registered in the process-wide
+    registry, so the values stay redacted where they surface later (a
+    provider error that quotes a credential, a tool output that dumps the
+    environment a value was put into) - fix round 1, C-1. A name the process
+    may not use (``identity=None`` reads only public and env secrets) is
+    refused with a :class:`ConfigError` naming the secret - fail closed,
+    never a silent literal.
     """
     if provider is None:
         return row
+    used: list[tuple[str, str]] = []
     try:
-        updates, changed = await _resolve_fields(row, provider, identity)
+        updates, changed = await _resolve_fields(row, provider, identity, used)
     except SecretNotAvailableError as exc:
         raise ConfigError(f"{site}: {exc}") from exc
+    if used:
+        register_pairs(used)
     if not changed:
         return row
     return row.model_copy(update=updates)
 
 
 async def _resolve_fields(
-    model: BaseModel, provider: "SecretProvider", identity: "Person | None"
+    model: BaseModel,
+    provider: "SecretProvider",
+    identity: "Person | None",
+    used: list[tuple[str, str]],
 ) -> tuple[dict[str, Any], bool]:
     """The ``model_copy(update=...)`` body of :func:`resolve_row`, one
-    model's fields; nested models are resolved bottom-up."""
+    model's fields; nested models are resolved bottom-up. Appends the
+    ``(name, value)`` pairs it resolves to ``used`` (the caller registers
+    them)."""
     updates: dict[str, Any] = {}
     changed = False
     for field_name in model.model_fields:
@@ -294,14 +365,15 @@ async def _resolve_fields(
         if isinstance(value, SecretStr):
             text = value.get_secret_value()
             if find_placeholders(text):
-                resolved, _used = await resolve(
+                resolved, used_here = await resolve(
                     text, identity=identity, provider=provider
                 )
                 updates[field_name] = SecretStr(resolved)
+                used.extend(used_here)
                 changed = True
         elif isinstance(value, BaseModel):
             child_updates, child_changed = await _resolve_fields(
-                value, provider, identity
+                value, provider, identity, used
             )
             if child_changed:
                 updates[field_name] = value.model_copy(update=child_updates)
@@ -316,10 +388,11 @@ async def _resolve_fields(
             for key, entry in value.items():
                 text = entry.get_secret_value()
                 if find_placeholders(text):
-                    resolved, _used = await resolve(
+                    resolved, used_here = await resolve(
                         text, identity=identity, provider=provider
                     )
                     new_values[key] = SecretStr(resolved)
+                    used.extend(used_here)
                     dict_changed = True
                 else:
                     new_values[key] = entry
