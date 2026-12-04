@@ -3,23 +3,25 @@
 The secrets feature (the /v1/secrets routes and the four curated
 system__create_secret / system__update_secret / system__list_secrets /
 system__delete_secret tools plus the four generated secrets__* route tools)
-is added on the harness-free surface, so the reviewed surface is restamped
-to the secrets universe. From the live production projection and the
-reviewed manifest:
+is added on the git-collections surface, so the reviewed surface is
+restamped to the secrets universe. From the live production projection and
+the reviewed manifest:
 
-* 377 operation identities (operationId, method, path)
-* 446 scoped tool ids (exact set, from the reviewed tool catalogue)
-* 231 generated declared ids
-* the 130 curated pairs (operation -> canonically sorted ids)
+* 385 operation identities (operationId, method, path)
+* 454 scoped tool ids (exact set, from the reviewed tool catalogue)
+* 235 generated declared ids
+* the 134 curated pairs (operation -> canonically sorted ids)
 * the 16 skips (method, path, skip_code), cross-checked against the manifest's
   reviewed skip digest
 * the aggregation set == empty
 * the manifest baseline commit
 
-The two git-collection operations (POST /v1/collections/{collection_id}/sync
-and .../push, each curated by its system tool) are this branch's delta:
-removing them reproduces the agent-memory-removed frozen surface, and the
-removal-lane deltas re-added on top of it keep their frozen digests.
+The secrets operations are this stamp's delta: removing them reproduces the
+git-collections surface. The two git-collection operations (POST
+/v1/collections/{collection_id}/sync and .../push, each curated by its system
+tool) are that surface's delta: removing them too reproduces the
+agent-memory-removed frozen surface, and the removal-lane deltas re-added on
+top of it keep their frozen digests.
 
 Plus the reference-path freeze: every tool has exactly one
 ``reference/tools/<toolset>/<tool>`` path, no duplicates.
@@ -170,6 +172,7 @@ HARNESS_CURATED_PAIRS = frozenset(
         ("update_harness_v1_harnesses__harness_id__put", "harness__update"),
     }
 )
+
 #: The secrets addition's delta: the eight /v1/secrets route operations as
 #: (operationId, method, path).
 SECRETS_OPS = frozenset(
@@ -199,8 +202,14 @@ SECRETS_TOOLS = frozenset(
     }
 )
 
-# This stamp (the agent-memory-removed surface plus the two git-collection
-# routes, each curated by its system tool).
+# This stamp (the git-collections surface plus the secrets routes).
+IDENTITIES_385_SHA256 = "5418dd06989800e72990a15543181c088cd3b88675763f6bab61418dc4863089"
+TOOLS_454_SHA256 = "ce1194ae88f012a0dab756133daddf2bfeb47de1d60eadf5972d719c570c162b"
+GENERATED_235_SHA256 = "d30677c2a7907940f47c79349f765e58ec60ea5304395b0eb9f8a9f68d3548c0"
+CURATED_PAIRS_134_SHA256 = "9469a123a9feb0ba6f12656c7a3ba06d0716624989d56b2c0933913fa682b326"
+# The git-collections surface (the agent-memory-removed surface plus the two
+# git-collection routes, each curated by its system tool): removing the
+# secrets delta reproduces it.
 IDENTITIES_377_SHA256 = "af81f541fd4372e364378c6af17e7eb0ca80d3783ab5748d1e99660abfdf564c"
 TOOLS_446_SHA256 = "6f659a7d89b5122aa37be8cc37a446fb8d1c3e5e38d259819311c54e63a188e6"
 GENERATED_231_SHA256 = "a9a2aea807c01a04aae0e5df6040f3988d93f6941df08aca5da1ba8a00250d07"
@@ -260,13 +269,17 @@ def live_catalogue(built_app):
 
 def test_operation_identity_is_frozen(projection) -> None:
     rows = list(projection)
-    assert len(rows) == 377
-    assert len({(row.operation_id, row.method, row.path) for row in rows}) == 377
+    assert len(rows) == 385
+    assert len({(row.operation_id, row.method, row.path) for row in rows}) == 385
     identities = [[row.operation_id, row.method, row.path] for row in rows]
-    assert _digest(identities) == IDENTITIES_377_SHA256
-    # Removing this branch's two git-collection operations reproduces the
+    assert _digest(identities) == IDENTITIES_385_SHA256
+    # Removing the secrets delta reproduces the git-collections surface.
+    pre_secrets = [item for item in identities if tuple(item) not in SECRETS_OPS]
+    assert len(pre_secrets) == 377
+    assert _digest(pre_secrets) == IDENTITIES_377_SHA256
+    # Removing the two git-collection operations too reproduces the
     # agent-memory-removed frozen surface.
-    previous = [item for item in identities if tuple(item) not in GIT_OPS]
+    previous = [item for item in pre_secrets if tuple(item) not in GIT_OPS]
     assert len(previous) == 375
     assert _digest(previous) == IDENTITIES_375_SHA256
     # Re-adding the harness removal's delta reproduces the memory-removed
@@ -278,15 +291,19 @@ def test_operation_identity_is_frozen(projection) -> None:
 
 def test_the_stable_tool_id_set_is_frozen(manifest, live_catalogue) -> None:
     ids = [tool.scoped_id for tool in live_catalogue]
-    assert len(ids) == len(set(ids)) == 446
+    assert len(ids) == len(set(ids)) == 454
     assert all(item.count("__") == 1 for item in ids)
-    assert _digest(ids) == TOOLS_446_SHA256
-    assert {PARKED_TOOL, MODEL_SETTINGS_TOOL, SEARCH_TOOL} <= set(ids)
+    assert _digest(ids) == TOOLS_454_SHA256
     assert SECRETS_TOOLS <= set(ids)
+    assert {PARKED_TOOL, MODEL_SETTINGS_TOOL, SEARCH_TOOL} <= set(ids)
     assert not (set(ids) & (CONSOLE_TOOL_IDS | {READ_DOC_TOOL} | MEMORY_TOOL_IDS | HARNESS_TOOL_IDS))
-    # Removing this branch's two git-collection tools reproduces the
+    # Removing the secrets delta reproduces the git-collections catalogue.
+    pre_secrets = [item for item in ids if item not in SECRETS_TOOLS]
+    assert len(pre_secrets) == 446
+    assert _digest(pre_secrets) == TOOLS_446_SHA256
+    # Removing the two git-collection tools too reproduces the
     # agent-memory-removed frozen catalogue.
-    previous = [item for item in ids if item not in GIT_TOOL_IDS]
+    previous = [item for item in pre_secrets if item not in GIT_TOOL_IDS]
     assert len(previous) == 444
     assert _digest(previous) == TOOLS_444_SHA256
     # Re-adding the removed harness tools reproduces the memory-removed
@@ -303,8 +320,8 @@ def test_the_generated_declared_ids_are_frozen(projection, built_app) -> None:
     ids = [row.tool_ids[0] for row in generated]
     assert len(set(ids)) == 235
     assert _digest(ids) == GENERATED_235_SHA256
-    # Removing the secrets surface's delta reproduces the harness-free
-    # frozen generated set.
+    # Removing the secrets delta reproduces the git-collections generated set
+    # (the git routes are curated, so it is also the harness-free set).
     pre_secrets = sorted(set(ids) - SECRETS_TOOLS)
     assert len(pre_secrets) == 231
     assert _digest(pre_secrets) == GENERATED_231_SHA256
@@ -323,16 +340,21 @@ def test_the_generated_declared_ids_are_frozen(projection, built_app) -> None:
 
 def test_the_curated_pairs_are_frozen(projection) -> None:
     curated = [row for row in projection if row.state == "curated"]
-    assert len(curated) == 130
+    assert len(curated) == 134
     pairs = [[row.operation_id, list(row.tool_ids)] for row in curated]
-    # 139 id declarations: 130 single + 9 one-to-many. The harness removal
-    # drops the five curated harness pairs.
-    assert sum(len(pair[1]) for pair in pairs) == 139
+    # 143 id declarations: 134 single + 9 one-to-many. The harness removal
+    # drops the five curated harness pairs; the two git-collection pairs and
+    # the four secrets CRUD verbs are single-id pairs.
+    assert sum(len(pair[1]) for pair in pairs) == 143
     assert sum(1 for pair in pairs if len(pair[1]) == 2) == 9
-    assert _digest(pairs) == CURATED_PAIRS_130_SHA256
-    # Removing this branch's two curated git-collection pairs reproduces the
+    assert _digest(pairs) == CURATED_PAIRS_134_SHA256
+    # Removing the secrets delta reproduces the git-collections curated pairs.
+    pre_secrets = [pair for pair in pairs if pair[0] not in {op for op, _, _ in SECRETS_OPS}]
+    assert len(pre_secrets) == 130
+    assert _digest(pre_secrets) == CURATED_PAIRS_130_SHA256
+    # Removing the two curated git-collection pairs too reproduces the
     # agent-memory-removed frozen curated pairs.
-    previous = [pair for pair in pairs if pair[0] not in {SYNC_COLLECTION_OP, PUSH_COLLECTION_OP}]
+    previous = [pair for pair in pre_secrets if pair[0] not in {SYNC_COLLECTION_OP, PUSH_COLLECTION_OP}]
     assert len(previous) == 128
     assert _digest(previous) == CURATED_PAIRS_128_SHA256
     # Re-adding the removed harness pairs reproduces the memory-removed
@@ -379,18 +401,18 @@ def test_the_manifest_baseline_is_frozen(manifest) -> None:
     assert manifest["base_commit"] == BASE_COMMIT
     # The restamp keeps the removal-lane revision name (the branch's own
     # naming) and restamps it over the harness-free surface plus the two
-    # git-collection routes.
+    # git-collection routes and the secrets routes.
     assert manifest["reviewed_surface_revision"] == "agent-memory-removed-v1"
-    assert manifest["expected_operation_count"] == 377
-    assert manifest["expected_path_count"] == 256
+    assert manifest["expected_operation_count"] == 385
+    assert manifest["expected_path_count"] == 260
 
 
 def test_every_tool_has_exactly_one_reference_path(live_catalogue) -> None:
-    """Reference-path freeze: unique reference/tools/<toolset>/<tool> for all 446."""
+    """Reference-path freeze: unique reference/tools/<toolset>/<tool> for all 454."""
     paths = []
     for tool in live_catalogue:
         path = reference_path(tool.toolset_id, tool.bare_id)
         assert re.fullmatch(r"reference/tools/[^/]+/[^/]+", path)
         assert tool.scoped_id == f"{tool.toolset_id}__{tool.bare_id}"
         paths.append(path)
-    assert len(set(paths)) == 446
+    assert len(set(paths)) == 454

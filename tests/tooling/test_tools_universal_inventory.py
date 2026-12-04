@@ -30,15 +30,16 @@ def test_baseline_pins_the_complete_reviewed_operation_universe(
 ) -> None:
     manifest, operations, path_count, tools, rows = current_inventory
 
-    # 377/256/446: 410/279/486 after the console-only skips, 399/272/473
+    # 385/260/454: 410/279/486 after the console-only skips, 399/272/473
     # after the services removal, 390/265/463 after the memory removal,
     # 375/254/444 after the harnesses removal, 377/256/446 after the
-    # git-collection sync and push routes (two operations, two paths, two tools).
-    assert path_count == inventory.EXPECTED_PATH_COUNT == 256
-    assert len(operations) == len(rows) == inventory.EXPECTED_OPERATION_COUNT == 377
-    assert len({row["operation_id"] for row in rows}) == 377
-    assert len({inventory._identity(row) for row in rows}) == 377
-    assert len(tools) == len({tool.scoped_id for tool in tools}) == 446
+    # git-collection sync and push routes (two operations, two paths, two tools),
+    # 385/260/454 after the secrets routes (eight operations, four paths, eight tools).
+    assert path_count == inventory.EXPECTED_PATH_COUNT == 260
+    assert len(operations) == len(rows) == inventory.EXPECTED_OPERATION_COUNT == 385
+    assert len({row["operation_id"] for row in rows}) == 385
+    assert len({inventory._identity(row) for row in rows}) == 385
+    assert len(tools) == len({tool.scoped_id for tool in tools}) == 454
     assert {row["state"] for row in rows} == {"curated", "generated", "skip"}
     assert manifest["base_commit"] == inventory.BASE_COMMIT
 

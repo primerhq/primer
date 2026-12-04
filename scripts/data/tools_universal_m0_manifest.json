@@ -1,7 +1,7 @@
 {
   "base_commit": "fb18c24b92bec57131bc5e49959344a4d7d97960",
-  "expected_operation_count": 377,
-  "expected_path_count": 256,
+  "expected_operation_count": 385,
+  "expected_path_count": 260,
   "reviewed_gap_sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
   "reviewed_skip_sha256": "776e519fee02ba5a8196f7eeb75dd8c26054a64acc701786d31b6f1ca8906d4c",
   "reviewed_surface_revision": "agent-memory-removed-v1",

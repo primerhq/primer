@@ -664,11 +664,12 @@ def test_independent_app_factories_compile_one_route_contract_without_sharing(
     assert openapi_calls == 1
     assert blueprint_compiles == 1
     assert openapi_calls * 3 <= factory_count
-    assert cold_route_parts == 377
-    # 377: 410 after the console-only skips, 399 after the services removal,
+    assert cold_route_parts == 385
+    # 385: 410 after the console-only skips, 399 after the services removal,
     # 390 after the memory removal, 375 after the harnesses removal, 377
-    # after the git-collection sync and push routes.
-    # The 363 module-level declarations hit the identity cache. Only the 24
+    # after the git-collection sync and push routes, 385 after the secrets
+    # routes.
+    # The 363 module-level declarations hit the identity cache. Only the 32
     # fresh CRUD/access closure routes derive their structural parts again.
     assert test_factory_route_parts == second_factory_route_parts == 32
     assert first_snapshot.operations == second_snapshot.operations
