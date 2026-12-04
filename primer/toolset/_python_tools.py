@@ -29,10 +29,30 @@ from primer.toolset._helpers import ok as _ok
 from primer.toolset._system_common import SYSTEM_TOOLSET_ID, _err_from_validation
 from primer.toolset._system_guards import refuse_create, toolset_guards
 from primer.toolset.internal import ToolHandler
+from primer.toolset.tool_docs import inline_unless_documented
 
 if TYPE_CHECKING:
     from primer.api.registries.provider_registry import ProviderRegistry
     from primer.int.storage_provider import StorageProvider
+
+
+# What the three tools answer when a registry doc does not own the scope: the same shapes the
+# registry doc under the ``crud`` scope pins (``tests/toolset/test_python_toolset_tool_handlers.py``
+# compares them with a real result). Each entry of ``tools`` is what ``_derived`` builds: ``args``
+# is the list of the tool's argument NAMES, not its schema.
+_TOOLS_SHAPE = "tools: [{id, yields, timeout_seconds, args}]"
+_TOOLS_NOTE = (
+    "Each entry of ``tools`` is one tool the source derives: ``yields`` says whether it "
+    "pauses the turn, ``timeout_seconds`` is its wall-clock ceiling, and ``args`` is the "
+    "list of its argument names, not a schema (``describe_tool`` gives the schema)."
+)
+_REGISTRATION_FAILURE = (
+    "A source that does not register returns ``{ok: false, error, field, lineno}`` (a "
+    "result, not an error) and %s."
+)
+_NOT_PYTHON_NOTE = (
+    "The id of a toolset that is not a Python toolset returns ``type=validation-error``."
+)
 
 
 class _CreatePythonToolsetArgs(BaseModel):
@@ -68,23 +88,6 @@ class _ListPythonToolsArgs(BaseModel):
     toolset_id: str = Field(
         ..., min_length=1, description="Id of the python toolset to inspect."
     )
-
-
-# What the three tools answer (ticket 01a16f1d ruling 2; ``tests/toolset/test_python_toolset_tool_handlers.py`` compares these keys with a real
-# result). Each entry of ``tools`` is what ``_derived`` builds: ``args`` is the list of the tool's argument NAMES, not its schema.
-_TOOLS_SHAPE = "tools: [{id, yields, timeout_seconds, args}]"
-_TOOLS_NOTE = (
-    "Each entry of ``tools`` is one tool the source derives: ``yields`` says whether it "
-    "pauses the turn, ``timeout_seconds`` is its wall-clock ceiling, and ``args`` is the "
-    "list of its argument names, not a schema (``describe_tool`` gives the schema)."
-)
-_REGISTRATION_FAILURE = (
-    "A source that does not register returns ``{ok: false, error, field, lineno}`` (a "
-    "result, not an error) and %s."
-)
-_NOT_PYTHON_NOTE = (
-    "The id of a toolset that is not a Python toolset returns ``type=validation-error``."
-)
 
 
 def _refuse_unless_python(existing) -> ToolCallResult | None:
@@ -270,39 +273,43 @@ def build_python_toolset_tools(
             make_tool(
                 id="create_python_toolset",
                 toolset_id=toolset_id,
-                purpose=(
-                    "Register a python module as a toolset so its functions "
-                    "become callable tools."
-                ),
-                when=(
-                    "Use when you need a capability that is easier to express "
-                    "as a python function than to assemble from existing "
-                    "tools. Every @primer_tool function needs a docstring "
-                    "with a 'Use when' line and a documented entry per "
-                    "argument, or registration fails and names the offending "
-                    "parameter. "
-                    + _REGISTRATION_FAILURE % "stores nothing"
-                    + " "
-                    + _TOOLS_NOTE
-                ),
                 args_schema=_CreatePythonToolsetArgs.model_json_schema(),
-                examples=[
-                    ToolExample(
-                        args={
-                            "toolset_id": "my-tools",
-                            "source": (
-                                "@primer_tool()\n"
-                                "def greet(name: str) -> str:\n"
-                                '    """Greet a person.\n\n'
-                                "    Use when greeting someone.\n\n"
-                                '    Args:\n        name: Who to greet.\n    """\n'
-                                "    return 'hi ' + name\n"
-                            ),
-                        },
-                        returns=f"``{{ok: true, toolset_id, {_TOOLS_SHAPE}}}``",
-                    )
-                ],
                 required_role="admin",
+                **inline_unless_documented(
+                    toolset_id,
+                    "create_python_toolset",
+                    purpose=(
+                        "Register a python module as a toolset so its functions "
+                        "become callable tools."
+                    ),
+                    when=(
+                        "Use when you need a capability that is easier to express "
+                        "as a python function than to assemble from existing "
+                        "tools. Every @primer_tool function needs a docstring "
+                        "with a 'Use when' line and a documented entry per "
+                        "argument, or registration fails and names the offending "
+                        "parameter. "
+                        + _REGISTRATION_FAILURE % "stores nothing"
+                        + " "
+                        + _TOOLS_NOTE
+                    ),
+                    examples=[
+                        ToolExample(
+                            args={
+                                "toolset_id": "my-tools",
+                                "source": (
+                                    "@primer_tool()\n"
+                                    "def greet(name: str) -> str:\n"
+                                    '    """Greet a person.\n\n'
+                                    "    Use when greeting someone.\n\n"
+                                    '    Args:\n        name: Who to greet.\n    """\n'
+                                    "    return 'hi ' + name\n"
+                                ),
+                            },
+                            returns=f"``{{ok: true, toolset_id, {_TOOLS_SHAPE}}}``",
+                        )
+                    ],
+                ),
             ),
             _create_python_toolset_handler,
         ),
@@ -310,42 +317,46 @@ def build_python_toolset_tools(
             make_tool(
                 id="update_python_toolset_source",
                 toolset_id=toolset_id,
-                purpose="Replace a python toolset's module source.",
-                when=(
-                    "Use when a python tool needs changing. When the new source "
-                    "differs from the stored one, ``source_version`` goes up by "
-                    "one, and a call parked in one of the toolset's tools no "
-                    "longer resumes: when it is answered, it ends with an error "
-                    "that names both versions, and the answer is not applied. "
-                    "The same source keeps the version, so a parked call still "
-                    "resumes. The running toolset is dropped from the registry's "
-                    "cache, so the next call resolves the new source. "
-                    + _NOT_PYTHON_NOTE
-                    + " An unknown id returns ``{ok: false, error: not-found}``. "
-                    + _REGISTRATION_FAILURE % "changes nothing"
-                    + " "
-                    + _TOOLS_NOTE
-                ),
                 args_schema=(
                     _UpdatePythonToolsetSourceArgs.model_json_schema()
                 ),
-                examples=[
-                    ToolExample(
-                        args={
-                            "toolset_id": "my-tools",
-                            "source": "# new source\n",
-                        },
-                        returns=(
-                            "``{ok: true, toolset_id, source_version, "
-                            f"{_TOOLS_SHAPE}}}``"
-                        ),
-                    )
-                ],
                 required_role="admin",
                 # A row write THEN a registry cache eviction, no transaction between (the shape of the system toolset's hooked
                 # updates, see tests/toolset/test_interruptible_declarations.py). Unconditional: the app wiring always passes the
                 # registry, and a standalone build merely over-declares, which is the safe side of "when unsure".
                 interruptible=False,
+                **inline_unless_documented(
+                    toolset_id,
+                    "update_python_toolset_source",
+                    purpose="Replace a python toolset's module source.",
+                    when=(
+                        "Use when a python tool needs changing. When the new source "
+                        "differs from the stored one, ``source_version`` goes up by "
+                        "one, and a call parked in one of the toolset's tools no "
+                        "longer resumes: when it is answered, it ends with an error "
+                        "that names both versions, and the answer is not applied. "
+                        "The same source keeps the version, so a parked call still "
+                        "resumes. The running toolset is dropped from the registry's "
+                        "cache, so the next call resolves the new source. "
+                        + _NOT_PYTHON_NOTE
+                        + " An unknown id returns ``{ok: false, error: not-found}``. "
+                        + _REGISTRATION_FAILURE % "changes nothing"
+                        + " "
+                        + _TOOLS_NOTE
+                    ),
+                    examples=[
+                        ToolExample(
+                            args={
+                                "toolset_id": "my-tools",
+                                "source": "# new source\n",
+                            },
+                            returns=(
+                                "``{ok: true, toolset_id, source_version, "
+                                f"{_TOOLS_SHAPE}}}``"
+                            ),
+                        )
+                    ],
+                ),
             ),
             _update_python_toolset_source_handler,
         ),
@@ -353,29 +364,33 @@ def build_python_toolset_tools(
             make_tool(
                 id="list_python_tools",
                 toolset_id=toolset_id,
-                purpose=(
-                    "List the tools a python toolset's source currently "
-                    "derives."
-                ),
-                when=(
-                    "Use when you want to see what a python toolset exposes, "
-                    "including whether each tool yields and what arguments it "
-                    "takes, without calling any of them. It only reads. "
-                    + _TOOLS_NOTE
-                    + " "
-                    + _NOT_PYTHON_NOTE
-                    + " An unknown id returns ``{ok: false, error: not-found}``, "
-                    "and a stored source that no longer registers returns "
-                    "``{ok: false, error}``."
-                ),
                 args_schema=_ListPythonToolsArgs.model_json_schema(),
-                examples=[
-                    ToolExample(
-                        args={"toolset_id": "my-tools"},
-                        returns=f"``{{ok: true, toolset_id, {_TOOLS_SHAPE}}}``",
-                    )
-                ],
                 required_role="user",
+                **inline_unless_documented(
+                    toolset_id,
+                    "list_python_tools",
+                    purpose=(
+                        "List the tools a python toolset's source currently "
+                        "derives."
+                    ),
+                    when=(
+                        "Use when you want to see what a python toolset exposes, "
+                        "including whether each tool yields and what arguments it "
+                        "takes, without calling any of them. It only reads. "
+                        + _TOOLS_NOTE
+                        + " "
+                        + _NOT_PYTHON_NOTE
+                        + " An unknown id returns ``{ok: false, error: not-found}``, "
+                        "and a stored source that no longer registers returns "
+                        "``{ok: false, error}``."
+                    ),
+                    examples=[
+                        ToolExample(
+                            args={"toolset_id": "my-tools"},
+                            returns=f"``{{ok: true, toolset_id, {_TOOLS_SHAPE}}}``",
+                        )
+                    ],
+                ),
             ),
             _list_python_tools_handler,
         ),

@@ -1362,26 +1362,7 @@ def build_system_toolset(
         make_tool(
             id="invoke_agent",
             toolset_id=toolset_id,
-            purpose=(
-                "Run another agent once on a prompt and get its text back "
-                "(subagent). Returns ``{output: <text>}``."
-            ),
-            when=(
-                "Use when you want a specialised agent to handle a "
-                "self-contained subtask and return a result; not for handing "
-                "the whole conversation off (use ``switch_to_agent``)."
-            ),
             args_schema=_InvokeAgentArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={
-                        "agent_id": "agent-researcher",
-                        "prompt": "Summarise the RFC.",
-                    },
-                    returns="``{output: <summary>}``",
-                    note="blocking subagent",
-                ),
-            ],
             required_role="user",
         ),
         _invoke_agent_handler,
@@ -1425,27 +1406,7 @@ def build_system_toolset(
         make_tool(
             id="switch_to_agent",
             toolset_id=toolset_id,
-            purpose=(
-                "Hand this conversation off to another agent with a prompt; "
-                "the new agent takes over from the next turn."
-            ),
-            when=(
-                "Use when you want to delegate the rest of THIS conversation "
-                "to another agent; for a one-off subtask use invoke_agent. "
-                "To hand off to a GRAPH, or to carry a model profile across "
-                "the switch, use switch_binding."
-            ),
             args_schema=_SwitchToAgentArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={
-                        "agent_id": "agent-coder",
-                        "prompt": "Implement the plan above.",
-                    },
-                    returns="binding switch to 'agent-coder' queued",
-                    note="applies at the end of this turn",
-                ),
-            ],
             yields=False,
             # must be explicit: tests/mcp/test_required_role_completeness.py.
             # It became exposable when the port dropped the chat-era yield,
