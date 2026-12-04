@@ -306,59 +306,6 @@ def anchor_stream(
     return [i + sum(1 for k in positions if k <= i) for i in range(len(history))]
 
 
-class _SoftTurnCapture:
-    """The prompt-side bookkeeping of one run turn's soft layer.
-
-    Composed BEFORE the soft guard, so every outgoing prompt is snapshotted
-    (the loop appends to the SAME list between calls) and the soft guard's
-    base estimate for that call is re-derived over the same view with the
-    hard trigger's own estimators - the turn's ``persist`` callback then
-    reports each edit's tokens before/after the guard's own way (the answer
-    line's figures) without reaching into the guard.
-    """
-
-    def __init__(
-        self,
-        *,
-        system_count: int,
-        anchored: list[AnchoredMessage],
-        edits: list[HistoryEdit],
-    ) -> None:
-        self._sc = system_count
-        self._anchored = anchored
-        self._edits = edits
-        self.prompt: list[Message] = []
-        self.last_tools: list[Tool] = []
-        self.last_estimate: int | None = None
-
-    def _view(self, prompt: list[Message]) -> list[AnchoredMessage]:
-        return (
-            [AnchoredMessage(None, m) for m in prompt[: self._sc]]
-            + self._anchored
-            + [AnchoredMessage(None, m) for m in prompt[self._sc + len(self._anchored) :]]
-        )
-
-    def estimate(
-        self, prompt: list[Message], edits: list[HistoryEdit], tools: list[Tool]
-    ) -> int:
-        rendered = render_anchors(apply_edits(self._view(prompt), edits))
-        return (
-            CompactionStrategy._estimate_tokens(rendered[self._sc :])
-            + CompactionStrategy.estimate_fixed_overhead(rendered[: self._sc], tools)
-        )
-
-    async def before_call(
-        self, prompt: list[Message], *, tools: list[Tool]
-    ) -> list[Message]:
-        self.prompt = list(prompt)
-        self.last_tools = list(tools)
-        self.last_estimate = self.estimate(prompt, self._edits, tools)
-        return prompt
-
-    def after_call(self, usage) -> None:
-        return None
-
-
 def build_soft_turn(
     *,
     agent: Agent,
@@ -386,21 +333,16 @@ def build_soft_turn(
     ``summary_anchor`` counts the earlier summaries before or at the same
     position, creation order (the turn's own, through the live list). The
     callback takes the guard's measured ``tokens_before`` / ``tokens_after``
-    (task 4's persist signature) for the event's figures; when the guard
-    hands in none (this branch's own guard, pre-merge), the capture guard's
-    re-derivation of the same figures stands in. Every edit emits the
-    run's ``run.history_edited`` event with its op, count and those token
-    figures, the way the session's ``session.history_edited`` does. A run
-    turn has no automatic compaction, so the note leaves the hard-trigger
-    sentence out (``hard_pct=None``).
+    for the event's figures, the way the session's ``session.history_edited``
+    record carries its. Every edit emits the run's ``run.history_edited``
+    event with its op, count and those token figures. A run turn has no
+    automatic compaction, so the note leaves the hard-trigger sentence out
+    (``hard_pct=None``).
     """
     turn_edits: list[HistoryEdit] = [edit_from_dict(d) for d in stored_edits]
-    capture = _SoftTurnCapture(system_count=system_count, anchored=anchored, edits=turn_edits)
 
     async def persist(
-        plan: HistoryEdit,
-        tokens_before: int | None = None,
-        tokens_after: int | None = None,
+        plan: HistoryEdit, tokens_before: int, tokens_after: int
     ) -> HistoryEdit:
         k = len(anchored)
         if plan.op == "replace":
@@ -425,10 +367,6 @@ def build_soft_turn(
                 op="delete", anchors=plan.anchors, text=None, after_messages=k
             )
         if recorder is not None:
-            # The guard hands in its own before/after figures (task 4's
-            # persist signature, feat/compaction-controls); until that guard
-            # lands on this branch the capture guard's re-derivation stands
-            # in, so the event carries the same numbers either way.
             await recorder.emit(
                 "run.history_edited",
                 session_id=session_id,
@@ -436,18 +374,8 @@ def build_soft_turn(
                 payload={
                     "op": saved.op,
                     "count": len(saved.anchors),
-                    "tokens_before": (
-                        tokens_before
-                        if tokens_before is not None
-                        else (capture.last_estimate or 0)
-                    ),
-                    "tokens_after": (
-                        tokens_after
-                        if tokens_after is not None
-                        else capture.estimate(
-                            capture.prompt, [*turn_edits, saved], capture.last_tools
-                        )
-                    ),
+                    "tokens_before": tokens_before,
+                    "tokens_after": tokens_after,
                 },
             )
         return saved
@@ -463,7 +391,10 @@ def build_soft_turn(
         persist=persist,
         hard_pct=None,  # a run has no automatic compaction
     )
-    return compose_guards(capture, guard), guard, turn_edits
+    # The guard is the run's PromptGuard (the capture guard that once stood
+    # in for its token figures is gone: the guard hands its figures into
+    # ``persist`` now).
+    return guard, guard, turn_edits
 
 
 __all__ = [
