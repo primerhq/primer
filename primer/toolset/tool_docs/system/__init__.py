@@ -2,8 +2,8 @@
 
 The system toolset spans every content batch, so its docs live in
 ``tool_docs/system/<area>.py`` (``access``, ``web``, ``models``, ``agents``,
-``knowledge``, ``toolsets``, ``automation``, ``sessions``, ``prime``), one
-per batch
+``knowledge``, ``toolsets``, ``automation``, ``sessions``, ``prime``,
+``secrets``), one per batch
 area. This package imports the area modules and merges their ``DOCS`` into
 the single ``DOCS`` the registry reads: ``doc_for`` and ``all_docs`` treat
 the package exactly like a module. A bare tool id documented by two area
