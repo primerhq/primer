@@ -10,20 +10,19 @@ from __future__ import annotations
 
 import inspect
 import re
-from pathlib import Path
 
 from primer.claim.adapters.sessions import SessionClaimAdapter
+from tests.docs._wiki import wiki_dir
 
-ROOT = Path(__file__).resolve().parents[2]
-SESSIONS = (ROOT / "docs/wiki/sessions/what-a-session-is.md").read_text(encoding="utf-8")
-YIELDING = (ROOT / "docs/wiki/sessions/observe-a-session.md").read_text(encoding="utf-8")
-COOKBOOK = ROOT / "docs/wiki/cookbook"
+SESSIONS = (wiki_dir() / "sessions/what-a-session-is.md").read_text(encoding="utf-8")
+YIELDING = (wiki_dir() / "sessions/observe-a-session.md").read_text(encoding="utf-8")
+COOKBOOK = wiki_dir() / "cookbook"
 MONITOR = (COOKBOOK / "monitor-and-resume-a-parked-session.md").read_text(encoding="utf-8")
 CREATE_RUN = (COOKBOOK / "create-and-run-a-session.md").read_text(encoding="utf-8")
 SUMMARISER = (COOKBOOK / "scheduled-summariser.md").read_text(encoding="utf-8")
 DEPLOY = (COOKBOOK / "approval-gated-deploy-bot.md").read_text(encoding="utf-8")
 DISCORD = (COOKBOOK / "discord-moderation-helper.md").read_text(encoding="utf-8")
-GRAPHS = (ROOT / "docs/wiki/graphs/run-a-graph.md").read_text(encoding="utf-8")
+GRAPHS = (wiki_dir() / "graphs/run-a-graph.md").read_text(encoding="utf-8")
 
 
 def test_the_park_write_leaves_status_alone() -> None:

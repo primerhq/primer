@@ -23,7 +23,7 @@ import pytest
 
 from primer.knowledge.wiki.pages import parse_page_source
 from primer.knowledge.wiki.reference import reference_path
-from tests.docs._wiki import WIKI_DIR, repo_wiki, tool_entries
+from tests.docs._wiki import repo_wiki, tool_entries, wiki_dir
 from tests.docs._wiki_specs import (
     DRIFT_GUARDS,
     PLANNED_PATHS,
@@ -112,7 +112,7 @@ def test_the_credential_scan_flags_each_token_shape_and_not_a_placeholder():
 
 
 def test_the_recipe_template_parses_as_a_page():
-    page = parse_page_source((WIKI_DIR / "_template-recipe.md").read_text(), path="template-recipe")
+    page = parse_page_source((wiki_dir() / "_template-recipe.md").read_text(), path="template-recipe")
     assert [h for h in page.body.splitlines() if h.startswith("## ")] == [
         "## Goal", "## Prerequisites", "## Steps", "## Verify", "## Gotchas", "## Related"]
 

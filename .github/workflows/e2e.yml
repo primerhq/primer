@@ -75,6 +75,11 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+      # The W7 evidence gates compare the executed journeys against the sha256
+      # of the wiki pages they exercised, read from docs/wiki (task 3.2 step
+      # B). The live server itself runs wiki-less (PRIMER_WIKI_DIR above).
+      - name: Fetch the platform wiki
+        run: bash scripts/fetch_wiki.sh
       - uses: astral-sh/setup-uv@v7
         with:
           version: "latest"
@@ -323,6 +328,10 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+      # Same as the e2e job: the journeys' evidence and the console's docs
+      # pane read the wiki pages from docs/wiki (task 3.2 step B).
+      - name: Fetch the platform wiki
+        run: bash scripts/fetch_wiki.sh
       - uses: astral-sh/setup-uv@v7
         with:
           version: "latest"

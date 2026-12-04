@@ -34,6 +34,10 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@v7
+      # The docs hygiene suite, the unit sweep and the boot smoke all read the
+      # platform wiki from docs/wiki (task 3.2 step B).
+      - name: Fetch the platform wiki
+        run: bash scripts/fetch_wiki.sh
       - uses: astral-sh/setup-uv@v7
         with:
           version: "latest"
@@ -176,6 +180,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.release.outputs.tag }}
+      # The wheel force-includes docs/wiki (pyproject hatch build); the tree
+      # no longer ships in the repository, so the fetch runs before the build
+      # (task 3.2 step B).
+      - name: Fetch the platform wiki
+        run: bash scripts/fetch_wiki.sh
       - uses: astral-sh/setup-uv@v7
       - name: Build both packages
         run: |
@@ -200,6 +209,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.release.outputs.tag }}
+      # Every release build job fetches the wiki first (task 3.2 step B). The
+      # image itself does not need the checkout's copy: the Dockerfile clones
+      # the wiki repository at build time.
+      - name: Fetch the platform wiki
+        run: bash scripts/fetch_wiki.sh
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
         with:

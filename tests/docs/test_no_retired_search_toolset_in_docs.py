@@ -17,9 +17,11 @@ from pathlib import Path
 
 import pytest
 
+from tests.docs._wiki import wiki_dir
+
 REPO = Path(__file__).resolve().parents[2]
 DOCS = sorted([
-    *(REPO / "docs" / "wiki").rglob("*.md"),
+    *(wiki_dir().rglob("*.md")),
     *(p for p in (REPO / "docs" / "dev").rglob("*.md") if "vision" not in p.relative_to(REPO / "docs" / "dev").parts),
     *(REPO / "skills").rglob("*.md"),
     REPO / "AGENTS.md",

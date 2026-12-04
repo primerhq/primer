@@ -9,12 +9,9 @@
 from __future__ import annotations
 
 import inspect
-from pathlib import Path
 
 from primer.api.registries.provider_registry import ProviderRegistry, _build_default_toolset_factory
-from tests.docs._wiki import repo_wiki
-
-ROOT = Path(__file__).resolve().parents[2]
+from tests.docs._wiki import repo_wiki, wiki_dir
 
 
 def _flat(text: str) -> str:
@@ -22,7 +19,7 @@ def _flat(text: str) -> str:
 
 
 def test_the_python_tools_doc_says_a_parked_call_is_refused_after_a_source_change() -> None:
-    flat = _flat((ROOT / "docs/wiki/toolsets/python-toolsets.md").read_text(encoding="utf-8"))
+    flat = _flat((wiki_dir() / "toolsets/python-toolsets.md").read_text(encoding="utf-8"))
 
     assert "still resumes against the version that parked it" not in flat
     assert "the answer is not applied" in flat and "The same source keeps the version" in flat

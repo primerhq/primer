@@ -81,7 +81,7 @@ async def test_mcp_client_uses_numeric_sdk_native_timeouts_before_network_io():
 def test_scoped_fixture_is_accepted_by_the_real_wiki_loader_and_builder(tmp_path):
     from primer.knowledge.wiki.build import build_wiki
     from primer.knowledge.wiki.pages import load_source_pages
-    from tests.docs._wiki import WIKI_DIR, tool_entries
+    from tests.docs._wiki import tool_entries, wiki_dir
 
     wiki = prepare_wiki(tmp_path)
     assert wiki == tmp_path / "wiki"
@@ -90,7 +90,7 @@ def test_scoped_fixture_is_accepted_by_the_real_wiki_loader_and_builder(tmp_path
     }
     source = load_source_pages(wiki)
     assert set(source) == {"index", "runbooks", "runbooks/manage-a-workspace"}
-    assert (wiki / "runbooks/manage-a-workspace.md").read_bytes() == (WIKI_DIR / "runbooks/manage-a-workspace.md").read_bytes()
+    assert (wiki / "runbooks/manage-a-workspace.md").read_bytes() == (wiki_dir() / "runbooks/manage-a-workspace.md").read_bytes()
     built = build_wiki(wiki, tool_entries())
     page = built.pages["runbooks/manage-a-workspace"]
     assert page.kind == "guide" and source["runbooks/manage-a-workspace"].body in page.body

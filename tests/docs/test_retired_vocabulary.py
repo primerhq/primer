@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from tests.docs._wiki import wiki_dir
+
 REPO = Path(__file__).resolve().parents[2]
 
 # Patterns are matched case-SENSITIVELY, exactly like the website copy, so
@@ -46,6 +48,7 @@ EXEMPT = {
 
 
 def _docs() -> list[Path]:
+    wiki_dir()  # a clear failure naming scripts/fetch_wiki.sh when docs/wiki is absent (task 3.2 step B)
     out: list[Path] = [REPO / "README.md", REPO / "AGENTS.md"]
     for root in ("docs/dev", "docs/wiki"):
         out.extend((REPO / root).rglob("*.md"))

@@ -144,7 +144,9 @@ Definition of Done in [AGENTS.md](AGENTS.md) section 4). In summary:
 - **System tools** for new functionality are exposed in `primer/toolset/`
   (built with `make_tool`, callable over `POST /v1/mcp`).
 - **Docs** are updated: operator docs in the separate `primerhq.github.io`
-  Pages repository, agent-facing wiki sources in `docs/wiki/`, and developer
+  Pages repository, the agent-facing wiki in the separate `primerhq/primer-wiki`
+  repository (a wiki-content change is a PR to that repo, named in the primer PR
+  body; fetched locally by `scripts/fetch_wiki.sh`), and developer
   docs in `docs/dev/` as the change warrants.
 - **Tests**: add or extend unit tests and, for user-visible flows, e2e coverage.
 - **Regressions**: keep the suites green; do not weaken a test to hide a real

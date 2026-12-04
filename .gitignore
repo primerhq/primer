@@ -231,6 +231,12 @@ __marimo__/
 docs/tests/
 docs/superpowers/
 
+# The platform wiki lives in primerhq/primer-wiki (task 3.2 step B): docs/wiki
+# is the pages/ tree that scripts/fetch_wiki.sh copies in, and .wiki-cache/
+# is that script's clone cache. Neither is source.
+docs/wiki/
+.wiki-cache/
+
 # E2E test harness runtime scratch (logs, rendered config, pidfile).
 # Python test code under tests/e2e/ IS versioned; the .e2e/ scratch dir
 # and the markdown state file under tests/e2e/.state/ are not — per the

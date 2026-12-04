@@ -32,9 +32,10 @@ from primer.model.graph import Graph, GraphNodeMessage, GraphThread, _AgentNodeR
 from primer.model.workspace_session import SessionStatus
 from primer.model_profile import ResolvedModel
 from primer.model.model_profile import ModelProfileConfig
+from tests.docs._wiki import wiki_dir
 from tests.docs.test_docs_tool_call_bodies import DOC_FILES, REPO, calls_in
 
-COOKBOOK = REPO / "docs" / "wiki" / "cookbook" / "multi-agent-graph-research.md"
+COOKBOOK = wiki_dir() / "cookbook" / "multi-agent-graph-research.md"
 GRAPH_CALLS = ("create_graph", "update_graph")
 
 

@@ -33,9 +33,10 @@ import jsonschema
 import pytest
 
 from tests.docs._live_toolsets import built_in_tools
+from tests.docs._wiki import wiki_dir
 
 REPO = Path(__file__).resolve().parents[2]
-WIKI_DOCS = sorted(p for p in (REPO / "docs" / "wiki").rglob("*.md") if not p.name.startswith("_"))
+WIKI_DOCS = sorted(p for p in wiki_dir().rglob("*.md") if not p.name.startswith("_"))
 DOC_FILES = [*WIKI_DOCS]
 
 # Every fenced block, whatever its info string (``json``, ``text``, ``bash``, none): a fence must be paired with its own closing fence, or a

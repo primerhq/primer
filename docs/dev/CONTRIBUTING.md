@@ -224,8 +224,10 @@ a one-line reason; it may not simply be omitted.
 
 - Update the relevant subsystem doc under `docs/dev/subsystems/` and any
   architecture doc whose contract shifted.
-- Update the agent-facing wiki page under `docs/wiki/` when the agent-visible
-  behaviour changes. `docs/wiki/` is the platform wiki source the boot-time
+- Update the agent-facing wiki page when the agent-visible behaviour changes.
+  The platform wiki lives in the `primerhq/primer-wiki` repository (a PR to that
+  repo, named in the primer PR body; fetched locally into `docs/wiki/` by
+  `scripts/fetch_wiki.sh`). It is the source the boot-time
   build writes into the `system` collection behind the version stamp, together
   with the generated reference for every live tool. It is the single source:
   keep concepts, exact reference links and worked calls consistent with the

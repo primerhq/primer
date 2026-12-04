@@ -23,11 +23,12 @@ from pathlib import Path
 import pytest
 
 from tests.docs._live_toolsets import reserved_tools
+from tests.docs._wiki import wiki_dir
 
 REPO = Path(__file__).resolve().parents[2]
 # The wiki pages name tools too (the scoped ids in the frontmatter and the call examples), as the dev docs do
 # (``workspace_ext__invoke_graph``); the vision documents are not a contract.
-WIKI_DOCS = sorted(p for p in (REPO / "docs" / "wiki").rglob("*.md") if not p.name.startswith("_"))
+WIKI_DOCS = sorted(p for p in wiki_dir().rglob("*.md") if not p.name.startswith("_"))
 DEV_DOCS = sorted(p for p in (REPO / "docs" / "dev").rglob("*.md") if "vision" not in p.relative_to(REPO / "docs" / "dev").parts)
 TOOL_DOCS = [*WIKI_DOCS, *DEV_DOCS]
 
