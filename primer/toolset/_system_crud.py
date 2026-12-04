@@ -2048,7 +2048,7 @@ def _collection_extras(
         # its documents change), as the REST sync door does.
         coll, denied = await collection_for(
             collections, person_for_tool(ctx), args.collection_id, AccessLevel.FULL,
-            agents=_memory_agents, git_read_only_guard=False,
+            git_read_only_guard=False,
         )
         if denied is not None:
             return denied
@@ -2127,7 +2127,6 @@ def _collection_extras(
         # collection cannot push its documents back.
         coll, denied = await collection_for(
             collections, person_for_tool(ctx), args.collection_id, AccessLevel.FULL,
-            agents=_memory_agents,
         )
         if denied is not None:
             return denied

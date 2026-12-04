@@ -7,14 +7,19 @@ removed from the memory-removed surface, so the reviewed surface is
 restamped to the harness-free universe. From the live production
 projection and the reviewed manifest:
 
-* 375 operation identities (operationId, method, path)
-* 444 scoped tool ids (exact set, from the reviewed tool catalogue)
+* 377 operation identities (operationId, method, path)
+* 446 scoped tool ids (exact set, from the reviewed tool catalogue)
 * 231 generated declared ids
-* the 128 curated pairs (operation -> canonically sorted ids)
+* the 130 curated pairs (operation -> canonically sorted ids)
 * the 16 skips (method, path, skip_code), cross-checked against the manifest's
   reviewed skip digest
 * the aggregation set == empty
 * the manifest baseline commit
+
+The two git-collection operations (POST /v1/collections/{collection_id}/sync
+and .../push, each curated by its system tool) are this branch's delta:
+removing them reproduces the agent-memory-removed frozen surface, and the
+removal-lane deltas re-added on top of it keep their frozen digests.
 
 Plus the reference-path freeze: every tool has exactly one
 ``reference/tools/<toolset>/<tool>`` path, no duplicates.
@@ -45,6 +50,19 @@ PARKED_TOOL = "sessions__set_parked_session_priority"
 MODEL_SETTINGS_TOOL = "llm_providers__get_llm_provider_model_settings"
 SEARCH_TOOL = "system__search_tools"
 READ_DOC_TOOL = "system__read_doc_content"
+#: This branch's delta: the two git-collection route operations and the two
+#: curated system tools bound to them.
+SYNC_COLLECTION_TOOL = "system__sync_collection"
+SYNC_COLLECTION_OP = "sync_collection_git_v1_collections__collection_id__sync_post"
+PUSH_COLLECTION_TOOL = "system__push_collection"
+PUSH_COLLECTION_OP = "push_collection_git_v1_collections__collection_id__push_post"
+GIT_OPS = frozenset(
+    {
+        (SYNC_COLLECTION_OP, "POST", "/v1/collections/{collection_id}/sync"),
+        (PUSH_COLLECTION_OP, "POST", "/v1/collections/{collection_id}/push"),
+    }
+)
+GIT_TOOL_IDS = frozenset({SYNC_COLLECTION_TOOL, PUSH_COLLECTION_TOOL})
 #: The eight console-only workspace tools that left the agent catalogue with
 #: their routes' skip classification (the REST routes themselves are unchanged).
 CONSOLE_TOOL_IDS = frozenset(
@@ -153,10 +171,17 @@ HARNESS_CURATED_PAIRS = frozenset(
     }
 )
 
-# This stamp (the memory-removed surface minus the harness feature).
+# This stamp (the agent-memory-removed surface plus the two git-collection
+# routes, each curated by its system tool).
+IDENTITIES_377_SHA256 = "af81f541fd4372e364378c6af17e7eb0ca80d3783ab5748d1e99660abfdf564c"
+TOOLS_446_SHA256 = "6f659a7d89b5122aa37be8cc37a446fb8d1c3e5e38d259819311c54e63a188e6"
+GENERATED_231_SHA256 = "a9a2aea807c01a04aae0e5df6040f3988d93f6941df08aca5da1ba8a00250d07"
+CURATED_PAIRS_130_SHA256 = "03e6caece75a715ccd30e367b938a957a6b25aa5a5324e78db2cfaab0a0b04fa"
+# The agent-memory-removed surface's frozen digests (this branch's base after
+# the rebase): removing this branch's two git-collection operations
+# reproduces them.
 IDENTITIES_375_SHA256 = "c8d245ee951a4a216d9c29b1229ebd783a97484e7f940b2e36765304daec7242"
 TOOLS_444_SHA256 = "3da6b2658648456775ff81c39abf3d7df89778d412002a069a6cf9f18f8b8fcf"
-GENERATED_231_SHA256 = "a9a2aea807c01a04aae0e5df6040f3988d93f6941df08aca5da1ba8a00250d07"
 CURATED_PAIRS_128_SHA256 = "2aa20525f81a19c3de789ce4ffe9e770a2c257b4e111d006d8259072fa397e5b"
 # The memory-removed surface's frozen digests: re-adding the harness
 # removal's delta reproduces them.
@@ -207,29 +232,39 @@ def live_catalogue(built_app):
 
 def test_operation_identity_is_frozen(projection) -> None:
     rows = list(projection)
-    assert len(rows) == 375
-    assert len({(row.operation_id, row.method, row.path) for row in rows}) == 375
+    assert len(rows) == 377
+    assert len({(row.operation_id, row.method, row.path) for row in rows}) == 377
     identities = [[row.operation_id, row.method, row.path] for row in rows]
-    assert _digest(identities) == IDENTITIES_375_SHA256
+    assert _digest(identities) == IDENTITIES_377_SHA256
+    # Removing this branch's two git-collection operations reproduces the
+    # agent-memory-removed frozen surface.
+    previous = [item for item in identities if tuple(item) not in GIT_OPS]
+    assert len(previous) == 375
+    assert _digest(previous) == IDENTITIES_375_SHA256
     # Re-adding the harness removal's delta reproduces the memory-removed
     # frozen universe.
-    previous = identities + [list(op) for op in HARNESS_OPS]
-    assert len(previous) == 390
-    assert _digest(previous) == IDENTITIES_390_SHA256
+    with_harness = previous + [list(op) for op in HARNESS_OPS]
+    assert len(with_harness) == 390
+    assert _digest(with_harness) == IDENTITIES_390_SHA256
 
 
 def test_the_stable_tool_id_set_is_frozen(manifest, live_catalogue) -> None:
     ids = [tool.scoped_id for tool in live_catalogue]
-    assert len(ids) == len(set(ids)) == 444
+    assert len(ids) == len(set(ids)) == 446
     assert all(item.count("__") == 1 for item in ids)
-    assert _digest(ids) == TOOLS_444_SHA256
+    assert _digest(ids) == TOOLS_446_SHA256
     assert {PARKED_TOOL, MODEL_SETTINGS_TOOL, SEARCH_TOOL} <= set(ids)
     assert not (set(ids) & (CONSOLE_TOOL_IDS | {READ_DOC_TOOL} | MEMORY_TOOL_IDS | HARNESS_TOOL_IDS))
+    # Removing this branch's two git-collection tools reproduces the
+    # agent-memory-removed frozen catalogue.
+    previous = [item for item in ids if item not in GIT_TOOL_IDS]
+    assert len(previous) == 444
+    assert _digest(previous) == TOOLS_444_SHA256
     # Re-adding the removed harness tools reproduces the memory-removed
     # frozen catalogue.
-    previous = ids + sorted(HARNESS_TOOL_IDS)
-    assert len(previous) == 463
-    assert _digest(previous) == TOOLS_463_SHA256
+    with_harness = previous + sorted(HARNESS_TOOL_IDS)
+    assert len(with_harness) == 463
+    assert _digest(with_harness) == TOOLS_463_SHA256
     assert set(ids) == {tool["scoped_id"] for tool in manifest["tool_catalogue"]}
 
 
@@ -254,17 +289,22 @@ def test_the_generated_declared_ids_are_frozen(projection, built_app) -> None:
 
 def test_the_curated_pairs_are_frozen(projection) -> None:
     curated = [row for row in projection if row.state == "curated"]
-    assert len(curated) == 128
+    assert len(curated) == 130
     pairs = [[row.operation_id, list(row.tool_ids)] for row in curated]
-    # 137 id declarations: 128 single + 9 one-to-many. The harness removal
+    # 139 id declarations: 130 single + 9 one-to-many. The harness removal
     # drops the five curated harness pairs.
-    assert sum(len(pair[1]) for pair in pairs) == 137
+    assert sum(len(pair[1]) for pair in pairs) == 139
     assert sum(1 for pair in pairs if len(pair[1]) == 2) == 9
-    assert _digest(pairs) == CURATED_PAIRS_128_SHA256
+    assert _digest(pairs) == CURATED_PAIRS_130_SHA256
+    # Removing this branch's two curated git-collection pairs reproduces the
+    # agent-memory-removed frozen curated pairs.
+    previous = [pair for pair in pairs if pair[0] not in {SYNC_COLLECTION_OP, PUSH_COLLECTION_OP}]
+    assert len(previous) == 128
+    assert _digest(previous) == CURATED_PAIRS_128_SHA256
     # Re-adding the removed harness pairs reproduces the memory-removed
     # frozen curated pairs.
-    previous = pairs + [[op, [tool]] for op, tool in HARNESS_CURATED_PAIRS]
-    assert _digest(previous) == CURATED_PAIRS_133_SHA256
+    with_harness = previous + [[op, [tool]] for op, tool in HARNESS_CURATED_PAIRS]
+    assert _digest(with_harness) == CURATED_PAIRS_133_SHA256
 
 
 def test_the_skip_set_and_its_reviewed_digest_are_frozen(projection, manifest) -> None:
@@ -304,18 +344,19 @@ def test_the_manifest_baseline_is_frozen(manifest) -> None:
     assert manifest["schema_version"] == 1
     assert manifest["base_commit"] == BASE_COMMIT
     # The restamp keeps the removal-lane revision name (the branch's own
-    # naming) and restamps it over the harness-free surface.
+    # naming) and restamps it over the harness-free surface plus the two
+    # git-collection routes.
     assert manifest["reviewed_surface_revision"] == "agent-memory-removed-v1"
-    assert manifest["expected_operation_count"] == 375
-    assert manifest["expected_path_count"] == 254
+    assert manifest["expected_operation_count"] == 377
+    assert manifest["expected_path_count"] == 256
 
 
 def test_every_tool_has_exactly_one_reference_path(live_catalogue) -> None:
-    """Reference-path freeze: unique reference/tools/<toolset>/<tool> for all 444."""
+    """Reference-path freeze: unique reference/tools/<toolset>/<tool> for all 446."""
     paths = []
     for tool in live_catalogue:
         path = reference_path(tool.toolset_id, tool.bare_id)
         assert re.fullmatch(r"reference/tools/[^/]+/[^/]+", path)
         assert tool.scoped_id == f"{tool.toolset_id}__{tool.bare_id}"
         paths.append(path)
-    assert len(set(paths)) == 444
+    assert len(set(paths)) == 446
