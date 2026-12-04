@@ -51,6 +51,7 @@ from primer.common.context_overflow import is_context_overflow
 from primer.common.log import redact_credentials
 from primer.llm._reasoning import profile_extended, profile_stream
 from primer.llm._tokenizer.char_fallback import _estimate_part, count_tokens_char_fallback, text_tokens
+from primer.model.agent import DEFAULT_HARD_TRIGGER_RATIO
 from primer.model.chat import (
     CompactionSummary,
     Error,
@@ -102,6 +103,12 @@ DEFAULT_COMPACTION_TOOL_TURNS = 8
 
 
 logger = logging.getLogger(__name__)
+
+# The hard-trigger default, at module level so it is referenceable as
+# primer.agent.compaction.DEFAULT_TRIGGER_RATIO. Bound to the model's
+# constant (primer.model must not import primer.agent) so there is one
+# source of truth; CompactionStrategy.DEFAULT_TRIGGER_RATIO mirrors it.
+DEFAULT_TRIGGER_RATIO = DEFAULT_HARD_TRIGGER_RATIO
 
 
 # ---------------------------------------------------------------------------
@@ -296,7 +303,7 @@ class CompactionStrategy:
     user-confirmed design decision).
     """
 
-    DEFAULT_TRIGGER_RATIO: float = 0.90
+    DEFAULT_TRIGGER_RATIO: float = DEFAULT_HARD_TRIGGER_RATIO
     DEFAULT_RESERVED_OUTPUT: int = 8192
     DEFAULT_TAIL_TURNS: int = 4
     DEFAULT_TAIL_BUDGET_FRACTION: float = 0.5
