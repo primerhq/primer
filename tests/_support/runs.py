@@ -28,11 +28,15 @@ async def make_scripted_agent(
     tools: list[str] | None = None,
     system_prompt: list[str] | None = None,
     context_length: int = 8192,
+    soft_compaction: dict | None = None,
 ) -> dict:
     """Register the script, create an OpenChat provider + agent; return ids.
 
     The agent's model name IS the scenario id, so the mock keys its rules off
     the request model. The provider lists that scenario id as its only model.
+    ``soft_compaction`` (compaction controls) is passed through to the agent
+    when given; it must hold a ``trigger_ratio`` below the agent's hard
+    trigger or the create is refused.
     """
     registry.register(scenario, rules)
     pid = f"p-{suffix}"
@@ -56,6 +60,7 @@ async def make_scripted_agent(
             "model": agent_model(pid, scenario),
             "tools": tools or [],
             "system_prompt": system_prompt or ["You are a scripted test agent."],
+            **({"soft_compaction": soft_compaction} if soft_compaction is not None else {}),
         },
     )
     assert ar.status_code in (200, 201), ar.text
