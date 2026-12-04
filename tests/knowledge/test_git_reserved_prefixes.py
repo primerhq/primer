@@ -72,7 +72,10 @@ def _make_bare(tmp_path: Path) -> tuple[Path, Path]:
 
 
 @pytest_asyncio.fixture
-async def env(tmp_path):
+async def env(tmp_path, monkeypatch):
+    # The source points at a local bare repo; the model only allows local urls under the
+    # operator flag (fix round 4), so the fixture opts in.
+    monkeypatch.setenv("PRIMER_GIT_ALLOW_LOCAL_URLS", "1")
     cfg = StorageProviderConfig(
         provider=StorageProviderType.SQLITE,
         config=SqliteConfig(path=tmp_path / "t.sqlite"),
@@ -122,7 +125,7 @@ def test_reserved_prefix_validation():
         reserved_prefixes=["reference", "this-install"],
     )
     assert s.reserved_prefixes == ["reference", "this-install"]
-    assert CollectionSource(kind="git", url="u").reserved_prefixes == []
+    assert CollectionSource(kind="git", url="https://example.com/x.git").reserved_prefixes == []
     for bad in ("", "reference/", "/reference", "..", "../x", "a b", "a//b"):
         with pytest.raises(ValidationError):
             CollectionSource(kind="git", url="u", reserved_prefixes=[bad])

@@ -48,7 +48,7 @@ Reference: [`system__wiki_read`](reference/tools/system/wiki_read)
 Reference: [`system__wiki_search`](reference/tools/system/wiki_search)
 
 ## Gotchas
-- Until the wiki repository exists, a Fetch (a sync) of `system` fails with the repository unreachable: `source.state` shows `status=error` and the message, and the stored wiki is untouched. The boot is unaffected - it seeds the documents from the copy the platform ships - so the wiki keeps working; only the fetch waits.
+- Until the wiki repository exists, a Fetch (a sync) of `system` fails with the repository unreachable: `source.state` shows `status=error` and the message, and the stored wiki is untouched. The boot is unaffected - it seeds the documents from the copy the platform ships - so the wiki keeps working; only the fetch waits. An operator-set wiki repository url that fails validation (for example a url with a token in it) is refused at the boot with a clear startup error that names the setting, and the boot stays down until it is fixed.
 - A missing path answers `type=not-found` and names the siblings it did find: fix the path from the miss, or search again.
 - Semantic mode needs search on `system`. On a fresh install it is off, so `auto` falls back to fulltext (with a note) and an explicit `semantic` is refused; the fulltext and literal rungs are the reliable ones until an operator turns search on.
 - `system__wiki_search` has no `regex` mode; for a pattern use `literal` with a distinctive substring, or read the page.
