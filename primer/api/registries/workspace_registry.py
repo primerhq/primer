@@ -34,7 +34,7 @@ from primer.access.policy import level_of
 from primer.int.coordinator import InvalidationTopic
 from primer.model.access import Access
 from primer.model.common import dump_for_storage
-from primer.model.except_ import ConflictError, NotFoundError, ValidationError
+from primer.model.except_ import ConflictError, ConfigError, NotFoundError, ValidationError
 from primer.model.workspace_refusal import ReservedWorkspaceError, WorkspaceNotImplementedError, WorkspaceRefusedError
 from primer.model.workspace import WORKSPACE_ID_PATTERN, Workspace as WorkspaceRow
 from primer.model.workspace import (
@@ -296,12 +296,28 @@ class WorkspaceRegistry(BusInvalidated):
             # merged them (review W54), or they are gone after a restart and in every worker. A container or a pod keeps its env itself.
             template = template.model_copy(update={"env": {**template.env, **row.overrides.env}})
         # Spec 2.4: a template env value may be ${secret:NAME}; the snapshot
-        # holds the placeholder, so the re-attach resolves it again (no
-        # request identity here: public and env secrets only).
+        # holds the placeholder, so the re-attach resolves it again. It
+        # resolves as the workspace's owner (the principal that created it,
+        # fix round 1 I-2): a non-public secret the owner no longer holds
+        # read on fails closed, naming the secret.
         if template is not None:
-            template = await resolve_row(
-                template, self._secret_provider, site="workspace env"
-            )
+            owner_id = row.access.owners[0] if row.access.owners else None
+            try:
+                template = await resolve_row(
+                    template,
+                    self._secret_provider,
+                    identity=Person(owner_id, "user") if owner_id else None,
+                    site="workspace env",
+                )
+            except ConfigError as exc:
+                # Fail closed with a status that names the secret (never the
+                # value): re-share the secret with the owner or edit the
+                # template.
+                raise ConfigError(
+                    "workspace env: the workspace owner may no longer use a "
+                    "secret its environment names; re-share it with the owner "
+                    f"or remove it from the template ({exc.message})"
+                ) from exc
         ws = await backend.get(workspace_id, template=template)
         if ws is None:
             raise NotFoundError(

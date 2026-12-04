@@ -59,6 +59,11 @@ scrubbed before it is reported.
   (`primer/agent/inner_dispatch.py`, `dispatch_inner_tool`). Both wrap their
   work in a try/except that calls `redact_exception_message` with the
   resolution's `(name, value)` pairs and re-raises the original exception.
+  Every resolution also registers its pairs in the process-wide registry
+  (`primer/secret/registry.py`), and every redaction point (the seams'
+  output and error, `redact_payload` for events, the logging filter) masks
+  against the whole registry, so a value resolved at config time stays
+  redacted where it surfaces later.
 
 ## 4. Code layout
 
@@ -67,7 +72,8 @@ scrubbed before it is reported.
   `fingerprint_of`, and `prepare_secret_write`, the shared write-surface rule.
 - `primer/secret/` - the subsystem: `checks.py` (the name-uniqueness check),
   `placeholders.py` (the placeholder grammar, resolution, and the redaction
-  helpers), `provider.py`-level pieces via `store.py` and `env.py` (the two
+  helpers), `registry.py` (the process-wide registry of resolved values),
+  `provider.py`-level pieces via `store.py` and `env.py` (the two
   `SecretProvider` backends), `factory.py` (the discriminated-config
   factory), `__init__.py` (exports).
 - `primer/common/secret_box.py` - `SecretBox`: the Fernet box the app owns
@@ -179,6 +185,21 @@ key of its own.
   feed `redact` and `redact_exception_message`, which replace every value
   with the placeholder it came from (the value is never replaced by the
   mask: the mask would leak that the name resolved).
+- Every resolution registers its pairs in the process-wide registry
+  (`primer/secret/registry.py`, `register_pairs`): the per-call
+  `resolve_arguments` and the config-time `resolve_row`. `redact`,
+  `redact_exception_message` and `mask_values` (the log filter and
+  `redact_payload` mask through it) act on the union of the call's pairs
+  and the whole registry; the in-flight `secret_redaction` window is a
+  subset of the registry and stays for the per-call log/event masking
+  semantics. `redact_exception_message` also scrubs the
+  `__cause__`/`__context__` chain (bounded, cycle-safe).
+- The workspace re-attach (`WorkspaceRegistry.get_workspace`) resolves the
+  template env secrets as the workspace's owner (the row's first
+  `access.owners`; a row without owners keeps the no-identity behaviour,
+  public and env secrets only). A non-public secret the owner no longer
+  holds read on fails the attach with a `ConfigError` that names the
+  secret, never the value (fix round 1, I-2).
 - The store provider answers `None` for a name it may not show and moves
   `last_used_at` on each successful store resolution.
 
@@ -189,7 +210,9 @@ key of its own.
   `SecretStr` passthrough in python mode, and `prepare_secret_write`'s
   four cases (plaintext, mask on an update, mask on a create, sealed).
 - `tests/secret/` - `test_placeholders.py` (the grammar, resolution,
-  redaction and the exception-message scrub), `test_checks.py` (name
+  redaction, the process-wide registry at the redaction points, and the
+  exception-message scrub including the `__cause__`/`__context__ chain),
+  `test_registry.py` (the registry itself), `test_checks.py` (name
   uniqueness, the two-row fetch), and the provider tests.
 - `tests/api/test_secrets_router.py` - the REST contract on a real SQLite
   storage: seal at rest, mask and fingerprint on read, the 409/422 shapes,
@@ -201,7 +224,13 @@ key of its own.
 - `tests/agent/test_inner_dispatch.py` and
   `tests/agent/test_tool_manager_secrets.py` - the leak redaction at the two
   seams: a failure that would quote a resolved value is scrubbed before it
-  is reported, on both the direct tool path and the inner dispatch.
+  is reported, on both the direct tool path and the inner dispatch, and a
+  value resolved at config time (a workspace env, an MCP stdio env, a
+  provider credential) is redacted from a later tool output and error.
+- `tests/workspace/test_reattach_resolves_as_owner.py` - the re-attach
+  resolves the template env secrets as the workspace's owner: a secret the
+  owner still holds keeps the workspace working after a restart; a revoked
+  grant fails closed, naming the secret.
 - `tests/ui/test_platform_secrets_page.py` - the console wiring and the
   form itself, run in V8 on the mini_react harness: no pre-fill, the
   mask-aware update body, the local name refusal, and the share dialog.
@@ -221,6 +250,14 @@ key of its own.
   grant they set. Only an absent row falls through to the env.
 - The leak redaction lives at the two seams where a resolved value can
   reach reported text (the tool manager's direct path and the inner
-  dispatch), not at every tool or every exception: a value that was never
-  resolved into the call has nothing to scrub, and the seams hold the
-  `(name, value)` pairs of the resolution that ran.
+  dispatch) and at the redaction points (the tool output and error at both
+  seams, `redact_payload` for events, the logging filter): every
+  resolution registers its `(name, value)` pairs in the process-wide
+  registry, and every redaction point masks against the whole registry,
+  not only the in-flight window of the call that resolved the value. The
+  review that found this (part 1 fix round 1, C-1) was the case where a
+  workspace's template env held a secret: the value lived in the workspace
+  process after the attach's window closed, so a later `printenv` carried
+  it into the transcript unredacted, for a principal that held no read on
+  the secret. The per-call window stays as is - it is now a subset of the
+  registry.
