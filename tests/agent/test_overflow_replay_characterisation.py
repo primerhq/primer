@@ -703,9 +703,11 @@ class TestAResumedTurnThatOverflows:
             await backend.aclose()
 
 
+# 35,000 chars per field: the registry docs grew the base fixed part (about 4.4k now), so the simulated builder
+# shape (about 22k) stays inside the range the test pins below.
 _FAT_TOOL = Tool(
-    id="fat__schema", toolset_id="fat", description="d" * 38_000,
-    args_schema={"type": "object", "properties": {"a": {"type": "string", "description": "x" * 38_000}}},
+    id="fat__schema", toolset_id="fat", description="d" * 35_000,
+    args_schema={"type": "object", "properties": {"a": {"type": "string", "description": "x" * 35_000}}},
 )
 
 
