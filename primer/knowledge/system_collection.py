@@ -55,11 +55,11 @@ from primer.model.agent import Agent
 from primer.model.collection import Collection, CollectionSource, Document
 from primer.model.except_ import BadRequestError, ConflictError, NotFoundError, PrimerError, ProviderError
 from primer.model.graph import Graph
+from primer.model.internal import SYSTEM_COLLECTION_ID
 from primer.model.storage import OffsetPage
 
 logger = logging.getLogger(__name__)
 
-SYSTEM_COLLECTION_ID = "system"
 WIKI_TITLE = "Platform wiki"
 # ``LIVE_ROOT``/``LIVE_SUMMARY`` come from the build so the map the live
 # part writes and the table of contents that links to it cannot drift.

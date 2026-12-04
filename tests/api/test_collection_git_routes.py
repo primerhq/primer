@@ -241,6 +241,46 @@ async def test_update_with_an_injection_source_url_is_refused_and_changes_nothin
     assert (await _get(env, CID)).source.url == str(env.bare)  # the row is untouched
 
 
+# ---------------------------------------------------------------------------
+# the wiki layout is reserved for the system collection (fix round 2, HIGH)
+# ---------------------------------------------------------------------------
+
+
+async def test_create_with_a_wiki_layout_source_is_refused_and_stores_nothing(env):
+    """A user collection with the wiki layout would have its fetch rebuild the SYSTEM
+    collection (a platform-wide prompt injection): the create door refuses it (422
+    ``wiki_layout_reserved`` at ``body.source.layout``) and stores nothing."""
+    r = await env.client.post(
+        "/v1/collections",
+        headers=_as(ALICE),
+        json={
+            "id": "kb-wiki", "description": "wiki",
+            "source": {"kind": "git", "url": str(env.bare), "branch": "main", "layout": "wiki"},
+        },
+    )
+    assert r.status_code == 422, r.text
+    errors = r.json()["extensions"]["errors"]
+    assert [(e["loc"], e["type"]) for e in errors] == [(["body", "source.layout"], "wiki_layout_reserved")]
+    assert "the wiki layout is reserved for the platform wiki (the system collection)" in errors[0]["msg"]
+    assert await _get(env, "kb-wiki") is None  # the row is not created
+
+
+async def test_update_with_a_wiki_layout_source_is_refused_and_changes_nothing(env):
+    await _seed_writable(env, CID)
+    coll = await _get(env, CID)
+    body = coll.model_dump(mode="json")
+    body["source"]["layout"] = "wiki"
+    # The wiki layout is read-only and has no push: clear the stored writable pair so the
+    # model's read-only rule passes and the refusal under test is the layout's own.
+    body["source"]["writable"] = False
+    body["source"]["push_mode"] = None
+    r = await env.client.put(f"/v1/collections/{CID}", headers=_as(ALICE), json=body)
+    assert r.status_code == 422, r.text
+    errors = r.json()["extensions"]["errors"]
+    assert [(e["loc"], e["type"]) for e in errors] == [(["body", "source.layout"], "wiki_layout_reserved")]
+    assert (await _get(env, CID)).source.layout == "files"  # the row is untouched
+
+
 async def _collection_doc_paths(env: _Env, cid: str) -> set[str]:
     from primer.model.collection import Document
     from primer.storage.q import Q

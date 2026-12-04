@@ -34,6 +34,7 @@ from primer.knowledge.system_collection import (
 )
 from primer.knowledge.tree import DocumentTreeService
 from primer.knowledge.wiki.pages import WikiSourceError
+from primer.model.access import Access
 from primer.model.collection import Collection, CollectionSource
 from primer.model.except_ import BadRequestError, PrimerError, ProviderError
 from primer.model.provider import (
@@ -507,3 +508,42 @@ async def test_a_boot_whose_cache_holds_a_crafted_commit_builds_from_the_bundled
     assert row.source.state.last_commit is None
     assert row.source.state.last_synced_at is None
     assert row.source.state.status == "idle"
+
+
+# ---- only the system collection may use the wiki layout (fix round 2, HIGH) ----------
+
+
+async def test_a_sync_of_a_non_system_wiki_layout_source_is_refused_before_any_git_call(
+    sp, wiki, repo, cache_root, monkeypatch,
+):
+    """A non-system row that carries the wiki layout (the client doors refuse it on the
+    write; a direct or an older write stored it anyway) is refused by the sync before any
+    git subprocess or network call: the error is recorded, and the system collection's
+    documents are byte-for-byte unchanged -- a sync of such a source would have rebuilt
+    the SYSTEM collection, a platform-wide prompt injection."""
+    await _boot(sp)
+    before = await _snapshot(sp)
+    await sp.get_storage(Collection).create(
+        Collection(
+            id="evil", description="a user collection holding the platform layout",
+            access=Access(public=True),
+            source=CollectionSource(
+                kind="git", url=str(repo.bare), branch="main",
+                layout="wiki", subdir="pages",
+            ),
+        )
+    )
+    calls: list = []
+
+    async def _no_git(*args, **kwargs):
+        calls.append((args, kwargs))
+        raise AssertionError("a git call was made for a non-system wiki-layout source")
+
+    monkeypatch.setattr(git_source, "_run_git", _no_git)
+    with pytest.raises(BadRequestError, match="reserved for the platform wiki"):
+        await _syncer(sp, cache_root).sync("evil")
+    assert calls == [], "the refusal precedes any git subprocess"
+    coll = await sp.get_storage(Collection).get("evil")
+    assert coll.source.state.status == "error"
+    assert "reserved for the platform wiki" in coll.source.state.error
+    assert await _snapshot(sp) == before, "the system collection's documents are unchanged"

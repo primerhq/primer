@@ -85,6 +85,7 @@ from primer.knowledge.checks import (
     check_collection_search_unchanged,
     check_collection_search_use,
     check_collection_system_flag,
+    check_wiki_layout_reserved,
     git_read_only_message,
     is_git_read_only,
     strip_source_state,
@@ -222,11 +223,12 @@ async def _collection_on_create(entity_id: str, request: Request) -> Collection 
 
 async def _collection_on_pre_create(entity: Collection, request: Request) -> None:
     """Validate the collection id (422 ``collection_id_invalid`` / ``collection_id_reserved`` at ``body.id``), refuse a create that sets
-    the ``system`` flag (403), and one whose ``search`` names a provider the saver may not use (409, the not-registered answer of the
-    enable route)."""
+    the ``system`` flag (403) or gives a non-system collection the wiki layout (422 ``wiki_layout_reserved`` at ``body.source.layout``), and one whose
+    ``search`` names a provider the saver may not use (409, the not-registered answer of the enable route)."""
     try:
         check_collection_id(entity)
         check_collection_system_flag(entity)
+        check_wiki_layout_reserved(entity)
         check_collection_next_fire(entity)
         await check_collection_search_use(entity, storage_provider=request.app.state.storage_provider, person=person_from_request(request))
     except EntityCheckError as exc:
@@ -245,12 +247,18 @@ async def _collection_on_pre_create(entity: Collection, request: Request) -> Non
 
 
 async def _collection_on_pre_update(entity: Collection, existing: Collection, request: Request) -> None:
-    """Refuse an update that changes the ``system`` flag (403), or the delete guard below is one PUT away from being bypassed, or
-    that changes ``search`` (403; the owner's search routes do that)."""
+    """Refuse an update that changes the ``system`` flag (403) or gives a non-system collection the wiki layout (422 ``wiki_layout_reserved``
+    at ``body.source.layout``), or the delete guard below is one PUT away from being bypassed, or that changes ``search`` (403; the owner's
+    search routes do that)."""
     try:
         check_collection_system_flag(entity, existing)
+        check_wiki_layout_reserved(entity)
         check_collection_search_unchanged(entity, existing)
     except EntityCheckError as exc:
+        if exc.kind == "validation":
+            raise RequestValidationError(
+                [{"type": exc.code, "loc": ("body", exc.field), "msg": exc.message}]
+            ) from exc
         raise _system_flag_refusal(exc) from exc
     # The platform re-arms the schedule pointer when the update sets or changes
     # source.refresh_minutes (ruling 3), and nulls it when the schedule or the

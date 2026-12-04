@@ -43,6 +43,7 @@ from primer.model.collection import (
     Collection, CollectionSource, Document, _utcnow, git_local_urls_allowed,
 )
 from primer.model.except_ import BadRequestError, ConflictError, NotFoundError, ProviderError
+from primer.model.internal import SYSTEM_COLLECTION_ID
 from primer.model.storage import OffsetPage
 from primer.storage.q import Q
 from primer.workspace.local.tools._common import _curated_subprocess_env
@@ -469,6 +470,14 @@ class GitCollectionSyncer:
         flag = sync_writes_flag()  # the apply below is the remote's writes, not local edits (spec 3.4)
         try:
             await self._refuse_stored_source_that_fails_the_write_rules(collection_id, source)
+            if source.layout == "wiki" and collection_id != SYSTEM_COLLECTION_ID:
+                # A wiki-layout source rebuilds the SYSTEM collection (fix round 2, HIGH):
+                # only the platform wiki may carry the layout, so a row that holds it under
+                # any other id refuses here, before any git subprocess or network call; the
+                # except below records status=error the way the re-validation above does.
+                raise BadRequestError(
+                    "the wiki layout is reserved for the platform wiki (the system collection)"
+                )
             token = await self._resolve_secret(source, secrets)
             commit = await self._clone_or_fetch(source, collection_id, token)
             if source.layout == "wiki":
@@ -515,7 +524,14 @@ class GitCollectionSyncer:
         repository is deleted, the platform's own trees stand); a rebuild that cannot apply
         the fetched tree raises, so the caller records status=error instead of a commit it
         did not apply. The temporary directory is the fetch's own: nothing is read from any
-        working tree, and it is removed whatever the rebuild does."""
+        working tree, and it is removed whatever the rebuild does.
+        """
+        if collection_id != SYSTEM_COLLECTION_ID:
+            # Second guard after sync's refusal (fix round 2, HIGH): the injected rebuild is
+            # the platform wiki's, so only the system collection is rebuilt through it.
+            raise BadRequestError(
+                "the wiki layout is reserved for the platform wiki (the system collection)"
+            )
         if self._rebuild_system_collection is None:
             raise ProviderError(
                 f"collection {collection_id!r}: this syncer has no system-collection rebuild "
