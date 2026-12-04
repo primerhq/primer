@@ -302,6 +302,22 @@ compaction_outcomes_total = Counter(
     registry=registry,
 )
 
+compaction_soft_note_total = Counter(
+    "compaction_soft_note_total",
+    "Soft-compaction model calls that carried the warning note (compaction controls): "
+    "the prompt's estimate was at or above the agent's soft trigger and below the hard "
+    "trigger, with the note included in the estimate.",
+    registry=registry,
+)
+
+compaction_soft_edits_total = Counter(
+    "compaction_soft_edits_total",
+    "Agent history edits made through the ctx__delete and ctx__replace tools "
+    "(compaction controls), by operation.",
+    ["op"],
+    registry=registry,
+)
+
 sessions_active = Gauge(
     "sessions_active",
     "Sessions currently executing a turn, by workspace.",
@@ -510,6 +526,7 @@ def reset_for_test() -> None:
     global llm_count_tokens_total, llm_count_tokens_seconds, llm_tokenizer_ready  # noqa: PLW0603
     global llm_prompt_estimate_ratio  # noqa: PLW0603
     global compaction_outcomes_total  # noqa: PLW0603
+    global compaction_soft_note_total, compaction_soft_edits_total  # noqa: PLW0603
     global tool_wait_malformed_scoped_id_total  # noqa: PLW0603
     global tool_wait_reconcile_candidates_total, tool_wait_reconcile_outcomes_total  # noqa: PLW0603
     global task_ask_repair_candidates_total, task_ask_repair_outcomes_total  # noqa: PLW0603
@@ -725,6 +742,20 @@ def reset_for_test() -> None:
         ["outcome"],
         registry=registry,
     )
+    compaction_soft_note_total = Counter(
+        "compaction_soft_note_total",
+        "Soft-compaction model calls that carried the warning note (compaction controls): "
+        "the prompt's estimate was at or above the agent's soft trigger and below the hard "
+        "trigger, with the note included in the estimate.",
+        registry=registry,
+    )
+    compaction_soft_edits_total = Counter(
+        "compaction_soft_edits_total",
+        "Agent history edits made through the ctx__delete and ctx__replace tools "
+        "(compaction controls), by operation.",
+        ["op"],
+        registry=registry,
+    )
     sessions_active = Gauge(
         "sessions_active",
         "Sessions currently executing a turn, by workspace.",
@@ -845,6 +876,8 @@ __all__ = [
     "llm_calls_total",
     "llm_profile_tokens_total",
     "compaction_outcomes_total",
+    "compaction_soft_note_total",
+    "compaction_soft_edits_total",
     "sessions_active",
     # Stop (interrupt)
     "session_interrupts_via_poll_total",

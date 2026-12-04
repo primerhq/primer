@@ -288,6 +288,17 @@ class CompactedTurn(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+def effective_budget(context_length: int, reserved_output_tokens: int) -> int:
+    """The token budget live history has before compaction triggers: the context
+    length minus the reserved-output allowance, clamped to at most half the
+    context so a small-context model cannot collapse to a zero budget (and
+    compaction firing on every turn). The soft-compaction guard sizes its
+    thresholds against the same figure, so the soft and hard comparisons agree.
+    """
+    reserved = min(reserved_output_tokens, max(1, context_length // 2))
+    return max(0, context_length - reserved)
+
+
 class CompactionStrategy:
     """Two-tier history compactor: tool-output pruning, then full summary.
 
@@ -707,10 +718,7 @@ class CompactionStrategy:
         mangles short runs). Large-context models are unaffected
         (``min(8192, context//2) == 8192``).
         """
-        reserved = min(
-            self.reserved_output_tokens, max(1, model.context_length // 2)
-        )
-        return max(0, model.context_length - reserved)
+        return effective_budget(model.context_length, self.reserved_output_tokens)
 
     # ---- Token estimator --------------------------------------------------
 
@@ -1205,4 +1213,5 @@ __all__ = [
     "DEFAULT_CONTEXT_LIMIT",
     "MODEL_CONTEXT_FALLBACK",
     "lookup_context_length",
+    "effective_budget",
 ]

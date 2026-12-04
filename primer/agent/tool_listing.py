@@ -241,6 +241,19 @@ def with_system_notice(messages: list[Message], notice: str | None) -> list[Mess
     return [Message(role="system", parts=[TextPart(text=notice)]), *messages]
 
 
+def with_trailing_notice(messages: list[Message], notice: str | None) -> list[Message]:
+    """``messages`` as they are SENT with ``notice`` appended at the very end, as a user message of its own.
+
+    Never touches the messages it is given: the note the soft-compaction guard appends while the
+    outgoing prompt is at or above the agent's soft trigger (compaction controls) describes THIS
+    call, and the prompt a turn keeps and the messages it persist do not carry it. ``None`` (or an
+    empty notice) returns the messages unchanged.
+    """
+    if not notice:
+        return messages
+    return [*messages, Message(role="user", parts=[TextPart(text=notice)])]
+
+
 __all__ = [
     "FAILED",
     "NEEDS_SIGN_IN",
@@ -253,4 +266,5 @@ __all__ = [
     "list_remote_toolset",
     "unavailable_toolsets_notice",
     "with_system_notice",
+    "with_trailing_notice",
 ]

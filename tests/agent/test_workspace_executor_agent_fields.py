@@ -37,6 +37,7 @@ def _non_default_agent() -> Agent:
         compaction_prompt=["summarise carefully"],
         compaction_tool_access=True,
         compaction_trigger_ratio=0.4,
+        soft_compaction={"trigger_ratio": 0.2},
         compaction_prune_per_output_tokens=8_000,
         compaction_prune_total_threshold=30_000,
         allow_external_tools=True,
