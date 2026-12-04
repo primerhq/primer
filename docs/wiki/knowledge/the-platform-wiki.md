@@ -10,6 +10,8 @@ This wiki is the read-only `system` collection, titled "Platform wiki": the plat
 
 ## Concepts
 - The collection holds three kinds of pages. The hand-written pages (the sections you read now), one generated reference page per agent-callable tool at `reference/tools/<toolset>/<tool>`, and the live map under `this-install/`.
+- The hand-written pages live in their own git repository (`primerhq/primer-wiki`, branch `main`): the `system` collection is a read-only, manual-only git-backed collection whose `source` points at it (see [git-backed collections](knowledge/git-collections)). The boot records the source and seeds the documents from the copy the platform ships - a boot never needs the network - and the source's state shows it has never synced from the remote until it does. An operator may set a refresh period or press Fetch now, and the fetched tree becomes the hand-written pages.
+- The generated trees are reserved: `reference` and `this-install` sit outside the repository's tree, so a sync never deletes or rewrites them and a push never sends them. They are written by the platform only (the build and the live map, as below).
 - A tool's reference page is the exact call: `## What it does`, `## Call it`, `## Arguments`, `## Facts`, `## Examples` and `## Used in` (the feature pages that link it). The root page at [tool reference](reference) lists every tool page.
 - The live map under `this-install/` is the state of THIS install: the agents, graphs, collections, workspaces and providers, kept current as they change. It is rebuilt from live state at every boot, and the agent, graph and collection pages update on change.
 - The wiki is built at boot from the checked-in sources over the live tool catalog, and a build writes it only when its version stamp is the newest: a stored build a newer build never claims is never deleted. Neither you nor any other agent can edit it: it is a system collection, its documents refuse writes and the collection refuses deletion.
@@ -46,6 +48,7 @@ Reference: [`system__wiki_read`](reference/tools/system/wiki_read)
 Reference: [`system__wiki_search`](reference/tools/system/wiki_search)
 
 ## Gotchas
+- Until the wiki repository exists, a Fetch (a sync) of `system` fails with the repository unreachable: `source.state` shows `status=error` and the message, and the stored wiki is untouched. The boot is unaffected - it seeds the documents from the copy the platform ships - so the wiki keeps working; only the fetch waits.
 - A missing path answers `type=not-found` and names the siblings it did find: fix the path from the miss, or search again.
 - Semantic mode needs search on `system`. On a fresh install it is off, so `auto` falls back to fulltext (with a note) and an explicit `semantic` is refused; the fulltext and literal rungs are the reliable ones until an operator turns search on.
 - `system__wiki_search` has no `regex` mode; for a pattern use `literal` with a distinctive substring, or read the page.
