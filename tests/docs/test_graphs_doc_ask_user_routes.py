@@ -29,9 +29,9 @@ from primer.model.model_profile import ModelProfileConfig
 from primer.model.yield_ import Yielded, YieldTimeout, YieldToWorker
 from primer.model_profile import ResolvedModel
 from tests._resume_hook_fakes import drain, drain_until_yield
-from tests.docs.test_docs_tool_call_bodies import REPO
+from tests.docs._wiki import wiki_dir
 
-GRAPHS_DOC = REPO / "docs" / "wiki" / "graphs" / "ask-a-person.md"
+GRAPHS_DOC = wiki_dir() / "graphs" / "ask-a-person.md"
 
 
 def _workflow_7() -> dict[str, Any]:

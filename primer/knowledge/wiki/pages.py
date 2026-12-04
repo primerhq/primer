@@ -95,8 +95,7 @@ def page_line(page: WikiPage, *, depth: int = 0) -> str:
 def resolve_wiki_dir() -> Path:
     """``$PRIMER_WIKI_DIR`` when set, else the wiki the package carries, else ``docs/wiki`` beside it.
 
-    The wheel maps ``docs/wiki`` to ``primer/_docs/wiki`` (pyproject ``force-include``), which comes first so a pip install finds it; the image
-    copies ``docs/`` next to the package (``Dockerfile``: ``COPY docs ./docs``), so the repo-relative default holds in a deployment and a checkout.
+    The wheel maps ``docs/wiki`` to ``primer/_docs/wiki`` (pyproject ``force-include``), which comes first so a pip install finds it; the image clones the wiki repository at build time and lands its ``pages/`` tree at ``docs/wiki`` next to the package (``Dockerfile``), so the repo-relative default holds in a deployment and a checkout. A checkout fills ``docs/wiki`` with ``scripts/fetch_wiki.sh`` (task 3.2 step B).
     """
     env = os.getenv(WIKI_DIR_ENV)
     if env:

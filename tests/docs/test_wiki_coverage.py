@@ -30,7 +30,7 @@ import jsonschema
 from primer.knowledge.wiki.build import unresolved_links, wiki_links
 from primer.knowledge.wiki.pages import WikiPage, parse_page_source
 from primer.knowledge.wiki.reference import reference_path
-from tests.docs._wiki import WIKI_DIR, repo_wiki, tool_entries
+from tests.docs._wiki import repo_wiki, tool_entries, wiki_dir
 
 _SCOPED_ID_RE = re.compile(r"^(?P<head>[a-z_]+)(?P<sep>::|__)(?P<tail>[a-z0-9_]+)$")
 _FENCED_RE = re.compile(r"^[ \t]{0,3}(`{3,})([^\n]*)\n(.*?)^[ \t]*\1[ \t]*$", re.MULTILINE | re.DOTALL)
@@ -267,10 +267,10 @@ def test_no_page_names_a_tool_or_toolset_that_does_not_exist():
 
 
 def test_the_template_parses_as_a_page():
-    page = parse_page_source((WIKI_DIR / "_template.md").read_text(), path="template")
+    page = parse_page_source((wiki_dir() / "_template.md").read_text(), path="template")
     assert [h for h in page.body.splitlines() if h.startswith("## ")][:6] == [
         "## What it is", "## Concepts", "## How to", "## Tool calls", "## Gotchas", "## Related"]
 
 
 def test_the_wiki_has_no_em_dash():
-    assert [p for p in WIKI_DIR.rglob("*.md") if "\u2014" in p.read_text()] == []
+    assert [p for p in wiki_dir().rglob("*.md") if "\u2014" in p.read_text()] == []

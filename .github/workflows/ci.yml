@@ -27,6 +27,11 @@ jobs:
       COVERAGE_FILE: ci-results/docs/coverage
     steps:
       - uses: actions/checkout@v7
+      # docs/wiki no longer ships in this repository (task 3.2 step B): the docs
+      # hygiene suite reads the platform wiki, which this script copies in from
+      # primerhq/primer-wiki.
+      - name: Fetch the platform wiki
+        run: bash scripts/fetch_wiki.sh
       - uses: astral-sh/setup-uv@v7
         with:
           version: "latest"
@@ -69,6 +74,10 @@ jobs:
       COVERAGE_FILE: ci-results/unit/coverage
     steps:
       - uses: actions/checkout@v7
+      # The unit sweep includes the knowledge suite, which resolves the
+      # platform wiki from docs/wiki (task 3.2 step B).
+      - name: Fetch the platform wiki
+        run: bash scripts/fetch_wiki.sh
       - uses: astral-sh/setup-uv@v7
         with:
           version: "latest"
@@ -281,6 +290,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      # The boot smoke runs the system-collection seed, which reads the
+      # platform wiki from docs/wiki (task 3.2 step B).
+      - name: Fetch the platform wiki
+        run: bash scripts/fetch_wiki.sh
       - uses: astral-sh/setup-uv@v7
         with:
           version: "latest"

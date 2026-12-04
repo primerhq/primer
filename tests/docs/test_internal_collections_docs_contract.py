@@ -13,9 +13,9 @@ and the not-agent-callable entry's retirement (the subsystem now has agent tools
 from __future__ import annotations
 
 from primer.knowledge.wiki.pages import parse_page_source
-from tests.docs._wiki import WIKI_DIR
+from tests.docs._wiki import wiki_dir
 
-PAGE = WIKI_DIR / "runbooks" / "configure-internal-collections.md"
+PAGE = wiki_dir() / "runbooks" / "configure-internal-collections.md"
 
 # The flow's tools, in the page's order: the five generated internal-collections tools (the M4 surface), the
 # verification search, and the provider-config tools the preconditions and step 1 use.
@@ -174,14 +174,14 @@ def test_step_1_presents_the_option_set_with_no_silent_default() -> None:
 
 
 def test_the_index_rows_point_at_the_runbook() -> None:
-    purpose = (WIKI_DIR / "purpose-map.md").read_text(encoding="utf-8")
+    purpose = (wiki_dir() / "purpose-map.md").read_text(encoding="utf-8")
     assert (
         "| enable the internal collections subsystem (the platform's own wiki store: embedding provider, config, bootstrap) "
         "| [runbooks/configure-internal-collections](runbooks/configure-internal-collections) |"
     ) in purpose
     assert "pending: runbooks/configure-internal-collections" not in purpose, "the pending marker is back"
 
-    index = (WIKI_DIR / "runbooks" / "index.md").read_text(encoding="utf-8")
+    index = (wiki_dir() / "runbooks" / "index.md").read_text(encoding="utf-8")
     assert (
         "| [runbooks/configure-internal-collections](runbooks/configure-internal-collections) "
         "| enable the internal collections subsystem (the platform's own wiki store: model choice, config write, bootstrap, verify) |"
@@ -191,5 +191,5 @@ def test_the_index_rows_point_at_the_runbook() -> None:
 def test_the_not_agent_callable_index_no_longer_lists_the_subsystem() -> None:
     """M4 retires the not-agent-callable entry: the subsystem has agent tools (the five generated IC tools), so the
     entry that sent its flow to the raw REST routes is gone."""
-    text = (WIKI_DIR / "not-agent-callable" / "index.md").read_text(encoding="utf-8")
+    text = (wiki_dir() / "not-agent-callable" / "index.md").read_text(encoding="utf-8")
     assert "internal-collections" not in text and "internal collections subsystem" not in text

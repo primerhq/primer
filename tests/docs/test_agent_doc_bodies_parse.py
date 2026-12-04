@@ -28,9 +28,10 @@ from pydantic import ValidationError
 
 from primer.model.agent import Agent, AgentModel
 from primer.model.model_profile import ModelProfile
+from tests.docs._wiki import wiki_dir
 
 REPO = Path(__file__).resolve().parents[2]
-AGENT_DOCS = sorted(p for p in (REPO / "docs" / "wiki").rglob("*.md") if not p.name.startswith("_"))
+AGENT_DOCS = sorted(p for p in wiki_dir().rglob("*.md") if not p.name.startswith("_"))
 _FENCE = re.compile(r"```(?:json)?\s*\n(.*?)```", re.DOTALL)
 _MODEL_KEYS = {"profile_id", "provider_id", "model_name"}
 

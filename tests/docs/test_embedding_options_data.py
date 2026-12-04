@@ -13,9 +13,9 @@ from __future__ import annotations
 
 import re
 
-from tests.docs._wiki import WIKI_DIR
+from tests.docs._wiki import wiki_dir
 
-PAGE = WIKI_DIR / "providers" / "embedding-model-options.md"
+PAGE = wiki_dir() / "providers" / "embedding-model-options.md"
 
 # A HuggingFace model id is `org/name` (one slash; both parts non-empty).
 _HF_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$")

@@ -64,10 +64,13 @@ files a task touches (never `git add -A`).
     a live server, `tests/ui_e2e/` Playwright, `tests/distributed/`,
     `tests/docs/` hygiene.
   - `docs/dev/` - the authoritative developer reference (architecture +
-    subsystems). `docs/wiki/` - the platform wiki source: the hand-written
-    pages the boot-time build writes into the `system` collection behind the
-    version stamp, alongside generated reference pages for the full tool catalogue.
-    This is the single agent-facing documentation source. The operator-facing console docs live in a separate
+    subsystems). `docs/wiki/` - the platform wiki, fetched from the
+    `primerhq/primer-wiki` repository by `scripts/fetch_wiki.sh` (its `pages/`
+    tree copied in; the wiki no longer ships in this repo, task 3.2 step B). It
+    is the hand-written source the boot-time build writes into the `system`
+    collection behind the version stamp, alongside generated reference pages for
+    the full tool catalogue, and the single agent-facing documentation source.
+    The operator-facing console docs live in a separate
     external repo (the `primerhq.github.io` Pages site), not in this tree.
   - `skills/` - guidance for agents using a primer deployment (not contribution).
 
@@ -118,7 +121,10 @@ checklist.
    tools in the appropriate toolset under `primer/toolset/` (built with
    `make_tool`, registered with its toolset, callable over
    `POST /v1/mcp`), so agents and MCP clients can use it.
-4. **Docs** - update the agent-facing wiki in `docs/wiki/` plus the dev docs
+4. **Docs** - the agent-facing wiki lives in the `primerhq/primer-wiki`
+    repository: a change to what the wiki says is a PR to that repo (fetched
+    locally by `scripts/fetch_wiki.sh`), and the primer PR that depends on it
+    names the wiki PR in its body. Also update the dev docs
    in `docs/dev/subsystems/` and `docs/dev/architecture/` as the change
    warrants. The operator-facing docs now live in a separate external repo (the
    `primerhq.github.io` Pages site); update them there when an operator-visible

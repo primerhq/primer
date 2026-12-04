@@ -96,8 +96,19 @@ COPY pyproject.toml uv.lock README.md ./
 RUN uv sync ${UV_SYNC_EXTRAS} --frozen --no-install-project --no-dev
 
 # ----- Layer 4: project source -----
+# The platform wiki no longer ships in this repository (task 3.2 step B): it
+# lives in primerhq/primer-wiki, cloned here at build time. Only its pages/
+# tree lands in the image, under docs/wiki where resolve_wiki_dir() finds it
+# (the same path scripts/fetch_wiki.sh fills in a checkout); the repository's
+# .git, README and scripts never do. The base stage already installs git
+# (required by primer/workspace/local/state.py), so the clone needs nothing new.
 COPY primer ./primer
-COPY docs/wiki ./docs/wiki
+ARG PRIMER_WIKI_REPO=https://github.com/primerhq/primer-wiki.git
+ARG PRIMER_WIKI_REF=main
+RUN git clone --depth 1 --branch "${PRIMER_WIKI_REF}" -- "${PRIMER_WIKI_REPO}" /tmp/primer-wiki \
+    && mkdir -p /app/docs \
+    && cp -R /tmp/primer-wiki/pages /app/docs/wiki \
+    && rm -rf /tmp/primer-wiki
 COPY ui ./ui
 COPY docker/primer/entrypoint.sh /usr/local/bin/primer-entrypoint.sh
 RUN chmod +x /usr/local/bin/primer-entrypoint.sh
