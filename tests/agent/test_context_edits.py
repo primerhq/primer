@@ -175,6 +175,23 @@ def test_replace_over_a_range_with_deleted_messages_inside() -> None:
     assert edit.summary_anchor is None  # the store fills it when it persists
 
 
+def test_replace_over_the_unanswered_input_is_bad_request() -> None:
+    view = [
+        _user(0, "q0"),
+        _assistant(1, "a1"),
+        _user(2, "q2"),
+        _assistant(3, "a3"),
+        _user(4, "the newest question, not answered yet"),
+    ]
+    with pytest.raises(ContextEditError) as excinfo:
+        plan_replace(view, 3, 4, "short")
+    assert excinfo.value.kind == "bad-request"
+    assert "4" in str(excinfo.value)
+    # a range that stops before the input is refused for no reason at all
+    edit = plan_replace(view, 0, 3, "short")
+    assert edit.anchors == (0, 1, 2, 3)
+
+
 # ---- apply_edits ---------------------------------------------------------------
 
 
@@ -269,3 +286,20 @@ def test_largest_lists_at_most_ten_largest_first() -> None:
     assert labels[3] == "summary"
     assert labels[11] == "text"
     assert set(labels) == set(range(12))
+
+
+def test_largest_ties_keep_view_order_with_a_summary_in_view() -> None:
+    # A replace summary holds the largest anchor yet sits where the first
+    # hidden message was, so the anchor number does not order a tie: the
+    # summary (anchor 9, view position 1) must come before the equal-sized
+    # 5 and 6, which the old anchor-ordered tie break put after it.
+    view = [
+        _user(0, "a"),
+        AnchoredMessage(9, CompactionSummary(role="assistant", parts=[TextPart(text="y" * 200)])),
+        _user(5, "x" * 200),
+        _assistant(6, "x" * 200),
+    ]
+    top = largest(view)
+    assert [a for a, _, _ in top] == [9, 5, 6, 0]
+    assert top[0][1] == top[1][1] == top[2][1] > top[3][1]  # a real tie, above the small one
+    assert top[0][2] == "summary"

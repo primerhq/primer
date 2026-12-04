@@ -86,6 +86,11 @@ var SA_KIND_TO_TRANSCRIPT = {
   // replaces the set with it), so hiding it would leave a transcript that
   // silently begins mid-conversation.
   compaction_marker: "divider",
+  // Compaction controls Task 6: a recorded history edit (the agent's own
+  // ctx__delete / ctx__replace, primer/agent/context_edits.py) annotates the
+  // transcript the same way - the stored messages stay visible, the row says
+  // what was removed or replaced (SA_dividerLabel).
+  history_edit: "divider",
   invocation_divider: "divider",
   // Unlike compaction (annotates, keeps the raw span visible for
   // audit), a rewind's whole point is to discard - SA_toTranscript's
@@ -246,6 +251,22 @@ function SA_dividerLabel(rec) {
     // input (primer/agent/summary_input.py): its summary is of less than the
     // whole span, which an ordinary compaction divider would not say.
     return base + SA_reducedInputNote(p.summary_input_reduced);
+  }
+  if (rec.kind === "history_edit") {
+    var hp = rec.payload || {};
+    var anchors = Array.isArray(hp.anchors) ? hp.anchors : [];
+    if (!anchors.length) return "history edited";
+    // A delete names every anchor it removed; a replace names the span it replaced
+    // (its first and last anchor) and the summary that stands in for it.
+    var label = hp.op === "replace"
+      ? "Replaced #" + anchors[0] + "-#" + anchors[anchors.length - 1] + " with a summary"
+      : "Deleted " + anchors.map(function (a) { return "#" + a; }).join(", ");
+    // The size the edit saved, when the record carries it (the payload has no size
+    // fields yet; Task 4 may add them) - the row renders without them.
+    if (typeof hp.tokens_before === "number" && typeof hp.tokens_after === "number") {
+      return label + " (" + hp.tokens_before + " to " + hp.tokens_after + " tokens)";
+    }
+    return label;
   }
   if (rec.kind === "rewind_marker") {
     var rp = rec.payload || {};

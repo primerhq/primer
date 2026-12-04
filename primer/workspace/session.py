@@ -166,20 +166,33 @@ def _kept_tail(payload: dict) -> tuple[list[Message], int]:
 
 class HistoryFold:
     """The state of :func:`reconstruct_compacted_history` between two lines, so a log read before can be continued with only its new lines
-    (Task 14, stage 1). ``feed`` lines in file order; :meth:`messages` is what the one-shot function returns for everything fed so far."""
+    (Task 14, stage 1). ``feed`` lines in file order; :meth:`messages` is what the one-shot function returns for everything fed so far, and
+    :meth:`messages_anchored` the same history with each message's anchor: the position in the log's anchor stream, counted over every Message
+    line and every ``history_edit`` replace record (markers and the other records take no number, and the marker's synthetic summary none
+    either). A ``history_edit`` record after the last compaction marker is applied in log order (a delete hides its anchors, a replace hides
+    its range and stands its summary in at the anchor its ``summary_anchor`` names); a marker supersedes every edit before it, and the tail
+    it kept takes the ``kept_tail_anchors`` it records -- or, written before the field existed, the next anchors at the marker's position
+    (deterministic, so a re-fold is stable)."""
 
     def __init__(self) -> None:
         self.summary_text: str | None = None
         self.summary_after = 0
-        # Each Message is carried with the last seq seen before it was written. Message lines are seqless, so that is the only way to
-        # decide later whether a rewind naming a seq covers them.
-        self.carried: list[tuple[int, Message]] = []
+        # Each message is carried with the last seq seen before it was written. Message lines are seqless, so that is the only way to
+        # decide later whether a rewind naming a seq covers it. The message itself carries its anchor (``None`` for the marker's tail when
+        # the fold had to give it a placeholder -- the anchor is the writer's to record).
+        self.carried: list[tuple[int, "AnchoredMessage"]] = []
+        # The ``history_edit`` records since the last marker, with the seq that names the record (a rewind before one drops it).
+        self.edits: list[tuple[int, "HistoryEdit"]] = []
         self.summary_seq = -1
         self.seen_seq = 0
+        self.next_anchor = 0
 
     def feed(self, raw_lines: Iterable[str]) -> None:
+        from primer.agent.context_edits import HistoryEdit
+
         marker_kind = SessionMessageKind.COMPACTION_MARKER.value
         rewind_kind = SessionMessageKind.REWIND_MARKER.value
+        edit_kind = SessionMessageKind.HISTORY_EDIT.value
         for line in raw_lines:
             line = line.strip()
             if not line:
@@ -203,12 +216,15 @@ class HistoryFold:
                 self.summary_text = payload.get("summary") or None
                 self.summary_seq = self.seen_seq
                 kept, self.summary_after = _kept_tail(payload)
-                self.carried = [(self.seen_seq, m) for m in kept]
+                self.carried = [(self.seen_seq, a) for a in self._anchored_tail(kept, payload)]
+                # A marker supersedes the edits before it, as it supersedes the messages.
+                self.edits = []
                 continue
             if obj.get("kind") == rewind_kind:
                 to_seq = (obj.get("payload") or {}).get("to_seq")
                 if isinstance(to_seq, int):
-                    self.carried = [(s, m) for s, m in self.carried if s <= to_seq]
+                    self.carried = [(s, am) for s, am in self.carried if s <= to_seq]
+                    self.edits = [(s, e) for s, e in self.edits if s <= to_seq]
                     # A compaction inside the rewound span goes with it:
                     # its summary stood in for messages that are now cut,
                     # so replaying it would resurrect them as prose.
@@ -216,17 +232,96 @@ class HistoryFold:
                         self.summary_text = None
                         self.summary_seq = -1
                 continue
+            if obj.get("kind") == edit_kind:
+                edit = self._parse_edit(obj)
+                if edit is not None:
+                    self.edits.append((self.seen_seq, edit))
+                    # A replace stands a summary in at the stream's next anchor: the record takes that
+                    # slot (the writer counted it from the log the same way); a delete hides and takes none.
+                    if edit.op == "replace":
+                        self.next_anchor += 1
+                # A malformed record is skipped whole, like an unreadable line: it names nothing the
+                # fold can apply, and counting it would shift every anchor after it.
+                continue
             if "role" in obj and "parts" in obj:
-                self.carried.append((self.seen_seq, Message.model_validate(obj)))
+                self.carried.append((self.seen_seq, _anchored(self.next_anchor, Message.model_validate(obj))))
+                self.next_anchor += 1
             # else: a non-marker event-log record -> not LLM history, skip.
 
-    def messages(self) -> list[Message]:
-        msgs = [m for _s, m in self.carried]
+    def _anchored_tail(self, kept: "list[Message]", payload: dict) -> "list[AnchoredMessage]":
+        """The marker's kept tail with its anchors.
+
+        The writer records ``kept_tail_anchors`` parallel to ``kept_tail_messages`` (the anchors the
+        tail holds in the stream, which it counted from the log); a marker written before the field
+        existed -- or one whose tail holds a synthetic summary the writer did not anchor -- gets the
+        next anchors at the marker's position instead: deterministic on every re-fold, though not the
+        tail's true stream positions (the writer's true-log count has moved on since).
+        """
+        from primer.agent.context_edits import AnchoredMessage
+
+        anchors = payload.get("kept_tail_anchors")
+        if (
+            isinstance(anchors, list)
+            and len(anchors) == len(kept)
+            and all(isinstance(a, int) and not isinstance(a, bool) for a in anchors)
+        ):
+            return [AnchoredMessage(a, m) for a, m in zip(anchors, kept)]
+        tail = [AnchoredMessage(self.next_anchor + i, m) for i, m in enumerate(kept)]
+        self.next_anchor += len(kept)
+        return tail
+
+    @staticmethod
+    def _parse_edit(obj: dict) -> "HistoryEdit | None":
+        """The ``history_edit`` record's replay data, or ``None`` when the record is not a well-formed edit."""
+        from primer.agent.context_edits import HistoryEdit
+
+        payload = obj.get("payload") or {}
+        anchors = payload.get("anchors")
+        if not isinstance(anchors, list) or not all(
+            isinstance(a, int) and not isinstance(a, bool) and a >= 0 for a in anchors
+        ):
+            return None
+        if payload.get("op") == "delete":
+            return HistoryEdit(op="delete", anchors=tuple(anchors))
+        if payload.get("op") == "replace":
+            text = payload.get("text")
+            summary_anchor = payload.get("summary_anchor")
+            if not isinstance(text, str) or not text or not isinstance(summary_anchor, int) or isinstance(summary_anchor, bool):
+                return None
+            return HistoryEdit(op="replace", anchors=tuple(anchors), text=text, summary_anchor=summary_anchor)
+        return None
+
+    def messages_anchored(self) -> "list[AnchoredMessage]":
+        from primer.agent.context_edits import AnchoredMessage, apply_edits
+
+        msgs = apply_edits([am for _s, am in self.carried], [e for _s, e in self.edits])
         if self.summary_text:
-            summary = CompactionSummary(role="assistant", parts=[TextPart(text=self.summary_text)])
+            summary = AnchoredMessage(
+                None, CompactionSummary(role="assistant", parts=[TextPart(text=self.summary_text)])
+            )
             k = min(self.summary_after, len(msgs))
-            return [*msgs[:k], summary, *msgs[k:]]
+            msgs = [*msgs[:k], summary, *msgs[k:]]
         return msgs
+
+    def messages(self) -> list[Message]:
+        # One fold, two views: the plain history is the anchored one projected.
+        return [am.message for am in self.messages_anchored()]
+
+
+def reconstruct_compacted_history_anchored(raw_lines: "list[str]") -> "list[AnchoredMessage]":
+    """The LLM history of ``messages.jsonl`` lines with each message's anchor (see :meth:`HistoryFold.messages_anchored`).
+
+    The anchored view is what the soft-compaction layer works on (the ``ctx__`` tools name anchors, and a
+    persisted edit is replayed against them); the plain :func:`reconstruct_compacted_history` is its projection."""
+    fold = HistoryFold()
+    fold.feed(raw_lines)
+    return fold.messages_anchored()
+
+
+def _anchored(anchor: int, message: Message) -> "AnchoredMessage":
+    from primer.agent.context_edits import AnchoredMessage
+
+    return AnchoredMessage(anchor, message)
 
 
 def reconstruct_compacted_history(raw_lines: "list[str]") -> list[Message]:
@@ -251,10 +346,10 @@ def reconstruct_compacted_history(raw_lines: "list[str]") -> list[Message]:
     Shared by both history readers -- ``WorkspaceAgentExecutor.
     _read_messages_jsonl`` and :meth:`AgentSession.take_pending_messages` -- so
     neither replays uncompacted history after a compaction.
+
+    One fold, two views: the plain history is the anchored one (:func:`reconstruct_compacted_history_anchored`) projected.
     """
-    fold = HistoryFold()
-    fold.feed(raw_lines)
-    return fold.messages()
+    return [am.message for am in reconstruct_compacted_history_anchored(raw_lines)]
 
 
 class LastCompaction(NamedTuple):
