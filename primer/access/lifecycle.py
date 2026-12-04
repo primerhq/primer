@@ -30,6 +30,7 @@ from primer.model.providers.embedding import EmbeddingProvider
 from primer.model.providers.llm import LLMProvider
 from primer.model.providers.toolset import Toolset
 from primer.model.providers.vector import SemanticSearchProvider
+from primer.model.secret import Secret
 from primer.model.storage import OffsetPage
 from primer.model.trigger import Trigger
 from primer.model.user import User
@@ -38,7 +39,7 @@ from primer.model.workspace import Workspace, WorkspaceProvider, WorkspaceTempla
 logger = logging.getLogger(__name__)
 
 #: Every kind with an ``Owned`` access block. A static test pins that a later ``Owned`` model is added here.
-OWNED_KINDS: tuple[type, ...] = (Agent, Graph, Toolset, WorkspaceTemplate, Channel, Workspace, Collection, Trigger)
+OWNED_KINDS: tuple[type, ...] = (Agent, Graph, Toolset, WorkspaceTemplate, Channel, Workspace, Collection, Trigger, Secret)
 #: Every kind with a ``Grantable`` (use-only) access block.
 GRANTABLE_KINDS: tuple[type, ...] = (
     ModelProfile, LLMProvider, EmbeddingProvider, CrossEncoderProvider, SemanticSearchProvider, WorkspaceProvider, ChannelProvider,
