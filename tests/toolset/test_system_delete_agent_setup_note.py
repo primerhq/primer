@@ -34,7 +34,7 @@ async def test_delete_agent_names_the_two_agents_and_what_deleting_them_does(wor
     assert "not set up" in text, "it must say the install counts as not set up"
     assert "Finish setup screen" in text and "waits" in text, "it must say who is sent where"
     assert "Setup card" in text and "setup checklist" not in text
-    assert "POST /v1/setup/seed" in text, "it must say how the agent comes back"
+    assert "Setup page" in text, "it must say how the agent comes back"
     assert "default definition" in text, "it must say the re-created agent loses the operator's edits"
 
 

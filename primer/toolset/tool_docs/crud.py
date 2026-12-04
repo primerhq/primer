@@ -25,11 +25,10 @@ DOCS: dict[str, ToolDoc] = {
             "it for a generated agent-<hex>); a sent id starts with a "
             "lowercase letter or digit and uses only lowercase letters, "
             "digits, hyphens and single underscores (two underscores in a "
-            "row are reserved for the agents a harness installs), at most "
-            "63 characters. The description must not be blank: other agents "
-            "find an agent by it. model.profile_id must name a stored "
-            "profile the caller may use, and every tool id must name an "
-            "existing toolset."
+            "row, ``__``, are the separator of a scoped tool id, "
+            "``<toolset>__<tool>``), at most 63 characters. The description must not be "
+            "blank: other agents find an agent by it. model.profile_id must name a stored "
+            "profile the caller may use, and every tool id must name an existing toolset."
         ),
         returns="The stored Agent row; the caller is recorded as its owner.",
         errors=(
@@ -80,7 +79,7 @@ DOCS: dict[str, ToolDoc] = {
             "and the caller needs full access to the row. An update cannot "
             "change the id; it keeps the create rule (lowercase letters, "
             "digits, hyphens and single underscores, two underscores in a "
-            "row reserved for the agents a harness installs, at most 63 "
+            "row are the separator of a scoped tool id, at most 63 "
             "characters), and the description must not be blank: other "
             "agents find an agent by it. The pre-write checks run on what "
             "the body newly names: a profile the agent did not already "
@@ -110,6 +109,10 @@ DOCS: dict[str, ToolDoc] = {
             ToolErrorDoc(
                 type="forbidden",
                 meaning="the caller holds a level below full on the row",
+            ),
+            ToolErrorDoc(
+                type="bad-request",
+                meaning="the id or the entity argument is missing",
             ),
         ),
         examples=(
@@ -224,6 +227,10 @@ DOCS: dict[str, ToolDoc] = {
             ToolErrorDoc(
                 type="forbidden",
                 meaning="the caller holds a level below full on the row",
+            ),
+            ToolErrorDoc(
+                type="bad-request",
+                meaning="the id or the entity argument is missing",
             ),
         ),
         examples=(

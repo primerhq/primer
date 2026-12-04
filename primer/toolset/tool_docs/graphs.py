@@ -8,7 +8,7 @@ Each doc is written from the route (``primer/api/routers/compute.py``,
 ``primer/api/routers/access.py``): a success result is the route's JSON
 response body, and a failure reaches the caller as the route's RFC 7807
 problem JSON whose ``/errors/<slug>`` is the error type named here (a 503
-workspace read surfaces as ``unavailable``). The example args validate
+workspace read surfaces as ``workspace-unreachable``). The example args validate
 against each tool's args_schema at catalogue build.
 """
 
@@ -39,7 +39,7 @@ DOCS: dict[str, ToolDoc] = {
                 meaning="the graph id is unknown, or the caller cannot read the graph",
             ),
             ToolErrorDoc(
-                type="backend-error",
+                type="internal",
                 meaning="an internal failure while resolving the references",
             ),
         ),
@@ -78,11 +78,11 @@ DOCS: dict[str, ToolDoc] = {
                 ),
             ),
             ToolErrorDoc(
-                type="unavailable",
+                type="workspace-unreachable",
                 meaning="the run's workspace runtime cannot be read (a workspace-backed run); retry once it is reachable",
             ),
             ToolErrorDoc(
-                type="backend-error",
+                type="internal",
                 meaning="an internal failure while reading the log",
             ),
             ToolErrorDoc(
@@ -128,11 +128,11 @@ DOCS: dict[str, ToolDoc] = {
                 ),
             ),
             ToolErrorDoc(
-                type="unavailable",
+                type="workspace-unreachable",
                 meaning="the run's workspace runtime cannot be read (a workspace-backed run); retry once it is reachable",
             ),
             ToolErrorDoc(
-                type="backend-error",
+                type="internal",
                 meaning="an internal failure while reading the log",
             ),
             ToolErrorDoc(
@@ -191,11 +191,11 @@ DOCS: dict[str, ToolDoc] = {
                 ),
             ),
             ToolErrorDoc(
-                type="unavailable",
+                type="workspace-unreachable",
                 meaning="the run's workspace runtime cannot be read (a workspace-backed run); retry once it is reachable",
             ),
             ToolErrorDoc(
-                type="backend-error",
+                type="internal",
                 meaning="an internal failure while reading the state (a corrupt or malformed state file surfaces here)",
             ),
         ),
@@ -252,7 +252,7 @@ DOCS: dict[str, ToolDoc] = {
                 ),
             ),
             ToolErrorDoc(
-                type="backend-error",
+                type="internal",
                 meaning="the storage query failed",
             ),
         ),
@@ -303,7 +303,7 @@ DOCS: dict[str, ToolDoc] = {
                 meaning="the graph id is unknown, or the caller cannot read it",
             ),
             ToolErrorDoc(
-                type="backend-error",
+                type="internal",
                 meaning="an internal failure while reading the sharing",
             ),
         ),

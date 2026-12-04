@@ -50,6 +50,8 @@ KNOWN_ERROR_TYPES = frozenset({
     "unavailable",
     "rate-limited",
     "backend-error",
+    "internal",
+    "workspace-unreachable",
     "unsupported-surface",
     "sign-in-required",
     "search-error",
