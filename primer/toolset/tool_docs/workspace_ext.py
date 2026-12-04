@@ -1,10 +1,10 @@
 """The docs for the ``workspace_ext`` toolset: the session-only yielding and graph
 tools (batch 2).
 
-Every doc is written from the handlers in ``primer/toolset/workspace_ext.py``,
-``primer/toolset/misc.py`` and ``primer/toolset/workspaces.py`` (the subscribe pair
-is built in ``primer/toolset/trigger.py`` and re-homed here): the returns are the
-bodies the handlers and their resume hooks answer, and the errors are the
+Every doc is written from the handlers in ``primer/toolset/misc.py`` (sleep)
+and ``primer/toolset/workspaces.py`` (watch_files, invoke_graph); the subscribe
+pair is built in ``primer/toolset/trigger.py`` and re-homed here: the returns are
+the bodies the handlers and their resume hooks answer, and the errors are the
 ``error_type`` values they stamp. The example args validate against the tools'
 args_schemas at catalogue build.
 """
@@ -24,9 +24,8 @@ DOCS: dict[str, ToolDoc] = {
             "Use when you must wait a fixed duration (polling with backoff, "
             "deliberate pacing); not for waiting on a human (use ask_user), a "
             "platform event (use wait_for_event), or a file change (use "
-            "watch_files). A zero-second sleep returns at once without parking. "
-            "The wait is bounded by the global yield cap (default 60 minutes); "
-            "longer waits are refused, not truncated."
+            "watch_files). A zero-second sleep returns at once without "
+            "parking; otherwise the turn parks for the seconds given."
         ),
         returns=(
             "`{requested_seconds, elapsed_seconds}` on wake; `{requested_seconds, "
