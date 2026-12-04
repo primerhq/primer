@@ -132,6 +132,8 @@ per type on what it means to the agent:
 - `provider-error`: an external provider (a model backend, a toolset's remote backend) rejected the call.
 - `unavailable`: the tool or its backend cannot serve the call right now.
 - `backend-error`: an internal failure with no more specific type.
+- `internal`: the route hit an internal failure it could not classify; the message names what failed, and nothing about the arguments is wrong.
+- `workspace-unreachable`: the run's workspace runtime did not answer a read of its files (a workspace-backed run); the data is presumably intact, so retry once the workspace is reachable.
 - `unsupported-surface`: the call is not supported on the surface it was made from.
 - `sign-in-required`: the tool needs an OAuth sign-in that has not been completed; the answer carries the consent path.
 - `search-error`: the search backend failed while answering the query.

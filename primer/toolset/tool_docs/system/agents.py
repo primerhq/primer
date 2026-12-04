@@ -108,11 +108,10 @@ DOCS: dict[str, ToolDoc] = {
             "it for a generated agent-<hex>); a sent id starts with a "
             "lowercase letter or digit and uses only lowercase letters, "
             "digits, hyphens and single underscores (two underscores in a "
-            "row are reserved for the agents a harness installs), at most "
-            "63 characters. The description must not be blank: other agents "
-            "find an agent by it. model.profile_id must name a stored "
-            "profile the caller may use, and every tool id must name an "
-            "existing toolset."
+            "row, ``__``, are the separator of a scoped tool id, "
+            "``<toolset>__<tool>``), at most 63 characters. The description must not be "
+            "blank: other agents find an agent by it. model.profile_id must name a stored "
+            "profile the caller may use, and every tool id must name an existing toolset."
         ),
         returns="The stored Agent row; the caller is recorded as its owner.",
         errors=(
@@ -163,7 +162,7 @@ DOCS: dict[str, ToolDoc] = {
             "and the caller needs full access to the row. An update cannot "
             "change the id; it keeps the create rule (lowercase letters, "
             "digits, hyphens and single underscores, two underscores in a "
-            "row reserved for the agents a harness installs, at most 63 "
+            "row are the separator of a scoped tool id, at most 63 "
             "characters), and the description must not be blank: other "
             "agents find an agent by it. The pre-write checks run on what "
             "the body newly names: a profile the agent did not already "
@@ -194,6 +193,10 @@ DOCS: dict[str, ToolDoc] = {
                 type="forbidden",
                 meaning="the caller holds a level below full on the row",
             ),
+            ToolErrorDoc(
+                type="bad-request",
+                meaning="the id or the entity argument is missing",
+            ),
         ),
         examples=(
             ToolExample(
@@ -214,28 +217,25 @@ DOCS: dict[str, ToolDoc] = {
         ),
     ),
     "delete_agent": ToolDoc(
-        purpose=(
-            "Delete an Agent by id; its stored memory (its collection, "
-            "settings and jobs) goes with it."
-        ),
+        purpose="Delete an Agent by id.",
         when=(
             "Use when removing an agent the caller owns. The delete is "
             "refused (type=conflict, in_use_by) while a graph's agent node, "
             "a session that is not ended or a trigger subscription still "
             "names the agent: remove or end those first. It is also refused "
             "while the agent is the system default agent (the one a session "
-            "created without a binding runs), except the seeded operator. "
-            "Deleting the seeded operator or builder agent marks the "
+            "created without a binding runs), except the seeded primer. "
+            "Deleting the seeded primer or builder agent marks the "
             "install as not set up: from their next page load admins see "
             "the Finish setup screen and every other user waits on a setup "
-            "screen until the agent is back. POST /v1/setup/seed (Re-run "
-            "seed, on the Finish setup screen or in the Setup card's menu "
-            "on System > Dashboard), or the next server start, re-creates "
-            "it with its default definition, not your edits. No route or "
-            "tool sets the default, so another agent is the default only "
-            "if it was written to the database directly; POST /v1/setup/seed "
-            "(or the next server start) resets the default to operator, and "
-            "then the delete goes through."
+            "screen until the agent is back. An admin re-runs the setup "
+            "seed from the console's Setup page (the Setup card's Re-run "
+            "seed), or the next server start, re-creates it with its "
+            "default definition, not your edits. No route or tool sets the "
+            "default, so another agent is the default only if it was "
+            "written to the database directly; the setup seed (or the next "
+            "server start) resets the default to primer, and then the "
+            "delete goes through."
         ),
         returns="{deleted: true, id: <the agent id>}.",
         errors=(
@@ -500,6 +500,10 @@ DOCS: dict[str, ToolDoc] = {
             ToolErrorDoc(
                 type="forbidden",
                 meaning="the caller holds a level below full on the row",
+            ),
+            ToolErrorDoc(
+                type="bad-request",
+                meaning="the id or the entity argument is missing",
             ),
         ),
         examples=(
@@ -789,6 +793,10 @@ DOCS: dict[str, ToolDoc] = {
             ToolErrorDoc(
                 type="forbidden",
                 meaning="the caller holds less than full on the run's graph",
+            ),
+            ToolErrorDoc(
+                type="bad-request",
+                meaning="the id or the entity argument is missing",
             ),
         ),
         examples=(

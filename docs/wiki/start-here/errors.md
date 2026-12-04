@@ -24,6 +24,8 @@ The error types, and the next move for each:
 - `hop-limit` - a chain of 8 peer messages: the message that started this turn is already at the hop limit from a person, a trigger or a channel, so one more peer message would exceed the chain. The messages are circling: end the work with an answer, or hand it to a person (`system__ask_user`); do not re-send the same peer message.
 - `rate-limited` - the sender session has already sent 20 peer messages in the last 10 minutes. The arguments were fine; the pace is not. The window slides, so wait before re-sending, or move the work off the peer path (a trigger, a channel, a person).
 - `tool-error` - a failure with no more specific type. The `message` is the only detail: read it, and treat a repeat as a defect to report.
+- `workspace-unreachable` - the run's workspace runtime did not answer a read of its files (a workspace-backed graph run: its turn log or node state). Nothing about the arguments is wrong and the data is presumably intact: retry once the workspace is reachable (restarting it usually does it).
+- `internal` - the route hit an internal failure (a corrupt or malformed state file, an unexpected error). Nothing about the arguments is wrong and a blind retry will not help: the message names what failed; if it keeps happening, report it as a defect.
 
 ## How to
 1. Read the `type`, not only the `message`: the type names the class of failure, and the class decides the fix.

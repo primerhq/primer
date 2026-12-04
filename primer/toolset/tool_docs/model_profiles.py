@@ -53,7 +53,7 @@ DOCS: dict[str, ToolDoc] = {
                 ),
             ),
             ToolErrorDoc(
-                type="backend-error",
+                type="internal",
                 meaning="the storage query failed",
             ),
         ),
@@ -105,7 +105,7 @@ DOCS: dict[str, ToolDoc] = {
                 meaning="the profile id is unknown, or the caller cannot read it",
             ),
             ToolErrorDoc(
-                type="backend-error",
+                type="internal",
                 meaning="an internal failure while reading the sharing",
             ),
         ),

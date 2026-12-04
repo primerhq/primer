@@ -41,7 +41,7 @@ DOCS: dict[str, ToolDoc] = {
                 meaning="the agent id is unknown, or the caller cannot read the agent",
             ),
             ToolErrorDoc(
-                type="backend-error",
+                type="internal",
                 meaning="an internal failure while resolving the references",
             ),
         ),
@@ -91,7 +91,7 @@ DOCS: dict[str, ToolDoc] = {
                 ),
             ),
             ToolErrorDoc(
-                type="backend-error",
+                type="internal",
                 meaning="the storage query failed",
             ),
         ),
@@ -142,7 +142,7 @@ DOCS: dict[str, ToolDoc] = {
                 meaning="the agent id is unknown, or the caller cannot read it",
             ),
             ToolErrorDoc(
-                type="backend-error",
+                type="internal",
                 meaning="an internal failure while reading the sharing",
             ),
         ),
