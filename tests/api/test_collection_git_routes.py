@@ -96,6 +96,9 @@ async def env(tmp_path: Path, monkeypatch) -> AsyncIterator[_Env]:
         )
         # The sync engine writes its cache under a per-test dir, not the user's real home.
         monkeypatch.setattr(knowledge, "default_cache_root", lambda: tmp_path / "git-cache")
+        # These tests point the source at a local bare repo; the model only allows local
+        # urls under the operator flag (fix round 4), so the fixture opts in.
+        monkeypatch.setenv("PRIMER_GIT_ALLOW_LOCAL_URLS", "1")
         app = FastAPI()
         register_error_handlers(app)
         app.state.storage_provider = sp
@@ -194,6 +197,48 @@ async def test_create_with_source_no_schedule_leaves_next_fire_at_null(env):
     )
     assert r.status_code == 201, r.text
     assert (await _get(env, MANUAL_CID)).next_fire_at is None  # refresh_minutes null = manual only
+
+
+# ---------------------------------------------------------------------------
+# url / branch validation (fix round 4): injection forms never reach a git subprocess
+# ---------------------------------------------------------------------------
+
+
+async def test_create_with_an_injection_source_url_is_refused(env):
+    for bad in ("-upload-pack=touch /tmp/x", "ext::sh", "https://user:token@host/repo"):
+        r = await env.client.post(
+            "/v1/collections",
+            headers=_as(ALICE),
+            json={
+                "id": "kb-git-inj", "description": "bad source",
+                "source": {"kind": "git", "url": bad, "branch": "main"},
+            },
+        )
+        assert r.status_code == 422, (bad, r.text)
+        assert await _get(env, "kb-git-inj") is None  # the row is not created
+
+
+async def test_create_with_a_dangerous_branch_is_refused(env):
+    r = await env.client.post(
+        "/v1/collections",
+        headers=_as(ALICE),
+        json={
+            "id": "kb-git-inj2", "description": "bad branch",
+            "source": {"kind": "git", "url": str(env.bare), "branch": "a..b"},
+        },
+    )
+    assert r.status_code == 422, r.text
+    assert await _get(env, "kb-git-inj2") is None
+
+
+async def test_update_with_an_injection_source_url_is_refused_and_changes_nothing(env):
+    await _seed_writable(env, CID)
+    coll = await _get(env, CID)
+    body = coll.model_dump(mode="json")
+    body["source"]["url"] = "https://x-access-token:ghp_x@host/repo"
+    r = await env.client.put(f"/v1/collections/{CID}", headers=_as(ALICE), json=body)
+    assert r.status_code == 422, r.text
+    assert (await _get(env, CID)).source.url == str(env.bare)  # the row is untouched
 
 
 async def _collection_doc_paths(env: _Env, cid: str) -> set[str]:

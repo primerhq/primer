@@ -276,7 +276,10 @@ mkdir -p "$PRIMER_WIKI_DIR"
 echo "[bringup] launching primer on port $PORT..." >&2
 : > "$STDOUT_FILE"
 (
-    PRIMER_WIKI_DIR="$PRIMER_WIKI_DIR" uv run primer api --config "$CONFIG" \
+    # The git-collection journey points its source at a local bare repo; the model only
+    # allows local urls under the operator flag, so the e2e server opts in.
+    PRIMER_WIKI_DIR="$PRIMER_WIKI_DIR" PRIMER_GIT_ALLOW_LOCAL_URLS=1 \
+        uv run primer api --config "$CONFIG" \
         > "$STDOUT_FILE" 2>&1 &
     echo $! > "$PID_FILE"
     disown

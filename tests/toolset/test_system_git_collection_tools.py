@@ -96,6 +96,9 @@ async def world(tmp_path: Path, monkeypatch):
     import primer.knowledge.git_source as git_source
 
     monkeypatch.setattr(git_source, "default_cache_root", lambda: tmp_path / "git-cache")
+    # The sources point at a local bare repo; the model only allows local urls under the
+    # operator flag (fix round 4), so the fixture opts in.
+    monkeypatch.setenv("PRIMER_GIT_ALLOW_LOCAL_URLS", "1")
 
     sp = SqliteStorageProvider(SqliteConfig(path=tmp_path / "t.sqlite"))
     await sp.initialize()
@@ -352,3 +355,27 @@ async def test_create_collection_with_a_client_set_source_state_drops_the_copy(w
     assert coll.source.state.last_commit != "forged"
     assert coll.source.state.error is None
     assert coll.source.state.pending_changes == 0
+
+
+async def test_create_collection_with_an_injection_url_is_refused(world):
+    """A value in git option position (or a remote-helper form) is command injection: the tool
+    door refuses it before any git subprocess (fix round 4)."""
+    entity = {
+        "id": "kb-inj", "description": "bad source",
+        "source": {**_source(world).model_dump(mode="json"), "url": "ext::sh"},
+    }
+    is_error, body = await _call(world.toolset, "create_collection", entity=entity)
+    assert is_error, body
+    assert await world.sp.get_storage(Collection).get("kb-inj") is None
+
+
+async def test_update_collection_with_a_token_url_is_refused_and_changes_nothing(world):
+    await _seed_arming(world)
+    is_error, got = await _call(world.toolset, "get_collection", id=CID)
+    assert not is_error, got
+    entity = {k: v for k, v in got.items() if k != "id"}
+    entity["source"]["url"] = "https://user:token@host/repo"
+    is_error, body = await _call(world.toolset, "update_collection", id=CID, entity=entity)
+    assert is_error, body
+    coll = await world.sp.get_storage(Collection).get(CID)
+    assert coll.source.url == str(world.bare)  # the row is untouched

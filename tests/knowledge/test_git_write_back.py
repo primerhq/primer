@@ -140,7 +140,10 @@ def _spy_spawn(monkeypatch, captured: list[dict]) -> None:
 
 
 @pytest_asyncio.fixture
-async def env(tmp_path):
+async def env(tmp_path, monkeypatch):
+    # The source points at a local bare repo; the model only allows local urls under the
+    # operator flag (fix round 4), so the fixture opts in.
+    monkeypatch.setenv("PRIMER_GIT_ALLOW_LOCAL_URLS", "1")
     cfg = StorageProviderConfig(
         provider=StorageProviderType.SQLITE,
         config=SqliteConfig(path=tmp_path / "t.sqlite"),
@@ -273,6 +276,36 @@ async def test_push_refuses_a_read_only_collection(env):
 
     with pytest.raises(BadRequestError, match="not writable"):
         await env.syncer.push("collection-ro")
+
+
+async def test_push_puts_dashdash_before_the_refspec_and_restricts_protocols(env, monkeypatch):
+    """A push puts `--` before the positional refspec argument (a value in option position is
+    command injection) and the git commands run with a restricted protocol set (fix round 4)."""
+    captured: list[dict] = []
+    _spy_spawn(monkeypatch, captured)
+
+    # The default protocol set (the flag unset) is asserted on a command that reads no row.
+    monkeypatch.delenv("PRIMER_GIT_ALLOW_LOCAL_URLS", raising=False)
+    await env.syncer._git(str(env.work), ("rev-parse", "HEAD"))
+    assert captured[-1]["env"].get("GIT_ALLOW_PROTOCOL") == "https:ssh", (
+        "the default protocol set must exclude file and every remote-helper transport",
+    )
+    monkeypatch.setenv("PRIMER_GIT_ALLOW_LOCAL_URLS", "1")
+    captured.clear()  # the flag-off probe above is not part of the sync/push under test
+
+    await env.syncer.sync(CID)
+    await env.tree.update(collection_id=CID, path="readme", body="edited\n")
+    report = await env.syncer.push(CID)
+    assert report.commit is not None
+
+    push = next(c for c in captured if "push" in c["args"])
+    assert push["args"][push["args"].index("--") + 1:] == ["origin", "HEAD:main"], (
+        f"the refspec must follow `--` and origin: {push['args']}"
+    )
+    for c in captured:
+        assert c["env"].get("GIT_ALLOW_PROTOCOL") == "https:ssh:file", (
+            "with the local-urls flag on, the protocol set adds file - and nothing else",
+        )
 
 
 # ---------------------------------------------------------------------------

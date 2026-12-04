@@ -14,6 +14,7 @@ against a vector index.
 
 from __future__ import annotations
 
+import os
 import re as _re
 from datetime import datetime, timezone
 from typing import Any, ClassVar, Literal
@@ -30,6 +31,27 @@ def _utcnow() -> datetime:
 
 
 _SLUG_RE = _re.compile(r"[a-z0-9._-]+")
+
+#: A git source may point at a local path or a ``file://`` url only when the operator opts in
+#: (fix round 4): the default is remote forms alone, so a create cannot read any repository
+#: the server process can reach. The sync engine reads the same flag for its protocol set.
+_GIT_LOCAL_URLS_ENV = "PRIMER_GIT_ALLOW_LOCAL_URLS"
+
+
+def git_local_urls_allowed() -> bool:
+    """Whether a git source url may be a local path or a ``file://`` url (fix round 4)."""
+    return os.getenv(_GIT_LOCAL_URLS_ENV) == "1"
+
+
+#: A ``<transport>::`` remote-helper form (``ext::sh -c ...``): git would hand the address
+#: to a helper and ``ext`` runs it through a shell. Matched on the transport prefix, so an
+#: IPv6 authority (``https://[::1]/x``) is not caught.
+_TRANSPORT_FORM_RE = _re.compile(r"^[a-z0-9][a-z0-9+.-]*::")
+_SCHEME_RE = _re.compile(r"^([a-z][a-z0-9+.-]*)://")
+#: scp-like ``user@host:path`` (or ``host:path``): the remote is named before the first colon
+#: and nothing else uses that shape, so it is a remote, not a path.
+_SCP_LIKE_RE = _re.compile(r"^(?:[^:/]+@)?[^:/]+:.+$")
+_BRANCH_FORBIDDEN_CHARS = ":~^?*[`"
 
 
 class CollectionEmbedder(BaseModel):
@@ -132,7 +154,11 @@ class CollectionSource(BaseModel):
     kind: Literal["git"] = Field(description="Source kind; only git in this release.")
     url: str = Field(
         ..., min_length=1,
-        description="HTTPS or SSH remote (or a local path).",
+        description=(
+            "The git remote: https://, ssh:// or scp-like user@host:path, never with a "
+            "credential in it (put the token in a secret and set secret_id). A local path "
+            "or file:// url is accepted only with PRIMER_GIT_ALLOW_LOCAL_URLS=1."
+        ),
     )
     branch: str | None = Field(
         default=None,
@@ -170,9 +196,79 @@ class CollectionSource(BaseModel):
     @field_validator("url")
     @classmethod
     def _check_url(cls, v: str) -> str:
+        """Only remote forms, without a credential (fix round 4).
+
+        The url reaches a git subprocess as one argv item and is stored on the row. A value
+        in option position is command execution on the server; a ``<transport>::`` form
+        hands the address to a remote helper (``ext`` runs a shell); a password in the
+        userinfo lands in the row and in ``ps``. A local path or ``file://`` url reads any
+        repository the server can reach, so it is refused unless the operator opts in.
+        """
         v = v.strip()
         if not v or any(c.isspace() for c in v):
             raise ValueError("url must be a single non-blank token without spaces")
+        if v.startswith("-"):
+            raise ValueError("url must not start with -: git would read it as an option")
+        if _TRANSPORT_FORM_RE.match(v):
+            raise ValueError(
+                "url must not use a <transport>:: remote-helper form; use https://, ssh:// or user@host:path"
+            )
+        m = _SCHEME_RE.match(v)
+        if m:
+            scheme, rest = m.group(1), v[m.end():]
+            if scheme == "https":
+                authority = rest.split("/", 1)[0]
+                if not authority:
+                    raise ValueError("url must name a host")
+                at = authority.find("@")
+                userinfo = authority[:at] if at != -1 else ""
+                if ":" in userinfo:
+                    raise ValueError(
+                        "an https url must not carry a password or token in its user info; "
+                        "put the credential in a secret and set source.secret_id"
+                    )
+                return v
+            if scheme == "ssh":
+                return v
+            if scheme != "file":
+                raise ValueError(
+                    "url must be https://, ssh:// or user@host:path; the only other accepted forms "
+                    f"are a local path or file:// url with {_GIT_LOCAL_URLS_ENV}=1"
+                )
+        elif _SCP_LIKE_RE.match(v):
+            return v
+        # A file:// url or a bare path: local, refused by default.
+        if not git_local_urls_allowed():
+            raise ValueError(
+                "a local path or file:// url requires "
+                f"{_GIT_LOCAL_URLS_ENV}=1; a source must be https://, ssh:// or user@host:path"
+            )
+        return v
+
+    @field_validator("branch")
+    @classmethod
+    def _check_branch(cls, v: str | None) -> str | None:
+        """Git ref-name rules for the values that reach ``--branch``, fetch and push (fix round 4).
+
+        A branch in option position (a leading ``-``) or a ref-name metacharacter would be
+        parsed by git, not followed.
+        """
+        if v is None:
+            return v
+        if not v or len(v) > 255:
+            raise ValueError("branch must be 1 to 255 characters")
+        if v.startswith("-"):
+            raise ValueError("branch must not start with -: git would read it as an option")
+        if ".." in v:
+            raise ValueError("branch must not contain ..")
+        if any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in v):
+            raise ValueError("branch must not contain whitespace or control characters")
+        if any(c in v for c in _BRANCH_FORBIDDEN_CHARS):
+            raise ValueError("branch must not contain any of : ~ ^ ? * [ or a backtick")
+        if v.endswith("/") or v.endswith(".lock"):
+            raise ValueError("branch must not end with / or .lock")
+        if "@{" in v:
+            raise ValueError("branch must not contain @{}")
         return v
 
     @field_validator("subdir")
