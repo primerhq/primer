@@ -108,11 +108,12 @@ def test_generated_route_tools_never_enter_the_core_kit(kit_entries) -> None:
         scoped_id for scoped_id, entry in kit_entries.items()
         if entry.tool.operation is not None
     }
-    # 231: the eight console-only routes left the agent catalogue (the
-    # tool-surface skips), so they no longer generate route tools here; the
-    # harness, services and agent-memory subsystems removed from main took
-    # their 27 generated route tools with them (258 at the batch bases).
-    assert len(generated_ids) == 231
+    # 235: 258 after the console-only skips (the eight console-only routes
+    # left the agent catalogue as tool-surface skips), 247 after the
+    # services removal, 241 after the memory removal, 231 after the
+    # harnesses removal, 235 after the secrets addition (the four generated
+    # secrets route tools are in).
+    assert len(generated_ids) == 235
     assert set(CORE_KIT_TOOLS).isdisjoint(generated_ids)
     for factory in SEEDED_AGENT_FACTORIES.values():
         assert set(factory("p").tools).isdisjoint(generated_ids)

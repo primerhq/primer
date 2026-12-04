@@ -50,9 +50,10 @@ def test_generated_and_skip_sets_are_exactly_reviewed(current_inventory) -> None
     skips = [row for row in rows if row["state"] == "skip"]
 
     assert gaps == []
-    # 231: 258 after the console-only skips, 247 after the services removal,
-    # 241 after the memory removal, 231 after the harnesses removal.
-    assert len(generated) == 231
+    # 235: 258 after the console-only skips, 247 after the services removal,
+    # 241 after the memory removal, 231 after the harnesses removal, 235
+    # after the secrets addition (the four generated secrets route tools).
+    assert len(generated) == 235
     assert len(skips) == 16
     assert inventory._digest_identities(gaps) == manifest["reviewed_gap_sha256"]
     assert inventory._digest_identities(skips) == manifest["reviewed_skip_sha256"]
@@ -133,7 +134,7 @@ def test_full_app_generated_build_is_stable_across_runtime_modes(current_invento
     api_app = create_app(AppConfig(runtime_mode=RuntimeMode.API))
     second_ids = set(api_app.state.generated_route_toolsets.providers)
     assert first_ids == second_ids
-    assert len(api_app.state.generated_route_toolsets.operations) == 231
+    assert len(api_app.state.generated_route_toolsets.operations) == 235
     assert all(
         operation.metadata.scoped_id is not None
         or (

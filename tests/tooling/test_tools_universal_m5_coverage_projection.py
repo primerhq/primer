@@ -77,7 +77,8 @@ def test_the_script_side_classification_fields_are_pinned(manifest) -> None:
     assert (parked["mount_auth"], parked["rbac_class"]) == ("user", "user")
     # Re-stamped after the services removal, the memory removal and the
     # harnesses removal: ten admin-tier and five user-tier harness routes are
-    # gone from the console-only-skips surface.
+    # gone from the console-only-skips surface; the secrets addition brings
+    # eight user-tier routes back in.
     assert Counter(row["mount_auth"] for row in rows) == Counter(
         {"admin": 137, "user": 203, "settings-read": 21, "public": 14, "authenticated": 2}
     )

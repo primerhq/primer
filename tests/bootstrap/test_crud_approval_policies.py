@@ -29,12 +29,13 @@ async def test_seeds_one_policy_per_default_gated_tool(fake_storage_provider):
     assert set(created) == {default_policy_id(t, n) for t, n in DEFAULT_GATED_TOOLS}
     parked_priority = ("sessions", "set_parked_session_priority")
     assert parked_priority in generated_mutators
-    # 108: 124 after the console-only skips (the four console-only mutators,
+    # 109: 124 after the console-only skips (the four console-only mutators,
     # files dir/move, session attach/detach, left the generated set when their
     # routes were skipped for the agent catalogue), 118 after the services
     # removal, 115 after the memory removal (the three memory mutators), 108
-    # after the harnesses removal (the seven generated harness mutators).
-    assert len(generated_mutators - {parked_priority}) == 108
+    # after the harnesses removal (the seven generated harness mutators), 109
+    # after the secrets addition (the generated secrets put_access mutator).
+    assert len(generated_mutators - {parked_priority}) == 109
     assert {("auth", "acknowledge_welcome"), ("auth", "reopen_welcome")} <= generated_mutators
     # 25: 29 after the console-only skips, 28 after the services removal (the
     # workspace-service admin gate went with the feature), 25 after the
@@ -58,11 +59,12 @@ async def test_seeds_one_policy_per_default_gated_tool(fake_storage_provider):
     assert len(CRUD_TWINS) == 9
     # 8: 11 before the harnesses removal (the three harness lifecycle gates went with the feature).
     assert len(ADMIN_GATES) == 8
-    # 131: 151 after the console-only skips (155 before, minus the four skipped
+    # 132: 151 after the console-only skips (155 before, minus the four skipped
     # mutators above), 144 after the services removal, 141 after the memory
     # removal, 131 after the harnesses removal (the seven generated harness
-    # mutators and the three curated harness gates).
-    assert len(DEFAULT_GATED_TOOLS) == len(set(created)) == 131
+    # mutators and the three curated harness gates), 132 after the secrets
+    # addition.
+    assert len(DEFAULT_GATED_TOOLS) == len(set(created)) == 132
     for (toolset_id, tool_name), shipped in ADMIN_GATES.items():
         row = await store.get(default_policy_id(toolset_id, tool_name))
         assert (row.toolset_id, row.tool_name, row.enabled, row.approval) == (toolset_id, tool_name, False, shipped)

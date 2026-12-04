@@ -1,6 +1,6 @@
 """M5 curated-route annotation contract.
 
-Every one of the 128 reviewed curated operations (76 CRUD verbs via the
+Every one of the 132 reviewed curated operations (80 CRUD verbs via the
 explicit ``curated_tool_ids`` verb maps + 52 standalone routes) must carry
 route metadata whose ``curated_tool_ids`` match the reviewed manifest, and a
 route that declares an unknown curated id must fail the build loudly instead
@@ -62,10 +62,10 @@ def _metadata_by_method_path(app) -> dict[tuple[str, str], object]:
 
 
 def test_every_manifest_curated_operation_is_annotated(built_app, manifest_rows) -> None:
-    """All 128 curated rows resolve to curated metadata with the reviewed ids."""
+    """All 132 curated rows resolve to curated metadata with the reviewed ids."""
     metadata_by = _metadata_by_method_path(built_app)
     curated = [row for row in manifest_rows if row["state"] == "curated"]
-    # 128: 136 after the services removal, 133 after the memory removal (the
+    # 132: 136 after the services removal, 133 after the memory removal (the
     # three curated memory routes: approve, archive, list), 128 after the
     # harnesses removal (the five standalone curated harness routes), 130
     # after the git-collection sync and push routes (each curated by its
