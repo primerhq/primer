@@ -22,11 +22,14 @@ import asyncio
 import os
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
-from primer.agent.context_edits import AnchoredMessage
 from primer.model.chat import Message
 from primer.workspace.segments import SessionLog
 from primer.workspace.session import CompactionFold, HistoryFold, LastCompaction, last_compaction_state, reconstruct_compacted_history
+
+if TYPE_CHECKING:
+    from primer.agent.context_edits import AnchoredMessage
 
 #: How many bytes before the folded end a continued read starts at, to tell that the log still begins with what was folded.
 _GUARD_BYTES = 256

@@ -9,6 +9,9 @@ estimate is below the soft trigger), and a ``history_edit`` record plus the
 exactly as before: no ctx__ tools, no anchors, no records. The hard trigger
 measures the EDITED history: a turn whose raw history is over the trigger
 but whose recorded edits bring it under runs without a compaction marker.
+The soft guard composes with the overflow replay's guard: the replayed call
+is the guarded view (anchors, tools, the turn's own edit applied) reduced by
+the replay guard.
 """
 
 from __future__ import annotations
@@ -19,11 +22,13 @@ from datetime import datetime, timezone
 
 from primer.agent.compaction import CompactionStrategy
 from primer.model.agent import SoftCompaction
-from primer.model.chat import Done, ToolCallEnd, ToolCallStart, TextPart
+from primer.model.chat import Done, TextDelta, ToolCallEnd, ToolCallStart, ToolResultPart, TextPart
+from primer.model.except_ import BadRequestError
 from primer.model.workspace_session import SessionMessageKind, SessionMessageRecord
 from primer.workspace.session import reconstruct_compacted_history
 from tests._support.off_golden import (
     FnLLM,
+    TOOL_RESULT_CHARS,
     append_messages,
     assistant_message,
     joined_log,
@@ -63,6 +68,10 @@ def _records(workspace, session) -> list[dict]:
 
 def _edits(workspace, session) -> list[dict]:
     return [rec for rec in _records(workspace, session) if rec["kind"] == "history_edit"]
+
+
+def _result_outputs(call: dict) -> list[str]:
+    return [p.output for m in call["messages"] for p in m.parts if isinstance(p, ToolResultPart)]
 
 
 async def test_session_turn_with_setting_carries_tools_and_anchors(tmp_path) -> None:
@@ -227,6 +236,74 @@ async def test_hard_trigger_measures_the_edited_history(tmp_path) -> None:
         # The model saw only what the edit left: the instructions and the question, anchored.
         assert "[#9] the question" in _texts(llm.calls[0])
         assert not any(chr(ord("a")) * 100 in t for t in _texts(llm.calls[0]))
+    finally:
+        await session.aclose()
+        await backend.aclose()
+
+
+async def test_the_overflow_replay_composes_the_soft_guard(tmp_path) -> None:
+    """The soft guard composes with the overflow replay's guard (spec section 4.7) instead of
+    being replaced by it: the replayed call is the guarded view (the anchors, the ``ctx__``
+    tools, the turn's own edit applied) and what the replay guard reduces is exactly that view.
+
+    Three ~22.5k-token rounds sit under the hard trigger (no pre-turn compaction) but over the
+    replay guard's target (the fixed part plus 0.6 of the budget): after the turn's own delete
+    the guarded view still has to be reduced, so the replay call shows both guards' work.
+    """
+    backend, workspace, session = await open_session(tmp_path)
+    try:
+        # Anchors: 0 the instructions, 1 the filler, then three big rounds at 2..7.
+        await append_messages(workspace, session, user_message("filler"))
+        for i in range(3):
+            await append_messages(workspace, session, *tool_round(i))
+
+        blobs = [chr(ord("a") + i) * TOOL_RESULT_CHARS for i in range(3)]
+        overflow = BadRequestError(
+            "This model's maximum context length is 100000 tokens, however you requested more",
+            status_code=400,
+        )
+
+        def fn(n, m, k):
+            if n == 1:
+                return [
+                    ToolCallStart(id="tc1", name="ctx__delete", index=0),
+                    ToolCallEnd(id="tc1", arguments={"ids": [1]}, index=0),
+                    Done(stop_reason="tool_use", raw_reason="tool_use"),
+                ]
+            if n == 2:
+                return overflow  # the provider rejects the turn's second call
+            if n == 3:
+                return text_events("SUMMARY")  # the forced compaction's summariser
+            return text_events("done")  # the replay
+
+        events: list = []
+        llm = FnLLM(fn)
+        await run_turn(session, llm, configure=_configure_soft, collect=events)
+
+        assert len(llm.calls) == 4, "the turn's call, the rejected call, the summariser and the replay"
+        replay_call = llm.calls[3]
+        texts = _texts(replay_call)
+        # The soft guard ran first on the replay: the call carries its view -- the anchors...
+        assert "ctx__delete" in _tool_ids(replay_call) and "ctx__replace" in _tool_ids(replay_call)
+        assert "[#0] hello" in texts and "[#2]" in texts and "[#4]" in texts and "[#6]" in texts
+        # ...the turn's own edit, recorded before the overflow, applied...
+        assert not any("filler" in t for t in texts)
+        # ...and the note, the replay's estimate still at or above the soft line and below the hard one.
+        assert any("Your context is about" in t for t in texts)
+        # The replay guard ran on that view: the oldest result cut to its placeholder, the two
+        # newest left whole with their anchor prefix. Reversed, the soft guard would send its own
+        # unreduced view (all three blobs, no placeholder) and the replay would overflow again.
+        outputs = _result_outputs(replay_call)
+        assert f"[#5] {blobs[1]}" in outputs and f"[#7] {blobs[2]}" in outputs
+        assert any("ALREADY RAN" in out for out in outputs)
+        assert sum(out.count(blob) for out in outputs for blob in blobs) == 2
+        # The turn completes on the replay's answer; the log holds the edit and the marker.
+        assert "done" in "".join(e.text for e in events if isinstance(e, TextDelta))
+        (edit,) = _edits(workspace, session)
+        payload = edit["payload"]
+        assert payload["op"] == "delete" and payload["anchors"] == [1] and payload["count"] == 1
+        assert payload["tokens_before"] > payload["tokens_after"] > 0
+        assert len([r for r in _records(workspace, session) if r["kind"] == "compaction_marker"]) == 1
     finally:
         await session.aclose()
         await backend.aclose()
