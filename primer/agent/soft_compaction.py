@@ -376,17 +376,24 @@ def build_soft_turn(
     ``persist`` fills the run fields the store leaves to it: ``after_messages``
     is the anchored region's size at turn start, and a replace's
     ``summary_anchor`` counts the earlier summaries before or at the same
-    position, creation order (the turn's own, through the live list). Every
-    edit emits the run's ``run.history_edited`` event with its op, count and
-    the token figures the guard reports, the way the session's
-    ``session.history_edited`` does. A run turn has no automatic
-    compaction, so the note leaves the hard-trigger sentence out
-    (``hard_pct=None``).
+    position, creation order (the turn's own, through the live list). The
+    callback takes the guard's measured ``tokens_before`` / ``tokens_after``
+    (task 4's persist signature) for the event's figures; when the guard
+    hands in none (this branch's own guard, pre-merge), the capture guard's
+    re-derivation of the same figures stands in. Every edit emits the
+    run's ``run.history_edited`` event with its op, count and those token
+    figures, the way the session's ``session.history_edited`` does. A run
+    turn has no automatic compaction, so the note leaves the hard-trigger
+    sentence out (``hard_pct=None``).
     """
     turn_edits: list[HistoryEdit] = [edit_from_dict(d) for d in stored_edits]
     capture = _SoftTurnCapture(system_count=system_count, anchored=anchored, edits=turn_edits)
 
-    async def persist(plan: HistoryEdit) -> HistoryEdit:
+    async def persist(
+        plan: HistoryEdit,
+        tokens_before: int | None = None,
+        tokens_after: int | None = None,
+    ) -> HistoryEdit:
         k = len(anchored)
         if plan.op == "replace":
             positions = [
@@ -410,6 +417,10 @@ def build_soft_turn(
                 op="delete", anchors=plan.anchors, text=None, after_messages=k
             )
         if recorder is not None:
+            # The guard hands in its own before/after figures (task 4's
+            # persist signature, feat/compaction-controls); until that guard
+            # lands on this branch the capture guard's re-derivation stands
+            # in, so the event carries the same numbers either way.
             await recorder.emit(
                 "run.history_edited",
                 session_id=session_id,
@@ -417,9 +428,17 @@ def build_soft_turn(
                 payload={
                     "op": saved.op,
                     "count": len(saved.anchors),
-                    "tokens_before": capture.last_estimate or 0,
-                    "tokens_after": capture.estimate(
-                        capture.prompt, [*turn_edits, saved], capture.last_tools
+                    "tokens_before": (
+                        tokens_before
+                        if tokens_before is not None
+                        else (capture.last_estimate or 0)
+                    ),
+                    "tokens_after": (
+                        tokens_after
+                        if tokens_after is not None
+                        else capture.estimate(
+                            capture.prompt, [*turn_edits, saved], capture.last_tools
+                        )
                     ),
                 },
             )
