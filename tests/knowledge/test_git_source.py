@@ -97,7 +97,10 @@ class _FakeSecrets(SecretProvider):
 
 
 @pytest_asyncio.fixture
-async def env(tmp_path):
+async def env(tmp_path, monkeypatch):
+    # These tests point the source at a local bare repo; the model only allows
+    # local urls under the operator flag (fix round 4), so the fixture opts in.
+    monkeypatch.setenv("PRIMER_GIT_ALLOW_LOCAL_URLS", "1")
     cfg = StorageProviderConfig(
         provider=StorageProviderType.SQLITE,
         config=SqliteConfig(path=tmp_path / "t.sqlite"),
@@ -456,3 +459,46 @@ async def test_ssh_key_file_deleted_after_command(env, monkeypatch, caplog):
     assert all(KEY not in r.getMessage() for r in caplog.records)
     row = await env.provider.get_storage(Collection).get(env.coll.id)
     assert KEY not in row.model_dump_json()
+
+
+# ---- argv shape: `--` before positionals, protocols restricted (fix round 4) ----
+
+
+async def test_clone_and_fetch_guard_positionals_and_restrict_protocols(env, monkeypatch):
+    """Clone and fetch put `--` before the positional url/ref arguments (a value in option
+    position is command injection) and every git command runs with a restricted protocol
+    set, so a redirect or a submodule cannot reach another transport either (fix round 4)."""
+    captured: list[dict] = []
+    _spy_spawn(monkeypatch, captured)
+
+    # The default protocol set (the flag unset) is asserted on a command that reads no row,
+    # so a stored local url does not need the flag for this one; the sync below keeps it on,
+    # as the fixture opts in.
+    monkeypatch.delenv("PRIMER_GIT_ALLOW_LOCAL_URLS", raising=False)
+    await env.syncer._git(str(env.work), ("rev-parse", "HEAD"))
+    assert captured[-1]["env"].get("GIT_ALLOW_PROTOCOL") == "https:ssh", (
+        "the default protocol set must exclude file and every remote-helper transport",
+    )
+    monkeypatch.setenv("PRIMER_GIT_ALLOW_LOCAL_URLS", "1")
+
+    await env.syncer.sync(env.coll.id)  # fresh: the clone path
+
+    clone = next(c for c in captured if "clone" in c["args"])
+    args = clone["args"]
+    assert "--no-recurse-submodules" in args, "the clone must never take submodules"
+    rest = args[args.index("--") + 1:]
+    assert rest[0] == str(env.bare), f"the url must follow the `--`: {args}"
+    assert rest[1] == str(env.cache / env.coll.id), f"the clone dir must be the positional after the url: {args}"
+
+    # The first sync already left the cached clone, so the next sync takes the fetch path.
+    captured.clear()
+    await env.syncer.sync(env.coll.id)  # cached: the fetch path
+
+    fetch = next(c for c in captured if "fetch" in c["args"])
+    assert fetch["args"][fetch["args"].index("--") + 1:] == ["origin", "main"], (
+        f"the refspec must follow `--` and origin: {fetch['args']}"
+    )
+    for c in captured:
+        assert c["env"].get("GIT_ALLOW_PROTOCOL") == "https:ssh:file", (
+            "with the local-urls flag on, the protocol set adds file - and nothing else",
+        )

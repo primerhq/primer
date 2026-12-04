@@ -36,7 +36,7 @@ from primer.knowledge.importer import slugify_segment
 from primer.knowledge.row_writes import sync_writes_flag, sync_writes_flag_reset
 from primer.knowledge.tree import DocumentTreeService
 from primer.model.collection import (
-    Collection, CollectionSource, Document, _utcnow,
+    Collection, CollectionSource, Document, _utcnow, git_local_urls_allowed,
 )
 from primer.model.except_ import BadRequestError, ConflictError, NotFoundError, ProviderError
 from primer.model.storage import OffsetPage
@@ -356,7 +356,7 @@ class GitCollectionSyncer:
                 report = PushReport()
                 if source.push_mode == "pull_request":
                     head = f"primer/{collection_id}/{_utcnow().strftime('%Y%m%dT%H%M%SZ')}"
-                    await self._git(str(repo_dir), ("push", "origin", f"HEAD:{head}"), env_extra)
+                    await self._git(str(repo_dir), ("push", "--", "origin", f"HEAD:{head}"), env_extra)
                     report.branch = head
                     repo = git_forge.github_repo(source.url)
                     if repo is not None and token is not None:
@@ -370,7 +370,9 @@ class GitCollectionSyncer:
                         report.manual = f"pushed branch {head} against {branch}; open the pull request by hand"
                 else:
                     await self._check_fast_forward(repo_dir, branch, env_extra)
-                    await self._git(str(repo_dir), ("push", "origin", f"HEAD:{branch}"), env_extra)
+                    # `--` before the positional refspec (fix round 4): the branch is validated
+                    # at the model, and this keeps it out of option position anyway.
+                    await self._git(str(repo_dir), ("push", "--", "origin", f"HEAD:{branch}"), env_extra)
             finally:
                 for p in temp_files:
                     try:
@@ -394,7 +396,7 @@ class GitCollectionSyncer:
     async def _check_fast_forward(self, repo_dir: Path, branch: str, env_extra: dict[str, str]) -> None:
         """Fetch ``branch`` and refuse when the remote tip is not in our history: a non-fast-forward is a
         conflict that asks for a sync first, never a force push (spec 3.4)."""
-        await self._git(str(repo_dir), ("fetch", "origin", branch), env_extra)
+        await self._git(str(repo_dir), ("fetch", "--", "origin", branch), env_extra)
         base, _ = await self._git(str(repo_dir), ("merge-base", "HEAD", "FETCH_HEAD"))
         tip, _ = await self._git(str(repo_dir), ("rev-parse", "FETCH_HEAD"))
         if base.strip() != tip.strip():
@@ -545,10 +547,12 @@ class GitCollectionSyncer:
         env_extra = self._credential_env(token, temp_files)
         try:
             if not (repo_dir / ".git").exists():
-                args: list[str] = ["clone", "--single-branch"]
+                # `--` ends option parsing before the positional url/dir (fix round 4): a value
+                # in option position is command execution. The clone never takes submodules.
+                args: list[str] = ["clone", "--single-branch", "--no-recurse-submodules"]
                 if source.branch:
                     args += ["--branch", source.branch]
-                args += [source.url, str(repo_dir)]
+                args += ["--", source.url, str(repo_dir)]
                 await self._git(None, tuple(args), env_extra)
                 if source.branch is None:
                     # pin the remote's default branch so later fetches name it
@@ -558,8 +562,10 @@ class GitCollectionSyncer:
                     await self._git(str(repo_dir), ("config", "primer.branch", out.strip()))
             else:
                 branch = source.branch or await self._pinned_branch(repo_dir)
+                # `--` before the positional refspec: a branch-shaped value must not be
+                # parsed as an option (fix round 4).
                 await self._git(
-                    str(repo_dir), ("fetch", "origin", branch), env_extra
+                    str(repo_dir), ("fetch", "--", "origin", branch), env_extra
                 )
                 await self._git(str(repo_dir), ("reset", "--hard", "FETCH_HEAD"))
             out, _ = await self._git(str(repo_dir), ("rev-parse", "HEAD"))
@@ -605,6 +611,10 @@ class GitCollectionSyncer:
             cmd += ["-C", cwd]
         cmd += [*_GIT_SAFETY, *args]
         env = {**_curated_subprocess_env(), **(env_extra or {})}
+        # Restrict the remote transports every command may use (fix round 4): a redirect or a
+        # submodule cannot reach another transport (ext::, git::, ...). `file` joins only
+        # under the local-urls flag, matching the model's url validator.
+        env["GIT_ALLOW_PROTOCOL"] = "https:ssh" + (":file" if git_local_urls_allowed() else "")
         proc = await asyncio.create_subprocess_exec(
             *cmd,
             stdin=asyncio.subprocess.PIPE if stdin is not None else None,
