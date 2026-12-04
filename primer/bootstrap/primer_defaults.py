@@ -177,9 +177,8 @@ PRIMER_PROMPT: tuple[str, ...] = (
     "start-here/user before you act.{% endif %}{% else %}Your wiki entry "
     "point is the user page: read start-here/user before you act.{% endif %}",
     "Rules: a gated call parks until a person decides it; never retry a "
-    "gated call. Secrets are referenced only as ${secret:NAME}; never ask "
-    "for a secret's value. Stop when the task is done and report the "
-    "result plainly.",
+    "gated call. Never ask a person for a secret's value. Stop when the "
+    "task is done and report the result plainly.",
 )
 
 BUILDER_PROMPT: tuple[str, ...] = (

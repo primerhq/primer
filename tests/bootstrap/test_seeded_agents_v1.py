@@ -32,7 +32,7 @@ from primer.bootstrap.seeded_agents_v1 import (
 #: gate sentence says a write may be gated only when the operator enabled its
 #: policy; the rest are v4).
 CURRENT_DIGESTS = {
-    "primer": "13dec020c229fc04dc9941ca7b353eec324cc7012feb7c6be41fe15183f5d388",
+    "primer": "cc1198e5818ed1f0f95d3eecbe7280c1d6b03782cfb018e2c674de03028dca85",
     "builder": "a8d2e0b2d4e0665917c5d082aa28518a8115fa8b814d25859d1a9d18f072fca1",
     "planner": "40f5bf20f0a6cc4e815ff50b626f5b465312ca5fdfa075f69daf3dabdb04b10b",
     "explorer": "50f932123849c0e47f83139fe7c8aeebdb5b7038606ac5954b1e5f1068f6413e",

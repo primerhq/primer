@@ -63,7 +63,7 @@ def test_the_ten_parts_render_in_order():
         "the workspace file and exec tools",  # 7 workspaces
         "web__web_search and web__web_fetch for information outside the install",  # 8 web
         "start-here/admin",  # 9 wiki entry point (admin)
-        "${secret:NAME}",  # 10 rules
+        "Never ask a person for a secret's value",  # 10 rules
     ]
     positions = [rendered.index(m) for m in markers]
     assert positions == sorted(positions)
