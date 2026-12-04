@@ -45,8 +45,12 @@ DOCS: dict[str, ToolDoc] = {
                 meaning="the body is malformed (a missing or mis-kinded ``page``), or the predicate or ``order_by`` names a secret field",
             ),
             ToolErrorDoc(
-                type="storage-error",
-                meaning="the store backend failed to run the query",
+                type="provider-error",
+                meaning="the store backend failed to run the query (the 502 the route answers for a storage fault)",
+            ),
+            ToolErrorDoc(
+                type="internal",
+                meaning="an internal fault with no more specific type (the 500 catch-all)",
             ),
         ),
         examples=(
@@ -92,8 +96,12 @@ DOCS: dict[str, ToolDoc] = {
                 meaning="no such secret exists, or the caller holds no level on it",
             ),
             ToolErrorDoc(
-                type="storage-error",
-                meaning="the store backend failed to read the row",
+                type="provider-error",
+                meaning="the store backend failed to read the row (the 502 the route answers for a storage fault)",
+            ),
+            ToolErrorDoc(
+                type="internal",
+                meaning="an internal fault with no more specific type (the 500 catch-all)",
             ),
         ),
         examples=(
@@ -133,8 +141,12 @@ DOCS: dict[str, ToolDoc] = {
                 meaning="no such secret exists, or the caller holds no level on it",
             ),
             ToolErrorDoc(
-                type="storage-error",
-                meaning="the store backend failed to read the row or the user references",
+                type="provider-error",
+                meaning="the store backend failed to read the row or the user references (the 502 the route answers for a storage fault)",
+            ),
+            ToolErrorDoc(
+                type="internal",
+                meaning="an internal fault with no more specific type (the 500 catch-all)",
             ),
         ),
         examples=(
@@ -191,8 +203,12 @@ DOCS: dict[str, ToolDoc] = {
                 ),
             ),
             ToolErrorDoc(
-                type="storage-error",
-                meaning="the store backend failed to write the access block",
+                type="provider-error",
+                meaning="the store backend failed to write the access block (the 502 the route answers for a storage fault)",
+            ),
+            ToolErrorDoc(
+                type="internal",
+                meaning="an internal fault with no more specific type (the 500 catch-all)",
             ),
         ),
         examples=(

@@ -112,7 +112,7 @@ DOCS: dict[str, ToolDoc] = {
                         "value": "sk-9f86d081",
                     }
                 },
-                returns='{"id":"secret-1","name":"deploy_key","value":"***","fingerprint":"9f86d081"}',
+                returns='{"id":"secret-1","name":"deploy_key","value":"***","fingerprint":"14966595"}',
             ),
             ToolExample(
                 args={
@@ -165,10 +165,7 @@ DOCS: dict[str, ToolDoc] = {
             ),
             ToolErrorDoc(
                 type="validation-error",
-                meaning=(
-                    "the body is malformed, the ``value`` is sealed, or a mask "
-                    "a read served cannot be restored to the stored value"
-                ),
+                meaning="the body is malformed, or the ``value`` is sealed",
             ),
             ToolErrorDoc(
                 type="storage-error",
@@ -186,7 +183,7 @@ DOCS: dict[str, ToolDoc] = {
                         "value": "sk-8d4b2e77",
                     },
                 },
-                returns='{"id":"secret-1","name":"deploy_key","value":"***","fingerprint":"8d4b2e77"}',
+                returns='{"id":"secret-1","name":"deploy_key","value":"***","fingerprint":"e30c00bd"}',
             ),
             ToolExample(
                 args={
