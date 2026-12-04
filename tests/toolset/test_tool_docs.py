@@ -443,8 +443,6 @@ import importlib  # noqa: E402
 import sys  # noqa: E402
 from pathlib import Path  # noqa: E402
 
-_SYSTEM_PKG_DIR = Path(tool_docs.__file__).parent / "system"
-
 _AREA_TEMPLATE = """from primer.model.chat import ToolExample
 from primer.toolset.tool_docs import ToolDoc, ToolErrorDoc
 
@@ -474,30 +472,36 @@ def _reset_system_package_imports() -> None:
 
 
 @contextlib.contextmanager
-def _temporary_system_areas(files: dict[str, str]):
-    """Write temporary area modules into the real system package and forget the imports.
+def _temporary_system_areas(files: dict[str, str], tmp_dir: Path):
+    """Expose temporary area modules to the system package without touching the source tree.
 
-    The merge runs at package import time, so the tests write real (unprefixed,
-    i.e. merge-visible) files into the real package and pop the module caches
-    before and after: no test depends on a real batch's files.
+    The merge runs at package import time and scans the package's ``__path__``,
+    so the helper writes the modules to a tmp dir, appends it to ``__path__``
+    and re-runs the merge on the live package; on exit it restores the
+    package so the real DOCS come back. No file under primer/ is ever
+    written, so coverage sees no source-tree module and no other xdist
+    worker can import a fake area.
     """
-    _reset_system_package_imports()
-    written: list[Path] = []
+    for name, source in files.items():
+        (tmp_dir / f"{name}.py").write_text(source, encoding="utf-8")
+    pkg = importlib.import_module("primer.toolset.tool_docs.system")
+    pkg.__path__.append(str(tmp_dir))
     try:
-        for name, source in files.items():
-            path = _SYSTEM_PKG_DIR / f"{name}.py"
-            path.write_text(source, encoding="utf-8")
-            written.append(path)
+        pkg.DOCS = pkg.merge_area_docs(pkg._area_docs())
+        tool_docs._loaded_modules.pop("system", None)
         yield
     finally:
-        for path in written:
-            path.unlink(missing_ok=True)
+        pkg.__path__.remove(str(tmp_dir))
+        for name in list(sys.modules):
+            if name.startswith("primer.toolset.tool_docs.system.zz_"):
+                del sys.modules[name]
         _reset_system_package_imports()
 
 
-def test_an_area_module_doc_is_found_by_doc_for_and_listed_by_all_docs():
+def test_an_area_module_doc_is_found_by_doc_for_and_listed_by_all_docs(tmp_path: Path):
     with _temporary_system_areas(
-        {"zz_test_area": _AREA_TEMPLATE.replace("TOOL_ID", "zz_test_tool")}
+        {"zz_test_area": _AREA_TEMPLATE.replace("TOOL_ID", "zz_test_tool")},
+        tmp_path,
     ):
         doc = doc_for("system", "zz_test_tool")
         assert doc is not None, "the area module's doc is missing from doc_for"
@@ -505,15 +509,16 @@ def test_an_area_module_doc_is_found_by_doc_for_and_listed_by_all_docs():
         assert ("system", "zz_test_tool") in all_docs()
 
 
-def test_a_duplicate_id_across_two_system_area_modules_raises():
-    with _temporary_system_areas(
-        {
-            "zz_test_area_a": _AREA_TEMPLATE.replace("TOOL_ID", "zz_test_tool"),
-            "zz_test_area_b": _AREA_TEMPLATE.replace("TOOL_ID", "zz_test_tool"),
-        }
+def test_a_duplicate_id_across_two_system_area_modules_raises(tmp_path: Path):
+    with pytest.raises(
+        ValueError,
+        match="tool system__zz_test_tool: documented in both zz_test_area_a and zz_test_area_b",
     ):
-        with pytest.raises(
-            ValueError,
-            match="tool system__zz_test_tool: documented in both zz_test_area_a and zz_test_area_b",
+        with _temporary_system_areas(
+            {
+                "zz_test_area_a": _AREA_TEMPLATE.replace("TOOL_ID", "zz_test_tool"),
+                "zz_test_area_b": _AREA_TEMPLATE.replace("TOOL_ID", "zz_test_tool"),
+            },
+            tmp_path,
         ):
-            importlib.import_module("primer.toolset.tool_docs.system")
+            pass
