@@ -275,6 +275,15 @@ mkdir -p "$PRIMER_WIKI_DIR"
 
 echo "[bringup] launching primer on port $PORT..." >&2
 : > "$STDOUT_FILE"
+# The restart helper (tests/_support/restart.py) relaunches this server with the same config
+# file but cannot see this shell's environment: persist the server env so the relaunch is
+# byte-identical (fix round 5: the relaunch dropped PRIMER_GIT_ALLOW_LOCAL_URLS and the
+# journey's stored file:// collection then killed the restarted server's boot).
+{
+    env | grep '^PRIMER_' || true
+    printf 'PRIMER_WIKI_DIR=%s\n' "$PRIMER_WIKI_DIR"
+    printf 'PRIMER_GIT_ALLOW_LOCAL_URLS=1\n'
+} > "$E2E_DIR/server.env"
 (
     # The git-collection journey points its source at a local bare repo; the model only
     # allows local urls under the operator flag, so the e2e server opts in.
