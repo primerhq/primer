@@ -327,8 +327,9 @@ class GraphExecutor(_BaseGraphExecutor):
             return
         # Compaction controls: the node's edits live beside its message rows,
         # on the thread row itself (this backend has no per-node history
-        # table): written with the turn's messages, so a crash between the
-        # two cannot split them.
+        # table). A crash between the two writes CAN split them (the
+        # messages kept, the edits dropped) - safe: the original messages
+        # remain, and no anchor dangles.
         thread = await self._threads.get(self._thread_id)
         if thread is None:
             return
