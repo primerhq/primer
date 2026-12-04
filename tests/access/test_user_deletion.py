@@ -15,6 +15,8 @@ from typing import Any
 
 import pytest
 
+from pydantic import SecretStr
+
 import primer.model as models
 from primer.access.acting import acting_as
 from primer.access.lifecycle import GRANTABLE_KINDS, OWNED_KINDS, hand_over, heir_for
@@ -28,6 +30,7 @@ from primer.model.model_profile import ModelProfile
 from primer.model.principal import PrincipalRef
 from primer.model.provider import SqliteConfig
 from primer.model.providers.toolset import Toolset
+from primer.model.secret import Secret
 from primer.model.trigger import DelayedTriggerConfig, Trigger
 from primer.model.user import User
 from primer.model.workspace import (
@@ -70,6 +73,8 @@ def _row(model: type, rid: str, access: Access, **extra: Any):
         return Collection(id=rid, description="d", access=access, **extra)
     if model is Trigger:
         return Trigger(id=rid, slug=rid, name=rid, created_at=NOW, config=DelayedTriggerConfig(fire_at=NOW), access=access, **extra)
+    if model is Secret:
+        return Secret(id=rid, name=rid, description="d", value=SecretStr("x"), access=access, **extra)
     raise AssertionError(model)
 
 
