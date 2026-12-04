@@ -101,7 +101,7 @@ DOCS: dict[str, ToolDoc] = {
                 args={},
                 returns=(
                     '{"created":["primer","builder","planner","explorer","tool-runner"],'
-                    '"skipped":["default-workspace"],"errors":[],'
+                    '"skipped":[],"errors":[],'
                     '"setup_complete":true,"setup_missing":[]}'
                 ),
             ),

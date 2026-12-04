@@ -500,7 +500,7 @@ DOCS: dict[str, ToolDoc] = {
         when=(
             "Use when you need what a session said or did, e.g. to poll for its "
             "reply with ``after_seq``; not for its lifecycle state (use "
-            "``get_workspace_session``). Never read ``.state/sessions/<id>/messages.jsonl`` "
+            "``get_workspace_session``). Never read the session's message log "
             "with ``read_workspace_file``: raw ``.state`` reads are refused unless the "
             "caller is an admin. Needs read access on the workspace." + _ACCESS
         ),

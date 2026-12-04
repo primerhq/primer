@@ -599,10 +599,15 @@ class TestPersistTurnInstructionRace:
 def _small_model() -> ResolvedModel:
     """A small context so a modest seeded history trips the compaction trigger.
 
-    The fixed part of the prompt (the system prompt plus the 7 workspace tools, about 3k tokens) counts against
-    the trigger now, so the window is sized around it: a context it alone fills is unreducible by design (see
-    ``test_fixed_overhead_compaction.py``)."""
-    return ResolvedModel(profile_id="test-profile", provider_id="test-provider", model_name="m", context_length=8_000, config=ModelProfileConfig())
+    The fixed part (the system fragment plus the 7 workspace tools; the registry
+    docs grew it to about 4.4k tokens) counts against the trigger, and a fixed
+    part that alone fills the window is unreducible by design (see
+    ``test_fixed_overhead_compaction.py``). With 11_000 context the budget is
+    11_000 - 5_500 (the reserved output clamps to half the context) = 5_500 and
+    the trigger 0.9 * 5_500 = 4_950: over the fixed part plus the protected
+    input and the 200-token summary allowance (about 4_600), under it plus the
+    three seeded ~1_000-char turns (about 5_200)."""
+    return ResolvedModel(profile_id="test-profile", provider_id="test-provider", model_name="m", context_length=11_000, config=ModelProfileConfig())
 
 
 def _small_strategy() -> CompactionStrategy:
@@ -773,7 +778,7 @@ async def _seed_compactable_history(workspace, session) -> None:
     nothing but user lines has no head to compact: the earlier turns have to be answered.
     """
     for _ in range(3):
-        await session.append_instruction("PRE-COMPACTION-" + ("x" * 900))
+        await session.append_instruction("PRE-COMPACTION-" + ("x" * 1000))
         await workspace.append_message_line(
             session.session_id,
             (Message(role="assistant", parts=[TextPart(text="an earlier reply")]).model_dump_json() + "\n").encode(),

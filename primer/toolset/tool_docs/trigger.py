@@ -318,7 +318,8 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={"id": "trg-3d81c4a9e2f7"},
                 returns=(
-                    "error not-found: trigger 'trg-3d81c4a9e2f7' does not exist"
+                    "error not-found: trigger 'trg-3d81c4a9e2f7' does not exist "
+                    "(no fire; nothing is skipped)"
                 ),
             ),
         ),
