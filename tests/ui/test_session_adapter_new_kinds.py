@@ -101,3 +101,24 @@ class TestHandoffNote:
         four kinds, so the decisions have to travel with the code."""
         src = _adapter()
         assert "S8" in src
+
+
+class TestHistoryEditRow:
+    def test_history_edit_is_a_divider_not_a_skip_and_not_a_generic_dot(self):
+        """Compaction controls Task 6: a recorded history edit is a fact about what
+        the model saw (spec section 4.6) - the transcript shows it as a divider row
+        beside the compaction marker it accompanies, never skipped and never the
+        generic lifecycle dot."""
+        src = _adapter()
+        skip = src.split("SA_SKIP_IN_TRANSCRIPT")[1].split("};")[0]
+        assert "history_edit" not in skip
+        render_map = src.split("SA_KIND_TO_TRANSCRIPT = {")[1].split("};")[0]
+        assert 'history_edit: "divider"' in render_map
+
+    def test_history_edit_does_not_fold_the_messages_it_annotates(self):
+        """Unlike a rewind, an edit annotates: the stored transcript keeps every
+        message, so the visible walk leaves the span it names in place (the
+        divider's label is the whole rendering)."""
+        src = _adapter()
+        body = src.split("function SA_visibleRecords(")[1].split("\n}")[0]
+        assert "history_edit" not in body

@@ -75,7 +75,7 @@ def test_the_paths_are_the_fields_the_overlay_shows(ctx):
     assert field_paths(ctx) == [
         "body.id", "body.description", "body.model", "body.system_prompt", "body.compaction_prompt",
         "body.temperature", "body.max_tool_turns", "body.max_output_tokens", "body.reasoning_only_retries", "body.max_turn_seconds", "body.turn_continuation_steps",
-        "body.compaction_trigger_ratio", "body.compaction_prune_per_output_tokens", "body.compaction_prune_total_threshold",
+        "body.compaction_trigger_ratio", "body.soft_compaction.trigger_ratio", "body.compaction_prune_per_output_tokens", "body.compaction_prune_total_threshold",
         "body.tools", "body.tts_voice", "body.response_format",
     ]
 
@@ -93,3 +93,13 @@ def test_the_caller_names_the_paths_it_shows(ctx):
     shown = [p for p in field_paths(ctx) if p != "body.tts_voice"]
     errors = {"body.tts_voice": "Unknown voice", "body.id": "taken"}
     assert _call(ctx, f"AG_otherFieldErrors({json.dumps(errors)}, {json.dumps(shown)})") == ["tts_voice: Unknown voice"]
+
+
+def test_a_soft_compaction_refusal_sits_under_its_field_and_makes_no_line(ctx):
+    """Compaction controls Task 6: the server's 'below the hard trigger' refusal lands on the threshold's field path
+    (a nested loc the edit route locates without the body prefix and the create route with it - both map to one path),
+    and the field owning it keeps it out of the lines above the footer."""
+    message = "soft_compaction.trigger_ratio (0.95) must be below the hard trigger (0.9)"
+    errors = {"body.soft_compaction.trigger_ratio": message}
+    assert field_error(ctx, errors, "body.soft_compaction.trigger_ratio") == message
+    assert other_errors(ctx, errors) == []

@@ -456,6 +456,17 @@ function AG_outsideUnitInterval(text) {
   return !Number.isFinite(n) || n <= 0 || n > 1;
 }
 
+// The soft compaction threshold is a PERCENT of the context window (the form sends percent / 100 as the model's ratio):
+// true when a typed number is not in (0, 100) - 0 or a negative number is no threshold, and 100 or more would save a ratio
+// at or over 1, which the model's open interval (0, 1) refuses. The below-the-hard-trigger half of the model's rule is the
+// server's: its refusal lands on this field (body.soft_compaction.trigger_ratio). An empty field is no number (it is refused
+// as missing when the switch is on), and a number the browser cannot read arrives as "" and has its own error (numberHandlers).
+function AG_outsidePercentInterval(text) {
+  if (String(text == null ? "" : text).trim() === "") return false;
+  const n = Number(text);
+  return !Number.isFinite(n) || n <= 0 || n >= 100;
+}
+
 // Where a refusal of the form goes. A save the server refuses with 422 carries one message per field path, kept in the form's `fieldErrors` map under
 // those paths ("body.temperature", "body.system_prompt.1"). AG_FIELD_PATHS is every path the overlay draws a field for; AG_fieldError(map, path) is the
 // message for one field (its own, else the first under it, so "body.system_prompt.1" is the system prompt's; "body.tools_extra" is not under "body.tools");
@@ -464,7 +475,7 @@ function AG_outsideUnitInterval(text) {
 const AG_FIELD_PATHS = [
   "body.id", "body.description", "body.model", "body.system_prompt", "body.compaction_prompt", "body.temperature",
   "body.max_tool_turns", "body.max_output_tokens", "body.reasoning_only_retries", "body.max_turn_seconds", "body.turn_continuation_steps",
-  "body.compaction_trigger_ratio", "body.compaction_prune_per_output_tokens", "body.compaction_prune_total_threshold",
+  "body.compaction_trigger_ratio", "body.soft_compaction.trigger_ratio", "body.compaction_prune_per_output_tokens", "body.compaction_prune_total_threshold",
   "body.tools", "body.tts_voice", "body.response_format",
 ];
 
@@ -791,6 +802,20 @@ function AG_NewAgentModal({ onClose, onCreate, pushToast, existing, status, onDe
   const [compactionPruneTotal, setCompactionPruneTotal] = React.useState(
     existing?.compaction_prune_total_threshold != null ? String(existing.compaction_prune_total_threshold) : ""
   );
+  // soft_compaction (primer/model/agent.py): the agent's opt-in to compacting its own history before
+  // the hard trigger. The switch is on when the agent has a threshold; the threshold field shows it as
+  // a percent (0.8 is 80) and a new agent gets the suggested 80, stored only if the operator saves it.
+  // The model keeps the ratio in (0, 1) and strictly below the hard trigger: the open-interval half is
+  // checked here, the below-the-hard-trigger half is the server's and lands on the field as
+  // body.soft_compaction.trigger_ratio.
+  const [softCompactionOn, setSoftCompactionOn] = React.useState(
+    existing?.soft_compaction?.trigger_ratio != null
+  );
+  const [softCompactionThreshold, setSoftCompactionThreshold] = React.useState(
+    existing?.soft_compaction?.trigger_ratio != null
+      ? String(Math.round(existing.soft_compaction.trigger_ratio * 100))
+      : "80"
+  );
   // PK_Fold's `open` is only its STARTING state, so the form opens a fold for the operator by changing its key: the new fold starts open. The values live
   // here, not in the fold, so a fold that is remounted (or closed) loses and hides nothing. The Advanced fold opens when its response format does not parse or the
   // server refuses it; the Voice fold, when the server refuses the voice.
@@ -853,6 +878,11 @@ function AG_NewAgentModal({ onClose, onCreate, pushToast, existing, status, onDe
     // An existing agent's id is locked, so an edit passes a blank one and can only be refused for its description (a blank one used to be replaced
     // by a placeholder text and saved).
     const problems = AG_validateNewAgent(isEdit ? "" : id, description);
+    // Soft compaction is on but has no threshold: the model requires one (trigger_ratio is not nullable), so the
+    // save is refused under the field that is missing it - the suggested 80 is a suggestion, not a stored value.
+    if (softCompactionOn && softCompactionThreshold.trim() === "") {
+      problems["body.soft_compaction.trigger_ratio"] = "Soft compaction is on: set its threshold (1 to 99 percent), or turn it off.";
+    }
     if (Object.keys(problems).length) { setFieldErrors(problems); refused(); return; }
     // A number the browser could not read is already an error under its field (see numberErrors): nothing is sent until it is fixed or cleared.
     if (Object.keys(numberErrors).length) { refused(); return; }
@@ -949,6 +979,16 @@ function AG_NewAgentModal({ onClose, onCreate, pushToast, existing, status, onDe
     body.compaction_prune_total_threshold = compactionPruneTotal.trim() === ""
       || !(Number.isFinite(parsedPruneTotal) && parsedPruneTotal >= 1) ? null
       : parsedPruneTotal;
+    // soft_compaction: off saves null, on saves the threshold as the model's ratio (80 percent is 0.8). Always
+    // sent, like the compaction knobs above: the switch's state is the stored state, and a PUT-replace save
+    // omitting it would reset a set threshold to off. An on-with-blank threshold is refused above and an
+    // unreadable or out-of-range one is already an error under the field (numberErrors), so a save that gets
+    // here has a sendable value.
+    const parsedSoftThreshold = Number(softCompactionThreshold) / 100;
+    body.soft_compaction = softCompactionOn
+      && Number.isFinite(parsedSoftThreshold) && parsedSoftThreshold > 0 && parsedSoftThreshold < 1
+      ? { trigger_ratio: parsedSoftThreshold }
+      : null;
     // max_output_tokens defaults to null (unbounded) - same
     // always-on-edit/conditional-on-create pattern as response_format.
     let maxOutputTokensValue = null;
@@ -1232,6 +1272,38 @@ function AG_NewAgentModal({ onClose, onCreate, pushToast, existing, status, onDe
             {...numberHandlers("body.compaction_trigger_ratio", setCompactionTriggerRatio, "Enter a number between 0 and 1, or leave it empty for the default.", AG_outsideUnitInterval)}
           />
         </PK_Field>
+        <PK_Field label="Soft compaction"
+          help="The agent frees its own context as the prompt fills, before the hard trigger compacts for it."
+          error={AG_fieldError(fieldErrors, "body.soft_compaction")}>
+          <AG_Toggle
+            checked={softCompactionOn}
+            onChange={(on) => {
+              setSoftCompactionOn(on);
+              // Turning the switch on reveals the threshold prefilled with the suggested 80 (a cleared field re-prefills).
+              if (on && softCompactionThreshold.trim() === "") setSoftCompactionThreshold("80");
+            }}
+            testid="agent-soft-compaction"
+            label="Let the agent compact its own history"
+          />
+        </PK_Field>
+        {softCompactionOn && (
+          <PK_Field label="Soft threshold" required
+            help="0 to 100: how full the context must be before the agent is warned and can free its own context. Must stay below the compaction trigger ratio."
+            error={numberErrors["body.soft_compaction.trigger_ratio"] || AG_fieldError(fieldErrors, "body.soft_compaction.trigger_ratio")}>
+            <input
+              id="na-soft-compaction-threshold"
+              data-testid="agent-soft-compaction-threshold"
+              className="input"
+              type="number"
+              step="any"
+              min="0"
+              max="100"
+              placeholder="80"
+              value={softCompactionThreshold}
+              {...numberHandlers("body.soft_compaction.trigger_ratio", setSoftCompactionThreshold, "Enter a number of 1 to 99 percent, or turn soft compaction off.", AG_outsidePercentInterval)}
+            />
+          </PK_Field>
+        )}
         <PK_Field label="Compaction prune per output (tokens)"
           help="A tool output over this is elided when compaction runs. Empty keeps the default (20000)"
           error={numberErrors["body.compaction_prune_per_output_tokens"] || AG_fieldError(fieldErrors, "body.compaction_prune_per_output_tokens")}>
