@@ -8,7 +8,8 @@ large), carries the manager part guarded on the prime workspace, walks the
 discovery loop (search_tools, describe_tool, call_tool by scoped id),
 grounds itself in the wiki, names the workspace file and exec tools and
 when to use which, the web tools, the role-rendered wiki entry point and
-the rules (gates park for a person, secrets by name only, stop when done);
+the rules (gates park for a person, never ask for a secret's value, stop
+when done);
 every grant the roster carries resolves to a real tool of the built-in
 toolsets.
 """
@@ -90,10 +91,8 @@ def test_primer_treats_gates_as_person_decisions() -> None:
     assert "never retry a gated call" in text
 
 
-def test_primer_references_secrets_by_name_only() -> None:
-    text = _primer_text()
-    assert "${secret:name}" in text
-    assert "never ask for a secret's value" in text
+def test_primer_never_asks_for_a_secret_value() -> None:
+    assert "never ask a person for a secret's value" in _primer_text()
 
 
 def test_primer_stops_when_done() -> None:
