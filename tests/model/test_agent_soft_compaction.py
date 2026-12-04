@@ -39,7 +39,7 @@ def test_must_be_below_the_default_hard_trigger():
     # error names both values.
     with pytest.raises(ValidationError) as exc:
         _agent(soft_compaction={"trigger_ratio": 0.9})
-    assert str(exc.value).count("0.9") >= 2
+    assert str(exc.value).count("(0.9)") == 2
 
 
 def test_must_be_below_an_explicit_hard_trigger():
