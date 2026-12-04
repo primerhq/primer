@@ -51,6 +51,10 @@ INTERNAL_COLLECTION_IDS: dict[str, str] = {
 # The platform wiki lives in the reserved system collection. Its authored
 # sources and generated references are regenerated behind the WikiStamp;
 # the live install map is converged separately.
+#: The reserved id of the platform wiki's collection. The wiki layout is
+#: reserved for it (fix round 2): a sync of a wiki-layout source rebuilds
+#: the system collection, so no other collection may carry the layout.
+SYSTEM_COLLECTION_ID = "system"
 
 
 class InternalCollectionsConfig(Identifiable):

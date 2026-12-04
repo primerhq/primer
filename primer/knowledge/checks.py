@@ -102,6 +102,34 @@ def check_collection_system_flag(entity: Collection, existing: Collection | None
         )
 
 
+#: A client write that gives a non-system collection a wiki-layout source
+#: (422 / ``validation-error``).
+WIKI_LAYOUT_RESERVED = "wiki_layout_reserved"
+
+
+def check_wiki_layout_reserved(entity: Collection) -> None:
+    """Refuse a client write that gives a non-system collection a wiki-layout source (fix round 2, HIGH).
+
+    A sync of a wiki-layout source rebuilds the SYSTEM collection (the boot's own regeneration, injected into the
+    syncer), so a user collection with such a source is a platform-wide prompt injection by an unprivileged user:
+    only the platform wiki (the system collection) may carry the layout. Runs on create and update, in the client
+    doors (the REST hooks and the system tools); the platform writes the system row straight to storage and never
+    passes through it, and the syncer re-refuses a stored wiki-layout source of any other collection before any
+    git call as the second guard.
+    """
+    if (
+        entity.source is not None
+        and entity.source.layout == "wiki"
+        and entity.id != SYSTEM_COLLECTION_ID
+    ):
+        raise EntityCheckError(
+            "validation",
+            "the wiki layout is reserved for the platform wiki (the system collection)",
+            code=WIKI_LAYOUT_RESERVED,
+            field="source.layout",
+        )
+
+
 
 
 

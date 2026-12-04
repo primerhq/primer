@@ -379,3 +379,43 @@ async def test_update_collection_with_a_token_url_is_refused_and_changes_nothing
     assert is_error, body
     coll = await world.sp.get_storage(Collection).get(CID)
     assert coll.source.url == str(world.bare)  # the row is untouched
+
+
+# ---------------------------------------------------------------------------
+# the wiki layout is reserved for the system collection (fix round 2, HIGH)
+# ---------------------------------------------------------------------------
+
+
+def _wiki_source(world: _World) -> dict:
+    """A source the wiki layout refuses on a non-system collection: read-only (the layout
+    cannot be writable) with the reserved layout."""
+    return {
+        **_source(world).model_dump(mode="json"),
+        "layout": "wiki", "writable": False, "push_mode": None,
+    }
+
+
+async def test_create_collection_with_a_wiki_layout_source_is_refused(world):
+    """A user collection with the wiki layout would have its fetch rebuild the SYSTEM
+    collection (a platform-wide prompt injection): the tool door refuses it
+    (``validation-error`` naming the reserved message) and stores nothing."""
+    entity = {"id": "kb-wiki", "description": "wiki", "source": _wiki_source(world)}
+    is_error, body = await _call(world.toolset, "create_collection", entity=entity)
+    assert is_error, body
+    assert body["type"] == "validation-error", body
+    assert "the wiki layout is reserved for the platform wiki (the system collection)" in body["message"]
+    assert await world.sp.get_storage(Collection).get("kb-wiki") is None
+
+
+async def test_update_collection_with_a_wiki_layout_source_is_refused_and_changes_nothing(world):
+    await _seed(world)
+    is_error, got = await _call(world.toolset, "get_collection", id=CID)
+    assert not is_error, got
+    entity = {k: v for k, v in got.items() if k != "id"}
+    entity["source"] = _wiki_source(world)
+    is_error, body = await _call(world.toolset, "update_collection", id=CID, entity=entity)
+    assert is_error, body
+    assert body["type"] == "validation-error", body
+    assert "the wiki layout is reserved for the platform wiki (the system collection)" in body["message"]
+    coll = await world.sp.get_storage(Collection).get(CID)
+    assert coll.source.layout == "files"  # the row is untouched

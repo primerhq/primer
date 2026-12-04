@@ -190,6 +190,7 @@ from primer.knowledge.checks import (
     check_collection_search_use,
     check_collection_system_flag,
     check_graph_id,
+    check_wiki_layout_reserved,
     strip_source_state,
 )
 from primer.knowledge.system_collection import SYSTEM_COLLECTION_ID
@@ -569,6 +570,7 @@ def build_system_toolset(
     async def _collection_pre_create(entity: Collection, *, person: Any = None) -> None:
         check_collection_id(entity)
         check_collection_system_flag(entity)
+        check_wiki_layout_reserved(entity)
         check_collection_next_fire(entity)
         await check_collection_search_use(entity, storage_provider=storage_provider, person=person)
         # The platform arms the schedule pointer from the source, as the REST create door does,
@@ -580,6 +582,7 @@ def build_system_toolset(
 
     async def _collection_pre_update(entity: Collection, existing: Collection) -> None:
         check_collection_system_flag(entity, existing)
+        check_wiki_layout_reserved(entity)
         check_collection_search_unchanged(entity, existing)
         # Re-arm the schedule pointer when the update sets or changes the refresh period, null it when
         # the schedule or source goes away, and keep the armed pointer otherwise (a whole-row update that
