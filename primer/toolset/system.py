@@ -119,6 +119,7 @@ from primer.toolset._system_artifact import artifact_store_tools
 from primer.toolset._system_canvas import canvas_settings_tools
 from primer.toolset._helpers import err as _err, ok as _ok
 from primer.model.collection import Collection, Document
+from primer.model.secret import Secret, prepare_secret_write
 from primer.model.except_ import (
     AccessDeniedError,
     BadRequestError,
@@ -179,6 +180,7 @@ from primer.artifact.checks import (
 )
 from primer.channel.checks import channel_for_binding, check_channel_on_create, check_channel_on_update, check_channel_provider_secrets
 from primer.model_profile.checks import check_profile_on_create, check_profile_on_update
+from primer.secret.checks import check_secret_name
 from primer.knowledge.checks import (
     RESERVED_COLLECTION_ID_PREFIX,
     arm_collection_next_fire,
@@ -361,6 +363,7 @@ def build_system_toolset(
     channel_registry: "ChannelRegistry | None" = None,
     mcp_oauth: "ToolsetOAuthService | None" = None,
     secret_provider: "SecretProvider | None" = None,
+    secret_box: "SecretBox | None" = None,
 ) -> InternalToolsetProvider:
     """Construct the immutable ``_system`` toolset.
 
@@ -545,6 +548,16 @@ def build_system_toolset(
     _channel_pre_create.takes_person = True  # type: ignore[attr-defined]
     _channel_pre_update.takes_person = True  # type: ignore[attr-defined]
 
+    async def _secret_pre_create(entity: Secret) -> None:
+        # Seal the value (a create carrying the served mask, or a sealed value, is refused) and refuse a taken name.
+        prepare_secret_write(entity, None, box=secret_box)
+        await check_secret_name(entity, storage_provider=storage_provider)
+
+    async def _secret_pre_update(entity: Secret, existing: Secret) -> None:
+        # A replace carrying the served mask keeps the stored value; a new plaintext is sealed; the own name never conflicts.
+        prepare_secret_write(entity, existing, box=secret_box)
+        await check_secret_name(entity, storage_provider=storage_provider, ignore_id=entity.id)
+
     async def _channel_provider_pre_create(entity: ChannelProvider) -> None:
         check_channel_provider_secrets(entity)
 
@@ -610,6 +623,7 @@ def build_system_toolset(
         "channel": (_channel_pre_create, _channel_pre_update),
         "channel_provider": (_channel_provider_pre_create, _channel_provider_pre_update),
         "artifact_storage_provider": (_artifact_provider_pre_create, _artifact_provider_pre_update),
+        "secret": (_secret_pre_create, _secret_pre_update),
     }
 
     # ---- CRUD sets ----------------------------------------------------
@@ -646,6 +660,11 @@ def build_system_toolset(
         ("tool_approval_policy", "tool_approval_policies", ToolApprovalPolicy, None, _inv_policy, _inv_policy, "admin", False),
         ("channel_provider", "channel_providers", ChannelProvider, _channel_provider_changed, _channel_provider_changed, _channel_provider_changed, "admin", False),
         ("channel", "channels", Channel, _channel_changed, _channel_changed, _channel_changed, "user", True),
+        # A secret is user-owned like a channel; its value is write-only (the pre-write
+        # checks seal it and no read returns it), so the surface is list/create/update/
+        # delete only: get and find are the REST router's generated route tools, which
+        # serve the masked row (task 1.3).
+        ("secret", "secrets", Secret, None, None, None, "user", True),
     ]
     channel_refresh_note = (
         "The API process that owns inbound reconciles listeners from the saved channel and provider configuration. "
@@ -772,33 +791,38 @@ def build_system_toolset(
     for label, plural, cls, on_c, on_u, on_d, role, owned in crud_specs:
         pre_create, pre_update = pre_checks_by_label.get(label, (None, None))
         row_guard, list_filter = inherited_by_label.get(label, (None, None))
-        registry.update(
-            _crud_tools_for(
-                entity_label=label,
-                entity_label_plural=plural,
-                model_cls=cls,
-                storage_provider=storage_provider,
-                on_create=on_c,
-                on_update=on_u,
-                on_delete=on_d,
-                required_role=role,
-                owned=owned,
-                grantable=label in _GRANTABLE_LABELS,
-                guards=guards_by_label.get(label),
-                pre_create=pre_create,
-                pre_update=pre_update,
-                cache_note=cache_notes_by_label.get(label),
-                durable_refresh=label in cache_notes_by_label,
-                admin_when=admin_writes_by_label.get(label),
-                admin_note=_ADMIN_WRITE_NOTES.get(label),
-                delete_note=delete_notes_by_label.get(label),
-                write_note=write_notes_by_label.get(label),
-                pre_delete=pre_deletes_by_label.get(label),
+        tools = _crud_tools_for(
+            entity_label=label,
+            entity_label_plural=plural,
+            model_cls=cls,
+            storage_provider=storage_provider,
+            on_create=on_c,
+            on_update=on_u,
+            on_delete=on_d,
+            required_role=role,
+            owned=owned,
+            grantable=label in _GRANTABLE_LABELS,
+            guards=guards_by_label.get(label),
+            pre_create=pre_create,
+            pre_update=pre_update,
+            cache_note=cache_notes_by_label.get(label),
+            durable_refresh=label in cache_notes_by_label,
+            admin_when=admin_writes_by_label.get(label),
+            admin_note=_ADMIN_WRITE_NOTES.get(label),
+            delete_note=delete_notes_by_label.get(label),
+            write_note=write_notes_by_label.get(label),
+            pre_delete=pre_deletes_by_label.get(label),
 
-                row_guard=row_guard,
-                list_filter=list_filter,
-            )
+            row_guard=row_guard,
+            list_filter=list_filter,
         )
+        if label == "secret":
+            # The value is never a read payload (spec 2.1): the tool surface is
+            # list/create/update/delete; the REST get and find stand on their
+            # own as the generated route tools that serve the masked row.
+            tools.pop("get_secret", None)
+            tools.pop("find_secrets", None)
+        registry.update(tools)
     # The agent and graph writes here ship a gate, seeded disabled like the crud tools they twin (audit G6-1), so their approval cards show what the crud
     # tools' cards show. Function-local: primer.toolset.crud builds on this package's modules.
     from primer.toolset.crud import apply_twin_previews

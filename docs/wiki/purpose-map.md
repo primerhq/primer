@@ -29,6 +29,7 @@ The platform is configured through Primer (an admin tells Primer to configure; P
 | onboard a channel end to end (provider, room, approved source, inbound binding and replies) | [runbooks/onboard-a-channel](runbooks/onboard-a-channel) |
 | wire a trigger and the subscription that says what a fire does | [runbooks/wire-a-trigger](runbooks/wire-a-trigger) |
 | configure artifact storage (register, test, activate and verify bytes) | [runbooks/configure-artifact-storage](runbooks/configure-artifact-storage) |
+| create or rotate a secret and share it (the write-only value, the ${secret:NAME} placeholder, the access levels) | [secrets](secrets) |
 | coordinate multiple agents in one workspace (the coordinator and sub-agents file pattern, the other coordination surfaces) | [collaboration/coordinator-pattern](collaboration/coordinator-pattern) + [collaboration/other-patterns](collaboration/other-patterns) |
 | build a wiki-driven agent (the prompt that teaches the wiki loop, the smallest grant, the characterization probe) | [agents/wiki-driven-agent](agents/wiki-driven-agent) |
 | understand what the access model allows (the roles, the grants, what "admin" means) | [start-here/roles-and-approvals](start-here/roles-and-approvals) |

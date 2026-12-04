@@ -302,6 +302,9 @@ def _make_lifespan(config: AppConfig):
             # The git collection sync/push tools resolve source.secret_id through it,
             # like the REST sync/push doors.
             secret_provider=secret_provider,
+            # The system secret tools seal a written value with this box (the app's,
+            # so the store backend opens it again on a later resolution).
+            secret_box=secret_box,
         )
         provider_registry._system_toolset_provider = system_toolset  # noqa: SLF001
         # NOTE: the always-on _workspaces toolset is built later in this
@@ -402,6 +405,9 @@ def _make_lifespan(config: AppConfig):
         provider_registry._web_toolset_provider = web_toolset  # noqa: SLF001
         app.state.storage_provider = storage_provider
         app.state.secret_provider = secret_provider
+        # The secrets write surfaces (the /v1/secrets pre-write hooks) seal with
+        # this box, the same one the store backend and the MCP OAuth store use (GS-14).
+        app.state.secret_box = secret_box
         app.state.provider_registry = provider_registry
         app.state.mcp_oauth = mcp_oauth
         app.state.workspace_registry = workspace_registry

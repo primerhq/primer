@@ -258,6 +258,14 @@ def get_document_storage(
     return sp.get_storage(Document)
 
 
+def get_secret_storage(
+    sp: "StorageProvider" = Depends(get_storage_provider),
+) -> "Storage[Secret]":
+    from primer.model.secret import Secret
+
+    return sp.get_storage(Secret)
+
+
 def get_document_service(request: Request):
     """Request-scoped :class:`DocumentService` for the path-addressed
     document routes.
@@ -700,6 +708,7 @@ __all__ = [
     "require_user_ws",
     "require_scope",
     "get_scheduler",
+    "get_secret_storage",
     "get_semantic_search_registry",
     "get_semantic_search_storage",
     "get_session_storage",

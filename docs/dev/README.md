@@ -198,6 +198,10 @@ refactor plan - breaking the cycle is real work and is not recorded here):
 - [mcp-oauth](subsystems/mcp-oauth.md) - the shared, admin-owned OAuth sign-in for
   outbound MCP toolsets, including encrypted persistence, cross-pod refresh, REST
   routes, and agent-visible status.
+ - [secrets](subsystems/secrets.md) - named, sealed secrets a run resolves as
+   ${secret:NAME} placeholders: the write-only value (sealed at rest, served as
+   the mask and a fingerprint), the provider with its env fall-through, and the
+   two seams where a resolved value is scrubbed out of reported text.
 - [external-tools](subsystems/external-tools.md) - invoker-supplied tool calls: an
   API caller attaches tool definitions to an invocation, the model calls them, the
   turn parks, and the caller resumes it with the result through the same

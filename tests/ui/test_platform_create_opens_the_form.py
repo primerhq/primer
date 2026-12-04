@@ -39,6 +39,7 @@ EXPECTED_CREATE = {
     "agents": ("modal", "agent"),
     "graphs": ("modal", "graph"),
     "approvals": ("modal", "policy"),
+    "secrets": ("modal", "secret"),
     # Workspaces and Workspace templates are not generic Platform pages any more (Platform revamp Plan 01 Task 7, design 14.1 and 14.2): the studio rail's
     # workspace menu owns the workspace, and templates is a custom page (seam I-2, Plan 08), so neither has a row here.
 }

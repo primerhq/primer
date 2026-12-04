@@ -144,7 +144,7 @@ def test_a_built_in_toolset_has_no_menu(page_ctx) -> None:
     assert page_ctx.eval("!!MR.find('pk-card-menu:mine')")
 
 
-@pytest.mark.parametrize("nav", ["profiles", "agents", "graphs", "collections", "triggers", "channels", "approvals"])
+@pytest.mark.parametrize("nav", ["profiles", "agents", "graphs", "collections", "triggers", "channels", "approvals", "secrets"])
 def test_every_deletable_entry_gets_one_danger_item_in_its_menu(page_ctx, nav) -> None:
     page_ctx.eval(f"ITEMS = [{{ id: 'r1' }}]; MR.mount(NV_PlatListPage, {{ nav: {json.dumps(nav)} }}); MR.click('pk-card-menu:r1');")
     assert page_ctx.eval("MR.find('nv-plat-delete:r1').props['data-danger']") == "true"
@@ -246,7 +246,7 @@ def test_the_filter_text_is_name_type_line_and_id(page_ctx) -> None:
 
 def test_every_entry_has_a_short_action_label(page_ctx) -> None:
     labels = {nav: page_ctx.eval(f"NV_PLAT_PAGES[{json.dumps(nav)}].createLabel || null") for nav in platform_navs()}
-    assert {nav for nav, label in labels.items() if label} == {"profiles", "agents", "graphs", "toolsets", "collections", "triggers", "channels", "approvals"}
+    assert {nav for nav, label in labels.items() if label} == {"profiles", "agents", "graphs", "toolsets", "collections", "triggers", "channels", "approvals", "secrets"}
     for nav, label in labels.items():
         assert label is None or re.fullmatch(r"\+ [A-Z][a-z]+", label), f"{nav}: {label!r} is not a short '+ Thing' label (design 5.1)"
     assert page_ctx.eval("NV_PLAT_PAGES.channels.extraNav.label") == "Rules"

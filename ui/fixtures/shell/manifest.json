@@ -109,7 +109,8 @@
       "web",
       "triggers",
       "channels",
-      "approvals"
+      "approvals",
+      "secrets"
     ],
     "system": [
       "dashboard",
