@@ -34,15 +34,18 @@ from primer.knowledge.indexing import (
 from primer.knowledge.tree import DocumentTreeService
 from primer.knowledge.wiki.build import LIVE_ROOT, LIVE_SUMMARY, build_wiki
 from primer.knowledge.wiki.pages import (
+    WIKI_REPO_BRANCH,
     WikiPage,
     WikiSourceError,
     load_source_pages,
     resolve_wiki_dir,
+    wiki_repo_url,
 )
+from primer.knowledge.wiki.reference import REFERENCE_ROOT
 from primer.knowledge.wiki.stamp import claim, decide, read_stamp, still_mine
 from primer.model.access import Access
 from primer.model.agent import Agent
-from primer.model.collection import Collection, Document
+from primer.model.collection import Collection, CollectionSource, Document
 from primer.model.except_ import ConflictError, NotFoundError, PrimerError
 from primer.model.graph import Graph
 from primer.model.storage import OffsetPage
@@ -126,18 +129,35 @@ def _index(
     return "\n".join(lines) + "\n"
 
 
+def _wiki_git_source() -> CollectionSource:
+    """The git source the boot records on the system collection (spec 4.2): the wiki
+    repository, read-only and manual-only, with the platform's own trees reserved so a
+    sync never deletes or rewrites them and a push never sends them. A boot never
+    syncs it: the documents are seeded from the bundled copy (``resolve_wiki_dir``),
+    and the state stays "never synced" until the first real sync, so the console shows it.
+    """
+    return CollectionSource(
+        kind="git",
+        url=wiki_repo_url(),
+        branch=WIKI_REPO_BRANCH,
+        reserved_prefixes=[REFERENCE_ROOT, LIVE_ROOT],
+    )
+
+
 async def _ensure_collection(storage_provider) -> Collection:
     colls = storage_provider.get_storage(Collection)
     existing = await colls.get(SYSTEM_COLLECTION_ID)
     if existing is None:
         try:
             # Public (P3 Decision 7): every full user reads the wiki, and the wiki tools depend on it; the system flag
-            # keeps it read-only for everyone.
+            # keeps it read-only for everyone. The git source is recorded from the start (spec 4.2): the boot seeds
+            # the documents from the bundled copy, so it never needs the network.
             return await colls.create(Collection(
                 id=SYSTEM_COLLECTION_ID,
                 description=WIKI_TITLE,
                 system=True,
                 access=Access(public=True),
+                source=_wiki_git_source(),
             ))
         except ConflictError:
             # A fresh install starts the API and every worker at once and they
@@ -153,6 +173,12 @@ async def _ensure_collection(storage_provider) -> Collection:
         existing = await write_collection_fields(colls, existing, {"description": WIKI_TITLE})
     if not existing.access.public:
         existing = await _make_public(colls, existing)
+    if existing.source is None:
+        # An install from before the wiki moved to its own repository: add the
+        # same source the fresh install gets, once (spec 4.2). The boot never
+        # syncs it - the bundled copy seeds the documents, and the state stays
+        # "never synced" until the first real sync.
+        existing = await write_collection_fields(colls, existing, {"source": _wiki_git_source()})
     return existing
 
 

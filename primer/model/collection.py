@@ -200,6 +200,15 @@ class CollectionSource(BaseModel):
         default=None,
         description="How a push lands: a commit to the branch, or a pull request against it. Required when writable.",
     )
+    reserved_prefixes: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Document path prefixes the sync never deletes or rewrites and the push never "
+            "sends (spec 4.2): documents the platform itself generates inside the "
+            "collection, outside the repository's tree. A prefix reserves its own path "
+            "and every path below it."
+        ),
+    )
     state: CollectionSourceState = Field(
         default_factory=CollectionSourceState,
         description="Read-only sync state, written by the sync engine.",
@@ -320,6 +329,27 @@ class CollectionSource(BaseModel):
             raise ValueError("subdir must be a non-empty path")
         if ".." in v.split("/"):
             raise ValueError("subdir must not contain .. segments")
+        return v
+
+    @field_validator("reserved_prefixes")
+    @classmethod
+    def _check_reserved_prefixes(cls, v: list[str]) -> list[str]:
+        for prefix in v:
+            if (
+                not prefix
+                or prefix != prefix.strip()
+                or prefix.startswith("/")
+                or prefix.endswith("/")
+                or any(c.isspace() for c in prefix)
+            ):
+                raise ValueError(
+                    f"reserved prefix {prefix!r} must be a relative path: no leading or "
+                    "trailing slash and no blanks"
+                )
+            if not all(prefix.split("/")):
+                raise ValueError(f"reserved prefix {prefix!r} must not contain empty segments")
+            if ".." in prefix.split("/"):
+                raise ValueError(f"reserved prefix {prefix!r} must not contain .. segments")
         return v
 
     @model_validator(mode="after")

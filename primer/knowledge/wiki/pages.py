@@ -24,6 +24,20 @@ from primer.knowledge.tree import STRICT_SLUG_RE
 
 WIKI_DIR_ENV = "PRIMER_WIKI_DIR"
 
+#: The repository the hand-written wiki lives in (spec 4.1, decision D1) and the
+#: branch the build follows. ``$PRIMER_WIKI_REPO_URL`` points the system
+#: collection's git source at a mirror or a local repository; the boot records
+#: it on the collection (spec 4.2) and never fetches it - the bundled copy
+#: (``resolve_wiki_dir``) seeds the documents, so a boot needs no network.
+WIKI_REPO_URL_ENV = "PRIMER_WIKI_REPO_URL"
+DEFAULT_WIKI_REPO_URL = "https://github.com/primerhq/primer-wiki.git"
+WIKI_REPO_BRANCH = "main"
+
+
+def wiki_repo_url() -> str:
+    """The wiki repository's url: ``$PRIMER_WIKI_REPO_URL`` when set, else the canonical one."""
+    return os.getenv(WIKI_REPO_URL_ENV) or DEFAULT_WIKI_REPO_URL
+
 SUMMARY_MAX = 160
 """The longest one-line summary a page may carry."""
 

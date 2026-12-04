@@ -227,6 +227,17 @@ def _redact(message: str, secrets: list[str]) -> str:
     return message
 
 
+def _is_reserved(source: CollectionSource, path: str) -> bool:
+    """Whether a document path is reserved by the source (spec 4.2): the path is a
+    reserved prefix itself or sits below one. Reserved documents are the platform's
+    own (the system collection's generated and live trees): a sync never deletes or
+    rewrites them and a push never sends the files under them."""
+    for prefix in source.reserved_prefixes:
+        if path == prefix or path.startswith(prefix + "/"):
+            return True
+    return False
+
+
 class GitCollectionSyncer:
     """Syncs git-backed collections into their document tree, and pushes pending documents back (spec 3.2, 3.4).
 
@@ -282,7 +293,7 @@ class GitCollectionSyncer:
             token = await self._resolve_secret(source, secrets)
             commit = await self._clone_or_fetch(source, collection_id, token)
             new_docs, skipped = await self._map_tree(source, collection_id, commit)
-            report = await self._apply(collection_id, new_docs, commit)
+            report = await self._apply(collection_id, new_docs, commit, source)
             report.skipped = skipped
         except Exception as exc:
             message = _redact(str(exc), secrets)
@@ -461,6 +472,8 @@ class GitCollectionSyncer:
         parent_ids = {d.parent_id for d in docs.values()}
         plan: dict[str, str | None] = {}
         for doc in docs.values():
+            if _is_reserved(source, doc.path):
+                continue  # the platform's own document (spec 4.2): a push never sends it
             body = await self._content.get(doc.id) or ""
             if self._is_directory_node(doc, parent_ids, body):
                 continue
@@ -478,6 +491,8 @@ class GitCollectionSyncer:
         for rel in self._iter_files(repo_dir, prefix, source.include):
             doc_path = _document_path(rel[len(prefix):])
             if doc_path is not None and doc_path not in docs:
+                if _is_reserved(source, doc_path):
+                    continue  # never delete a repository file under a reserved prefix (spec 4.2)
                 # a delete target is a walked repository file (safe by construction); the same
                 # whole-plan validation runs on it, so the loop below only writes.
                 _unsafe_repo_path(repo_dir, rel, f"the repository file {rel!r}")
@@ -750,6 +765,16 @@ class GitCollectionSyncer:
             rel = repo_path[len(prefix):]
             if not any(_glob_match(p, rel) for p in source.include):
                 continue
+            doc_path_peek = _document_path(rel)
+            if doc_path_peek and _is_reserved(source, doc_path_peek):
+                # a reserved document (the platform's own, spec 4.2): it is never
+                # imported, so the apply below neither rewrites nor deletes it.
+                skipped.append(rel)
+                logger.info(
+                    "git sync %s: %s is under a reserved prefix; skipped",
+                    collection_id, rel,
+                )
+                continue
             if mode not in ("100644", "100755"):
                 # a committed symlink (120000) or any other non-regular entry: it would be followed
                 # from the working tree, so it is never read and never becomes a document.
@@ -803,13 +828,22 @@ class GitCollectionSyncer:
     # ---- applying --------------------------------------------------------
 
     async def _apply(
-        self, collection_id: str, new_docs: dict[str, _NewDoc], commit: str
+        self,
+        collection_id: str,
+        new_docs: dict[str, _NewDoc],
+        commit: str,
+        source: CollectionSource,
     ) -> SyncReport:
-        """Create, update and delete so the tree equals the plan, parents before children, children before parents on delete."""
+        """Create, update and delete so the tree equals the plan, parents before children, children before parents on delete.
+
+        A reserved prefix's documents (spec 4.2) are left exactly as stored: the plan
+        never rewrites or deletes them, whatever the repository's tree holds."""
         report = SyncReport(commit=commit)
         current = await self._current_documents(collection_id)
 
         for path in sorted(set(new_docs) - set(current), key=lambda p: p.count("/")):
+            if _is_reserved(source, path):
+                continue
             new = new_docs[path]
             parent, slug = path.rsplit("/", 1) if "/" in path else ("", path)
             if new.blob_sha is None:
@@ -824,6 +858,8 @@ class GitCollectionSyncer:
             report.created.append(path)
 
         for path in sorted(set(new_docs) & set(current)):
+            if _is_reserved(source, path):
+                continue
             cur = current[path]
             new = new_docs[path]
             meta_git = self._git_meta(new, commit)
@@ -845,6 +881,8 @@ class GitCollectionSyncer:
             report.updated.append(path)
 
         for path in sorted(set(current) - set(new_docs), key=lambda p: p.count("/"), reverse=True):
+            if _is_reserved(source, path):
+                continue  # the platform's own document: the repository's tree does not own it (spec 4.2)
             await self._tree.delete(collection_id=collection_id, path=path)
             report.deleted.append(path)
         return report
