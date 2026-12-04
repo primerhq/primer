@@ -85,7 +85,9 @@ FIXTURE = Path(__file__).parent / "fixtures" / "off_mode_golden.json"
 # registry descriptions, so turn 1's unit moved with its calls (call 0 did not; see the fixture's recaptures).
 # Moved with the description batch 1 pin re-pin (fix commit): the list_my_sessions and exec registry docs changed, so turn 1's
 # unit moved with its calls (call 0 did not; see the fixture's recaptures).
-TURN_1_SHA256 = "994259b192d4f6dc384ead0e4a10900411dd945d12295cc138bd7ec557f99ad9"
+# Moved with compaction controls task 4: the marker's payload gained kept_tail_anchors, so the persisted
+# marker line of turn 1 moved (call 0 did not; its prompt is byte-identical; see the fixture's recaptures).
+TURN_1_SHA256 = "b742647f76f14bed45bdda4aee06380ddb34689503adb7dc48eca37ec054944a"
 CALL_0_SHA256 = "5c638ff787aca185b5d51d3bfcc9bf1f3b5d9935a526ebf7545aa1d4a4d3c3b1"
 
 

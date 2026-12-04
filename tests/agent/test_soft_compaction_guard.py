@@ -55,7 +55,7 @@ class _GuardKit:
         self.edits: list[HistoryEdit] = []
         self.persisted: list[HistoryEdit] = []
 
-        async def persist(edit: HistoryEdit) -> HistoryEdit:
+        async def persist(edit: HistoryEdit, tokens_before: int, tokens_after: int) -> HistoryEdit:
             saved = (
                 HistoryEdit(
                     op=edit.op,

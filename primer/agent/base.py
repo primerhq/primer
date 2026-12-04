@@ -373,6 +373,19 @@ class _BaseAgentExecutor(ABC):
         """
         return []
 
+    async def _soft_compaction_guard(self, history: "list[Message]") -> "PromptGuard | None":
+        """The turn's soft-compaction guard (compaction controls), or ``None``.
+
+        Default: no guard -- the base path installs no anchors, no ``ctx__`` tools and no
+        soft-compaction persistence (the graph agent node and subagent paths install their own,
+        against the run's in-memory history, compaction controls section 4.8). The workspace
+        executor overrides it with the guard built on the session's anchored fold.
+
+        ``history`` is the turn's prompt history as it will be sent (post-compaction, steers
+        drained); the override re-anchors it from the log's fold.
+        """
+        return None
+
     # ---- Public surface --------------------------------------------------
 
     async def invoke(
@@ -448,6 +461,13 @@ class _BaseAgentExecutor(ABC):
             self.hit_turn_wall_clock = False
             self.last_continuations = 0
             return
+        # The two runtime context-edit tools ride on every call of an agent with soft compaction on
+        # (and no other agent's calls), beside the catalogue's -- and in the fixed part the compaction
+        # counts, which is why they are added before the overhead is estimated (spec section 4.5).
+        if self._agent.soft_compaction is not None:
+            from primer.agent.context_tools import CTX_TOOLS
+
+            tools = [*tools, *CTX_TOOLS]
         fixed_overhead = await self.fixed_overhead_tokens(tools)
         snapshot = await self._open_compaction_window()
         notes: list[ExtendedEvent] = []
@@ -505,6 +525,12 @@ class _BaseAgentExecutor(ABC):
         record = _TurnRecord(messages=list(messages), inputs=len(messages))
         from primer.model.yield_ import ToolWaitPark, YieldToWorker
 
+        # The soft-compaction guard for the turn (compaction controls): the loop's budget (anchors and the
+        # warning note on every call) and the tool manager's ``ctx__`` answers while the turn runs. It is
+        # reset when the turn ends in whatever way: the answers belong to this turn alone.
+        soft_guard = await self._soft_compaction_guard(history)
+        if soft_guard is not None:
+            self._tool_manager.context_edit_handler = soft_guard
         try:
             try:
                 async for ev in self._run_loop(
@@ -513,6 +539,7 @@ class _BaseAgentExecutor(ABC):
                     response_format=response_format,
                     tools=tools,
                     record=record,
+                    budget=soft_guard,
                 ):
                     yield ev
             except (BadRequestError, TurnStreamOverflow) as caught:
@@ -530,6 +557,7 @@ class _BaseAgentExecutor(ABC):
                     tools=tools,
                     fixed_overhead=fixed_overhead,
                     record=record,
+                    budget=soft_guard,
                 ):
                     yield ev
         except (YieldToWorker, ToolWaitPark):
@@ -541,6 +569,9 @@ class _BaseAgentExecutor(ABC):
             # them is what stops the next turn running them again.
             await self._persist_failed_turn(record, exc)
             raise
+        finally:
+            if soft_guard is not None:
+                self._tool_manager.context_edit_handler = None
 
     async def _recover_from_overflow(
         self,
@@ -553,6 +584,7 @@ class _BaseAgentExecutor(ABC):
         tools: "list[Tool]",
         fixed_overhead: int,
         record: _TurnRecord,
+        budget: "PromptGuard | None" = None,
     ) -> AsyncIterator[StreamEvent]:
         """The turn's own call was rejected as a context overflow: compact, then CONTINUE the turn.
 
@@ -787,7 +819,15 @@ class _BaseAgentExecutor(ABC):
             await self._emit(note)
             yield note
         record.replay_attempted = True
-        record.guard = self._compaction.replay_guard(self._model, fixed_overhead=fixed_overhead)
+        replay_guard = self._compaction.replay_guard(self._model, fixed_overhead=fixed_overhead)
+        if budget is not None:
+            # The soft-compaction guard composes with the overflow replay's instead of being replaced by it
+            # (spec section 4.7): it runs first (the anchors and the ``ctx__`` view the replay keeps working
+            # on), then the replay guard's reduction.
+            from primer.agent.soft_compaction import compose_guards
+
+            replay_guard = compose_guards(budget, replay_guard)
+        record.guard = replay_guard
         # the compacted history, the lines written since it was read (mid-turn steers) and the steers
         # deferred while it ran: a steer is not left for the next turn
         replay_history = [*forced.new_messages, *carried, *drained]

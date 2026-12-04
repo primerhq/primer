@@ -14,9 +14,10 @@ comes and goes, and nothing it adds is stored.
 
 The guard also answers the ``ctx__delete`` and ``ctx__replace`` calls through
 its :class:`ContextEditHandler` face: a successful plan is persisted through
-the executor-supplied callback (which stores the edit and returns it with
-``summary_anchor`` -- and ``after_messages`` on runs -- filled in), appended
-to the turn's edits, and answered in one short line.
+the executor-supplied callback (which receives the measured tokens before and
+after, stores the edit -- the record's payload carries the figures -- and
+returns it with ``summary_anchor`` -- and ``after_messages`` on runs --
+filled in), appended to the turn's edits, and answered in one short line.
 """
 
 from __future__ import annotations
@@ -114,7 +115,7 @@ class SoftCompactionGuard:
         system_count: int,
         history: list[AnchoredMessage],
         edits: list[HistoryEdit],
-        persist: Callable[[HistoryEdit], Awaitable[HistoryEdit]],
+        persist: Callable[[HistoryEdit, int, int], Awaitable[HistoryEdit]],
         hard_pct: int | None,
     ) -> None:
         if agent.soft_compaction is None:
@@ -201,14 +202,21 @@ class SoftCompactionGuard:
 
     async def _commit(self, plan: HistoryEdit) -> tuple[HistoryEdit, int, int]:
         """Persist the planned edit, apply it to the newest view and measure
-        what the next call's prompt will weigh (without the note)."""
-        saved = await self._persist(plan)
+        what the next call's prompt will weigh (without the note).
+
+        The persist callback receives the measured figures -- the last
+        estimate and the one the plan would leave -- so the record it stores
+        carries them as the session's history-edited event. A replace's summary
+        is not anchored yet (the store fills ``summary_anchor`` from the log),
+        so the after figure misses its few anchor-prefix tokens."""
+        before = self._last_estimate or 0
+        rendered = render_anchors(apply_edits(self._view, [plan]))
+        after = self._estimate(rendered[self._system_count :], rendered[: self._system_count], self._last_tools)
+        saved = await self._persist(plan, before, after)
         self._edits.append(saved)
         compaction_soft_edits_total.labels(op=saved.op).inc()
         self._view = apply_edits(self._view, [saved])
-        rendered = render_anchors(self._view)
-        after = self._estimate(rendered[self._system_count :], rendered[: self._system_count], self._last_tools)
-        return saved, self._last_estimate or 0, after
+        return saved, before, after
 
     def _check_ids(self, ids: list[int]) -> None:
         """The argument rules the minimal tool schema leaves to the handler (compaction

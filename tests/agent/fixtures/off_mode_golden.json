@@ -1623,8 +1623,8 @@
    ]
   }
  ],
- "captured_from": "80e7119dd497f9fd0d58157967e57c5135c9ff0d",
- "captured_from_subject": "test(toolset): re-pin the five description pins batch 1 moved",
+ "captured_from": "e76dcf2f75d9a0261f6deb8ec15285f44610c9f8",
+ "captured_from_subject": "feat(session): agent history edits as replayed records",
  "recaptures": [
   {
    "changed_turns": [
@@ -1750,12 +1750,24 @@
    "previous_captured_from": "ba4cfdb24bd529fdb890506d88c379e9b092efbb",
    "previous_fixture_sha256": "af0336777d30f0f13b37f0ba172c0becf04d0834ebaded6ade1513dfdc123ed5",
    "reason": "the description batch 1 pin re-pin (fix commit): the list_my_sessions and exec registry docs changed (the list example pair and the exec write-locking wording), so the two tools' dump entries and the markers' figures moved with it (turns 1 to 6; call 0 has no tool dump and did not move; the scenario is untouched)"
+  },
+  {
+   "changed_turns": [
+    1,
+    2,
+    3,
+    4,
+    6
+   ],
+   "previous_captured_from": "80e7119dd497f9fd0d58157967e57c5135c9ff0d",
+   "previous_fixture_sha256": "a01ffba8a40384eaf0ab459db0f3776e59992b378bd870867fbb9c4a5fd5b223",
+   "reason": "compaction controls task 4: the compaction marker's payload gained kept_tail_anchors (parallel to kept_tail_messages), so in the five turns where the executor writes a tier-2 marker only the persisted marker line moved; every prompt, the marker figures and the call counts are byte-identical"
   }
  ],
  "turns": [
   {
    "file": {
-    "bytes": 451803,
+    "bytes": 451831,
     "lines": [
      {
       "len": 56,
@@ -1818,10 +1830,10 @@
       "sha": "11e040681e0d1385"
      },
      {
-      "len": 90690,
+      "len": 90718,
       "record": "compaction_marker",
       "seq": 1,
-      "sha": "7a840db55418884c"
+      "sha": "699093793e2cb60e"
      },
      {
       "len": 65,
@@ -1854,6 +1866,11 @@
         "sha": "ffa2fdd0c314b319"
        }
       ],
+      "kept_tail_anchors": [
+       7,
+       8,
+       9
+      ],
       "model": "golden-model",
       "outcome": "summarised",
       "replaced_from_seq": 1,
@@ -1867,14 +1884,14 @@
       "unreducible": null
      }
     ],
-    "sha256": "2a5c4a2a4c926265d27247d96f50abeabeff313775555df95165e72bbe066395"
+    "sha256": "b235a9d7499dd6a55bc3653c8be848e6e41198d49f00de354666b6347eff7e4c"
    },
    "llm_calls": 2,
    "turn": "1-recent-window-summary"
   },
   {
    "file": {
-    "bytes": 962388,
+    "bytes": 962422,
     "lines": [
      {
       "len": 56,
@@ -1997,10 +2014,10 @@
       "sha": "dc1adde5e40679c6"
      },
      {
-      "len": 120653,
+      "len": 120687,
       "record": "compaction_marker",
       "seq": 1,
-      "sha": "e9b8bfe82f0031b1"
+      "sha": "2d98cdd6b4e02736"
      },
      {
       "len": 65,
@@ -2039,6 +2056,12 @@
         "sha": "c09bbf1863677404"
        }
       ],
+      "kept_tail_anchors": [
+       16,
+       17,
+       18,
+       19
+      ],
       "model": "golden-model",
       "outcome": "summarised",
       "replaced_from_seq": 1,
@@ -2052,14 +2075,14 @@
       "unreducible": null
      }
     ],
-    "sha256": "1e225686a52f6cf06ea05851d99b08d92d38b6f8de77deee92b1b389e41ea37c"
+    "sha256": "104a1f301017c9dff2e40fb422f868b610c2c99fe4fa1907dd3ef59468a58e88"
    },
    "llm_calls": 2,
    "turn": "2-tier2-summary"
   },
   {
    "file": {
-    "bytes": 22700,
+    "bytes": 22746,
     "lines": [
      {
       "len": 56,
@@ -2164,10 +2187,10 @@
       "sha": "263b0d6170d662da"
      },
      {
-      "len": 6947,
+      "len": 6993,
       "record": "compaction_marker",
       "seq": 2,
-      "sha": "63d99fc53833b998"
+      "sha": "079a2060372806ce"
      },
      {
       "len": 65,
@@ -2259,6 +2282,16 @@
         "sha": "9102a778d5fd9df1"
        }
       ],
+      "kept_tail_anchors": [
+       10,
+       11,
+       12,
+       13,
+       14,
+       15,
+       16,
+       17
+      ],
       "model": "golden-model",
       "outcome": "summarised",
       "replaced_from_seq": 1,
@@ -2272,14 +2305,14 @@
       "unreducible": null
      }
     ],
-    "sha256": "69a327c5136fe8695d2a3eecc21f9877ef2efdcb663abf70060c8cf9feaa8678"
+    "sha256": "f8af2e8605dd2a17b84bcf9d3a9fa0668fe45d05a31788d50af0d449ee2bfbc3"
    },
    "llm_calls": 3,
    "turn": "3-overflow-replay"
   },
   {
    "file": {
-    "bytes": 601359,
+    "bytes": 601387,
     "lines": [
      {
       "len": 56,
@@ -2336,10 +2369,10 @@
       "sha": "120309216c2494a6"
      },
      {
-      "len": 120589,
+      "len": 120617,
       "record": "compaction_marker",
       "seq": 1,
-      "sha": "de73752994cd4404"
+      "sha": "c24e5c7d3bb76d7e"
      },
      {
       "len": 76,
@@ -2384,6 +2417,11 @@
         "sha": "82dc0f0847a4cae1"
        }
       ],
+      "kept_tail_anchors": [
+       6,
+       7,
+       8
+      ],
       "model": "golden-model",
       "outcome": "summarised",
       "replaced_from_seq": 1,
@@ -2397,7 +2435,7 @@
       "unreducible": null
      }
     ],
-    "sha256": "9464f55b9f933e5091c634dc44aa89de75e2249c9756adda2546fd3eafd0e594"
+    "sha256": "b3a202c88eefce7127131f52787438741fa62a8f315d3a25e3adee2da3ca3430"
    },
    "llm_calls": 2,
    "turn": "4-deferred-steers"
@@ -2470,7 +2508,7 @@
   },
   {
    "file": {
-    "bytes": 445139,
+    "bytes": 445167,
     "lines": [
      {
       "len": 56,
@@ -2521,10 +2559,10 @@
       "sha": "13fc5bf5458bafb6"
      },
      {
-      "len": 132476,
+      "len": 132504,
       "record": "compaction_marker",
       "seq": 1,
-      "sha": "95817129d99badde"
+      "sha": "98f1e0619e8a2507"
      },
      {
       "len": 67,
@@ -2557,6 +2595,11 @@
         "sha": "8ae8d2541e71c396"
        }
       ],
+      "kept_tail_anchors": [
+       5,
+       6,
+       7
+      ],
       "model": "golden-model",
       "outcome": "summarised",
       "replaced_from_seq": 1,
@@ -2570,7 +2613,7 @@
       "unreducible": null
      }
     ],
-    "sha256": "cb0b49ed3ab7167989dc64988749dd8e7f2004014e07fd77118a53adf372cf76"
+    "sha256": "8d8ebf2fca2fc4c78037fdde5757a4ee88c251ff4c0292f32023c55cedf0dbff"
    },
    "llm_calls": 2,
    "target_estimate": 82627,

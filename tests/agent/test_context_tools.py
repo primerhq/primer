@@ -126,7 +126,7 @@ def _guard_with_history(history=None) -> SoftCompactionGuard:
     history = history if history is not None else _block_history()
     edits: list = []
 
-    async def persist(edit):
+    async def persist(edit, tokens_before, tokens_after):
         edits.append(edit)
         return edit
 
