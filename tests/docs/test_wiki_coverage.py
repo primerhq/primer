@@ -27,6 +27,7 @@ from typing import Any
 
 import jsonschema
 
+from primer.agent.context_tools import CTX_TOOL_NAMES
 from primer.knowledge.wiki.build import unresolved_links, wiki_links
 from primer.knowledge.wiki.pages import WikiPage, parse_page_source
 from primer.knowledge.wiki.reference import reference_path
@@ -232,7 +233,10 @@ def _unknown_names() -> list[str]:
     # carry a "toolset_id" that is data (a python toolset being created), not
     # a reference
     toolset_ids = {obj["toolset_id"] for _path, kind, obj in _call_objects() if kind == "call"}
-    unknown = [name for name in sorted(names) if not _known_scoped_id(name)]
+    # the context-edit tools (compaction controls) answer to these scoped ids on every call of a
+    # soft-compaction agent, but they are runtime tools, not catalogue entries (no toolset, no
+    # reference page), so the pages may name them
+    unknown = [name for name in sorted(names) if not _known_scoped_id(name) and name not in CTX_TOOL_NAMES]
     unknown += [toolset_id for toolset_id in sorted(toolset_ids) if toolset_id not in known_toolsets]
     return unknown
 
