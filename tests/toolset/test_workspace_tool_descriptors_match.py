@@ -85,11 +85,14 @@ async def system(fake_storage_provider):
 async def test_the_reset_tool_names_every_type_it_answers(system) -> None:
     toolset, _ = system
     description = {tool.id: tool async for tool in toolset.list_tools()}["reset_prime_instructions"].description
+    errors = description.split("Errors:", 1)[1]
 
-    for answer in ("type=forbidden", "type=not-found", "type=unavailable", "type=conflict", "type=bad-request"):
-        assert answer in description, answer
-    assert "refuses" in description.split("type=conflict", 1)[0].rsplit(";", 1)[-1], "the conflict is a workspace the deployment refuses"
-    assert "directory" in description.split("type=bad-request", 1)[0].rsplit(";", 1)[-1], "the bad request is a directory named agents.md"
+    for answer in ("forbidden", "not-found", "unavailable", "conflict", "bad-request"):
+        assert f"{answer} means" in errors, answer
+    conflict = errors.split("conflict means", 1)[1].split(";", 1)[0]
+    bad_request = errors.split("bad-request means", 1)[1].split(";", 1)[0]
+    assert "refuses" in conflict, "the conflict is a workspace the deployment refuses"
+    assert "directory" in bad_request, "the bad request is a directory named agents.md"
 
 
 async def test_a_workspace_the_deployment_refuses_is_a_conflict(system) -> None:

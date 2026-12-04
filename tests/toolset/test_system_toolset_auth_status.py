@@ -166,7 +166,7 @@ async def test_describe_tool_names_the_sign_in_as_the_other_tools_do() -> None:
     assert result.is_error and answer == {"type": "sign-in-required", "message": "the MCP server kb needs an operator to reconnect it"}
     assert listed.is_error and listed_answer == answer
     tools = {tool.id: tool async for tool in system.list_tools()}
-    assert "``type=sign-in-required``" in tools["describe_tool"].description
+    assert "type=sign-in-required" in tools["describe_tool"].description
 
 
 async def test_the_descriptor(world) -> None:

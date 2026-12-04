@@ -360,7 +360,7 @@ async def test_its_description_says_a_described_tool_may_still_be_refused_and_th
     above the run's role is described all the same, then refused by ``call_tool`` as ``forbidden``."""
     text = (await _tool(system_toolset, "describe_tool")).description
 
-    assert "``required_role``" in text and "``type=forbidden``" in text and "does not mean this run may call it" in text
+    assert "does not mean the run may call it" in text and "type=forbidden" in text
     assert "``reference``" in text and "may be absent" in text
 
 
@@ -387,7 +387,9 @@ async def test_it_works_without_a_run_context(system_toolset):
 
 
 async def test_its_own_examples_describe_real_tools(system_toolset):
-    """The examples in its description are calls to itself that work."""
+    """The examples in its description are calls to itself that work, unless they document a refusal (the registry docs carry an error example each)."""
     for example in (await _tool(system_toolset, "describe_tool")).examples:
+        if (example.returns or "").startswith("error"):
+            continue
         r = await system_toolset.call(tool_name="describe_tool", ctx=_ctx(), arguments=example.args)
         assert not r.is_error, (example.args, r.output)

@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
-from primer.model.chat import Tool, ToolCallResult, ToolExample
+from primer.model.chat import Tool, ToolCallResult
 from primer.model.except_ import NotFoundError, PrimerError
 from primer.model.yield_ import ToolContext
 from primer.toolset._describe import make_tool
@@ -147,23 +147,7 @@ def _wiki_read_tool(
         make_tool(
             id="wiki_read",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose="Read one page of the platform wiki by path.",
-            when=(
-                "Use when you need a wiki page's text: the table of contents "
-                "(an empty path), a guide, a section index or a tool's "
-                "reference page. The path is a slug path; spaces, leading or "
-                "trailing slashes, a trailing .md and a #anchor are stripped. "
-                "Returns the page's path, title, summary, kind, body and its "
-                "children (each path, title, summary); a missing path is "
-                "``type=not-found`` and names the siblings."
-            ),
             args_schema=_WikiReadArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={"path": "start-here/calling-tools"},
-                    returns="``{path, title, summary, kind, body, children}``",
-                )
-            ],
             required_role="user",
         ),
         _handler,
@@ -237,24 +221,7 @@ def _wiki_search_tool(
         make_tool(
             id="wiki_search",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose="Search the platform wiki.",
-            when=(
-                "Use when you need to find a wiki page by its content (auto, "
-                "fulltext or semantic) or an exact substring (literal), "
-                "optionally restricted to a path prefix. Only the system "
-                "collection is searched; the live map under this-install/ is "
-                "excluded by default and included only when path_prefix is "
-                "'this-install' (or a path under this-install/). Returns hits "
-                "with path, excerpt and score, the mode used, and any search "
-                "errors."
-            ),
             args_schema=_WikiSearchArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={"query": "call_tool", "mode": "fulltext"},
-                    returns="``{hits: [{path, excerpt, score}], truncated, mode_used}``",
-                )
-            ],
             required_role="user",
         ),
         _handler,
