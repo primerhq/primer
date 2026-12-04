@@ -26,6 +26,7 @@ from primer.model.except_ import ConfigError
 from primer.model.workspace import (
     LocalTemplateConfig,
     LocalWorkspaceConfig,
+    Workspace as WorkspaceRow,
     WorkspaceProvider,
     WorkspaceProviderType,
     WorkspaceTemplate,
@@ -122,3 +123,26 @@ async def test_a_reattach_with_the_owner_grant_revoked_fails_closed_naming_the_s
         await WorkspaceRegistry(
             fake_storage_provider, secret_provider=_SecretProvider(set())
         ).get_workspace(ws_id)
+
+
+async def test_a_legacy_row_without_a_recorded_owner_says_so_and_fails_closed(
+    fake_storage_provider, tmp_path: Path
+) -> None:
+    # A legacy row whose access block recorded no owner has no one to
+    # re-share with: the fail-closed status must say the workspace has no
+    # recorded owner (fix round 2, M-R2), naming the secret, never the value.
+    ws_id = await _created(fake_storage_provider, tmp_path, {"owner-1"})
+    storage = fake_storage_provider.get_storage(WorkspaceRow)
+    row = await storage.get(ws_id)
+    await storage.update(row.model_copy(update={"access": Access()}))
+
+    with pytest.raises(ConfigError) as caught:
+        await WorkspaceRegistry(
+            fake_storage_provider, secret_provider=_SecretProvider(set())
+        ).get_workspace(ws_id)
+
+    message = str(caught.value)
+    assert "DEPLOY_KEY" in message
+    assert "no recorded owner" in message
+    assert "workspace owner" not in message
+    assert VALUE not in message

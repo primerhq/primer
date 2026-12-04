@@ -312,12 +312,21 @@ class WorkspaceRegistry(BusInvalidated):
             except ConfigError as exc:
                 # Fail closed with a status that names the secret (never the
                 # value): re-share the secret with the owner or edit the
-                # template.
-                raise ConfigError(
-                    "workspace env: the workspace owner may no longer use a "
-                    "secret its environment names; re-share it with the owner "
-                    f"or remove it from the template ({exc.message})"
-                ) from exc
+                # template. A legacy row with no recorded owner has no one to
+                # re-share with, so the status says so instead of presuming
+                # an owner (fix round 2, M-R2).
+                if owner_id is None:
+                    detail = (
+                        "workspace env: the workspace has no recorded owner, "
+                        f"so its secret cannot be resolved ({exc.message})"
+                    )
+                else:
+                    detail = (
+                        "workspace env: the workspace owner may no longer use a "
+                        "secret its environment names; re-share it with the owner "
+                        f"or remove it from the template ({exc.message})"
+                    )
+                raise ConfigError(detail) from exc
         ws = await backend.get(workspace_id, template=template)
         if ws is None:
             raise NotFoundError(
