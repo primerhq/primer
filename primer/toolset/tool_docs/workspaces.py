@@ -937,26 +937,26 @@ DOCS: dict[str, ToolDoc] = {
     ),
     "create_workspace": ToolDoc(
         purpose=(
-            "Materialise a new Workspace from a template: the backend builds the live instance and the row is persisted with a "
-            "create-time template snapshot."
+            "Materialise a new Workspace from a template: the backend builds the live instance and the row is persisted."
         ),
         when=(
             "Use when you need a live sandbox from an existing template; not for defining the recipe (use "
             "``create_workspace_template``). The row starts ``phase=pending`` and is usable at once; the health probe turns it "
-            "``running`` at its first good probe (about 30 seconds later), ``failed`` after three missed. Needs read access on the "
-            "template; you become its owner, private until shared. ``overrides`` layer env vars / files / init commands on top of the "
+            "``running`` at its first good probe and ``failed`` after three missed. Needs read access on the "
+            "template; you become its owner. ``overrides`` layer env vars / files / init commands on top of the "
             "template. ``overrides.resources`` sizes THIS workspace instead of the template: ``cpu_cores`` and ``memory_bytes`` on "
             f"Kubernetes and Docker, ``disk_bytes`` on Kubernetes only; a Local workspace takes none and Docker refuses "
             "``disk_bytes``: the refusal answers ``type=validation-error``, naming ``overrides.resources.<field>``, and nothing is "
-            f"created. A size is a positive number: at most {MAX_WORKSPACE_CPU_CORES} CPU cores, {MAX_WORKSPACE_MEMORY_BYTES // _TIB} "
+            f"created. A size is positive: at most {MAX_WORKSPACE_CPU_CORES} CPU cores, {MAX_WORKSPACE_MEMORY_BYTES // _TIB} "
             f"TiB of memory and {MAX_WORKSPACE_DISK_BYTES // _TIB} TiB of disk. On Kubernetes ``overrides.env`` reaches the pod itself. "
             + _ENV_NAME_RULE
             + f" Docker runs the template's ``backend.image`` (``{DOCKER_RUNTIME_IMAGE}`` when the template names none); if the runtime "
             "does not answer within 30 seconds the create fails (``type=backend-error``, REST 503) with a message that names the "
             "image, and nothing is left behind. A custom image must contain the runtime: build it "
-            f"FROM ``{DOCKER_RUNTIME_IMAGE}``."
+            f"FROM ``{DOCKER_RUNTIME_IMAGE}``. A template on a Kubernetes provider with ``variant: agent_sandbox`` is "
+            "refused (``type=not-implemented``, REST 501); nothing is created."
         ),
-        returns="the stored Workspace row (``phase=pending`` at first; the caller is stamped owner).",
+        returns="the stored Workspace row (``phase=pending`` at first).",
         errors=(
             ToolErrorDoc(
                 type="validation-error",

@@ -113,7 +113,7 @@ DOCS: dict[str, ToolDoc] = {
             "run finishes) and the hold bounded to 1-600 s (default 60); "
             "``{kind:'channel', provider_id, channel_id?, interactive?}`` "
             "binding an existing channel, ``interactive`` default on. The "
-            "save records the caller as the trigger's owner, and a run the "
+            "save records you as the trigger's ``owner``, and a run the "
             "trigger starts is ranked no higher than the caller."
         ),
         returns="the created Trigger row.",
@@ -181,11 +181,12 @@ DOCS: dict[str, ToolDoc] = {
             "or config. Changing ``config.kind`` is refused - delete and "
             "recreate to switch kinds. For subscription fields use "
             "``update_subscription`` instead. Needs full access to the "
-            "trigger: read-only access refuses the write, and a trigger the "
-            "caller cannot read answers as one that does not exist. A "
-            "trigger with a subscription that reaches a workspace the "
-            "caller holds no full access to answers the same way. Whoever "
-            "saves a trigger becomes the owner its fires run as."
+            "trigger: read access answers ``type=forbidden`` and nothing "
+            "changes; a trigger you cannot read answers "
+            "``type=trigger_not_found``. A trigger with a subscription that "
+            "reaches a workspace the caller holds no full access to answers "
+            "the same way. Whoever saves a trigger becomes the owner its "
+            "fires run as."
         ),
         returns="the updated Trigger row.",
         errors=(
@@ -241,8 +242,9 @@ DOCS: dict[str, ToolDoc] = {
             "Use when permanently removing a trigger; this also deletes "
             "every subscription bound to it. To remove one subscription only, "
             "use ``delete_subscription``. Only the trigger's owners (or an "
-            "admin) may delete it; anyone else gets a refusal and nothing is "
-            "deleted."
+            "admin) may delete it; anyone else with access gets "
+            "``type=forbidden`` and nothing is deleted; a trigger you cannot "
+            "read answers ``type=trigger_not_found``."
         ),
         returns="``{ok: true}``.",
         errors=(
@@ -280,11 +282,11 @@ DOCS: dict[str, ToolDoc] = {
         when=(
             "Use when you need to fire a trigger immediately, bypassing the "
             "scheduler, e.g. to test dispatch; the console's Fire now button "
-            "does the same. Needs full access to the trigger: read-only "
-            "access refuses the fire, and an unreadable trigger answers as "
-            "one that does not exist. A disabled trigger skips everything "
-            "and fires nothing. The fire runs as the trigger's and its "
-            "subscriptions' owners."
+            "does the same. Needs full access to the trigger: read access "
+            "answers ``type=forbidden`` and nothing fires; a trigger you "
+            "cannot read answers ``type=trigger_not_found``. A disabled "
+            "trigger skips everything and fires nothing. The fire runs as "
+            "the trigger's and its subscriptions' owners."
         ),
         returns=(
             "{skipped, fire_id, results}: one result per enabled subscription "

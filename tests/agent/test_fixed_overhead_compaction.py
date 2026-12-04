@@ -557,15 +557,16 @@ class TestTheExecutor:
             llm = g.ScriptedLLM()
             llm.session_id = session.session_id
             try:
-                # 8,192-token window: budget 4,096, trigger 3,686; the real fixed part is about 3,100 tokens, so a
-                # 600-token message puts the prompt between them and the trigger cannot be reached
+                # 11,000-token window: budget 5,500, trigger 4,950; the real fixed part is about 4,370 tokens (the
+                # registry docs grew the workspace tools' descriptions), so a 600-token message puts the prompt
+                # between them and the trigger cannot be reached
                 await g.append_messages(workspace, session, g.user_message("p" * 2_400), g.assistant_message("ok"))
                 notes_per_turn, calls = [], 0
                 for turn in range(3):
                     await g.append_messages(workspace, session, g.user_message(f"Q{turn}"))
                     llm.extend([g.Events(g.text_events(f"done {turn}"))])
                     events: list = []
-                    await g.run_turn(session, llm, llm_model=_model(8_192), collect=events)
+                    await g.run_turn(session, llm, llm_model=_model(11_000), collect=events)
                     notes = [e for e in events if isinstance(e, ExtendedEvent) and isinstance(e.extended, _CompactionNote)]
                     notes_per_turn.append([(n.extended.outcome, n.extended.reason) for n in notes])
                     for n in notes:  # what the dispatch path does with it
