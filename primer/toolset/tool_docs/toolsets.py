@@ -106,8 +106,7 @@ DOCS: dict[str, ToolDoc] = {
             "admin): a stranger answers type=not-found, a lower level "
             "type=forbidden. The body rev, when given, must equal the "
             "current one or the change is refused type=conflict (a stale "
-            "editor); a row a harness installed answers type=conflict "
-            "(harness_managed): share the harness instead."
+            "editor)."
         ),
         returns="the new sharing view (the same shape get_access answers).",
         errors=(
@@ -115,7 +114,7 @@ DOCS: dict[str, ToolDoc] = {
             ToolErrorDoc(type="forbidden", meaning="you hold below owner access on the toolset"),
             ToolErrorDoc(
                 type="conflict",
-                meaning="the rev is stale, or the row is harness-managed (share the harness instead)",
+                meaning="the rev is stale",
             ),
             ToolErrorDoc(
                 type="validation-error",

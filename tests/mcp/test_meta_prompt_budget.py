@@ -29,10 +29,11 @@ from primer.toolset.tool_catalog import collect_tool_entries
 # Pinned at implementation (head of feat/tools-universal-m5):
 # measured meta_bytes = 1316, kit_bytes = 6447.
 # Re-pinned at batch 7 (the three core-kit system tools and the three MCP
-# meta tools moved to their registry docs): measured meta_bytes = 5794,
-# kit_bytes = 8231.
-META_BUDGET = 7168  # ceil(5794 * 1.2 / 256) * 256
-KIT_BUDGET = 9984  # ceil(8231 * 1.2 / 256) * 256
+# meta tools moved to their registry docs), then at the batch 7 fix round
+# (the review trims and the tool-call-error/invalid_cursor error lines):
+# measured meta_bytes = 5729, kit_bytes = 8313.
+META_BUDGET = 6912  # ceil(5729 * 1.2 / 256) * 256
+KIT_BUDGET = 9984  # ceil(8313 * 1.2 / 256) * 256
 KIT_FLOOR = 2048
 META_TOOL_NAMES = ("list_tools", "find_tools", "call_tool")
 

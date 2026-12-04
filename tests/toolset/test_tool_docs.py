@@ -56,7 +56,7 @@ KNOWN_ERROR_TYPES = frozenset({
     "not-implemented",
     "approval-required",
     "hop-limit",
-    "rate-limited",
+    "tool-call-error",
     "route-tool-app-unavailable",
     "route-tool-recursion",
     "route-tool-invalid-path-argument",
@@ -85,6 +85,7 @@ META_ERROR_TYPES = KNOWN_ERROR_TYPES | frozenset({
     "access_denied",
     "invalid_arguments",
     "tool_failed",
+    "invalid_cursor",
 })
 
 # An error example's ``returns`` starts with ``error <type>:``.

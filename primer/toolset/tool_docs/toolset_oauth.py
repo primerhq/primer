@@ -119,7 +119,7 @@ DOCS: dict[str, ToolDoc] = {
             ),
             ToolExample(
                 args={"toolset_id": "github-mcp", "code": "ac-123", "state": "st-wrong"},
-                returns="error bad-request: the sign-in of the MCP toolset 'github-mcp' did not complete: invalid_state",
+                returns="error bad-request: the sign-in of the MCP toolset github-mcp did not complete: invalid_state",
             ),
         ),
     ),
