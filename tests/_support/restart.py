@@ -1,9 +1,10 @@
 """Restart the live e2e server in place (same data dir + Postgres schema).
 
 Mirrors the launch in scripts/e2e/bringup.sh: it kills the pid recorded in
-tests/.e2e/server.pid and relaunches `uv run primer api --config <config>`,
-then polls /v1/health. Used by the persistence (FND-08) and vector-backfill
-(KNW-09) tests. Skips cleanly when not running under bringup.
+tests/.e2e/server.pid and relaunches `uv run primer api --config <config>` with the server
+env bringup persisted in tests/.e2e/server.env (fix round 5), then polls /v1/health. Used by
+the persistence (FND-08) and vector-backfill (KNW-09) tests. Skips cleanly when not running
+under bringup.
 """
 from __future__ import annotations
 
@@ -20,6 +21,22 @@ _E2E_DIR = _REPO / "tests" / ".e2e"
 _PID_FILE = _E2E_DIR / "server.pid"
 _CONFIG = _E2E_DIR / "config.yaml"
 _STDOUT = _E2E_DIR / "server.stdout"
+_SERVER_ENV = _E2E_DIR / "server.env"
+
+
+def _server_env() -> dict[str, str]:
+    """The environment bringup.sh launched the server with (fix round 5): the relaunch reuses
+    it, so a PRIMER_* variable (e.g. PRIMER_GIT_ALLOW_LOCAL_URLS) is never dropped between
+    restarts - dropping it bricked the restarted server's boot on a stored local-url
+    collection. The file holds KEY=VALUE lines for the PRIMER_* variables the bringup shell
+    saw, with the launch's inline values last (they win)."""
+    env = dict(os.environ)
+    if _SERVER_ENV.exists():
+        for line in _SERVER_ENV.read_text().splitlines():
+            key, sep, value = line.partition("=")
+            if sep and key:
+                env[key] = value
+    return env
 
 
 def under_bringup() -> bool:
@@ -51,6 +68,7 @@ def restart_server(base_url: str, *, timeout: float = 60.0) -> None:
             stdout=out,
             stderr=subprocess.STDOUT,
             cwd=str(_REPO),
+            env=_server_env(),
         )
     _PID_FILE.write_text(str(proc.pid), encoding="utf-8")
 
