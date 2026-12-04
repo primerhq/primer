@@ -36,10 +36,13 @@ def test_trigger_ratio_bounds(bad):
 def test_must_be_below_the_default_hard_trigger():
     # compaction_trigger_ratio unset: the effective hard trigger is the
     # runtime default (0.9), so a soft trigger of 0.9 is refused and the
-    # error names both values.
+    # error names both values, in the order the validator writes them.
     with pytest.raises(ValidationError) as exc:
         _agent(soft_compaction={"trigger_ratio": 0.9})
-    assert str(exc.value).count("(0.9)") == 2
+    assert (
+        "soft_compaction.trigger_ratio (0.9) must be below the hard trigger (0.9)"
+        in str(exc.value)
+    )
 
 
 def test_must_be_below_an_explicit_hard_trigger():
