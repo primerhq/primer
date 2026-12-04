@@ -61,6 +61,7 @@ def test_a_new_agent_with_only_the_required_fields_posts_this_body(ctx):
         "id": "refund-triage", "description": "Triages refunds", "model": {"profile_id": "fast"}, "tools": [],
         "system_prompt": [], "compaction_prompt": [], "compaction_tool_access": False,
         "compaction_trigger_ratio": None, "compaction_prune_per_output_tokens": None, "compaction_prune_total_threshold": None,
+        "soft_compaction": None,
         "allow_external_tools": False,
         "use_workspace_instructions": True, "tts_voice": None, "max_tool_turns": 50, "reasoning_only_retries": 2, "max_turn_seconds": None,
         "turn_continuation_steps": 0,
@@ -90,6 +91,7 @@ def test_saving_an_agent_with_default_values_sends_them_back(ctx):
         "id": "plain", "description": "Plain", "model": {"profile_id": "fast"}, "default_priority": 0, "tools": [], "system_prompt": [],
         "compaction_prompt": [], "compaction_tool_access": False,
         "compaction_trigger_ratio": None, "compaction_prune_per_output_tokens": None, "compaction_prune_total_threshold": None,
+        "soft_compaction": None,
         "allow_external_tools": False, "use_workspace_instructions": True,
         "tts_voice": None, "max_tool_turns": 50, "max_output_tokens": None, "response_format": None, "reasoning_only_retries": 2, "max_turn_seconds": None,
         "turn_continuation_steps": 0,
@@ -220,6 +222,8 @@ def test_a_new_agent_with_every_field_set_through_the_new_controls_posts_this_bo
     type_into(ctx, "agent-compaction-trigger-ratio", "0.4")
     type_into(ctx, "agent-compaction-prune-per-output", "8000")
     type_into(ctx, "agent-compaction-prune-total", "30000")
+    click(ctx, "agent-soft-compaction")
+    type_into(ctx, "agent-soft-compaction-threshold", "30")
     type_into(ctx, "agent-system-prompt-editor", "You triage refunds.")
     click(ctx, "agent-system-prompt-add")
     type_into(ctx, "agent-system-prompt-editor", "Be brief.")
@@ -237,6 +241,7 @@ def test_a_new_agent_with_every_field_set_through_the_new_controls_posts_this_bo
         "tools": ["system__list_files", "web__search"], "system_prompt": ["You triage refunds.", "Be brief."],
         "compaction_prompt": ["Keep the cited sources."], "compaction_tool_access": True,
         "compaction_trigger_ratio": 0.4, "compaction_prune_per_output_tokens": 8000, "compaction_prune_total_threshold": 30000,
+        "soft_compaction": {"trigger_ratio": 0.3},
         "allow_external_tools": True,
         "use_workspace_instructions": False, "tts_voice": "alloy", "temperature": 0.7, "max_tool_turns": 25, "max_output_tokens": 4096,
         "reasoning_only_retries": 2, "max_turn_seconds": 7200, "turn_continuation_steps": 2,
@@ -580,3 +585,82 @@ def test_a_row_without_the_field_shows_it_on_and_saves_it_on(ctx):
     assert prop(ctx, "na-use-workspace-instructions", "aria-checked") is True
     click(ctx, "agent-form-submit")
     assert body(ctx)["use_workspace_instructions"] is True
+
+
+# ---- soft compaction (compaction controls Task 6) -----------------------------------------------------------------------------------------------
+# soft_compaction is the agent's opt-in to compacting its own history before the hard trigger. The form shows a switch beside the
+# compaction trigger ratio; on reveals a threshold in percent (80 percent is a ratio of 0.8) and saves {"soft_compaction":
+# {"trigger_ratio": 0.8}}, off saves null. Always sent: the switch's state is the stored state, and a PUT-replace save omitting it
+# would reset a set threshold to off. The below-the-hard-trigger half of the model's rule is the server's: its 422 lands on the
+# field through body.soft_compaction.trigger_ratio (test_agent_form_errors).
+
+
+def test_the_soft_compaction_switch_is_off_and_the_threshold_hidden_by_default(ctx):
+    mount(ctx)
+    assert prop(ctx, "agent-soft-compaction", "aria-checked") is False
+    assert ctx.eval('MR.find("agent-soft-compaction-threshold")') is None
+
+
+def test_turning_the_switch_on_reveals_the_threshold_prefilled_with_80(ctx):
+    mount(ctx)
+    click(ctx, "agent-soft-compaction")
+    assert prop(ctx, "agent-soft-compaction", "aria-checked") is True
+    assert prop(ctx, "agent-soft-compaction-threshold", "value") == "80"
+
+
+def test_an_agent_with_a_stored_soft_compaction_shows_the_switch_on_and_the_stored_percent(ctx):
+    mount(ctx, existing=FULL)
+    assert prop(ctx, "agent-soft-compaction", "aria-checked") is True
+    assert prop(ctx, "agent-soft-compaction-threshold", "value") == "20"
+
+
+def test_turning_the_switch_on_saves_the_threshold_as_a_ratio(ctx):
+    mount(ctx)
+    type_into(ctx, "agent-id", "refund-triage")
+    type_into(ctx, "agent-description", "Triages refunds")
+    click(ctx, "agent-soft-compaction")
+    click(ctx, "agent-form-submit")
+    assert body(ctx)["soft_compaction"] == {"trigger_ratio": 0.8}
+
+
+def test_a_typed_threshold_saves_the_typed_ratio(ctx):
+    mount(ctx)
+    type_into(ctx, "agent-id", "refund-triage")
+    type_into(ctx, "agent-description", "Triages refunds")
+    click(ctx, "agent-soft-compaction")
+    type_into(ctx, "agent-soft-compaction-threshold", "70")
+    click(ctx, "agent-form-submit")
+    assert body(ctx)["soft_compaction"] == {"trigger_ratio": 0.7}
+
+
+def test_leaving_the_switch_off_saves_null(ctx):
+    mount(ctx)
+    type_into(ctx, "agent-id", "refund-triage")
+    type_into(ctx, "agent-description", "Triages refunds")
+    click(ctx, "agent-form-submit")
+    assert body(ctx)["soft_compaction"] is None
+
+
+def test_turning_off_a_stored_soft_compaction_saves_null(ctx):
+    mount(ctx, existing=FULL)
+    click(ctx, "agent-soft-compaction")
+    click(ctx, "agent-form-submit")
+    assert body(ctx)["soft_compaction"] is None
+
+
+def test_a_stored_soft_compaction_goes_back_unchanged_on_an_unrelated_edit(ctx):
+    mount(ctx, existing=FULL)
+    type_into(ctx, "agent-temperature", "0.5")
+    click(ctx, "agent-form-submit")
+    assert body(ctx)["soft_compaction"] == {"trigger_ratio": 0.2}
+
+
+def test_an_on_switch_with_a_cleared_threshold_sends_nothing_and_says_so(ctx):
+    mount(ctx)
+    type_into(ctx, "agent-id", "refund-triage")
+    type_into(ctx, "agent-description", "Triages refunds")
+    click(ctx, "agent-soft-compaction")
+    type_into(ctx, "agent-soft-compaction-threshold", "")
+    click(ctx, "agent-form-submit")
+    assert calls(ctx) == []
+    assert prop(ctx, "field:Soft threshold", "data-error"), "the required message sits under the field"
