@@ -335,7 +335,10 @@ def largest(view: Sequence[AnchoredMessage], k: int = 10) -> list[tuple[int, int
         else:
             label = "text"
         entries.append((am.anchor, tokens, label))
-    entries.sort(key=lambda e: (-e[1], e[0]))
+    # stable sort on the size alone: ties keep view order (a replace summary
+    # holds the largest anchor yet sits where the first hidden message was,
+    # so the anchor number does not order a tie)
+    entries.sort(key=lambda e: -e[1])
     return entries[:k]
 
 
