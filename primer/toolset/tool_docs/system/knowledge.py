@@ -1,6 +1,6 @@
 """The docs for the ``system`` toolset's knowledge area (batch 6).
 
-Eighteen tools: the collection and document rows of the generic CRUD
+Twenty tools: the collection and document rows of the generic CRUD
 factory (``primer/toolset/_system_crud.py``'s ``_crud_tools_for``, wired
 with the collection access rules of
 ``primer/toolset/_collection_access.py``) and the curated document tools
@@ -10,7 +10,10 @@ written from the handler: the returns and the error types are what the
 handler really answers. A collection the caller holds no level on
 answers exactly like a missing one (``not-found``); a level below the
 one the call needs answers ``forbidden``; a write on a system-owned
-collection is refused whoever asks. ``get_document_content`` (the line-window content door) is documented by batch 1.
+collection is refused whoever asks. ``get_document_content`` (the line-window content door) is documented by
+batch 1. The two git collection tools (``sync_collection`` and ``push_collection``, built by
+``_collection_extras``) follow: ``bad-request`` for a missing or invalid git source, ``conflict``
+for the per-collection sync lock and a non-fast-forward push.
 """
 
 from __future__ import annotations
@@ -1111,6 +1114,145 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={"collection_id": "kb-1", "path": ""},
                 returns="error validation-error: path: input should have at least 1 character",
+            ),
+        ),
+    ),
+    "sync_collection": ToolDoc(
+        purpose=(
+            "Sync a git-backed collection from its source repository now: clone "
+            "or fetch the configured branch and make the collection's documents "
+            "equal the repository tree."
+        ),
+        when=(
+            "Use when the user asks to refresh, fetch, pull, or update a "
+            "git-backed collection's documents from its repository, or right "
+            "after the remote repository changed. To send the collection's "
+            "local edits back to the repository, use push_collection instead."
+        ),
+        returns=(
+            "`{report, collection}`: the report is `{commit, created, "
+            "updated, deleted, skipped}` (the synced commit sha and the "
+            "document paths per outcome); the collection is the row after "
+            "the sync, with its fresh source state."
+        ),
+        errors=(
+            ToolErrorDoc(
+                type="validation-error",
+                meaning="the collection_id argument is missing or empty",
+            ),
+            ToolErrorDoc(
+                type="not-found",
+                meaning="the collection does not exist or is not visible to the caller",
+            ),
+            ToolErrorDoc(
+                type="forbidden",
+                meaning="the caller lacks full access to the collection",
+            ),
+            ToolErrorDoc(
+                type="bad-request",
+                meaning=(
+                    "the collection has no git source, the source's secret "
+                    "cannot be resolved (not found, or no secret provider is "
+                    "configured), or the repository tree cannot be applied"
+                ),
+            ),
+            ToolErrorDoc(
+                type="conflict",
+                meaning=(
+                    "a sync of this collection is already running: the "
+                    "per-collection sync lock is held"
+                ),
+            ),
+            ToolErrorDoc(
+                type="tool-error",
+                meaning=(
+                    "a git or backend failure while fetching or applying the "
+                    "tree that the handler could not classify more precisely; "
+                    "the failure is recorded on the collection's source state "
+                    "(status=error)"
+                ),
+            ),
+        ),
+        examples=(
+            ToolExample(
+                args={"collection_id": "kb-runbooks"},
+                returns=(
+                    '{"report":{"commit":"9f31c2ab","created":[],"updated":["runbooks/backup.md"],'
+                    '"deleted":[],"skipped":[]},"collection":{"source":{"state":{"status":"idle"}}}}'
+                ),
+            ),
+            ToolExample(
+                args={"collection_id": "kb-plain"},
+                returns="error bad-request: collection 'kb-plain' has no git source to sync",
+            ),
+        ),
+    ),
+    "push_collection": ToolDoc(
+        purpose=(
+            "Push a writable git-backed collection's local document changes "
+            "back to its source: one commit of the pending documents, then a "
+            "direct commit to the branch or a pull request against it."
+        ),
+        when=(
+            "Use when the user asks to push, publish, or send a writable "
+            "git-backed collection's local edits to its repository. To fetch "
+            "the repository's new contents instead, use sync_collection."
+        ),
+        returns=(
+            "`{commit, branch, pr, manual}`: the sha that landed (null when "
+            "there was nothing to push), the head branch for a pull request, "
+            "the opened request (null on a direct commit), or the manual "
+            "note for the forges this release does not open requests through."
+        ),
+        errors=(
+            ToolErrorDoc(
+                type="validation-error",
+                meaning="the collection_id argument is missing or empty",
+            ),
+            ToolErrorDoc(
+                type="not-found",
+                meaning="the collection does not exist or is not visible to the caller",
+            ),
+            ToolErrorDoc(
+                type="forbidden",
+                meaning=(
+                    "the caller lacks full access, or the collection is a "
+                    "read-only git mirror"
+                ),
+            ),
+            ToolErrorDoc(
+                type="bad-request",
+                meaning=(
+                    "the collection has no git source, the source is not "
+                    "writable, or the source's secret cannot be resolved "
+                    "(not found, or no secret provider is configured)"
+                ),
+            ),
+            ToolErrorDoc(
+                type="conflict",
+                meaning=(
+                    "a sync or push is already running, the collection has "
+                    "no synced cache yet, or the remote branch moved since "
+                    "the last sync (sync first; a push never forces)"
+                ),
+            ),
+            ToolErrorDoc(
+                type="tool-error",
+                meaning=(
+                    "a git or backend failure while committing or pushing "
+                    "that the handler could not classify more precisely"
+                ),
+            ),
+        ),
+        examples=(
+            ToolExample(
+                args={"collection_id": "kb-runbooks", "message": "docs: add backup runbook"},
+                # a direct push: the code only sets branch in pull_request mode
+                returns='{"commit":"4c8e0d1f","branch":null,"pr":null,"manual":null}',
+            ),
+            ToolExample(
+                args={"collection_id": "kb-mirror"},
+                returns="error forbidden: this collection mirrors a git repository and is read-only",
             ),
         ),
     ),
