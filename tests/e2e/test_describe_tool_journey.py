@@ -72,5 +72,6 @@ async def test_describe_tool_reports_the_live_gate_and_the_right_door(authed_cli
     assert gated["reference"] == "reference/tools/misc/uuid_v4"
 
     assert direct["scoped_id"] == "workspace__read" and direct["required_role"] == "user" and direct["needs_workspace"] is True
-    assert direct["call"] == {"via": "direct", "example": {"name": "workspace__read", "arguments": {"path": "README.md"}}}
+    # the echo is the registry doc's FIRST example (describe_tool's contract), which the tool docs carry as a windowed read
+    assert direct["call"] == {"via": "direct", "example": {"name": "workspace__read", "arguments": {"path": "src/main.py", "offset": 0, "limit": 5}}}
     assert set(direct) == set(gated), "both answers have the same keys"

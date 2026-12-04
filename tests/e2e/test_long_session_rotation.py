@@ -95,6 +95,7 @@ async def test_a_long_session_rotates_and_every_reader_agrees(client: httpx.Asyn
     scenario = f"scripted:long-session-{unique_suffix}"
     agent = await make_scripted_agent(
         client, registry, base_url, suffix=unique_suffix, scenario=scenario,
+        context_length=11_000,  # the 8,192 default's budget (4,096) sat under the ~4,370-token fixed part, so every turn skipped as fixed_over_budget
         rules=[Rule(when_last_user_contains=f"turn-{n:02d}", emit_text=_answer(n)) for n in range(TURNS)],
     )
     workspace_id = await make_local_workspace(client, suffix=unique_suffix, root=tmp_path)
