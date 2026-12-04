@@ -24,7 +24,7 @@ from primer.knowledge.wiki.pages import WikiPage, WikiSourceError
 from primer.model.chat import Tool, ToolExample
 from tests.knowledge.wiki._entries import entry_from_tool, make_entry, real_entries
 
-DATETIME = make_entry("misc", "get_datetime", purpose="Return the time.")
+DATETIME = make_entry("fixture", "get_datetime", purpose="Return the time.")
 
 
 def _page(title: str, summary: str, body: str = "", **front: object) -> str:
@@ -46,7 +46,7 @@ def _wiki(root: Path) -> Path:
         "start-here/index.md": _page("Start here", "Read these first.", order=1),
         "start-here/calling-tools.md": _page(
             "Calling tools", "How call_tool works.",
-            "See [get_datetime](reference/tools/misc/get_datetime).\n", order=2,
+            "See [get_datetime](reference/tools/fixture/get_datetime).\n", order=2,
         ),
         "start-here/reading-this-wiki.md": _page("Reading this wiki", "How the wiki is laid out.", order=1),
         "agents/index.md": _page("Agents", "What an agent is.", "Agents run sessions.\n", order=2),
@@ -248,40 +248,40 @@ def test_a_title_with_brackets_keeps_its_link_intact(tmp_path):
 
 def test_the_build_includes_the_reference_pages(tmp_path):
     build = build_wiki(_wiki(tmp_path), [DATETIME])
-    assert {"reference", "reference/tools", "reference/tools/misc", "reference/tools/misc/get_datetime"} <= set(build.pages)
-    assert build.pages["reference/tools/misc/get_datetime"].kind == "reference"
+    assert {"reference", "reference/tools", "reference/tools/fixture", "reference/tools/fixture/get_datetime"} <= set(build.pages)
+    assert build.pages["reference/tools/fixture/get_datetime"].kind == "reference"
 
 
 def test_used_in_links_back_to_the_feature_page(tmp_path):
     build = build_wiki(_wiki(tmp_path), [DATETIME])
-    body = build.pages["reference/tools/misc/get_datetime"].body
+    body = build.pages["reference/tools/fixture/get_datetime"].body
     assert body.endswith("## Used in\n\n- [start-here/calling-tools](start-here/calling-tools)\n")
 
 
 def test_a_tool_no_feature_page_links_is_not_yet_documented(tmp_path):
-    other = make_entry("misc", "echo")
+    other = make_entry("fixture", "echo")
     build = build_wiki(_wiki(tmp_path), [DATETIME, other])
-    assert build.pages["reference/tools/misc/echo"].body.endswith(
+    assert build.pages["reference/tools/fixture/echo"].body.endswith(
         "## Used in\n\n_(not yet documented in a feature page)_\n"
     )
 
 
 def test_only_guide_and_section_links_count_as_used_in(tmp_path):
     _tree(tmp_path, {
-        "index.md": _page("Wiki", "S.", "The intro links [echo](reference/tools/misc/echo).\n"),
-        "g.md": _page("G", "S.", "Docs [echo](reference/tools/misc/echo#top) and `[x](reference/tools/misc/echo)`.\n"),
+        "index.md": _page("Wiki", "S.", "The intro links [echo](reference/tools/fixture/echo).\n"),
+        "g.md": _page("G", "S.", "Docs [echo](reference/tools/fixture/echo#top) and `[x](reference/tools/fixture/echo)`.\n"),
     })
-    build = build_wiki(tmp_path, [make_entry("misc", "echo")])
-    assert build.pages["reference/tools/misc/echo"].body.endswith("## Used in\n\n- [g](g)\n")
+    build = build_wiki(tmp_path, [make_entry("fixture", "echo")])
+    assert build.pages["reference/tools/fixture/echo"].body.endswith("## Used in\n\n- [g](g)\n")
 
 
 def test_a_section_pages_own_links_count_as_used_in(tmp_path):
     _tree(tmp_path, {
         "index.md": _page("Wiki", "S."),
-        "s/index.md": _page("S", "S.", "See [echo](reference/tools/misc/echo).\n"),
+        "s/index.md": _page("S", "S.", "See [echo](reference/tools/fixture/echo).\n"),
     })
-    build = build_wiki(tmp_path, [make_entry("misc", "echo")])
-    assert build.pages["reference/tools/misc/echo"].body.endswith("## Used in\n\n- [s](s)\n")
+    build = build_wiki(tmp_path, [make_entry("fixture", "echo")])
+    assert build.pages["reference/tools/fixture/echo"].body.endswith("## Used in\n\n- [s](s)\n")
 
 
 # ---- unresolved links ---------------------------------------------------------------------
@@ -312,7 +312,7 @@ def test_unresolved_links_are_found_and_live_roots_allowed(tmp_path):
 def test_a_link_to_a_reference_page_resolves_only_when_the_tool_exists(tmp_path):
     _wiki(tmp_path)
     assert unresolved_links(build_wiki(tmp_path, []).pages) == [
-        ("start-here/calling-tools", "reference/tools/misc/get_datetime"),
+        ("start-here/calling-tools", "reference/tools/fixture/get_datetime"),
     ]
     assert unresolved_links(build_wiki(tmp_path, [DATETIME]).pages) == []
 
@@ -320,10 +320,10 @@ def test_a_link_to_a_reference_page_resolves_only_when_the_tool_exists(tmp_path)
 def test_related_entries_must_resolve_too(tmp_path):
     _tree(tmp_path, {
         "index.md": _page("Wiki", "S."),
-        "a.md": _page("A", "S.", related="[b, missing, reference/tools/misc/echo]"),
+        "a.md": _page("A", "S.", related="[b, missing, reference/tools/fixture/echo]"),
         "b.md": _page("B", "S."),
     })
-    build = build_wiki(tmp_path, [make_entry("misc", "echo")])
+    build = build_wiki(tmp_path, [make_entry("fixture", "echo")])
     assert unresolved_links(build.pages) == [("a", "missing")]
 
 
@@ -358,7 +358,7 @@ def test_the_build_logs_each_unresolved_link_and_does_not_raise(tmp_path, caplog
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING and r.name == "primer.knowledge.wiki.build"]
     assert len(warnings) == 1
     assert "start-here/calling-tools" in warnings[0].getMessage()
-    assert "reference/tools/misc/get_datetime" in warnings[0].getMessage()
+    assert "reference/tools/fixture/get_datetime" in warnings[0].getMessage()
     assert isinstance(build, WikiBuild)
 
 
@@ -369,7 +369,7 @@ def test_a_missing_source_folder_is_logged_and_the_build_holds_only_what_is_gene
     with caplog.at_level(logging.WARNING, logger="primer.knowledge.wiki.build"):
         build = build_wiki(tmp_path / "absent", [DATETIME])
     assert sorted(build.pages) == [
-        "index", "reference", "reference/tools", "reference/tools/misc", "reference/tools/misc/get_datetime",
+        "index", "reference", "reference/tools", "reference/tools/fixture", "reference/tools/fixture/get_datetime",
     ]
     assert not [p for p in build.pages.values() if p.kind in ("guide", "section")]
     warnings = [r for r in caplog.records if r.name == "primer.knowledge.wiki.build" and r.levelno == logging.WARNING]
@@ -450,16 +450,16 @@ def test_the_hash_changes_with_a_summary_an_order_or_a_title(tmp_path, path, tex
 def test_the_hash_changes_with_a_tool_the_wiki_documents(tmp_path):
     _wiki(tmp_path)
     base = build_wiki(tmp_path, [DATETIME]).content_hash
-    assert build_wiki(tmp_path, [make_entry("misc", "get_datetime", purpose="Return the clock.")]).content_hash != base
-    assert build_wiki(tmp_path, [make_entry("misc", "get_datetime", purpose="Return the time.", role="admin")]).content_hash != base
-    changed_example = make_entry("misc", "get_datetime", purpose="Return the time.", examples=[ToolExample(args={"tz": "UTC"})])
+    assert build_wiki(tmp_path, [make_entry("fixture", "get_datetime", purpose="Return the clock.")]).content_hash != base
+    assert build_wiki(tmp_path, [make_entry("fixture", "get_datetime", purpose="Return the time.", role="admin")]).content_hash != base
+    changed_example = make_entry("fixture", "get_datetime", purpose="Return the time.", examples=[ToolExample(args={"tz": "UTC"})])
     assert build_wiki(tmp_path, [changed_example]).content_hash != base
-    assert build_wiki(tmp_path, [DATETIME, make_entry("misc", "echo")]).content_hash != base
+    assert build_wiki(tmp_path, [DATETIME, make_entry("fixture", "echo")]).content_hash != base
 
 
 def test_the_hash_does_not_depend_on_the_order_of_the_entries(tmp_path):
     _wiki(tmp_path)
-    echo = make_entry("misc", "echo")
+    echo = make_entry("fixture", "echo")
     assert build_wiki(tmp_path, [DATETIME, echo]).content_hash == build_wiki(tmp_path, [echo, DATETIME]).content_hash
 
 
@@ -565,20 +565,20 @@ def _purpose_wiki(root: Path, purpose_map: str | None = None) -> Path:
 
 def _time_entry():
     return entry_from_tool(Tool(
-        id="get_datetime", toolset_id="misc", description="Return the current date and time.",
+        id="get_datetime", toolset_id="fixture", description="Return the current date and time.",
         args_schema={"type": "object"}, required_role="user", purpose="Return the current time.",
     ))
 
 
 def _echo_entry():
     return entry_from_tool(Tool(
-        id="echo", toolset_id="misc", description="Echo the input.",
+        id="echo", toolset_id="fixture", description="Echo the input.",
         args_schema={"type": "object"}, required_role="user", purpose="Echo the input back.",
     ))
 
 
 def _no_purpose_entry():
-    return entry_from_tool(Tool(id="none", toolset_id="misc", description="No purpose declared.", args_schema={"type": "object"}))
+    return entry_from_tool(Tool(id="none", toolset_id="fixture", description="No purpose declared.", args_schema={"type": "object"}))
 
 
 def test_the_built_purpose_map_carries_the_generated_rows_sorted(tmp_path):
@@ -592,8 +592,8 @@ def test_the_built_purpose_map_carries_the_generated_rows_sorted(tmp_path):
         "## Generated by purpose",
         "| I want to... | page |",
         "|---|---|",
-        "| Echo the input back. | reference/tools/misc/echo |",
-        "| Return the current time. | reference/tools/misc/get_datetime |",
+        "| Echo the input back. | reference/tools/fixture/echo |",
+        "| Return the current time. | reference/tools/fixture/get_datetime |",
     ]
     assert body.rstrip().endswith(_BY_PURPOSE_END)
     # the block is in the content hash; the source hash covers the hand-authored pages alone
@@ -640,6 +640,11 @@ def test_a_wiki_over_every_built_in_tool_has_no_unresolved_link_and_a_stable_has
     entries = real_entries()
     root = _wiki(tmp_path)
     linked = entries[:3]
+    # the shared tree's calling-tools page links the fixture tool, which is not among the real entries
+    (root / "start-here" / "calling-tools.md").write_text(
+        _page("Calling tools", "How call_tool works.", order=2),
+        encoding="utf-8",
+    )
     _tree(root, {"agents/tools.md": _page(
         "Tools", "All tools.",
         "".join(f"[{e.scoped_id}](reference/tools/{e.toolset_id}/{e.tool.id})\n" for e in linked),

@@ -43,6 +43,7 @@ from primer.model.principal import PrincipalRef
 from primer.model.yield_ import ToolContext
 from primer.toolset._describe import make_tool
 from primer.toolset.internal import InternalToolsetProvider
+from primer.toolset.tool_docs import doc_for
 
 
 logger = logging.getLogger(__name__)
@@ -1887,13 +1888,20 @@ def _compile_route_tool_blueprints(
                 if metadata.read_only is not None
                 else method in {"GET", "HEAD"}
             )
+            doc = doc_for(toolset_id, tool_id)
+            if doc is not None and (
+                metadata.purpose is not None or metadata.use_when is not None
+            ):
+                raise ConfigError(
+                    f"tool {toolset_id}__{tool_id}: has a registry doc and inline text; keep one"
+                )
             tool = make_tool(
                 id=tool_id,
                 toolset_id=toolset_id,
-                purpose=_purpose(route, metadata),
-                when=_use_when(route, metadata),
+                purpose=None if doc is not None else _purpose(route, metadata),
+                when=None if doc is not None else _use_when(route, metadata),
                 args_schema=args_schema,
-                examples=[],
+                examples=None,
                 yields=metadata.yields,
                 requires_workspace=metadata.requires_workspace,
                 required_role=_required_role(
@@ -2037,12 +2045,25 @@ def _generated_descriptor_fields(
     }
 
 
+def _registry_examples(toolset_id: str, tool_id: str) -> list:
+    """The registry doc's examples for a generated tool, or ``[]`` when it has none.
+
+    The blueprint stores the rendered description, so a documented tool's
+    structured examples must be re-derived from the same registry the
+    blueprint's build read them from (deterministic, module-level data).
+    """
+
+    doc = doc_for(toolset_id, tool_id)
+    return list(doc.examples) if doc is not None else []
+
+
 def _tool_from_blueprint(blueprint: _GeneratedRouteToolBlueprint) -> Tool:
     """Create the fresh mutable Tool owned by one application snapshot.
 
     The documentation fields (M3) and the approval-card fields (M4) are the descriptor's own: every value is
     derived from the blueprint by :func:`_generated_descriptor_fields`, so the round-trip check at the
-    cache holds.
+    cache holds. A tool documented in the registry carries the doc's examples, re-derived from the registry
+    (the blueprint stores the rendered description, and the doc is the one source of its examples).
     """
 
     return Tool(
@@ -2050,7 +2071,7 @@ def _tool_from_blueprint(blueprint: _GeneratedRouteToolBlueprint) -> Tool:
         toolset_id=blueprint.toolset_id,
         description=blueprint.description,
         args_schema=json.loads(blueprint.args_schema_encoded),
-        examples=[],
+        examples=_registry_examples(blueprint.toolset_id, blueprint.tool_id),
         yields=blueprint.yields,
         requires_workspace=blueprint.requires_workspace,
         required_role=blueprint.required_role,

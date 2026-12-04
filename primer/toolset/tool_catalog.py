@@ -38,7 +38,6 @@ from primer.agent.tool_schemas import LIST_TIMEOUT_S, WORKSPACE_TOOL_ARGS, WORKS
 from primer.int.toolset import ToolsetProvider
 from primer.model.chat import Tool
 from primer.model.except_ import AuthRequiredError, NotFoundError, PrimerError, ProviderError
-from primer.toolset._describe import render_description
 from primer.toolset.client import CLIENT_TOOLSET_ID, ClientToolsetProvider
 from primer.workspace.local import tools as _local_tools
 
@@ -92,23 +91,37 @@ class ToolEntry:
 def session_tool_descriptors() -> list[Tool]:
     """The seven session file tools as descriptors, sorted by id: bare ids, ``toolset_id="workspace"``, role user, workspace required.
 
-    Built from the same sources the tool manager reads when a session starts (the tool class's description and examples, its Stop and preview declarations, the argument
-    model's schema), so the catalog and the model read one description.
+    Built through the same registry lookup the tool manager uses when a session starts (``resolve_description``: the registry doc when the tool
+    has one, else the tool class's description and examples), with the same Stop and preview declarations and the argument model's schema, so the
+    catalog and the model read one description.
     """
-    return [
-        Tool(
-            id=cls.id,
+    from primer.toolset.tool_docs import resolve_description
+
+    out: list[Tool] = []
+    for cls in sorted(_SESSION_TOOL_CLASSES, key=lambda c: c.id):
+        args_schema = WORKSPACE_TOOL_ARGS[cls.id].model_json_schema()
+        description, examples = resolve_description(
             toolset_id=SESSION_TOOLSET_ID,
-            description=render_description(cls.description, cls.examples),
-            args_schema=WORKSPACE_TOOL_ARGS[cls.id].model_json_schema(),
-            examples=list(cls.examples),
-            requires_workspace=True,
-            required_role=_USER_ROLE,
-            interruptible=cls.interruptible,
-            preview_args=cls.preview_args,
+            tool_id=cls.id,
+            fallback_description=cls.description,
+            fallback_examples=cls.examples,
+            args_schema=args_schema,
+            scoped_id=f"{SESSION_TOOLSET_ID}__{cls.id}",
         )
-        for cls in sorted(_SESSION_TOOL_CLASSES, key=lambda c: c.id)
-    ]
+        out.append(
+            Tool(
+                id=cls.id,
+                toolset_id=SESSION_TOOLSET_ID,
+                description=description,
+                args_schema=args_schema,
+                examples=examples,
+                requires_workspace=True,
+                required_role=_USER_ROLE,
+                interruptible=cls.interruptible,
+                preview_args=cls.preview_args,
+            )
+        )
+    return out
 
 
 async def client_tool_descriptors() -> list[Tool]:

@@ -14,6 +14,7 @@ from jsonschema import Draft202012Validator
 
 from primer.common.preview_paths import missing_paths, path_syntax_error
 from primer.model.chat import Tool, ToolExample
+from primer.toolset.tool_docs import doc_for, render_doc, validated_examples
 
 
 def _compact(args: dict[str, Any]) -> str:
@@ -37,10 +38,10 @@ def make_tool(
     *,
     id: str,
     toolset_id: str,
-    purpose: str,
-    when: str,
     args_schema: dict[str, Any],
-    examples: list[ToolExample],
+    purpose: str | None = None,
+    when: str | None = None,
+    examples: list[ToolExample] | None = None,
     yields: bool = False,
     requires_workspace: bool = False,
     required_role: str | None = None,
@@ -54,6 +55,13 @@ def make_tool(
     ``purpose`` is one imperative sentence; ``when`` starts with "Use when".
     Each example's ``args`` is validated against ``args_schema`` (which must be
     a self-contained JSON Schema) and rejected on mismatch.
+
+    When the tool has a registry doc (``primer.toolset.tool_docs.doc_for``),
+    the doc is the one source: ``purpose``, ``when`` and ``examples`` must
+    stay ``None``, and the rendered doc becomes the description while the
+    doc's examples take the tool's examples (validated against the schema,
+    above). Passing both a doc and inline text is a ``ValueError``: one tool,
+    one description. Without a doc the inline path runs exactly as before.
 
     ``yields`` and ``requires_workspace`` are explicit capability flags that
     replace the previous source-introspection heuristics in
@@ -81,9 +89,21 @@ def make_tool(
     schema is a closed set are shown); ``()`` shows no value. Each path is checked against ``args_schema`` here, like the examples: a path
     that names nothing is a typo, and a typo hides more than its author meant.
     """
-    validator = Draft202012Validator(args_schema)
-    for ex in examples:
-        validator.validate(ex.args)
+    scoped_id = f"{toolset_id}__{id}"
+    doc = doc_for(toolset_id, id)
+    if doc is not None:
+        if purpose is not None or when is not None or examples is not None:
+            raise ValueError(f"tool {scoped_id}: has a registry doc and inline text; keep one")
+        description = render_doc(doc)
+        examples = validated_examples(doc, args_schema, scoped_id)
+    else:
+        if purpose is None or when is None:
+            raise ValueError(f"tool {scoped_id}: purpose and when are required (no registry doc)")
+        examples = examples or []
+        validator = Draft202012Validator(args_schema)
+        for ex in examples:
+            validator.validate(ex.args)
+        description = render_description(f"{purpose}\n\n{when}", examples)
     declared: tuple[str, ...] | None = None
     if preview_args is not None:
         declared = tuple(preview_args)
@@ -95,11 +115,10 @@ def make_tool(
         if gone:
             names = sorted(args_schema.get("properties") or {})
             raise ValueError(f"tool {id!r}: preview_args {gone} name no argument of its schema (top-level arguments: {names})")
-    body = f"{purpose}\n\n{when}"
     return Tool(
         id=id,
         toolset_id=toolset_id,
-        description=render_description(body, examples),
+        description=description,
         args_schema=args_schema,
         examples=examples,
         yields=yields,

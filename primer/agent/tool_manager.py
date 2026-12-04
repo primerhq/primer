@@ -1479,15 +1479,31 @@ def _workspace_tool_descriptor(
     The emitted ``Tool.id`` is the scoped form (``workspace__bare_name``)
     so the LLM sees a globally-unique id that won't collide with tools
     from other toolsets.
-    """
-    from primer.toolset._describe import render_description
 
+    The description and examples come from :func:`resolve_description`: the
+    registry doc when the tool has one, else the class attributes (which
+    stay for the tools whose batch has not documented them yet). The
+    session catalogue (``primer/toolset/tool_catalog.py``) resolves the
+    same tools through the same helper, so both read one description.
+    """
+    from primer.toolset.tool_docs import resolve_description
+
+    args_schema = ws_tool.parameters().model_json_schema()
+    bare_id = scoped_id.removeprefix(f"{WORKSPACE_TOOLSET_ID}{_SCOPE_SEPARATOR}")
+    description, examples = resolve_description(
+        toolset_id=WORKSPACE_TOOLSET_ID,
+        tool_id=bare_id,
+        fallback_description=ws_tool.description,
+        fallback_examples=ws_tool.examples,
+        args_schema=args_schema,
+        scoped_id=scoped_id,
+    )
     return Tool(
         id=scoped_id,
-        description=render_description(ws_tool.description, ws_tool.examples),
+        description=description,
         toolset_id=WORKSPACE_TOOLSET_ID,
-        args_schema=ws_tool.parameters().model_json_schema(),
-        examples=ws_tool.examples,
+        args_schema=args_schema,
+        examples=examples,
         interruptible=getattr(ws_tool, "interruptible", True),
         preview_args=getattr(ws_tool, "preview_args", None),
     )

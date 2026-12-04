@@ -32,6 +32,7 @@ ARCHITECTURE_DOCS = [
     "auto-bootstrap",
     "python-tool-isolation",
     "access-control",
+    "tool-descriptions",
 ]
 
 SUBSYSTEM_DOCS = [

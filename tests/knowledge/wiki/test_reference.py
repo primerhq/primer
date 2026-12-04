@@ -44,7 +44,7 @@ def _json_blocks(body: str) -> list[object]:
     return [json.loads(block) for block in re.findall(r"```json\n(.*?)\n```", body, flags=re.S)]
 
 
-def _bare_entry(description: str, *, toolset_id: str = "misc", tool_id: str = "t") -> StandInEntry:
+def _bare_entry(description: str, *, toolset_id: str = "fixture", tool_id: str = "t") -> StandInEntry:
     """An entry whose description is exactly the text given (not built by make_tool)."""
     tool = Tool(
         id=tool_id, toolset_id=toolset_id, description=description,
@@ -58,30 +58,30 @@ def _bare_entry(description: str, *, toolset_id: str = "misc", tool_id: str = "t
 
 def test_reference_paths():
     assert (REFERENCE_ROOT, REFERENCE_TOOLS) == ("reference", "reference/tools")
-    assert reference_path("misc", "get_datetime") == "reference/tools/misc/get_datetime"
+    assert reference_path("fixture", "get_datetime") == "reference/tools/fixture/get_datetime"
 
 
 def test_call_example_goes_through_call_tool_for_a_toolset_tool():
     entry = make_entry(
-        "misc", "get_datetime", schema=OBJECT_SCHEMA,
+        "fixture", "get_datetime", schema=OBJECT_SCHEMA,
         examples=[ToolExample(args={"tz": "UTC"}), ToolExample(args={})],
     )
     example = call_example(entry)
-    assert example == {"tool": "misc__get_datetime", "arguments": {"tz": "UTC"}}
+    assert example == {"tool": "fixture__get_datetime", "arguments": {"tz": "UTC"}}
     assert list(example) == ["tool", "arguments"]
 
 
 def test_call_example_is_a_direct_call_for_a_session_tool():
     entry = make_entry(
-        "workspace", "read", needs_workspace=True,
+        "workspace", "peek", needs_workspace=True,
         schema={"type": "object", "properties": {"path": {"type": "string"}}},
         examples=[ToolExample(args={"path": "README.md"})],
     )
-    assert call_example(entry) == {"name": "workspace__read", "arguments": {"path": "README.md"}}
+    assert call_example(entry) == {"name": "workspace__peek", "arguments": {"path": "README.md"}}
 
 
 def test_a_tool_without_examples_is_called_with_empty_arguments():
-    entry = make_entry("misc", "ping", examples=[])
+    entry = make_entry("fixture", "ping", examples=[])
     assert call_example(entry)["arguments"] == {}
 
 
@@ -91,7 +91,7 @@ def test_a_tool_without_examples_gets_the_minimal_arguments_its_schema_requires(
     import jsonschema
 
     entry = make_entry(
-        "misc", "t",
+        "fixture", "t",
         schema={
             "type": "object",
             "properties": {
@@ -116,7 +116,7 @@ def test_a_one_of_union_without_examples_is_named_in_its_discriminator():
     import jsonschema
 
     entry = make_entry(
-        "misc", "t",
+        "fixture", "t",
         schema={
             "type": "object",
             "properties": {
@@ -168,7 +168,7 @@ def test_every_live_tool_reference_call_example_validates_against_its_own_schema
 
 def test_call_example_hands_out_a_copy_of_the_arguments():
     entry = make_entry(
-        "misc", "t", schema={"type": "object"}, examples=[ToolExample(args={"a": {"b": 1}})],
+        "fixture", "t", schema={"type": "object"}, examples=[ToolExample(args={"a": {"b": 1}})],
     )
     call_example(entry)["arguments"]["a"]["b"] = 2
     assert entry.tool.examples[0].args == {"a": {"b": 1}}
@@ -178,7 +178,7 @@ def test_call_example_hands_out_a_copy_of_the_arguments():
 
 
 GOLDEN = """\
-# misc__get_datetime
+# fixture__get_datetime
 
 ## What it does
 
@@ -190,7 +190,7 @@ Use when you need to know the time.
 
 ```json
 {
-  "tool": "misc__get_datetime",
+  "tool": "fixture__get_datetime",
   "arguments": {}
 }
 ```
@@ -213,7 +213,7 @@ Call it through system__call_tool.
 
 ## Facts
 
-- Scoped id: misc__get_datetime
+- Scoped id: fixture__get_datetime
 - Role: user
 - Approval by default: none
 - Pauses the turn: no
@@ -233,7 +233,7 @@ Call it through system__call_tool.
 
 def test_a_tool_page_has_exactly_this_shape():
     entry = make_entry(
-        "misc", "get_datetime",
+        "fixture", "get_datetime",
         purpose="Return the current date and time.",
         when="Use when you need to know the time.",
         examples=[
@@ -243,24 +243,24 @@ def test_a_tool_page_has_exactly_this_shape():
         ],
     )
     pages = reference_pages(
-        [entry], used_in={"reference/tools/misc/get_datetime": ["start-here/calling-tools"]},
+        [entry], used_in={"reference/tools/fixture/get_datetime": ["start-here/calling-tools"]},
     )
-    assert pages["reference/tools/misc/get_datetime"].body == GOLDEN
+    assert pages["reference/tools/fixture/get_datetime"].body == GOLDEN
 
 
 def test_a_tool_page_meta_holds_the_documented_keys():
     entry = make_entry(
-        "crud", "create_agent", role="admin", pauses=False, needs_workspace=False, gate="required",
+        "fixture", "create_agent", role="admin", pauses=False, needs_workspace=False, gate="required",
     )
-    page = reference_pages([entry], used_in={})["reference/tools/crud/create_agent"]
-    assert page.kind == "reference" and page.title == "crud__create_agent"
-    assert page.path == "reference/tools/crud/create_agent"
+    page = reference_pages([entry], used_in={})["reference/tools/fixture/create_agent"]
+    assert page.kind == "reference" and page.title == "fixture__create_agent"
+    assert page.path == "reference/tools/fixture/create_agent"
     assert page.meta == {
         "kind": "reference",
         "summary": "Do the thing.",
-        "toolset": "crud",
+        "toolset": "fixture",
         "tool": "create_agent",
-        "scoped_id": "crud__create_agent",
+        "scoped_id": "fixture__create_agent",
         "role": "admin",
         "pauses_turn": False,
         "needs_workspace": False,
@@ -281,11 +281,11 @@ def test_a_tool_page_meta_holds_the_documented_keys():
 )
 def test_the_facts_follow_the_entry(role, pauses, needs_ws, gate, facts):
     entry = make_entry(
-        "misc", "t", role=role, pauses=pauses, needs_workspace=needs_ws, gate=gate,
+        "fixture", "t", role=role, pauses=pauses, needs_workspace=needs_ws, gate=gate,
     )
-    page = reference_pages([entry], used_in={})["reference/tools/misc/t"]
+    page = reference_pages([entry], used_in={})["reference/tools/fixture/t"]
     block = page.body.split("## Facts\n", 1)[1].split("\n## ", 1)[0]
-    assert [line for line in block.splitlines() if line] == ["- Scoped id: misc__t", *facts]
+    assert [line for line in block.splitlines() if line] == ["- Scoped id: fixture__t", *facts]
     assert page.meta["role"] == role and page.meta["pauses_turn"] is pauses
     assert page.meta["needs_workspace"] is needs_ws
     assert page.meta["approval_by_default"] == ("required" if gate else "none")
@@ -293,16 +293,16 @@ def test_the_facts_follow_the_entry(role, pauses, needs_ws, gate, facts):
 
 def test_a_session_tool_page_shows_a_direct_call():
     entry = make_entry(
-        "workspace", "read", needs_workspace=True,
+        "workspace", "peek", needs_workspace=True,
         schema={"type": "object", "properties": {"path": {"type": "string"}}},
         examples=[ToolExample(args={"path": "README.md"})],
     )
-    page = reference_pages([entry], used_in={})["reference/tools/workspace/read"]
-    assert '"name": "workspace__read"' in page.body
+    page = reference_pages([entry], used_in={})["reference/tools/workspace/peek"]
+    assert '"name": "workspace__peek"' in page.body
     assert "Always on in a workspace session: call it directly. call_tool cannot reach it." in page.body
     assert "Call it through system__call_tool." not in page.body
     assert page.meta["call"] == "direct"
-    assert _json_blocks(page.body)[0] == {"name": "workspace__read", "arguments": {"path": "README.md"}}
+    assert _json_blocks(page.body)[0] == {"name": "workspace__peek", "arguments": {"path": "README.md"}}
 
 
 def test_a_call_tool_reference_page():
@@ -332,11 +332,11 @@ def test_a_call_tool_reference_page():
 
 def test_the_description_is_shown_without_its_rendered_example_lines():
     entry = make_entry(
-        "misc", "t", purpose="Do it.", when="Use when it is needed.",
+        "fixture", "t", purpose="Do it.", when="Use when it is needed.",
         examples=[ToolExample(args={}, returns="done"), ToolExample(args={"tz": "UTC"})],
     )
     assert "Example: {}" in entry.tool.description          # make_tool rendered them into the description
-    page = reference_pages([entry], used_in={})["reference/tools/misc/t"]
+    page = reference_pages([entry], used_in={})["reference/tools/fixture/t"]
     what = page.body.split("## What it does\n", 1)[1].split("\n## ", 1)[0]
     assert what.strip() == "Do it.\n\nUse when it is needed."
     assert "Example:" not in what
@@ -355,8 +355,8 @@ def test_the_description_is_shown_without_its_rendered_example_lines():
     ids=["bare", "returns-and-note", "both-on-one", "multi-line-returns", "multi-line-note"],
 )
 def test_every_shape_of_rendered_example_comes_out_of_the_prose_and_is_listed_once(examples):
-    entry = make_entry("misc", "t", purpose="Do it.", when="Use when it is needed.", examples=examples)
-    page = reference_pages([entry], used_in={})["reference/tools/misc/t"]
+    entry = make_entry("fixture", "t", purpose="Do it.", when="Use when it is needed.", examples=examples)
+    page = reference_pages([entry], used_in={})["reference/tools/fixture/t"]
     what = page.body.split("## What it does\n", 1)[1].split("\n## Call it", 1)[0]
     assert what.strip() == "Do it.\n\nUse when it is needed."
     listed = page.body.split("## Examples\n", 1)[1].split("\n## Used in", 1)[0].strip().splitlines()
@@ -365,13 +365,13 @@ def test_every_shape_of_rendered_example_comes_out_of_the_prose_and_is_listed_on
 
 def test_a_description_that_is_not_made_by_make_tool_is_kept_whole():
     entry = _bare_entry("Plain text.\nExample: this line is part of the prose.")
-    page = reference_pages([entry], used_in={})["reference/tools/misc/t"]
+    page = reference_pages([entry], used_in={})["reference/tools/fixture/t"]
     assert "Example: this line is part of the prose." in page.body
 
 
 def test_a_tool_without_a_description_or_examples_says_none():
     entry = _bare_entry("")
-    page = reference_pages([entry], used_in={})["reference/tools/misc/t"]
+    page = reference_pages([entry], used_in={})["reference/tools/fixture/t"]
     what = page.body.split("## What it does\n", 1)[1].split("\n## ", 1)[0]
     assert what.strip() == "_(no description)_"
     examples = page.body.split("## Examples\n", 1)[1].split("\n## ", 1)[0]
@@ -381,10 +381,10 @@ def test_a_tool_without_a_description_or_examples_says_none():
 
 def test_an_example_whose_text_holds_backticks_keeps_its_code_span():
     entry = make_entry(
-        "misc", "t", schema={"type": "object", "properties": {"s": {"type": "string"}}},
+        "fixture", "t", schema={"type": "object", "properties": {"s": {"type": "string"}}},
         examples=[ToolExample(args={"s": "a`b"}), ToolExample(args={"s": "``"})],
     )
-    page = reference_pages([entry], used_in={})["reference/tools/misc/t"]
+    page = reference_pages([entry], used_in={})["reference/tools/fixture/t"]
     examples = page.body.split("## Examples\n", 1)[1].split("\n## ", 1)[0]
     assert "- ``{\"s\":\"a`b\"}``" in examples
     assert "- ```{\"s\":\"``\"}```" in examples
@@ -392,8 +392,8 @@ def test_an_example_whose_text_holds_backticks_keeps_its_code_span():
 
 def test_the_arguments_block_is_the_sorted_schema():
     schema = {"type": "object", "properties": {"b": {"type": "string"}, "a": {"type": "integer"}}, "required": ["a"]}
-    entry = make_entry("misc", "t", schema=schema, examples=[ToolExample(args={"a": 1})])
-    page = reference_pages([entry], used_in={})["reference/tools/misc/t"]
+    entry = make_entry("fixture", "t", schema=schema, examples=[ToolExample(args={"a": 1})])
+    page = reference_pages([entry], used_in={})["reference/tools/fixture/t"]
     args_block = re.search(r"## Arguments\n\n```json\n(.*?)\n```", page.body, flags=re.S).group(1)
     assert args_block == json.dumps(schema, indent=2, sort_keys=True)
     assert list(json.loads(args_block)["properties"]) == ["a", "b"]
@@ -401,32 +401,32 @@ def test_the_arguments_block_is_the_sorted_schema():
 
 def test_non_ascii_text_is_written_as_text_not_as_escapes():
     entry = make_entry(
-        "misc", "t", purpose=f"Caf{E_ACUTE} {DASH} a tool.",
+        "fixture", "t", purpose=f"Caf{E_ACUTE} {DASH} a tool.",
         schema={"type": "object", "properties": {"s": {"type": "string", "description": f"d{ELLIPSIS}"}}},
         examples=[ToolExample(args={})],
     )
-    page = reference_pages([entry], used_in={})["reference/tools/misc/t"]
+    page = reference_pages([entry], used_in={})["reference/tools/fixture/t"]
     assert f"Caf{E_ACUTE} {DASH} a tool." in page.body and f"d{ELLIPSIS}" in page.body
     assert "\\u" not in page.body
 
 
 def test_used_in_lists_each_feature_page_once_sorted():
-    entry = make_entry("misc", "t")
+    entry = make_entry("fixture", "t")
     page = reference_pages(
-        [entry], used_in={"reference/tools/misc/t": ["b/page", "a/page", "b/page"]},
-    )["reference/tools/misc/t"]
+        [entry], used_in={"reference/tools/fixture/t": ["b/page", "a/page", "b/page"]},
+    )["reference/tools/fixture/t"]
     assert page.body.endswith("## Used in\n\n- [a/page](a/page)\n- [b/page](b/page)\n")
 
 
 def test_a_tool_no_feature_page_links_says_so():
-    page = reference_pages([make_entry("misc", "t")], used_in={"reference/tools/misc/other": ["a/page"]})[
-        "reference/tools/misc/t"
+    page = reference_pages([make_entry("fixture", "t")], used_in={"reference/tools/fixture/other": ["a/page"]})[
+        "reference/tools/fixture/t"
     ]
     assert page.body.endswith("## Used in\n\n_(not yet documented in a feature page)_\n")
 
 
 def test_rendering_does_not_touch_the_tool():
-    entry = make_entry("misc", "t", examples=[ToolExample(args={"tz": "UTC"})])
+    entry = make_entry("fixture", "t", examples=[ToolExample(args={"tz": "UTC"})])
     before = (entry.tool.model_dump_json(), json.dumps(entry.tool.args_schema), entry.tool.examples[0].args.copy())
     reference_pages([entry], used_in={})
     assert (entry.tool.model_dump_json(), json.dumps(entry.tool.args_schema), entry.tool.examples[0].args) == before
@@ -436,7 +436,7 @@ def test_rendering_does_not_touch_the_tool():
 
 
 def _summary(description: str) -> str:
-    return reference_pages([_bare_entry(description)], used_in={})["reference/tools/misc/t"].summary
+    return reference_pages([_bare_entry(description)], used_in={})["reference/tools/fixture/t"].summary
 
 
 def test_the_summary_is_the_first_line_of_the_description():
@@ -485,17 +485,17 @@ def test_one_unbroken_token_is_cut_at_the_limit():
 
 def test_the_index_pages_list_their_children():
     entries = [
-        make_entry("misc", "get_datetime", purpose="Return the time."),
-        make_entry("misc", "echo", purpose="Echo the input."),
+        make_entry("fixture", "get_datetime", purpose="Return the time."),
+        make_entry("fixture", "echo", purpose="Echo the input."),
         make_entry("workspace", "read", needs_workspace=True, purpose="Read a file."),
     ]
     pages = reference_pages(entries, used_in={})
     assert sorted(pages) == [
         "reference",
         "reference/tools",
-        "reference/tools/misc",
-        "reference/tools/misc/echo",
-        "reference/tools/misc/get_datetime",
+        "reference/tools/fixture",
+        "reference/tools/fixture/echo",
+        "reference/tools/fixture/get_datetime",
         "reference/tools/workspace",
         "reference/tools/workspace/read",
     ]
@@ -508,16 +508,16 @@ def test_the_index_pages_list_their_children():
 
     tools_lines = pages["reference/tools"].body.split("## Pages\n\n", 1)[1].splitlines()
     assert tools_lines == [
-        "- [misc](reference/tools/misc) - 2 tools, called through system__call_tool",
+        "- [fixture](reference/tools/fixture) - 2 tools, called through system__call_tool",
         "- [workspace](reference/tools/workspace) - 1 tool, always on in a workspace session and called directly",
     ]
-    misc_lines = pages["reference/tools/misc"].body.split("## Pages\n\n", 1)[1].splitlines()
-    assert misc_lines == [
-        "- [misc__echo](reference/tools/misc/echo) - Echo the input.",
-        "- [misc__get_datetime](reference/tools/misc/get_datetime) - Return the time.",
+    fixture_lines = pages["reference/tools/fixture"].body.split("## Pages\n\n", 1)[1].splitlines()
+    assert fixture_lines == [
+        "- [fixture__echo](reference/tools/fixture/echo) - Echo the input.",
+        "- [fixture__get_datetime](reference/tools/fixture/get_datetime) - Return the time.",
     ]
-    assert pages["reference/tools/misc"].meta["toolset"] == "misc"
-    assert "Call them through system__call_tool." in pages["reference/tools/misc"].body
+    assert pages["reference/tools/fixture"].meta["toolset"] == "fixture"
+    assert "Call them through system__call_tool." in pages["reference/tools/fixture"].body
     assert "call_tool cannot reach them" in pages["reference/tools/workspace"].body
 
 
@@ -539,23 +539,23 @@ def test_two_entries_that_claim_one_reference_path_raise():
 def test_removing_an_entry_removes_its_page_and_its_purpose_row():
     # the by-purpose builder reads the descriptor FIELD (make_tool's purpose/when are prose)
     a = entry_from_tool(Tool(
-        id="get_datetime", toolset_id="misc", description="Return the current date and time.",
+        id="get_datetime", toolset_id="fixture", description="Return the current date and time.",
         args_schema={"type": "object"}, required_role="user", purpose="Return the current time.",
     ))
     b = entry_from_tool(Tool(
-        id="echo", toolset_id="misc", description="Echo the input.",
+        id="echo", toolset_id="fixture", description="Echo the input.",
         args_schema={"type": "object"}, required_role="user", purpose="Echo the input back.",
     ))
     # the rows sort by purpose, which here is the reverse of the entry order
     assert by_purpose_rows([a, b]) == [
-        "| Echo the input back. | reference/tools/misc/echo |",
-        "| Return the current time. | reference/tools/misc/get_datetime |",
+        "| Echo the input back. | reference/tools/fixture/echo |",
+        "| Return the current time. | reference/tools/fixture/get_datetime |",
     ]
     both = reference_pages([a, b], used_in={})
-    assert {"reference/tools/misc/get_datetime", "reference/tools/misc/echo"} <= set(both)
+    assert {"reference/tools/fixture/get_datetime", "reference/tools/fixture/echo"} <= set(both)
     left = reference_pages([a], used_in={})
-    assert "reference/tools/misc/echo" not in left
-    assert by_purpose_rows([a]) == ["| Return the current time. | reference/tools/misc/get_datetime |"]
+    assert "reference/tools/fixture/echo" not in left
+    assert by_purpose_rows([a]) == ["| Return the current time. | reference/tools/fixture/get_datetime |"]
     assert by_purpose_rows([]) == []
 
 
