@@ -1710,29 +1710,7 @@ def build_system_toolset(
             make_tool(
                 id="reset_prime_instructions",
                 toolset_id=toolset_id,
-                purpose=(
-                    "Rewrite agents.md in the prime workspace with the platform's shipped version. Returns "
-                    "``{workspace_id, path, bytes, shadows}``."
-                ),
-                when=(
-                    "Use when prime's instructions were edited into a broken state and the user asked to restore them; "
-                    "not for editing them (write the file instead). Overwrites ``agents.md`` in the default workspace, "
-                    "whatever it holds, and nothing else (an ``AGENTS.md`` stays, and is not read while ``agents.md`` "
-                    "exists: ``shadows`` is ``\"AGENTS.md\"`` then, else null); a symlinked ``agents.md`` is written where it points. It needs full access to the default workspace (prime), and a person without it gets ``type=forbidden`` and "
-                    "writes nothing; with no default workspace yet, ``type=not-found``; when the deployment refuses the "
-                    "default workspace (a local workspace where the topology forbids one), ``type=conflict``; when a "
-                    "directory called ``agents.md`` is in the way, ``type=bad-request``; when the workspace does not "
-                    "answer within 10 seconds (to reach it, then to write), ``type=unavailable`` (a write given up on "
-                    "may still land, with the same shipped text); any other failure of the write, ``type=unavailable`` "
-                    "in its own words."
-                ),
                 args_schema=_ResetPrimeInstructionsArgs.model_json_schema(),
-                examples=[
-                    ToolExample(
-                        args={},
-                        returns="{workspace_id, path, bytes, shadows}",
-                    ),
-                ],
                 yields=False,
                 required_role="admin",
                 # Workspace.write_file: a local workspace writes in a thread under its scope lock, so a cancel would release the

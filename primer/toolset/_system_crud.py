@@ -1126,23 +1126,7 @@ def _list_toolset_tools_tool(
         make_tool(
             id="list_toolset_tools",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose="Enumerate the tools a toolset currently exposes.",
-            when=(
-                "Use when you want to discover what a toolset offers "
-                "before dispatching to it via ``call_tool``. Calls the "
-                "live provider, so OAuth-protected MCP toolsets may return "
-                "``is_error=true`` ``type=sign-in-required``."
-            ),
             args_schema=_ToolsetIdArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={"toolset_id": "system"},
-                    returns=(
-                        "``{'tools': [Tool, ...]}`` where each Tool carries "
-                        "its id, description, schema, and toolset_id"
-                    ),
-                )
-            ],
             required_role="user",
         ),
         _handler,
@@ -1200,27 +1184,7 @@ def _toolset_auth_status_tool(
         make_tool(
             id=name,
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose=(
-                "Read a toolset's sign-in status for the person this run "
-                "acts for: connected, needs_sign_in, error or "
-                "not_applicable, with the reason and expiry."
-            ),
-            when=(
-                "Use when a tool of an MCP toolset failed with 'needs the "
-                "person this run acts for to sign in' or 'needs an operator "
-                "to reconnect it', or before relying on an OAuth-protected "
-                "MCP toolset. Read-only: the person connects a browser "
-                "sign-in for themselves in the console (Toolsets > the "
-                "toolset > Connect); a client-credentials sign-in is "
-                "connected by someone with full access on the toolset."
-            ),
             args_schema=_ToolsetIdArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={"toolset_id": "github-mcp"},
-                    returns="the person's sign-in mode, state, reason and expiry, and per_user",
-                )
-            ],
             required_role="user",
         ),
         _handler,
@@ -1581,33 +1545,10 @@ def _call_tool_tool(
         make_tool(
             id="call_tool",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose="Meta-dispatch: invoke any tool from any toolset by id.",
-            when=(
-                "Use when you have discovered a tool via "
-                "``list_toolset_tools`` and want to execute it without "
-                "going through the dedicated agent toolset wiring. The "
-                "dispatched tool's own ``output`` and ``is_error`` are "
-                "passed through unchanged so you can act on them. The "
-                "tool runs as this run: one whose required role is above "
-                "this run's principal is refused with ``type=forbidden``. "
-                "If the dispatched tool has an approval policy that is enabled, this call "
-                "parks for approval just like a normal agent tool call. "
-                "The session file tools (``workspace__*``) and the client "
-                "tools are not reachable through it; call them directly. "
-                "The legacy shape (``toolset_id`` and ``tool_name`` "
-                "instead of ``tool``) is still accepted; send the scoped "
-                "name."
-            ),
             args_schema=_CallToolArgs.model_json_schema(),
             # An approval card for a gate on call_tool itself shows which tool it runs; the inner arguments are shown by the INNER tool's
             # paths (ToolExecutionManager adds them as arguments.<path>).
             preview_args=("tool",),
-            examples=[
-                ToolExample(
-                    args={"tool": "misc__get_datetime", "arguments": {}},
-                    returns="the dispatched tool's output and is_error",
-                )
-            ],
             # Still yielding (it may park for approval, and a pausing inner tool pauses through it), so it is never exposable over MCP
             # (tests/mcp/test_required_role_completeness.py pins that).
             yields=True,
@@ -1743,31 +1684,7 @@ def _describe_tool_tool(
         make_tool(
             id="describe_tool",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose=(
-                "Describe one tool: its argument schema, the role that may run it, whether it pauses the turn, its current approval gate and a "
-                "ready-to-send call."
-            ),
-            when=(
-                "Use when you know which tool you want and need its exact arguments before calling it; it is far smaller than "
-                "``list_toolset_tools``, which returns a whole toolset. ``call.example`` is the call to make: ``call_tool`` arguments for a "
-                "toolset's tool, or a direct call by scoped id for the session file tools (toolset ``workspace``) and the client tool "
-                "(toolset ``client``), which ``call_tool`` cannot reach. ``approval`` is the gate on the tool now. ``reference`` is the path of the "
-                "tool's page in the platform wiki; the page exists once the wiki is built, so until then it may be absent. Describing a tool "
-                "does not mean this run may call it: ``required_role`` is the role it needs, and ``call_tool`` refuses a tool above this run's "
-                "role with ``type=forbidden``. An unknown toolset or tool returns ``type=not-found``, naming the toolset's tools. An MCP "
-                "toolset that needs a sign-in returns ``type=sign-in-required``, as ``list_toolset_tools`` and ``call_tool`` do."
-            ),
             args_schema=_DescribeToolArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={"toolset_id": "crud", "tool_name": "create_agent"},
-                    returns="its schema, role, current approval gate and the ``call_tool`` arguments to send",
-                ),
-                ToolExample(
-                    args={"toolset_id": "workspace", "tool_name": "read"},
-                    returns="the same, with a direct call: the session file tools are not reachable through ``call_tool``",
-                ),
-            ],
             required_role="user",
         ),
         _handler,
@@ -1800,39 +1717,7 @@ def _search_tools_tool(
         make_tool(
             id="search_tools",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose=(
-                "Find the tools that do what you need: a few words of query, the best matches first."
-            ),
-            when=(
-                "Use when you do not know which tool does something and do not want to walk a whole toolset "
-                "(``list_toolset_tools``) or wiki-search the generated reference pages: the query words are "
-                "lower-cased and split on anything but letters and digits, a word longer than three letters "
-                "is also tried with one trailing ``s`` removed (``agents`` finds ``create_agent``), and a "
-                "word found in a tool's full call name ``<toolset>__<tool>`` (split on ``_``) scores 3 "
-                "against its description scoring 1; the tools that score zero are dropped, and the rest are "
-                "ranked by score, then call name. Plain words only: no regex from you here. The next step "
-                "is ``describe_tool`` on the tool you choose, then ``call_tool`` (or a direct call by "
-                "scoped id for the session file tools, toolset ``workspace``, and the client tool, toolset "
-                "``client``, which ``call_tool`` cannot reach). Every tool is listed, whatever the "
-                "caller's role: ``required_role`` says the role it needs, and ``call_tool`` refuses a tool "
-                "above this run's role with ``type=forbidden``. A toolset that "
-                "cannot list its tools (one that needs a sign-in) is left out "
-                "of the catalogue, as the wiki build leaves it out."
-            ),
             args_schema=_SearchToolsArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={"query": "agent memory"},
-                    returns=(
-                        "the ranked tools whose call name or description carries the words, each with "
-                        "its scoped id and a one-sentence summary"
-                    ),
-                ),
-                ToolExample(
-                    args={"query": "agents", "limit": 5},
-                    returns="at most five agent tools, best match first; total counts every match",
-                ),
-            ],
             required_role="user",
         ),
         _handler,
