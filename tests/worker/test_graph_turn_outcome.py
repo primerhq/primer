@@ -72,6 +72,9 @@ class GraphOutcomeProbe(_BaseGraphExecutor):
     async def _persist_node_turn(self, *a, **k):  # pragma: no cover
         raise NotImplementedError
 
+    async def _load_node_context_edits(self, *a, **k):  # pragma: no cover
+        raise NotImplementedError
+
     async def _save_state(self, *a, **k):  # pragma: no cover
         raise NotImplementedError
 
