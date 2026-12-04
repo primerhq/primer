@@ -454,6 +454,8 @@ ALLOWED_LABEL_NAMES = frozenset({
     "gate_token",
     # Work priority is classified as foreground/background, never a numeric label.
     "priority_class",
+    # The context-edit operation (delete / replace), a closed enum, so bounded.
+    "op",
 })
 """Every label name any Primer instrument is permitted to carry.
 

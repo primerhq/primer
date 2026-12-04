@@ -392,10 +392,7 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
                 created_at=now,
             )
             summary = f"{self._session.session_id}: compaction marker"
-            if self._append_only():
-                await self._session.commit_state(summary=summary, op="message", appends={"messages.jsonl": (marker.model_dump_json() + "\n").encode()})
-            else:
-                await self._rewrite_log(summary=summary, op="message", new_lines=(marker.model_dump_json() + "\n").encode())
+            await self._append_log_record(summary, (marker.model_dump_json() + "\n").encode())
         return carried
 
     def _lines_after_snapshot(
@@ -516,12 +513,7 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
                 created_at=now,
             )
             summary = f"{self._session.session_id}: history edit"
-            if self._append_only():
-                await self._session.commit_state(
-                    summary=summary, op="message", appends={"messages.jsonl": (record.model_dump_json() + "\n").encode()}
-                )
-            else:
-                await self._rewrite_log(summary=summary, op="message", new_lines=(record.model_dump_json() + "\n").encode())
+            await self._append_log_record(summary, (record.model_dump_json() + "\n").encode())
         if plan.op == "replace":
             return dataclasses.replace(plan, summary_anchor=view.next_anchor)
         return plan
@@ -752,6 +744,15 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         """Whether this session's log is written by appending (``WorkerConfig.session_log_append_only``, stage 2). A duck-typed session says no."""
         append_only = getattr(self._session, "append_only", None)
         return bool(append_only()) if callable(append_only) else False
+
+    async def _append_log_record(self, summary: str, line: bytes) -> None:
+        """Commit one record line (the compaction marker, a history edit): the line alone when the log is
+        append-only, else the whole file rewritten from what was read. The caller holds the session's
+        messages lock across this, either way."""
+        if self._append_only():
+            await self._session.commit_state(summary=summary, op="message", appends={"messages.jsonl": line})
+        else:
+            await self._rewrite_log(summary=summary, op="message", new_lines=line)
 
     async def _commit_messages(self, *, summary: str, op: str, new_messages: list[Message]) -> None:
         """Add ``new_messages`` to ``messages.jsonl`` and commit: the new lines alone when the log is append-only, else the whole file
