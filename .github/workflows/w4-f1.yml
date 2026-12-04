@@ -105,6 +105,10 @@ jobs:
         with:
           ref: ${{ inputs.reviewed_sha }}
           persist-credentials: false
+      - name: Fetch the platform wiki
+        # The acceptance probe boots the server; the boot seeds the system
+        # collection from the platform wiki in docs/wiki (task 3.2 step B).
+        run: bash scripts/fetch_wiki.sh
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: false
