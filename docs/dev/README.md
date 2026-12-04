@@ -150,6 +150,9 @@ refactor plan - breaking the cycle is real work and is not recorded here):
 - [access-control](architecture/access-control.md) - who may read, change, share or delete an entity: the
   per-row `access` block, the three levels, the person behind a request, tool or MCP call, and the indexed list
   filter every owned kind uses.
+- [tool-descriptions](architecture/tool-descriptions.md) - the style guide for the tool-doc registry: the one
+  source of every agent-facing tool's description (purpose, use-when, returns, errors, examples), the fixed
+  layout, the error-type vocabulary, and the guard that keeps the registry and the live catalogue in lockstep.
 
 ### Subsystems
 

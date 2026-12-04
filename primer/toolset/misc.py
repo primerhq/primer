@@ -43,7 +43,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, ValidationError
 
 from primer.common.validation_errors import without_input
-from primer.model.chat import Tool, ToolCallResult, ToolExample
+from primer.model.chat import Tool, ToolCallResult
 from primer.model.yield_ import ToolContext, Yielded, timer_event_key
 from primer.toolset._describe import make_tool
 from primer.toolset._helpers import err as _err, ok_json as _ok
@@ -511,22 +511,7 @@ def build_misc_toolset(
             make_tool(
                 id="get_datetime",
                 toolset_id=toolset_id,
-                purpose=(
-                    "Return the current wall-clock date and time as ISO 8601 "
-                    "plus Unix epoch seconds (``{datetime, timezone, unix}``)."
-                ),
-                when=(
-                    "Use when you need the real current time; do not estimate "
-                    "or reuse a time from earlier in the conversation."
-                ),
                 args_schema=_GetDatetimeArgs.model_json_schema(),
-                examples=[
-                    ToolExample(args={}, returns="now in UTC"),
-                    ToolExample(
-                        args={"timezone": "America/New_York"},
-                        returns="same instant in US Eastern",
-                    ),
-                ],
                 required_role="user",
             ),
             _get_datetime_handler,
@@ -535,24 +520,7 @@ def build_misc_toolset(
             make_tool(
                 id="inform_user",
                 toolset_id=toolset_id,
-                purpose=(
-                    "Send the human operator a one-way message (status update, "
-                    "progress note) and keep going; returns "
-                    "``{delivered_to: <int>}``. Does NOT wait for a reply."
-                ),
-                when=(
-                    "Use when you want to keep the operator informed mid-task "
-                    "without blocking; when you need an answer or a decision, "
-                    "use ``ask_user`` instead."
-                ),
                 args_schema=_InformUserArgs.model_json_schema(),
-                examples=[
-                    ToolExample(
-                        args={"message": "Starting the migration now (~5 min)."},
-                        returns="{delivered_to: N}",
-                        note="non-yielding; one-way",
-                    ),
-                ],
                 tool_class="notifying",
                 required_role="user",
             ),
@@ -562,20 +530,7 @@ def build_misc_toolset(
             make_tool(
                 id="uuid_v4",
                 toolset_id=toolset_id,
-                purpose=(
-                    "Generate one or more cryptographically random UUIDv4 "
-                    "strings; returns ``{uuids: [...]}``."
-                ),
-                when=(
-                    "Use when you need a fresh stable identifier (entity id, "
-                    "conversation tag, dedup key); do not invent one yourself, "
-                    "LLM-generated 'random' strings are low entropy."
-                ),
                 args_schema=_UuidV4Args.model_json_schema(),
-                examples=[
-                    ToolExample(args={"count": 1}, returns="one UUIDv4"),
-                    ToolExample(args={"count": 3}, returns="three UUIDs"),
-                ],
                 required_role="user",
             ),
             _uuid_v4_handler,
@@ -584,26 +539,7 @@ def build_misc_toolset(
             make_tool(
                 id="hash",
                 toolset_id=toolset_id,
-                purpose=(
-                    "Compute a hex digest of an input string under "
-                    "sha256/sha1/md5; returns ``{algorithm, hex_digest}``."
-                ),
-                when=(
-                    "Use when you need content addressing or a dedup check; "
-                    "sha256 (default) is for content addressing, sha1 and md5 "
-                    "are for interop only."
-                ),
                 args_schema=_HashArgs.model_json_schema(),
-                examples=[
-                    ToolExample(
-                        args={"input": "hello"},
-                        returns="sha256 hex digest",
-                    ),
-                    ToolExample(
-                        args={"input": "hello", "algorithm": "md5"},
-                        returns="md5 hex (interop only)",
-                    ),
-                ],
                 required_role="user",
             ),
             _hash_handler,
@@ -612,25 +548,7 @@ def build_misc_toolset(
             make_tool(
                 id="calculate",
                 toolset_id=toolset_id,
-                purpose=(
-                    "Evaluate an arithmetic expression safely (``+ - * / // % "
-                    "**``, parentheses, an allowlist of math functions, and "
-                    "the constants pi, e, tau); returns ``{expression, "
-                    "result}``."
-                ),
-                when=(
-                    "Use when you need correct arithmetic; do not compute by "
-                    "hand. NOT a Python eval: no attribute access, no "
-                    "comprehensions, no string ops."
-                ),
                 args_schema=_CalculateArgs.model_json_schema(),
-                examples=[
-                    ToolExample(args={"expression": "2 + 2 * 10"}, returns="22"),
-                    ToolExample(
-                        args={"expression": "sqrt(144)"},
-                        returns="12.0",
-                    ),
-                ],
                 required_role="user",
             ),
             _calculate_handler,
