@@ -21,13 +21,17 @@ import hashlib
 import json
 import logging
 import re
+import shutil
+import tempfile
 import time
 import weakref
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any
 
 from pydantic import ValidationError
 
+from primer.knowledge.git_source import default_cache_root, materialize_commit_files
 from primer.knowledge.row_writes import write_collection_fields
 from primer.knowledge.indexing import (
     make_document_indexer,
@@ -49,7 +53,7 @@ from primer.knowledge.wiki.stamp import claim, decide, read_stamp, still_mine
 from primer.model.access import Access
 from primer.model.agent import Agent
 from primer.model.collection import Collection, CollectionSource, Document
-from primer.model.except_ import ConflictError, NotFoundError, PrimerError
+from primer.model.except_ import ConflictError, NotFoundError, PrimerError, ProviderError
 from primer.model.graph import Graph
 from primer.model.storage import OffsetPage
 
@@ -139,6 +143,10 @@ def _wiki_git_source() -> CollectionSource:
     syncs it: the documents are seeded from the bundled copy (``resolve_wiki_dir``),
     and the state stays "never synced" until the first real sync, so the console shows it.
 
+    The layout is the wiki's (task 3.2 step B): the hand-written pages live under
+    ``pages/`` in the repository, and a sync of this source rebuilds the collection
+    the way the boot does instead of mapping files.
+
     ``PRIMER_WIKI_REPO_URL`` passes the ``CollectionSource`` url validator here, at boot
     (fix round 4 follow-up): an invalid value is a clear startup error naming the setting,
     not a crash at the first sync, and a credential-bearing value never reaches the message.
@@ -150,6 +158,8 @@ def _wiki_git_source() -> CollectionSource:
             kind="git",
             url=url,
             branch=WIKI_REPO_BRANCH,
+            layout="wiki",
+            subdir="pages",
             reserved_prefixes=[REFERENCE_ROOT, LIVE_ROOT],
         )
     except ValidationError as exc:
@@ -196,6 +206,17 @@ async def _ensure_collection(storage_provider) -> Collection:
         # syncs it - the bundled copy seeds the documents, and the state stays
         # "never synced" until the first real sync.
         existing = await write_collection_fields(colls, existing, {"source": _wiki_git_source()})
+    elif (
+        existing.source.layout != "wiki" or existing.source.subdir != "pages"
+    ):
+        # A row from before the wiki layout (step A): the platform's source is the
+        # repository's pages/ tree, rebuilt the way the boot builds it. The layout and
+        # the subdir are the platform's; every admin edit (refresh period and so on)
+        # stands.
+        existing = await write_collection_fields(
+            colls, existing,
+            {"source": existing.source.model_copy(update={"layout": "wiki", "subdir": "pages"})},
+        )
     return existing
 
 
@@ -739,18 +760,96 @@ async def _prune_wiki(
     return deleted
 
 
+async def _fetched_wiki_source(
+    storage_provider, source: CollectionSource,
+) -> tuple[Path, Path | None]:
+    """Which copy the boot builds from (task 3.2 step B): ``(path, temp_dir)``.
+
+    When the collection's source state names a commit the cached clone
+    (``default_cache_root()`` + the collection id, the sync engine's cache) holds,
+    that commit's ``subdir`` tree materializes from the git objects and the boot
+    builds from it, so a restart never undoes a Fetch. Otherwise the bundled copy
+    stands, and a state that named a commit the cache does not hold resets to
+    never synced (last_commit and last_synced_at null, status idle), so the
+    console does not claim a sync the content does not reflect. A non-None
+    ``temp_dir`` is the materialized copy, removed by the caller after the build.
+    """
+    last_commit = source.state.last_commit
+    repo_dir = default_cache_root() / SYSTEM_COLLECTION_ID
+    temp_dir: Path | None = None
+    if last_commit and (repo_dir / ".git").exists():
+        temp_dir = Path(tempfile.mkdtemp(prefix="primer-wiki-boot-"))
+        try:
+            await materialize_commit_files(
+                repo_dir, last_commit, source.subdir or "", temp_dir,
+            )
+        except (ProviderError, OSError):
+            # The commit is not an object of the clone (a wiped cache, a pruned
+            # shallow one): the bundled copy stands and the state resets below.
+            shutil.rmtree(temp_dir, ignore_errors=True)
+            temp_dir = None
+    if temp_dir is not None:
+        return temp_dir, temp_dir
+    if last_commit:
+        colls = storage_provider.get_storage(Collection)
+        row = await colls.get(SYSTEM_COLLECTION_ID)
+        if row is not None and row.source is not None and row.source.state.last_commit:
+            state = row.source.state.model_copy(update={
+                "last_commit": None, "last_synced_at": None, "status": "idle",
+            })
+            await write_collection_fields(
+                colls, row,
+                {"source": row.source.model_copy(update={"state": state})},
+            )
+    return resolve_wiki_dir(), None
+
+
 async def _wiki_pass(
     storage_provider, tree: DocumentTreeService,
     toolset_providers: dict, app_version: str,
+    *, source: CollectionSource | None = None,
+    wiki_dir: Path | None = None, strict: bool = False,
 ) -> int:
-    """The versioned build: written only when the stamp says this build may."""
+    """The versioned build: written only when the stamp says this build may.
+
+    ``wiki_dir`` names the hand-written pages' directory (a git sync of a
+    wiki-layout source materializes the fetched commit there). Without it the
+    boot's choice applies (:func:`_fetched_wiki_source`). ``strict`` (the sync
+    path) turns a degraded or malformed build into an error: a sync that cannot
+    apply the fetched tree must fail, not record a state it did not apply.
+    """
+    if wiki_dir is not None:
+        source_root = Path(wiki_dir)
+        temp_dir: Path | None = None
+    elif source is not None and source.state.last_commit is not None:
+        source_root, temp_dir = await _fetched_wiki_source(storage_provider, source)
+    else:
+        source_root = resolve_wiki_dir()
+        temp_dir = None
+    try:
+        return await _build_wiki(
+            storage_provider, tree, toolset_providers, app_version,
+            source_root=source_root, strict=strict,
+        )
+    finally:
+        if temp_dir is not None:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+async def _build_wiki(
+    storage_provider, tree: DocumentTreeService,
+    toolset_providers: dict, app_version: str,
+    *, source_root: Path, strict: bool = False,
+) -> int:
+    """The build proper, over ``source_root`` (the body of :func:`_wiki_pass`)."""
     from primer.toolset.tool_catalog import collect_tool_entries
 
     entries = await collect_tool_entries(toolset_providers or {})
-    source_root = resolve_wiki_dir()
     try:
         source = load_source_pages(source_root)
     except WikiSourceError as exc:
+        if strict:
+            raise
         # A malformed page must never raise out of the boot: the stored
         # wiki stays exactly as it is, and the operator sees the file.
         logger.error("system wiki degraded: %s (the stored wiki is kept)", exc)
@@ -785,6 +884,10 @@ async def _wiki_pass(
     if skipped:
         problems.append("skipped toolset(s): " + ", ".join(skipped))
     if problems:
+        if strict:
+            # A sync must not record a state the content does not reflect (task 3.2 step B):
+            # the fetched build is not the full build, so it fails instead of standing.
+            raise WikiSourceError("degraded wiki build: " + "; ".join(problems))
         logger.info(
             "system collection: wiki left as stored (degraded: %s)",
             "; ".join(problems),
@@ -794,6 +897,8 @@ async def _wiki_pass(
     try:
         build = build_wiki(source_root, entries)
     except WikiSourceError as exc:
+        if strict:
+            raise
         logger.error("system wiki degraded: %s (the stored wiki is kept)", exc)
         return 0
 
@@ -859,6 +964,8 @@ async def regenerate_system_collection(
     storage_provider, *, toolset_providers: dict,
     provider_registry=None, semantic_search_registry=None,
     app_version: str | None = None,
+    wiki_dir: Path | None = None,
+    wiki_strict: bool = False,
 ) -> int:
     """Rebuild the system collection: the live map, always; the wiki, behind the stamp.
 
@@ -882,13 +989,19 @@ async def regenerate_system_collection(
     it to exercise the stamp's version order. The registries are optional:
     with search off, or on a caller that has no provider stack, this is the
     plain content-only regeneration.
+
+    ``wiki_dir`` names the hand-written pages' directory; it defaults to the
+    bundled copy's resolution (the boot's choice, which prefers the fetched
+    commit's pages when the cached clone holds the commit the state names).
+    ``wiki_strict`` (a git sync of a wiki-layout source) makes a degraded or
+    malformed build raise instead of leaving the stored wiki.
     """
     if app_version is None:
         from primer.api.version import APP_VERSION
 
         app_version = APP_VERSION
 
-    await _ensure_collection(storage_provider)
+    coll = await _ensure_collection(storage_provider)
     indexer = unindexer = None
     if semantic_search_registry is not None:
         unindexer = make_document_unindexer(
@@ -922,8 +1035,33 @@ async def regenerate_system_collection(
     # The wiki, behind the stamp.
     written += await _wiki_pass(
         storage_provider, tree, toolset_providers, app_version,
+        source=coll.source, wiki_dir=wiki_dir, strict=wiki_strict,
     )
     return written
+
+
+def make_wiki_rebuilder(
+    storage_provider,
+    toolset_providers: dict,
+    *,
+    provider_registry=None,
+    semantic_search_registry=None,
+) -> Callable[[Path], Awaitable[int]]:
+    """The callable a :class:`~primer.knowledge.git_source.GitCollectionSyncer` takes for a
+    wiki-layout sync (task 3.2 step B): the boot's own regeneration, run strict on the wiki
+    part over the materialized ``wiki_dir``. Wired in the lifespan, the worker and the toolset
+    door -- never imported from ``primer.api`` -- because the sync engine lives in
+    ``primer.knowledge`` and the registries live in the process."""
+    async def rebuild(wiki_dir: Path) -> int:
+        return await regenerate_system_collection(
+            storage_provider,
+            toolset_providers=toolset_providers,
+            provider_registry=provider_registry,
+            semantic_search_registry=semantic_search_registry,
+            wiki_dir=Path(wiki_dir),
+            wiki_strict=True,
+        )
+    return rebuild
 
 
 # Background index tasks, held so the event loop does not garbage-collect

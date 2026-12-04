@@ -1033,6 +1033,19 @@ def _make_lifespan(config: AppConfig):
             if seed_system_collection else {}
         )
 
+        # The callable a wiki-layout git sync injects into its syncer (task 3.2 step B):
+        # the boot's own regeneration, run strict on the wiki part over the materialized
+        # fetch, so a sync that cannot apply the fetched tree fails instead of recording
+        # a state it did not apply. With the seed opt-out the map is empty and such a sync
+        # fails the same way, loudly.
+        from primer.knowledge.system_collection import make_wiki_rebuilder
+
+        app.state.wiki_rebuilder = make_wiki_rebuilder(
+            storage_provider, builtin_providers,
+            provider_registry=provider_registry,
+            semantic_search_registry=semantic_search_registry,
+        )
+
         _ensure = await run_ensure_pass(
             storage_provider,
             workspace_registry=workspace_registry,

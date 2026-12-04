@@ -274,9 +274,11 @@ async def run_engine_collection_sync(pool: "WorkerPool", engine_lease: "ClaimLea
     one refresh period either way, so a broken collection is retried on its next tick, not looped. A claim that lands
     on a deleted or source-less row drops its lease: there is nothing left to re-arm.
     """
+    from primer.bootstrap.seed import builtin_toolset_providers
     from primer.int.claim import ReleaseOutcome
     from primer.knowledge.git_source import GitCollectionSyncer, default_cache_root, get_sync_lock
     from primer.knowledge.indexing import make_document_indexer, make_document_path_rewriter, make_document_unindexer
+    from primer.knowledge.system_collection import make_wiki_rebuilder
     from primer.knowledge.tree import DocumentTreeService
     from primer.model.collection import Collection
 
@@ -297,6 +299,16 @@ async def run_engine_collection_sync(pool: "WorkerPool", engine_lease: "ClaimLea
         pool._storage, tree,
         cache_root=default_cache_root(),
         secret_provider=pool._secret_provider,
+        # A wiki-layout source rebuilds the system collection the way the boot does
+        # (task 3.2 step B): the same callable the lifespan wires, from the pool's
+        # own registries.
+        system_collection_rebuilder=make_wiki_rebuilder(
+            pool._storage,
+            await builtin_toolset_providers(pool._provider_registry)
+            if pool._provider_registry is not None else {},
+            provider_registry=pool._provider_registry,
+            semantic_search_registry=pool._semantic_search_registry,
+        ),
     )
     success = False
     try:

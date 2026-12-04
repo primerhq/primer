@@ -21,7 +21,7 @@ from primer.knowledge.system_collection import (
 )
 from primer.knowledge.tree import DocumentTreeService
 from primer.model.access import Access
-from primer.model.collection import Collection
+from primer.model.collection import Collection, CollectionSource
 from primer.model.provider import (
     SqliteConfig, StorageProviderConfig, StorageProviderType,
 )
@@ -96,6 +96,8 @@ async def test_a_boot_sets_the_git_source_and_needs_no_network(sp, wiki, monkeyp
     assert source.kind == "git"
     assert source.url == DEFAULT_WIKI_REPO_URL, "the default is the canonical wiki repository"
     assert source.branch == "main"
+    assert source.layout == "wiki"
+    assert source.subdir == "pages", "the wiki repository's pages live under pages/"
     assert source.refresh_minutes is None, "manual-only: the operator arms a schedule later"
     assert source.writable is False, "read-only by default"
     assert source.reserved_prefixes == ["reference", "this-install"]
@@ -142,6 +144,28 @@ async def test_an_upgraded_install_gets_the_source_added_once(sp, wiki, monkeypa
     await regenerate_system_collection(sp, toolset_providers=MISC, app_version="0.9.0")
     second = await colls.get(SYSTEM_COLLECTION_ID)
     assert first == second
+
+
+async def test_a_step_a_row_gets_the_wiki_layout_and_subdir(sp, wiki, monkeypatch):
+    """A row from before the layout field (step A: no layout, no subdir) gets
+    ``layout="wiki"`` and ``subdir="pages"`` on the boot, keeping every admin edit."""
+    _no_network(monkeypatch)
+    await sp.get_storage(Collection).create(Collection(
+        id=SYSTEM_COLLECTION_ID, description=WIKI_TITLE, system=True,
+        access=Access(public=True),
+        source=CollectionSource(
+            kind="git", url=DEFAULT_WIKI_REPO_URL, branch="main",
+            refresh_minutes=60, reserved_prefixes=["reference", "this-install"],
+        ),
+    ))
+
+    await regenerate_system_collection(sp, toolset_providers=MISC, app_version="0.9.0")
+    coll = await sp.get_storage(Collection).get(SYSTEM_COLLECTION_ID)
+    assert coll.source is not None
+    assert coll.source.layout == "wiki"
+    assert coll.source.subdir == "pages"
+    assert coll.source.refresh_minutes == 60, "the admin's edit stands"
+    assert coll.source.url == DEFAULT_WIKI_REPO_URL
 
 
 # ---- the wiki repository url is validated at boot (fix round 4 follow-up) ----

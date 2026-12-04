@@ -25,7 +25,9 @@ import asyncio
 import logging
 import os
 import re
+import shutil
 import tempfile
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -238,6 +240,128 @@ def _is_reserved(source: CollectionSource, path: str) -> bool:
     return False
 
 
+async def _run_git(
+    cwd: str | None,
+    args: tuple[str, ...],
+    *,
+    env_extra: dict[str, str] | None = None,
+    strict: bool = True,
+    stdin: bytes | None = None,
+    binary: bool = False,
+    timeout: float = 120.0,
+) -> tuple[str | bytes, str]:
+    """One git command; (stdout, stderr), or ProviderError on failure/timeout. ``binary`` leaves
+    stdout as bytes (object reads such as ``cat-file --batch``), ``stdin`` feeds the command.
+
+    ``env_extra`` is the credential environment for the network command;
+    every other command runs with only the curated environment. Module-level
+    so the offline helpers (``materialize_commit_files``) and the syncer share it.
+    """
+    cmd = ["git"]
+    if cwd is not None:
+        cmd += ["-C", cwd]
+    cmd += [*_GIT_SAFETY, *args]
+    env = {**_curated_subprocess_env(), **(env_extra or {})}
+    # Restrict the remote transports every command may use (fix round 4): a redirect or a
+    # submodule cannot reach another transport (ext::, git::, ...). `file` joins only
+    # under the local-urls flag, matching the model's url validator.
+    env["GIT_ALLOW_PROTOCOL"] = "https:ssh" + (":file" if git_local_urls_allowed() else "")
+    proc = await asyncio.create_subprocess_exec(
+        *cmd,
+        stdin=asyncio.subprocess.PIPE if stdin is not None else None,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        env=env,
+    )
+    try:
+        stdout, stderr = await asyncio.wait_for(
+            proc.communicate(stdin), timeout=timeout
+        )
+    except TimeoutError:
+        try:
+            proc.terminate()
+        except ProcessLookupError:
+            pass
+        try:
+            await asyncio.wait_for(proc.wait(), timeout=5)
+        except TimeoutError:
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+        await proc.wait()
+        raise ProviderError(f"git {args[0]} timed out after {timeout:.0f}s")
+    out: str | bytes = stdout if binary else stdout.decode("utf-8", errors="replace")
+    err = stderr.decode("utf-8", errors="replace")
+    if proc.returncode != 0 and strict:
+        raise ProviderError(f"git {args[0]} failed: {err.strip()}")
+    return out, err
+
+
+async def _blob_bodies_raw(repo_dir: Path, shas: set[str], *, timeout: float = 120.0) -> dict[str, bytes]:
+    """The blobs' raw bytes from the OBJECT STORE (fix round 2, C1): one ``git cat-file --batch``
+    call, so no working-tree path -- a committed symlink included -- is ever read or followed."""
+    if not shas:
+        return {}
+    ordered = sorted(shas)
+    out, _ = await _run_git(
+        str(repo_dir), ("cat-file", "--batch"),
+        stdin="".join(f"{sha}\n" for sha in ordered).encode("ascii"), binary=True,
+        timeout=timeout,
+    )
+    bodies: dict[str, bytes] = {}
+    i = 0
+    for sha in ordered:
+        end = out.find(b"\n", i)
+        if end < 0:
+            break
+        header = out[i:end].split(b" ")
+        if len(header) == 3 and header[0] == sha.encode("ascii") and header[1] == b"blob":
+            size = int(header[2])
+            bodies[sha] = out[end + 1 : end + 1 + size]
+            i = end + 1 + size + 1
+        else:
+            i = end + 1  # a missing or unexpected answer: the blob stays absent
+    return bodies
+
+
+async def materialize_commit_files(
+    repo_dir: Path, commit: str, subdir: str, dest: Path, *, timeout: float = 120.0,
+) -> int:
+    """The regular files below ``subdir`` at ``commit``, written to ``dest`` from the git
+    objects (one ``ls-tree`` plus one ``cat-file --batch``, the same path ``_map_tree`` uses),
+    so no working-tree path is read or followed: a committed symlink or any other non-regular
+    entry is skipped, never read. A missing blob is a ProviderError. Returns the file count.
+    Offline: the commit must already be an object of the repository at ``repo_dir``."""
+    prefix = f"{subdir}/" if subdir else ""
+    # -z: NUL-separated, unquoted paths, so names with spaces or non-ASCII survive
+    out, _ = await _run_git(str(repo_dir), ("ls-tree", "-r", "-z", commit), timeout=timeout)
+    blobs: dict[str, str] = {}
+    for entry in out.split("\0"):
+        if not entry:
+            continue
+        meta, sep, path = entry.partition("\t")
+        if not sep:
+            continue
+        parts = meta.split()
+        if (
+            len(parts) == 3 and parts[1] == "blob"
+            and parts[0] in ("100644", "100755") and path.startswith(prefix)
+        ):
+            blobs[path] = parts[2]  # blob sha
+    if not blobs:
+        return 0
+    bodies = await _blob_bodies_raw(repo_dir, set(blobs.values()), timeout=timeout)
+    for path, blob_sha in sorted(blobs.items()):
+        raw = bodies.get(blob_sha)
+        if raw is None:
+            raise ProviderError(f"the blob of {path[len(prefix):]!r} is missing from the repository")
+        target = dest / path[len(prefix):]
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(raw)
+    return len(blobs)
+
+
 class GitCollectionSyncer:
     """Syncs git-backed collections into their document tree, and pushes pending documents back (spec 3.2, 3.4).
 
@@ -254,6 +378,7 @@ class GitCollectionSyncer:
         secret_provider: SecretProvider | None = None,
         forge_client: Any | None = None,
         subprocess_timeout_seconds: float = 120.0,
+        system_collection_rebuilder: Callable[[Path], Awaitable[int]] | None = None,
     ) -> None:
         self._sp = storage_provider
         self._colls = storage_provider.get_storage(Collection)
@@ -266,6 +391,11 @@ class GitCollectionSyncer:
         # httpx client. Tests inject a recorder.
         self._forge_client = forge_client
         self._timeout = subprocess_timeout_seconds
+        # The boot's own regeneration, wired in by the lifespan (and the worker and the
+        # toolset door) for wiki-layout sources: a sync of such a source materializes the
+        # fetched commit's subdir and runs this over it (task 3.2 step B), never imports
+        # from primer.api. None = a wiki-layout source cannot be synced.
+        self._rebuild_system_collection = system_collection_rebuilder
 
     # ---- public ----------------------------------------------------------
 
@@ -292,9 +422,15 @@ class GitCollectionSyncer:
             await self._refuse_stored_source_that_fails_the_write_rules(collection_id, source)
             token = await self._resolve_secret(source, secrets)
             commit = await self._clone_or_fetch(source, collection_id, token)
-            new_docs, skipped = await self._map_tree(source, collection_id, commit)
-            report = await self._apply(collection_id, new_docs, commit, source)
-            report.skipped = skipped
+            if source.layout == "wiki":
+                # The wiki layout does not map files itself (task 3.2 step B): the fetched
+                # tree rebuilds the collection the way the boot does; the caller records
+                # the state exactly as a files-layout sync does.
+                report = await self._sync_wiki_layout(collection_id, source, commit)
+            else:
+                new_docs, skipped = await self._map_tree(source, collection_id, commit)
+                report = await self._apply(collection_id, new_docs, commit, source)
+                report.skipped = skipped
         except Exception as exc:
             message = _redact(str(exc), secrets)
             logger.warning(
@@ -320,6 +456,32 @@ class GitCollectionSyncer:
             len(report.deleted), report.commit[:12],
         )
         return report
+
+    async def _sync_wiki_layout(
+        self, collection_id: str, source: CollectionSource, commit: str
+    ) -> SyncReport:
+        """A wiki-layout sync: materialize the commit's ``subdir`` tree from the git objects
+        into a temporary directory and run the boot's own regeneration over it (task 3.2 step
+        B). The rebuild owns the writes (converge and prune: a page removed from the
+        repository is deleted, the platform's own trees stand); a rebuild that cannot apply
+        the fetched tree raises, so the caller records status=error instead of a commit it
+        did not apply. The temporary directory is the fetch's own: nothing is read from any
+        working tree, and it is removed whatever the rebuild does."""
+        if self._rebuild_system_collection is None:
+            raise ProviderError(
+                f"collection {collection_id!r}: this syncer has no system-collection rebuild "
+                "wired, so a wiki-layout source cannot be synced"
+            )
+        repo_dir = self._cache_root / collection_id
+        dest = Path(tempfile.mkdtemp(prefix="primer-wiki-sync-"))
+        try:
+            await materialize_commit_files(
+                repo_dir, commit, source.subdir or "", dest, timeout=self._timeout,
+            )
+            await self._rebuild_system_collection(dest)
+        finally:
+            shutil.rmtree(dest, ignore_errors=True)
+        return SyncReport(commit=commit)
 
     # ---- push (spec 3.4) -------------------------------------------------
 
@@ -373,6 +535,12 @@ class GitCollectionSyncer:
         source = coll.source
         if source is None:
             raise BadRequestError(f"collection {collection_id!r} has no source to push")
+        if source.layout == "wiki":
+            # Second guard after the model's (task 3.2 step B): a stored row the validator
+            # no longer allows (written by an older build) still refuses here, naming why.
+            raise BadRequestError(
+                f"collection {collection_id!r}: push is not yet supported for the wiki layout"
+            )
         if not source.writable:
             raise BadRequestError(f"collection {collection_id!r} is not writable")
         await self._refuse_stored_source_that_fails_the_write_rules(collection_id, source)
@@ -660,78 +828,19 @@ class GitCollectionSyncer:
         stdin: bytes | None = None,
         binary: bool = False,
     ) -> tuple[str | bytes, str]:
-        """One git command; (stdout, stderr), or ProviderError on failure/timeout. ``binary`` leaves
-        stdout as bytes (object reads such as ``cat-file --batch``), ``stdin`` feeds the command.
-
-        ``env_extra`` is the credential environment for the network command;
-        every other command runs with only the curated environment.
-        """
-        cmd = ["git"]
-        if cwd is not None:
-            cmd += ["-C", cwd]
-        cmd += [*_GIT_SAFETY, *args]
-        env = {**_curated_subprocess_env(), **(env_extra or {})}
-        # Restrict the remote transports every command may use (fix round 4): a redirect or a
-        # submodule cannot reach another transport (ext::, git::, ...). `file` joins only
-        # under the local-urls flag, matching the model's url validator.
-        env["GIT_ALLOW_PROTOCOL"] = "https:ssh" + (":file" if git_local_urls_allowed() else "")
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdin=asyncio.subprocess.PIPE if stdin is not None else None,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            env=env,
+        """One git command; (stdout, stderr), or ProviderError on failure/timeout (the shared
+        runner, on the syncer's own timeout)."""
+        return await _run_git(
+            cwd, args, env_extra=env_extra, strict=strict,
+            stdin=stdin, binary=binary, timeout=self._timeout,
         )
-        try:
-            stdout, stderr = await asyncio.wait_for(
-                proc.communicate(stdin), timeout=self._timeout
-            )
-        except TimeoutError:
-            try:
-                proc.terminate()
-            except ProcessLookupError:
-                pass
-            try:
-                await asyncio.wait_for(proc.wait(), timeout=5)
-            except TimeoutError:
-                try:
-                    proc.kill()
-                except ProcessLookupError:
-                    pass
-                await proc.wait()
-            raise ProviderError(f"git {args[0]} timed out after {self._timeout:.0f}s")
-        out: str | bytes = stdout if binary else stdout.decode("utf-8", errors="replace")
-        err = stderr.decode("utf-8", errors="replace")
-        if proc.returncode != 0 and strict:
-            raise ProviderError(f"git {args[0]} failed: {err.strip()}")
-        return out, err
 
     # ---- planning --------------------------------------------------------
 
     async def _blob_bodies(self, repo_dir: Path, shas: set[str]) -> dict[str, bytes]:
         """The blobs' raw bytes from the OBJECT STORE (fix round 2, C1): one ``git cat-file --batch``
         call, so no working-tree path -- a committed symlink included -- is ever read or followed."""
-        if not shas:
-            return {}
-        ordered = sorted(shas)
-        out, _ = await self._git(
-            str(repo_dir), ("cat-file", "--batch"),
-            stdin="".join(f"{sha}\n" for sha in ordered).encode("ascii"), binary=True,
-        )
-        bodies: dict[str, bytes] = {}
-        i = 0
-        for sha in ordered:
-            end = out.find(b"\n", i)
-            if end < 0:
-                break
-            header = out[i:end].split(b" ")
-            if len(header) == 3 and header[0] == sha.encode("ascii") and header[1] == b"blob":
-                size = int(header[2])
-                bodies[sha] = out[end + 1 : end + 1 + size]
-                i = end + 1 + size + 1
-            else:
-                i = end + 1  # a missing or unexpected answer: the blob stays absent
-        return bodies
+        return await _blob_bodies_raw(repo_dir, shas, timeout=self._timeout)
 
     async def _map_tree(
         self, source: CollectionSource, collection_id: str, commit: str
@@ -917,4 +1026,7 @@ class GitCollectionSyncer:
             )
 
 
-__all__ = ["GitCollectionSyncer", "PushReport", "SyncReport", "default_cache_root", "get_sync_lock"]
+__all__ = [
+    "GitCollectionSyncer", "PushReport", "SyncReport",
+    "default_cache_root", "get_sync_lock", "materialize_commit_files",
+]
