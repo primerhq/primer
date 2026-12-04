@@ -261,8 +261,8 @@ function SA_dividerLabel(rec) {
     var label = hp.op === "replace"
       ? "Replaced #" + anchors[0] + "-#" + anchors[anchors.length - 1] + " with a summary"
       : "Deleted " + anchors.map(function (a) { return "#" + a; }).join(", ");
-    // The size the edit saved, when the record carries it (the payload has no size
-    // fields yet; Task 4 may add them) - the row renders without them.
+    // The size the edit saved, from the record's two figures; a record that
+    // lacks them renders the row without them.
     if (typeof hp.tokens_before === "number" && typeof hp.tokens_after === "number") {
       return label + " (" + hp.tokens_before + " to " + hp.tokens_after + " tokens)";
     }
