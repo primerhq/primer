@@ -216,18 +216,25 @@ class CollectionSource(BaseModel):
         userinfo lands in the row and in ``ps``; a user, host or path beginning with a dash
         reaches ssh or git in option position (the CVE-2017-1000117 pattern). A local path
         or ``file://`` url reads any repository the server can reach, so it is refused
-        unless the operator opts in.
+        unless the operator opts in. Control characters are refused like the branch's, and
+        the helper prefix and the scheme are matched case-insensitively, as git reads them.
         """
         v = v.strip()
         if not v or any(c.isspace() for c in v):
             raise ValueError("url must be a single non-blank token without spaces")
+        if any(ord(c) < 32 or ord(c) == 127 for c in v):
+            raise ValueError("url must not contain control characters")
         if v.startswith("-"):
             raise ValueError("url must not start with -: git would read it as an option")
-        if _TRANSPORT_FORM_RE.match(v):
+        # git reads the transport-helper prefix and the scheme case-insensitively, so the
+        # validator matches them on the casefolded url (M-2): EXT::sh is a helper form and
+        # HTTPS:// is just https. casefold keeps the ASCII match span, so v[m.end():] is safe.
+        lc = v.casefold()
+        if _TRANSPORT_FORM_RE.match(lc):
             raise ValueError(
                 "url must not use a <transport>:: remote-helper form; use https://, ssh:// or user@host:path"
             )
-        m = _SCHEME_RE.match(v)
+        m = _SCHEME_RE.match(lc)
         if m:
             scheme, rest = m.group(1), v[m.end():]
             if scheme in ("https", "ssh"):

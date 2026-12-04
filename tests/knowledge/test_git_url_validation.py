@@ -83,6 +83,54 @@ def test_a_dash_starting_url_component_is_refused(bad: str, monkeypatch):
         _url(bad)
 
 
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "https://host/x\x00",  # a NUL: it would die in create_subprocess_exec, not the validator
+        "https://host/x\x1b[31m",  # an escape control character
+        "ssh://host\x7f/x",  # DEL
+        "git@host:repo\x00",  # the scp-like form
+    ],
+)
+def test_a_url_with_a_control_character_is_refused(bad: str, monkeypatch):
+    """A control character (NUL and kin) can neither be stored usefully nor reach git,
+    so the validator refuses it like the branch validator does (M-1)."""
+    monkeypatch.delenv(ALLOW_LOCAL_ENV, raising=False)
+    with pytest.raises(ValidationError, match="control"):
+        _url(bad)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "EXT::sh",  # the remote-helper form, upper-case
+        "Ext::sh",
+        "FILE://tmp/x",  # the file scheme, upper-case: local, not an scp-like remote
+    ],
+)
+def test_an_any_case_helper_or_file_form_is_refused(bad: str, monkeypatch):
+    """The transport-helper and scheme matching is case-insensitive, like git's own
+    lookup: the validator refuses the dangerous form in any case (M-2)."""
+    monkeypatch.delenv(ALLOW_LOCAL_ENV, raising=False)
+    with pytest.raises(ValidationError, match="url"):
+        _url(bad)
+
+
+@pytest.mark.parametrize(
+    "good",
+    [
+        "HTTPS://example.com/x.git",  # the scheme is case-insensitive, like in git
+        "SSH://git@host:22/org/repo.git",
+        "hTtPs://host/repo",
+    ],
+)
+def test_an_upper_case_scheme_is_accepted(good: str, monkeypatch):
+    """git reads the scheme case-insensitively, so the validator normalises it
+    instead of refusing it (M-2); the stored url keeps the value as given."""
+    monkeypatch.delenv(ALLOW_LOCAL_ENV, raising=False)
+    assert _url(good).url == good
+
+
 def test_local_forms_need_the_flag(monkeypatch):
     for local in ("/tmp/repo", "relative/repo", "../repo", "file:///tmp/repo"):
         monkeypatch.delenv(ALLOW_LOCAL_ENV, raising=False)
