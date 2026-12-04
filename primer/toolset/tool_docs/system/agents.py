@@ -1,7 +1,8 @@
 """The docs for the ``system`` toolset's agents and graphs area: the agent,
 graph and graph-thread CRUD tools the shared factory builds
-(``_crud_tools_for``), plus the three curated invocation and hand-off tools
-(``invoke_agent``, ``switch_to_agent``, ``switch_binding``).
+(``_crud_tools_for``), plus the curated invocation and hand-off tools
+(``invoke_agent``, ``switch_to_agent``; ``switch_binding`` is documented in
+the automation area).
 
 Each doc is written from the handler (``primer/toolset/_system_crud.py``,
 ``primer/toolset/system.py``): the returns and the error types are what the
@@ -1020,65 +1021,6 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={"agent_id": "no-such-agent", "prompt": "Take over."},
                 returns="error not-found: agent 'no-such-agent' does not exist",
-            ),
-        ),
-    ),
-    "switch_binding": ToolDoc(
-        purpose=(
-            "Hand this session off to a different agent or graph from the "
-            "next turn, optionally applying a model profile with the switch."
-        ),
-        when=(
-            "Use when the rest of THIS session should be handled by someone "
-            "else in a workspace session; for a one-off subtask use "
-            "invoke_agent. kind 'agent' requires agent_id and kind 'graph' "
-            "requires graph_id; the caller must be able to read the target."
-        ),
-        returns=(
-            "The queued switch: the text binding switch to '<target>' "
-            "queued; applies at the end of this turn."
-        ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="kind is not agent or graph",
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning=(
-                    "the call is made outside a workspace session, or kind "
-                    "names a missing id (agent_id for kind 'agent', "
-                    "graph_id for kind 'graph')"
-                ),
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the target agent or graph is unknown, the caller "
-                    "cannot read it, or the session row is gone"
-                ),
-            ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning=(
-                    "the session changed while the switch was being queued; "
-                    "nothing was changed, retry"
-                ),
-            ),
-        ),
-        examples=(
-            ToolExample(
-                args={
-                    "kind": "graph",
-                    "graph_id": "incident-pipeline",
-                    "profile_id": "anthropic-1--claude-sonnet-4-6",
-                    "reason": "escalating to the incident pipeline",
-                },
-                returns="binding switch to 'incident-pipeline' queued; applies at the end of this turn",
-            ),
-            ToolExample(
-                args={"kind": "graph", "graph_id": "no-such-graph", "reason": "escalating"},
-                returns="error not-found: graph 'no-such-graph' does not exist",
             ),
         ),
     ),

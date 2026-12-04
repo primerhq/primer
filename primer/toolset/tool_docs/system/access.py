@@ -23,7 +23,7 @@ DOCS: dict[str, ToolDoc] = {
         ),
         when=(
             "Use when checking an agent, graph, toolset, workspace template, "
-            "channel, collection, trigger, harness, workspace, model profile "
+            "channel, collection, trigger, workspace, model profile "
             "or provider's sharing before changing it. Needs read access; an "
             "entity you cannot read answers not-found. Changing the sharing "
             "is system__set_entity_access."
@@ -54,7 +54,7 @@ DOCS: dict[str, ToolDoc] = {
         ),
         examples=(
             ToolExample(
-                args={"kind": "agent", "id": "operator"},
+                args={"kind": "agent", "id": "primer"},
                 returns=(
                     '{"owners":[{"id":"user-1","username":"sara.okafor"}],'
                     '"grants":[{"user":{"id":"user-2","username":"marco.pellegrini"},'
@@ -115,7 +115,7 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={
                     "kind": "agent",
-                    "id": "operator",
+                    "id": "primer",
                     "owners": ["user-1"],
                     "grants": {"user-2": "read"},
                     "public": False,
@@ -131,12 +131,12 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={
                     "kind": "agent",
-                    "id": "operator",
+                    "id": "primer",
                     "owners": ["user-1"],
                     "rev": 1,
                 },
                 returns=(
-                    "error conflict: the sharing of Agent 'operator' changed "
+                    "error conflict: the sharing of Agent 'primer' changed "
                     "since rev 1; reload it"
                 ),
             ),
