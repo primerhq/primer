@@ -16,7 +16,7 @@ DOCS: dict[str, ToolDoc] = {
         purpose=(
             "Evaluate the six first-run setup predicates live and report "
             "which are complete: the LLM provider responds, a model profile "
-            "is registered, the default workspace is reachable, the operator "
+            "is registered, the default workspace is reachable, the primer "
             "and builder agents are seeded, and the system collection "
             "exists."
         ),
@@ -54,7 +54,7 @@ DOCS: dict[str, ToolDoc] = {
                     '"ok":true,"live":false,"detail":null},'
                     '{"key":"default_workspace","label":"Default workspace reachable",'
                     '"ok":true,"live":true,"detail":null},'
-                    '{"key":"operator_agent","label":"Operator agent seeded",'
+                    '{"key":"primer_agent","label":"Primer agent seeded",'
                     '"ok":true,"live":false,"detail":null},'
                     '{"key":"builder_agent","label":"Builder agent seeded",'
                     '"ok":true,"live":false,"detail":null},'
@@ -100,7 +100,7 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={},
                 returns=(
-                    '{"created":["operator-agent","builder-agent","system-collection"],'
+                    '{"created":["primer","builder","planner","explorer","tool-runner"],'
                     '"skipped":["default-workspace"],"errors":[],'
                     '"setup_complete":true,"setup_missing":[]}'
                 ),
@@ -144,7 +144,7 @@ DOCS: dict[str, ToolDoc] = {
         examples=(
             ToolExample(
                 args={},
-                returns='{"reset":["operator","builder"]}',
+                returns='{"reset":["primer","builder","planner","explorer","tool-runner"]}',
             ),
             ToolExample(
                 args={},
