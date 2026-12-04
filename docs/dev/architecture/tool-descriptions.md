@@ -55,7 +55,7 @@ the registry and fails the build when they drift.
   The `system` toolset is the exception to one module per toolset: it spans
   every content batch, so its docs live in `tool_docs/system/<area>.py`
   (area names: `access`, `web`, `models`, `agents`, `knowledge`, `toolsets`,
-  `automation`, `sessions`), one per batch area; the package's `__init__`
+  `automation`, `sessions`, `secrets`), one per batch area; the package's `__init__`
   merges the area modules into its `DOCS` and fails the build when a bare
   tool id appears in two of them.
 - `tests/toolset/test_tool_docs.py` - the guard: layout, builders, and the
@@ -223,10 +223,15 @@ and `Tool.examples` and needed no change).
 
 - `primer/toolset/tool_docs/misc.py` - the pilot: the `misc` toolset's five
   tools, `calculate`, `get_datetime`, `hash`, `inform_user` and `uuid_v4`.
+- `primer/toolset/tool_docs/system/secrets.py` - the `system` toolset's
+  `secret` area: `list_secrets`, `create_secret`, `update_secret` and
+  `delete_secret`.
+- `primer/toolset/tool_docs/secrets.py` - the generated `secrets` route
+  toolset's four operations: `find`, `get`, `get_access` and `put_access`.
 
-The other toolsets and the generated, `workspace` and `client` scopes have no
-docs yet: their tools sit in `PENDING`, and ten later batches land the rest of
-the catalogue.
+The remaining toolsets and the generated, `workspace` and `client` scopes
+have no docs yet: their tools sit in `PENDING`, and later batches land the
+rest of the catalogue.
 
 ## 8. Wiring
 
