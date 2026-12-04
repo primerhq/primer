@@ -33,8 +33,8 @@ from primer.toolset.tool_catalog import collect_tool_entries
 # (the review trims and the tool-call-error/invalid_cursor error lines):
 # measured meta_bytes = 5729, kit_bytes = 8313.
 # Re-pinned at the integration stack (batch 2's registry docs for the two
-# core-kit tools ask_user and inform_user): measured meta_bytes = 5729,
-# kit_bytes = 11323.
+# core-kit tools ask_user and inform_user), then at the ask_user choices
+# follow-up: measured meta_bytes = 5729, kit_bytes = 11337.
 META_BUDGET = 6912  # ceil(5729 * 1.2 / 256) * 256
 KIT_BUDGET = 13824  # ceil(11323 * 1.2 / 256) * 256
 KIT_FLOOR = 2048

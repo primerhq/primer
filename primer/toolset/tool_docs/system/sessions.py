@@ -24,15 +24,14 @@ DOCS: dict[str, ToolDoc] = {
             "Use when you genuinely need human input (clarification, approval, a "
             "choice you cannot make) and are willing to park the turn for it; not "
             "for status updates (use inform_user), a fixed pause (use sleep), or "
-            "a platform event (use wait_for_event). prompt is the question shown "
-            "to the operator (1 to 8000 characters). response_schema is an "
-            "optional JSON Schema the reply must satisfy, validated at answer "
-            "time (a violation is surfaced to the operator without resuming the "
-            "turn); a run whose principal is not an admin may not use pattern or "
-            "patternProperties anywhere in it (the server runs those regular "
-            "expressions on the answer): it answers type=forbidden. timeout_seconds "
-            "(default: the global yield cap) caps the wait. files attaches "
-            "workspace files to the prompt (ignored on the chat surface). "
+            "a platform event (use wait_for_event). choices (1 to 20, unique "
+            "labels) suits an answer drawn from a short known list: multiple lets "
+            "the operator pick any number (default: exactly one), allow_other "
+            "(default true) still lets them write their own answer, and the reply "
+            "is {response: {choices: [<label>, ...], other: <text> | null}}. "
+            "response_schema is an optional JSON Schema the reply must satisfy, "
+            "validated at answer time (a violation is surfaced to the operator "
+            "without resuming the turn); it is mutually exclusive with choices. "
             "Available everywhere, including chats."
         ),
         returns=(
@@ -46,8 +45,9 @@ DOCS: dict[str, ToolDoc] = {
                 type="validation-error",
                 meaning=(
                     "prompt is missing or outside 1 to 8000 characters, "
-                    "timeout_seconds is not above 0, or files is not a list of "
-                    "workspace-relative paths"
+                    "choices and response_schema are both given, two choices "
+                    "share a label, timeout_seconds is not above 0, or files "
+                    "is not a list of workspace-relative paths"
                 ),
             ),
             ToolErrorDoc(
