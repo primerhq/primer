@@ -128,7 +128,12 @@ checklist.
 4. **Docs** - the agent-facing wiki lives in the `primerhq/primer-wiki`
     repository: a change to what the wiki says is a PR to that repo (fetched
     locally by `scripts/fetch_wiki.sh`), and the primer PR that depends on it
-    names the wiki PR in its body. Also update the dev docs
+    names the wiki PR in its body. A primer change that needs new wiki text
+    opens the wiki PR from a branch with the SAME name as the primer branch:
+    the primer PR's CI then runs against that wiki branch (`fetch_wiki.sh`
+    picks it up from `GITHUB_HEAD_REF`), and the merge order is the wiki PR
+    first, then the primer PR right after (nothing on primer `main` runs CI
+    in between). Also update the dev docs
    in `docs/dev/subsystems/` and `docs/dev/architecture/` as the change
    warrants. The operator-facing docs now live in a separate external repo (the
    `primerhq.github.io` Pages site); update them there when an operator-visible
