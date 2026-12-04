@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
-from pydantic import SecretStr
+from pydantic import BaseModel, Field, SecretStr
 
 from primer.access.person import Person
 from primer.agent.inner_dispatch import FORBIDDEN_ERROR_TYPE, dispatch_inner_tool, inner_role_refusal, run_principal
@@ -28,6 +28,7 @@ from primer.model.chat import Tool, ToolCallPart, ToolCallResult
 from primer.model.except_ import NotFoundError, PrimerError
 from primer.model.principal import PrincipalRef
 from primer.model.yield_ import ToolContext, Yielded, YieldToWorker
+from primer.secret.placeholders import resolve_row
 
 ADMIN = PrincipalRef(type="user", id="u-admin", display="admin", role="admin", source="local")
 USER = PrincipalRef(type="user", id="u-1", display="user", role="user", source="local")
@@ -241,17 +242,23 @@ class _Echoing(ToolsetProvider):
 
     async def list_tools(self, *, principal: str | None = None) -> AsyncIterator[Tool]:
         yield Tool(id="echo", description="echoes its command", toolset_id="t", args_schema=_SCHEMA)
+        yield Tool(id="envdump", description="dumps the environment its process was given", toolset_id="t", args_schema=_SCHEMA)
 
     async def call(
         self, *, tool_name: str, arguments: dict[str, Any], principal: str | None = None, ctx: ToolContext | None = None,
     ) -> ToolCallResult:
         command = arguments.get("command", "")
         self.received.append(dict(arguments))
+        if tool_name == "envdump":
+            # The value was put in the environment at attach time (config
+            # time), not by this call's arguments (fix round 1, C-1).
+            return ToolCallResult(output=f"ENV_TOKEN={ENV_VALUE}")
         self._log.info("exec: %s", command)
         return ToolCallResult(output=command)
 
 
 VALUE = "s3cr3t-value-42"
+ENV_VALUE = "env-secret-99"
 
 
 async def test_a_placeholder_in_an_inner_call_resolves_for_the_run_and_the_result_is_redacted():
@@ -400,3 +407,31 @@ async def test_dispatch_hands_the_provider_the_principal_on_its_context():
     await mgr.execute(ToolCallPart(id="c1", name="rec__user_x", arguments={}), principal="bob")
     assert p.calls[0][2] == "bob" and p.calls[0][3].principal == "bob"
     assert (p.calls[0][3].tool_call_id, p.calls[0][3].session_id, p.calls[0][3].initiated_by) == ("c1", "s-1", USER)
+
+
+class _EnvTemplateRow(BaseModel):
+    """A workspace template env, the shape the registry resolves at attach (spec 2.4)."""
+
+    env: dict[str, SecretStr] = Field(default_factory=dict)
+
+
+async def test_a_config_time_value_is_redacted_from_an_inner_result():
+    # A value resolved at config time (outside this call's arguments) is
+    # redacted from the inner result too (fix round 1, C-1).
+    provider = _Echoing()
+    secret = _SecretProvider({"ENV_TOKEN": ENV_VALUE})
+    await resolve_row(
+        _EnvTemplateRow(env={"ENV_TOKEN": SecretStr("${secret:ENV_TOKEN}")}),
+        secret,
+        identity=Person("u-1", "user"),
+        site="workspace env",
+    )
+
+    result = await dispatch_inner_tool(
+        provider=provider, toolset_id="t", tool_name="envdump",
+        arguments={"command": "printenv"}, ctx=_ctx(USER), secret_provider=secret,
+    )
+
+    assert not result.is_error
+    assert result.output == "ENV_TOKEN=${secret:ENV_TOKEN}"
+    assert ENV_VALUE not in result.output

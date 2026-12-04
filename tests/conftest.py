@@ -35,6 +35,7 @@ from primer.model.storage import (
     Predicate,
     Value,
 )
+from primer.secret import registry as _secret_registry
 
 
 _T = TypeVar("_T", bound=Identifiable)
@@ -802,6 +803,15 @@ class _FakeStorageProvider:
 
     async def set_sso_default_access(self, access: str | None) -> None:
         self._sso_default_access = access
+
+
+@pytest.fixture(autouse=True)
+def _secret_registry_isolation():
+    """The secret redaction registry is process-wide; every test starts with
+    it empty and ends with it empty (fix round 1, C-1)."""
+    _secret_registry.reset()
+    yield
+    _secret_registry.reset()
 
 
 @pytest.fixture

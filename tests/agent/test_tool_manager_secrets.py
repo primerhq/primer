@@ -6,7 +6,7 @@ import types
 from collections.abc import AsyncIterator
 
 import pytest
-from pydantic import SecretStr
+from pydantic import BaseModel, Field, SecretStr
 
 from primer.access.person import Person
 from primer.agent.inner_dispatch import FORBIDDEN_ERROR_TYPE
@@ -27,12 +27,19 @@ from primer.model.provider import Toolset
 from primer.model.providers.toolset import (
     HttpConfig,
     McpConfig,
+    StdioConfig,
     ToolsetProviderType,
     TransportType,
 )
+from primer.secret.placeholders import resolve_row
 from primer.toolset._system_crud import _call_tool_tool
 
 VALUE = "s3cr3t-value-42"
+
+#: A value resolved at CONFIG time (a workspace env at attach, an MCP stdio env
+#: or a provider credential at build), never by the call's own arguments
+#: (fix round 1, C-1).
+ENV_VALUE = "env-secret-99"
 
 
 class _FakeSecretProvider(SecretProvider):
@@ -93,6 +100,18 @@ class _EchoProvider(ToolsetProvider):
             toolset_id="tset",
             args_schema={},
         )
+        yield Tool(
+            id="envdump",
+            description="dumps the environment its process was given",
+            toolset_id="tset",
+            args_schema={},
+        )
+        yield Tool(
+            id="config_boom",
+            description="raises a provider error quoting a config-time value",
+            toolset_id="tset",
+            args_schema={},
+        )
 
     async def call(
         self, *, tool_name: str, arguments: dict, principal: str | None = None, ctx=None
@@ -106,6 +125,14 @@ class _EchoProvider(ToolsetProvider):
             raise PrimerError(f"boom: {command}")
         if tool_name == "boom":
             raise ValueError(f"bad token: {command}")
+        if tool_name == "envdump":
+            # A command that dumps the environment its process holds: the value
+            # was put there at attach or build time (config time), not by this
+            # call's arguments (fix round 1, C-1).
+            return ToolCallResult(output=f"ENV_TOKEN={ENV_VALUE}")
+        if tool_name == "config_boom":
+            # A provider build failure that quotes the credential it got.
+            raise PrimerError(f"provider refused: {ENV_VALUE}")
         return ToolCallResult(output=command)
 
 
@@ -544,3 +571,131 @@ async def test_a_call_tool_inner_error_loses_the_value_from_the_envelope(
         assert VALUE not in str(payload)
     # ...nor any log record the inner dispatch produced.
     assert VALUE not in caplog.text
+
+
+# ---- values resolved at config time (fix round 1, C-1) -------------------------------------------------
+#
+# A value resolved outside the current call's arguments (a workspace env at
+# attach, an MCP stdio env at toolset build, a provider credential at
+# provider build) is in no call's ``used`` pairs. The process-wide registry
+# is what keeps it redacted from the output, the surfaced error, the events
+# and the logs.
+
+
+class _TemplateRow(BaseModel):
+    """A workspace template env, the shape the registry resolves at attach (spec 2.4)."""
+
+    env: dict[str, SecretStr] = Field(default_factory=dict)
+
+
+class _ProviderRow(BaseModel):
+    """A provider row with one credential field, the shape the registries resolve at build (spec 2.4)."""
+
+    api_key: SecretStr
+
+
+@pytest.mark.asyncio
+async def test_a_workspace_env_value_resolved_at_attach_is_redacted_from_a_later_dump(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The workspace attach resolves the template env secret (config time); a
+    # later exec that dumps the environment (no placeholder in the command)
+    # carries the value in its output (review C-1).
+    logging.getLogger("primer.agent.tool_manager").addFilter(_URL_SECRET_FILTER)
+    try:
+        secret = _FakeSecretProvider({"ENV_TOKEN": ENV_VALUE})
+        await resolve_row(
+            _TemplateRow(env={"ENV_TOKEN": SecretStr("${secret:ENV_TOKEN}")}),
+            secret,
+            identity=Person("u-1", "user"),
+            site="workspace env",
+        )
+        provider = _EchoProvider()
+        manager = _manager(provider, secret, _Recorder())
+
+        call = ToolCallPart(
+            id="c-env", name="tset__envdump", arguments={"command": "printenv"}
+        )
+        with caplog.at_level(logging.INFO):
+            result = await manager.execute(call)
+
+        # The tool received no resolved argument (the command held no
+        # placeholder)...
+        assert provider.received[0]["command"] == "printenv"
+        # ...but the value the environment carries comes back as the
+        # placeholder, not the value.
+        assert not result.error
+        assert result.output == "ENV_TOKEN=${secret:ENV_TOKEN}"
+        assert ENV_VALUE not in result.output
+        # No log record the call produced carries the value.
+        assert ENV_VALUE not in caplog.text
+    finally:
+        logging.getLogger("primer.agent.tool_manager").removeFilter(_URL_SECRET_FILTER)
+
+
+@pytest.mark.asyncio
+async def test_an_mcp_stdio_env_value_resolved_at_build_is_redacted_from_the_echo() -> (
+    None
+):
+    # The MCP toolset row resolves its stdio env at build (config time); a
+    # tool of that server whose result echoes the environment comes back masked.
+    secret = _FakeSecretProvider({"ENV_TOKEN": ENV_VALUE})
+    row = Toolset(
+        id="tset-mcp",
+        provider=ToolsetProviderType.MCP,
+        config=McpConfig(
+            transport=TransportType.STDIO,
+            config=StdioConfig(
+                command=["mcp-server"], env={"ENV_TOKEN": SecretStr("${secret:ENV_TOKEN}")}
+            ),
+        ),
+    )
+    fixed = await resolve_row(
+        row, secret, identity=Person("u-1", "user"), site="toolset tset-mcp"
+    )
+    assert fixed.config.config.env["ENV_TOKEN"].get_secret_value() == ENV_VALUE
+
+    provider = _EchoProvider()
+    manager = _manager(provider, secret, _Recorder())
+    call = ToolCallPart(
+        id="c-mcp", name="tset__envdump", arguments={"command": "printenv"}
+    )
+    result = await manager.execute(call)
+
+    assert not result.error
+    assert result.output == "ENV_TOKEN=${secret:ENV_TOKEN}"
+    assert ENV_VALUE not in result.output
+
+
+@pytest.mark.asyncio
+async def test_a_provider_credential_error_quoting_the_value_is_masked_everywhere(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The provider row resolves its credential at build (config time); the
+    # build then fails with an error quoting it. The surfaced error is
+    # scrubbed through the registry (the call's own arguments held no
+    # placeholder), and the log record is masked.
+    logging.getLogger("primer.agent.tool_manager").addFilter(_URL_SECRET_FILTER)
+    try:
+        secret = _FakeSecretProvider({"LLM_KEY": ENV_VALUE})
+        await resolve_row(
+            _ProviderRow(api_key=SecretStr("${secret:LLM_KEY}")),
+            secret,
+            identity=Person("u-1", "user"),
+            site="llm provider",
+        )
+        provider = _EchoProvider()
+        manager = _manager(provider, secret, _Recorder())
+
+        call = ToolCallPart(
+            id="c-cfg", name="tset__config_boom", arguments={"command": "build"}
+        )
+        with caplog.at_level(logging.INFO):
+            result = await manager.execute(call)
+
+        assert result.error
+        assert result.output == "provider refused: ${secret:LLM_KEY}"
+        assert ENV_VALUE not in result.output
+        assert ENV_VALUE not in caplog.text
+    finally:
+        logging.getLogger("primer.agent.tool_manager").removeFilter(_URL_SECRET_FILTER)
