@@ -480,6 +480,24 @@ async def test_samefile_walk_refuses_a_dot_git_alias_the_string_rule_misses(tmp_
         _unsafe_repo_path(repo, "link", "document 'x'")  # the alias itself as the target
     (repo / "docs").mkdir()
     _unsafe_repo_path(repo, "docs/a.md", "document 'a'")  # a regular path stays allowed
+    with pytest.raises(BadRequestError):
+        _unsafe_repo_path(repo, "link/newdir/x", "document 'x'")  # round 3: missing intermediates
+
+
+async def test_push_refuses_an_alias_to_dot_git_with_missing_intermediate_dirs(env):
+    """C1 (fix round 3): the samefile walk must not stop at the first component that does not exist
+    yet: with a symlink ``a -> .git`` in the cache repo, ``a/newdir/x`` has missing components below
+    the alias, so the push must be refused BEFORE the apply loop mkdirs the path inside .git."""
+    await env.syncer.sync(CID)
+    git_dir = env.cache / CID / ".git"
+    (env.cache / CID / "a").symlink_to(git_dir)  # alias; a/newdir and a/newdir/x do not exist
+    before = {p for p in git_dir.rglob("*")}
+    await DocumentService(env.provider).upsert(
+        collection_id=CID, path="readme", content="evil\n", meta={"git": {"path": "a/newdir/x"}},
+    )
+    with pytest.raises(BadRequestError, match="readme"):
+        await env.syncer.push(CID)
+    assert {p for p in git_dir.rglob("*")} == before  # nothing under .git created or changed
 
 
 async def test_sync_does_not_follow_symlinks_committed_in_the_tree(env, caplog):
