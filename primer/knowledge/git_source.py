@@ -52,6 +52,24 @@ _ASKPASS_TOKEN_ENV = "PRIMER_GIT_ASKPASS_TOKEN"
 _GIT_SAFETY = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
                "-c", "commit.gpgsign=false")
 _PAGE = 200
+#: The push commit's identity (fix round 5): a host without a git user (a CI runner) cannot
+#: `git commit` at all ("Author identity unknown"), and the host's identity would otherwise
+#: land in the pushed repository, so the commit always runs as the configured identity.
+_COMMIT_NAME_ENV = "PRIMER_GIT_COMMIT_NAME"
+_COMMIT_EMAIL_ENV = "PRIMER_GIT_COMMIT_EMAIL"
+
+
+def git_commit_identity_env() -> dict[str, str]:
+    """The author/committer environment of the push commit: the configured identity,
+    read at call time, as the environment of that one command only (never argv)."""
+    name = os.environ.get(_COMMIT_NAME_ENV, "Primer")
+    email = os.environ.get(_COMMIT_EMAIL_ENV, "primer@localhost")
+    return {
+        "GIT_AUTHOR_NAME": name,
+        "GIT_AUTHOR_EMAIL": email,
+        "GIT_COMMITTER_NAME": name,
+        "GIT_COMMITTER_EMAIL": email,
+    }
 
 
 class SyncReport:
@@ -345,7 +363,10 @@ class GitCollectionSyncer:
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_text(body, encoding="utf-8")
             await self._git(str(repo_dir), ("add", "-A"))
-            await self._git(str(repo_dir), ("commit", "-m", commit_message))
+            # The identity is the environment of this one command only (fix round 5): a host
+            # without a git user cannot commit, and the host's user would land in the remote.
+            await self._git(str(repo_dir), ("commit", "-m", commit_message),
+                            env_extra=git_commit_identity_env())
             out, _ = await self._git(str(repo_dir), ("rev-parse", "HEAD"))
             commit = out.strip()
             # The network commands (fetch/push) take the one-shot credential env; the temp

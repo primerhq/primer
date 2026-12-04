@@ -588,3 +588,49 @@ async def test_forge_truncates_a_title_longer_than_githubs_limit():
         "acme", "wiki", base="main", head="primer/c/20260101", title="x" * 300, token="t", client=fake,
     )
     assert fake.calls[0]["json"]["title"] == "x" * 256
+
+
+# ---------------------------------------------------------------------------
+# the push commit's identity (fix round 5): a host with no git user at all
+# ---------------------------------------------------------------------------
+
+
+async def test_push_commits_as_the_default_identity_when_the_host_has_none(env, monkeypatch, tmp_path):
+    """A CI runner has no git user at all (a plain `git commit` dies with 'Author identity
+    unknown'): the push commit must use the configured identity, not the host's (fix round 5)."""
+    empty = tmp_path / "no-git-config"
+    empty.mkdir()
+    # no global git config anywhere: the identity can only come from the commit call itself
+    monkeypatch.setenv("HOME", str(empty))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(empty))
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty))
+    monkeypatch.delenv("PRIMER_GIT_COMMIT_NAME", raising=False)
+    monkeypatch.delenv("PRIMER_GIT_COMMIT_EMAIL", raising=False)
+
+    await env.syncer.sync(CID)
+    await env.tree.update(collection_id=CID, path="readme", body="edited without a host identity\n")
+
+    report = await env.syncer.push(CID, message="identity-free push")
+
+    assert report.commit is not None
+    assert _git(env.bare, "log", "-1", "--format=%an") == "Primer"
+    assert _git(env.bare, "log", "-1", "--format=%ae") == "primer@localhost"
+
+
+async def test_push_identity_comes_from_the_settings(env, monkeypatch, tmp_path):
+    empty = tmp_path / "no-git-config"
+    empty.mkdir()
+    monkeypatch.setenv("HOME", str(empty))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(empty))
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty))
+    monkeypatch.setenv("PRIMER_GIT_COMMIT_NAME", "Ops Bot")
+    monkeypatch.setenv("PRIMER_GIT_COMMIT_EMAIL", "ops-bot@example.com")
+
+    await env.syncer.sync(CID)
+    await env.tree.update(collection_id=CID, path="readme", body="edited\n")
+
+    report = await env.syncer.push(CID, message="configured identity")
+
+    assert report.commit is not None
+    assert _git(env.bare, "log", "-1", "--format=%an") == "Ops Bot"
+    assert _git(env.bare, "log", "-1", "--format=%ae") == "ops-bot@example.com"
