@@ -137,10 +137,7 @@ class _SleepArgs(BaseModel):
         ge=0.0,
         description=(
             "Number of seconds to sleep. Fractional values are "
-            "honoured. Bounded by the global yield-timeout cap "
-            "(default 60 minutes). Longer waits are documented as "
-            "a future Yielding-Tools follow-up rather than today's "
-            "tool surface."
+            "honoured. The turn parks for the seconds given."
         ),
     )
 

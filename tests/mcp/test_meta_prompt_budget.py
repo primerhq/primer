@@ -26,8 +26,10 @@ from primer.storage.sqlite import SqliteStorageProvider
 from primer.toolset.core_kit import CORE_KIT_TOOLS
 from primer.toolset.tool_catalog import collect_tool_entries
 
-# Pinned at implementation (head of docs/tool-docs-b2; the five kit tools'
-# registry docs landed in the sessions and conversation batch):
+# Pinned at implementation (head of docs/tool-docs-b2; the only kit doc that
+# landed in this batch is system__ask_user - misc__inform_user's is from
+# Task 0, and call_tool/wiki_read/wiki_search are still inline until the
+# system batch):
 # measured meta_bytes = 1316, kit_bytes = 8305.
 META_BUDGET = 1792  # ceil(1316 * 1.2 / 256) * 256
 KIT_BUDGET = 9984  # ceil(8305 * 1.2 / 256) * 256
