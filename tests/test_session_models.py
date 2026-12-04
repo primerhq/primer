@@ -394,6 +394,10 @@ class TestSessionMessageKind:
             # read time. Skipped by the tap reader. Shared 1:1 with
             # TapEventClass.COMPACTION_MARKER.
             "compaction_marker",
+            # One record per agent-driven history edit (compaction controls):
+            # the replay data the fold applies after the last compaction
+            # marker, beside the event's figures.
+            "history_edit",
         }
         actual = {k.value for k in SessionMessageKind}
         assert actual == expected
