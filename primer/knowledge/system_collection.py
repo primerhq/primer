@@ -26,6 +26,8 @@ import weakref
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from pydantic import ValidationError
+
 from primer.knowledge.row_writes import write_collection_fields
 from primer.knowledge.indexing import (
     make_document_indexer,
@@ -35,6 +37,7 @@ from primer.knowledge.tree import DocumentTreeService
 from primer.knowledge.wiki.build import LIVE_ROOT, LIVE_SUMMARY, build_wiki
 from primer.knowledge.wiki.pages import (
     WIKI_REPO_BRANCH,
+    WIKI_REPO_URL_ENV,
     WikiPage,
     WikiSourceError,
     load_source_pages,
@@ -135,13 +138,27 @@ def _wiki_git_source() -> CollectionSource:
     sync never deletes or rewrites them and a push never sends them. A boot never
     syncs it: the documents are seeded from the bundled copy (``resolve_wiki_dir``),
     and the state stays "never synced" until the first real sync, so the console shows it.
+
+    ``PRIMER_WIKI_REPO_URL`` passes the ``CollectionSource`` url validator here, at boot
+    (fix round 4 follow-up): an invalid value is a clear startup error naming the setting,
+    not a crash at the first sync, and a credential-bearing value never reaches the message.
+    The url is stored only once it validates.
     """
-    return CollectionSource(
-        kind="git",
-        url=wiki_repo_url(),
-        branch=WIKI_REPO_BRANCH,
-        reserved_prefixes=[REFERENCE_ROOT, LIVE_ROOT],
-    )
+    url = wiki_repo_url()
+    try:
+        return CollectionSource(
+            kind="git",
+            url=url,
+            branch=WIKI_REPO_BRANCH,
+            reserved_prefixes=[REFERENCE_ROOT, LIVE_ROOT],
+        )
+    except ValidationError as exc:
+        # The validator's own messages never echo the value, so a url that carries a
+        # credential is named by its problem, not by itself.
+        raise RuntimeError(
+            f"{WIKI_REPO_URL_ENV} is set to a git url that fails validation ({exc.errors()[0]['msg']}); "
+            f"it must be https://, ssh:// or user@host:path, without a credential in it"
+        ) from None
 
 
 async def _ensure_collection(storage_provider) -> Collection:

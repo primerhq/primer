@@ -142,3 +142,55 @@ async def test_an_upgraded_install_gets_the_source_added_once(sp, wiki, monkeypa
     await regenerate_system_collection(sp, toolset_providers=MISC, app_version="0.9.0")
     second = await colls.get(SYSTEM_COLLECTION_ID)
     assert first == second
+
+
+# ---- the wiki repository url is validated at boot (fix round 4 follow-up) ----
+
+
+async def test_an_invalid_wiki_repo_url_is_a_clear_startup_error(sp, wiki, monkeypatch):
+    """A PRIMER_WIKI_REPO_URL that fails the CollectionSource url validator is a startup
+    error naming the setting - not a crash at the first sync - and the url is never stored."""
+    _no_network(monkeypatch)
+    monkeypatch.setenv("PRIMER_WIKI_REPO_URL", "ext::sh")
+    with pytest.raises(RuntimeError) as exc:
+        await regenerate_system_collection(sp, toolset_providers=MISC, app_version="0.9.0")
+    assert "PRIMER_WIKI_REPO_URL" in str(exc.value)
+    assert await sp.get_storage(Collection).get(SYSTEM_COLLECTION_ID) is None  # nothing stored
+
+
+async def test_a_wiki_repo_url_with_a_credential_names_the_setting_not_the_value(sp, wiki, monkeypatch):
+    _no_network(monkeypatch)
+    monkeypatch.setenv("PRIMER_WIKI_REPO_URL", "https://user:sekret@host/repo")
+    with pytest.raises(RuntimeError) as exc:
+        await regenerate_system_collection(sp, toolset_providers=MISC, app_version="0.9.0")
+    message = str(exc.value)
+    assert "PRIMER_WIKI_REPO_URL" in message
+    assert "sekret" not in message, "a credential-bearing value must not reach the error"
+    assert "user:sekret@host" not in message
+    assert await sp.get_storage(Collection).get(SYSTEM_COLLECTION_ID) is None
+
+
+async def test_an_admin_edit_to_the_source_survives_a_second_boot(sp, wiki, monkeypatch):
+    """Lane E (review): the boot adds a missing source but must not clobber an operator's
+    edit to the system collection's source (refresh period, writability, push mode)."""
+    _no_network(monkeypatch)
+    await regenerate_system_collection(sp, toolset_providers=MISC, app_version="0.9.0")
+    colls = sp.get_storage(Collection)
+    coll = await colls.get(SYSTEM_COLLECTION_ID)
+    assert coll.source is not None
+    await colls.update(coll.model_copy(update={
+        "source": coll.source.model_copy(update={
+            "refresh_minutes": 60, "writable": True, "push_mode": "direct",
+        }),
+    }))
+
+    await regenerate_system_collection(sp, toolset_providers=MISC, app_version="0.9.1")
+    second = await colls.get(SYSTEM_COLLECTION_ID)
+    # the operator's edit survived the second boot
+    assert second.source.refresh_minutes == 60
+    assert second.source.writable is True
+    assert second.source.push_mode == "direct"
+    # and the platform's own fields still stand
+    assert second.source.url == DEFAULT_WIKI_REPO_URL
+    assert second.source.branch == "main"
+    assert second.source.reserved_prefixes == ["reference", "this-install"]
