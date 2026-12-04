@@ -31,11 +31,19 @@ from __future__ import annotations
 
 from typing import Any, ClassVar
 
-from pydantic import BaseModel, Field, NonNegativeInt, PositiveInt, field_validator
+from pydantic import BaseModel, Field, NonNegativeInt, PositiveInt, field_validator, model_validator
 
 from primer.model.access import Owned
 from primer.model.work_priority import WorkPriority
 from primer.model.common import Describeable
+
+# The runtime default of the hard compaction trigger (the fraction of the
+# model's usable context at which automatic compaction starts). It lives
+# here, not in primer.agent.compaction (where the strategy's default sits),
+# because primer.model must not import primer.agent and the Agent's
+# soft-compaction setting validates against it; primer.agent.compaction
+# binds its own DEFAULT_TRIGGER_RATIO to this value.
+DEFAULT_HARD_TRIGGER_RATIO: float = 0.90
 
 
 def _validate_response_format_schema(
@@ -57,6 +65,21 @@ def _validate_response_format_schema(
     except _js.SchemaError as exc:
         raise ValueError(f"invalid JSON Schema: {exc.message}") from exc
     return value
+
+
+def _soft_compaction_below_hard(agent: "Agent") -> "Agent":
+    """A soft trigger at or above the effective hard trigger is unreachable: the
+    automatic compaction starts first. Refuse it, naming both values."""
+    soft = agent.soft_compaction
+    if soft is None:
+        return agent
+    hard = agent.compaction_trigger_ratio or DEFAULT_HARD_TRIGGER_RATIO
+    if not soft.trigger_ratio < hard:
+        raise ValueError(
+            f"soft_compaction.trigger_ratio ({soft.trigger_ratio}) must be below "
+            f"the hard trigger ({hard})"
+        )
+    return agent
 
 
 class AgentModel(BaseModel):
@@ -82,6 +105,35 @@ class AgentModel(BaseModel):
             "override it per run (session create, chat create and agent "
             "switch, and graph agent nodes), so this is the fallback "
             "rather than a fixed binding."
+        ),
+    )
+
+
+class SoftCompaction(BaseModel):
+    """The agent's opt-in soft-compaction setting (compaction controls).
+
+    Once enabled, the message anchors and the context edit tools are
+    always on the agent's model calls (no threshold gates them); only
+    the warning note waits: the runtime appends it while the outgoing
+    prompt is at or above ``trigger_ratio`` of the model's usable
+    context and below the hard trigger, so the agent can compact its
+    own history before the automatic (hard-trigger) compaction starts.
+    ``None`` (the default) leaves every path exactly as before.
+    """
+
+    trigger_ratio: float = Field(
+        ...,
+        gt=0,
+        lt=1,
+        description=(
+            "The fraction of the model's usable context (the context length "
+            "minus the output reserve) at which the warning note is appended "
+            "to the agent's calls, in (0, 1). The message anchors and the "
+            "context edit tools are always on once the setting is present; "
+            "only the note waits for this threshold. Must be strictly below "
+            "the effective hard trigger (``compaction_trigger_ratio``, or "
+            "the runtime default when unset): a value at or above it cannot "
+            "be reached before the automatic compaction starts."
         ),
     )
 
@@ -254,6 +306,18 @@ class Agent(Owned, Describeable):
             "or round budget before the window overflows."
         ),
     )
+    soft_compaction: SoftCompaction | None = Field(
+        default=None,
+        description=(
+            "Opt-in soft compaction (compaction controls): the message "
+            "anchors and the context edit tools are always on the agent's "
+            "model calls once set, and the warning note is appended while "
+            "the outgoing prompt is at or above ``trigger_ratio`` of the "
+            "model's usable context and below the hard trigger, so the "
+            "agent can compact its own history. ``None`` (default) "
+            "leaves the agent's paths exactly as before."
+        ),
+    )
     compaction_prune_per_output_tokens: PositiveInt | None = Field(
         default=None,
         description=(
@@ -318,9 +382,14 @@ class Agent(Owned, Describeable):
     _validate_response_format = field_validator("response_format")(
         _validate_response_format_schema
     )
+    _validate_soft_compaction = model_validator(mode="after")(
+        _soft_compaction_below_hard
+    )
 
 
 __all__ = [
     "Agent",
     "AgentModel",
+    "DEFAULT_HARD_TRIGGER_RATIO",
+    "SoftCompaction",
 ]
