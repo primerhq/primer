@@ -53,7 +53,7 @@ from primer.knowledge.wiki.stamp import claim, decide, read_stamp, still_mine
 from primer.model.access import Access
 from primer.model.agent import Agent
 from primer.model.collection import Collection, CollectionSource, Document
-from primer.model.except_ import ConflictError, NotFoundError, PrimerError, ProviderError
+from primer.model.except_ import BadRequestError, ConflictError, NotFoundError, PrimerError, ProviderError
 from primer.model.graph import Graph
 from primer.model.storage import OffsetPage
 
@@ -783,9 +783,11 @@ async def _fetched_wiki_source(
             await materialize_commit_files(
                 repo_dir, last_commit, source.subdir or "", temp_dir,
             )
-        except (ProviderError, OSError):
-            # The commit is not an object of the clone (a wiped cache, a pruned
-            # shallow one): the bundled copy stands and the state resets below.
+        except (ProviderError, BadRequestError, OSError):
+            # The commit is not an object of the clone (a wiped cache, a pruned shallow one),
+            # or its tree is unsafe (a crafted `..` or `.git` entry that a pre-flag cached
+            # clone still holds): the bundled copy stands and the state resets below (fix
+            # round 1).
             shutil.rmtree(temp_dir, ignore_errors=True)
             temp_dir = None
     if temp_dir is not None:

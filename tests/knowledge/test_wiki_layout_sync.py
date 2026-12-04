@@ -25,7 +25,8 @@ from pydantic import ValidationError
 
 import primer.knowledge.git_source as git_source
 import primer.knowledge.system_collection as sc
-from primer.knowledge.git_source import GitCollectionSyncer
+from primer.knowledge.git_source import GitCollectionSyncer, materialize_commit_files
+from primer.knowledge.row_writes import write_collection_fields
 from primer.knowledge.system_collection import (
     SYSTEM_COLLECTION_ID,
     make_wiki_rebuilder,
@@ -34,7 +35,7 @@ from primer.knowledge.system_collection import (
 from primer.knowledge.tree import DocumentTreeService
 from primer.knowledge.wiki.pages import WikiSourceError
 from primer.model.collection import Collection, CollectionSource
-from primer.model.except_ import BadRequestError, ProviderError
+from primer.model.except_ import BadRequestError, PrimerError, ProviderError
 from primer.model.provider import (
     SqliteConfig, StorageProviderConfig, StorageProviderType,
 )
@@ -117,6 +118,60 @@ class _Repo:
         _git(self.work, "add", "-A")
         _git(self.work, "commit", "-q", "-m", "remote change")
         _git(self.work, "push", "-q", "origin", "main")
+
+
+def _tree_entry(mode: str, name: str, sha: str) -> bytes:
+    """One raw git tree entry; ``name`` may be a crafted name (the bytes are
+    validated only if the caller omits --literally)."""
+    return f"{mode} {name}\x00".encode() + bytes.fromhex(sha)
+
+
+def _raw_tree_sha(cwd: Path, raw: bytes) -> str:
+    """Store hand-written tree bytes and return the sha. ``--literally`` skips the
+    write-side fsck, so a crafted name is stored as written. The bytes go through
+    a file argument: a ``hash-object`` that reads content from stdin prints no sha
+    on some hosts."""
+    f = cwd / ".raw-tree.bin"
+    f.write_bytes(raw)
+    try:
+        return _git(cwd, "hash-object", "-t", "tree", "--literally", "-w", str(f))
+    finally:
+        f.unlink()
+
+
+def _crafted_commit(repo: _Repo) -> str:
+    """A commit whose ``pages`` tree carries crafted names (fix round 1): the
+    usual safe entry plus blob entries named ``..`` and ``../../evil.md`` and a
+    ``.GIT`` directory holding a file. The tree objects are hand-written, so a
+    cached clone fetched before the engine's fsck flag existed holds them
+    exactly as a crafted remote would deliver them. The commit is left
+    dangling (no ref); the caller moves it to ``main`` and pushes."""
+    good = _git(repo.work, "rev-parse", "HEAD:pages/index.md")
+    pages = _tree_entry("100644", "..", good)
+    pages += _tree_entry("100644", "../../evil.md", good)
+    inner = _raw_tree_sha(repo.work, _tree_entry("100644", "config", good))
+    pages += _tree_entry("40000", ".GIT", inner)
+    pages += _tree_entry("100644", "index.md", good)
+    pages_sha = _raw_tree_sha(repo.work, pages)
+    root_sha = _raw_tree_sha(repo.work, _tree_entry("40000", "pages", pages_sha))
+    return _git(repo.work, "commit-tree", root_sha)
+
+
+def _push_crafted_tip(repo: _Repo) -> str:
+    """Move the crafted commit to ``main`` on origin (the test's git has no
+    client-side fsck, as a pre-flag host) and return it."""
+    commit = _crafted_commit(repo)
+    _git(repo.work, "update-ref", "refs/heads/main", commit)
+    _git(repo.work, "push", "-q", "-f", "origin", "main")
+    return commit
+
+
+def _seed_cache_clone(repo: _Repo, clone: Path) -> None:
+    """Seed the engine's cache clone the way a pre-flag fetch would have: a
+    plain clone with no fsck flag (``--no-checkout`` skips the working tree,
+    which a crafted name would refuse to write). Only the objects matter to
+    the materialization."""
+    _git(repo.work, "clone", "-q", "--no-checkout", "-b", "main", str(repo.bare), str(clone))
 
 
 @pytest_asyncio.fixture
@@ -384,3 +439,71 @@ async def test_a_restart_without_the_cache_resets_the_state(sp, wiki, repo, cach
     assert coll.source.state.last_commit is None
     assert coll.source.state.last_synced_at is None
     assert coll.source.state.status == "idle"
+
+
+# ---- a crafted tree cannot write outside the temporary dir (fix round 1) ----------
+
+
+async def test_a_crafted_tree_entry_is_contained(repo, cache_root):
+    """The materialization's path containment: the fetched tree's names are
+    validated BEFORE the first write, so a crafted entry (a ``..`` or ``.GIT``
+    name, objects that git did not fsck on the way in) fails the whole
+    materialization, leaves the temporary dir empty, and writes nothing
+    outside it (the lead's finding: ``pages/../../x`` onto the server's
+    file system)."""
+    commit = _push_crafted_tip(repo)
+    clone = cache_root / SYSTEM_COLLECTION_ID
+    _seed_cache_clone(repo, clone)  # a pre-flag cache holds the crafted objects
+    dest = cache_root / "dest"
+    dest.mkdir()
+    with pytest.raises(BadRequestError, match="unsafe path segment"):
+        await materialize_commit_files(clone, commit, "pages", dest)
+    # The plan was checked first: nothing was written inside, not even the safe entry.
+    assert list(dest.iterdir()) == []
+    # And the traversal name never escaped the temporary dir.
+    assert not (dest / "../../evil.md").resolve().exists()
+    assert not (dest / ".GIT").exists()
+
+
+async def test_a_sync_of_a_crafted_repository_fails_without_applying(
+    sp, wiki, repo, cache_root,
+):
+    """End-to-end: a fetch that lands a crafted tree fails the sync -- git's
+    fsck flag refuses the objects on the way in (a pre-flag cache is refused
+    by the materialization's containment) -- and records status=error. The
+    fetched tree is never applied: the system collection's documents stay."""
+    await _boot(sp)
+    before = await _snapshot(sp)
+    _push_crafted_tip(repo)
+    with pytest.raises(PrimerError):
+        await _syncer(sp, cache_root).sync(SYSTEM_COLLECTION_ID)
+    coll = await sp.get_storage(Collection).get(SYSTEM_COLLECTION_ID)
+    assert coll.source.state.status == "error"
+    assert coll.source.state.last_commit is None, "a failed sync records no commit"
+    assert await _snapshot(sp) == before, "the fetched tree was not applied"
+
+
+async def test_a_boot_whose_cache_holds_a_crafted_commit_builds_from_the_bundled_copy(
+    sp, wiki, repo, cache_root,
+):
+    """A restart whose cached clone holds a crafted commit (fetched before the
+    engine's fsck flag existed) and whose state names it: the materialization
+    is refused, the bundled copy stands, and the state resets to never synced,
+    exactly as a commit the cache does not hold does."""
+    await _boot(sp)
+    clean = await _snapshot(sp)
+    commit = _push_crafted_tip(repo)
+    clone = cache_root / SYSTEM_COLLECTION_ID
+    _seed_cache_clone(repo, clone)
+    colls = sp.get_storage(Collection)
+    row = await colls.get(SYSTEM_COLLECTION_ID)
+    state = row.source.state.model_copy(update={"last_commit": commit, "status": "idle"})
+    await write_collection_fields(
+        colls, row, {"source": row.source.model_copy(update={"state": state})}
+    )
+    await _boot(sp)
+    assert await _snapshot(sp) == clean, "the bundled copy stands"
+    row = await colls.get(SYSTEM_COLLECTION_ID)
+    assert row.source.state.last_commit is None
+    assert row.source.state.last_synced_at is None
+    assert row.source.state.status == "idle"

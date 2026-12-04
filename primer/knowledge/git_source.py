@@ -51,10 +51,14 @@ logger = logging.getLogger(__name__)
 
 _SSH_KEY_PREFIX = "-----BEGIN"
 _ASKPASS_TOKEN_ENV = "PRIMER_GIT_ASKPASS_TOKEN"
-#: Disable hooks, fsmonitor and gpg signing on every command: the cache repo is a clone of a
-#: user-named remote, and a planted hook or gpg.program would run with the command's environment.
+#: Disable hooks, fsmonitor and gpg signing on every command, and fsck fetched objects: the
+#: cache repo is a clone of a user-named remote, and a planted hook or gpg.program would run
+#: with the command's environment; a crafted remote can also carry a malicious tree entry
+#: (a `..` or `.git` name), which fetch.fsckObjects refuses on the way in. The materialization's
+#: own path containment (materialize_commit_files) still applies on top: a cached clone may
+#: predate the flag, and the fsck rules change over time.
 _GIT_SAFETY = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
-               "-c", "commit.gpgsign=false")
+               "-c", "commit.gpgsign=false", "-c", "fetch.fsckObjects=true")
 _PAGE = 200
 #: The push commit's identity (fix round 5): a host without a git user (a CI runner) cannot
 #: `git commit` at all ("Author identity unknown"), and the host's identity would otherwise
@@ -173,6 +177,40 @@ def _unsafe_repo_path(repo_dir: Path, rel: str, label: str) -> None:
         if node.exists() and os.path.samefile(node, git_dir):
             raise _unsafe_repo_error(label, rel)
         node = node.parent
+
+
+def _unsafe_materialized_path(dest: Path, rel: str) -> None:
+    """Contain one materialized wiki path inside the fresh temporary ``dest`` (fix round 1):
+    ``rel`` comes from a fetched repository's tree, and git does not fsck fetched objects by
+    default, so a crafted tree can carry a malicious entry. Refuse an absolute path, an empty,
+    ``.`` or ``..`` segment, a ``.git`` segment in any letter case, and any control character,
+    with a bad-request naming at most the offending segment (never file content). The string
+    check is the first layer only: the resolved target must also stay inside ``dest``. ``dest``
+    is a fresh temporary directory the caller fills with regular files only, so there is no
+    pre-existing ``.git`` to walk to and no symlink to follow; the resolve check is the whole
+    second layer (unlike the push path, which walks the cache repo's real ``.git``).
+    """
+    if not rel or Path(rel).is_absolute():
+        raise BadRequestError(
+            "the wiki tree carries an unsafe path; a materialized path must stay inside its "
+            "temporary directory"
+        )
+    for segment in rel.split("/"):
+        if (
+            not segment
+            or segment in (".", "..")
+            or segment.casefold() == ".git"
+            or any(ord(ch) < 32 or ord(ch) == 127 for ch in segment)
+        ):
+            raise BadRequestError(
+                f"the wiki tree carries an unsafe path segment {segment!r}; a materialized "
+                "path must stay inside its temporary directory"
+            )
+    if not (dest / rel).resolve().is_relative_to(dest.resolve()):
+        raise BadRequestError(
+            "the wiki tree carries an unsafe path; a materialized path must stay inside its "
+            "temporary directory"
+        )
 
 
 @dataclass
@@ -331,7 +369,11 @@ async def materialize_commit_files(
     """The regular files below ``subdir`` at ``commit``, written to ``dest`` from the git
     objects (one ``ls-tree`` plus one ``cat-file --batch``, the same path ``_map_tree`` uses),
     so no working-tree path is read or followed: a committed symlink or any other non-regular
-    entry is skipped, never read. A missing blob is a ProviderError. Returns the file count.
+    entry is skipped, never read. A missing blob is a ProviderError. Every relative path is
+    validated before the first write (fix round 1): a fetched tree git did not fsck by default
+    can carry a crafted entry, and an unsafe one (a ``..`` or ``.git`` name, an absolute or
+    control-char path) fails the whole materialization with a BadRequestError, leaving ``dest``
+    empty instead of the entries before it. Returns the file count.
     Offline: the commit must already be an object of the repository at ``repo_dir``."""
     prefix = f"{subdir}/" if subdir else ""
     # -z: NUL-separated, unquoted paths, so names with spaces or non-ASCII survive
@@ -352,11 +394,18 @@ async def materialize_commit_files(
     if not blobs:
         return 0
     bodies = await _blob_bodies_raw(repo_dir, set(blobs.values()), timeout=timeout)
+    # Whole-plan containment (fix round 1): validate every relative path BEFORE the first write,
+    # so a crafted entry fails the materialization and leaves dest empty instead of writing the
+    # entries that came before it.
+    planned: list[tuple[Path, bytes]] = []
     for path, blob_sha in sorted(blobs.items()):
+        rel = path[len(prefix):]
+        _unsafe_materialized_path(dest, rel)
         raw = bodies.get(blob_sha)
         if raw is None:
-            raise ProviderError(f"the blob of {path[len(prefix):]!r} is missing from the repository")
-        target = dest / path[len(prefix):]
+            raise ProviderError(f"the blob of {rel!r} is missing from the repository")
+        planned.append((dest / rel, raw))
+    for target, raw in planned:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(raw)
     return len(blobs)
