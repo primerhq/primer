@@ -11,7 +11,7 @@ from primer.knowledge.system_collection import (
 from primer.knowledge.tree import DocumentTreeService
 from primer.model.access import Access
 from primer.model.agent import Agent, AgentModel
-from primer.model.collection import Collection
+from primer.model.collection import Collection, CollectionSource
 from primer.model.except_ import NotFoundError
 from primer.model.provider import (
     SqliteConfig, StorageProviderConfig, StorageProviderType,
@@ -51,6 +51,32 @@ async def test_regeneration_builds_subtrees_without_any_embedder(sp):
     assert "helper" in res.body
     idx = await tree.read(collection_id=SYSTEM_COLLECTION_ID, path="this-install/agents")
     assert "agent-a" in idx.body
+
+
+async def test_a_boot_survives_a_collection_row_the_validator_now_refuses(sp):
+    """The live install map lists every public collection row at boot: a row written before the
+    git url validator tightened (fix round 5) must decode, be listed and stay untouched - a
+    tightened validator must never brick a boot that already holds such a row."""
+    await sp.get_storage(Collection).create(
+        Collection(
+            id="collection-stale-url", description="git-backed", access=_PUBLIC,
+            source=CollectionSource(kind="git", url="https://example.com/acme/wiki.git"),
+        )
+    )
+    await sp.connection.execute(
+        "UPDATE collection SET data = json_set(data, '$.source.url', ?) WHERE id = ?",
+        ("ext::sh", "collection-stale-url"),
+    )
+    await sp.connection.commit()
+
+    n = await regenerate_system_collection(sp, toolset_providers={})
+
+    assert n > 0
+    coll = await sp.get_storage(Collection).get("collection-stale-url")
+    assert coll is not None and coll.source.url == "ext::sh"
+    tree = DocumentTreeService(sp)
+    idx = await tree.read(collection_id=SYSTEM_COLLECTION_ID, path="this-install/collections")
+    assert "collection-stale-url" in idx.body
 
 
 async def test_regeneration_is_idempotent_and_prunes_stale(sp):

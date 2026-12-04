@@ -19,10 +19,10 @@ import re as _re
 from datetime import datetime, timezone
 from typing import Any, ClassVar, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 
 from primer.model.access import Owned
-from primer.model.common import Describeable, Identifiable
+from primer.model.common import Describeable, Identifiable, reading_a_stored_row
 from primer.model.search import CollectionCrossEncoder
 
 
@@ -207,7 +207,7 @@ class CollectionSource(BaseModel):
 
     @field_validator("url")
     @classmethod
-    def _check_url(cls, v: str) -> str:
+    def _check_url(cls, v: str, info: ValidationInfo) -> str:
         """Only remote forms, without a credential (fix round 4).
 
         The url reaches a git subprocess as one argv item and is stored on the row. A value
@@ -218,7 +218,14 @@ class CollectionSource(BaseModel):
         or ``file://`` url reads any repository the server can reach, so it is refused
         unless the operator opts in. Control characters are refused like the branch's, and
         the helper prefix and the scheme are matched case-insensitively, as git reads them.
+
+        A read-back of a stored row keeps the value the write that stored it accepted
+        (reading_a_stored_row, fix round 5): the refusal stays on the write path (REST
+        bodies and tool arguments are validated with no context) and on the use of the
+        value (the syncer re-validates the stored source right before every git call).
         """
+        if reading_a_stored_row(info):
+            return v
         v = v.strip()
         if not v or any(c.isspace() for c in v):
             raise ValueError("url must be a single non-blank token without spaces")
@@ -275,12 +282,16 @@ class CollectionSource(BaseModel):
 
     @field_validator("branch")
     @classmethod
-    def _check_branch(cls, v: str | None) -> str | None:
+    def _check_branch(cls, v: str | None, info: ValidationInfo) -> str | None:
         """Git ref-name rules for the values that reach ``--branch``, fetch and push (fix round 4).
 
         A branch in option position (a leading ``-``) or a ref-name metacharacter would be
-        parsed by git, not followed.
+        parsed by git, not followed. As with the url, a read-back of a stored row keeps the
+        stored value (reading_a_stored_row, fix round 5); the write path and the syncer's
+        re-validation before every git call still refuse it.
         """
+        if reading_a_stored_row(info):
+            return v
         if v is None:
             return v
         if not v or len(v) > 255:

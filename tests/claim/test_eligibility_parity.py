@@ -213,6 +213,29 @@ async def test_python_half_a_missing_entity_is_never_eligible(sqlite_provider):
     assert {kind: await adapter.is_eligible("missing", NOW) for kind, adapter in adapters.items()} == {kind: False for kind in ClaimKind}
 
 
+async def test_the_collection_sync_adapter_decodes_a_row_the_validator_now_refuses(sqlite_provider):
+    """The claim path decodes the rows it scans: a row written before the git url validator
+    tightened (fix round 5) keeps its value on read-back, so is_eligible answers, it does not
+    die on the row."""
+    from primer.storage.sqlite import _table_name_for
+
+    coll = Collection(
+        id="c-stale-url", description="git-backed", access=Access.owned_by("u1"),
+        source=CollectionSource(kind="git", url="https://example.com/acme/wiki.git", refresh_minutes=30),
+        next_fire_at=NOW - timedelta(seconds=1),
+    )
+    await sqlite_provider.get_storage(Collection).create(coll)
+    table = _table_name_for(Collection)
+    await sqlite_provider.connection.execute(
+        f'UPDATE "{table}" SET data = json_set(data, \'$.source.url\', ?) WHERE id = ?',
+        ("ext::sh", coll.id),
+    )
+    await sqlite_provider.connection.commit()
+
+    adapters = _adapters(sqlite_provider)
+    assert await adapters[ClaimKind.COLLECTION_SYNC].is_eligible(coll.id, NOW) is True
+
+
 # ---------------------------------------------------------------------------
 # The SQL half (CI Postgres lane)
 # ---------------------------------------------------------------------------
