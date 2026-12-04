@@ -1791,20 +1791,18 @@ DOCS: dict[str, ToolDoc] = {
             "an aggregated row must name two or more distinct stored single "
             "profiles (not itself, no duplicates, no nesting), and "
             "config.extended only settings the provider's wire takes; a "
-            "refusal stores nothing. harness_id is set by a harness and "
-            "cannot be set here. Not for overwriting a stored profile (use "
+            "refusal stores nothing. Not for overwriting a stored profile (use "
             "update_model_profile). Admin role."
         ),
         returns=(
             "the stored row: id, kind, provider_id, model_name, "
             "context_length (single profiles), members (aggregated), "
-            "strategy, failover_point, failover_on, config, description, "
-            "harness_id (null unless harness-managed), access."
+            "strategy, failover_point, failover_on, config, description, access."
         ),
         errors=(
             ToolErrorDoc(
                 type="bad-request",
-                meaning="the entity is missing, or harness_id is set",
+                meaning="the entity is missing",
             ),
             ToolErrorDoc(
                 type="validation-error",
@@ -1862,8 +1860,7 @@ DOCS: dict[str, ToolDoc] = {
         returns=(
             "the full row: id, kind, provider_id, model_name, "
             "context_length, members, strategy, failover_point, failover_on, "
-            "config, description, harness_id (null unless harness-managed), "
-            "access."
+            "config, description, access."
         ),
         errors=(
             ToolErrorDoc(type="not-found", meaning="no profile row with that id"),
@@ -1986,9 +1983,7 @@ DOCS: dict[str, ToolDoc] = {
             "refused). The same semantic checks the REST route runs run first "
             "(provider must exist, members valid, config.extended accepted by "
             "the provider's wire); a refused write leaves the row unchanged. "
-            "A row managed by a harness (harness_id set) cannot be updated "
-            "here, and an update that sets harness_id is refused. A "
-            "successful write drops the profile's cached aggregated adapter "
+            "A successful write drops the profile's cached aggregated adapter "
             "(a no-op when it was never cached). Not for adding a profile "
             "(use create_model_profile). Admin role."
         ),
@@ -1996,14 +1991,14 @@ DOCS: dict[str, ToolDoc] = {
         errors=(
             ToolErrorDoc(
                 type="bad-request",
-                meaning="the id or entity is missing, or harness_id is set",
+                meaning="the id or entity is missing",
             ),
             ToolErrorDoc(type="not-found", meaning="no profile row with that id"),
             ToolErrorDoc(
                 type="conflict",
                 meaning=(
-                    "the path id differs from the body id, the row is "
-                    "harness-managed, or a concurrent write changed it first"
+                    "the path id differs from the body id, or a concurrent "
+                    "write changed it first"
                 ),
             ),
             ToolErrorDoc(
@@ -2044,12 +2039,11 @@ DOCS: dict[str, ToolDoc] = {
         purpose="Delete a stored model profile row by id.",
         when=(
             "Use when removing a profile row. The delete is refused with "
-            "conflict while the profile is managed by a harness, while an "
-            "agent's model.profile_id names it, while an aggregated profile "
-            "lists it as a member, or while a graph node references it: "
-            "remove those references first. A successful delete drops the "
-            "profile's cached aggregated adapter (a no-op when it was never "
-            "cached). Admin role."
+            "conflict while an agent's model.profile_id names it, while an "
+            "aggregated profile lists it as a member, or while a graph node "
+            "references it: remove those references first. A successful "
+            "delete drops the profile's cached aggregated adapter (a no-op "
+            "when it was never cached). Admin role."
         ),
         returns="{deleted: true, id}.",
         errors=(
@@ -2057,8 +2051,8 @@ DOCS: dict[str, ToolDoc] = {
             ToolErrorDoc(
                 type="conflict",
                 meaning=(
-                    "the row is harness-managed, or an agent, an aggregated "
-                    "profile or a graph node still references it"
+                    "an agent, an aggregated profile or a graph node still "
+                    "references it"
                 ),
             ),
             ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
