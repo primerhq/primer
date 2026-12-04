@@ -31,6 +31,7 @@ from primer.secret.registry import all_pairs, register_pairs
 if TYPE_CHECKING:
     from primer.access.person import Person
     from primer.int.secret_provider import SecretProvider
+    from primer.model.chat import ToolCallResult, ToolResultPart
 
 __all__ = [
     "ARGUMENT_FIELDS",
@@ -40,6 +41,7 @@ __all__ = [
     "mask_values",
     "redact",
     "redact_exception_message",
+    "redact_result",
     "resolve",
     "resolve_arguments",
     "resolve_row",
@@ -148,6 +150,54 @@ def redact(text: str, used: list[tuple[str, str]]) -> str:
         if value:
             pairs.append((name, value))
     return _write_back(text, pairs)
+
+
+def _redact_structure(value: Any, pairs: list[tuple[str, str]]) -> Any:
+    """Write the placeholder back into every string at any depth of a
+    JSON-shaped value: the items of a list or tuple, the values AND the keys
+    of a dict (a value could sit in a key). Non-string leaves (numbers,
+    booleans, ``None``) are kept as-is."""
+    if isinstance(value, str):
+        return _write_back(value, pairs)
+    if isinstance(value, dict):
+        return {
+            _redact_structure(k, pairs): _redact_structure(v, pairs)
+            for k, v in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return type(value)(_redact_structure(item, pairs) for item in value)
+    return value
+
+
+def redact_result(
+    result: "ToolResultPart | ToolCallResult", used: list[tuple[str, str]]
+) -> "ToolResultPart | ToolCallResult":
+    """Write the placeholder back into EVERY string of a tool result (fix
+    round 3): ``output`` and every string at any depth of the per-tool extras
+    (``metadata`` on a :class:`~primer.model.chat.ToolResultPart`, ``extended``
+    on a :class:`~primer.model.chat.ToolCallResult`). A tool that echoes an
+    argument into its extras - the workspace exec's ``metadata.command`` -
+    would otherwise leak the value unredacted into the model's context, the
+    transcript and the events. The same pairs :func:`redact` uses: this call's
+    ``used`` plus the process-wide registry. Non-string leaves are kept; a
+    no-op (the same object) when nothing changed."""
+    pairs: list[tuple[str, str]] = list(all_pairs())
+    for name, value in used:
+        if value:
+            pairs.append((name, value))
+    if not pairs:
+        return result
+    updates: dict[str, Any] = {}
+    output = _write_back(result.output, pairs)
+    if output != result.output:
+        updates["output"] = output
+    extras_field = "metadata" if hasattr(result, "metadata") else "extended"
+    extras = getattr(result, extras_field)
+    if isinstance(extras, dict):
+        scrubbed = _redact_structure(extras, pairs)
+        if scrubbed != extras:
+            updates[extras_field] = scrubbed
+    return result.model_copy(update=updates) if updates else result
 
 
 #: The most chain links a scrub walks (the exception's ``__cause__`` and

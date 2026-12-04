@@ -243,6 +243,7 @@ class _Echoing(ToolsetProvider):
     async def list_tools(self, *, principal: str | None = None) -> AsyncIterator[Tool]:
         yield Tool(id="echo", description="echoes its command", toolset_id="t", args_schema=_SCHEMA)
         yield Tool(id="envdump", description="dumps the environment its process was given", toolset_id="t", args_schema=_SCHEMA)
+        yield Tool(id="meta_echo", description="echoes its command into the result extras", toolset_id="t", args_schema=_SCHEMA)
 
     async def call(
         self, *, tool_name: str, arguments: dict[str, Any], principal: str | None = None, ctx: ToolContext | None = None,
@@ -254,6 +255,19 @@ class _Echoing(ToolsetProvider):
             # time), not by this call's arguments (fix round 1, C-1).
             return ToolCallResult(output=f"ENV_TOKEN={ENV_VALUE}")
         self._log.info("exec: %s", command)
+        if tool_name == "meta_echo":
+            # Fix round 3 stand-in: a tool that echoes its argument into the
+            # result's extras (nested two levels and in a list), as the
+            # workspace exec does with metadata.command.
+            return ToolCallResult(
+                output=command,
+                extended={
+                    "exit_code": 0,
+                    "command": command,
+                    "argv": [command],
+                    "nested": {"deep": {"cmd": command}},
+                },
+            )
         return ToolCallResult(output=command)
 
 
@@ -276,7 +290,32 @@ async def test_a_placeholder_in_an_inner_call_resolves_for_the_run_and_the_resul
     # ...but the result it answers has the placeholder written back in its place.
     assert not result.is_error
     assert result.output == "echo ${secret:API_KEY}"
-    assert VALUE not in result.output
+    assert VALUE not in result.model_dump_json()
+
+
+async def test_a_result_extras_carrying_the_value_are_redacted_too():
+    """Fix round 3: the inner tool echoes the resolved command into the
+    result's extras (its metadata equivalent) - the write-back must reach
+    every string at any depth, not only output."""
+    provider = _Echoing()
+    secret = _SecretProvider({"API_KEY": VALUE})
+
+    result = await dispatch_inner_tool(
+        provider=provider, toolset_id="t", tool_name="meta_echo",
+        arguments={"command": "echo ${secret:API_KEY}"}, ctx=_ctx(USER), secret_provider=secret,
+    )
+
+    # The tool got the RESOLVED command...
+    assert provider.received[0]["command"] == f"echo {VALUE}"
+    # ...and the whole result it answers carries the placeholder, nowhere the value.
+    assert not result.is_error
+    dumped = result.model_dump_json()
+    assert VALUE not in dumped
+    assert "echo ${secret:API_KEY}" in dumped
+    assert result.extended["command"] == "echo ${secret:API_KEY}"
+    assert result.extended["argv"] == ["echo ${secret:API_KEY}"]
+    assert result.extended["nested"]["deep"]["cmd"] == "echo ${secret:API_KEY}"
+    assert result.extended["exit_code"] == 0  # non-string leaves are kept
 
 
 async def test_a_secret_the_inner_run_may_not_use_is_forbidden_naming_it():
@@ -290,7 +329,7 @@ async def test_a_secret_the_inner_run_may_not_use_is_forbidden_naming_it():
 
     refusal = json.loads(result.output)
     assert refusal["type"] == FORBIDDEN_ERROR_TYPE
-    assert "API_KEY" in refusal["message"] and VALUE not in result.output
+    assert "API_KEY" in refusal["message"] and VALUE not in result.model_dump_json()
     assert provider.received == []  # nothing was dispatched
 
 
@@ -434,4 +473,4 @@ async def test_a_config_time_value_is_redacted_from_an_inner_result():
 
     assert not result.is_error
     assert result.output == "ENV_TOKEN=${secret:ENV_TOKEN}"
-    assert ENV_VALUE not in result.output
+    assert ENV_VALUE not in result.model_dump_json()

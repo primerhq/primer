@@ -34,8 +34,8 @@ from primer.model.principal import PrincipalRef
 from primer.model.yield_ import ToolContext
 from primer.secret.placeholders import (
     SecretNotAvailableError,
-    redact,
     redact_exception_message,
+    redact_result,
     resolve_arguments,
     secret_redaction,
 )
@@ -156,8 +156,11 @@ async def dispatch_inner_tool(
                 # caller builds from it carries the placeholder (spec 2.4).
                 redact_exception_message(exc, used)
                 raise
-            if result.output and (used or all_pairs()):
-                result = result.model_copy(update={"output": redact(result.output, used)})
+            # A tool that echoes an argument into the result's extras leaks the
+            # same way as output (fix round 3): the placeholder is written back
+            # into the whole result, not only the output.
+            if (result.output or result.extended) and (used or all_pairs()):
+                result = redact_result(result, used)
             return result
 
 

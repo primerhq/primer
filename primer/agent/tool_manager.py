@@ -68,8 +68,8 @@ from primer.model.principal import ActorRef, PrincipalRef
 from primer.model.yield_ import ToolContext, ToolWaitPark, Yielded, YieldToWorker
 from primer.secret.placeholders import (
     SecretNotAvailableError,
-    redact,
     redact_exception_message,
+    redact_result,
     resolve_arguments,
     secret_redaction,
 )
@@ -1191,8 +1191,12 @@ class ToolExecutionManager:
                 # caller builds from it carries the placeholder (spec 2.4).
                 redact_exception_message(exc, used)
                 raise
-            if result.output and (used or all_pairs()):
-                result = result.model_copy(update={"output": redact(result.output, used)})
+            # A tool that echoes an argument into its extras (the workspace
+            # exec's metadata.command) leaks the same way as output (fix
+            # round 3): the placeholder is written back into the whole
+            # result, not only the output.
+            if (result.output or result.metadata) and (used or all_pairs()):
+                result = redact_result(result, used)
         return result
 
     def _preview_for(self, policy: Any, call: ToolCallPart, *, toolset_id: str, bare_name: str, baseline: Any = None) -> dict[str, Any]:
