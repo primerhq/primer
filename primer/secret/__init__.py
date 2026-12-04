@@ -1,7 +1,6 @@
-"""Secret provider implementations and factory."""
+"""Secret provider implementations and factory.
 
-from primer.secret.env import EnvSecretProvider
-from primer.secret.factory import SecretProviderFactory
-from primer.secret.store import StoreSecretProvider
-
-__all__ = ["EnvSecretProvider", "SecretProviderFactory", "StoreSecretProvider"]
+Import the submodule you need (``primer.secret.factory``, ``primer.secret.placeholders``). The package itself imports
+nothing: model modules read the placeholder grammar, and an eager provider import here closes a cycle through
+``primer.int`` back to ``primer.model.workspace``.
+"""
