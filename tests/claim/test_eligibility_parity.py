@@ -33,6 +33,7 @@ from primer.claim.adapters.sessions import SessionClaimAdapter
 from primer.claim.adapters.tool_calls import ToolCallClaimAdapter
 from primer.claim.adapters.triggers import TriggerClaimAdapter
 from primer.int.claim import ClaimAdapter, ClaimKind
+from primer.model.access import Access
 from primer.model.collection import Collection, CollectionSource
 from primer.model.provider import PoolConfig, PostgresConfig, SqliteConfig
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState

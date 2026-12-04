@@ -67,8 +67,10 @@ def test_every_manifest_curated_operation_is_annotated(built_app, manifest_rows)
     curated = [row for row in manifest_rows if row["state"] == "curated"]
     # 128: 136 after the services removal, 133 after the memory removal (the
     # three curated memory routes: approve, archive, list), 128 after the
-    # harnesses removal (the five standalone curated harness routes).
-    assert len(curated) == 128
+    # harnesses removal (the five standalone curated harness routes), 130
+    # after the git-collection sync and push routes (each curated by its
+    # system tool).
+    assert len(curated) == 130
     for row in curated:
         metadata = metadata_by.get((row["method"], row["path"]))
         assert metadata is not None, (

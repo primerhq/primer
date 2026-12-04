@@ -41,9 +41,10 @@ def test_admin_tools_show_mapping_reference_default_policy_and_reviewed_skips(pa
     expect(skips.get_by_role("heading", name="Reviewed skips")).to_be_visible()
     # 8 human sign-in skips plus 8 console-only skips.
     expect(skips.locator("[data-testid^='nv-plat-skip:']")).to_have_count(16)
-    # 375: 410 after the console-only skips, 399 after the services removal,
-    # 390 after the memory removal, 375 after the harnesses removal.
-    expect(page.get_by_test_id("nv-plat-coverage-counts")).to_contain_text("375 operations")
+    # 377: 410 after the console-only skips, 399 after the services removal,
+    # 390 after the memory removal, 375 after the harnesses removal, 377
+    # after the git-collection sync and push routes.
+    expect(page.get_by_test_id("nv-plat-coverage-counts")).to_contain_text("377 operations")
     for action in ("acknowledge", "reopen"):
         card = _find(page, f"auth__{action}_welcome")
         expect(card).to_contain_text("generated")

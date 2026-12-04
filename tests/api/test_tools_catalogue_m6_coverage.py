@@ -107,8 +107,9 @@ async def test_reviewed_skips_counts_and_shipped_approval(client, user):
             for r in body["skips"]} == expected
     assert all(row["reason"] == row["skip_code"].replace("_", " ") for row in body["skips"])
     assert (await _catalogue(user))["skips"] == body["skips"]
-    # 399/247: the console-only skips and the services removal.
-    assert body["coverage_counts"] == {"operations": 375, "generated": 231, "curated": 128, "skip": 16}
+    # 375 operations / 128 curated after the harnesses removal, 377/130
+    # after the git-collection sync and push routes.
+    assert body["coverage_counts"] == {"operations": 377, "generated": 231, "curated": 130, "skip": 16}
     items = {i["id"]: i for i in body["items"]}
     assert items["internal_collections__put_config"]["default_approval"] == "required"
     assert items["internal_collections__get_config"]["default_approval"] is None
@@ -204,9 +205,10 @@ async def test_full_lifespan_catalogue_covers_the_reviewed_tool_inventory(tmp_pa
     ))
     manifest = json.loads(Path("scripts/data/tools_universal_m0_manifest.json").read_text())
     reviewed = {tool["scoped_id"] for tool in manifest["tool_catalogue"]}
-    # 444: 486 after the console-only skips, 473 after the services removal,
-    # 463 after the memory removal, 444 after the harnesses removal.
-    assert len(reviewed) == 444
+    # 446: 486 after the console-only skips, 473 after the services removal,
+    # 463 after the memory removal, 444 after the harnesses removal, 446
+    # after the two git-collection system tools.
+    assert len(reviewed) == 446
     async with app.router.lifespan_context(app):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
             body = await _catalogue(client)

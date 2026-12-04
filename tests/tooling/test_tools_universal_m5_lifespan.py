@@ -60,7 +60,7 @@ async def test_full_lifespan_validates_fixed_tools_and_builds_their_reference_pa
             assert page.meta["toolset"] == entry.toolset_id
             assert page.meta["tool"] == entry.tool.id
         assert sum(entry.tool.operation is not None for entry in entries) == 231
-        assert sum(row.state == "curated" for row in coverage_projection(app)) == 128
+        assert sum(row.state == "curated" for row in coverage_projection(app)) == 130
 
         # Disabling an optional toolset is an exposure decision, not a missing
         # implementation. The canonical providers must still validate it.
