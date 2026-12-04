@@ -2,7 +2,7 @@
 
 A scripted agent with ``soft_compaction`` on and a small context (16,384: the 8,192 output
 reserve clamps to half the context, so the usable budget is 8,192). The soft trigger sits at
-0.4, i.e. 3,277 estimated tokens; the hard trigger keeps its default 0.9, i.e. 7,372. The
+0.4, i.e. 3,276 estimated tokens; the hard trigger keeps its default 0.9, i.e. 7,372. The
 agent's first turn reads a 14,000-character file (about 3,500 tokens of tool result), so its
 second call is over the soft line and goes out with the warning note appended at the end.
 
@@ -33,7 +33,7 @@ from tests._support.runs import (
 )
 
 # 14,000 chars: about 3,500 tokens as a tool result, which with the fixed part lands between
-# the soft line (3,277) and the hard trigger (7,372) of the 8,192 usable budget below.
+# the soft line (3,276) and the hard trigger (7,372) of the 8,192 usable budget below.
 _BLOB = "filler-" + "z" * 13_995
 _INSTRUCTIONS = "read big.txt and answer when done"
 _STEER = "the file is read, now tell me the size"
