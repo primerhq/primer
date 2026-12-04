@@ -133,8 +133,10 @@ def _unsafe_repo_path(repo_dir: Path, rel: str, label: str) -> None:
     ``.git`` component -- compared case-insensitively, because on a case-insensitive file system a
     casefolded ``.GIT`` IS the repository's own metadata directory -- fail the push with a bad-request
     naming the document. The string check is the first layer only: the resolved file must also stay
-    inside the repository, and no EXISTING ancestor of it (or the target itself) may be the
-    repository's ``.git`` directory (a symlink, or a file-system spelling the string check cannot see).
+    inside the repository, and the walk over EVERY ancestor of it (up to the repository root; only the
+    ``samefile`` call is skipped for a component that does not exist yet, fix round 3) may never find
+    the repository's ``.git`` directory (a symlink, or a file-system spelling the string check cannot
+    see).
     """
     p = Path(rel)
     if not rel or p.is_absolute() or ".." in p.parts or any(part.casefold() == ".git" for part in p.parts):
@@ -145,10 +147,8 @@ def _unsafe_repo_path(repo_dir: Path, rel: str, label: str) -> None:
     if not git_dir.exists():
         return
     node = repo_dir / rel
-    if not node.exists():
-        node = node.parent
-    while node != repo_dir and node.exists():
-        if os.path.samefile(node, git_dir):
+    while node != repo_dir:
+        if node.exists() and os.path.samefile(node, git_dir):
             raise _unsafe_repo_error(label, rel)
         node = node.parent
 
