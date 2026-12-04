@@ -225,7 +225,7 @@ function SHR_userOf(a, uid) {
   return null;
 }
 
-function SHR_ShareDialog({ plural, id, title, allowPublicTools, tools, useOnly, onClose }) {
+function SHR_ShareDialog({ plural, id, title, allowPublicTools, tools, useOnly, note, onClose }) {
   var api = window.primerApi;
 
   var res = api.useResource(
@@ -401,6 +401,15 @@ function SHR_ShareDialog({ plural, id, title, allowPublicTools, tools, useOnly, 
         </div>
       ) : !a ? null : (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          {note && (
+            <div
+              className="muted text-sm"
+              data-testid="shr-note"
+              style={{ border: "1px solid var(--border)", borderRadius: 6, padding: "8px 10px", background: "var(--bg-2)" }}
+            >
+              {note}
+            </div>
+          )}
           {readOnly && (
             <div className="muted text-sm" data-testid="shr-readonly">
               {useOnly ? "Only an admin can change who can use this." : "Only owners can change sharing."}

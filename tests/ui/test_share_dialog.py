@@ -557,3 +557,42 @@ def test_shr_use_share_open_opens_when_the_verb_dispatches() -> None:
     assert ctx.eval('MR.find("probe") ? 1 : 0') == 1, "the subscribing surface is mounted"
     ctx.eval("SHR_requestShare(); MR.rerender();")
     assert ctx.eval('MR.find("probe").props.open === true')
+
+
+# ---- the boundary note (fix round 1, item 2) ------------------------------------
+
+
+MOUNT_NOTED = (
+    'MR.mount(SHR_ShareDialog, { plural: "workspaces", id: "w-1", title: "Workspace w-1", '
+    "note: \"Anyone who can run commands in this workspace can use the secrets in its "
+    "environment, and redaction of their output is best-effort.\", "
+    "onClose: function () {} })"
+)
+
+
+def test_a_note_renders_in_the_dialog_without_blocking_the_view() -> None:
+    """The workspace's share dialog carries a one-line note when the
+    workspace's template env uses a secret: anyone who can run commands in
+    it can use the secrets in its environment, and redaction is best-effort.
+    The note is informational - the access view stays fully usable."""
+    ctx = _dialog_ctx(OWNER_VIEW)
+    ctx.eval(MOUNT_NOTED)
+    assert ctx.eval('MR.find("shr-note") ? 1 : 0') == 1, "the note line is missing"
+    assert "can use the secrets in its environment" in _texts(ctx)
+    # ...and without a note the line is absent (no empty box).
+    ctx2 = _dialog_ctx(OWNER_VIEW)
+    ctx2.eval(MOUNT)
+    assert ctx2.eval('MR.find("shr-note") ? 1 : 0') == 0
+
+
+def test_the_workspace_share_dialog_is_wired_to_the_env_uses_secret_flag() -> None:
+    """Source anchor: the workspace's share dialog passes the note exactly
+    when the row's server-computed flag says the env names a secret (the env
+    values themselves are served masked, so the flag is the only signal)."""
+    workspaces = (UI / "components" / "workspaces.jsx").read_text(encoding="utf-8")
+    assert "ws.data.env_uses_secret" in workspaces, (
+        "the share dialog no longer reads the env_uses_secret flag"
+    )
+    assert "Anyone who can run commands in this workspace can use the secrets" in workspaces
+    dialog = DIALOG_SRC.read_text(encoding="utf-8")
+    assert "shr-note" in dialog and "note," in dialog

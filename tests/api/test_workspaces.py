@@ -1136,6 +1136,7 @@ class TestWorkspaceRouter:
         body = (await client.get("/v1/workspaces/ws-prime")).json()
 
         assert body.pop("is_default") is True
+        assert body.pop("env_uses_secret") is False, "the fixture template carries no secret"
         assert body == json.loads(stored.model_dump_json())
         assert "tok-ws-prime" not in json.dumps(body), "the runtime token must stay masked"
 
@@ -1176,6 +1177,7 @@ class TestWorkspaceRouter:
         assert body["overrides"]["env"] == {"API_TOKEN": "**********"}
         assert body["overrides"]["init_commands"] == ["echo ready"]
         body.pop("is_default")
+        assert body.pop("env_uses_secret") is False, "a literal env value is not a secret placeholder"
         assert body == json.loads(stored.model_dump_json())
         row = next(r for r in listed.json()["items"] if r["id"] == "ws-prime")
         assert row["overrides"]["env"] == {"API_TOKEN": "**********"}
