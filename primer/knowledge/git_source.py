@@ -30,6 +30,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
+
 from primer.int.secret_provider import SecretProvider
 from primer.knowledge import git_forge
 from primer.knowledge.importer import slugify_segment
@@ -276,6 +278,7 @@ class GitCollectionSyncer:
         await self._set_state(collection_id, status="syncing", error=None)
         flag = sync_writes_flag()  # the apply below is the remote's writes, not local edits (spec 3.4)
         try:
+            await self._refuse_stored_source_that_fails_the_write_rules(collection_id, source)
             token = await self._resolve_secret(source, secrets)
             commit = await self._clone_or_fetch(source, collection_id, token)
             new_docs, skipped = await self._map_tree(source, collection_id, commit)
@@ -331,6 +334,26 @@ class GitCollectionSyncer:
         async with lock:
             return await self._push(collection_id, message)
 
+    async def _refuse_stored_source_that_fails_the_write_rules(self, collection_id: str, source: CollectionSource) -> None:
+        """Re-run the write-path url/branch rules on the stored source, right before a git call (fix round 5).
+
+        Decoding a stored row is lenient (reading_a_stored_row): a row stored by an older build
+        with a value the validator now refuses still decodes, so a tightened validator never
+        makes a stored row unreadable and boot stays up. The refusal must happen where the value
+        is used instead: re-validate right before every git call, record status=error and raise
+        a bad request with a fixed message - the value (which may carry a credential) never
+        reaches the message, and git never sees it.
+        """
+        try:
+            CollectionSource.model_validate(source.model_dump())
+        except ValidationError:
+            message = (
+                f"collection {collection_id!r}: the stored git source no longer passes the "
+                "url/branch rules; fix the source"
+            )
+            await self._set_state(collection_id, status="error", error=message)
+            raise BadRequestError(message) from None
+
     async def _push(self, collection_id: str, message: str | None = None) -> PushReport:
         """The push proper, under the collection's sync lock (see :meth:`push`)."""
         coll = await self._colls.get(collection_id)
@@ -341,6 +364,7 @@ class GitCollectionSyncer:
             raise BadRequestError(f"collection {collection_id!r} has no source to push")
         if not source.writable:
             raise BadRequestError(f"collection {collection_id!r} is not writable")
+        await self._refuse_stored_source_that_fails_the_write_rules(collection_id, source)
         repo_dir = self._cache_root / collection_id
         if not (repo_dir / ".git").exists():
             raise ConflictError(f"collection {collection_id!r} has no synced cache; sync it before pushing")

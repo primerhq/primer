@@ -143,6 +143,34 @@ def test_local_forms_need_the_flag(monkeypatch):
         _url("/tmp/repo")
 
 
+@pytest.mark.parametrize("bad", ["--upload-pack=x", "ext::sh", "file:///tmp/x"])
+def test_a_stored_row_with_a_now_refused_url_decodes_leniently(bad: str, monkeypatch):
+    """A row written before the validator tightened keeps its value on decode (fix round 5):
+    the refusal lives on the write path and right before the git call, not at read-back -
+    a tightened validator must never make a stored row unreadable."""
+    from primer.model.common import stored_row_context
+
+    monkeypatch.delenv(ALLOW_LOCAL_ENV, raising=False)
+    with pytest.raises(ValidationError):
+        _url(bad)  # the write path still refuses
+    src = CollectionSource.model_validate({"kind": "git", "url": bad},
+                                          context=stored_row_context())
+    assert src.url == bad
+
+
+@pytest.mark.parametrize("bad", ["-oProxyCommand=x", "..", "main@{1"])
+def test_a_stored_row_with_a_now_refused_branch_decodes_leniently(bad: str):
+    from primer.model.common import stored_row_context
+
+    with pytest.raises(ValidationError):
+        CollectionSource(kind="git", url="https://example.com/x.git", branch=bad)
+    src = CollectionSource.model_validate(
+        {"kind": "git", "url": "https://example.com/x.git", "branch": bad},
+        context=stored_row_context(),
+    )
+    assert src.branch == bad
+
+
 @pytest.mark.parametrize(
     "bad",
     [

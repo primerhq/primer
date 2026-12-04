@@ -634,3 +634,51 @@ async def test_push_identity_comes_from_the_settings(env, monkeypatch, tmp_path)
     assert report.commit is not None
     assert _git(env.bare, "log", "-1", "--format=%an") == "Ops Bot"
     assert _git(env.bare, "log", "-1", "--format=%ae") == "ops-bot@example.com"
+
+
+# ---------------------------------------------------------------------------
+# a stored source that fails the tightened validator (fix round 5, item 2)
+# ---------------------------------------------------------------------------
+
+
+async def test_a_stored_source_that_fails_validation_is_refused_before_git(env, monkeypatch):
+    """A row written before the url/branch validator tightened keeps a value the write path now
+    refuses: decoding it is lenient (the server stays up) and the engine re-validates right
+    before any git call, refusing with bad-request and status=error - git never sees the
+    value, and a credential in it never reaches the message (fix round 5)."""
+    async def _never_spawn(*args, **kwargs):
+        raise AssertionError("git must not be spawned for a source that fails validation")
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", _never_spawn)
+
+    colls = env.provider.get_storage(Collection)
+
+    async def _stored_url(value: str) -> None:
+        # a hand edit the way an older build leaves it
+        await env.provider.connection.execute(
+            "UPDATE collection SET data = json_set(data, '$.source.url', ?) WHERE id = ?",
+            (value, CID),
+        )
+        await env.provider.connection.commit()
+
+    await _stored_url("ext::sh")
+    with pytest.raises(BadRequestError) as exc:
+        await env.syncer.sync(CID)
+    assert CID in str(exc.value)
+    row = await colls.get(CID)
+    assert row.source.state.status == "error"
+    assert row.source.state.error
+    assert row.source.url == "ext::sh"  # the row is untouched
+
+    # a credential in the stored url never reaches the refusal message
+    await _stored_url("https://user:sekret@host/repo")
+    with pytest.raises(BadRequestError) as exc:
+        await env.syncer.sync(CID)
+    assert "sekret" not in str(exc.value)
+
+    # the push door re-checks the same way, before its git call (a synced cache stands in)
+    (env.cache / CID / ".git").mkdir(parents=True)
+    with pytest.raises(BadRequestError) as exc:
+        await env.syncer.push(CID)
+    assert "sekret" not in str(exc.value)
+    row = await colls.get(CID)
+    assert row.source.state.status == "error"

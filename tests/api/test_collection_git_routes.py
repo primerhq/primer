@@ -490,3 +490,31 @@ async def test_update_keeps_the_stored_source_state(env):
     assert r.status_code == 200, r.text
     fresh = await _get(env, CID)
     assert fresh.source.state.model_dump(mode="json") == stored.model_dump(mode="json")
+
+
+# ---------------------------------------------------------------------------
+# a stored row the tightened validator now refuses (fix round 5, item 2)
+# ---------------------------------------------------------------------------
+
+
+async def test_the_server_lists_a_row_with_a_url_the_validator_now_refuses(env):
+    """Decoding a stored row is lenient: a row written before the url validator tightened
+    still lists (fix round 5) - a tightened validator must never brick the doors over a row."""
+    r = await env.client.post(
+        "/v1/collections", headers=_as(ALICE),
+        json={
+            "id": "kb-git-stale", "description": "git-backed",
+            "source": {"kind": "git", "url": str(env.bare), "branch": "main"},
+        },
+    )
+    assert r.status_code == 201, r.text
+    await env.sp.connection.execute(
+        "UPDATE collection SET data = json_set(data, '$.source.url', ?) WHERE id = ?",
+        ("ext::sh", "kb-git-stale"),
+    )
+    await env.sp.connection.commit()
+
+    r = await env.client.get("/v1/collections/kb-git-stale", headers=_as(ALICE))
+
+    assert r.status_code == 200, r.text
+    assert r.json()["source"]["url"] == "ext::sh"
