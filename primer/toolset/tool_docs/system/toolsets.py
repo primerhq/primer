@@ -62,7 +62,7 @@ DOCS: dict[str, ToolDoc] = {
             ),
             ToolErrorDoc(
                 type="conflict",
-                meaning="the id already exists, is reserved, or harness_id is set (a harness installs the row)",
+                meaning="the id already exists or is reserved",
             ),
             ToolErrorDoc(
                 type="forbidden",
@@ -236,10 +236,7 @@ DOCS: dict[str, ToolDoc] = {
             ),
             ToolErrorDoc(
                 type="conflict",
-                meaning=(
-                    "the body id differs from the argument, or the row is "
-                    "harness-managed (update it through the harness)"
-                ),
+                meaning="the body id differs from the argument",
             ),
             ToolErrorDoc(
                 type="validation-error",
@@ -609,10 +606,9 @@ DOCS: dict[str, ToolDoc] = {
         purpose="Meta-dispatch: invoke any tool from any toolset by its scoped id.",
         when=(
             "Use when you have discovered a tool via ``list_toolset_tools`` "
-            "or ``describe_tool`` and want to execute it without its "
-            "dedicated agent toolset wiring; not for the session file tools "
-            "(toolset ``workspace``) or the client tool (toolset ``client``), "
-            "which it cannot reach: call them by scoped id. The tool runs as "
+            "or ``describe_tool`` and want to execute it; not for the "
+            "session file tools (toolset ``workspace``) or the client tool "
+            "(toolset ``client``), which it cannot reach. The tool runs as "
             "this run: a required role above the run's principal is refused "
             "type=forbidden, an enabled approval policy on the tool parks the "
             "turn for approval (with no session or chat to park onto it is "
@@ -639,6 +635,7 @@ DOCS: dict[str, ToolDoc] = {
             ),
             ToolErrorDoc(type="sign-in-required", meaning="an MCP toolset that signs in has no usable sign-in for this person"),
             ToolErrorDoc(type="provider-error", meaning="the toolset's provider failed to list or to run the tool"),
+            ToolErrorDoc(type="tool-call-error", meaning="the inner dispatch raised: the toolset's own handler failed the call"),
         ),
         examples=(
             ToolExample(
@@ -655,19 +652,14 @@ DOCS: dict[str, ToolDoc] = {
         ),
     ),
     "describe_tool": ToolDoc(
-        purpose=(
-            "Describe one tool: its argument schema, the role that may run "
-            "it, whether it pauses the turn, its current approval gate and a "
-            "ready-to-send call."
-        ),
+        purpose="Describe one tool: the full document you need to call it.",
         when=(
             "Use when you know which tool you want and need its exact "
-            "arguments before calling it; far smaller than "
-            "``list_toolset_tools`` (a whole toolset), and pair it with "
-            "``search_tools`` to find the tool first. ``call.example`` is the "
-            "call to make: ``call_tool`` arguments for a toolset's tool, or a "
-            "direct call by scoped id for the session file tools and the "
-            "client tool, which ``call_tool`` cannot reach. ``approval`` is "
+            "arguments before calling it; pair it with ``search_tools`` to "
+            "find the tool first. ``call.example`` is the call to make: "
+            "``call_tool`` arguments for a toolset's tool, or a direct call "
+            "for the session file tools and the client tool, which "
+            "``call_tool`` cannot reach. ``approval`` is "
             "the live gate, not the shipped default. An MCP toolset that "
             "needs a sign-in answers type=sign-in-required, as "
             "``list_toolset_tools`` and ``call_tool`` do. ``reference`` is "
@@ -715,18 +707,16 @@ DOCS: dict[str, ToolDoc] = {
             "Use when you do not know which tool does something and do not "
             "want to walk a whole toolset (``list_toolset_tools``) or "
             "wiki-search the reference pages: words are lower-cased and split "
-            "on anything but letters and digits, a word over three letters is "
-            "also tried without its trailing ``s`` (agents finds "
-            "create_agent), and a word in a tool's full call name scores 3 "
-            "against its description scoring 1; zero-scoring tools are "
-            "dropped. Plain words only: no regex. Every tool is listed, "
+            "on anything but letters and digits, and a word over three "
+            "letters is also tried without its trailing ``s`` (agents finds "
+            "create_agent). Plain words only: no regex. Every tool is listed, "
             "whatever the caller's role: required_role names the role it "
             "needs, and ``call_tool`` refuses a tool above the run's role "
             "type=forbidden. A toolset that cannot list its tools (a needed "
             "sign-in) is left out. The next step is ``describe_tool``, then "
-            "``call_tool`` (or a direct call for the session file tools, "
-            "toolset ``workspace``, and the client tool, toolset ``client``). "
-            "limit is 1 to 50, default 10; total still counts every match."
+            "``call_tool`` (or a direct call for the session file tools and "
+            "the client tool). limit is 1 to 50, default 10; total still "
+            "counts every match."
         ),
         returns="``{tools: [the ranked matches, each with its scoped id and a one-sentence summary], total: the match count}``.",
         errors=(
@@ -738,8 +728,8 @@ DOCS: dict[str, ToolDoc] = {
         ),
         examples=(
             ToolExample(
-                args={"query": "agent memory"},
-                returns="{tools: [the ranked agent-memory tools], total: 3}",
+                args={"query": "create workspace"},
+                returns="{tools: [the ranked workspace tools], total: the match count}",
             ),
             ToolExample(
                 args={"limit": 500},

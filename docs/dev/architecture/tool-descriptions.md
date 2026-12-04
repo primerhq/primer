@@ -139,6 +139,7 @@ per type on what it means to the agent:
 - `approval-required`: the call is approval-gated and parked for a decision, not failed.
 - `hop-limit`: the peer-message chain reached the hop bound (8 by default, the env-tuned `PRIMER_MAX_INVOCATION_DEPTH`); the answer says to reply without messaging another session.
 - `rate-limited`: the session already sent 20 messages in the last 10 minutes; the answer carries the retry time.
+- `tool-call-error`: the inner dispatch raised: the toolset's own handler failed while `call_tool` ran the named tool.
 - `route-tool-timeout`: the generated REST dispatch timed out.
 - `route-tool-app-unavailable`: the dispatch reached no application to run against.
 - `route-tool-recursion`: a generated route tool tried to dispatch itself.
@@ -148,9 +149,9 @@ per type on what it means to the agent:
 - `route-tool-stream-failed`: a streamed response failed mid-stream.
 
 The MCP meta tools answer with fixed in-band codes instead of the table above:
-`tool_unavailable`, `access_denied`, `invalid_arguments`, `tool_failed`. Those
-four join the known list for the `mcp_endpoint` module only; the guard's meta
-tool check enforces that.
+`tool_unavailable`, `access_denied`, `invalid_arguments`, `tool_failed`,
+`invalid_cursor`. Those five join the known list for the `mcp_endpoint`
+module only; the guard's meta tool check enforces that.
 
 ## 6. How to add a new implementation
 

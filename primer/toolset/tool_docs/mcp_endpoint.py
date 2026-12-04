@@ -33,8 +33,8 @@ DOCS: dict[str, ToolDoc] = {
             "the purpose. Page with limit (1 to 100, default 50) and the "
             "opaque next_cursor it answers; a cursor is bound to the "
             "filters that minted it, so a malformed one, or one from "
-            "another filter set, is refused as invalid_cursor rather than "
-            "mis-paged. include_schema adds each tool's args schema. Not "
+            "another filter set, is refused as invalid_cursor. include_schema "
+            "adds each tool's args schema. Not "
             "for finding tools by purpose (use find_tools) or for calling "
             "one (use call_tool)."
         ),
@@ -50,16 +50,16 @@ DOCS: dict[str, ToolDoc] = {
                 type="invalid_arguments",
                 meaning=(
                     "an argument fails the tool's own schema (a limit "
-                    "outside 1 to 100, a field of the wrong type); the "
-                    "call is refused before anything runs"
+                    "outside 1 to 100, a field of the wrong type)"
                 ),
             ),
             ToolErrorDoc(
+                type="invalid_cursor",
+                meaning="a malformed cursor, or one minted by another filter set (page again from the start)",
+            ),
+            ToolErrorDoc(
                 type="backend-error",
-                meaning=(
-                    "the tool failed while building the caller's catalogue "
-                    "(the wire keeps the fixed dispatch-failed text)"
-                ),
+                meaning="the tool failed while building the caller's catalogue",
             ),
         ),
         examples=(
@@ -87,7 +87,7 @@ DOCS: dict[str, ToolDoc] = {
             "Page with limit (1 to 50, default 10) and the next_cursor it "
             "answers; a cursor is bound to the query that minted it, so a "
             "malformed one, or one from another query, is refused as "
-            "invalid_cursor rather than mis-paged. include_schema adds "
+            "invalid_cursor. include_schema adds "
             "each tool's args schema."
         ),
         returns=(
@@ -101,16 +101,16 @@ DOCS: dict[str, ToolDoc] = {
                 type="invalid_arguments",
                 meaning=(
                     "the query is missing or over 1000 characters, a limit "
-                    "is outside 1 to 50, or a field is of the wrong type; "
-                    "the call is refused before anything runs"
+                    "is outside 1 to 50, or a field is of the wrong type"
                 ),
             ),
             ToolErrorDoc(
+                type="invalid_cursor",
+                meaning="a malformed cursor, or one minted by another query (start the page again from the first page)",
+            ),
+            ToolErrorDoc(
                 type="backend-error",
-                meaning=(
-                    "the tool failed while building the caller's catalogue "
-                    "(the wire keeps the fixed dispatch-failed text)"
-                ),
+                meaning="the tool failed while building the caller's catalogue",
             ),
         ),
         examples=(
@@ -133,14 +133,12 @@ DOCS: dict[str, ToolDoc] = {
             "the tool's wire identifier (toolset__tool) and arguments are "
             "the tool's own arguments, validated against the tool's own "
             "schema (for an external toolset, its remote server's schema). "
-            "The refusals are fixed on purpose: a scoped id the catalogue "
+            "The refusals are fixed: a scoped id the catalogue "
             "does not know, one the exposure config does not admit, or one "
-            "whose schema is broken is tool_unavailable (the denial reason "
-            "is audit-only); arguments the tool's schema refuses are "
-            "invalid_arguments; a scope or role the caller does not hold is "
-            "access_denied; and an inner tool that errors is tool_failed "
-            "(its error, credentials redacted). Success answers the tool's "
-            "own output."
+            "whose schema is broken is tool_unavailable; arguments the "
+            "tool's schema refuses are invalid_arguments; a scope or role "
+            "the caller does not hold is access_denied; and an inner tool "
+            "that errors is tool_failed."
         ),
         returns=(
             "``{ok: true, output}`` on success; on a refusal ``{ok: "
@@ -153,7 +151,8 @@ DOCS: dict[str, ToolDoc] = {
                     "the scoped id is unknown to the catalogue, not "
                     "admitted by the exposure config, or its schema is "
                     "broken or too slow to run safely (the caller cannot "
-                    "fix the schema)"
+                    "fix the schema); the denial reason it carries is "
+                    "audit-only"
                 ),
             ),
             ToolErrorDoc(
@@ -166,7 +165,7 @@ DOCS: dict[str, ToolDoc] = {
             ),
             ToolErrorDoc(
                 type="tool_failed",
-                meaning="the tool ran and answered an error (credentials redacted)",
+                meaning="the tool ran and answered an error (its error, credentials redacted)",
             ),
         ),
         examples=(
