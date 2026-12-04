@@ -62,6 +62,27 @@ def test_an_unsupported_scheme_is_refused(bad: str, monkeypatch):
         _url(bad)
 
 
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "ssh://-oProxyCommand=x/a",  # the CVE-2017-1000117 host pattern
+        "ssh://-x@host/a",  # a user in option position
+        "ssh://host/-a",  # a path in option position
+        "git@-oProxyCommand=x:a/b",  # the scp-like host pattern
+        "git@host:-a",  # the scp-like path pattern
+        "https://-host/x",  # symmetry
+        "https://-user@host/x",  # symmetry
+        "https://host/-x",  # symmetry
+    ],
+)
+def test_a_dash_starting_url_component_is_refused(bad: str, monkeypatch):
+    """A user, host or path beginning with a dash would reach ssh or git in option
+    position; the validator must refuse it, not rely on the installed git doing so."""
+    monkeypatch.delenv(ALLOW_LOCAL_ENV, raising=False)
+    with pytest.raises(ValidationError, match="url"):
+        _url(bad)
+
+
 def test_local_forms_need_the_flag(monkeypatch):
     for local in ("/tmp/repo", "relative/repo", "../repo", "file:///tmp/repo"):
         monkeypatch.delenv(ALLOW_LOCAL_ENV, raising=False)

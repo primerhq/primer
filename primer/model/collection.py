@@ -43,6 +43,18 @@ def git_local_urls_allowed() -> bool:
     return os.getenv(_GIT_LOCAL_URLS_ENV) == "1"
 
 
+def _refuse_dash_starting(parts: tuple[str, ...]) -> None:
+    """A user, host or path beginning with a dash would reach ssh or git in option position
+    (a host such as ``-oProxyCommand=x`` is the CVE-2017-1000117 pattern). Refused in every
+    form: the validator must not rely on the installed git refusing it."""
+    for part in parts:
+        if part.startswith("-"):
+            raise ValueError(
+                "the user, host or path of the url must not start with -: "
+                "it would reach ssh or git in option position"
+            )
+
+
 #: A ``<transport>::`` remote-helper form (``ext::sh -c ...``): git would hand the address
 #: to a helper and ``ext`` runs it through a shell. Matched on the transport prefix, so an
 #: IPv6 authority (``https://[::1]/x``) is not caught.
@@ -201,8 +213,10 @@ class CollectionSource(BaseModel):
         The url reaches a git subprocess as one argv item and is stored on the row. A value
         in option position is command execution on the server; a ``<transport>::`` form
         hands the address to a remote helper (``ext`` runs a shell); a password in the
-        userinfo lands in the row and in ``ps``. A local path or ``file://`` url reads any
-        repository the server can reach, so it is refused unless the operator opts in.
+        userinfo lands in the row and in ``ps``; a user, host or path beginning with a dash
+        reaches ssh or git in option position (the CVE-2017-1000117 pattern). A local path
+        or ``file://`` url reads any repository the server can reach, so it is refused
+        unless the operator opts in.
         """
         v = v.strip()
         if not v or any(c.isspace() for c in v):
@@ -216,19 +230,20 @@ class CollectionSource(BaseModel):
         m = _SCHEME_RE.match(v)
         if m:
             scheme, rest = m.group(1), v[m.end():]
-            if scheme == "https":
-                authority = rest.split("/", 1)[0]
-                if not authority:
-                    raise ValueError("url must name a host")
+            if scheme in ("https", "ssh"):
+                authority, path = rest.split("/", 1) if "/" in rest else (rest, "")
                 at = authority.find("@")
                 userinfo = authority[:at] if at != -1 else ""
-                if ":" in userinfo:
-                    raise ValueError(
-                        "an https url must not carry a password or token in its user info; "
-                        "put the credential in a secret and set source.secret_id"
-                    )
-                return v
-            if scheme == "ssh":
+                host = authority[at + 1:] if at != -1 else authority
+                if scheme == "https":
+                    if not authority:
+                        raise ValueError("url must name a host")
+                    if ":" in userinfo:
+                        raise ValueError(
+                            "an https url must not carry a password or token in its user info; "
+                            "put the credential in a secret and set source.secret_id"
+                        )
+                _refuse_dash_starting((userinfo, host, path))
                 return v
             if scheme != "file":
                 raise ValueError(
@@ -236,6 +251,12 @@ class CollectionSource(BaseModel):
                     f"are a local path or file:// url with {_GIT_LOCAL_URLS_ENV}=1"
                 )
         elif _SCP_LIKE_RE.match(v):
+            before, path = v.split(":", 1)
+            if "@" in before:
+                user, host = before.split("@", 1)
+            else:
+                user, host = "", before
+            _refuse_dash_starting((user, host, path))
             return v
         # A file:// url or a bare path: local, refused by default.
         if not git_local_urls_allowed():
