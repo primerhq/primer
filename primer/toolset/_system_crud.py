@@ -2074,38 +2074,7 @@ def _collection_extras(
         make_tool(
             id="sync_collection",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose=(
-                "Sync a git-backed collection from its source repository now: clone or fetch "
-                "the configured branch and make the collection's documents equal the "
-                "repository tree."
-            ),
-            when=(
-                "Use when the user asks to refresh, fetch, pull, or update a git-backed "
-                "collection's documents from its repository, or right after the remote "
-                "repository changed. Returns the sync report (commit, created/updated/"
-                "deleted paths) and the collection's post-sync state. A collection without a "
-                "git source answers ``type=bad-request``; a second sync while one is running "
-                "answers ``type=conflict``."
-            ),
             args_schema=_CollectionIdArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={"collection_id": "kb-1"},
-                    returns=(
-                        "``{\"report\": {\"commit\": \"...\", \"created\": [], \"updated\": "
-                        "[\"docs/a\"], \"deleted\": [], \"skipped\": []}, \"collection\": "
-                        "{\"source\": {\"state\": {\"status\": \"idle\", ...}}}}``"
-                    ),
-                ),
-                ToolExample(
-                    args={"collection_id": "kb-plain"},
-                    note=(
-                        "a collection without a git source: "
-                        "``is_error=true`` ``type=bad-request`` "
-                        "\"collection 'kb-plain' has no git source to sync\""
-                    ),
-                ),
-            ],
             required_role="user",
         ),
         _sync_collection,
@@ -2143,36 +2112,7 @@ def _collection_extras(
         make_tool(
             id="push_collection",
             toolset_id=SYSTEM_TOOLSET_ID,
-            purpose=(
-                "Push a writable git-backed collection's local document changes back to its "
-                "source: one commit of the pending documents, then a direct commit to the "
-                "branch or a pull request against it."
-            ),
-            when=(
-                "Use when the user asks to push, publish, or send a writable git-backed "
-                "collection's local edits to its repository. Returns the push report "
-                "(commit, branch, pr, or a manual note). Refused on a read-only collection "
-                "(``type=forbidden``); a non-fast-forward push answers ``type=conflict`` and "
-                "asks for a sync first."
-            ),
             args_schema=_PushCollectionArgs.model_json_schema(),
-            examples=[
-                ToolExample(
-                    args={"collection_id": "kb-1", "message": "docs: add runbook"},
-                    returns=(
-                        "``{\"commit\": \"...\", \"branch\": \"main\", \"pr\": null, "
-                        "\"manual\": null}``"
-                    ),
-                ),
-                ToolExample(
-                    args={"collection_id": "kb-ro"},
-                    note=(
-                        "a read-only collection: ``is_error=true`` "
-                        "``type=forbidden`` \"this collection mirrors a git "
-                        "repository and is read-only\""
-                    ),
-                ),
-            ],
             required_role="user",
         ),
         _push_collection,
