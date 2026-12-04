@@ -8,6 +8,7 @@ from primer.common.secret_box import SecretBox, is_sealed
 from primer.model.access import Access
 from primer.model.except_ import ConfigError
 from primer.model.provider import SecretProviderConfig, SecretProviderType
+from primer.model.providers.secret import StoreSecretConfig
 from primer.model.secret import Secret
 from primer.secret.env import EnvSecretProvider
 from primer.secret.store import StoreSecretProvider
@@ -186,6 +187,61 @@ def test_the_factory_builds_the_store_provider(fake_storage_provider) -> None:
         cfg, storage_provider=fake_storage_provider, secret_box=BOX
     )
     assert isinstance(provider, StoreSecretProvider)
+
+
+@pytest.mark.asyncio
+async def test_the_default_config_is_the_store_backend(
+    fake_storage_provider,
+) -> None:
+    """No input means the store backend (fix round 2): the Secrets page and the
+    ${secret:NAME} placeholder work with no secrets: block in the config."""
+    from primer.secret.factory import SecretProviderFactory
+
+    cfg = SecretProviderConfig()
+    assert cfg.provider is SecretProviderType.STORE
+    assert isinstance(cfg.config, StoreSecretConfig)
+    provider = SecretProviderFactory.create(
+        cfg, storage_provider=fake_storage_provider, secret_box=BOX
+    )
+    assert isinstance(provider, StoreSecretProvider)
+
+
+@pytest.mark.asyncio
+async def test_the_default_config_resolves_a_stored_row_and_stamps_it(
+    fake_storage_provider,
+) -> None:
+    """(a) through the DEFAULT config, a stored row resolves and stamps
+    last_used_at - the e2e journey's assertion that the bug left unset."""
+    from primer.secret.factory import SecretProviderFactory
+
+    doc = await _seed(fake_storage_provider)
+    assert doc.last_used_at is None
+    provider = SecretProviderFactory.create(
+        SecretProviderConfig(), storage_provider=fake_storage_provider, secret_box=BOX
+    )
+    result = await provider.get_secret("deploy_key", identity=OWNER)
+    assert result is not None
+    assert result.get_secret_value() == PLAINTEXT
+    stored = await fake_storage_provider.get_storage(Secret).get(doc.id)
+    assert stored is not None
+    assert stored.last_used_at is not None
+
+
+@pytest.mark.asyncio
+async def test_the_default_config_falls_back_to_env_when_the_table_has_no_row(
+    fake_storage_provider, monkeypatch,
+) -> None:
+    """(b) through the DEFAULT config, a name with no row resolves from
+    PRIMER_SECRET_<NAME>: existing operator setups keep working."""
+    from primer.secret.factory import SecretProviderFactory
+
+    monkeypatch.setenv("PRIMER_SECRET_DEFAULT_FALLBACK", "env-default-1")
+    provider = SecretProviderFactory.create(
+        SecretProviderConfig(), storage_provider=fake_storage_provider, secret_box=BOX
+    )
+    result = await provider.get_secret("default_fallback", identity=OWNER)
+    assert result is not None
+    assert result.get_secret_value() == "env-default-1"
 
 
 def test_the_factory_refuses_a_store_provider_without_its_backend(

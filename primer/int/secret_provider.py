@@ -20,8 +20,10 @@ One application constructs one provider at startup, calls
         await provider.aclose()
 
 Concrete impls bind to one backend (process env, Vault, k8s Secrets,
-etc.). The default :class:`primer.secret.env.EnvSecretProvider` reads
-process environment variables.
+etc.). The default backend (the ``store`` provider) reads the ``Secret``
+table first, then the process env; the ``env`` backend
+(:class:`primer.secret.env.EnvSecretProvider`) reads process environment
+variables.
 """
 
 from __future__ import annotations
