@@ -119,9 +119,10 @@ def test_the_recipe_template_parses_as_a_page():
 
 def test_planned_paths_are_slugs_and_cover_every_spec():
     assert all(re.fullmatch(r"[a-z0-9-]+(/[a-z0-9-]+)*", p) for p in PLANNED_PATHS)
-    # 112: 115 after the services page left with the removal, 112 after the
-    # three harness wiki pages left with the harness removal.
-    assert set(all_specs()) <= PLANNED_PATHS and len(PLANNED_PATHS) == 112
+    # 114: 112 after the services page and the three harness wiki pages left
+    # with the removals, 114 after the two start-here pages landed with the
+    # rename.
+    assert set(all_specs()) <= PLANNED_PATHS and len(PLANNED_PATHS) == 114
 
 
 # ---- every page against its spec ----------------------------------------------------------------------------------
