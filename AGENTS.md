@@ -52,7 +52,11 @@ files a task touches (never `git add -A`).
   lance, channels, docker, kubernetes, s3 - live behind extras; the dev
   and test env needs them all); Postgres via `docker compose up -d postgres`; run with
   `uv run primer api` (starts the API plus an in-process worker). A dogfood
-  instance is expected to stay healthy on `:9000` between tasks.
+  instance is expected to stay healthy on `:9000` between tasks. The platform
+  wiki is not in the repository: `uv sync` and `uv run` work without it, but a
+  server boot, the docs tests (`tests/docs`) and the unit tests that read the
+  wiki need `scripts/fetch_wiki.sh` first, and a standard wheel build refuses
+  to build without it.
 - **Layout:**
   - `primer/<subsystem>/` - the backend, one package per subsystem: `api`,
     `model`, `agent`, `session`, `canvas`, `knowledge`, `speech`, `worker`, `claim`,

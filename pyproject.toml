@@ -111,7 +111,14 @@ packages = ["primer"]
 "ui" = "primer/_ui"
 # Ship the platform wiki beside the package; resolve_wiki_dir() prefers this
 # location so an installed primer-ai seeds the same sources without a checkout.
+# docs/wiki is fetched (git-ignored) by scripts/fetch_wiki.sh; hatch_build.py
+# refuses a standard build without it and drops the entry on an editable build.
 "docs/wiki" = "primer/_docs/wiki"
+
+[tool.hatch.build.targets.wheel.hooks.custom]
+# hatch_build.py: an editable build drops the wiki force-include (uv sync on a
+# fresh clone must work before scripts/fetch_wiki.sh); a standard build
+# refuses to build without the wiki.
 
 
 [tool.pytest.ini_options]

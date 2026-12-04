@@ -2,7 +2,11 @@
 
 This guide is the entry point for anyone adding a feature to Primer. It assumes
 you have a clean checkout that boots zero-config (`uv run primer api` lands on
-embedded SQLite at `~/.primer/db/data.sqlite` with auto-bootstrap). Read the
+embedded SQLite at `~/.primer/db/data.sqlite` with auto-bootstrap). The
+platform wiki is not in the repository: `uv sync` and `uv run` work without
+it, but a server boot, the docs hygiene suite (`tests/docs`) and the unit
+tests that read the wiki need `scripts/fetch_wiki.sh` first, and a standard
+wheel build refuses to build without it. Read the
 architecture docs in the order below, then satisfy the five-track completeness
 checklist for any feature-bearing change.
 
