@@ -12,10 +12,10 @@ resolution that put the value in flight is long over by then.
 
 Empty values are skipped: a placeholder that resolved to an empty string
 would write the placeholder back into every empty stretch of text. The
-registry is bounded by the number of distinct secret names (one entry per
-name; a rotation replaces the entry) and never removes one: a retired
-provider or a container that keeps its environment may still surface an old
-value, and the old value stays redacted for the process's life.
+registry is bounded by the distinct (name, value) pairs and never removes
+one: a rotation adds the new value and keeps the old, because a retired
+provider or a container that keeps its environment may still surface an
+old value, and the old value stays redacted for the process's life.
 """
 
 from __future__ import annotations
@@ -24,24 +24,26 @@ import threading
 from collections.abc import Iterable
 
 _lock = threading.Lock()
-_pairs: dict[str, str] = {}
+_pairs: dict[str, set[str]] = {}
 
 
 def register_pairs(pairs: Iterable[tuple[str, str]]) -> None:
     """Register the ``(name, value)`` pairs a resolution produced.
 
-    Empty values are skipped; a name registered again replaces its value
-    (a rotation)."""
+    Empty values are skipped; a name registered again keeps every value it
+    has held (a rotation adds the new value and never drops the old)."""
     with _lock:
         for name, value in pairs:
             if value:
-                _pairs[name] = value
+                _pairs.setdefault(name, set()).add(value)
 
 
 def all_pairs() -> tuple[tuple[str, str], ...]:
     """A snapshot of the registered non-empty ``(name, value)`` pairs."""
     with _lock:
-        return tuple(_pairs.items())
+        return tuple(
+            (name, value) for name, values in _pairs.items() for value in values
+        )
 
 
 def reset() -> None:

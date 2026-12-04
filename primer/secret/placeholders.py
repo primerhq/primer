@@ -124,12 +124,15 @@ async def resolve(
     return text, used
 
 
-def _write_back(text: str, pairs: dict[str, str]) -> str:
+def _write_back(text: str, pairs: Iterable[tuple[str, str]]) -> str:
     """The shared write-back: every value replaced by the placeholder it came
     from, longest value first, so one value that is a prefix of another cannot
-    break the other's write-back."""
-    for name, value in sorted(pairs.items(), key=lambda pair: len(pair[1]), reverse=True):
-        if value:
+    break the other's write-back. A name may carry several values (a rotation
+    keeps the old one): every value writes back to the same placeholder."""
+    seen: set[str] = set()
+    for name, value in sorted(pairs, key=lambda pair: len(pair[1]), reverse=True):
+        if value and value not in seen:
+            seen.add(value)
             text = text.replace(value, f"${{secret:{name}}}")
     return text
 
@@ -140,10 +143,10 @@ def redact(text: str, used: list[tuple[str, str]]) -> str:
     the process has resolved (the process-wide registry, so a value resolved
     at config time is redacted from a later tool output, not only the call
     that resolved it)."""
-    pairs = dict(all_pairs())
+    pairs: list[tuple[str, str]] = list(all_pairs())
     for name, value in used:
         if value:
-            pairs[name] = value
+            pairs.append((name, value))
     return _write_back(text, pairs)
 
 
@@ -153,7 +156,7 @@ def redact(text: str, used: list[tuple[str, str]]) -> str:
 _CHAIN_LINKS = 32
 
 
-def _scrub_one(exc: BaseException, pairs: dict[str, str]) -> None:
+def _scrub_one(exc: BaseException, pairs: list[tuple[str, str]]) -> None:
     """The message scrub of ONE exception object (the body of
     :func:`redact_exception_message`): a type that keeps its message in
     ``message`` (:class:`primer.model.except_.PrimerError`) is scrubbed there,
@@ -193,10 +196,10 @@ def redact_exception_message(exc: BaseException, used: list[tuple[str, str]]) ->
     process-wide registry (a value resolved at config time is scrubbed too).
     The chain walk is bounded and cycle-safe. A no-op when nothing was
     resolved or a message holds no value."""
-    pairs = dict(all_pairs())
+    pairs: list[tuple[str, str]] = list(all_pairs())
     for name, value in used:
         if value:
-            pairs[name] = value
+            pairs.append((name, value))
     if not pairs:
         return
     seen: set[int] = set()
@@ -236,7 +239,7 @@ def mask_values(text: str, *, mask: str = "***") -> str:
     window is a subset of what is registered). The text is returned untouched
     when nothing is registered. An empty value masks nothing (it would scatter
     the mask through the whole string)."""
-    values = set(_in_flight.get() or ())
+    values = {value for value in _in_flight.get() or () if value}
     values.update(value for _name, value in all_pairs())
     if not values:
         return text

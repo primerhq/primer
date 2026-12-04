@@ -154,6 +154,18 @@ def test_redact_leaves_text_without_values_untouched() -> None:
     assert redact("nothing here", [("API_KEY", PLAINTEXT)]) == "nothing here"
 
 
+def test_redact_masks_a_rotated_names_old_value_too() -> None:
+    # A rotation registers the new value without dropping the old one: a
+    # long-lived process attached before the rotation may still hold the old
+    # value in its environment, and it must be written back, not passed through.
+    register_pairs([("API_KEY", "old-rotated")])
+    register_pairs([("API_KEY", PLAINTEXT)])
+    out = redact(f"env shows old-rotated and {PLAINTEXT}", [])
+    assert out == "env shows ${secret:API_KEY} and ${secret:API_KEY}"
+    assert "old-rotated" not in out
+    assert PLAINTEXT not in out
+
+
 # ---- the redaction context ----------------------------------------------------
 
 
@@ -175,6 +187,15 @@ def test_mask_values_masks_only_current_values() -> None:
     with secret_redaction([PLAINTEXT]):
         assert mask_values(f"x {PLAINTEXT} y") == "x *** y"
     assert mask_values(f"x {PLAINTEXT} y") == f"x {PLAINTEXT} y"
+
+
+def test_mask_values_skips_an_empty_value_in_the_window() -> None:
+    # A set-but-empty PRIMER_SECRET_* resolves to "": text.replace("", mask)
+    # would scatter the mask between every character of the text.
+    with secret_redaction([""]):
+        assert mask_values("hello world") == "hello world"
+    with secret_redaction(["", "v1"]):
+        assert mask_values("hello v1 world") == "hello *** world"
 
 
 # ---- resolve_arguments (the tool manager's listed fields, spec 2.4) --------
