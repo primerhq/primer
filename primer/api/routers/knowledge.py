@@ -194,6 +194,7 @@ def _build_git_syncer(request: Request) -> GitCollectionSyncer:
         sp, tree,
         cache_root=default_cache_root(),
         secret_provider=getattr(request.app.state, "secret_provider", None),
+        system_collection_rebuilder=getattr(request.app.state, "wiki_rebuilder", None),
     )
 
 

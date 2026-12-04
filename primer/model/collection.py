@@ -64,6 +64,9 @@ _SCHEME_RE = _re.compile(r"^([a-z][a-z0-9+.-]*)://")
 #: and nothing else uses that shape, so it is a remote, not a path.
 _SCP_LIKE_RE = _re.compile(r"^(?:[^:/]+@)?[^:/]+:.+$")
 _BRANCH_FORBIDDEN_CHARS = ":~^?*[`"
+_WIKI_NOT_WRITABLE = (
+    "a wiki-layout source cannot be writable: push is not yet supported for the wiki layout"
+)
 
 
 class CollectionEmbedder(BaseModel):
@@ -179,6 +182,16 @@ class CollectionSource(BaseModel):
     subdir: str | None = Field(
         default=None,
         description="Only files below this path become documents; document paths are relative to it.",
+    )
+    layout: Literal["files", "wiki"] = Field(
+        default="files",
+        description=(
+            "How the repository tree maps onto documents: files = one document per included "
+            "file; wiki = the platform wiki layout, where a sync rebuilds the collection the "
+            "way the boot does (the hand-written pages under subdir are the source of truth, "
+            "and the platform's own trees stand). A wiki source cannot be writable: push is "
+            "not yet supported for it."
+        ),
     )
     include: list[str] = Field(
         default_factory=lambda: ["**/*.md"],
@@ -350,6 +363,27 @@ class CollectionSource(BaseModel):
                 raise ValueError(f"reserved prefix {prefix!r} must not contain empty segments")
             if ".." in prefix.split("/"):
                 raise ValueError(f"reserved prefix {prefix!r} must not contain .. segments")
+        return v
+
+    @field_validator("writable")
+    @classmethod
+    def _check_writable(cls, v: bool, info: ValidationInfo) -> bool:
+        """A wiki-layout source is read-only (task 3.2 step B): a sync rebuilds the collection
+        from the repository, and there is no push to send the changes back. As with the url and
+        the branch, a read-back of a stored row keeps the stored value (reading_a_stored_row)."""
+        if reading_a_stored_row(info):
+            return v
+        if v and info.data.get("layout") == "wiki":
+            raise ValueError(_WIKI_NOT_WRITABLE)
+        return v
+
+    @field_validator("push_mode")
+    @classmethod
+    def _check_push_mode(cls, v: "Literal['direct', 'pull_request'] | None", info: ValidationInfo):
+        if reading_a_stored_row(info):
+            return v
+        if v is not None and info.data.get("layout") == "wiki":
+            raise ValueError(_WIKI_NOT_WRITABLE)
         return v
 
     @model_validator(mode="after")

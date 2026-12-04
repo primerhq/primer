@@ -2028,7 +2028,10 @@ def _collection_extras(
     )
     from primer.knowledge.tree import DocumentTreeService
 
-    def _git_syncer() -> GitCollectionSyncer:
+    async def _git_syncer() -> GitCollectionSyncer:
+        from primer.bootstrap.seed import builtin_toolset_providers
+        from primer.knowledge.system_collection import make_wiki_rebuilder
+
         tree = DocumentTreeService(
             storage_provider,
             indexer=make_document_indexer(
@@ -2045,6 +2048,14 @@ def _collection_extras(
         )
         return GitCollectionSyncer(
             storage_provider, tree, cache_root=default_cache_root(), secret_provider=secret_provider,
+            # A wiki-layout source rebuilds the system collection the way the boot does (task 3.2 step B).
+            system_collection_rebuilder=make_wiki_rebuilder(
+                storage_provider,
+                await builtin_toolset_providers(provider_registry)
+                if provider_registry is not None else {},
+                provider_registry=provider_registry,
+                semantic_search_registry=semantic_search_registry,
+            ),
         )
 
     # ---- sync_collection -----------------------------------------------
@@ -2069,7 +2080,7 @@ def _collection_extras(
             return _err("a sync of this collection is already running", error_type="conflict")
         async with lock:
             try:
-                report = await _git_syncer().sync(coll.id)
+                report = await (await _git_syncer()).sync(coll.id)
             except BadRequestError as exc:
                 return _err(exc.message, error_type="bad-request")
             except Exception as exc:  # noqa: BLE001 - the row records status=error with the redacted message
@@ -2110,7 +2121,7 @@ def _collection_extras(
         if denied is not None:
             return denied
         try:
-            report = await _git_syncer().push(coll.id, message=args.message)
+            report = await (await _git_syncer()).push(coll.id, message=args.message)
         except (BadRequestError, ConflictError) as exc:
             # A non-fast-forward asks for a sync first; a missing cache does too.
             return _err(exc.message, error_type="conflict" if isinstance(exc, ConflictError) else "bad-request")
