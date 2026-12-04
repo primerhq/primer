@@ -25,11 +25,12 @@ _SERVER_ENV = _E2E_DIR / "server.env"
 
 
 def _server_env() -> dict[str, str]:
-    """The environment bringup.sh launched the server with (fix round 5): the relaunch reuses
-    it, so a PRIMER_* variable (e.g. PRIMER_GIT_ALLOW_LOCAL_URLS) is never dropped between
-    restarts - dropping it bricked the restarted server's boot on a stored local-url
-    collection. The file holds KEY=VALUE lines for the PRIMER_* variables the bringup shell
-    saw, with the launch's inline values last (they win)."""
+    """The environment the e2e server runs with (fix round 5): the relaunch reuses the
+    inherited environment plus the launch values bringup persisted in tests/.e2e/server.env
+    - that file holds ONLY bringup's own inline launch values (e.g. PRIMER_GIT_ALLOW_LOCAL_URLS),
+    never the caller's full env, so it is safe to write on a developer machine. Dropping those
+    values bricked the restarted server's boot on a stored local-url collection. The file
+    holds KEY=VALUE lines."""
     env = dict(os.environ)
     if _SERVER_ENV.exists():
         for line in _SERVER_ENV.read_text().splitlines():
