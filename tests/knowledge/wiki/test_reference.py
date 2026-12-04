@@ -487,7 +487,7 @@ def test_the_index_pages_list_their_children():
     entries = [
         make_entry("fixture", "get_datetime", purpose="Return the time."),
         make_entry("fixture", "echo", purpose="Echo the input."),
-        make_entry("workspace", "read", needs_workspace=True, purpose="Read a file."),
+        make_entry("workspace", "peek", needs_workspace=True, purpose="Read a file."),
     ]
     pages = reference_pages(entries, used_in={})
     assert sorted(pages) == [
@@ -497,7 +497,7 @@ def test_the_index_pages_list_their_children():
         "reference/tools/fixture/echo",
         "reference/tools/fixture/get_datetime",
         "reference/tools/workspace",
-        "reference/tools/workspace/read",
+        "reference/tools/workspace/peek",
     ]
     assert {p.kind for p in pages.values()} == {"reference"}
     assert all(p.meta["kind"] == "reference" and p.meta["summary"] == p.summary for p in pages.values())

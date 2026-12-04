@@ -32,8 +32,11 @@ from primer.toolset.tool_catalog import collect_tool_entries
 # meta tools moved to their registry docs), then at the batch 7 fix round
 # (the review trims and the tool-call-error/invalid_cursor error lines):
 # measured meta_bytes = 5729, kit_bytes = 8313.
+# Re-pinned at the integration stack (batch 2's registry docs for the two
+# core-kit tools ask_user and inform_user): measured meta_bytes = 5729,
+# kit_bytes = 11323.
 META_BUDGET = 6912  # ceil(5729 * 1.2 / 256) * 256
-KIT_BUDGET = 9984  # ceil(8313 * 1.2 / 256) * 256
+KIT_BUDGET = 13824  # ceil(11323 * 1.2 / 256) * 256
 KIT_FLOOR = 2048
 META_TOOL_NAMES = ("list_tools", "find_tools", "call_tool")
 
@@ -105,9 +108,11 @@ def test_generated_route_tools_never_enter_the_core_kit(kit_entries) -> None:
         scoped_id for scoped_id, entry in kit_entries.items()
         if entry.tool.operation is not None
     }
-    # 258: the eight console-only routes left the agent catalogue (the
-    # tool-surface skips), so they no longer generate route tools here.
-    assert len(generated_ids) == 258
+    # 231: the eight console-only routes left the agent catalogue (the
+    # tool-surface skips), so they no longer generate route tools here; the
+    # harness, services and agent-memory subsystems removed from main took
+    # their 27 generated route tools with them (258 at the batch bases).
+    assert len(generated_ids) == 231
     assert set(CORE_KIT_TOOLS).isdisjoint(generated_ids)
     for factory in SEEDED_AGENT_FACTORIES.values():
         assert set(factory("p").tools).isdisjoint(generated_ids)

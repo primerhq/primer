@@ -163,7 +163,7 @@ async def test_the_summary_is_the_first_sentence_of_the_description(system_tools
     out = await _search(system_toolset, query="workers")
     row = out["tools"][0]
     assert row["tool"] == "workers__delete_worker"
-    assert row["summary"] == "Remove a single dead worker from the registry."
+    assert row["summary"] == "Remove one dead worker from the registry."
 
 
 @pytest.mark.parametrize("arguments", [
