@@ -52,6 +52,8 @@ from primer.agent.approval import (
     card_baseline_of,
     resolve_preview,
 )
+from primer.agent.context_edits import ContextEditError
+from primer.agent.context_tools import CTX_DELETE, CTX_REPLACE, CTX_TOOL_NAMES
 from primer.authz import _role_allows
 from primer.common.log import redact_credentials
 from primer.common.preview_paths import closed_set_names
@@ -79,8 +81,21 @@ import primer.observability.metrics as _metrics
 
 
 if TYPE_CHECKING:
+    from primer.agent.soft_compaction import ContextEditHandler
     from primer.workspace.session import AgentSession
     from primer.workspace.tool import WorkspaceTool
+
+
+def _ctx_schema_error(schema: dict, arguments) -> str | None:
+    """The first JSON-Schema error of ``arguments`` against a ctx__ tool's schema, or ``None``."""
+    import jsonschema as _js
+
+    if not isinstance(arguments, dict):
+        return "arguments must be an object"
+    errors = sorted(
+        _js.Draft202012Validator(schema).iter_errors(arguments), key=lambda e: list(e.path)
+    )
+    return errors[0].message if errors else None
 
 
 logger = logging.getLogger(__name__)
@@ -277,6 +292,11 @@ class ToolExecutionManager:
         # belongs to the OUTER turn, not a freshly-minted one.
         self._turn_no = turn_no
         self._inform_sink: "Callable[[str], Awaitable[int]] | None" = None
+        # The soft layer's ContextEditHandler (compaction controls): answers the
+        # runtime ctx__ tools (primer.agent.context_tools) before any catalogue
+        # routing, allowlist, approval or tool record. None (the default): a
+        # ctx__ call answers "no such tool".
+        self.context_edit_handler: "ContextEditHandler | None" = None
         # The agent's scoped-tool surface. Filters list_tools() to just
         # the listed ids and execute() rejects calls for anything else.
         # ``None`` means "no filter" — useful for callers that aren't
@@ -872,6 +892,11 @@ class ToolExecutionManager:
             return await self._execute(call, principal=principal, bypass_approval=bypass_approval)
 
     async def _execute(self, call: ToolCallPart, *, principal: str | None, bypass_approval: bool) -> ToolResultPart:
+        # The runtime context-edit tools (compaction controls): answered by the
+        # soft layer before any catalogue routing, allowlist, approval or tool
+        # record (primer.agent.context_tools).
+        if call.name in CTX_TOOL_NAMES:
+            return await self._answer_context_edit(call)
         import time as _time
         _tracer = _tracing.get_tracer("primer.tool")
         _t0 = _time.monotonic()
@@ -939,6 +964,36 @@ class ToolExecutionManager:
                 _metrics.tool_duration_seconds.labels(self._metric_label(call.name)).observe(
                     _time.monotonic() - _t0
                 )
+
+    async def _answer_context_edit(self, call: ToolCallPart) -> ToolResultPart:
+        """Answer a ``ctx__delete`` / ``ctx__replace`` call through the soft layer.
+
+        Argument validation against the tool schema answers ``validation-error``;
+        a :class:`primer.agent.context_edits.ContextEditError` becomes a tool
+        error of its kind (``not-found``, ``bad-request``); with no handler the
+        call answers ``not-found`` (``no such tool``). The answer is the
+        handler's one line; the edit it records (and only it) is the new stored
+        data of a ctx__ call.
+        """
+        handler = self.context_edit_handler
+        if handler is None:
+            return ToolResultPart(id=call.id, output="no such tool", error=True)
+        spec = CTX_DELETE if call.name == CTX_DELETE.id else CTX_REPLACE
+        bad = _ctx_schema_error(spec.args_schema, call.arguments)
+        if bad is not None:
+            return ToolResultPart(id=call.id, output=f"validation-error: {bad}", error=True)
+        try:
+            if call.name == CTX_DELETE.id:
+                answer = await handler.delete(list(call.arguments["ids"]))
+            else:
+                answer = await handler.replace(
+                    int(call.arguments["first"]),
+                    int(call.arguments["last"]),
+                    str(call.arguments["text"]),
+                )
+        except ContextEditError as exc:
+            return ToolResultPart(id=call.id, output=f"{exc.kind}: {exc}", error=True)
+        return ToolResultPart(id=call.id, output=answer, error=False)
 
     def _metric_label(self, name: str) -> str:
         """The ``name`` label a call is counted under (GS-38): its scoped id when the routing table knows it, else ``unknown``, so a model

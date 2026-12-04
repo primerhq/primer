@@ -38,12 +38,14 @@ import asyncio
 import contextlib
 import json
 import logging
+import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
 import primer.observability.metrics as _metrics
 
+from primer.agent.context_edits import _ANCHOR_LEADING, _ANCHOR_TRAILING, strip_anchor
 from primer.agent.interrupt import Interrupted, interruptible
 from primer.agent.stoppable_call import run_stoppable
 from primer.agent.tool_listing import unavailable_toolsets_notice, with_system_notice
@@ -60,6 +62,7 @@ from primer.model.chat import (
     Message,
     StreamEvent,
     TextDelta,
+    TextPart,
     Tool,
     ToolCallDelta,
     ToolCallEnd,
@@ -264,6 +267,69 @@ class PromptGuard(Protocol):
     ) -> list[Message]: ...
 
     def after_call(self, usage: "Usage | None") -> None: ...
+
+
+# The most an anchor the model is still echoing can span (``[#<n>]`` plus
+# whitespace): the stripper never holds back more of a text part than this.
+_ANCHOR_SPAN_MAX = 16
+# A prefix that could still grow into a leading or trailing anchor: optional
+# whitespace, an optional open bracket, an optional ``#``, digits, an optional
+# close bracket, optional whitespace.
+_ANCHOR_PARTIAL = re.compile(r"^\s*\[?\#?\d*\]?\s*$")
+
+
+class _AnchorStreamStripper:
+    """Strip an echoed leading or trailing anchor from the streamed text of a soft-compaction turn.
+
+    Per text part: while the whole text so far could still grow into a
+    leading anchor it is held back, then one leading strip is applied (the
+    same two strips :func:`primer.agent.context_edits.strip_anchor` applies
+    to the stored message); the trailing decision holds the last few
+    characters (an anchor in the making, at most :data:`_ANCHOR_SPAN_MAX`)
+    until the part is done, then applies one trailing strip. An anchor in
+    the middle of a reply is left alone.
+    """
+
+    def __init__(self) -> None:
+        self._parts: dict[int, dict] = {}
+
+    def feed(self, index: int, text: str) -> str | None:
+        """One delta of part ``index``: the part's text to emit now (``None``
+        when nothing is out yet)."""
+        part = self._parts.setdefault(index, {"lead": True, "held": ""})
+        combined = part["held"] + text
+        if part["lead"]:
+            if len(combined) <= _ANCHOR_SPAN_MAX and _ANCHOR_PARTIAL.match(combined):
+                part["held"] = combined  # still could be a leading anchor
+                return None
+            part["lead"] = False
+            part["held"] = ""
+            combined = _ANCHOR_LEADING.sub("", combined, count=1)
+        hold = 0
+        for cut in range(min(len(combined), _ANCHOR_SPAN_MAX), 0, -1):
+            if _ANCHOR_PARTIAL.match(combined[len(combined) - cut :]):
+                hold = cut
+                break
+        part["held"] = combined[len(combined) - hold :] if hold else ""
+        emitted = combined[: len(combined) - hold]
+        return emitted or None
+
+    def finalize(self) -> list[tuple[int, str]]:
+        """The held tail of every open part (a trailing anchor stripped), in part-index order."""
+        out: list[tuple[int, str]] = []
+        for index in sorted(self._parts):
+            part = self._parts[index]
+            tail = part["held"]
+            if not tail:
+                continue
+            if part["lead"]:
+                # The whole part was held as a possible leading anchor.
+                tail = _ANCHOR_TRAILING.sub("", _ANCHOR_LEADING.sub("", tail, count=1), count=1)
+            else:
+                tail = _ANCHOR_TRAILING.sub("", tail, count=1)
+            if tail:
+                out.append((index, tail))
+        return out
 
 
 def _observe_llm_call(
@@ -651,6 +717,10 @@ async def run_agent_turn(
     profile_knobs = profile_extended(
         llm, getattr(llm_model, "config", None), model=llm_model.model_name,
     )
+    # An agent with soft compaction on: its echoed anchors are stripped from
+    # the model's output (streamed text, kept prompt and messages_out alike).
+    # Off by default: without the setting nothing below differs from today.
+    _soft = getattr(agent, "soft_compaction", None) is not None
 
     tool_round = initial_tool_round
     # The turn-continuation gate's budget (Agent.turn_continuation_steps): on an autonomous turn
@@ -744,6 +814,7 @@ async def run_agent_turn(
             # A fresh attempt: this call's events and terminal start clean, so a
             # retried attempt's can never leak into the attempt that follows.
             buffered: list[StreamEvent] = []
+            stripper = _AnchorStreamStripper() if _soft else None
             held_done: StreamEvent | None = None
             pending: list[StreamEvent] = []  # non-content events, delivered at round end
             call_t0 = time.monotonic()
@@ -806,7 +877,15 @@ async def run_agent_turn(
                     if isinstance(event, (TextDelta, ToolCallStart, ToolCallDelta, ToolCallEnd)):
                         # Content streams live as before: consumers reacting to the model's
                         # words (the UI, a run closed mid-stream) must not wait for the round.
-                        yield event
+                        # A soft-compaction agent's echoed anchors are stripped on the way
+                        # out (at most a few characters are held back per part); the kept
+                        # prompt and messages_out are stripped where the message is built.
+                        if stripper is not None and isinstance(event, TextDelta):
+                            emitted = stripper.feed(event.index, event.text)
+                            if emitted:
+                                yield event.model_copy(update={"text": emitted})
+                        else:
+                            yield event
                     else:
                         # Non-content events (reasoning, usage, ...) are delivered at the
                         # round's end instead. A round that gets retried has NO content events
@@ -821,6 +900,9 @@ async def run_agent_turn(
                 # The round's non-content events were deferred, not yet yielded: deliver
                 # them so a Stop still shows what the model had produced, as the live
                 # yield did (the terminal Done/Error stay held, not yielded).
+                if stripper is not None:
+                    for index, tail in stripper.finalize():
+                        yield TextDelta(index=index, text=tail)
                 for ev in pending:
                     yield ev
                 elapsed = _observe_llm_call(llm_model, call_t0, call_usage, "interrupted")
@@ -845,8 +927,29 @@ async def run_agent_turn(
                     yield ev
                 raise
             call_status = "error" if isinstance(held_done, Error) else "ok"
+            # The stream is done: the soft-compaction stripper's held tail (a
+            # trailing anchor the model may have been completing) is flushed
+            # now, the trailing anchor stripped.
+            if stripper is not None:
+                for index, tail in stripper.finalize():
+                    yield TextDelta(index=index, text=tail)
             try:
                 assistant_msg = output_to_message(buffered)
+                if _soft:
+                    # An anchor the model echoed at the very start or very end of a
+                    # text part never reaches the transcript (the kept prompt and
+                    # messages_out alike): one leading and one trailing strip, a
+                    # mid-text anchor left alone.
+                    assistant_msg = assistant_msg.model_copy(
+                        update={
+                            "parts": [
+                                part.model_copy(update={"text": strip_anchor(part.text)})
+                                if isinstance(part, TextPart)
+                                else part
+                                for part in assistant_msg.parts
+                            ]
+                        }
+                    )
                 no_content: ValueError | None = None
             except ValueError as exc:
                 assistant_msg, no_content = None, exc
