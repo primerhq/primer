@@ -21,15 +21,16 @@ to the turn's edits, and answered in one short line.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from collections.abc import Awaitable, Callable, Sequence
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
-from primer.agent.compaction import CompactionStrategy
+from primer.agent.compaction import CompactionStrategy, effective_budget
 from primer.agent.context_edits import (
     AnchoredMessage,
     ContextEditError,
     HistoryEdit,
     apply_edits,
+    edit_from_dict,
     largest,
     plan_delete,
     plan_replace,
@@ -42,6 +43,7 @@ from primer.observability.metrics import compaction_soft_edits_total, compaction
 
 if TYPE_CHECKING:
     from primer.agent.loop import PromptGuard
+    from primer.model_profile import ResolvedModel
 
 
 @runtime_checkable
@@ -273,9 +275,175 @@ def compose_guards(*guards) -> "PromptGuard":
     return _ComposedGuard(guards)
 
 
+# ---- Run-turn wiring (compaction controls, task 5) --------------------------
+
+
+def anchor_stream(
+    history: Sequence[Message], stored_edits: Sequence[dict[str, Any]]
+) -> list[int]:
+    """The anchor stream over a persisted history.
+
+    Message ``i`` takes ``i`` plus the number of replace summaries the stored
+    edits place at or before it (a replace sits after its ``after_messages``
+    messages, at or before which the summary occupies the next anchor; a
+    delete hides messages but stands up nothing new). Anchors never change
+    once given, so the same stored history + edits always give the same
+    anchors, and a message keeps its anchor across later turns and edits.
+    """
+    positions = [
+        e["after_messages"]
+        for e in stored_edits
+        if e.get("op") == "replace" and e.get("after_messages") is not None
+    ]
+    return [i + sum(1 for k in positions if k <= i) for i in range(len(history))]
+
+
+class _SoftTurnCapture:
+    """The prompt-side bookkeeping of one run turn's soft layer.
+
+    Composed BEFORE the soft guard, so every outgoing prompt is snapshotted
+    (the loop appends to the SAME list between calls) and the soft guard's
+    base estimate for that call is re-derived over the same view with the
+    hard trigger's own estimators - the turn's ``persist`` callback then
+    reports each edit's tokens before/after the guard's own way (the answer
+    line's figures) without reaching into the guard.
+    """
+
+    def __init__(
+        self,
+        *,
+        system_count: int,
+        anchored: list[AnchoredMessage],
+        edits: list[HistoryEdit],
+    ) -> None:
+        self._sc = system_count
+        self._anchored = anchored
+        self._edits = edits
+        self.prompt: list[Message] = []
+        self.last_tools: list[Tool] = []
+        self.last_estimate: int | None = None
+
+    def _view(self, prompt: list[Message]) -> list[AnchoredMessage]:
+        return (
+            [AnchoredMessage(None, m) for m in prompt[: self._sc]]
+            + self._anchored
+            + [AnchoredMessage(None, m) for m in prompt[self._sc + len(self._anchored) :]]
+        )
+
+    def estimate(
+        self, prompt: list[Message], edits: list[HistoryEdit], tools: list[Tool]
+    ) -> int:
+        rendered = render_anchors(apply_edits(self._view(prompt), edits))
+        return (
+            CompactionStrategy._estimate_tokens(rendered[self._sc :])
+            + CompactionStrategy.estimate_fixed_overhead(rendered[: self._sc], tools)
+        )
+
+    async def before_call(
+        self, prompt: list[Message], *, tools: list[Tool]
+    ) -> list[Message]:
+        self.prompt = list(prompt)
+        self.last_tools = list(tools)
+        self.last_estimate = self.estimate(prompt, self._edits, tools)
+        return prompt
+
+    def after_call(self, usage) -> None:
+        return None
+
+
+def build_soft_turn(
+    *,
+    agent: Agent,
+    llm_model: "ResolvedModel",
+    system_count: int,
+    anchored: list[AnchoredMessage],
+    stored_edits: Sequence[dict[str, Any]],
+    tools: list[Tool],
+    recorder: Any | None,
+    session_id: str | None,
+    workspace_id: str | None,
+) -> tuple["PromptGuard", SoftCompactionGuard, list[HistoryEdit]]:
+    """The soft layer of one RUN turn (graph agent node or subagent run):
+    the composed budget, the guard (the ``context_edit_handler`` face) and
+    the live edits list.
+
+    ``anchored`` is the anchored region at turn start - the history ALREADY
+    persisted before the turn (the current turn's messages are not written
+    yet, so they take no anchor, spec section 4.3). ``turn_edits`` starts as
+    the run's stored edits; the guard appends the turn's own (it appends
+    whatever ``persist`` returns), so ``turn_edits[len(stored_edits):]``
+    are the new ones to save with the turn (or to hand to the next park).
+    ``persist`` fills the run fields the store leaves to it: ``after_messages``
+    is the anchored region's size at turn start, and a replace's
+    ``summary_anchor`` counts the earlier summaries before or at the same
+    position, creation order (the turn's own, through the live list). Every
+    edit emits the run's ``run.history_edited`` event with its op, count and
+    the token figures the guard reports, the way the session's
+    ``session.history_edited`` does. A run turn has no automatic
+    compaction, so the note leaves the hard-trigger sentence out
+    (``hard_pct=None``).
+    """
+    turn_edits: list[HistoryEdit] = [edit_from_dict(d) for d in stored_edits]
+    capture = _SoftTurnCapture(system_count=system_count, anchored=anchored, edits=turn_edits)
+
+    async def persist(plan: HistoryEdit) -> HistoryEdit:
+        k = len(anchored)
+        if plan.op == "replace":
+            positions = [
+                e.after_messages
+                for e in turn_edits
+                if e.op == "replace" and e.after_messages is not None
+            ]
+            saved = HistoryEdit(
+                op="replace",
+                anchors=plan.anchors,
+                text=plan.text,
+                summary_anchor=(
+                    k
+                    + sum(1 for q in positions if q < k)
+                    + sum(1 for q in positions if q == k)
+                ),
+                after_messages=k,
+            )
+        else:
+            saved = HistoryEdit(
+                op="delete", anchors=plan.anchors, text=None, after_messages=k
+            )
+        if recorder is not None:
+            await recorder.emit(
+                "run.history_edited",
+                session_id=session_id,
+                workspace_id=workspace_id,
+                payload={
+                    "op": saved.op,
+                    "count": len(saved.anchors),
+                    "tokens_before": capture.last_estimate or 0,
+                    "tokens_after": capture.estimate(
+                        capture.prompt, [*turn_edits, saved], capture.last_tools
+                    ),
+                },
+            )
+        return saved
+
+    guard = SoftCompactionGuard(
+        agent=agent,
+        usable_tokens=effective_budget(
+            llm_model.context_length, CompactionStrategy.DEFAULT_RESERVED_OUTPUT
+        ),
+        system_count=system_count,
+        history=anchored,
+        edits=turn_edits,
+        persist=persist,
+        hard_pct=None,  # a run has no automatic compaction
+    )
+    return compose_guards(capture, guard), guard, turn_edits
+
+
 __all__ = [
     "ContextEditHandler",
     "SoftCompactionGuard",
+    "anchor_stream",
+    "build_soft_turn",
     "compose_guards",
     "soft_note",
 ]

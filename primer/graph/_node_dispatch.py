@@ -535,6 +535,8 @@ class _NodeDispatchMixin:
                         # Ticket 01a15327: the tool round the node's park left unfinished, as the node's batch stamped it.
                         **ParkedRound.of_park(yld).stored_fields(),
                         deadline=wait_deadline(yld.yielded.timeout),
+                        # Compaction controls: the ctx__ edits the in-progress turn made before this park (_agent_node.py stamps them on the yield).
+                        context_edits=list(getattr(yld, "context_edits", None) or []),
                     )
                 )
                 await queue.put(
@@ -581,6 +583,8 @@ class _NodeDispatchMixin:
                     llm_messages=list(twp.llm_messages or []),
                     iteration=context.iteration,
                     call_ids=dict(twp.call_ids),
+                    # Compaction controls: same stamp as the YieldToWorker arm above (``_agent_node.py``).
+                    context_edits=list(getattr(twp, "context_edits", None) or []),
                 )
             )
             await queue.put(
