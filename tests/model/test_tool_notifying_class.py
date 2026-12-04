@@ -57,7 +57,7 @@ def test_tool_class_is_in_memory_only() -> None:
 def test_make_tool_declares_the_class() -> None:
     t = make_tool(
         id="open_file",
-        toolset_id="client",
+        toolset_id="fixture",
         purpose="Open a file.",
         when="Use when the user should look at a file.",
         args_schema=_schema(),
