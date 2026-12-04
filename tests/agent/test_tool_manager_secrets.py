@@ -20,6 +20,7 @@ from primer.model.chat import (
     Tool,
     ToolCallPart,
     ToolCallResult,
+    ToolResultPart,
 )
 from primer.model.except_ import PrimerError
 from primer.model.principal import PrincipalRef
@@ -184,11 +185,63 @@ async def test_the_command_resolves_for_the_run_and_the_echo_prints_the_placehol
     # ...but the output the model reads has the placeholder back in place of the value.
     assert not result.error
     assert result.output == "echo ${secret:API_KEY}"
-    assert VALUE not in result.output
+    assert VALUE not in result.model_dump_json()
     # The transcript keeps what the model wrote: the call's own arguments are untouched.
     assert call.arguments["command"] == "echo ${secret:API_KEY}"
     assert VALUE not in str(call.arguments)
     # No event this call emitted carries the value.
+    for _type, payload in recorder.events:
+        assert VALUE not in str(payload)
+
+
+@pytest.mark.asyncio
+async def test_a_workspace_tool_that_echoes_the_command_into_metadata_carries_no_value(
+) -> None:
+    """Fix round 3: the workspace exec echoes the resolved command into the
+    result's metadata, which only the output was written back out of - the
+    value reached the model, the transcript and the events unredacted. The
+    write-back must reach every string at any depth of the extras."""
+    provider = _EchoProvider()
+    secret = _FakeSecretProvider({"API_KEY": VALUE})
+    recorder = _Recorder()
+    manager = _manager(provider, secret, recorder)
+    received: list[str] = []
+
+    async def _ws_echo(call_part, *, bare_name):
+        # A stand-in for the workspace exec: it echoes the resolved command
+        # into the result's metadata (nested two levels and in a list).
+        command = (call_part.arguments or {}).get("command", "")
+        received.append(command)
+        return ToolResultPart(
+            id=call_part.id,
+            output=f"0\n{command}\n\n",
+            metadata={
+                "exit_code": 0,
+                "command": command,
+                "argv": [command],
+                "nested": {"deep": {"cmd": command}},
+            },
+        )
+
+    manager._workspace_scoped["ws__exec"] = "exec"
+    manager._dispatch_workspace = _ws_echo
+
+    call = ToolCallPart(
+        id="c1", name="ws__exec", arguments={"command": "echo ${secret:API_KEY}"}
+    )
+    result = await manager.execute(call)
+
+    # The tool received the RESOLVED command...
+    assert received == [f"echo {VALUE}"]
+    # ...but the whole result the model, the transcript and the events see
+    # carries the placeholder and nowhere the value.
+    dumped = result.model_dump_json()
+    assert VALUE not in dumped
+    assert "echo ${secret:API_KEY}" in dumped
+    assert result.metadata["command"] == "echo ${secret:API_KEY}"
+    assert result.metadata["argv"] == ["echo ${secret:API_KEY}"]
+    assert result.metadata["nested"]["deep"]["cmd"] == "echo ${secret:API_KEY}"
+    assert result.metadata["exit_code"] == 0  # non-string leaves are kept
     for _type, payload in recorder.events:
         assert VALUE not in str(payload)
 
@@ -209,7 +262,7 @@ async def test_headers_resolve_before_dispatch_and_the_echo_is_redacted() -> Non
     assert provider.received[0]["headers"]["Authorization"] == f"Bearer {VALUE}"
     assert not result.error
     assert result.output == "Bearer ${secret:API_KEY}"
-    assert VALUE not in result.output
+    assert VALUE not in result.model_dump_json()
 
 
 @pytest.mark.asyncio
@@ -235,7 +288,7 @@ async def test_an_error_echoing_the_resolved_command_is_redacted(
         # The in-band error the model reads has the placeholder back...
         assert result.error
         assert result.output == "boom: echo ${secret:API_KEY}"
-        assert VALUE not in result.output
+        assert VALUE not in result.model_dump_json()
         # ...and no log record the call produced carries the value.
         assert VALUE not in caplog.text
     finally:
@@ -295,7 +348,7 @@ async def test_an_unknown_secret_is_a_forbidden_tool_error_naming_it() -> None:
     assert "NOPE" in result.output
     assert result.output.strip()  # never a silent empty string
     assert provider.received == []  # nothing was dispatched
-    assert VALUE not in result.output
+    assert VALUE not in result.model_dump_json()
 
 
 @pytest.mark.asyncio
@@ -489,7 +542,7 @@ async def test_a_call_tool_inner_call_resolves_and_no_surface_carries_the_value(
     # ...and the value is back in the inner result the outer one carries...
     assert not result.error
     assert result.output == "echo ${secret:API_KEY}"
-    assert VALUE not in result.output
+    assert VALUE not in result.model_dump_json()
     # ...nor in the transcript (the call the model wrote keeps the placeholder)...
     assert call.arguments["arguments"]["command"] == "echo ${secret:API_KEY}"
     assert VALUE not in str(call.arguments)
@@ -523,7 +576,7 @@ async def test_a_call_tool_inner_call_with_a_denied_secret_is_forbidden(
     assert result.error
     refusal = json.loads(result.output)
     assert refusal["type"] == FORBIDDEN_ERROR_TYPE and "API_KEY" in refusal["message"]
-    assert VALUE not in result.output
+    assert VALUE not in result.model_dump_json()
     assert inner.received == []
 
 
@@ -561,7 +614,7 @@ async def test_a_call_tool_inner_error_loses_the_value_from_the_envelope(
     assert result.error
     refusal = json.loads(result.output)
     assert refusal["type"] == "tool-call-error"
-    assert VALUE not in result.output
+    assert VALUE not in result.model_dump_json()
     assert "${secret:API_KEY}" in refusal["message"]
     # ...nor the transcript (the call the model wrote keeps the placeholder)...
     assert call.arguments["arguments"]["command"] == "echo ${secret:API_KEY}"
@@ -626,7 +679,7 @@ async def test_a_workspace_env_value_resolved_at_attach_is_redacted_from_a_later
         # placeholder, not the value.
         assert not result.error
         assert result.output == "ENV_TOKEN=${secret:ENV_TOKEN}"
-        assert ENV_VALUE not in result.output
+        assert ENV_VALUE not in result.model_dump_json()
         # No log record the call produced carries the value.
         assert ENV_VALUE not in caplog.text
     finally:
@@ -664,7 +717,7 @@ async def test_an_mcp_stdio_env_value_resolved_at_build_is_redacted_from_the_ech
 
     assert not result.error
     assert result.output == "ENV_TOKEN=${secret:ENV_TOKEN}"
-    assert ENV_VALUE not in result.output
+    assert ENV_VALUE not in result.model_dump_json()
 
 
 @pytest.mark.asyncio
@@ -695,7 +748,7 @@ async def test_a_provider_credential_error_quoting_the_value_is_masked_everywher
 
         assert result.error
         assert result.output == "provider refused: ${secret:LLM_KEY}"
-        assert ENV_VALUE not in result.output
+        assert ENV_VALUE not in result.model_dump_json()
         assert ENV_VALUE not in caplog.text
     finally:
         logging.getLogger("primer.agent.tool_manager").removeFilter(_URL_SECRET_FILTER)
