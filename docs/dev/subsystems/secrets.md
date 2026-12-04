@@ -261,3 +261,18 @@ key of its own.
   it into the transcript unredacted, for a principal that held no read on
   the secret. The per-call window stays as is - it is now a subset of the
   registry.
+
+## 12. The boundary redaction cannot hold
+
+The platform substitutes the value and scrubs the text it comes back in,
+but spec 2.4 puts the value into the workspace process on purpose (a
+template env value). Anyone who can run commands in a workspace can
+therefore use the secrets in its environment: the value is in the shell's
+environment, and a command may copy it somewhere the platform does not
+scrub (a file it writes, a request it sends). Redaction is best-effort: it
+recognises the exact value, so an encoded or split value (base64, hashed,
+concatenated into a larger string) is not recognised and is not redacted.
+The console's workspace share dialog carries a one-line note to this
+effect when the workspace's template env uses a secret; the row's
+response-only `env_uses_secret` flag (served because the env values
+themselves are masked) is the dialog's only signal.

@@ -293,6 +293,11 @@ function WorkspaceDetail({ workspaceId, onOpenSession, onNavigate, pushToast }) 
           plural="workspaces"
           id={wid}
           title={(ws.data && ws.data.name) || wid}
+          note={
+            ws.data && ws.data.env_uses_secret
+              ? "Anyone who can run commands in this workspace can use the secrets in its environment, and redaction of their output is best-effort (an encoded or split value is not recognised)."
+              : null
+          }
           onClose={() => setShareOpen(false)}
         />
       )}
