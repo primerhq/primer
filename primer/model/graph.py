@@ -1273,6 +1273,16 @@ class GraphThread(Identifiable):
             "successful completions and for ``cancelled``."
         ),
     )
+    node_context_edits: dict[str, list[dict[str, Any]]] = Field(
+        default_factory=dict,
+        description=(
+            "Per-node soft-compaction history edits (compaction controls), "
+            "stored beside the node's :class:`GraphNodeMessage` rows: node "
+            "id -> the node's recorded edits as dicts (op, anchors, text, "
+            "summary_anchor, after_messages). Empty for a node that never "
+            "made a ctx__ edit; absent means none."
+        ),
+    )
 
 
 class GraphNodeMessage(Identifiable):

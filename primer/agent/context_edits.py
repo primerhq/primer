@@ -23,7 +23,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 from primer.llm._tokenizer.char_fallback import count_tokens_char_fallback
 from primer.model.chat import (
@@ -74,6 +74,30 @@ class HistoryEdit:
     text: str | None = None
     summary_anchor: int | None = None
     after_messages: int | None = None
+
+
+def edit_to_dict(edit: HistoryEdit) -> dict[str, Any]:
+    """One :class:`HistoryEdit` in its stored form: the dict shape a run's
+    ``context_edits`` entry (and a checkpoint's pending edit) takes."""
+    return {
+        "op": edit.op,
+        "anchors": list(edit.anchors),
+        "text": edit.text,
+        "summary_anchor": edit.summary_anchor,
+        "after_messages": edit.after_messages,
+    }
+
+
+def edit_from_dict(data: dict[str, Any]) -> HistoryEdit:
+    """The inverse of :func:`edit_to_dict`: a stored edit back to the frozen
+    plan object (a checkpoint written before a field existed leaves it absent)."""
+    return HistoryEdit(
+        op=data["op"],
+        anchors=tuple(data.get("anchors") or ()),
+        text=data.get("text"),
+        summary_anchor=data.get("summary_anchor"),
+        after_messages=data.get("after_messages"),
+    )
 
 
 class ContextEditError(Exception):
@@ -348,6 +372,8 @@ __all__ = [
     "HistoryEdit",
     "REPLACE_TEXT_MAX",
     "apply_edits",
+    "edit_from_dict",
+    "edit_to_dict",
     "largest",
     "plan_delete",
     "plan_replace",

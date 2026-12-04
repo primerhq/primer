@@ -27,9 +27,12 @@ import logging
 from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Any
 
+from primer.agent.context_edits import AnchoredMessage, HistoryEdit, edit_to_dict
+from primer.agent.context_tools import CTX_TOOLS
 from primer.agent.loop import run_agent_turn
 from primer.agent.parked_round import ParkedRound, finish_round
 from primer.agent.prompt_render import render_system_prompt_or_raw
+from primer.agent.soft_compaction import anchor_stream, build_soft_turn
 from primer.agent.tool_manager import ToolExecutionManager
 from primer.common.log import redact_credentials
 from primer.graph._node_identity import current_graph_node_id
@@ -294,6 +297,40 @@ class _AgentNodeMixin:
                 await_tool_dispatch_barrier, queue,
             )
 
+        # Compaction controls (task 5): an agent with soft_compaction on runs
+        # its node turns with the soft layer installed - the two ctx__ tools
+        # on the call, the anchored history, the note WITHOUT the
+        # automatic-compaction sentence (a node has no hard trigger) - and the
+        # turn's edits persist with the turn's messages (or ride the park).
+        # Structured-output nodes get NO tools at all (grammar providers refuse
+        # tools + json_schema), so they stay byte-identical to today.
+        turn_tools = None
+        soft_budget = None
+        turn_edits: list[HistoryEdit] = []
+        stored_edits: list[dict[str, Any]] = []
+        if agent.soft_compaction is not None and node.response_format is None:
+            stored_edits = await self._load_node_context_edits(history_node_id)
+            turn_tools = [
+                *await tool_manager.list_tools(principal=self._principal),
+                *CTX_TOOLS,
+            ]
+            session = getattr(self, "_workspace_session", None)
+            soft_budget, guard, turn_edits = build_soft_turn(
+                agent=agent,
+                llm_model=llm_model,
+                system_count=1 if agent.system_prompt else 0,
+                anchored=[
+                    AnchoredMessage(a, m)
+                    for a, m in zip(anchor_stream(history, stored_edits), history)
+                ],
+                stored_edits=stored_edits,
+                tools=turn_tools,
+                recorder=tool_manager.event_recorder,
+                session_id=getattr(session, "session_id", None),
+                workspace_id=getattr(session, "workspace_id", None),
+            )
+            tool_manager.context_edit_handler = guard
+
         # Delegate to the shared agent loop. Tool dispatch (multi-turn
         # if the LLM emits ToolCallParts) happens transparently here --
         # graph nodes get the same behaviour as standalone agents.
@@ -324,6 +361,8 @@ class _AgentNodeMixin:
                 tool_calls_as_claims_enabled=self._tool_calls_as_claims_enabled,
                 resolve_scoped_call=resolve_scoped_call,
                 await_dispatch_barrier=await_dispatch_barrier,
+                tools=turn_tools,
+                budget=soft_budget,
             ):
                 # 01a0518f: current_graph_node_id() is the fan-out-
                 # instance-qualified id (_stream_node sets it before
@@ -347,6 +386,12 @@ class _AgentNodeMixin:
                 yld.llm_messages = [
                     m.model_dump(mode="json") for m in produced_messages
                 ]
+            # Compaction controls: the turn's own edits (not the stored ones -
+            # those are already persisted) ride the park, since the turn's
+            # messages do; the resume rebuilds the guard with them.
+            new_edits = turn_edits[len(stored_edits):]
+            if new_edits and not getattr(yld, "context_edits", None):
+                yld.context_edits = [edit_to_dict(e) for e in new_edits]
             raise
         except ToolWaitPark as exc:
             # 01a0518b boundary (d): same stamp, same reasoning, as the
@@ -363,12 +408,20 @@ class _AgentNodeMixin:
                 exc.llm_messages = [
                     m.model_dump(mode="json") for m in produced_messages
                 ]
+            # Compaction controls: same stamp as the YieldToWorker arm above.
+            new_edits = turn_edits[len(stored_edits):]
+            if new_edits and not getattr(exc, "context_edits", None):
+                exc.context_edits = [edit_to_dict(e) for e in new_edits]
             raise
 
         # Persist the new user msg + every message produced this turn
         # (assistant + any tool result messages from the loop).
         all_new = [new_user_msg] + produced_messages
-        await self._persist_node_turn(history_node_id, context.iteration, all_new)
+        new_edits = turn_edits[len(stored_edits):]
+        await self._persist_node_turn(
+            history_node_id, context.iteration, all_new,
+            context_edits=[edit_to_dict(e) for e in turn_edits] if new_edits else None,
+        )
 
         if wall_capped:
             # The turn stopped at the agent's max_turn_seconds between rounds: the node did not
@@ -568,6 +621,45 @@ class _AgentNodeMixin:
         prompt.extend(rehydrated_assistant)
         prompt.append(tool_result_msg)
 
+        # Compaction controls (task 5): the resumed turn's soft layer. Its
+        # stored edits are the node's persisted ones PLUS the prior park's
+        # (pending.context_edits: made by the earlier, never-finished turn, so
+        # not persisted yet). The anchored region is the PERSISTED prefix only
+        # - the rehydrated prefix and the injected tool result are this
+        # turn's not-yet-written messages (no anchors), exactly as in the
+        # first dispatch.
+        turn_tools = None
+        soft_budget = None
+        turn_edits: list[HistoryEdit] = []
+        stored_edits: list[dict[str, Any]] = []
+        parked_edits: list[dict[str, Any]] = []
+        if agent.soft_compaction is not None and node.response_format is None:
+            parked_edits = list(getattr(pending, "context_edits", None) or [])
+            stored_edits = [
+                *await self._load_node_context_edits(pending.node_id),
+                *parked_edits,
+            ]
+            turn_tools = [
+                *await tool_manager.list_tools(principal=self._principal),
+                *CTX_TOOLS,
+            ]
+            session = getattr(self, "_workspace_session", None)
+            soft_budget, guard, turn_edits = build_soft_turn(
+                agent=agent,
+                llm_model=llm_model,
+                system_count=1 if agent.system_prompt else 0,
+                anchored=[
+                    AnchoredMessage(a, m)
+                    for a, m in zip(anchor_stream(history, stored_edits), history)
+                ],
+                stored_edits=stored_edits,
+                tools=turn_tools,
+                recorder=tool_manager.event_recorder,
+                session_id=getattr(session, "session_id", None),
+                workspace_id=getattr(session, "workspace_id", None),
+            )
+            tool_manager.context_edit_handler = guard
+
         # 01a0518b (graph-surface boundary d): node-qualified via
         # pending.node_id (the (None, raw_id) key must never appear on
         # this surface, review ruling condition 3) even though this path
@@ -618,6 +710,8 @@ class _AgentNodeMixin:
                 # matching _stream_agent_node's own former gap).
                 tool_calls_as_claims_enabled=self._tool_calls_as_claims_enabled,
                 resolve_scoped_call=resolve_scoped_call,
+                tools=turn_tools,
+                budget=soft_budget,
             ):
                 yield self._wrap_event(event, pending.node_id, pending.iteration)
         except YieldToWorker as yld:
@@ -643,6 +737,11 @@ class _AgentNodeMixin:
                         + produced_messages
                     )
                 ]
+            # Compaction controls: the turn's own edits (beyond the stored +
+            # prior park's the guard was rebuilt with) ride this re-park.
+            new_edits = turn_edits[len(stored_edits):]
+            if new_edits and not getattr(yld, "context_edits", None):
+                yld.context_edits = [edit_to_dict(e) for e in new_edits]
             raise
         except ToolWaitPark as exc:
             # 01a0518b boundary (d): same stamp, same reasoning, as the
@@ -662,10 +761,22 @@ class _AgentNodeMixin:
                         + produced_messages
                     )
                 ]
+            # Compaction controls: same stamp as the YieldToWorker arm above.
+            new_edits = turn_edits[len(stored_edits):]
+            if new_edits and not getattr(exc, "context_edits", None):
+                exc.context_edits = [edit_to_dict(e) for e in new_edits]
             raise
 
         all_new = [new_user_msg, *rehydrated_assistant, tool_result_msg, *produced_messages]
-        await self._persist_node_turn(pending.node_id, pending.iteration, all_new)
+        new_edits = turn_edits[len(stored_edits):]
+        # The prior park's edits (never persisted: that turn never ended) are
+        # flushed with this turn's end, new ones or not.
+        await self._persist_node_turn(
+            pending.node_id, pending.iteration, all_new,
+            context_edits=(
+                [edit_to_dict(e) for e in turn_edits] if new_edits or parked_edits else None
+            ),
+        )
 
         if wall_capped:
             # Same rule as the live path: the resumed turn stopped at the agent's max_turn_seconds, so the node failed.

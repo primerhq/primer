@@ -112,6 +112,11 @@ class AgentResumeContext:
     workspace_instructions
         The workspace's agents.md text captured when the subagent started, so
         every resumed request rebuilds the same workspace instruction section.
+    context_edits
+        The run's recorded soft-compaction history edits (compaction controls),
+        as HistoryEdit dicts (op, anchors, text, summary_anchor,
+        after_messages), saved beside the frame's ``llm_messages``. ``None``
+        means none (and frames parked before this field existed).
     """
 
     session_id: str
@@ -126,6 +131,7 @@ class AgentResumeContext:
     delegate_node_id: str | None = None
     prompt: str | None = None
     workspace_instructions: str | None = None
+    context_edits: list[dict[str, Any]] | None = None
 
     def to_jsonable(self) -> dict[str, Any]:
         """Render to a JSON-safe dict."""
@@ -146,6 +152,7 @@ class AgentResumeContext:
             "delegate_node_id": self.delegate_node_id,
             "prompt": self.prompt,
             "workspace_instructions": self.workspace_instructions,
+            "context_edits": list(self.context_edits) if self.context_edits is not None else None,
         }
 
     @classmethod
@@ -168,6 +175,7 @@ class AgentResumeContext:
             delegate_node_id=data.get("delegate_node_id"),
             prompt=data.get("prompt"),
             workspace_instructions=data.get("workspace_instructions"),
+            context_edits=list(data.get("context_edits") or []) or None,
         )
 
 
