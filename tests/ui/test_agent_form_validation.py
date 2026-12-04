@@ -122,8 +122,23 @@ def test_creating_and_editing_both_check_before_they_post_and_only_creating_chec
     submit = body[body.index("const submit = async () => {"):]
 
     # the refusal also calls refused(): it brings the first message into view (review of #779, required fix 3; tests/ui/test_agent_refusal_reveal.py)
-    check = re.search(r'const problems = AG_validateNewAgent\(isEdit \? "" : id, description\);\s*if \(Object\.keys\(problems\)\.length\) \{ setFieldErrors\(problems\); refused\(\); return; \}', submit)
-    assert check, "both modes stop on a refusal, and an edit passes a blank id so only its description is checked"
+    # Soft compaction on without a threshold joins the same refusal (compaction controls Task 6): the threshold is
+    # required by the model, and the message sits under its field like the others. The pin allows comments between
+    # the statements (not code): a second check in between is a behaviour this test would have to see.
+    gap = r'(?://[^\n]*\n\s*|\s)*'
+    check = re.search(
+        r'const problems = AG_validateNewAgent\(isEdit \? "" : id, description\);'
+        + gap
+        + r'if \(softCompactionOn && softCompactionThreshold\.trim\(\) === ""\) \{'
+        + gap
+        + r'problems\["body\.soft_compaction\.trigger_ratio"\] = [^;]+;'
+        + gap
+        + r'\}'
+        + gap
+        + r'if \(Object\.keys\(problems\)\.length\) \{ setFieldErrors\(problems\); refused\(\); return; \}',
+        submit,
+    )
+    assert check, "both modes stop on a refusal (including soft compaction on without a threshold), and an edit passes a blank id so only its description is checked"
     assert "if (!isEdit) {\n      const problems" not in submit, "the check is no longer create-only"
     assert check.start() < submit.index("body = {"), "before the body is built, so nothing is sent"
     assert check.start() < submit.index("await "), "and before any request"
@@ -232,6 +247,7 @@ def test_the_inputs_wire_their_own_refusal_helper() -> None:
     assert 'numberHandlers("body.compaction_trigger_ratio", setCompactionTriggerRatio, "Enter a number between 0 and 1, or leave it empty for the default.", AG_outsideUnitInterval)' in SRC
     assert 'numberHandlers("body.compaction_prune_per_output_tokens", setCompactionPrunePerOutput, "Enter a whole number, or leave it empty for the default.", AG_underOne)' in SRC
     assert 'numberHandlers("body.compaction_prune_total_threshold", setCompactionPruneTotal, "Enter a whole number, or leave it empty for the default.", AG_underOne)' in SRC
+    assert 'numberHandlers("body.soft_compaction.trigger_ratio", setSoftCompactionThreshold, "Enter a number of 1 to 99 percent, or turn soft compaction off.", AG_outsidePercentInterval)' in SRC
 
 
 @pytest.mark.parametrize("text", ["", "0", "0.05", "0.4", "1", "1.5", "-1", "2"])
@@ -252,3 +268,25 @@ def test_the_console_and_the_backend_agree_on_the_prune_thresholds(text: str) ->
     sent = None if text.strip() == "" else floor(float(text))
     for field in ("compaction_prune_per_output_tokens", "compaction_prune_total_threshold"):
         assert _refuses("AG_underOne", text) is not _model_accepts(field, sent), (field, text)
+
+
+# ---- the soft compaction threshold: a percent that must land in (0, 100) ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("text", ["", "0", "0.5", "1", "50", "99", "100", "100.5", "150", "-1"])
+def test_the_soft_threshold_helper_keeps_the_ratio_in_the_open_unit_interval(text: str) -> None:
+    """The threshold is a percent of the context and the form sends percent / 100: the model keeps the ratio in
+    (0, 1) with both ends open, so 0 and 100 percent save 0 and 1 and are refused, and a blank field is no number
+    (it is refused as missing when the switch is on, not here). The below-the-hard-trigger half of the model's rule
+    is the server's and arrives as a field error (test_agent_form_errors)."""
+    if text.strip() == "":
+        assert _refuses("AG_outsidePercentInterval", text) is False
+    else:
+        assert _refuses("AG_outsidePercentInterval", text) is not (0 < float(text) < 100), text
+
+
+@pytest.mark.parametrize("text", ["0.5", "1", "50", "80"])
+def test_a_soft_threshold_the_form_sends_is_one_the_model_accepts(text: str) -> None:
+    """Every value the form does NOT refuse (up to the hard trigger the form defers to the server) is one the model
+    accepts: percent / 100 in (0, 0.9) with the model's default hard trigger."""
+    assert _model_accepts("soft_compaction", {"trigger_ratio": float(text) / 100}), text

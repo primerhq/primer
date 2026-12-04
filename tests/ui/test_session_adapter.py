@@ -64,6 +64,9 @@ def test_kind_mapping_table_matches_the_locked_contract() -> None:
         "tool_result": "tool_result",
         "graph_transition": "divider",
         "invocation_divider": "divider",
+        # Compaction controls Task 6: a recorded history edit annotates the transcript
+        # (the stored messages stay visible), so it is a divider like the markers.
+        "history_edit": "divider",
         # Lifecycle rows map to the same-named kinds Message() styles directly
         # (not a collapsed "lifecycle"/"interaction" bucket, which has no
         # Message() branch and renders as a generic agent bubble).
@@ -172,6 +175,40 @@ def test_a_compaction_divider_says_when_the_summariser_read_a_reduced_input_via_
     assert labels[3] == "history compacted (summariser retried without tools)"
     assert labels[4] == "history compacted from #11"
     assert labels[5] == "history compacted from #13 (summariser tool loop cut in round 2)"
+
+
+def test_history_edit_dividers_say_what_they_removed_and_replaced_via_mini_racer() -> None:
+    """Compaction controls Task 6: a recorded history edit is a divider row - "Deleted #4, #5",
+    "Replaced #3-#8 with a summary" (a replace names its first and last anchor) - and it carries the
+    size the edit saved only when the record has one (the payload gains ``tokens_before``/
+    ``tokens_after`` with Task 4); the row renders without them."""
+    from py_mini_racer import MiniRacer
+
+    ctx = MiniRacer()
+    ctx.eval("var window = {};")
+    ctx.eval(ADAPTER.read_text(encoding="utf-8"))
+    ctx.eval(
+        """
+        var rec = function (seq, payload) {
+          return {seq: seq, kind: "history_edit", payload: payload, created_at: "t", node_id: null};
+        };
+        var out = window.SA_toTranscript([
+          rec(1, {op: "delete", anchors: [4, 5], created_at: "t1"}),
+          rec(2, {op: "replace", anchors: [3, 4, 5, 6, 7, 8], text: "kept", summary_anchor: 9, created_at: "t2"}),
+          rec(3, {op: "delete", anchors: [1], tokens_before: 2400, tokens_after: 300, created_at: "t3"}),
+          rec(4, {op: "replace", anchors: [7, 8], text: "kept", summary_anchor: 10, tokens_before: 5000, tokens_after: 120, created_at: "t4"}),
+        ], {id: "s1"});
+        """
+    )
+    assert ctx.eval("out.length") == 4
+    for i in range(4):
+        assert ctx.eval(f"out[{i}].kind") == "divider"
+    assert ctx.eval("out[0].label") == "Deleted #4, #5"
+    assert ctx.eval("out[1].label") == "Replaced #3-#8 with a summary"
+    assert ctx.eval("out[2].label") == "Deleted #1 (2400 to 300 tokens)"
+    assert ctx.eval("out[3].label") == "Replaced #7-#8 with a summary (5000 to 120 tokens)"
+    # The record-level created_at, not the payload's, is the row's time (like every other divider).
+    assert ctx.eval("out[0].createdAt") == "t"
 
 
 def test_rewind_marker_folds_the_discarded_span_via_mini_racer() -> None:
