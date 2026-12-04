@@ -10,7 +10,10 @@
 # scripts and CI files never do.
 #
 #   PRIMER_WIKI_REPO   the wiki repository (default: the canonical one)
-#   PRIMER_WIKI_REF    the branch or tag to build from (default: main)
+#   PRIMER_WIKI_REF    the branch or tag to build from (default: main; on a
+#                      pull request run - GitHub sets GITHUB_HEAD_REF - a wiki
+#                      branch named exactly like the PR's branch wins when one
+#                      exists: the paired-branch rule, docs/dev/CONTRIBUTING.md)
 #   PRIMER_WIKI_CACHE  the clone cache directory (default: <repo>/.wiki-cache/wiki)
 #
 # Safety (fix round 1): the cache and docs/wiki are overridable paths, so the
@@ -22,13 +25,30 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 REPO="${PRIMER_WIKI_REPO:-https://github.com/primerhq/primer-wiki.git}"
-REF="${PRIMER_WIKI_REF:-main}"
 CACHE="${PRIMER_WIKI_CACHE:-$PWD/.wiki-cache/wiki}"
 DEST="$PWD/docs/wiki"
 
-# A REF in option position would be parsed by git as a flag (fix round 1).
+# The ref to build from. An explicit PRIMER_WIKI_REF always wins; otherwise a
+# pull request run (GITHUB_HEAD_REF, set by GitHub Actions) builds the wiki
+# branch named exactly like the PR's branch when one exists, else main.
+# `ls-remote` failing any other way (network, no access) counts as "no such
+# branch" and falls back to main: the docs guard fails loudly if the pages
+# are wrong, and the script must not abort the job.
+REF_NOTE=""
+if [ -n "${PRIMER_WIKI_REF:-}" ]; then
+    REF="$PRIMER_WIKI_REF"
+elif [ -n "${GITHUB_HEAD_REF:-}" ] \
+    && git ls-remote --exit-code --heads -- "$REPO" "$GITHUB_HEAD_REF" >/dev/null; then
+    REF="$GITHUB_HEAD_REF"
+    REF_NOTE="(paired with the PR branch)"
+else
+    REF="main"
+fi
+
+# The chosen REF in option position would be parsed by git as a flag
+# (fix round 1).
 case "$REF" in
-    -*) echo "error: PRIMER_WIKI_REF must not start with '-': $REF" >&2; exit 1 ;;
+    -*) echo "error: the chosen wiki ref must not start with '-': $REF" >&2; exit 1 ;;
 esac
 
 if [ -d "$CACHE/.git" ]; then
@@ -60,4 +80,4 @@ fi
 rm -rf "$DEST"
 mkdir -p "$DEST"
 cp -R "$CACHE/pages/." "$DEST/"
-echo "docs/wiki: $(git -C "$CACHE" rev-parse --short HEAD) from $REPO @ $REF"
+echo "docs/wiki: $(git -C "$CACHE" rev-parse --short HEAD) from $REPO @ $REF${REF_NOTE:+ $REF_NOTE}"

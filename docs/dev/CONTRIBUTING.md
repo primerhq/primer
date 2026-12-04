@@ -231,7 +231,12 @@ a one-line reason; it may not simply be omitted.
 - Update the agent-facing wiki page when the agent-visible behaviour changes.
   The platform wiki lives in the `primerhq/primer-wiki` repository (a PR to that
   repo, named in the primer PR body; fetched locally into `docs/wiki/` by
-  `scripts/fetch_wiki.sh`). It is the source the boot-time
+  `scripts/fetch_wiki.sh`). A primer change that needs new wiki text opens the
+  wiki PR from a branch with the SAME name as the primer branch: the primer
+  PR's CI runs against that wiki branch (`scripts/fetch_wiki.sh` picks it up
+  from `GITHUB_HEAD_REF` when no explicit `PRIMER_WIKI_REF` is set), and the
+  merge order is the wiki PR first, then the primer PR right after (nothing
+  on primer `main` runs CI in between). It is the source the boot-time
   build writes into the `system` collection behind the version stamp, together
   with the generated reference for every live tool. It is the single source:
   keep concepts, exact reference links and worked calls consistent with the
