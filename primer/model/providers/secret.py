@@ -1,9 +1,14 @@
 """Secret provider configuration.
 
 Defines the top-level :class:`SecretProviderConfig` and its two backend
-configs. The ``env`` backend resolves a secret named ``foo`` to an
-environment variable under the configured prefix; the ``store`` backend
-resolves it from the ``Secret`` table first, then the process env.
+configs. The ``store`` backend (the default) resolves a secret named
+``foo`` from the ``Secret`` table first, then the process env; the
+``env`` backend resolves it to an environment variable under the
+configured prefix. The store default is what makes the Secrets page and
+the ``${secret:NAME}`` placeholder work with no ``secrets:`` block in
+the config: a secret created on the page or through
+``system__create_secret`` lands in the table, and env vars kept working
+all along through the store's ``PRIMER_SECRET_`` fallback.
 """
 
 from __future__ import annotations
@@ -51,24 +56,39 @@ class SecretProviderConfig(BaseModel):
     """Top-level Secret provider configuration -- discriminated by ``provider``."""
 
     provider: SecretProviderType = Field(
-        default=SecretProviderType.ENV,
-        description="Which Secret backend to use.",
+        default=SecretProviderType.STORE,
+        description=(
+            "Which Secret backend to use. The store backend is the default: "
+            "it reads the Secret table first, so a secret created on the "
+            "Secrets page or through system__create_secret resolves with no "
+            "config (and the process env still resolves through its "
+            "PRIMER_SECRET_ fallback)."
+        ),
     )
     config: EnvSecretConfig | StoreSecretConfig = Field(
-        default_factory=EnvSecretConfig,
-        description="Backend-specific settings; must match ``provider``.",
+        default_factory=StoreSecretConfig,
+        description=(
+            "Backend-specific settings; must match ``provider``. Unset, it "
+            "gets the backend's own default."
+        ),
     )
 
     @model_validator(mode="before")
     @classmethod
-    def _default_store_config(cls, data: object) -> object:
-        if (
-            isinstance(data, dict)
-            and data.get("provider") in (SecretProviderType.STORE, "store")
-            and not data.get("config")
-        ):
-            data = {**data, "config": StoreSecretConfig()}
-        return data
+    def _default_backend_config(cls, data: object) -> object:
+        """The one place that decides the default config of each provider: a config left
+        unset gets the backend's own default - store (the platform default) its no-settings
+        config, env the default-prefix one. An explicit config is kept as-is; a config that
+        does not match the provider is refused by the after validator."""
+        if not isinstance(data, dict) or data.get("config"):
+            return data
+        provider = data.get("provider", SecretProviderType.STORE)
+        default = (
+            EnvSecretConfig()
+            if provider in (SecretProviderType.ENV, "env")
+            else StoreSecretConfig()
+        )
+        return {**data, "config": default}
 
     @model_validator(mode="after")
     def _validate_config_matches(self) -> "SecretProviderConfig":

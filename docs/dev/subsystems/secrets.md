@@ -114,7 +114,11 @@ scrubbed before it is reported.
 - `created_at` / `updated_at`, and the owned `access` block.
 
 `SecretProviderConfig` (`primer/model/provider.py`): the discriminated
-config, `provider` in `{store, env}` with the env prefix.
+config, `provider` in `{store, env}` with the env prefix. `store` is the
+default: a config without a `secrets:` block reads the `Secret` table
+first, so the Secrets page and `system__create_secret` work with no
+configuration, and env vars still resolve through the store's
+`PRIMER_SECRET_` fallback.
 
 ## 6. Lifecycle
 

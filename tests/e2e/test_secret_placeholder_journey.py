@@ -74,13 +74,27 @@ async def test_a_secret_resolves_into_the_run_and_comes_back_as_the_placeholder(
         final = await wait_completed(authed_client, sid, timeout_s=90.0)
         assert final.get("session_state") == "parked", f"the session did not complete cleanly: {final}"
 
-        # 4. The transcript: the placeholder is there (the call the model wrote, and the exec's
-        #    output with the value written back to it); the plaintext never is.
+        # 4. The transcript: the exec's tool RESULT carries the placeholder (the echoed
+        #    value written back to it) and is not an error - the call the model wrote also
+        #    carries the placeholder, so checking the blob alone cannot tell a failed
+        #    resolution (whose placeholder came back as a forbidden tool error) from a
+        #    successful one. The plaintext never is in the blob.
         log = await authed_client.get(f"/v1/sessions/{sid}/messages", params={"limit": 500})
         assert log.status_code == 200, log.text
-        blob = json.dumps(log.json())
-        assert placeholder in blob, "the transcript carries the placeholder the value was written back to"
+        items = log.json()["items"]
+        blob = json.dumps(items)
         assert value not in blob, "no transcript record holds the plaintext"
+        results = [m for m in items if m.get("kind") == "tool_result"]
+        assert results, "the exec wrote a tool result to the transcript"
+        payload = results[0].get("payload", {})
+        output = json.dumps(payload.get("output"))
+        assert placeholder in output, (
+            "the exec's tool result carries the placeholder the value was written back to"
+        )
+        assert payload.get("error") in (None, False), f"the exec failed: {payload}"
+        assert "forbidden" not in output and "not available to this run" not in output, (
+            "the placeholder did not resolve; the exec's result is a refusal"
+        )
 
         # 5. The REST read back: the served shape is the mask and the fingerprint, and the
         #    resolution moved the stamp.

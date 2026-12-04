@@ -1,4 +1,5 @@
 import pytest
+from pydantic import ValidationError
 
 from primer.secret.env import EnvSecretProvider
 
@@ -40,13 +41,31 @@ async def test_custom_prefix(monkeypatch):
 
 
 from primer.model.provider import SecretProviderConfig, SecretProviderType
+from primer.model.providers.secret import EnvSecretConfig, StoreSecretConfig
 from primer.secret.factory import SecretProviderFactory
 
 
 def test_factory_builds_env_provider():
-    cfg = SecretProviderConfig()  # defaults to provider=env
+    cfg = SecretProviderConfig(provider=SecretProviderType.ENV)
     provider = SecretProviderFactory.create(cfg)
     assert isinstance(provider, EnvSecretProvider)
+
+
+def test_env_without_a_config_gets_the_default_prefix():
+    cfg = SecretProviderConfig(provider=SecretProviderType.ENV)
+    assert isinstance(cfg.config, EnvSecretConfig)
+    assert cfg.config.prefix == "PRIMER_SECRET_"
+
+
+def test_an_explicit_config_that_does_not_match_the_provider_is_refused():
+    with pytest.raises(ValidationError, match="EnvSecretConfig"):
+        SecretProviderConfig(
+            provider=SecretProviderType.ENV, config=StoreSecretConfig()
+        )
+    with pytest.raises(ValidationError, match="StoreSecretConfig"):
+        SecretProviderConfig(
+            provider=SecretProviderType.STORE, config=EnvSecretConfig()
+        )
 
 
 def test_factory_honors_custom_prefix():
