@@ -27,6 +27,7 @@ async def make_scripted_agent(
     rules: list[Rule],
     tools: list[str] | None = None,
     system_prompt: list[str] | None = None,
+    context_length: int = 8192,
 ) -> dict:
     """Register the script, create an OpenChat provider + agent; return ids.
 
@@ -41,7 +42,7 @@ async def make_scripted_agent(
         {
             "id": pid,
             "provider": "openchat",
-            "models": [{"name": scenario, "context_length": 8192}],
+            "models": [{"name": scenario, "context_length": context_length}],
             "config": {"url": mock_base_url, "flavor": "lmstudio"},
             "limits": {"max_concurrency": 4},
         },
