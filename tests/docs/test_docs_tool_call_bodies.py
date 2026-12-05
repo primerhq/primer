@@ -231,9 +231,12 @@ def test_an_unparseable_json_block_is_named_with_its_line() -> None:
 
     bad = unparseable_blocks(text)
 
+    # The line and the scanner's own prefix are pinned; the parser's message
+    # after the colon is a CPython implementation detail (it moves between
+    # versions) and is not.
     assert len(bad) == 2
-    assert bad[0].startswith("line 1: a json block does not parse: Expecting ',' delimiter")
-    assert bad[1].startswith("line 5: a json block does not parse: Expecting value")
+    assert bad[0].startswith("line 1: a json block does not parse:")
+    assert bad[1].startswith("line 5: a json block does not parse:")
 
 
 def test_an_unparseable_prose_call_block_is_named_with_its_line() -> None:
@@ -244,7 +247,7 @@ def test_an_unparseable_prose_call_block_is_named_with_its_line() -> None:
     bad = unparseable_blocks(text)
 
     assert len(bad) == 1
-    assert bad[0].startswith("line 2: a json block does not parse: Expecting ',' delimiter")
+    assert bad[0].startswith("line 2: a json block does not parse:")
 
 
 def test_a_string_where_the_schema_wants_a_list_is_refused() -> None:
