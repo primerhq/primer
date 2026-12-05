@@ -25,6 +25,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import sqlite3
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -1757,9 +1758,40 @@ class SqliteDocumentContentStore(DocumentContentStore):
 
     @staticmethod
     def _fts_query(query: str) -> str:
-        """Quote every token so user punctuation is text, not FTS5 syntax."""
-        tokens = [t for t in query.split() if t]
-        return " ".join('"' + t.replace('"', '""') + '"' for t in tokens)
+        """The most-words FTS5 form of a user query.
+
+        FTS5 ANDs every word by default, so a natural-language question is a
+        total miss unless one page holds ALL of its words. The OR of the
+        query's atoms matches every page holding any of them, and bm25 still
+        orders the page matching more of them first. A quoted phrase stays a
+        phrase. An exclusion (-term) becomes a NOT and applies to every
+        positive atom: NOT binds tighter than OR, so one trailing NOT would
+        exclude only from the last atom. Operator words (AND/OR/NOT, any
+        case) and a bare dash are not words to search for. With no positive
+        atom the legacy quoted-token form stands: FTS5 has no leading NOT, so
+        a dash-only query keeps the behaviour it has always had (the tokens
+        searched for).
+        """
+        positives = []
+        exclusions = []
+        for atom in re.findall(r'"[^"]*"|\S+', query):
+            if atom.startswith('"') and atom.endswith('"') and len(atom) >= 2:
+                positives.append(atom)
+            elif atom.startswith("-") and len(atom) > 1:
+                core = atom[1:]
+                if core.startswith('"') and core.endswith('"') and len(core) >= 2:
+                    exclusions.append(f"NOT {core}")
+                else:
+                    exclusions.append('NOT "' + core.replace('"', '""') + '"')
+            elif atom != "-" and atom.upper() not in ("AND", "OR", "NOT"):
+                positives.append('"' + atom.replace('"', '""') + '"')
+        if not positives:
+            # the legacy form: quote every token, ANDed
+            return " ".join(
+                '"' + t.replace('"', '""') + '"'
+                for t in query.split() if t
+            )
+        return " OR ".join(" ".join((p, *exclusions)) for p in positives)
 
     async def search_fulltext(
         self,

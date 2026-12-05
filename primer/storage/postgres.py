@@ -1974,6 +1974,39 @@ def _wrap_content_error(exc: Exception, *, op: str) -> Exception:
 _FULLTEXT_CANDIDATE_CAP = 1000
 
 
+def _most_words_query(query: str) -> str:
+    """The most-words form of a websearch query.
+
+    websearch_to_tsquery ANDs every word, so a natural-language question is a
+    total miss unless one page holds ALL of its words. The OR of the query's
+    atoms matches every page holding any of them, and the ts_rank over the
+    same query still orders the page matching more of them first (each
+    matched lexeme adds to the score). A quoted phrase stays a phrase. An
+    exclusion (-term) applies to every positive atom: websearch binds the
+    dash only to the atom it follows and AND binds tighter than OR, so one
+    trailing -term would exclude only from the last atom. Operator words
+    (AND/OR/NOT, any case) are dropped: websearch drops a bare NOT, AND and
+    OR are its default conjunctions, and all three are english stopwords, so
+    a search for them never matched today either. A bare dash is the same
+    noise websearch already ignores. With no positive atom there is nothing
+    to OR: the original text is what websearch already answers for it (a
+    dash-only query keeps its exclusions, a stopword-only query still
+    matches nothing).
+    """
+    positives = []
+    exclusions = []
+    for atom in re.findall(r'"[^"]*"|\S+', query):
+        if atom.startswith('"') and atom.endswith('"') and len(atom) >= 2:
+            positives.append(atom)
+        elif atom.startswith("-") and len(atom) > 1:
+            exclusions.append(atom)
+        elif atom != "-" and atom.upper() not in ("AND", "OR", "NOT"):
+            positives.append(atom)
+    if not positives:
+        return query
+    return " OR ".join(" AND ".join((p, *exclusions)) for p in positives)
+
+
 class PostgresDocumentContentStore(DocumentContentStore):
     """Postgres-backed document body store keyed by stable document id.
 
@@ -2068,6 +2101,11 @@ class PostgresDocumentContentStore(DocumentContentStore):
         query = query.replace("\x00", "")  # Postgres refuses a NUL in a text parameter; it cannot be searched for (CV-5)
         if not query.strip():
             return []
+        # websearch_to_tsquery ANDs every word; the most-words form (the OR
+        # of the atoms) is what makes a question match the pages holding any
+        # of its words. The match, the headline and the rank all score over
+        # the same query, so the page matching more words still ranks first.
+        query = _most_words_query(query)
         # Deferred X2.5: the inner select is the match - the GIN index
         # answers it, and the cap bounds the work of the outer pass, which
         # parses a body only to rank it. A query that matches more documents
