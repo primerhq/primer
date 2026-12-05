@@ -8,7 +8,7 @@
 // parks a session and needs a decision is an INTERRUPT; any other
 // pending yield is AMBIENT; a resolved approval record is DIGEST.
 // Interrupts are spent extremely sparingly, so the interrupt set is a
-// two-element allowlist rather than a heuristic.
+// short allowlist rather than a heuristic.
 
 var SH_TIERS = ["interrupt", "ambient", "digest"];
 
@@ -19,8 +19,10 @@ var SH_TIERS = ["interrupt", "ambient", "digest"];
 // human-facing "approval". Before this fix a real pending approval
 // gate never matched this allowlist and rendered "ambient" tier
 // instead of "interrupt" - the exact case this tier split exists to
-// catch.
-var SH_DECISION_TOOLS = ["approval", "ask_user"];
+// catch. The aggregate feed's question spelling "ask" belongs here too:
+// SH_toAttentionItems accepts rows of both vocabularies, and a question
+// must tier interrupt under either spelling.
+var SH_DECISION_TOOLS = ["approval", "ask_user", "ask"];
 
 function SH_isDecisionTool(name) {
   for (var i = 0; i < SH_DECISION_TOOLS.length; i++) {
@@ -96,6 +98,17 @@ function SH_yieldKind(row) {
   return (row && (row.kind || row.tool_name)) || "";
 }
 
+// The cross-workspace aggregate (GET /yields/pending - sh-api.jsx's
+// pendingAttention) spells the same ask_user park "ask" and a wait
+// "parked": a different vocabulary than the session/workspace routes'
+// tool_name-derived kind ("ask_user", "canvas_wait", ...). One reader of
+// either vocabulary must tell the question park from the rest: the card
+// builder filters on it and the question-shaped readers (SH_titleOf,
+// SH_gatedToolOf, the item's kind and preview source) key on it.
+function SH_isQuestionKind(kind) {
+  return kind === "ask_user" || kind === "ask";
+}
+
 // Live finding 01a064d3: item.toolName is deliberately the YIELD KIND
 // ("approval"/"ask_user" - SH_tierFor/SH_isDecisionTool's tier-routing
 // allowlist needs exactly that literal), NOT the gated tool's own id -
@@ -106,14 +119,14 @@ function SH_yieldKind(row) {
 // exposed as its own field so those two consumers stop reading
 // toolName for a purpose it was never named for.
 function SH_gatedToolOf(row) {
-  if (SH_yieldKind(row) === "ask_user") return "ask_user";
+  if (SH_isQuestionKind(SH_yieldKind(row))) return "ask_user";
   var call = SH_metaToolUnwrap(((row && row.resume_metadata) || {}).original_call || {});
   return call.name || null;
 }
 
 function SH_titleOf(row) {
   var call = ((row && row.resume_metadata) || {}).original_call || {};
-  if (SH_yieldKind(row) === "ask_user") return "Question";
+  if (SH_isQuestionKind(SH_yieldKind(row))) return "Question";
   return call.name ? "Approve " + call.name : "Approve tool call";
 }
 
@@ -217,6 +230,15 @@ function SH_toAttentionItems(input) {
 
   for (var i = 0; i < pending.length; i++) {
     var row = pending[i];
+    var kind = SH_yieldKind(row);
+    // A wait is not a decision: a canvas_wait / sleep / watch_files /
+    // invoke_graph park (or the aggregate's "parked") parks the session
+    // with nothing to decide - the status line and the canvas already
+    // show the wait, and its respond route answers 404, so a card for it
+    // only offers a button that fails. Only a gate ("approval") and a
+    // question ("ask_user", "ask" in the aggregate's vocabulary) become
+    // items.
+    if (!SH_isDecisionTool(kind) && !SH_isQuestionKind(kind)) continue;
     var item = {
       id: SH_pendingId(row.session_id, row.gate_id, row.tool_call_id),
       sessionId: row.session_id,
@@ -224,9 +246,9 @@ function SH_toAttentionItems(input) {
       // The id of THIS gate, minted when it was created (C-033): a decision sends it back, because the provider repeats tool_call_id across
       // rounds and the server refuses a decision naming a gate that has since been replaced. null for a row from before gates had ids.
       gateId: row.gate_id || null,
-      toolName: SH_yieldKind(row),
+      toolName: kind,
       gatedTool: SH_gatedToolOf(row),
-      kind: SH_yieldKind(row) === "ask_user" ? "question" : "approval",
+      kind: SH_isQuestionKind(kind) ? "question" : "approval",
       title: SH_titleOf(row),
       // Kind decides the preview source (BDD pass 2026-08-24): a
       // QUESTION shows its prompt - the human-facing text - while an
@@ -234,7 +256,7 @@ function SH_toAttentionItems(input) {
       // (Feeding resume_metadata first for both let the call shadow
       // the question the moment the route began carrying it.)
       preview: SH_previewOf(
-        SH_yieldKind(row) === "ask_user"
+        SH_isQuestionKind(kind)
           ? { prompt: row.prompt || (row.resume_metadata || {}).prompt }
           : (row.resume_metadata && row.resume_metadata.original_call
             ? row.resume_metadata
@@ -402,6 +424,7 @@ function SH_movedOnGateWords(err, kind) {
 window.SH_TIERS = SH_TIERS;
 window.SH_tierFor = SH_tierFor;
 window.SH_yieldKind = SH_yieldKind;
+window.SH_isQuestionKind = SH_isQuestionKind;
 window.SH_metaToolUnwrap = SH_metaToolUnwrap;
 window.SH_toAttentionItems = SH_toAttentionItems;
 window.SH_pendingId = SH_pendingId;
