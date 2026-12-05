@@ -11,7 +11,7 @@ import pytest
 
 from primer.api.routers.knowledge import _SearchEnableBody
 from primer.model.collection import Collection
-from tests.docs._wiki import repo_wiki, tool_entries
+from tests.docs._wiki import repo_wiki, runner_audience, tool_entries
 
 SEARCH = (
     "system__get_collection", "system__list_embedding_providers", "system__list_semantic_search_providers", "system__describe_tool",
@@ -42,7 +42,7 @@ def _name(call: dict) -> str:
 def test_t3_runbooks_follow_conventions_and_link_every_exact_tool(path):
     pages = repo_wiki().pages
     page = pages[path]
-    assert page.kind == "guide" and page.meta["audience"] == "admin"
+    assert page.kind == "guide" and page.meta.get("audience", "user") == runner_audience(page.body)
     assert page.meta["tools"] == list(FLOWS[path])
     assert re.findall(r"^## (.+)$", page.body, re.M) == [
         "Goal", "Preconditions", "Roles and gates", "Steps", "Verification", "Refusal and failure", "Related",

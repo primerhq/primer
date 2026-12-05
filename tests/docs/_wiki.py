@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 from functools import lru_cache
 from pathlib import Path
+import re
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -60,3 +61,33 @@ def repo_wiki() -> WikiBuild:
     from primer.knowledge.wiki.build import build_wiki
 
     return build_wiki(wiki_dir(), tool_entries())
+
+
+_ROLES_HEADING = re.compile(r"^## Roles\b", re.M)
+
+
+def runner_audience(body: str) -> str:
+    """The role a runbook's own Roles section gives its runner.
+
+    A runbook's ``audience`` is the role of its runner (runbooks/conventions),
+    stated on the section's runner line as ``user`` or ``admin``, backticked or
+    plain (``- runner: `user`.``, `` `runner`: user.``, ``Runner: `user``` ,
+    ``The runner is a user-role agent``). The frontmatter omits ``audience``
+    when it is the default ``user``: compare ``meta.get("audience", "user")``
+    with this.
+    """
+    start = _ROLES_HEADING.search(body)
+    if start is None:
+        raise ValueError("no Roles section: the runner line cannot be found")
+    section = body[start.end():]
+    stop = section.find("\n## ")
+    if stop >= 0:
+        section = section[:stop]
+    line = next((l for l in section.splitlines() if re.search(r"\brunner\b", l, re.I)), None)
+    if line is None:
+        raise ValueError(f"the Roles section carries no runner line: {section.strip()[:120]!r}")
+    marker = re.search(r"\brunner\b", line, re.I)
+    role = re.search(r"\b(user|admin)\b", line[marker.end():], re.I)
+    if role is None:
+        raise ValueError(f"the runner line names no role: {line!r}")
+    return role.group(1).lower()

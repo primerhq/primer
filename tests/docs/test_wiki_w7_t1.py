@@ -14,7 +14,7 @@ from primer.api.registries.workspace_registry import new_workspace_row
 from primer.model.access import Access
 from primer.model.workspace import Workspace, WorkspaceRuntimeMeta, WorkspaceTemplate
 from primer.toolset import workspaces
-from tests.docs._wiki import repo_wiki, tool_entries
+from tests.docs._wiki import repo_wiki, runner_audience, tool_entries
 
 PATH = "runbooks/manage-a-workspace"
 FLOW = (
@@ -55,7 +55,7 @@ def test_boot_page_and_each_exact_reference_are_present():
     page = pages[PATH]
     assert page.kind == "guide"
     assert page.meta["tools"] == list(FLOW)
-    assert page.meta["audience"] == "admin"
+    assert page.meta.get("audience", "user") == runner_audience(page.body)
     headings = re.findall(r"^## (.+)$", page.body, re.M)
     assert headings == ["Goal", "Preconditions", "Roles and gates", "Steps", "Verification", "Refusal and failure", "Related"]
     for scoped in FLOW:
