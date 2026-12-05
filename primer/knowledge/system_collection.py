@@ -623,8 +623,9 @@ async def _converge(
             break
         page = pages[path]
         # The stored body carries the page's summary line ahead of the body
-        # (the search indexes over the stored content see it; wiki_read
-        # strips it again, so what it returns is unchanged).
+        # (the search indexes over the stored content see it; wiki_read returns
+        # the stored body as is, so its line numbers count the summary line as
+        # line 1, like every other reader of the page).
         body = indexed_body(page)
         try:
             current = await tree.read(
