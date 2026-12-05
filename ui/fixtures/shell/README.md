@@ -9,7 +9,7 @@ returns; nothing in the shell may need a field that is absent here.
 
 ## Docs (center tabs)
 
-Four doc kinds, addressed by wire id:
+Five doc kinds, addressed by wire id:
 
 - `session` : transcript + composer + binding chip + Trace tab + inline
   gates + voice affordances. Fixtures: `session-detail.json`,
@@ -20,11 +20,14 @@ Four doc kinds, addressed by wire id:
   `commit-log.json`, `commit-diff.json`.
 - `wiki` : a collection document addressed by its slug path. Fixture:
   `wiki-document.json`.
+- `canvas` : the session's canvas in its own tab (its ref is the session's
+  id): the element tree, values, events and the frame's settings, read from
+  the snapshot. Fixture: `canvas-snapshot.json`.
 
-The session doc also carries the canvas state in the URL
+An old session link still carries the canvas state in the URL
 (`?doc=session:<id>&canvas=open|closed`, `canvas_states` in the manifest):
-the panel is open or closed, read and written only while a session doc is
-focused.
+`open` quietly opens the canvas tab from it (compat), and `closed` opens
+the session only.
 
 The trace and inbox are not separate document kinds on the split-view
 console: the trace opens as a SPLIT inside the session doc (still the
