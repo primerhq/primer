@@ -37,7 +37,7 @@ from primer.bootstrap.setup_state import (
     evaluate_setup_state,
 )
 from primer.common.log import redact_credentials
-from primer.model.agent import Agent
+from primer.model.agent import Agent, DEFAULT_HARD_TRIGGER_RATIO
 from primer.model.except_ import BadRequestError, ConfigError, ConflictError, NotFoundError
 from primer.model.model_profile import ModelProfile
 from primer.model.provider import LLMProvider
@@ -99,13 +99,16 @@ async def seed_now(request: Request) -> dict:
 )
 @route_tool(scoped_id="setup__reset_agents")
 async def reset_agents(request: Request) -> dict:
-    """Re-apply the DEFAULT prompt, grants and description of every seeded agent.
+    """Re-apply the DEFAULT prompt, grants, description and soft compaction of every seeded agent.
 
     The roster is ``SEEDED_AGENT_FACTORIES``, the one mapping the seed and
-    migrations 11, 15, 30, 34 and 38 iterate too. Explicitly overwrites exactly those
+    migrations 11, 15, 30, 34, 38 and 40 iterate too. Explicitly overwrites exactly those
     rows and nothing else. The model profile each row runs under is
     PRESERVED: repointing the primer agent at a better model is a
-    configuration choice, not a drift.
+    configuration choice, not a drift. The soft compaction setting is
+    restored the same way migration 40 gates it: only when the row's
+    effective hard trigger is above the shipped 0.8 threshold, else the
+    stored value stays (one INFO line names the agent and both values).
     """
     storage_provider = get_storage_provider(request)
     agents = storage_provider.get_storage(Agent)
@@ -132,8 +135,28 @@ async def reset_agents(request: Request) -> dict:
 
 
 async def _patch_reset_fields(agents, existing: Agent, default_row: Agent) -> None:
-    """Write the three reset fields and nothing else, fenced on ``access.rev`` so a share landing since the read is not overwritten (GS-22)."""
-    patch = default_row.model_dump(mode="json", include={"description", "system_prompt", "tools"})
+    """Write the reset fields, fenced on ``access.rev`` so a share landing since the read is not overwritten (GS-22).
+
+    The three definition fields always ride; the soft compaction setting
+    rides too, gated exactly like migration 40's skip: it is written when
+    the row's effective hard trigger (``compaction_trigger_ratio``, or
+    0.90 when unset) is above the shipped 0.8 threshold, and a row it
+    withholds is left as stored (below the threshold the setting would be
+    invalid on the row: the agent's validator keeps the soft threshold
+    below the hard trigger), one INFO line naming the agent and both values.
+    """
+    hard = existing.compaction_trigger_ratio or DEFAULT_HARD_TRIGGER_RATIO
+    if hard <= 0.8:
+        logger.info(
+            "setup: reset left the soft compaction of agent %r as it is "
+            "(the shipped threshold 0.8 is not below its compaction trigger %s)",
+            existing.id, hard,
+        )
+        patch = default_row.model_dump(mode="json", include={"description", "system_prompt", "tools"})
+    else:
+        patch = default_row.model_dump(
+            mode="json", include={"description", "system_prompt", "tools", "soft_compaction"}
+        )
     for _ in range(3):
         rev = existing.access.rev
         written = await agents.patch_if(existing.id, patch, where={("access", "rev"): [rev, None] if rev == 0 else [rev]})

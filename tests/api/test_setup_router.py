@@ -16,8 +16,10 @@ from primer.bootstrap.primer_defaults import (
     PRIMER_TOOLS,
 )
 from primer.bootstrap.prime import shipped_prime_agents_md
-from primer.model.agent import Agent
+from primer.model.agent import Agent, SoftCompaction
 from primer.model.workspace import Workspace, WorkspaceRuntimeMeta, WorkspaceTemplate
+
+import logging
 
 
 async def test_seed_is_idempotent_and_reports_the_setup_state(client, app):
@@ -93,6 +95,62 @@ async def test_reset_agents_touches_nothing_else(client, app):
     await client.post("/v1/setup/reset_agents")
     mine = await agents.get("agent-mine")
     assert mine.system_prompt == ["mine"] and mine.description == "mine"
+
+
+async def test_reset_restores_the_soft_compaction_setting(client, app):
+    """A seeded row without the setting (a pre-change install) gets it back:
+    reset means the default agents as shipped."""
+    agents = app.state.storage_provider.get_storage(Agent)
+    row = await agents.get(RESERVED_PRIMER_AGENT)
+    row.soft_compaction = None
+    await agents.update(row)
+
+    r = await client.post("/v1/setup/reset_agents")
+    assert r.status_code == 200
+
+    restored = await agents.get(RESERVED_PRIMER_AGENT)
+    assert restored.soft_compaction == SoftCompaction(trigger_ratio=0.8)
+
+
+async def test_reset_keeps_the_setting_off_beneath_a_low_hard_trigger(client, app, caplog):
+    """At the shipped threshold the setting would be invalid on the row (the
+    agent's validator keeps the soft threshold below the hard trigger): reset
+    keeps the stored value and says so, naming the agent and both values."""
+    agents = app.state.storage_provider.get_storage(Agent)
+    row = await agents.get(RESERVED_PRIMER_AGENT)
+    row.compaction_trigger_ratio = 0.8
+    row.soft_compaction = None
+    await agents.update(row)
+
+    with caplog.at_level(logging.INFO):
+        r = await client.post("/v1/setup/reset_agents")
+    assert r.status_code == 200
+
+    kept = await agents.get(RESERVED_PRIMER_AGENT)
+    assert kept.soft_compaction is None
+    assert kept.compaction_trigger_ratio == 0.8
+    infos = [
+        x for x in caplog.records
+        if x.levelno == logging.INFO
+        and repr(RESERVED_PRIMER_AGENT) in x.getMessage()
+        and "soft compaction" in x.getMessage()
+    ]
+    assert len(infos) == 1
+    assert "0.8" in infos[0].getMessage()
+
+
+async def test_reset_restores_the_shipped_setting_over_a_persons_value(client, app):
+    """A person's tuned threshold is a reset away from the shipped one."""
+    agents = app.state.storage_provider.get_storage(Agent)
+    row = await agents.get(RESERVED_PRIMER_AGENT)
+    row.soft_compaction = SoftCompaction(trigger_ratio=0.5)
+    await agents.update(row)
+
+    r = await client.post("/v1/setup/reset_agents")
+    assert r.status_code == 200
+
+    restored = await agents.get(RESERVED_PRIMER_AGENT)
+    assert restored.soft_compaction == SoftCompaction(trigger_ratio=0.8)
 
 
 async def _log_in_as_a_plain_user(raw_client, app) -> None:
