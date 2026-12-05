@@ -81,23 +81,11 @@ def indexed_body(page: WikiPage) -> str:
     body, so the search indexes over the stored content (the full-text
     match and the semantic chunks) see the summary, which lives in the
     document's meta and is not in the body. A page without a summary is
-    stored as is. ``wiki_read`` strips the line again: what it returns is
-    unchanged (:func:`strip_summary_prefix`)."""
+    stored as is. Every reader of the page reads this stored body, so all
+    line numbers across the readers count the summary line as line 1."""
     if not page.summary:
         return page.body
     return f"{page.summary}\n\n{page.body}"
-
-
-def strip_summary_prefix(body: str, summary: str | None) -> str:
-    """The read-side counterpart of :func:`indexed_body`: the stored body
-    carries the page's summary line ahead of the body so the search
-    indexes see it; the read of a page returns the body without it, as it
-    always has. A body that does not open with the line (no summary, or a
-    page written before the prefix landed) stands unchanged."""
-    if not summary:
-        return body
-    prefix = f"{summary}\n\n"
-    return body[len(prefix):] if body.startswith(prefix) else body
 
 
 def sibling_key(page: WikiPage) -> tuple[int, int, str, str, str]:
@@ -358,5 +346,4 @@ __all__ = [
     "parse_page_source",
     "resolve_wiki_dir",
     "sibling_key",
-    "strip_summary_prefix",
 ]

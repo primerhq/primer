@@ -1,11 +1,14 @@
-"""A wiki page's summary is searchable.
+"""A wiki page's summary is searchable, and the page's line numbering is
+one numbering.
 
-The page's ``summary`` lives in the document's meta, not in the indexed
-body, so a query only the summary answers used to find no page. The write
-path now stores the summary line ahead of the body (the one place every
-wiki and live page is written), so both search indexes over the stored
-content - the full-text match and the semantic chunks - see it, and
-``wiki_read`` strips the line again: what it returns is unchanged.
+The page's ``summary`` lives in the document's meta, not in the body, so a
+query only the summary answers used to find no page. The write path stores
+the summary line ahead of the body (the one place every wiki and live page
+is written), so both search indexes over the stored content - the full-text
+match and the semantic chunks - see it. Every reader of the page reads the
+stored body as is (``wiki_read``, ``system__get_document_content``, the
+search ladders), so the line numbers agree across them and the summary is
+line 1.
 """
 from __future__ import annotations
 
@@ -21,7 +24,6 @@ from primer.knowledge.system_collection import (
 from primer.knowledge.wiki.pages import (
     WikiPage,
     indexed_body,
-    strip_summary_prefix,
 )
 from primer.model.provider import (
     SqliteConfig,
@@ -53,9 +55,9 @@ FILES: dict[str, str] = {
     ),
 }
 
-# What wiki_read has always returned for that page: the rendered body
-# (the title line the build renders from the frontmatter, then the body),
-# with no trace of the summary line.
+# The rendered body (the title line the build renders from the frontmatter,
+# then the body): what the write path stores after the summary line, and
+# what every reader of the page sees from line 3 on.
 _EXPECTED_BODY = (
     "# Calling tools\n\n"
     f"{_CALLING_TOOLS_LINE}\n"
@@ -137,19 +139,53 @@ async def test_a_query_only_the_summary_answers_finds_the_page(seeded):
     assert "start-here/calling-tools" in [h.path for h in hits]
 
 
-# ---- the read is unchanged -----------------------------------------------------------
+# ---- the readers agree ----------------------------------------------------------------
 
 
-async def test_wiki_read_returns_the_body_without_the_prefix(system_toolset):
+async def test_wiki_read_returns_the_stored_body_with_the_summary_line(system_toolset):
     r = await system_toolset.call(
         tool_name="wiki_read", ctx=USER, arguments={"path": "start-here/calling-tools"},
     )
     out = json.loads(r.output)
-    # The summary is still reported as its own field, and the body is
-    # exactly what wiki_read returned before the summary was indexed.
+    # The summary is still reported as its own field, and the body is the
+    # stored body: the summary line ahead of the rendered body, the same
+    # text the console and the other readers of the page show.
     assert out["summary"] == _SUMMARY
-    assert out["body"] == _EXPECTED_BODY
-    assert "quokka" not in out["body"]
+    assert out["body"] == _SUMMARY + "\n\n" + _EXPECTED_BODY
+    assert out["body"].split("\n", 1)[0] == _SUMMARY
+
+
+async def test_line_numbers_agree_across_the_readers(system_toolset):
+    """The brief's test: one pattern match on one page, asked three ways -
+    ``wiki_read``'s pattern, ``system__get_document_content``'s pattern and
+    ``wiki_search``'s literal hit - reports the same line number, because
+    all three read the same stored body (the summary line 1, then the
+    body)."""
+    needle = "Call any tool"
+
+    r = await system_toolset.call(
+        tool_name="wiki_read", ctx=USER,
+        arguments={"path": "start-here/calling-tools", "pattern": needle},
+    )
+    out = json.loads(r.output)
+    assert out["matches"] == [{"line": 5, "text": _CALLING_TOOLS_LINE}]
+
+    r = await system_toolset.call(
+        tool_name="get_document_content", ctx=USER,
+        arguments={
+            "collection_id": "system", "path": "start-here/calling-tools", "pattern": needle,
+        },
+    )
+    out = json.loads(r.output)
+    assert out["matches"] == [{"line": 5, "text": _CALLING_TOOLS_LINE}]
+
+    r = await system_toolset.call(
+        tool_name="wiki_search", ctx=USER,
+        arguments={"query": needle, "mode": "literal"},
+    )
+    out = json.loads(r.output)
+    assert out["hits"][0]["path"] == "start-here/calling-tools"
+    assert out["hits"][0]["line"] == 5
 
 
 # ---- the prefix roundtrip (pure) ------------------------------------------------------
@@ -165,11 +201,3 @@ def _page(summary: str) -> WikiPage:
 def test_indexed_body_puts_the_summary_line_ahead_of_the_body():
     assert indexed_body(_page("S")) == "S\n\n# T\n\nbody\n"
     assert indexed_body(_page("")) == "# T\n\nbody\n"
-
-
-def test_strip_summary_prefix_is_the_inverse():
-    assert strip_summary_prefix(indexed_body(_page("S")), "S") == "# T\n\nbody\n"
-    # A body that does not open with the line stands unchanged: no summary,
-    # or a page written before the prefix landed.
-    assert strip_summary_prefix("# T\n\nbody\n", None) == "# T\n\nbody\n"
-    assert strip_summary_prefix("# T\n\nbody\n", "S") == "# T\n\nbody\n"

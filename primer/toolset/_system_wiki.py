@@ -22,7 +22,7 @@ from primer.model.yield_ import ToolContext
 from primer.common.line_window import ranged_read
 from primer.common.user_regex import UserRegexError, UserRegexTimeout
 from primer.knowledge.wiki.anchors import page_anchors
-from primer.knowledge.wiki.pages import strip_summary_prefix
+
 from primer.toolset._describe import make_tool
 from primer.toolset._helpers import err as _err, ok as _ok
 from primer.toolset._system_common import (
@@ -164,10 +164,11 @@ def _wiki_read_tool(
         except PrimerError as exc:
             return _err_from_primer(exc, error_type="storage-error")
         meta = res.document.meta or {}
-        # The stored body carries the page's summary line ahead of the body
-        # (the search indexes over the stored content see it); the read
-        # returns the body without it, as it always has.
-        body = strip_summary_prefix(res.body, meta.get("summary"))
+        # The stored body opens with the page's summary line (the search
+        # indexes over the stored content see it); the read returns the
+        # stored body as is, so its line numbers count the summary line as
+        # line 1, like every other reader of the page.
+        body = res.body
         if meta.get("kind") == "toc":
             # The table of contents is a root page with no tree-children;
             # its children are the collection root's entries, the Contents
