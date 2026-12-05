@@ -1,10 +1,10 @@
 """The canvas frame's click gate in a real browser (pivot P5, Task 26: the gate steps; audit G8-05, the lead's ruling 1 on S7 and the
-review of #925). LEAD-SCHEDULED: written, collected and linted here, never run locally.
+review of #925), and the canvas tab's own journeys (feat/canvas-tab: the canvas is its own doc kind, opened beside the session's doc).
 
-The console panel that mounts the canvas lands in S8, so these steps mount the frame the way the panel will, from a stand-in page served
-on the console's own origin (``page.route``): an ``<iframe src="/canvas/frame">`` sandboxed ``allow-scripts allow-forms``, the
-``primer.canvas.connect`` handshake with a ``MessageChannel``, and a ``state`` posted by the stand-in itself when the frame loads. S10
-adds the panel's own steps to this file (Task 26) and may move these onto the panel.
+The gate steps below mount the frame the way the canvas doc will, from a stand-in page served on the console's own origin (``page.route``):
+an ``<iframe src="/canvas/frame">`` sandboxed ``allow-scripts allow-forms``, the ``primer.canvas.connect`` handshake with a
+``MessageChannel``, and a ``state`` posted by the stand-in itself when the frame loads. The canvas doc's own journeys live further down,
+drawn through ``POST .../canvas/ops`` (no model needed; the install runs with auth disabled, so ``by`` is ``system``).
 
 THE RULE THESE STEPS FOLLOW: nothing Playwright runs INSIDE the canvas frame, or any frame below it, may overlap a measured window.
 Playwright evaluates with a user gesture, so ``frame.evaluate``, ``locator.evaluate``, ``locator.bounding_box()`` and
@@ -20,11 +20,12 @@ nothing (an activation reaches ancestors, never the frames below). So each step:
 * measures with real ``page.mouse`` / ``page.keyboard`` input at coordinates read during setup, and reads the bridge's messages, which
   the TOP stand-in keeps, with an evaluate on the top page only.
 
-S10 (Task 26) adds the PANEL's own steps below, drawn through ``POST .../canvas/ops`` (no model needed; the install runs with auth
-disabled, so ``by`` is ``system``): the panel shows a session's canvas and a click reaches the server; Hide/Show live in the URL; the
-split resizes by the keyboard arrows (the handle has no pointer drag); the frame is an opaque origin with no ``allow-same-origin``
-anywhere; an Html element's load-time emit is refused until a real click, and the page's only console error is the accepted WebRTC
-residual; strict mode holds an Html element behind a Run button; and a phone uses a header chip and a top sheet instead of the split.
+feat/canvas-tab retires the split above the transcript; the journeys below pin the tab model instead: the rail's row button opens the
+canvas's own tab and a click in the frame reaches the server; Show/Hide Canvas open and close the tab (the URL says so); an old
+``canvas=open`` session link quietly opens the tab beside the session's doc, and ``canvas=closed`` opens only the session; the frame is
+an opaque origin with no ``allow-same-origin`` anywhere; an Html element's load-time emit is refused until a real click, and the
+page's only console error is the accepted WebRTC residual; strict mode holds an Html element behind a Run button; and a phone opens the
+canvas as its own full screen, with Back returning to the session.
 """
 
 from __future__ import annotations
@@ -41,7 +42,7 @@ from playwright.sync_api import Page, expect
 
 from tests._support.mock_llm import Rule
 from tests.ui_e2e._scripted_session import seed_scripted_agent, start_session
-from tests.ui_e2e._shell_helpers import boot_mobile_shell, run_verb
+from tests.ui_e2e._shell_helpers import boot_mobile_shell, open_doc, run_verb
 from tests.ui_e2e._studio_helpers import open_session_in_studio
 
 #: How long a step waits, calling nothing, after its last in-frame call: past Chromium's 5 s transient activation.
@@ -286,15 +287,18 @@ def test_one_click_gives_its_activation_to_one_frame_only(page: Page, base_url: 
 
 
 # ---------------------------------------------------------------------------
-# The panel's own journeys (S10, Task 26): the real console panel, drawn through ops.
+# The canvas tab's own journeys (feat/canvas-tab): the canvas is its own doc kind
+# (doc=canvas:<session id>), opened beside the session's doc. These replace the old
+# panel journeys: the split above the transcript is gone, and the panel's one home
+# is the tab (desktop) / the canvas screen (phone).
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.ui_e2e
-def test_the_panel_shows_itself_and_a_click_reaches_the_server(
+def test_the_rail_button_opens_the_canvas_tab_and_a_click_reaches_the_server(
     page: Page, base_url: str, console_url: str, mock_llm_lan, tmp_path: Path,
 ):
-    """The panel shows a session's canvas; a click on its Play button reaches the server and the transcript shows the chip."""
+    """The rail's row canvas button opens the canvas's own tab; a click in its frame reaches the server and the session's transcript shows the chip."""
     registry, mock_base_url = mock_llm_lan
     ids = seed_scripted_agent(base_url, mock_base_url, uuid.uuid4().hex[:8], tmp_path, prefix="cvn1")
     registry.register(ids["model_name"], [Rule(emit_text="ok")])
@@ -302,6 +306,18 @@ def test_the_panel_shows_itself_and_a_click_reaches_the_server(
         sid = start_session(client, ids, "Draw the playlist", auto_start=False)
         canvas = _draw(client, ids["workspace"], sid, PLAYLIST)
     open_session_in_studio(page, console_url, ids["workspace"], sid)
+    # The rail's workspace groups are collapsed by default; expand ours to reveal the rows.
+    page.get_by_test_id(f"nv-rail-ws:{ids['workspace']}").click()
+    # The row's canvas button shows on hover for every row (CSS: the wrapper's
+    # :hover); the row itself is the stable handle to hover.
+    row = page.get_by_test_id(f"nv-rail-ws-session:{sid}")
+    row.hover()
+    expect(page.get_by_test_id(f"nv-rail-canvas:{sid}")).to_be_visible(timeout=20_000)
+    page.get_by_test_id(f"nv-rail-canvas:{sid}").click()
+    # The canvas is its own doc in its own tab; the session keeps its tab beside it.
+    expect(page.get_by_test_id(f"nv-tg-tab:canvas:{sid}")).to_be_visible(timeout=20_000)
+    expect(page.get_by_test_id(f"nv-tg-tab:session:{sid}")).to_be_visible(timeout=20_000)
+    assert f"doc=canvas:{sid}" in page.url, page.url
     expect(page.get_by_test_id("nv-canvas")).to_be_visible(timeout=20_000)
     frame = page.frame_locator('[data-testid="nv-canvas-frame"]')
     play = frame.locator('[data-cv-id="play"]')
@@ -309,17 +325,25 @@ def test_the_panel_shows_itself_and_a_click_reaches_the_server(
     play.click()
     with httpx.Client(base_url=base_url, timeout=30.0) as client:
         _wait_event_seq(client, canvas, 1)
+    # The click's chip lands in the SESSION's transcript: back to its tab.
+    page.get_by_test_id(f"nv-tg-tab:session:{sid}").click()
+    expect(page.get_by_test_id(f"nv-session-doc:{sid}")).to_be_visible(timeout=20_000)
     expect(page.get_by_text("system clicked Play", exact=True)).to_be_visible(timeout=20_000)
+    # The session header's chip names the element count (the view's count).
+    expect(page.get_by_test_id("nv-canvas-chip")).to_have_text("Canvas \u00b7 2", timeout=20_000)
 
 
 @pytest.mark.ui_e2e
-def test_hide_and_show_live_in_the_url(page: Page, base_url: str, console_url: str, mock_llm_lan, tmp_path: Path):
-    """Hide Canvas and Show Canvas move the ``canvas=`` key in the URL, and a reload keeps the state.
+def test_show_and_hide_canvas_open_and_close_the_tab(page: Page, base_url: str, console_url: str, mock_llm_lan, tmp_path: Path):
+    """Show Canvas opens the canvas's own tab and the URL says so; Hide Canvas closes it.
 
-    The verb rows are clicked by their exact ``data-row-key`` (``v:canvas.hide`` /
-    ``v:canvas.show``), not ``run_verb``'s ``.first``: after the reload the palette
-    re-renders as its polled state settles and the shared-testid ``.first`` can race
-    that (the known palette2 flake family); the per-row handle is the stable target.
+    The verbs surface in the SESSION doc's palette (contexts: session), so the journey
+    returns to the session tab before hiding - the tab is closed while it is not the
+    focused doc, which is also why the hide never moves the URL (no markPush). The verb
+    rows are clicked by their exact ``data-row-key`` (``v:canvas.show`` /
+    ``v:canvas.hide``), not ``run_verb``'s ``.first``: the palette re-renders as its
+    polled state settles and the shared-testid ``.first`` can race that (the known
+    palette2 flake family); the per-row handle is the stable target.
     """
     registry, mock_base_url = mock_llm_lan
     ids = seed_scripted_agent(base_url, mock_base_url, uuid.uuid4().hex[:8], tmp_path, prefix="cvn2")
@@ -328,39 +352,46 @@ def test_hide_and_show_live_in_the_url(page: Page, base_url: str, console_url: s
         sid = start_session(client, ids, "Draw the playlist", auto_start=False)
         _draw(client, ids["workspace"], sid, PLAYLIST)
     open_session_in_studio(page, console_url, ids["workspace"], sid)
-    expect(page.get_by_test_id("nv-canvas")).to_be_visible(timeout=20_000)
-    run_verb(page, "Hide Canvas", row_key="v:canvas.hide")
-    expect(page.get_by_test_id("nv-canvas")).to_be_hidden(timeout=20_000)
-    assert "canvas=closed" in page.url, page.url
-    page.reload(wait_until="domcontentloaded")
-    expect(page.get_by_test_id(f"nv-session-doc:{sid}")).to_be_visible(timeout=20_000)
-    expect(page.get_by_test_id("nv-canvas")).to_be_hidden(timeout=20_000)
     run_verb(page, "Show Canvas", row_key="v:canvas.show")
+    expect(page.get_by_test_id(f"nv-tg-tab:canvas:{sid}")).to_be_visible(timeout=20_000)
+    assert f"doc=canvas:{sid}" in page.url, page.url
     expect(page.get_by_test_id("nv-canvas")).to_be_visible(timeout=20_000)
-    assert "canvas=open" in page.url, page.url
+    page.get_by_test_id(f"nv-tg-tab:session:{sid}").click()
+    expect(page.get_by_test_id(f"nv-session-doc:{sid}")).to_be_visible(timeout=20_000)
+    run_verb(page, "Hide Canvas", row_key="v:canvas.hide")
+    expect(page.get_by_test_id(f"nv-tg-tab:canvas:{sid}")).to_be_hidden(timeout=20_000)
+    assert f"doc=session:{sid}" in page.url, page.url
 
 
 @pytest.mark.ui_e2e
-def test_the_split_resizes(page: Page, base_url: str, console_url: str, mock_llm_lan, tmp_path: Path):
-    """The canvas/transcript split resizes by the keyboard arrows (5% each) and a double-click resets it to 50.
-
-    The resize handle (``nv-canvas-resize``) has no pointer drag; the plan's "dragging" step is the keyboard path the handle implements.
-    """
+def test_an_old_canvas_open_link_opens_the_canvas_tab_too(page: Page, base_url: str, console_url: str, mock_llm_lan, tmp_path: Path):
+    """An old session link with ``canvas=open`` still works: it opens the session's doc AND quietly opens the canvas tab beside it (the session keeps the focus)."""
     registry, mock_base_url = mock_llm_lan
-    ids = seed_scripted_agent(base_url, mock_base_url, uuid.uuid4().hex[:8], tmp_path, prefix="cvn3")
+    ids = seed_scripted_agent(base_url, mock_base_url, uuid.uuid4().hex[:8], tmp_path, prefix="cvn9")
     registry.register(ids["model_name"], [Rule(emit_text="ok")])
     with httpx.Client(base_url=base_url, timeout=30.0) as client:
         sid = start_session(client, ids, "Draw the playlist", auto_start=False)
         _draw(client, ids["workspace"], sid, PLAYLIST)
-    open_session_in_studio(page, console_url, ids["workspace"], sid)
-    handle = page.get_by_test_id("nv-canvas-resize")
-    expect(handle).to_be_visible(timeout=20_000)
-    start = int(handle.get_attribute("aria-valuenow"))
-    handle.click()  # focus the handle (tabIndex=0); it has no onClick, so a single click only focuses it
-    page.keyboard.press("ArrowDown")
-    assert int(page.get_by_test_id("nv-canvas-resize").get_attribute("aria-valuenow")) == start - 5
-    page.get_by_test_id("nv-canvas-resize").dblclick()
-    assert int(page.get_by_test_id("nv-canvas-resize").get_attribute("aria-valuenow")) == 50
+    page.goto(f"{console_url}#/w/{ids['workspace']}?doc=session:{sid}&canvas=open")
+    # The session's doc is the active one (only the active doc renders): the canvas tab
+    # opened QUIETLY (TG_openTabQuiet), beside it, without taking its focus.
+    expect(page.get_by_test_id(f"nv-session-doc:{sid}")).to_be_visible(timeout=45_000)
+    expect(page.get_by_test_id(f"nv-tg-tab:canvas:{sid}")).to_be_visible(timeout=20_000)
+    expect(page.get_by_test_id(f"nv-tg-tab:session:{sid}")).to_be_visible(timeout=20_000)
+
+
+@pytest.mark.ui_e2e
+def test_an_old_canvas_closed_link_opens_only_the_session(page: Page, base_url: str, console_url: str, mock_llm_lan, tmp_path: Path):
+    """An old session link with ``canvas=closed`` opens only the session's doc: no canvas tab."""
+    registry, mock_base_url = mock_llm_lan
+    ids = seed_scripted_agent(base_url, mock_base_url, uuid.uuid4().hex[:8], tmp_path, prefix="cvn10")
+    registry.register(ids["model_name"], [Rule(emit_text="ok")])
+    with httpx.Client(base_url=base_url, timeout=30.0) as client:
+        sid = start_session(client, ids, "Draw the playlist", auto_start=False)
+        _draw(client, ids["workspace"], sid, PLAYLIST)
+    page.goto(f"{console_url}#/w/{ids['workspace']}?doc=session:{sid}&canvas=closed")
+    expect(page.get_by_test_id(f"nv-session-doc:{sid}")).to_be_visible(timeout=45_000)
+    expect(page.get_by_test_id(f"nv-tg-tab:canvas:{sid}")).to_be_hidden(timeout=20_000)
 
 
 @pytest.mark.ui_e2e
@@ -372,7 +403,8 @@ def test_isolation(page: Page, base_url: str, console_url: str, mock_llm_lan, tm
     with httpx.Client(base_url=base_url, timeout=30.0) as client:
         sid = start_session(client, ids, "Draw the playlist", auto_start=False)
         _draw(client, ids["workspace"], sid, PLAYLIST)
-    open_session_in_studio(page, console_url, ids["workspace"], sid)
+    # The frame now lives in the canvas's own doc (feat/canvas-tab): deep-link it.
+    open_doc(page, console_url, ids["workspace"], "canvas", sid)
     expect(page.get_by_test_id("nv-canvas-frame")).to_be_visible(timeout=20_000)
     cv = _canvas_frame(page)
     origin = None
@@ -407,7 +439,7 @@ def test_html_emits_need_a_click(
     with httpx.Client(base_url=base_url, timeout=30.0) as client:
         sid = start_session(client, ids, "Draw the widget", auto_start=False)
         canvas = _draw(client, ids["workspace"], sid, HTML_SOURCE)
-    open_session_in_studio(page, console_url, ids["workspace"], sid)
+    open_doc(page, console_url, ids["workspace"], "canvas", sid)
     frame = page.frame_locator('[data-testid="nv-canvas-frame"]')
     html_frame = frame.frame_locator('[data-cv-id="viz"] iframe')
     expect(html_frame.locator("#go")).to_be_visible(timeout=FRAME_RENDER_BUDGET_MS)
@@ -441,7 +473,7 @@ def test_strict_mode_needs_run(page: Page, base_url: str, console_url: str, mock
         r = client.put("/v1/canvas_settings", json={**settings, "strict_mode": True})
         assert r.status_code == 200, r.text
     try:
-        open_session_in_studio(page, console_url, ids["workspace"], sid)
+        open_doc(page, console_url, ids["workspace"], "canvas", sid)
         frame = page.frame_locator('[data-testid="nv-canvas-frame"]')
         run_btn = frame.locator('[data-cv="html-run"]')
         expect(run_btn).to_be_visible(timeout=FRAME_RENDER_BUDGET_MS)
@@ -455,8 +487,15 @@ def test_strict_mode_needs_run(page: Page, base_url: str, console_url: str, mock
 
 
 @pytest.mark.ui_e2e
-def test_the_phone_uses_a_chip_and_a_top_sheet(page: Page, base_url: str, console_url: str, mock_llm_lan, tmp_path: Path):
-    """At 390x844 the session header shows a chip naming the element count; a tap opens the top sheet; closing it drops ``canvas=``."""
+def test_the_phone_opens_the_canvas_as_its_own_screen(page: Page, base_url: str, console_url: str, mock_llm_lan, tmp_path: Path):
+    """At 390x844 the canvas is its own full screen: the session's doc Backs to the list, the row's canvas button opens the canvas screen, and Back returns to the session, whose chip names the count.
+
+    The row's button is always visible (data-canvas="always") once the console KNOWS
+    the canvas has elements: the session doc's monitor keeps the snapshot fresh and
+    writes the view the row reads. The poll on NV_canvasViewFor waits for that write
+    before leaving the session screen (leaving unmounts the monitor mid-fetch, so the
+    list would draw the row without its button).
+    """
     registry, mock_base_url = mock_llm_lan
     ids = seed_scripted_agent(base_url, mock_base_url, uuid.uuid4().hex[:8], tmp_path, prefix="cvn7")
     registry.register(ids["model_name"], [Rule(emit_text="ok")])
@@ -465,15 +504,25 @@ def test_the_phone_uses_a_chip_and_a_top_sheet(page: Page, base_url: str, consol
         _draw(client, ids["workspace"], sid, EIGHT)
     page.set_viewport_size(PHONE)
     boot_mobile_shell(page, f"{console_url}#/w/{ids['workspace']}?doc=session:{sid}")
-    chip = page.get_by_test_id("nv-canvas-chip")
-    expect(chip).to_be_visible(timeout=20_000)
-    expect(chip).to_have_text("Canvas \u00b7 8", timeout=20_000)
-    chip.click()
-    expect(page.get_by_test_id("nv-canvas-sheet")).to_be_visible(timeout=20_000)
+    expect(page.get_by_test_id("nv-mob-session-screen")).to_be_visible(timeout=20_000)
+    page.wait_for_function("sid => window.NV_canvasViewFor(sid).count === 8", arg=sid, timeout=20_000)
+    # Back to the list, where the row's canvas button is always visible now.
+    page.get_by_test_id("nv-mob-screen-back").click()
+    page.get_by_role("tab", name="Spaces").click()
+    page.get_by_test_id(f"nv-mob-ws:{ids['workspace']}").click()  # expand the workspace
+    expect(page.get_by_test_id(f"nv-mob-session:{sid}")).to_be_visible(timeout=20_000)
+    expect(page.get_by_test_id(f"nv-mob-canvas:{sid}")).to_be_visible(timeout=20_000)
+    page.get_by_test_id(f"nv-mob-canvas:{sid}").click()
+    expect(page.get_by_test_id("nv-mob-canvas-screen")).to_be_visible(timeout=20_000)
+    expect(page.get_by_test_id("nv-canvas")).to_be_visible(timeout=20_000)
     expect(page.get_by_test_id("nv-canvas-frame")).to_be_visible(timeout=20_000)
-    page.get_by_test_id("nv-canvas-sheet-close").click()
-    expect(page.get_by_test_id("nv-canvas-sheet")).to_be_hidden(timeout=20_000)
-    assert "canvas=" not in page.url, page.url
+    assert f"doc=canvas:{sid}" in page.url, page.url
+    frame = page.frame_locator('[data-testid="nv-canvas-frame"]')
+    expect(frame.locator('[data-cv-id="a"]')).to_be_visible(timeout=FRAME_RENDER_BUDGET_MS)
+    # Back returns to the session (not to the tab list), whose chip names the count.
+    page.get_by_test_id("nv-mob-screen-back").click()
+    expect(page.get_by_test_id("nv-mob-session-screen")).to_be_visible(timeout=20_000)
+    expect(page.get_by_test_id("nv-canvas-chip")).to_have_text("Canvas \u00b7 8", timeout=20_000)
 
 
 @pytest.mark.ui_e2e
@@ -494,7 +543,7 @@ def test_a_disallowed_host_script_trips_the_frame_csp(
     with httpx.Client(base_url=base_url, timeout=30.0) as client:
         sid = start_session(client, ids, "Draw the widget", auto_start=False)
         _draw(client, ids["workspace"], sid, CSP_SCRIPT_SOURCE)
-    open_session_in_studio(page, console_url, ids["workspace"], sid)
+    open_doc(page, console_url, ids["workspace"], "canvas", sid)
     frame = page.frame_locator('[data-testid="nv-canvas-frame"]')
     expect(frame.locator('[data-cv-id="viz"]')).to_be_visible(timeout=FRAME_RENDER_BUDGET_MS)
     # The srcdoc frame parses the disallowed <script> and the CSP check logs the refusal; poll the console for it.

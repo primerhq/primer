@@ -366,3 +366,43 @@ def test_active_doc_reads_the_focused_groups_active_tab() -> None:
     m = _call(ctx, "TG_openTab({}, {}, {{promote: true}})".format(_model_js(m), _model_js(_doc("session", "s1"))))
     doc = _call(ctx, f"TG_activeDoc({_model_js(m)})")
     assert doc == {"id": "session:s1", "kind": "session", "ref": "s1", "preview": False}
+
+
+# ---------------------------------------------------------------------------
+# openTabQuiet: the canvas tab's auto-open (feat/canvas-tab)
+# ---------------------------------------------------------------------------
+
+def test_open_tab_quiet_inserts_a_real_tab_without_activating_or_focusing() -> None:
+    """The canvas tab's auto-open: a real tab appended to the focused group; the active tab
+    and the group focus are untouched, so the session doc keeps the focus."""
+    ctx = _ctx()
+    m = _init(ctx)
+    m = _call(ctx, "TG_openTab({}, {}, {{promote: true}})".format(_model_js(m), _model_js(_doc("session", "s1"))))
+    before = m["groups"][0]
+    m = _call(ctx, "TG_openTabQuiet({}, {}, {{}})".format(_model_js(m), _model_js(_doc("canvas", "s1"))))
+    g = m["groups"][0]
+    assert [t["id"] for t in g["tabs"]] == ["session:s1", "canvas:s1"]
+    assert g["tabs"][1]["preview"] is False, "a real tab: the next doc open does not replace it"
+    assert g["activeTabId"] == before["activeTabId"] == "session:s1"
+    assert m["focusedGroupId"] == before["id"]
+    assert _call(ctx, f"TG_activeDoc({_model_js(m)})")["id"] == "session:s1"
+
+
+def test_open_tab_quiet_is_a_noop_when_the_tab_exists() -> None:
+    ctx = _ctx()
+    m = _init(ctx)
+    m = _call(ctx, "TG_openTab({}, {}, {{promote: true}})".format(_model_js(m), _model_js(_doc("canvas", "s1"))))
+    again = _call(ctx, "TG_openTabQuiet({}, {}, {{}})".format(_model_js(m), _model_js(_doc("canvas", "s1"))))
+    assert json.dumps(again) == json.dumps(m)
+
+
+def test_find_tab_is_exported_for_the_canvas_view() -> None:
+    """TG_findTab is a public seam: the session doc's canvas view (NV_CANVAS_VIEWS) reads
+    whether the canvas tab is open through it."""
+    ctx = _ctx()
+    m = _init(ctx)
+    found = _call(ctx, f"TG_findTab({_model_js(m)}, 'canvas:s1')")
+    assert found is None
+    m = _call(ctx, "TG_openTab({}, {}, {{promote: true}})".format(_model_js(m), _model_js(_doc("canvas", "s1"))))
+    found = _call(ctx, f"TG_findTab({_model_js(m)}, 'canvas:s1')")
+    assert found is not None and found["tab"]["id"] == "canvas:s1"
