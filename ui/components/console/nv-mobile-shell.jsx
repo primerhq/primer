@@ -491,6 +491,35 @@ function NV_MobileFileScreen(props) {
   );
 }
 
+// The phone's canvas screen (feat/canvas-tab): the canvas has no tab groups on
+// a phone, so the header chip and the row's canvas button open it as its own
+// full-screen doc (doc.kind === "canvas", ref = the session id). The panel is
+// the SAME one the desktop tab hosts (NV_CanvasPanel - frame, bridge, the
+// loading/error/empty states). Back returns to the session's own doc (the
+// usual back), not to the tab list.
+function NV_MobileCanvasScreen(props) {
+  var con = NV_useConsole();
+  var doc = props.doc;
+  var sid = doc.ref;
+  var meta = con.resolveSessionMeta && con.resolveSessionMeta(sid);
+  var wid = (meta && meta.wid) || con.wid;
+  return (
+    <div className="nv-mob-screen" data-testid="nv-mob-canvas-screen">
+      <div className="nv-mob-screen-head">
+        <button type="button" className="nv-mob-back touch-target"
+          data-testid="nv-mob-screen-back"
+          onClick={function () { con.setDoc({ kind: "session", ref: sid }); }}>&lsaquo; Back</button>
+        <span className="nv-mob-screen-title">{"Canvas · " + ((meta && meta.name) || sid)}</span>
+      </div>
+      <div className="nv-mob-screen-body">
+        {typeof window.NV_CanvasPanel === "function" ? (
+          <window.NV_CanvasPanel sid={sid} wid={wid} session={null} />
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 // One hook call per mounted pulse dot (React's rules of hooks) - a LOCAL
 // copy of nv-rail.jsx's NV_Rail_SessionPulse (and nv-tab-groups.jsx's own
 // NV_TG_SessionPulse), same reasoning both of those give: a hook-bearing
@@ -696,29 +725,51 @@ function NV_MobileSpaces(props) {
                     var isAttention = !!(attentionSidsByWs[w.id] && attentionSidsByWs[w.id][sid]);
                     // The same words as the session header's chip (Running / Waiting / Parked / Paused / Ready / Last turn failed / Ended).
                     var stateView = window.NV_sessionStateChipView(s);
+                    // The canvas's row button (feat/canvas-tab): a sibling of the row
+                    // (a button cannot nest in a button) on the row's wrapper, the same
+                    // visibility rule as the rail's - shown on hover/focus, and always
+                    // while the console knows the canvas has elements.
+                    var canvasView = typeof window.NV_canvasViewFor === "function"
+                      ? window.NV_canvasViewFor(sid)
+                      : { shown: false, count: 0 };
                     return (
-                      <button type="button" key={sid}
-                        className="card card-interactive nv-mob-session-row"
-                        data-testid={"nv-mob-session:" + sid}
-                        onClick={function () { openSession(s, w.id); }}>
-                        <div className="card-row">
-                          <svg width="12" height="12" viewBox="0 0 12 12"
-                            style={{ flexShrink: 0, color: ident.color }}>
-                            <path d={ident.d} fill="currentColor" />
-                          </svg>
-                          <div className="card-title-wrap">
-                            <div className="card-title">{s.name || sid}</div>
-                            <div className="card-subtitle" data-testid={"nv-mob-session-state:" + sid}
-                              data-state={stateView.state}
-                              data-failed={stateView.failed ? "true" : undefined}>{stateView.label}</div>
+                      <div key={sid} className="nv-mob-session-row-wrap">
+                        <button type="button" key={sid}
+                          className="card card-interactive nv-mob-session-row"
+                          data-testid={"nv-mob-session:" + sid}
+                          onClick={function () { openSession(s, w.id); }}>
+                          <div className="card-row">
+                            <svg width="12" height="12" viewBox="0 0 12 12"
+                              style={{ flexShrink: 0, color: ident.color }}>
+                              <path d={ident.d} fill="currentColor" />
+                            </svg>
+                            <div className="card-title-wrap">
+                              <div className="card-title">{s.name || sid}</div>
+                              <div className="card-subtitle" data-testid={"nv-mob-session-state:" + sid}
+                                data-state={stateView.state}
+                                data-failed={stateView.failed ? "true" : undefined}>{stateView.label}</div>
+                            </div>
+                            {isAttention ? (
+                              <span className="nv-dot-attention" title="needs you" />
+                            ) : (
+                              <NV_Mobile_Pulse wid={w.id} sid={sid} />
+                            )}
                           </div>
-                          {isAttention ? (
-                            <span className="nv-dot-attention" title="needs you" />
-                          ) : (
-                            <NV_Mobile_Pulse wid={w.id} sid={sid} />
-                          )}
-                        </div>
-                      </button>
+                        </button>
+                        <button type="button" className="nv-mob-canvas"
+                          data-testid={"nv-mob-canvas:" + sid}
+                          data-canvas={typeof window.NV_railCanvasVisible === "function"
+                            && window.NV_railCanvasVisible(canvasView) ? "always" : "none"}
+                          aria-label="Open canvas" title="Open canvas"
+                          onClick={function (ev) {
+                            ev.stopPropagation();
+                            if (typeof window.NV_canvasOpenTab === "function") window.NV_canvasOpenTab(con, sid);
+                          }}>
+                            <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.1">
+                              <path d="M1.5 2.5h9v7h-9Z M3.5 7.5l2-2.5 1.5 2 1.5-2 1 2.5" />
+                            </svg>
+                        </button>
+                      </div>
                     );
                   })}
                   </React.Fragment>); }} />
@@ -1821,10 +1872,14 @@ function NV_MobileShell() {
   // Session (M3) and file/diff (M4) docs all push full-screen the same
   // way - one shell-level takeover point, dispatching on con.doc.kind,
   // rather than independent "hide the tabs" mechanisms per doc kind.
+  // The canvas (feat/canvas-tab) joins the dispatch with its own screen;
+  // its Back returns to the session doc it belongs to.
   return (
     <div className="nv-mobile-shell" data-testid="nv-mobile-shell" role="main">
       {con.doc && con.doc.kind === "session" ? (
         <NV_MobileChatScreen doc={con.doc} />
+      ) : con.doc && con.doc.kind === "canvas" ? (
+        <NV_MobileCanvasScreen doc={con.doc} />
       ) : con.doc && (con.doc.kind === "file" || con.doc.kind === "diff") ? (
         <NV_MobileFileScreen doc={con.doc} />
       ) : con.view && con.view.name === "system" ? (

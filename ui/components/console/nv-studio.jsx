@@ -96,6 +96,12 @@ function NV_renderStudioDoc(con, tab) {
   if (tab.kind === "wiki" && typeof window.NV_WikiDoc === "function") {
     return <window.NV_WikiDoc key={tab.ref} slug={tab.ref} />;
   }
+  // The canvas's one home (feat/canvas-tab): its own doc kind, the session's id
+  // as ref (the panel resolves the workspace from the session meta, as the
+  // session doc does). Keyed by the sid so switching canvas tabs remounts.
+  if (tab.kind === "canvas" && typeof window.NV_CanvasDoc === "function") {
+    return <window.NV_CanvasDoc key={tab.ref} sid={tab.ref} />;
+  }
   return null;
 }
 

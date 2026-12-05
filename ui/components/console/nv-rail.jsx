@@ -617,28 +617,50 @@ function NV_Rail(props) {
                       var sid = s.session_id;
                       var ident = NV_identity(s.binding);
                       var isAttention = !!(attentionSidsByWs[w.id] && attentionSidsByWs[w.id][sid]);
+                      // The canvas's rail affordance (feat/canvas-tab): a button on every row,
+                      // a SIBLING of the row (a button cannot nest in a button) on the row's
+                      // wrapper. Shown on hover/focus; ALWAYS shown while the console knows
+                      // the session's canvas has elements (NV_canvasViewFor, no server field).
+                      var canvasView = typeof window.NV_canvasViewFor === "function"
+                        ? window.NV_canvasViewFor(sid)
+                        : { shown: false, count: 0 };
                       return (
-                        <button type="button" key={sid} className="nv-rail-ws-session"
-                          data-testid={"nv-rail-ws-session:" + sid}
-                          onClick={function () {
-                            if (typeof props.onSelectWorkspace === "function") props.onSelectWorkspace(w.id);
-                            openSession(s);
-                          }}
-                          onContextMenu={function (ev) {
-                            ev.preventDefault();
-                            ev.stopPropagation();
-                            setMenu({ kind: "session", s: s, wid: w.id, x: ev.clientX, y: ev.clientY });
-                          }}>
-                          <svg width="10" height="10" viewBox="0 0 12 12" style={{ flexShrink: 0, color: ident.color }}>
-                            <path d={ident.d} fill="currentColor" />
-                          </svg>
-                          <span className="nv-rail-name">{s.name || sid}</span>
-                          {isAttention ? (
-                            <span className="nv-dot-attention" title="needs you" />
-                          ) : (
-                            <NV_Rail_SessionPulse wid={w.id} sid={sid} />
-                          )}
-                        </button>
+                        <div key={sid} className="nv-rail-ws-session-wrap">
+                          <button type="button" key={sid} className="nv-rail-ws-session"
+                            data-testid={"nv-rail-ws-session:" + sid}
+                            onClick={function () {
+                              if (typeof props.onSelectWorkspace === "function") props.onSelectWorkspace(w.id);
+                              openSession(s);
+                            }}
+                            onContextMenu={function (ev) {
+                              ev.preventDefault();
+                              ev.stopPropagation();
+                              setMenu({ kind: "session", s: s, wid: w.id, x: ev.clientX, y: ev.clientY });
+                            }}>
+                            <svg width="10" height="10" viewBox="0 0 12 12" style={{ flexShrink: 0, color: ident.color }}>
+                              <path d={ident.d} fill="currentColor" />
+                            </svg>
+                            <span className="nv-rail-name">{s.name || sid}</span>
+                            {isAttention ? (
+                              <span className="nv-dot-attention" title="needs you" />
+                            ) : (
+                              <NV_Rail_SessionPulse wid={w.id} sid={sid} />
+                            )}
+                          </button>
+                          <button type="button" className="nv-rail-canvas"
+                            data-testid={"nv-rail-canvas:" + sid}
+                            data-canvas={typeof window.NV_railCanvasVisible === "function"
+                              && window.NV_railCanvasVisible(canvasView) ? "always" : "none"}
+                            aria-label="Open canvas" title="Open canvas"
+                            onClick={function (ev) {
+                              ev.stopPropagation();
+                              if (typeof window.NV_canvasOpenTab === "function") window.NV_canvasOpenTab(con, sid);
+                            }}>
+                            <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.1">
+                              <path d="M1.5 2.5h9v7h-9Z M3.5 7.5l2-2.5 1.5 2 1.5-2 1 2.5" />
+                            </svg>
+                          </button>
+                        </div>
                       );
                     }); }} /> : null}
                   </div>

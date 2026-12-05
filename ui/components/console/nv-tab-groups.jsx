@@ -99,6 +99,15 @@ function NV_TG_KindGlyph(props) {
       </svg>
     );
   }
+  if (kind === "canvas") {
+    // The canvas tab's own glyph (feat/canvas-tab): a framed picture, distinct
+    // from the file (dog-eared page) and wiki (folded page) marks.
+    return (
+      <svg width="10" height="10" viewBox="0 0 12 12" className="nv-tg-tab-glyph nv-tg-glyph-canvas" style={{ flexShrink: 0, color: "var(--text-3)" }}>
+        <path d="M1.5 2.5h9v7h-9Z M3.5 7.5l2-2.5 1.5 2 1.5-2 1 2.5" fill="none" stroke="currentColor" strokeWidth="1.1" />
+      </svg>
+    );
+  }
   // file, and any future kind: a bare document glyph.
   return (
     <svg width="10" height="10" viewBox="0 0 12 12" className="nv-tg-tab-glyph" style={{ flexShrink: 0, color: "var(--text-4)" }}>
@@ -112,6 +121,8 @@ function NV_TG_tabLabel(tab, meta) {
   // meta is resolveSessionMeta's result, undefined/nameless until the
   // session cache resolves it, hence the id fallback staying live.
   if (tab.kind === "session") return (meta && meta.name) || tab.ref;
+  // The canvas tab names its session (meta or id) plus "canvas" (feat/canvas-tab).
+  if (tab.kind === "canvas") return ((meta && meta.name) || tab.ref) + " canvas";
   if (tab.kind === "diff") return String(tab.ref).slice(0, 7);
   return String(tab.ref).split("/").pop();
 }
@@ -244,8 +255,10 @@ function NV_TabGroups(props) {
                 // F1: one resolve per session tab feeds the glyph, the
                 // pulse AND the label, instead of each reaching into the
                 // seam separately (resolveSessionMeta replaces the old
-                // wid-only resolveSessionWid).
-                var meta = tab.kind === "session"
+                // wid-only resolveSessionWid). The canvas tab's ref is its
+                // session's id (feat/canvas-tab): it resolves the same meta
+                // so its label can name the session.
+                var meta = (tab.kind === "session" || tab.kind === "canvas")
                   && typeof props.resolveSessionMeta === "function"
                   ? props.resolveSessionMeta(tab.ref)
                   : null;

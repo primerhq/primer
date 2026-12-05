@@ -267,10 +267,17 @@ function NV_Shell() {
   // TG model as shell state (US-007 R2 phase 2 design): doc is DERIVED
   // from it (TG_activeDoc), not a second source of truth kept in sync.
   // Seed from the initial URL's doc= as a preview tab, matching
-  // nv-doc-host.jsx's old preview-by-default load behavior.
+  // nv-doc-host.jsx's old preview-by-default load behavior. An old session-doc
+  // link's canvas=open (compat, feat/canvas-tab) also quietly opens the session's
+  // canvas tab at seed time, the way the nav listener does on a hashchange.
   var tgModelState = React.useState(function () {
     var base = window.TG_init();
-    return initial.doc ? window.TG_openTab(base, initial.doc, {}) : base;
+    if (initial.doc) {
+      base = window.TG_openTab(base, initial.doc, {});
+      if (initial.canvas === "open" && initial.doc.kind === "session")
+        base = window.TG_openTabQuiet(base, { kind: "canvas", ref: initial.doc.ref }, {});
+    }
+    return base;
   });
   var tgModel = tgModelState[0];
   var setTgModel = tgModelState[1];
@@ -460,6 +467,16 @@ function NV_Shell() {
       }
       if (parsed.doc) {
         setTgModel(function (m) { return window.TG_openTab(m, parsed.doc, {}); });
+      }
+      // An old session-doc link's canvas=open (feat/canvas-tab): the param is
+      // compat-only now, but it still names a doc the URL should open. The
+      // session doc opens as above; its canvas tab opens QUIETLY (no focus
+      // steal, no history push) so the person lands on the session, canvas
+      // beside it. canvas=closed opens the session doc only.
+      if (parsed.canvas === "open" && parsed.doc && parsed.doc.kind === "session") {
+        setTgModel(function (m) {
+          return window.TG_openTabQuiet(m, { kind: "canvas", ref: parsed.doc.ref }, {});
+        });
       }
       setOverlay(parsed.overlay);
       setAnchor(parsed.anchor);
@@ -860,8 +877,10 @@ function NV_Shell() {
       doc: doc,
       overlay: overlay,
       anchor: anchor,
-      // The canvas state (pivot P5 Task 18): the focused session doc's panel,
-      // open or closed (the panel of Task 20 reads it).
+      // The canvas state (pivot P5 Task 18), COMPAT-ONLY now (feat/canvas-tab):
+      // the canvas's home is its own doc kind; a session doc's canvas=open is
+      // read for old links (the nav listener opens the canvas tab from it) and
+      // written back untouched. Nothing sets it fresh.
       canvas: canvas,
       panels: panels,
       openMenu: openMenu,
@@ -962,6 +981,23 @@ function NV_Shell() {
       // promoted isn't URL-visible.
       promoteDoc: function (id) {
         setTgModel(function (m) { return window.TG_promoteTab(m, id); });
+      },
+      // The canvas tab's quiet open (feat/canvas-tab): the agent's first draw
+      // and an old canvas=open link land the canvas tab beside the session doc
+      // WITHOUT taking its focus - so no markPush (a history entry would push
+      // the session doc out of the address bar's doc= too).
+      openCanvasTabQuiet: function (sid) {
+        setTgModel(function (m) {
+          return window.TG_openTabQuiet(m, { kind: "canvas", ref: sid }, {});
+        });
+      },
+      // The canvas tab's close (the canvas.hide verb): the tab is not the
+      // focused doc (the verbs only surface in the session doc), so closing it
+      // never moves the URL either - no markPush.
+      closeCanvasTab: function (sid) {
+        setTgModel(function (m) {
+          return window.TG_closeTab(m, window.TG_tabId("canvas", sid));
+        });
       },
       // Wired straight to NV_TabGroups' onModelChange (op is "open" for
       // select/promote, "manage" for close/move/split/focus - see that

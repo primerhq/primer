@@ -941,18 +941,16 @@ function NV_SessionHeader(props) {
           </svg>
         </button>
       ) : null}
-      {/* The session's canvas on a phone (pivot P5, Task 21): a chip in the header
-          that opens the top sheet (the desktop gets the split + the overflow menu
-          instead). Shown only while the canvas has elements or is open. The chip
-          sets the doc's local state always, and the URL state when this doc is the
-          focused one (the URL belongs to the focused doc only). */}
-      {isMobile && (canvasView.count > 0 || canvasView.shown)
+      {/* The session's canvas (feat/canvas-tab): a chip in the header, desktop and
+          phone alike, that opens the canvas - its own tab on a desktop, its own
+          screen on a phone (NV_canvasOpenTab: setDoc + promote, the palette's own
+          two-step). Shown only while the canvas has elements or its tab is open. */}
+      {(canvasView.count > 0 || canvasView.shown)
         && typeof window.NV_CanvasChip === "function" ? (
           <window.NV_CanvasChip count={canvasView.count}
             onOpen={function () {
-              window.NV_CANVAS_LOCAL[sid] = "open";
-              if (con.doc && con.doc.kind === "session" && con.doc.ref === sid && con.setCanvas) {
-                con.setCanvas("open");
+              if (typeof window.NV_canvasOpenTab === "function") {
+                window.NV_canvasOpenTab(con, sid);
               }
             }} />
         ) : null}
@@ -4477,14 +4475,15 @@ function NV_SessionDoc(props) {
             onClick={function () { setNodeFilter(null); }}>All nodes</button>
         </div>
       ) : null}
-      {/* The session's live canvas (pivot P5, Task 20): a split above the chat. It is
-          shown/hidden by the URL canvas state (this doc when focused) or by its own
-          elements; loading, error and empty states and the frame bridge live in
-          nv-canvas.jsx. The panel is optional to the rest of the doc, so it is guarded
-          the way the other window-mounted surfaces are. */}
-      {typeof window.NV_CanvasPanel === "function" ? (
-        <window.NV_CanvasPanel sid={sid} wid={con.wid} session={session}
-          focused={!!(con.doc && con.doc.kind === "session" && con.doc.ref === sid)} />
+      {/* The session's live canvas (feat/canvas-tab): its home is its own doc kind
+          (the canvas tab / phone screen, NV_CanvasDoc in nv-canvas.jsx). The session
+          doc keeps a monitor in its place of the old split panel: it reads the same
+          snapshot key the panel does (an open canvas tab pays no second request),
+          writes the view the header chip, the rail and the canvas verbs read, and
+          auto-opens the canvas tab once on the agent's first draw. It renders
+          nothing. */}
+      {typeof window.NV_CanvasMonitor === "function" ? (
+        <window.NV_CanvasMonitor sid={sid} wid={con.wid} />
       ) : null}
       <div className="nv-transcript-split">
         <div className="nv-transcript" ref={scrollRef}

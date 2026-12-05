@@ -1,0 +1,36 @@
+{
+  "session_id": "sess-4f1a",
+  "workspace_id": "ws-3f8a",
+  "rev": 3,
+  "event_seq": 1,
+  "element_count": 2,
+  "elements": {
+    "root": { "type": "Column", "props": {}, "children": ["title", "note"] },
+    "title": { "type": "Text", "props": { "text": "Plan the launch" }, "children": [] },
+    "note": { "type": "Html", "props": { "html": "<p>Pick a date</p>" }, "children": [] }
+  },
+  "values": {},
+  "value_set_by": {},
+  "events": [
+    {
+      "id": "e1",
+      "seq": 1,
+      "rev": 3,
+      "element": "note",
+      "type": "Html",
+      "kind": "click",
+      "source": "html:note",
+      "by": "operator:ada",
+      "wake": false,
+      "at": "2026-12-04T10:00:00Z",
+      "value": null,
+      "name": null,
+      "data": null,
+      "position": null,
+      "label": "note"
+    }
+  ],
+  "settings": { "media_policy": "any-https", "media_allowlist": [], "strict_mode": false },
+  "file_urls": {},
+  "frame_url": "/canvas/frame?v=1"
+}

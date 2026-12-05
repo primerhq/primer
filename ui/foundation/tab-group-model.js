@@ -161,6 +161,27 @@ function TG_openTab(model, doc, opts) {
   return { groups: groups, direction: model.direction, focusedGroupId: host.id };
 }
 
+// TG_openTabQuiet(model, doc) -> model. Insert the tab WITHOUT making it
+// active and WITHOUT focusing its group: the canvas tab's auto-open (the
+// agent's first draw) opens beside the session doc without taking focus.
+// A tab that already exists is a no-op. The tab is real (preview: false)
+// and appended to the focused group, so the person sees it in the bar and
+// the next doc open does not replace it.
+function TG_openTabQuiet(model, doc) {
+  var tabId = TG_tabId(doc.kind, doc.ref);
+  if (TG_findTab(model, tabId)) {
+    return { groups: model.groups, direction: model.direction, focusedGroupId: model.focusedGroupId };
+  }
+  var hostIdx = TG_groupIndex(model, model.focusedGroupId);
+  if (hostIdx < 0) hostIdx = 0;
+  var host = model.groups[hostIdx];
+  var tabs = host.tabs.slice();
+  tabs.push({ id: tabId, kind: doc.kind, ref: doc.ref, preview: false });
+  var groups = model.groups.slice();
+  groups[hostIdx] = { id: host.id, tabs: tabs, activeTabId: host.activeTabId };
+  return { groups: groups, direction: model.direction, focusedGroupId: model.focusedGroupId };
+}
+
 // TG_promoteTab(model, tabId) -> model. A no-op (fresh-but-equivalent
 // model) if tabId is not found or already promoted.
 function TG_promoteTab(model, tabId) {
@@ -406,6 +427,8 @@ function TG_restoreInto(live, saved, validKinds) {
 window.TG_tabId = TG_tabId;
 window.TG_init = TG_init;
 window.TG_openTab = TG_openTab;
+window.TG_openTabQuiet = TG_openTabQuiet;
+window.TG_findTab = TG_findTab;
 window.TG_promoteTab = TG_promoteTab;
 window.TG_closeTab = TG_closeTab;
 window.TG_focusGroup = TG_focusGroup;
