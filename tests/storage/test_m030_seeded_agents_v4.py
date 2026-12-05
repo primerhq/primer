@@ -10,8 +10,10 @@ the upgrade runs through ``run_migrations`` from the schema version a
 deployed install was at, so the tests cover the chain an upgrade really
 takes: a deployed install at the latest version before this build carries
 v3 rows. Since the operator became Primer, a chain run also lands on
-migration 38, which renames the stored ``operator`` row to ``primer``;
-migration 30 applied on its own leaves that row untouched.
+migration 38, which renames the stored ``operator`` row to ``primer``, and
+on migration 39, which moves the renamed row's definition to the current
+one while it still equals a shipped one with migration 37's in-place tools
+rewrite allowed; migration 30 applied on its own leaves that row untouched.
 """
 from __future__ import annotations
 
@@ -98,16 +100,12 @@ async def test_an_install_seeded_at_a_shipped_build_is_upgraded(sqlite_provider,
     for agent_id in _BUILDS[build]:
         if agent_id in SEEDED_AGENT_FACTORIES:
             await _assert_current(sqlite_provider, agent_id)
-    # the retired operator row ends the chain renamed: migration 38 moved it to primer
+    # the retired operator row ends the chain renamed (migration 38) and on the current
+    # definition (migration 39): migration 37's in-place tools rewrite (the retired
+    # read_doc_content dropped) no longer keeps the row from equaling its shipped freeze,
+    # so an unedited operator row of any build - drifted or not - ends the chain current
     assert await sqlite_provider.get_storage(AgentView).get("operator") is None
-    if "system__read_doc_content" in _BUILDS[build]["operator"].tools:
-        # the chain's migration 37 dropped that grant, so the row no longer equals a shipped
-        # definition and keeps its own content under the new id (reset_agents restores it)
-        row = await sqlite_provider.get_storage(AgentView).get("primer")
-        assert "system__read_doc_content" not in row.tools
-        assert row.system_prompt == list(_BUILDS[build]["operator"].system_prompt)
-    else:
-        await _assert_current(sqlite_provider, "primer")
+    await _assert_current(sqlite_provider, "primer")
 
 
 async def test_the_deployed_install_reaches_v4(sqlite_provider):

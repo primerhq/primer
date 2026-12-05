@@ -112,6 +112,7 @@ from primer.storage.migrations.m035_workspace_publish_gate import M035WorkspaceP
 from primer.storage.migrations.m036_default_gates_disabled import M036DefaultGatesDisabled
 from primer.storage.migrations.m037_drop_read_doc_content import M037DropReadDocContent
 from primer.storage.migrations.m038_rename_operator_to_primer import M038RenameOperatorToPrimer
+from primer.storage.migrations.m039_primer_carry_forward import M039PrimerCarryForward
 
 logger = logging.getLogger(__name__)
 
@@ -168,6 +169,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     M036DefaultGatesDisabled(),
     M037DropReadDocContent(),
     M038RenameOperatorToPrimer(),
+    M039PrimerCarryForward(),
 )
 
 #: Highest version this build knows how to apply.
