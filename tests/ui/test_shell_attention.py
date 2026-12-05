@@ -242,6 +242,30 @@ def test_an_approval_row_still_yields_an_approval_item() -> None:
     assert items[0]["id"] == "pending:s1:tc-a1"
 
 
+def test_the_internal_approval_gate_name_is_an_approval() -> None:
+    """A feed that carries the RAW internal gate name (tool_name "_approval",
+    no kind) is an approval. The server's _extract_yield_kind normally maps
+    "_approval" to the human-facing "approval" before a row reaches this file,
+    but a feed that hands over the raw tool name must read the same: the card
+    builder treats the internal name as an approval wherever it appears, so it
+    keeps its card and its interrupt tier instead of being dropped by the
+    wait-is-not-a-decision filter."""
+    ctx = _ctx()
+    items = _js(ctx, "SH_toAttentionItems(" + json.dumps(
+        {"pending": [{"session_id": "s1", "tool_name": "_approval",
+                      "tool_call_id": "tc-appr",
+                      "resume_metadata": {"original_call": {
+                          "id": "tc-appr", "name": "bash",
+                          "arguments": {"command": "ls"}}}}],
+          "records": []}) + ")")
+    assert len(items) == 1, "the internal gate name is an approval, not a wait"
+    assert items[0]["kind"] == "approval"
+    assert items[0]["toolName"] == "approval"
+    assert items[0]["id"] == "pending:s1:tc-appr"
+    assert items[0]["gatedTool"] == "bash"
+    assert items[0]["tier"] == "interrupt"
+
+
 def test_an_ask_user_row_still_yields_a_question_item() -> None:
     """The question keeps its card: kind "ask_user" is a question item."""
     ctx = _ctx()

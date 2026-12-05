@@ -94,8 +94,17 @@ function SH_previewOf(meta) {
 // has never sent: every parked question came through as a nameless
 // "approval", so the rail could not tell a question from a tool call
 // and never offered the operator a way to answer one.
+//
+// The route's kind field is the human-facing spelling: _extract_yield_kind
+// (primer/api/routers/workspaces.py) maps the internal "_approval" tool name
+// to "approval". A feed that instead hands over the RAW tool name (tool_name
+// "_approval", no kind) must read the same, so the internal gate name is
+// normalised to "approval" here - the one reader every downstream consumer
+// (the wait-is-not-a-decision filter, SH_isDecisionTool's tier routing, the
+// item's toolName and kind) keys on - and is never dropped as a wait.
 function SH_yieldKind(row) {
-  return (row && (row.kind || row.tool_name)) || "";
+  var kind = (row && (row.kind || row.tool_name)) || "";
+  return kind === "_approval" ? "approval" : kind;
 }
 
 // The cross-workspace aggregate (GET /yields/pending - sh-api.jsx's
