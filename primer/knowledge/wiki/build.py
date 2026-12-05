@@ -224,13 +224,13 @@ def _runbooks_block(source: Mapping[str, WikiPage]) -> list[str]:
         lines.append(page_line(replace(page, summary=runbook["does"])))
         lines.append(f"  - kind: {runbook['kind']}")
         if runbook["inputs"]:
-            lines.append(f"  - inputs: {', '.join(runbook['inputs'])}")
+            lines.append(f"  - inputs: {'; '.join(runbook['inputs'])}")
         if runbook["outputs"]:
-            lines.append(f"  - outputs: {', '.join(runbook['outputs'])}")
+            lines.append(f"  - outputs: {'; '.join(runbook['outputs'])}")
         if runbook["invokes"]:
             lines.append(
                 "  - invokes: "
-                + ", ".join(f"[{source[target].title}]({target})" for target in runbook["invokes"])
+                + "; ".join(f"[{source[target].title}]({target})" for target in runbook["invokes"])
             )
         if runbook["parts"]:
             lines.append(
