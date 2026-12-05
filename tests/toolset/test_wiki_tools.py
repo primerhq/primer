@@ -35,6 +35,37 @@ from tests.knowledge.test_system_collection_wiki import (
 
 USER = caller("user")
 
+# A page with headings, for the partial reads wiki_read gained in runbooks
+# task 2. The rendered body opens with '# Parts page', so the line numbers
+# in the tests below count from that line. The long run of a's ending on a
+# non-matching character is what an over-budget pattern test can choke on:
+# a pattern that could succeed linearly would not burn a budget.
+_A_LINE = "a" * 199 + "!"
+_PARTS_PAGE = (
+    "---\n"
+    "title: Parts page\n"
+    "summary: A page with headings.\n"
+    "audience: admin\n"
+    "---\n"
+    "\n"
+    "Intro line one.\n"
+    "Intro line two.\n"
+    "\n"
+    "## Alpha\n"
+    "\n"
+    "Alpha line one.\n"
+    "Alpha line two.\n"
+    "\n"
+    "### Alpha nested\n"
+    "\n"
+    "Nested line.\n"
+    "\n"
+    "## Beta\n"
+    "\n"
+    "Beta only line.\n"
+    f"{_A_LINE}\n"
+)
+
 # The Task 11 fixture tree, with one distinctive fulltext word added to the
 # calling-tools page so a search can find it by a word it alone holds.
 FILES: dict[str, str] = {
@@ -43,6 +74,7 @@ FILES: dict[str, str] = {
         f"{_CALLING_TOOLS_LINE}\n",
         f"{_CALLING_TOOLS_LINE} A zebrafish keeps the tank running.\n",
     ),
+    "start-here/parts.md": _PARTS_PAGE,
 }
 
 
@@ -117,7 +149,9 @@ async def test_an_empty_path_reads_the_table_of_contents(system_toolset):
     r = await system_toolset.call(tool_name="wiki_read", ctx=USER, arguments={})
     out = json.loads(r.output)
     assert (out["path"], out["title"], out["kind"]) == ("index", "Platform wiki", "toc")
-    assert set(out.keys()) == {"path", "title", "summary", "kind", "body", "children"}
+    assert set(out.keys()) == {"path", "title", "summary", "kind", "audience", "body", "children"}
+    # The index page sets no audience; the answer defaults to 'user'.
+    assert out["audience"] == "user"
     assert {"path": "start-here", "title": "Start here", "summary": "Read these first."} in out["children"]
     assert all(set(c.keys()) == {"path", "title", "summary"} for c in out["children"])
     # The Contents entries: the section, the reference root and the live map
@@ -145,6 +179,119 @@ async def test_a_missing_page_names_its_siblings(system_toolset):
     body = json.loads(r.output)
     assert r.is_error and body["type"] == "not-found"
     assert "calling-tools" in body["message"]
+
+
+async def test_a_plain_page_read_carries_its_audience(system_toolset):
+    r = await system_toolset.call(
+        tool_name="wiki_read", ctx=USER, arguments={"path": "start-here/parts"},
+    )
+    out = json.loads(r.output)
+    # The page sets audience: admin, and a read with none of the new
+    # arguments adds audience to today's answer and no window fields.
+    assert out["audience"] == "admin"
+    assert set(out.keys()) == {"path", "title", "summary", "kind", "audience", "body", "children"}
+    assert out["body"].startswith("# Parts page")
+
+
+async def test_a_section_reads_from_its_heading_to_the_next_same_or_higher_heading(system_toolset):
+    r = await system_toolset.call(
+        tool_name="wiki_read", ctx=USER, arguments={"path": "start-here/parts#alpha"},
+    )
+    out = json.loads(r.output)
+    # The '### Alpha nested' heading is deeper, so the section keeps it; the
+    # section stops at '## Beta' (the next heading of the same level).
+    assert out["section"] == "alpha"
+    assert out["body"] == "\n".join([
+        "## Alpha", "", "Alpha line one.", "Alpha line two.",
+        "", "### Alpha nested", "", "Nested line.", "",
+    ])
+    assert (out["start_line"], out["end_line"], out["total_lines"]) == (6, 14, 9)
+    assert out["truncated"] is False
+    assert out["audience"] == "admin"
+
+
+async def test_the_last_section_runs_to_the_end_of_the_page(system_toolset):
+    r = await system_toolset.call(
+        tool_name="wiki_read", ctx=USER, arguments={"path": "start-here/parts#beta"},
+    )
+    out = json.loads(r.output)
+    assert out["section"] == "beta"
+    assert out["body"] == f"## Beta\n\nBeta only line.\n{_A_LINE}"
+    assert (out["start_line"], out["end_line"], out["total_lines"]) == (15, 18, 4)
+    assert out["truncated"] is False
+
+
+async def test_offset_and_limit_inside_a_section_count_from_the_section_and_report_page_lines(
+    system_toolset,
+):
+    r = await system_toolset.call(
+        tool_name="wiki_read", ctx=USER,
+        arguments={"path": "start-here/parts#alpha", "offset": 1, "limit": 2},
+    )
+    out = json.loads(r.output)
+    # The window is the section's lines 2-3, reported as page lines 7-8.
+    assert out["body"] == "\nAlpha line one."
+    assert (out["start_line"], out["end_line"], out["total_lines"]) == (7, 8, 9)
+    assert out["truncated"] is True
+
+
+async def test_a_pattern_returns_only_matching_lines_with_page_line_numbers(system_toolset):
+    r = await system_toolset.call(
+        tool_name="wiki_read", ctx=USER,
+        arguments={"path": "start-here/parts#alpha", "pattern": "Alpha line"},
+    )
+    out = json.loads(r.output)
+    assert out["body"] == "Alpha line one.\nAlpha line two."
+    assert out["matches"] == [
+        {"line": 8, "text": "Alpha line one."},
+        {"line": 9, "text": "Alpha line two."},
+    ]
+    assert (out["start_line"], out["end_line"], out["total_lines"]) == (6, 14, 9)
+    assert out["truncated"] is False
+
+
+async def test_an_offset_past_the_end_of_a_section_is_empty_and_not_truncated(system_toolset):
+    r = await system_toolset.call(
+        tool_name="wiki_read", ctx=USER,
+        arguments={"path": "start-here/parts#beta", "offset": 50},
+    )
+    out = json.loads(r.output)
+    assert out["body"] == ""
+    assert out["truncated"] is False
+    # The window's bounds, reported as page lines (the ranged_read meaning).
+    assert (out["start_line"], out["end_line"]) == (65, 64)
+
+
+async def test_an_unknown_anchor_is_a_not_found_that_lists_the_pages_anchors(system_toolset):
+    r = await system_toolset.call(
+        tool_name="wiki_read", ctx=USER, arguments={"path": "start-here/parts#nope"},
+    )
+    body = json.loads(r.output)
+    assert r.is_error and body["type"] == "not-found"
+    assert "nope" in body["message"]
+    for anchor in ("parts-page", "alpha", "alpha-nested", "beta"):
+        assert anchor in body["message"]
+
+
+async def test_an_invalid_pattern_is_a_bad_request(system_toolset):
+    r = await system_toolset.call(
+        tool_name="wiki_read", ctx=USER, arguments={"path": "start-here/parts", "pattern": "("},
+    )
+    body = json.loads(r.output)
+    assert r.is_error and body["type"] == "bad-request"
+
+
+async def test_an_over_budget_pattern_is_a_bad_request(system_toolset, monkeypatch):
+    import primer.common.line_window as line_window
+
+    monkeypatch.setattr(line_window, "RANGED_MATCH_SECONDS", 0.001, raising=False)
+    r = await system_toolset.call(
+        tool_name="wiki_read", ctx=USER,
+        arguments={"path": "start-here/parts", "pattern": r"(a|aa)+$"},
+    )
+    body = json.loads(r.output)
+    assert r.is_error and body["type"] == "bad-request"
+    assert "budget" in body["message"]
 
 
 async def test_wiki_search_finds_a_page_by_a_word_it_holds(system_toolset):
