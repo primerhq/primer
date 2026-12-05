@@ -76,6 +76,14 @@ def test_an_exclusion_applies_to_every_positive_atom():
     assert _most_words_query("alpha beta -gamma") == "alpha AND -gamma OR beta AND -gamma"
 
 
+def test_a_dash_before_a_quoted_phrase_is_one_exclusion_atom():
+    # websearch parses -"two word" as the exclusion of the phrase, so the
+    # dash must stay with the quotes; with no positive atom the original
+    # text stands (the dash-only fallthrough)
+    assert _most_words_query('alpha -"two word"') == 'alpha AND -"two word"'
+    assert _most_words_query('-"two word"') == '-"two word"'
+
+
 def test_an_exclusion_only_query_keeps_the_exclusions():
     # today a dash-only query matches the pages the word is NOT in; that stands
     assert _most_words_query("-gamma") == "-gamma"
