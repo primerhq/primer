@@ -15,6 +15,7 @@ import json
 import httpx
 import pytest
 
+from primer.agent.context_edits import strip_anchor
 from tests._support.default_workspace import default_workspace_id
 from tests._support.mock_llm import Rule
 from tests._support.model_profiles import profile_id_for
@@ -39,7 +40,11 @@ def _results(registry, model: str) -> dict:
             continue
         for message in request.get("messages", []):
             if message.get("role") == "tool":
-                content = message.get("content", "")
+                # The seeded primer agent ships with soft compaction, so every message it
+                # sends - tool results included - opens with its rendered anchor ("[#n] ");
+                # drop it so the envelope parses (the reader is model-agnostic, so an
+                # unanchored agent's content passes through unchanged).
+                content = strip_anchor(message.get("content", ""))
                 try:
                     out[message["tool_call_id"]] = json.loads(content)
                 except json.JSONDecodeError:
