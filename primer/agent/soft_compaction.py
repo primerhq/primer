@@ -253,6 +253,22 @@ class SoftCompactionGuard:
     def after_call(self, usage) -> None:
         return None
 
+    def rebase_on_compaction(self, anchored: "list[AnchoredMessage]") -> None:
+        """The overflow recovery replaced the head (review F3): the turn's history is now the
+        compacted one (the summary and the kept tail), so the view follows it instead of the
+        pre-compaction history it was built from. The turn's already-run rounds stand in the
+        compacted tail under the marker's anchors; the turn's NEW messages continue the stream
+        past the compacted region, and no number the region uses is handed out again."""
+        self._history = anchored
+        self._turn_numbered = []
+        used = [am.anchor for am in anchored if am.anchor is not None]
+        self._turn_counter = max(used, default=-1) + 1
+        self._occupied = frozenset()
+        self._view = None
+        self._last_estimate = None
+        if self._turn_message_count is not None:
+            self._turn_message_count[0] = 0
+
     # ---- ContextEditHandler ------------------------------------------------------
 
     def _require_view(self) -> list[AnchoredMessage]:

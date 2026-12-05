@@ -218,6 +218,10 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         # failed-turn chokepoint that routes through it); ``None`` when the agent has no
         # ``soft_compaction`` or the turn ran no guard.
         self._soft_turn: "_SoftTurn | None" = None
+        # The anchors the most recent compaction marker's kept tail holds in the log's anchor
+        # stream (compaction controls). The overflow recovery reads it to rebase the soft guard
+        # on the compacted history (review F3); ``None`` until a marker with anchors is written.
+        self._last_kept_tail_anchors: list[int] | None = None
 
     @property
     def session(self) -> "AgentSession":
@@ -584,7 +588,9 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
             # The marker supersedes everything written before it, and the turn's queued records name
             # anchors in that superseded region (spec section 4.6): a later marker voids every edit
             # made before it, so the turn's records drop here, not at its commit. The guard's own
-            # view keeps them, so this turn's replay still sends the pre-compaction view edited.
+            # view keeps the edits, and the overflow recovery rebases the guard on this marker's
+            # compacted history (its kept-tail anchors are kept for that rebase, review F3).
+            self._last_kept_tail_anchors = kept_tail_anchors
             if self._soft_turn is not None:
                 self._soft_turn.records.clear()
         return carried
