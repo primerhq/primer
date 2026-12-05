@@ -265,7 +265,12 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         soft = self._soft_turn
         if soft is not None and soft.records and self._event_log is not None:
             # The records' seqs come from the turn's writer, reserved now (each reserve flushes what is
-            # buffered, so the turn's event records all sit ahead of them in the log, in seq order).
+            # buffered, so the turn's event records all sit ahead of them in the log, in seq order). A
+            # steer that completes in the gap between this reserve and the messages lock below lands its
+            # line BEFORE the records' lines but with a HIGHER seq: the anchors stay correct (``s`` is
+            # re-read under the lock), only the seq-versus-position order inverts, so a rewind to a seq
+            # between the two would keep the records and drop the steer that moved them. Pre-existing
+            # shape: the mid-turn marker's own reserve shares the same gap. Noted, behaviour unchanged.
             reserved = [await self._event_log.reserve_seq() for _ in soft.records]
         else:
             reserved = None
