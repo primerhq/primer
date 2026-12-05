@@ -677,9 +677,11 @@ runbook:
   kind: playbook
   does: Red team a work product against its claims
   inputs:
-    - the work product and its claim ledger
+    - the work product (a research finding, an implementation, a test run)
+    - its claim ledger
   outputs:
     - a claim ledger with every claim marked
+    - the rejections, each naming the evidence that would change the verdict
 ---
 Goal
 Verify the claims.
@@ -712,18 +714,43 @@ The candidate list.
 Map it to primer.
 """
 
+CHECKLIST = """\
+---
+title: Checklist
+summary: Check every item of a list.
+order: 3
+runbook:
+  kind: procedure
+  does: Check every item of a list
+  inputs:
+    - the list to check
+  outputs:
+    - the list with every item marked
+  invokes:
+    - runbooks/adversarial-verification
+    - runbooks/skill-harvester
+---
+Steps
+Mark each item.
+"""
+
 RUNBOOKS_BLOCK = """## Runbooks
 
 - [Adversarial verification](runbooks/adversarial-verification) - Red team a work product against its claims
   - kind: playbook
-  - inputs: the work product and its claim ledger
-  - outputs: a claim ledger with every claim marked
+  - inputs: the work product (a research finding, an implementation, a test run); its claim ledger
+  - outputs: a claim ledger with every claim marked; the rejections, each naming the evidence that would change the verdict
 - [Skill harvester](runbooks/skill-harvester) - Find skills and harvest one into primer
   - kind: playbook
   - inputs: a need or a link to a skill
   - outputs: a saved skill document
   - invokes: [Adversarial verification](runbooks/adversarial-verification)
   - parts: [Find skills](runbooks/skill-harvester#find-skills), [Harvest a skill](runbooks/skill-harvester#harvest-a-skill)
+- [Checklist](runbooks/checklist) - Check every item of a list
+  - kind: procedure
+  - inputs: the list to check
+  - outputs: the list with every item marked
+  - invokes: [Adversarial verification](runbooks/adversarial-verification); [Skill harvester](runbooks/skill-harvester)
 
 Runbooks, skills and research that agents make on this install live in per-user collections: yours are `runbooks-<username>`, `skills-<username>` and `research-<username>`. Search them, and the ones other users made public, with the knowledge collection tools.
 """
@@ -738,6 +765,7 @@ def _wiki_with_runbooks(root: Path, *, invokes: str = "runbooks/adversarial-veri
         "runbooks/index.md": _page("Runbooks", "Workflows to follow."),
         "runbooks/adversarial-verification.md": ADVERSARIAL,
         "runbooks/skill-harvester.md": harvester,
+        "runbooks/checklist.md": CHECKLIST,
         "runbooks/other.md": _page("Other", "Not a runbook."),
     })
 
