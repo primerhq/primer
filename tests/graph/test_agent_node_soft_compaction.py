@@ -9,7 +9,10 @@ trigger), and the turn's edits persisted with the turn's messages (and
 carried through a park, so they apply on resume). An agent without the
 setting stays byte-identical (no tools, no anchors, no note, no record;
 the subagent half of that pair lives in
-``tests/agent/test_subagent_soft_compaction.py``).
+``tests/agent/test_subagent_soft_compaction.py``). A session's launch-time
+base prompt (Wiki First W4) leads every node agent's system prompt and the
+soft layer never touches it: unanchored, and byte-identical before and
+after an edit over the whole anchored range.
 """
 
 from __future__ import annotations
@@ -22,6 +25,7 @@ from typing import Any
 import pytest
 
 from primer.agent.context_tools import CTX_TOOL_NAMES
+from primer.agent.context_edits import strip_anchor
 from primer.agent.soft_compaction import SOFT_NOTE_CARRY_ON, SOFT_NOTE_MARKER
 from primer.agent.tool_manager import ToolExecutionManager
 from primer.graph.router import RouterRegistry
@@ -141,6 +145,12 @@ def _ask_user_park(tool_call_id: str, event_key: str):
     return _raise
 
 
+# The session's launch-time base prompt (Wiki First W4): a distinctive,
+# metacharacter-free string, so the node's system render is byte-identical
+# to the text as written.
+BASE_PROMPT = "BASE-PROMPT-SENTINEL-731"
+
+
 async def _build(
     repo,
     llm: _ScriptedLLM,
@@ -150,6 +160,7 @@ async def _build(
     tool_manager_resolver=None,
     graph: Graph | None = None,
     router_registry=None,
+    session_base_prompt: str | None = None,
 ) -> WorkspaceGraphExecutor:
     async def agent_resolver(_agent_id: str) -> Agent:
         return agent or _agent(True)
@@ -171,6 +182,7 @@ async def _build(
         graph_session_id=gsid,
         tool_manager_resolver=tool_manager_resolver,
         router_registry=router_registry,
+        session_base_prompt=session_base_prompt,
     )
 
 
@@ -234,6 +246,79 @@ async def test_node_with_setting_gets_tools_anchors_and_note_without_hard_senten
     assert note_text.startswith(SOFT_NOTE_MARKER) and note_text.endswith(SOFT_NOTE_CARRY_ON), note_text
     assert "Your context is about" in note_text
     assert "Automatic compaction will summarise" not in note_text
+
+
+@pytest.mark.asyncio
+async def test_node_with_base_prompt_keeps_it_unanchored_and_byte_identical_after_an_edit(tmp_path):
+    """The session's launch-time base prompt leads every node agent's system
+    prompt (Wiki First W4): the soft layer leaves it unanchored, so a replace
+    over the whole anchored range cannot touch it. The system message is
+    byte-identical before the edit, on the next call and on the node's next
+    turn (the workspace-session half of this pin lives in
+    ``tests/agent/test_base_prompt_soft_compaction.py``)."""
+    repo = await _make_state_repo(tmp_path)
+    await _seed_history(repo, "gsid-bp-1", "A", [f"fact {i} " + "x" * 1900 for i in range(4)])
+
+    # The node loops once: after its first dispatch the router sends it back,
+    # after the second it goes to the end (a bounded cycle: max_iterations).
+    routes: list[int] = []
+
+    def _loop_router(context, source) -> str:
+        routes.append(context.iteration)
+        return "A" if len(routes) == 1 else "exit"
+
+    registry = RouterRegistry()
+    registry.register("loop", _loop_router)
+    graph = Graph(id="g", description="b->A loop", max_iterations=4, nodes=[
+        _BeginNode(id="begin"),
+        _AgentNodeRef(id="A", agent_id="x"),
+        _EndNode(id="exit", output_template="{{ nodes.A.text }}"),
+    ], edges=[
+        _StaticEdge(from_node="begin", to_node="A"),
+        _ConditionalEdge(from_node="A", router=_CallableRouter(callable_id="loop")),
+    ])
+
+    # Dispatch 1: the node replaces its whole seeded history (every anchor it
+    # was shown) and finishes; dispatch 2: it finishes again.
+    llm = _ScriptedLLM([
+        _ctx_replace_call("c1", 0, 3, "the summary"),
+        _finish("ok"),
+        _finish("again"),
+    ])
+    ex = await _build(
+        repo, llm, "gsid-bp-1", agent=_agent(True), graph=graph,
+        router_registry=registry, session_base_prompt=BASE_PROMPT,
+    )
+    async for _ev in ex.invoke([]):
+        pass
+    assert len(routes) == 2, routes
+
+    p1 = llm.calls[0]["messages"]
+    sys_text = p1[0].parts[0].text
+    # The base prompt leads the node's system message, byte-identical, with
+    # no anchor: the soft layer leaves the system unanchored, so the edit
+    # cannot name it.
+    assert p1[0].role == "system"
+    assert sys_text == BASE_PROMPT + "\n\n" + "Be terse.", sys_text[:80]
+    assert not re.search(r"\[#\d+\]", sys_text)
+
+    # The edit over every anchored message succeeds (the answer rides its own
+    # anchor prefix, the render's; the summary takes #5: the node's own user
+    # input took the turn's first number, #4, before the edit was made)...
+    p2 = llm.calls[1]["messages"]
+    outputs = [p.output for m in p2 for p in m.parts if isinstance(p, ToolResultPart)]
+    assert any(strip_anchor(out).startswith("replaced #0..#3 with #5") for out in outputs), outputs
+    # ...and the next call's system message is the first's, byte-identical.
+    assert p2[0].parts[0].text == sys_text
+
+    # The node's next turn (dispatch 2, the edit replayed from the state):
+    # the summary stands in for the range, and the system still holds the
+    # base prompt, byte-identical.
+    p3 = llm.calls[2]["messages"]
+    assert p3[0].parts[0].text == sys_text
+    assert any(
+        isinstance(p, TextPart) and "the summary" in p.text for m in p3 for p in m.parts
+    )
 
 
 @pytest.mark.asyncio
