@@ -782,11 +782,16 @@ def test_without_runbook_pages_the_index_has_no_runbooks_block(tmp_path):
     assert "## Runbooks" not in build_wiki(_wiki(tmp_path), [DATETIME]).pages["index"].body
 
 
-def test_a_runbook_invoking_a_missing_page_is_refused_naming_both(tmp_path):
-    with pytest.raises(WikiSourceError) as err:
-        build_wiki(_wiki_with_runbooks(tmp_path, invokes="runbooks/missing"), [])
-    message = str(err.value)
-    assert "runbooks/skill-harvester" in message and "runbooks/missing" in message
+def test_a_runbook_invoking_a_missing_page_warns_and_builds_with_the_target_as_plain_text(tmp_path, caplog):
+    # a partial build (the tooling journeys) holds a subset of the pages: a missing target
+    # is a warning, as an unresolved link is, and the build proceeds
+    with caplog.at_level(logging.WARNING, logger="primer.knowledge.wiki.build"):
+        build = build_wiki(_wiki_with_runbooks(tmp_path, invokes="runbooks/missing"), [])
+    assert "wiki: page 'runbooks/skill-harvester' invokes 'runbooks/missing', which is not a wiki page" in [
+        record.message for record in caplog.records
+    ]
+    toc = build.pages["index"].body
+    assert "  - invokes: runbooks/missing\n" in toc
 
 
 def test_a_runbook_invoking_a_page_without_a_block_is_refused_naming_both(tmp_path):

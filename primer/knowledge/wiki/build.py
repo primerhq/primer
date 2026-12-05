@@ -20,7 +20,9 @@ What the build adds to the hand-written pages:
 
 A mistake in the sources raises :class:`~primer.knowledge.wiki.pages.WikiSourceError`.
 A link that goes nowhere is only logged: :func:`unresolved_links` is what a coverage test
-asserts on.
+asserts on. An ``invokes`` target the build does not hold is logged the same way (a partial
+build holds a subset of the pages); a target that exists but is not a runbook still
+refuses the build.
 """
 from __future__ import annotations
 
@@ -210,7 +212,8 @@ def _runbooks_block(source: Mapping[str, WikiPage]) -> list[str]:
     """The index's ``## Runbooks`` lines: one entry per page with a ``runbook:`` block.
 
     Entries stand in ``sibling_key`` order, each the ``page_line`` of its title and
-    ``does`` with its kind, inputs, outputs, invoked runbooks (linked) and parts
+    ``does`` with its kind, inputs, outputs, invoked runbooks (linked; a target the
+    build does not hold stands as plain text) and parts
     (linked to their anchors) beneath it; the block ends with
     :data:`_RUNBOOKS_COLLECTIONS_LINE`. Empty (no block) when no page carries a
     runbook block.
@@ -228,9 +231,13 @@ def _runbooks_block(source: Mapping[str, WikiPage]) -> list[str]:
         if runbook["outputs"]:
             lines.append(f"  - outputs: {'; '.join(runbook['outputs'])}")
         if runbook["invokes"]:
+            # a missing target has no title to link: it stands as plain text, as an unresolved link does
             lines.append(
                 "  - invokes: "
-                + "; ".join(f"[{source[target].title}]({target})" for target in runbook["invokes"])
+                + "; ".join(
+                    f"[{source[target].title}]({target})" if target in source else target
+                    for target in runbook["invokes"]
+                )
             )
         if runbook["parts"]:
             lines.append(
@@ -274,14 +281,18 @@ def _refuse_reserved_paths(source: Mapping[str, WikiPage]) -> None:
                 )
 
 
-def _refuse_bad_invokes(source: Mapping[str, WikiPage]) -> None:
+def _check_invokes(source: Mapping[str, WikiPage]) -> None:
+    """An ``invokes`` target the build does not hold is a warning, as an unresolved link is
+    (a partial build holds a subset of the pages); the shipped wiki is held to complete by a
+    docs test. A target that exists but is not a runbook still refuses the build."""
     for path in sorted(source):
         runbook = source[path].meta.get("runbook")
         if runbook is None:
             continue
         for target in runbook["invokes"]:
             if target not in source:
-                raise WikiSourceError(f"{path}: runbook invokes {target!r}, which is not a wiki page")
+                logger.warning("wiki: page %r invokes %r, which is not a wiki page", path, target)
+                continue
             if source[target].meta.get("runbook") is None:
                 raise WikiSourceError(f"{path}: runbook invokes {target!r}, which has no runbook block")
 
@@ -370,7 +381,7 @@ def build_wiki(
             source_root,
         )
     _refuse_reserved_paths(source)
-    _refuse_bad_invokes(source)
+    _check_invokes(source)
     generated = reference_pages(entries, used_in=_used_in(source))
 
     authored = {path: page for path, page in source.items() if path != TOC_PATH}
