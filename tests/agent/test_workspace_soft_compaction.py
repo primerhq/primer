@@ -26,7 +26,7 @@ import pytest
 
 from primer.agent.compaction import CompactionStrategy
 from primer.model.agent import SoftCompaction
-from primer.model.chat import Done, TextDelta, ToolCallEnd, ToolCallStart, ToolResultPart, TextPart
+from primer.model.chat import Done, Message, TextDelta, ToolCallEnd, ToolCallStart, ToolResultPart, TextPart
 from primer.model.except_ import BadRequestError
 from primer.model.workspace_session import SessionMessageKind, SessionMessageRecord
 from primer.model.yield_ import Yielded, YieldToWorker
@@ -38,6 +38,7 @@ from tests._support.off_golden import (
     append_messages,
     assistant_message,
     joined_log,
+    make_executor,
     make_model,
     open_session,
     run_turn,
@@ -676,22 +677,31 @@ async def test_a_failed_turn_writes_its_rounds_and_its_records_interleaved(
         await backend.aclose()
 
 
-async def test_a_parked_turn_writes_no_record(tmp_path) -> None:
-    """A turn whose messages are never written writes no record (spec section
-    4.6): the queued edit rides the park, and the log is untouched."""
+async def test_a_parked_turn_carries_its_edits_through_the_resume(tmp_path) -> None:
+    """A parked turn is written later, after the resume (spec section 4.6): its queued
+    records and the live numbering they were made under ride the park, so after the resume
+    the edits still apply, the numbers hold, and the records are written with the turn's
+    messages in stream order. A park that is abandoned and never resumed writes nothing."""
     backend, workspace, session = await open_session(tmp_path)
     try:
         await append_messages(workspace, session, *tool_round(0))  # 1, 2: N = 3
 
         def wrap(manager):
             # The real tool manager, except that one call hands the turn back
-            # to the worker (a yielding tool), so the turn parks.
+            # to the worker (a yielding tool), so the turn parks. Attribute
+            # writes (the turn's context-edit handler) go to the inner manager.
             class _Parks:
                 def __init__(self, inner):
                     self._inner = inner
 
                 def __getattr__(self, name):
                     return getattr(self._inner, name)
+
+                def __setattr__(self, name, value):
+                    if name == "_inner":
+                        object.__setattr__(self, name, value)
+                    else:
+                        setattr(self._inner, name, value)
 
                 async def execute(self, call, **kwargs):
                     if call.id == "tc2":
@@ -705,25 +715,33 @@ async def test_a_parked_turn_writes_no_record(tmp_path) -> None:
 
         def fn(n, m, k):
             if n == 1:
+                return _ls_call("ls1")  # the turn's own round: #3, #4
+            if n == 2:
                 return [
                     ToolCallStart(id="tc1", name="ctx__delete", index=0),
-                    ToolCallEnd(id="tc1", arguments={"ids": [1, 2]}, index=0),
+                    ToolCallEnd(id="tc1", arguments={"ids": [3, 4]}, index=0),
                     Done(stop_reason="tool_use", raw_reason="tool_use"),
-                ]
+                ]  # the ctx round: #5, #6
             return [
                 ToolCallStart(id="tc2", name="park", index=0),
                 ToolCallEnd(id="tc2", arguments={}, index=0),
                 Done(stop_reason="tool_use", raw_reason="tool_use"),
-            ]
+            ]  # #7, then the park
 
         llm = FnLLM(fn)
-        with pytest.raises(YieldToWorker):
-            await run_turn(session, llm, wrap_tools=wrap, configure=_configure_soft)
-        # The turn's round was anchored in the prompt (#3 the ctx call, #4 its
-        # result) -- yet nothing of the turn reached the log: no record, no
-        # turn message.
-        assert any(t.startswith("[#3]") for t in _texts(llm.calls[1]))
-        assert any(o.startswith("[#4] ") for o in _result_outputs(llm.calls[1]))
+        executor = make_executor(session, llm, wrap_tools=wrap, configure=_configure_soft)
+        with pytest.raises(YieldToWorker) as excinfo:
+            async for _ in executor.invoke([]):
+                pass
+        # The turn's queued edit and its live numbering ride the park. The park's own call
+        # is never numbered: it parks before the guard numbers it (the park raises on the
+        # call the guard has not seen), and the fold continues the stream for it.
+        state = executor.soft_park_state()
+        assert state is not None
+        assert state["next_anchor"] == 3 and state["numbers"] == [3, 4, 5, 6]
+        assert state["records"][0]["edit"]["anchors"] == [3, 4]
+
+        # An abandoned park writes nothing: the log is still just the seed.
         assert _edits(workspace, session) == []
         kinds: list[str] = []
         for line in joined_log(workspace, session).read_text(encoding="utf-8").splitlines():
@@ -731,6 +749,44 @@ async def test_a_parked_turn_writes_no_record(tmp_path) -> None:
                 obj = json.loads(line)
                 kinds.append(obj.get("kind") or obj.get("role"))
         assert kinds == ["user", "assistant", "tool"], kinds  # the seed, unextended
+
+        # The resume (the worker's own two steps): a fresh executor restores the
+        # parked state, and writes the turn's messages and the queued record in
+        # one commit, interleaved in stream order under the parked numbers.
+        resumed = make_executor(
+            session, FnLLM(lambda n, m, k: text_events("ok")), configure=_configure_soft,
+        )
+        resumed.restore_soft_park_state(state)
+        await resumed.inject_resume_messages(
+            [
+                *excinfo.value.llm_messages,
+                Message(role="tool", parts=[ToolResultPart(id="tc2", output="the yield's answer")]),
+            ],
+        )
+        kinds = []
+        for line in joined_log(workspace, session).read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                obj = json.loads(line)
+                kinds.append(obj.get("kind") or obj.get("role"))
+        assert kinds == [
+            "user", "assistant", "tool",   # 0, 1, 2: instructions + the seed
+            "assistant", "tool",           # 3, 4: the turn's round, hidden by the record
+            "history_edit",                # the parked delete record, beside them
+            "assistant", "tool", "assistant", "tool",  # 5, 6, 7, 8: the ctx round, the park, its answer
+        ], kinds
+        (delete,) = _edits(workspace, session)
+        assert delete["payload"]["op"] == "delete" and delete["payload"]["anchors"] == [3, 4]
+
+        # The next turn's first call hides the round and shows every other message
+        # with the number it had.
+        llm2 = FnLLM(lambda n, m, k: text_events("ok"))
+        await run_turn(session, llm2, configure=_configure_soft)
+        first = _texts(llm2.calls[0])
+        assert not any("[#3]" in t or "[#4]" in t for t in first)
+        assert "[#5]" in first and "[#7]" in first
+        outputs = _result_outputs(llm2.calls[0])
+        assert any(o.startswith("[#8] ") for o in outputs), outputs
+        assert not any(o.startswith("[#3] ") or o.startswith("[#4] ") for o in outputs)
     finally:
         await session.aclose()
         await backend.aclose()

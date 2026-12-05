@@ -493,6 +493,12 @@ async def inject_resume_and_continue(
 
     rehydrated_assistant = [Message.model_validate(m) for m in parked.llm_messages]
     tool_result_msg = Message(role="tool", parts=answers)
+    # The parked turn's queued soft-compaction edits and live numbering (compaction controls,
+    # review P1): this executor is fresh, so they come back to it before its commit interleaves
+    # the records with the turn's messages. Absent on a park written before the field existed.
+    restore = getattr(executor, "restore_soft_park_state", None)
+    if callable(restore):
+        restore(getattr(parked, "soft_state", None))
     try:
         await executor.inject_resume_messages(
             [*rehydrated_assistant, tool_result_msg],
@@ -850,6 +856,8 @@ def repark_continuation(pool: "WorkerPool", session, parked, outcome):
         frames=list(outcome.frames),
         # The session still waits on the same call of its round: the round around it is unchanged (ticket 01a15327).
         **_carried_round(parked),
+        # The turn's queued soft-compaction edits are still unwritten (review P1): the re-park carries them.
+        soft_state=getattr(parked, "soft_state", None),
     )
     return ReleaseOutcome(
         success=True,
@@ -907,6 +915,8 @@ def repark_resumed_yield_outcome(pool: "WorkerPool", session, parked, yld):
         binding_epoch=parked.binding_epoch,
         # The same call of the round still waits (now for its own event): the round around it is unchanged (ticket 01a15327).
         **_carried_round(parked),
+        # The turn's queued soft-compaction edits are still unwritten (review P1): the re-park carries them.
+        soft_state=getattr(parked, "soft_state", None),
     )
     return ReleaseOutcome(
         success=True,
@@ -974,6 +984,8 @@ def repark_parked_round(pool: "WorkerPool", session, parked, paused):
         client_tools_attached=bool(getattr(parked, "client_tools_attached", False)),
         **parked_round.stored_fields(),
         remaining_scoped_call_ids={call.id: scoped_ids[call.id] for call in parked_round.remaining if call.id in scoped_ids},
+        # The turn's queued soft-compaction edits are still unwritten (review P1): the re-park carries them.
+        soft_state=getattr(parked, "soft_state", None),
     )
     return ReleaseOutcome(
         success=True,

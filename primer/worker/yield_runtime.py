@@ -168,6 +168,14 @@ class ParkedState:
     completed_results: list[dict[str, Any]] | None = None
     remaining_calls: list[dict[str, Any]] | None = None
     remaining_scoped_call_ids: dict[str, str] | None = None
+    # Compaction controls (review P1): the parked turn's soft-compaction state -- its queued context
+    # edits (each the stored edit dict, its placement number, and the guard's measured figures) and
+    # the live numbering the turn's messages held when the park split them from the guard. The
+    # resume's fresh executor restores them so its commit writes the records interleaved with the
+    # turn's messages and the next turn reproduces the guard's numbering. ``None`` for a park whose
+    # turn queued no edit, and for a blob written before the field existed: the resume writes the
+    # turn's messages alone, as before. Optional, so no schema-version bump.
+    soft_state: dict[str, Any] | None = None
 
     def to_jsonable(self) -> dict[str, Any]:
         """Render to a JSON-safe dict for persistence in sessions.data."""
@@ -206,6 +214,9 @@ class ParkedState:
                 dict(self.remaining_scoped_call_ids)
                 if self.remaining_scoped_call_ids is not None
                 else None
+            ),
+            "soft_state": (
+                dict(self.soft_state) if self.soft_state is not None else None
             ),
         }
 
@@ -301,6 +312,10 @@ class ParkedState:
             completed_results=_list_or_none(data.get("completed_results")),
             remaining_calls=_list_or_none(data.get("remaining_calls")),
             remaining_scoped_call_ids=_dict_or_none(data.get("remaining_scoped_call_ids")),
+            # Absent in a blob written before the state was carried (compaction controls, review
+            # P1), and for a park whose turn queued no edit: None, the resume writes the turn's
+            # messages alone. A value of the wrong type (a damaged blob) is None too.
+            soft_state=_dict_or_none(data.get("soft_state")),
         )
 
 
@@ -409,6 +424,11 @@ class ToolWaitParkedState:
     # (chat/workspace surface, or a graph park with no prior mints) skips
     # seeding, same as the classic field's own default.
     node_tool_call_seq: dict[str, int] | None = None
+    # Compaction controls (review P1): mirrors ParkedState.soft_state exactly -- the parked
+    # turn's queued context edits and live numbering, restored by the resume before its commit
+    # writes the records interleaved with the turn's messages. ``None`` for a park whose turn
+    # queued no edit, and for a blob written before the field existed.
+    soft_state: dict[str, Any] | None = None
 
     def to_jsonable(self) -> dict[str, Any]:
         return {
@@ -426,6 +446,9 @@ class ToolWaitParkedState:
             "node_tool_call_seq": (
                 dict(self.node_tool_call_seq)
                 if self.node_tool_call_seq is not None else None
+            ),
+            "soft_state": (
+                dict(self.soft_state) if self.soft_state is not None else None
             ),
         }
 
@@ -455,6 +478,9 @@ class ToolWaitParkedState:
                 dict(data["node_tool_call_seq"])
                 if data.get("node_tool_call_seq") is not None else None
             ),
+            # Absent in a blob written before the state was carried (compaction controls, review
+            # P1): None, the resume writes the turn's messages alone.
+            soft_state=_dict_or_none(data.get("soft_state")),
         )
 
 
