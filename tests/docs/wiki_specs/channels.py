@@ -16,7 +16,7 @@ SPECS = (
              audience="admin",
              tools=scoped("system", "list_channel_providers get_channel_provider create_channel_provider update_channel_provider delete_channel_provider find_channel_providers"),
              related=("channels/channels", "not-agent-callable")),
-    PageSpec("channels/channels", "Channels",
+    PageSpec("channels/channels", "Channel rooms",
              "A channel is one room on a provider. Create and change channels, and let a room start sessions.",
              "feature", 2,
              tools=scoped("system", "list_channels get_channel create_channel update_channel delete_channel find_channels"),

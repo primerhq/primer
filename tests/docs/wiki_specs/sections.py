@@ -53,7 +53,7 @@ SPECS = (
              "Search the web, fetch pages, make HTTP requests and download files.",
              "section", 140),
     PageSpec("utilities", "Utilities",
-             "Small helpers: time, ids, hashes, math, sleeping, watching files and reading office documents.",
+             "Small helpers: time, ids, hashes, math, sleeping, and watching files.",
              "section", 150),
     PageSpec("not-agent-callable", "Human and deployment boundaries",
              "Human sign-in, decisions, secrets and deployment steps that a discovered operation does not replace.",
