@@ -2,9 +2,10 @@
 
 One page per ``.md`` file under ``docs/wiki/``. A page opens with a YAML
 frontmatter block between two ``---`` lines (``title`` and ``summary`` are
-required, ``audience``, ``tools``, ``related`` and ``order`` are optional, any
-other key is an error). The body must not open with a ``# `` heading: the build
-renders ``# <title>`` from the frontmatter.
+required, ``audience``, ``tools``, ``related``, ``order`` and the ``runbook:``
+block of a runbook page are optional, any other key is an error). The body
+must not open with a ``# `` heading: the build renders ``# <title>`` from the
+frontmatter.
 
 Every problem raises :class:`WikiSourceError`, whose message names the file and
 the rule it broke, so the boot can log it and keep the stored wiki.
@@ -21,6 +22,7 @@ import yaml
 
 import primer
 from primer.knowledge.tree import STRICT_SLUG_RE
+from primer.knowledge.wiki.anchors import page_anchors
 
 WIKI_DIR_ENV = "PRIMER_WIKI_DIR"
 
@@ -44,9 +46,13 @@ SUMMARY_MAX = 160
 PageKind = Literal["toc", "section", "guide", "reference", "live"]
 
 _BOM = chr(0xFEFF)  # some editors start a UTF-8 file with a byte order mark
-_FRONTMATTER_KEYS = ("title", "summary", "audience", "tools", "related", "order")
+_FRONTMATTER_KEYS = ("title", "summary", "audience", "tools", "related", "order", "runbook")
 _AUDIENCES = ("user", "admin")
 _HEADING_RE = re.compile(r"#(?:[ \t]|$)")
+_RUNBOOK_KEYS = ("kind", "does", "inputs", "outputs", "invokes", "parts")
+_RUNBOOK_KINDS = ("procedure", "playbook")
+_DOES_MAX = 160
+"""The longest one-line description a runbook may declare."""
 
 
 class WikiSourceError(ValueError):
@@ -135,6 +141,68 @@ def _string_list(value: Any, key: str, what: str, label: str) -> list[str]:
     return [item.strip() for item in value]
 
 
+def _validate_runbook_parts(value: Any, body: str, label: str) -> list[dict[str, str]]:
+    """The ``parts`` of a runbook block: each a ``title`` plus the ``anchor`` of a heading it names."""
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise WikiSourceError(f"{label} (runbook): parts must be a list")
+    available = [anchor for anchor, _level, _line in page_anchors(body)]
+    parts: list[dict[str, str]] = []
+    for index, part in enumerate(value):
+        where = f"{label}: runbook.parts[{index}]"
+        if not isinstance(part, dict) or set(part) != {"title", "anchor"}:
+            raise WikiSourceError(f"{where} must be a mapping with the keys 'title' and 'anchor'")
+        title, anchor = part["title"], part["anchor"]
+        if not isinstance(title, str) or not title.strip() or not isinstance(anchor, str) or not anchor.strip():
+            raise WikiSourceError(f"{where} needs a one-line string title and anchor")
+        if anchor not in available:
+            raise WikiSourceError(
+                f"{where} anchor {anchor!r} is not a heading of the body (available: {', '.join(available)})"
+            )
+        parts.append({"title": title.strip(), "anchor": anchor})
+    return parts
+
+
+def _validate_runbook(value: Any, body: str, label: str) -> dict[str, Any]:
+    """The ``runbook:`` frontmatter block of a runbook page, validated.
+
+    ``kind``, ``does``, ``inputs`` and ``outputs`` are required; ``invokes`` and
+    ``parts`` default to empty. A part's anchor must name a heading of the page's
+    own body (:func:`primer.knowledge.wiki.anchors.page_anchors`); a target of
+    ``invokes`` must name another runbook (the build checks that: the parser sees
+    one page at a time).
+    """
+    if not isinstance(value, dict):
+        raise WikiSourceError(f"{label}: runbook: must be a mapping of keys to values")
+    unknown = [key for key in value if key not in _RUNBOOK_KEYS]
+    if unknown:
+        raise WikiSourceError(
+            f"{label}: unknown key {unknown[0]!r} in runbook: (allowed: {', '.join(_RUNBOOK_KEYS)})"
+        )
+    kind = value.get("kind")
+    if kind not in _RUNBOOK_KINDS:
+        raise WikiSourceError(f"{label}: runbook.kind must be 'procedure' or 'playbook' (got {kind!r})")
+    does = value.get("does")
+    if not isinstance(does, str) or not does.strip() or "\n" in does:
+        raise WikiSourceError(f"{label}: runbook.does must be a one-line string")
+    does = does.strip()
+    if len(does) > _DOES_MAX:
+        raise WikiSourceError(f"{label}: runbook.does must be at most {_DOES_MAX} characters (it has {len(does)})")
+    runbook_label = f"{label} (runbook)"
+    return {
+        "kind": kind,
+        "does": does,
+        "inputs": _string_list(value.get("inputs"), "inputs", "runner inputs", runbook_label),
+        "outputs": _string_list(value.get("outputs"), "outputs", "what exists when it is done", runbook_label),
+        "invokes": (
+            _string_list(value.get("invokes"), "invokes", "runbook paths", runbook_label)
+            if value.get("invokes") is not None else []
+        ),
+        "parts": _validate_runbook_parts(value.get("parts"), body, label),
+    }
+
+
 def parse_page_source(
     text: str, *, path: str, kind: PageKind = "guide", source: str | None = None,
 ) -> WikiPage:
@@ -185,8 +253,11 @@ def parse_page_source(
             f"{label}: the body must not start with a '# ' heading; "
             f"the build renders '# {title}' from the frontmatter title"
         )
+    rendered = f"# {title}\n\n{body}\n"
+    if data.get("runbook") is not None:
+        meta["runbook"] = _validate_runbook(data["runbook"], rendered, label)
     return WikiPage(
-        path=path, title=title, summary=summary, body=f"# {title}\n\n{body}\n", kind=kind, meta=meta,
+        path=path, title=title, summary=summary, body=rendered, kind=kind, meta=meta,
     )
 
 

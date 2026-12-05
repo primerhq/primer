@@ -663,3 +663,106 @@ def test_a_wiki_over_every_built_in_tool_has_no_unresolved_link_and_a_stable_has
     for entry in linked:
         body = build.pages[f"reference/tools/{entry.toolset_id}/{entry.tool.id}"].body
         assert body.endswith("## Used in\n\n- [agents/tools](agents/tools)\n")
+
+
+# ---- the runbooks block -------------------------------------------------------------
+
+
+ADVERSARIAL = """\
+---
+title: Adversarial verification
+summary: Red team a work product against its claims.
+order: 1
+runbook:
+  kind: playbook
+  does: Red team a work product against its claims
+  inputs:
+    - the work product and its claim ledger
+  outputs:
+    - a claim ledger with every claim marked
+---
+Goal
+Verify the claims.
+"""
+
+HARVESTER = """\
+---
+title: Skill harvester
+summary: Find skills and harvest one into primer.
+order: 2
+runbook:
+  kind: playbook
+  does: Find skills and harvest one into primer
+  inputs:
+    - a need or a link to a skill
+  outputs:
+    - a saved skill document
+  invokes:
+    - runbooks/adversarial-verification
+  parts:
+    - title: Find skills
+      anchor: find-skills
+    - title: Harvest a skill
+      anchor: harvest-a-skill
+---
+## Find skills
+The candidate list.
+
+## Harvest a skill
+Map it to primer.
+"""
+
+RUNBOOKS_BLOCK = """## Runbooks
+
+- [Adversarial verification](runbooks/adversarial-verification) - Red team a work product against its claims
+  - kind: playbook
+  - inputs: the work product and its claim ledger
+  - outputs: a claim ledger with every claim marked
+- [Skill harvester](runbooks/skill-harvester) - Find skills and harvest one into primer
+  - kind: playbook
+  - inputs: a need or a link to a skill
+  - outputs: a saved skill document
+  - invokes: [Adversarial verification](runbooks/adversarial-verification)
+  - parts: [Find skills](runbooks/skill-harvester#find-skills), [Harvest a skill](runbooks/skill-harvester#harvest-a-skill)
+
+Agent-made work lives in per-user collections - yours are `runbooks-<username>`, `skills-<username>` and `research-<username>`; read those and any other user's made public with the knowledge collection tools.
+"""
+
+
+def _wiki_with_runbooks(root: Path, *, invokes: str = "runbooks/adversarial-verification") -> Path:
+    _wiki(root)
+    harvester = HARVESTER
+    if invokes != "runbooks/adversarial-verification":
+        harvester = harvester.replace("    - runbooks/adversarial-verification", f"    - {invokes}")
+    return _tree(root, {
+        "runbooks/index.md": _page("Runbooks", "Workflows to follow."),
+        "runbooks/adversarial-verification.md": ADVERSARIAL,
+        "runbooks/skill-harvester.md": harvester,
+        "runbooks/other.md": _page("Other", "Not a runbook."),
+    })
+
+
+def test_the_index_gets_a_runbooks_block_between_intro_and_contents(tmp_path):
+    toc = build_wiki(_wiki_with_runbooks(tmp_path), [DATETIME]).pages["index"].body
+    start = toc.index("## Runbooks")
+    stop = toc.index("\n## Contents")
+    assert toc[start:stop] == RUNBOOKS_BLOCK
+    assert toc[:start].rstrip().endswith("Start with start-here.")
+
+
+def test_without_runbook_pages_the_index_has_no_runbooks_block(tmp_path):
+    assert "## Runbooks" not in build_wiki(_wiki(tmp_path), [DATETIME]).pages["index"].body
+
+
+def test_a_runbook_invoking_a_missing_page_is_refused_naming_both(tmp_path):
+    with pytest.raises(WikiSourceError) as err:
+        build_wiki(_wiki_with_runbooks(tmp_path, invokes="runbooks/missing"), [])
+    message = str(err.value)
+    assert "runbooks/skill-harvester" in message and "runbooks/missing" in message
+
+
+def test_a_runbook_invoking_a_page_without_a_block_is_refused_naming_both(tmp_path):
+    with pytest.raises(WikiSourceError) as err:
+        build_wiki(_wiki_with_runbooks(tmp_path, invokes="runbooks/other"), [])
+    message = str(err.value)
+    assert "runbooks/skill-harvester" in message and "runbooks/other" in message
