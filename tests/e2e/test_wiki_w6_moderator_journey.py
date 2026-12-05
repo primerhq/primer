@@ -139,9 +139,13 @@ async def test_primer_moderates_then_rereads_bookkeeper_state(client: httpx.Asyn
     })
     assert response.status_code in (200, 201), response.text
     for role, model in models.items():
+        # The seeded primer agent ships with soft compaction at 0.8: this journey's tool
+        # results would cross 80% of 32000, where the runtime appends its note as the last
+        # user message, which this journey's when_last_user_contains rules do not script.
+        # The other roles carry no soft compaction and keep 32000.
         response = await client.post("/v1/model_profiles", json={
             "id": profiles[role], "description": "W6 scripted profile", "provider_id": provider,
-            "model_name": model, "context_length": 32000,
+            "model_name": model, "context_length": 64000 if role == "primer" else 32000,
         })
         assert response.status_code in (200, 201), response.text
     seeded = await client.post("/v1/setup/seed")
