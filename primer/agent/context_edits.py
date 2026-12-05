@@ -2,11 +2,11 @@
 
 An anchored view is a sequence of :class:`AnchoredMessage`: each stored
 message carries the stable number (anchor) it holds in the history's
-anchor stream, and the current turn's not-yet-written messages carry
-``None`` and so cannot be named. The two runtime tools (``ctx__delete``
-and ``ctx__replace``) and replay all reduce to :func:`plan_delete`,
-:func:`plan_replace` and :func:`apply_edits` on such a view, so the
-rules live here once, with no store, provider or I/O.
+anchor stream, and the current turn's messages carry theirs too, from the
+first call they appear in, continuing the stream. The two runtime tools
+(``ctx__delete`` and ``ctx__replace``) and replay all reduce to
+:func:`plan_delete`, :func:`plan_replace` and :func:`apply_edits` on such
+a view, so the rules live here once, with no store, provider or I/O.
 
 Blocks stay whole: an assistant message with tool calls and the tool
 messages that answer those calls are one unit; edits name whole blocks
@@ -49,9 +49,13 @@ class AnchoredMessage:
     """One message of a view.
 
     ``anchor`` is its number in the history's anchor stream (the order
-    entries were added: the messages and the replace summaries); ``None``
-    marks the current turn's messages, which are not yet written and
-    cannot be named.
+    entries were added: the messages and the replace summaries). The
+    current turn's messages are anchored too, from the first call they
+    appear in, continuing the stream (the guard numbers them from the
+    stream's next number); ``None`` marks the few messages a view holds
+    that the writer did not number (the marker's synthetic tail when the
+    fold had to give it a placeholder, a message the history changed
+    under the turn), which render as is and cannot be named.
     """
 
     anchor: int | None
@@ -336,9 +340,10 @@ def largest(view: Sequence[AnchoredMessage], k: int = 10) -> list[tuple[int, int
     """The up-to-``k`` largest anchored messages of the view: ``(anchor, estimated_tokens, label)``, largest first.
 
     Ties keep view order. ``label`` is ``"text"``, ``"call <tool
-    name>"``, ``"result <tool name>"`` or ``"summary"``; current-turn
-    messages take no part. Token estimates come from
-    ``count_tokens_char_fallback``, the estimator the hard trigger uses.
+    name>"``, ``"result <tool name>"`` or ``"summary"``; the current
+    turn's messages are in too, since they are anchored. Token estimates
+    come from ``count_tokens_char_fallback``, the estimator the hard
+    trigger uses.
     """
     entries: list[tuple[int, int, str]] = []
     for i, am in enumerate(view):

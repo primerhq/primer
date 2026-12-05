@@ -128,7 +128,8 @@ def _guard_with_history(history=None) -> SoftCompactionGuard:
     history = history if history is not None else _block_history()
     edits: list = []
 
-    async def persist(edit, tokens_before, tokens_after):
+    async def persist(edit, tokens_before, tokens_after, placed_at):
+        del placed_at
         edits.append(edit)
         return edit
 
@@ -140,6 +141,7 @@ def _guard_with_history(history=None) -> SoftCompactionGuard:
         edits=edits,
         persist=persist,
         hard_pct=80,
+        next_anchor=len(history),
     )
     return guard
 

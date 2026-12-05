@@ -5,12 +5,14 @@ For an agent with ``soft_compaction`` on, the executors install
 and/or alongside a ``ReplayGuard`` through :func:`compose_guards`) and set
 the turn's tool manager's ``context_edit_handler`` to it. Before every model
 call the guard rebuilds the anchored view of the history (system messages
-unanchored, the history with its anchors, the current turn ``None``), applies
-the recorded edits, renders the anchors, estimates the outgoing prompt with
-the hard trigger's own estimators, and appends the warning note while the
-estimate is at or above the agent's soft trigger and below the hard trigger.
-The anchors and the two tool definitions ride on EVERY call; only the note
-comes and goes, and nothing it adds is stored.
+unanchored, the persisted history with its anchors, and the current turn's
+messages anchored too, from the first call they appear in, continuing the
+stream from ``next_anchor``), applies the recorded edits, renders the
+anchors, estimates the outgoing prompt with the hard trigger's own
+estimators, and appends the warning note while the estimate is at or above
+the agent's soft trigger and below the hard trigger. The anchors and the two
+tool definitions ride on EVERY call; only the note comes and goes, and
+nothing it adds is stored.
 
 The guard also answers the ``ctx__delete`` and ``ctx__replace`` calls through
 its :class:`ContextEditHandler` face: a successful plan is persisted through
@@ -107,6 +109,16 @@ class SoftCompactionGuard:
     executor's ``persist`` callback. The guard keeps the turn's recorded
     edits in the list it was given (a successful edit appends the persisted
     one) and answers the ``ctx__`` tools against its newest view.
+
+    ``next_anchor`` is the anchor stream's next number at the turn's start
+    (the length of the stream the anchored history holds): the current
+    turn's messages are anchored too, from the first call they appear in
+    (spec section 4.3), continuing the stream -- the turn's first new
+    message is #next_anchor, the next #next_anchor+1, and a replace summary
+    made during the turn takes the next number when it is made, so later
+    messages continue after it. A number, once shown, never changes within
+    the turn: the loop only appends to the prompt, so the turn's messages
+    keep their identity across calls and the guard numbers the new tail.
     """
 
     def __init__(
@@ -117,8 +129,11 @@ class SoftCompactionGuard:
         system_count: int,
         history: list[AnchoredMessage],
         edits: list[HistoryEdit],
-        persist: Callable[[HistoryEdit, int, int], Awaitable[HistoryEdit]],
+        persist: Callable[..., Awaitable[HistoryEdit]],
         hard_pct: int | None,
+        next_anchor: int,
+        turn_message_count: list[int] | None = None,
+        occupied: frozenset[int] = frozenset(),
     ) -> None:
         if agent.soft_compaction is None:
             raise ValueError("SoftCompactionGuard needs an agent with soft_compaction set")
@@ -138,6 +153,29 @@ class SoftCompactionGuard:
         self._last_estimate: int | None = None
         self._last_system: list[Message] = []
         self._last_tools: list[Tool] = []
+        # The current turn's numbered messages (in order, including ones an
+        # edit has hidden from the view: they stay in the raw prompt) and the
+        # next number to assign (a replace summary made this turn takes one
+        # too, at the moment it is made).
+        self._turn_numbered: list[AnchoredMessage] = []
+        self._turn_counter = next_anchor
+        # Stream slots the stored edits stand up OUTSIDE the anchored region
+        # (a run that parked: the turn's own messages the summary counted when
+        # it was made were not persisted, so the summary's slot sits past the
+        # region the resume's guard is built from). The counter jumps over
+        # them, so the resume's numbers are the ones the parked turn showed
+        # (spec section 4.8).
+        self._occupied: frozenset[int] = frozenset(occupied)
+        # Runs (build_soft_turn) pass a shared cell to read the turn's
+        # message count when they fill a replace's ``after_messages``.
+        self._turn_message_count = turn_message_count
+
+    def _next_number(self) -> int:
+        """The stream's next free number: past the region's length and past
+        every slot a stored summary occupies outside the region."""
+        while self._turn_counter in self._occupied:
+            self._turn_counter += 1
+        return self._turn_counter
 
     # ---- PromptGuard -----------------------------------------------------------
 
@@ -152,13 +190,35 @@ class SoftCompactionGuard:
             + CompactionStrategy.estimate_fixed_overhead(system, tools)
         )
 
+    def _number_turn(self, rest: list[Message]) -> None:
+        """Give the current turn's messages their numbers (spec section 4.3).
+
+        The loop only appends to the prompt, so the messages already numbered
+        are a prefix of ``rest`` and keep their numbers; each message in the
+        new tail takes the next free number. A replace summary made this turn
+        took a number at the moment it was made, so the tail continues after it.
+        """
+        for m in rest[len(self._turn_numbered) :]:
+            num = self._next_number()
+            self._turn_numbered.append(AnchoredMessage(num, m))
+            self._turn_counter = num + 1
+        if self._turn_message_count is not None:
+            self._turn_message_count[0] = len(self._turn_numbered)
+
+    @property
+    def turn_message_numbers(self) -> list[int]:
+        """The numbers the current turn's messages take in the anchor stream, in order (the writer that
+        interleaves the turn's edit records with its messages reads them, spec section 4.6)."""
+        return [am.anchor for am in self._turn_numbered]
+
     async def before_call(self, prompt: list[Message], *, tools: list[Tool]) -> list[Message]:
         sc = self._system_count
         system = prompt[:sc]
         rest = prompt[sc + len(self._history) :]
+        self._number_turn(rest)
         view: list[AnchoredMessage] = [AnchoredMessage(None, m) for m in system]
         view.extend(self._history)
-        view.extend(AnchoredMessage(None, m) for m in rest)
+        view.extend(self._turn_numbered)
         self._view = apply_edits(view, self._edits)
         rendered = render_anchors(self._view)
         estimate = self._estimate(rendered[sc:], system, tools)
@@ -207,14 +267,25 @@ class SoftCompactionGuard:
         what the next call's prompt will weigh (without the note).
 
         The persist callback receives the measured figures -- the last
-        estimate and the one the plan would leave -- so the record it stores
-        carries them as the session's history-edited event. A replace's summary
-        is not anchored yet (the store fills ``summary_anchor`` from the log),
-        so the after figure misses its few anchor-prefix tokens."""
+        estimate and the one the plan would leave -- and the number the edit
+        takes in the turn's stream at the moment it is made (a replace's
+        summary anchor; a delete's record position, where its line sits in the
+        turn's commit), so the record it stores carries them. For a session the
+        writer holds the record until the turn's messages are written (spec
+        section 4.6); for a run it fills the run fields. The next free number a
+        replace consumes is spent here, so the turn's later messages continue
+        after the summary."""
         before = self._last_estimate or 0
         rendered = render_anchors(apply_edits(self._view, [plan]))
         after = self._estimate(rendered[self._system_count :], rendered[: self._system_count], self._last_tools)
-        saved = await self._persist(plan, before, after)
+        # A replace stands a summary up: it takes the next FREE number (a
+        # stored summary outside the region holds a slot the counter has to
+        # jump over, spec section 4.8); a delete takes no slot of its own, so
+        # its record position is the counter as it stands.
+        placed_at = self._next_number() if plan.op == "replace" else self._turn_counter
+        saved = await self._persist(plan, before, after, placed_at)
+        if saved.op == "replace":
+            self._turn_counter = placed_at + 1
         self._edits.append(saved)
         compaction_soft_edits_total.labels(op=saved.op).inc()
         self._view = apply_edits(self._view, [saved])
@@ -323,48 +394,74 @@ def build_soft_turn(
     the live edits list.
 
     ``anchored`` is the anchored region at turn start - the history ALREADY
-    persisted before the turn (the current turn's messages are not written
-    yet, so they take no anchor, spec section 4.3). ``turn_edits`` starts as
-    the run's stored edits; the guard appends the turn's own (it appends
-    whatever ``persist`` returns), so ``turn_edits[len(stored_edits):]``
-    are the new ones to save with the turn (or to hand to the next park).
-    ``persist`` fills the run fields the store leaves to it: ``after_messages``
-    is the anchored region's size at turn start, and a replace's
-    ``summary_anchor`` counts the earlier summaries before or at the same
-    position, creation order (the turn's own, through the live list). The
-    callback takes the guard's measured ``tokens_before`` / ``tokens_after``
-    for the event's figures, the way the session's ``session.history_edited``
-    record carries its. Every edit emits the run's ``run.history_edited``
-    event with its op, count and those token figures. A run turn has no
-    automatic compaction, so the note leaves the hard-trigger sentence out
-    (``hard_pct=None``).
+    persisted before the turn. The current turn's messages are anchored too,
+    from the first call they appear in, continuing the stream (spec section
+    4.3); a run has no other writer, so the numbers are final. The stream the
+    guard continues holds the region's slots plus the stored summaries that
+    sit at or inside the region (one after its ``after_messages``-th message
+    occupies a slot the region's anchor stream already counts when that
+    number is at or below the region's size). A stored summary PAST the
+    region -- one made when the turn's own messages were counted, as when a
+    parked node's resume re-renders its input -- stands up a slot the turn's
+    numbers jump over, so they are the same after a park and resume (spec
+    section 4.8). ``turn_edits`` starts as the run's stored edits; the guard
+    appends the turn's own (it appends whatever ``persist`` returns), so
+    ``turn_edits[len(stored_edits):]`` are the new ones to save with the
+    turn (or to hand to the next park). ``persist`` fills the run fields the
+    store leaves to it: a replace's ``summary_anchor`` is the guard's number
+    (the turn's next number at the moment it is made), and ``after_messages``
+    is the number of the run's messages before the summary when it was made
+    (the region plus the turn's messages so far), so ``anchor_stream`` over
+    the saved prompt and edits gives back every number the turn showed, after
+    a park and resume too. The callback takes the guard's measured
+    ``tokens_before`` / ``tokens_after`` for the event's figures, the way the
+    session's ``session.history_edited`` record carries its. Every edit emits
+    the run's ``run.history_edited`` event with its op, count and those token
+    figures. A run turn has no automatic compaction, so the note leaves the
+    hard-trigger sentence out (``hard_pct=None``).
     """
     turn_edits: list[HistoryEdit] = [edit_from_dict(d) for d in stored_edits]
+    # The stream the guard continues: the region's slots plus the stored
+    # summaries at or inside the region. A stored summary past it (a parked
+    # turn's own messages are not the region's) is a slot to jump over.
+    n = len(anchored)
+    next_anchor = n + sum(
+        1
+        for d in stored_edits
+        if d.get("op") == "replace" and d.get("after_messages") is not None and d["after_messages"] <= n
+    )
+    occupied = frozenset(
+        d["summary_anchor"]
+        for d in stored_edits
+        if (
+            d.get("op") == "replace"
+            and d.get("after_messages") is not None
+            and d["after_messages"] > n
+            and isinstance(d.get("summary_anchor"), int)
+            and not isinstance(d.get("summary_anchor"), bool)
+        )
+    )
+    # The guard updates this cell with the turn's numbered-message count;
+    # ``persist`` reads it to fill a replace's ``after_messages``.
+    turn_messages_count = [0]
 
     async def persist(
-        plan: HistoryEdit, tokens_before: int, tokens_after: int
+        plan: HistoryEdit, tokens_before: int, tokens_after: int, placed_at: int
     ) -> HistoryEdit:
-        k = len(anchored)
+        # The run's messages before the summary when it was made: the region
+        # plus the turn's own messages numbered so far.
+        after_messages = len(anchored) + turn_messages_count[0]
         if plan.op == "replace":
-            positions = [
-                e.after_messages
-                for e in turn_edits
-                if e.op == "replace" and e.after_messages is not None
-            ]
             saved = HistoryEdit(
                 op="replace",
                 anchors=plan.anchors,
                 text=plan.text,
-                summary_anchor=(
-                    k
-                    + sum(1 for q in positions if q < k)
-                    + sum(1 for q in positions if q == k)
-                ),
-                after_messages=k,
+                summary_anchor=placed_at,
+                after_messages=after_messages,
             )
         else:
             saved = HistoryEdit(
-                op="delete", anchors=plan.anchors, text=None, after_messages=k
+                op="delete", anchors=plan.anchors, text=None, after_messages=after_messages
             )
         if recorder is not None:
             await recorder.emit(
@@ -390,6 +487,11 @@ def build_soft_turn(
         edits=turn_edits,
         persist=persist,
         hard_pct=None,  # a run has no automatic compaction
+        next_anchor=next_anchor,
+        # The guard reports the turn's numbered-message count here so
+        # ``persist`` can fill an edit's ``after_messages`` (the run's
+        # messages before it when it was made).
+        turn_message_count=turn_messages_count,
     )
     # The guard is the run's PromptGuard (the capture guard that once stood
     # in for its token figures is gone: the guard hands its figures into
