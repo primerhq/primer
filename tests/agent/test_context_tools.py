@@ -20,7 +20,8 @@ from primer.agent.approval import ApprovalResolver
 
 
 DELETE_DESCRIPTION = (
-    "Drop messages from your context by anchor. A tool call and its results go together."
+    "Drop messages from your context by anchor (the `[#n]` each message "
+    "starts with). A tool call and its results go together."
 )
 REPLACE_DESCRIPTION = (
     "Replace messages first..last (inclusive) with your shorter text. Do not split a tool "
@@ -56,8 +57,9 @@ def test_tool_names_args_and_descriptions_exact():
 def test_tool_definitions_weigh_the_measured_minimal_form():
     # The spec's 150-token figure was a drafting estimate that omitted the
     # estimator's flat 50 per tool (it can never be met with the pinned
-    # descriptions); the pin is the measured weight of the minimal form.
-    assert CompactionStrategy.estimate_fixed_overhead([], list(CTX_TOOLS)) <= 222
+    # descriptions); the pin is the measured weight of the minimal form
+    # (231 after the anchor sentence joined the delete description).
+    assert CompactionStrategy.estimate_fixed_overhead([], list(CTX_TOOLS)) <= 231
 
 
 # ---- tool-manager dispatch -----------------------------------------------------
