@@ -120,3 +120,38 @@ async def test_fulltext_nul_in_the_query_never_raises(sp):
     assert await store.search_fulltext("c", "\x00") == []
     assert await store.search_fulltext("c", "hel\x00lo")  == await store.search_fulltext("c", "hello"), "the NUL is dropped, the rest searches"
     assert [h.path for h in await store.search_fulltext("c", "wor\x00ld foo")] == ["a"]
+
+
+async def test_fulltext_a_question_matching_some_words_returns_the_pages_ranked_by_word_count(sp):
+    """A natural-language question is not a total miss unless one page holds ALL of its words:
+    the pages matching some of them come back, the page matching more of them first (bm25)."""
+    store = sp.get_content_store()
+    await store.upsert(document_id="c1", collection_id="kb", path="agents/compaction",
+                       content="Compaction trims a session context so the conversation fits the window.")
+    await store.upsert(document_id="c2", collection_id="kb", path="agents/sessions",
+                       content="A session keeps its message log.")
+    await store.upsert(document_id="c3", collection_id="kb", path="agents/other",
+                       content="Unrelated material about shipping.")
+    hits = await store.search_fulltext(
+        "kb", "What is compaction and why is my session context being trimmed?")
+    assert [h.path for h in hits] == ["agents/compaction", "agents/sessions"]
+    assert hits[0].score > hits[1].score
+
+
+async def test_fulltext_a_quoted_phrase_still_matches_as_a_phrase(sp):
+    store = sp.get_content_store()
+    await store.upsert(document_id="p1", collection_id="kb", path="a", content="the quick brown fox")
+    await store.upsert(document_id="p2", collection_id="kb", path="b", content="the quick rabbit")
+    await store.upsert(document_id="p3", collection_id="kb", path="c", content="brown quick fox")
+    hits = await store.search_fulltext("kb", '"quick brown"')
+    assert [h.path for h in hits] == ["a"]
+
+
+async def test_fulltext_a_dash_term_still_excludes(sp):
+    store = sp.get_content_store()
+    await store.upsert(document_id="x1", collection_id="kb", path="guides/refunds",
+                       content="Refunds are processed within five days.")
+    await store.upsert(document_id="x2", collection_id="kb", path="guides/returns",
+                       content="Refunds are processed within ten days.")
+    hits = await store.search_fulltext("kb", "refunds -five")
+    assert [h.path for h in hits] == ["guides/returns"]
