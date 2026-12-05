@@ -122,7 +122,14 @@ function NV_TG_tabLabel(tab, meta) {
   // session cache resolves it, hence the id fallback staying live.
   if (tab.kind === "session") return (meta && meta.name) || tab.ref;
   // The canvas tab names its session (meta or id) plus "canvas" (feat/canvas-tab).
-  if (tab.kind === "canvas") return ((meta && meta.name) || tab.ref) + " canvas";
+  // An unnamed tab's base is the raw session id (long): truncate the id - never the
+  // " canvas" marker - so the marker stays visible in a narrow tab bar.
+  if (tab.kind === "canvas") {
+    var name = meta && meta.name;
+    var base = name || tab.ref;
+    if (!name && base.length > 8) base = base.slice(0, 8) + "\u2026";
+    return base + " canvas";
+  }
   if (tab.kind === "diff") return String(tab.ref).slice(0, 7);
   return String(tab.ref).split("/").pop();
 }
