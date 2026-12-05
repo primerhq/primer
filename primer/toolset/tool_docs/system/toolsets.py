@@ -844,7 +844,10 @@ DOCS: dict[str, ToolDoc] = {
             "(or a path under it). limit is 1 to 50, default 10."
         ),
         returns=(
-            "``{hits: [{path, excerpt, score}], truncated, mode_used}``."
+            "``{hits: [{path, excerpt, score}], truncated, mode_used}``; "
+            "when mode is literal and hits is empty for a query of several "
+            "words the answer also carries a one-line ``hint`` (literal "
+            "matches exact substrings; use auto for a question)."
         ),
         errors=(
             ToolErrorDoc(
