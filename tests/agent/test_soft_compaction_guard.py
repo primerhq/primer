@@ -19,7 +19,13 @@ from primer.agent.context_edits import (
     render_anchors,
 )
 from primer.agent.context_tools import CTX_TOOLS
-from primer.agent.soft_compaction import SoftCompactionGuard, compose_guards, soft_note
+from primer.agent.soft_compaction import (
+    SOFT_NOTE_CARRY_ON,
+    SOFT_NOTE_MARKER,
+    SoftCompactionGuard,
+    compose_guards,
+    soft_note,
+)
 from primer.model.agent import Agent, AgentModel
 from primer.model.chat import Message, TextPart, ToolCallPart, ToolResultPart
 from primer.model.model_profile import ModelProfileConfig
@@ -97,7 +103,7 @@ class _GuardKit:
         return render_anchors(apply_edits(view, self.edits))
 
 
-NOTE_MARKER = "Your context is about"
+NOTE_MARKER = SOFT_NOTE_MARKER  # the note's first line: the runtime's marker
 
 
 def _note_message(messages: list[Message]) -> Message | None:
@@ -122,12 +128,14 @@ async def test_below_threshold_no_note_anchors_present():
 
 @pytest.mark.asyncio
 async def test_at_threshold_note_appended_last_and_start_unchanged():
-    # Two 700-char messages plus the two ctx__ tool definitions: the estimate
-    # lands at or above the soft threshold (500) and below the hard one (800).
+    # Two 500-char messages plus the two ctx__ tool definitions: the estimate
+    # (577) lands at or above the soft threshold (500) and far enough under
+    # the hard one (800) that the note - now 145 tokens - still fits: the
+    # guard omits the note when the note itself would reach the hard trigger.
     # The turn's own input rides the prompt after the history: the guard
     # anchors it (#2), and the note's "Largest messages" covers it too.
     turn = [Message(role="user", parts=[TextPart(text="y" * 250)])]
-    kit = _GuardKit((700, 700))
+    kit = _GuardKit((500, 500))
     out = await kit.guard.before_call(kit.prompt(turn), tools=list(CTX_TOOLS))
     note = _note_message(out)
     assert note is not None  # at or above the soft threshold
@@ -140,6 +148,14 @@ async def test_at_threshold_note_appended_last_and_start_unchanged():
     assert "Keep the plan." in text  # the agent's compaction_prompt, when set
     assert "at 80%." in text  # the automatic-compaction sentence (hard_pct)
     assert "ctx__delete" in text and "ctx__replace" in text
+    # The note reads as the runtime's, never as the user's request: it opens
+    # with the marker and ends by carrying the model on with the task.
+    assert text.startswith(SOFT_NOTE_MARKER)
+    assert text.endswith(SOFT_NOTE_CARRY_ON)
+    # The user's request is untouched: the turn's input holds its text
+    # verbatim (under its anchor) and the note is the only message after the
+    # last real one (the prefix assertion above pins the rest).
+    assert out[-2].parts[0].text == "[#2] " + "y" * 250
 
 
 @pytest.mark.asyncio
@@ -272,3 +288,21 @@ def test_soft_note_leaves_the_hard_sentence_out_for_runs():
     assert "Automatic compaction" not in without
     assert "#1 300 tokens" in without
     assert "result web_search" in without
+    # Both shapes read as the runtime's: the marker opens, the carry-on closes.
+    for note in (with_hard, without):
+        assert note.startswith(SOFT_NOTE_MARKER) and note.endswith(SOFT_NOTE_CARRY_ON)
+
+
+def test_soft_note_opens_with_the_marker_and_ends_with_the_carry_on():
+    # Every shape the builder emits - the hard sentence, the largest list and
+    # the compaction_prompt in and out - opens with the marker line and ends
+    # with the carry-on line; the compaction_prompt sits BEFORE the carry-on,
+    # so the note still ends telling the model to carry on with the task.
+    for hard_pct in (80, None):
+        for largest in (((1, 300, "result web_search"),), ()):
+            for prompt in ("Keep the plan.", None):
+                note = soft_note(pct=70, used=700, usable=1000, hard_pct=hard_pct, largest=list(largest), compaction_prompt=prompt)
+                assert note.startswith(SOFT_NOTE_MARKER), note
+                assert note.endswith(SOFT_NOTE_CARRY_ON), note
+                if prompt is not None:
+                    assert note.index(prompt) < note.rindex(SOFT_NOTE_CARRY_ON)

@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 import pytest
 
 from primer.agent.compaction import CompactionStrategy
+from primer.agent.soft_compaction import SOFT_NOTE_CARRY_ON, SOFT_NOTE_MARKER
 from primer.model.agent import SoftCompaction
 from primer.model.chat import Done, Message, TextDelta, ToolCallEnd, ToolCallStart, ToolResultPart, TextPart
 from primer.model.except_ import BadRequestError
@@ -107,11 +108,46 @@ async def test_session_turn_with_setting_carries_tools_and_anchors(tmp_path) -> 
         # filled 2, the question 3).
         assert "[#1] filler" in _texts(call) and "[#2] filled" in _texts(call)
         assert "[#3] the question" in _texts(call)
-        # Far below the soft trigger: no warning note.
-        assert not any("Your context is about" in t for t in _texts(call))
+        # Far below the soft trigger: no warning note (marker or body).
+        assert not any(SOFT_NOTE_MARKER in t or "Your context is about" in t for t in _texts(call))
         # Nothing was edited: no record, and the handler is not left on the manager.
         assert _edits(workspace, session) == []
         assert managers[0].context_edit_handler is None
+    finally:
+        await session.aclose()
+        await backend.aclose()
+
+
+async def test_the_note_rides_the_call_and_never_the_log(tmp_path) -> None:
+    """A turn whose history sits at or above the soft trigger sends the note
+    on the outgoing call (the runtime's: the marker opens it, the carry-on
+    closes it, and it is the call's only message after the user's request),
+    and the note is never stored: the session log holds neither the marker
+    nor the note's text after the turn."""
+    backend, workspace, session = await open_session(tmp_path)
+    try:
+        # Two 120k-char user messages (about 60k tokens by the heuristic) sit
+        # at or above the 0.5 soft trigger and below the 0.90 hard one.
+        heavy = "x" * BIG_USER_CHARS
+        await append_messages(workspace, session, user_message(heavy))
+        await append_messages(workspace, session, user_message(heavy))
+        await append_messages(workspace, session, user_message("the question"))
+        llm = FnLLM(lambda n, m, k: text_events("done"))
+        events: list = []
+        await run_turn(session, llm, configure=_configure_soft, collect=events)
+        assert "done" in "".join(e.text for e in events if isinstance(e, TextDelta))
+        (call,) = llm.calls
+        # The note rides the call as its final message, opening with the
+        # marker and closing with the carry-on; the user's request stands
+        # verbatim before it (the note is the only message after it).
+        note = call["messages"][-1].parts[0].text
+        assert note.startswith(SOFT_NOTE_MARKER) and note.endswith(SOFT_NOTE_CARRY_ON), note
+        assert "[#3] the question" in _texts(call)
+        # The note is never stored: the log holds neither the marker nor the
+        # note's text (the heavy messages and the turn's messages do).
+        log = joined_log(workspace, session).read_text(encoding="utf-8")
+        assert SOFT_NOTE_MARKER not in log
+        assert "Your context is about" not in log
     finally:
         await session.aclose()
         await backend.aclose()
@@ -303,7 +339,7 @@ async def test_the_overflow_replay_composes_the_soft_guard(tmp_path) -> None:
         # ...the turn's own edit, recorded before the overflow, applied...
         assert not any("filler" in t for t in texts)
         # ...and no note: the compacted view is under the soft line, so the call is clean.
-        assert not any("Your context is about" in t for t in texts)
+        assert not any(SOFT_NOTE_MARKER in t or "Your context is about" in t for t in texts)
         # The replay guard ran on that view: the kept tail's newest result left whole with its
         # anchor prefix; the folded rounds (blobs[0], blobs[1]) stand in the summary, not here.
         outputs = _result_outputs(replay_call)

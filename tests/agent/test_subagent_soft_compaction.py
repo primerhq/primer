@@ -17,6 +17,7 @@ import pytest
 
 from primer.agent.context_tools import CTX_TOOL_NAMES
 from primer.agent.invoke import resume_subagent, run_subagent
+from primer.agent.soft_compaction import SOFT_NOTE_CARRY_ON, SOFT_NOTE_MARKER
 from primer.model.agent import Agent, AgentModel, SoftCompaction
 from primer.model.chat import (
     Done,
@@ -322,4 +323,24 @@ async def test_node_and_subagent_without_setting_unchanged():
     assert not (CTX_TOOL_NAMES & {t.id for t in call["tools"]})
     joined = "\n".join(p.text for m in call["messages"] for p in m.parts if isinstance(p, TextPart))
     assert "[#" not in joined
-    assert "Your context is about" not in joined
+    assert SOFT_NOTE_MARKER not in joined and "Your context is about" not in joined
+
+
+@pytest.mark.asyncio
+async def test_a_run_over_the_line_gets_the_note_as_the_runtimes():
+    """A subagent run whose prompt sits at or above the soft trigger carries
+    the note on the call (the runs half of the every-path pin): it opens
+    with the runtime's marker, ends with the carry-on line, and leaves the
+    hard-trigger sentence out (a run has no automatic compaction)."""
+    agent = _agent(soft=True)
+    toolset = _YieldingToolsetProvider()
+    storage = _StorageProvider(agent=agent, provider_row=_provider_row())
+    llm = _CaptureLLM([_finish("done")])
+    # About 30k tokens by the heuristic: at or above the 0.2 trigger of a
+    # 128k-context model's usable context.
+    text = await _run(storage, _ProviderRegistry(llm=llm, toolset=toolset), "x" * 120_000)
+    assert text == "done"
+    call = llm.calls[0]
+    note = next(p.text for m in call["messages"] for p in m.parts if isinstance(p, TextPart) and SOFT_NOTE_MARKER in p.text)
+    assert note.startswith(SOFT_NOTE_MARKER) and note.endswith(SOFT_NOTE_CARRY_ON), note
+    assert "Automatic compaction" not in note
