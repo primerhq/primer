@@ -86,8 +86,14 @@ class _GuardKit:
     def prompt(self, rest=()) -> list[Message]:
         return [Message(role="system", parts=[TextPart(text="sys")])] + [am.message for am in self.history] + list(rest)
 
-    def expected_rendered(self) -> list[Message]:
-        view = [AnchoredMessage(None, self.prompt()[0])] + self.history
+    def expected_rendered(self, rest=()) -> list[Message]:
+        # The prompt's tail after the history is the current turn: the guard anchors it,
+        # continuing the stream from ``next_anchor``.
+        view = [
+            AnchoredMessage(None, self.prompt()[0]),
+            *self.history,
+            *[AnchoredMessage(len(self.history) + i, m) for i, m in enumerate(rest)],
+        ]
         return render_anchors(apply_edits(view, self.edits))
 
 
@@ -118,15 +124,19 @@ async def test_below_threshold_no_note_anchors_present():
 async def test_at_threshold_note_appended_last_and_start_unchanged():
     # Two 700-char messages plus the two ctx__ tool definitions: the estimate
     # lands at or above the soft threshold (500) and below the hard one (800).
+    # The turn's own input rides the prompt after the history: the guard
+    # anchors it (#2), and the note's "Largest messages" covers it too.
+    turn = [Message(role="user", parts=[TextPart(text="y" * 250)])]
     kit = _GuardKit((700, 700))
-    out = await kit.guard.before_call(kit.prompt(), tools=list(CTX_TOOLS))
+    out = await kit.guard.before_call(kit.prompt(turn), tools=list(CTX_TOOLS))
     note = _note_message(out)
     assert note is not None  # at or above the soft threshold
     # The start of the prompt is exactly the anchor-rendered view: the note
     # appends one message and touches nothing before it.
-    assert out[:-1] == kit.expected_rendered()
+    assert out[:-1] == kit.expected_rendered(turn)
     text = note.parts[0].text
     assert "Largest messages:" in text
+    assert "#2 71 tokens (text)" in text  # the current turn's input, anchored, in the list
     assert "Keep the plan." in text  # the agent's compaction_prompt, when set
     assert "at 80%." in text  # the automatic-compaction sentence (hard_pct)
     assert "ctx__delete" in text and "ctx__replace" in text
