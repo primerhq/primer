@@ -23,6 +23,8 @@ from contextlib import aclosing
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
+from pydantic import ValidationError
+
 from primer.agent.base import _BaseAgentExecutor, refuse_compaction_summaries
 from primer.agent.compaction import CompactionStrategy, effective_budget
 from primer.agent.context_edits import AnchoredMessage, edit_from_dict, edit_to_dict
@@ -444,12 +446,17 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         turn's queued records and numbering come back to it -- ``_persist_turn`` then
         interleaves the records with the turn's messages in stream order under the parked
         numbers, and the next turn's fold reproduces the guard's numbering exactly.
-        """
+
+        A damaged blob (a missing key, a non-numeric figure, a malformed record) is DROPPED
+        with one warning and the turn resumes with no restored edits (the pre-field
+        behaviour), instead of raising at the resume site (review N3): the blob is
+        platform-written, so damage is out-of-band, and failing the resume over it would lose
+        the turn's already-run rounds."""
         if not state:
             return
-        self._soft_turn = _SoftTurn(
-            next_anchor=int(state["next_anchor"]),
-            records=[
+        try:
+            next_anchor = int(state["next_anchor"])
+            records = [
                 (
                     edit_from_dict(rec["edit"]),
                     int(rec["placed_at"]),
@@ -457,9 +464,17 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
                     int(rec["tokens_after"]),
                 )
                 for rec in state["records"]
-            ],
-            guard=None,
-            numbers=[int(n) for n in state.get("numbers") or ()],
+            ]
+            numbers = [int(n) for n in state.get("numbers") or ()]
+        except (KeyError, ValueError, TypeError, ValidationError) as exc:
+            logger.warning(
+                "session %s: the park's soft_state is damaged (%s); resuming with no restored edits",
+                self._session.session_id,
+                exc,
+            )
+            return
+        self._soft_turn = _SoftTurn(
+            next_anchor=next_anchor, records=records, guard=None, numbers=numbers
         )
 
     async def _replace_compacted_head(
