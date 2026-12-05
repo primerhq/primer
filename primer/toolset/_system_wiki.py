@@ -309,35 +309,37 @@ def _wiki_search_tool(
                     )
                 }
             )
-        if not include_live:
-            try:
-                payload = json.loads(res.output)
+        try:
+            payload = json.loads(res.output)
+            hits = payload.get("hits", [])
+            if not include_live:
                 hits = [
                     h
-                    for h in payload.get("hits", [])
+                    for h in hits
                     if h.get("path") != LIVE_ROOT
                     and not str(h.get("path", "")).startswith(LIVE_ROOT + "/")
                 ]
                 if len(hits) > args.limit:
                     payload["truncated"] = True
-                payload["hits"] = hits[: args.limit]
-                # literal matches an exact substring, not a question: a
-                # query of several words rarely appears verbatim, so an
-                # empty answer says so.
-                if (
-                    args.mode == "literal"
-                    and not payload["hits"]
-                    and len(args.query.split()) > 1
-                ):
-                    payload["hint"] = (
-                        "literal matches an exact substring, not a question: "
-                        "several words rarely appear verbatim in one page - "
-                        "search with mode auto instead"
-                    )
-                return _ok(payload)
-            except Exception:  # noqa: BLE001
-                return res
-        return res
+                hits = hits[: args.limit]
+            payload["hits"] = hits
+            # literal matches an exact substring, not a question: a
+            # query of several words rarely appears verbatim, so an
+            # empty answer says so (over the live map too, which takes
+            # the unfiltered path above).
+            if (
+                args.mode == "literal"
+                and not payload["hits"]
+                and len(args.query.split()) > 1
+            ):
+                payload["hint"] = (
+                    "literal matches an exact substring, not a question: "
+                    "several words rarely appear verbatim in one page - "
+                    "search with mode auto instead"
+                )
+            return _ok(payload)
+        except Exception:  # noqa: BLE001
+            return res
 
     return "wiki_search", (
         make_tool(
