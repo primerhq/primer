@@ -142,7 +142,9 @@ async def test_primer_moderates_then_rereads_bookkeeper_state(client: httpx.Asyn
         # The seeded primer agent ships with soft compaction at 0.8: this journey's tool
         # results would cross 80% of 32000, where the runtime appends its note as the last
         # user message, which this journey's when_last_user_contains rules do not script.
-        # The other roles carry no soft compaction and keep 32000.
+        # The planner (a seeded default too) keeps 32000 because its rules are emit_tool
+        # and _AfterTool with no when_last_user_contains, so a trailing note does not
+        # break them; the worker roles are API-created agents without soft compaction.
         response = await client.post("/v1/model_profiles", json={
             "id": profiles[role], "description": "W6 scripted profile", "provider_id": provider,
             "model_name": model, "context_length": 64000 if role == "primer" else 32000,
