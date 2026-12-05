@@ -783,35 +783,52 @@ DOCS: dict[str, ToolDoc] = {
         ),
     ),
     "wiki_read": ToolDoc(
-        purpose="Read one page of the platform wiki by path.",
+        purpose="Read one page of the platform wiki by path, or part of one: a #anchor section, a line window, or the window's matching lines.",
         when=(
             "Use when you need a wiki page's text: the table of contents (an "
             "empty path), a guide, a section index or a tool's reference "
             "page; not for finding a page by content (use ``wiki_search``). "
-            "The path is a slug path: spaces, leading or trailing slashes, a "
-            "trailing .md and a #anchor are stripped. A missing path answers "
-            "type=not-found, naming the siblings."
+            "The path is a slug path (spaces, slashes, .md and a #anchor are "
+            "stripped). A #anchor reads only the section under that heading, "
+            "to the next heading of the same or a higher level; offset and "
+            "limit inside a section count from the section's first line, and "
+            "line numbers are reported from the page's first line either "
+            "way. offset is the 0-indexed first line, limit caps the lines, "
+            "and pattern returns only the window's matching lines with their "
+            "page line numbers in matches."
         ),
         returns=(
-            "``{path, title, summary, kind, body, children}``, each child "
-            "carrying its path, title and summary."
+            "``{path, title, summary, kind, audience, body, children}`` "
+            "(audience is the page's, user when the page sets none), each "
+            "child carrying its path, title and summary. A partial read adds "
+            "total_lines, start_line, end_line and truncated, matches with a "
+            "pattern, and section (the anchor) when a #anchor was asked."
         ),
         errors=(
             ToolErrorDoc(
                 type="not-found",
-                meaning="no page at the path (the answer names the siblings)",
+                meaning="no page at the path (the answer names the siblings), or no heading with the anchor (the answer lists the page's anchors)",
             ),
+            ToolErrorDoc(type="bad-request", meaning="an invalid or over-budget pattern"),
             ToolErrorDoc(type="storage-error", meaning="a failure reading the system collection"),
             ToolErrorDoc(type="validation-error", meaning="the path is over 300 characters"),
         ),
         examples=(
             ToolExample(
                 args={"path": "start-here/calling-tools"},
-                returns="{path, title, summary, kind, body, children}",
+                returns="{path, title, summary, kind, audience, body, children}",
+            ),
+            ToolExample(
+                args={"path": "reference/tools/system/wiki_read#what-it-does", "offset": 0, "limit": 20},
+                returns="{..., body: the section's window, section: 'what-it-does', total_lines, start_line, end_line, truncated}",
             ),
             ToolExample(
                 args={"path": "no/such/page"},
                 returns="error not-found: no such path 'no/such/page'; siblings of no/such: (none)",
+            ),
+            ToolExample(
+                args={"path": "start-here", "pattern": "("},
+                returns="error bad-request: pattern: invalid regex: missing ) at position 1",
             ),
         ),
     ),
