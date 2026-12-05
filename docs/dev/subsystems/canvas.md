@@ -1,7 +1,8 @@
 # Canvas
 
-The agent canvas of a session: a panel above the session's transcript where the agent draws controls, media and
-HTML and the user touches them. The subsystem is `primer/canvas`. Its core is pure (no I/O, no
+The agent canvas of a session: the surface where the agent draws controls, media and
+HTML and the user touches them. In the console it is its own doc (a tab beside the
+session's doc on a desktop, its own screen on a phone). The subsystem is `primer/canvas`. Its core is pure (no I/O, no
 storage, no clock); around it sit the parts that touch storage, the platform event log and the
 session's message log.
 
