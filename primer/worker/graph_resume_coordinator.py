@@ -970,6 +970,11 @@ def _repark_graph_tool_wait_outcome(session, repark, *, node_tool_call_seq=None)
         started_at=now,
         graph_checkpoint=graph_checkpoint,
         node_tool_call_seq=node_tool_call_seq or None,
+        # No session-level soft_state here (review N2): the ToolWaitPark exception stamps no
+        # soft layer, and a graph node's own soft layer is restored from the RUN's persisted state
+        # (its history and stored edits) on the node's resume, not from this blob. The claims path
+        # is default off, so a soft agent-node turn that parks this way is not restored with its
+        # queued edits -- carry them the way the session park blobs do if the path ships enabled.
     )
     return ReleaseOutcome(
         success=True,

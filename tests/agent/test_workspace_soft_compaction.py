@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 
 from datetime import datetime, timezone
@@ -843,6 +844,41 @@ async def test_a_parked_turn_carries_its_edits_through_the_resume(tmp_path) -> N
         outputs = _result_outputs(llm2.calls[0])
         assert any(o.startswith("[#8] ") for o in outputs), outputs
         assert not any(o.startswith("[#3] ") or o.startswith("[#4] ") for o in outputs)
+    finally:
+        await session.aclose()
+        await backend.aclose()
+
+
+async def test_a_damaged_park_state_is_dropped_with_a_warning(tmp_path, caplog) -> None:
+    """A damaged park blob (review N3) is dropped with one warning and the turn resumes
+    with no restored edits (the pre-field behaviour), instead of raising at the resume
+    site: the blob is platform-written, so damage is out-of-band, and failing the resume
+    over it would lose the turn's already-run rounds.
+    """
+    backend, workspace, session = await open_session(tmp_path)
+    try:
+        executor = make_executor(
+            session, FnLLM(lambda n, m, k: text_events("ok")), configure=_configure_soft,
+        )
+        assert executor._soft_turn is None
+        damaged = [
+            {"next_anchor": "not-a-number", "records": []},  # a non-numeric figure
+            {"records": []},  # a missing key
+            {"next_anchor": 3, "records": [{"edit": {}}]},  # a malformed record
+        ]
+        with caplog.at_level(logging.WARNING, logger="primer.agent.workspace_executor"):
+            for state in damaged:
+                executor.restore_soft_park_state(state)
+        # One warning per damaged blob, and nothing was restored (the fresh-executor state).
+        assert executor._soft_turn is None
+        assert len(caplog.records) == 3, [r.getMessage() for r in caplog.records]
+        assert all("damaged" in r.getMessage() for r in caplog.records)
+        # An intact blob still restores, so the drop is the damage's, not a blanket refusal.
+        executor.restore_soft_park_state(
+            {"next_anchor": 3, "records": [], "numbers": [3, 4]},
+        )
+        assert executor._soft_turn is not None
+        assert executor._soft_turn.next_anchor == 3 and executor._soft_turn.numbers == [3, 4]
     finally:
         await session.aclose()
         await backend.aclose()
