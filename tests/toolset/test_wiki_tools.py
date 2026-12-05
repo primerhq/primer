@@ -333,6 +333,22 @@ async def test_a_literal_search_that_finds_nothing_says_why(system_toolset):
     assert "substring" in out["hint"] and "auto" in out["hint"]
 
 
+async def test_a_literal_miss_over_the_live_map_says_why(system_toolset):
+    """A path_prefix that covers the live map takes the unfiltered path,
+    which pre-fix skipped the hint: the miss must say why there too."""
+    r = await system_toolset.call(
+        tool_name="wiki_search", ctx=USER,
+        arguments={
+            "query": "why is the session context trimmed",
+            "mode": "literal",
+            "path_prefix": "this-install",
+        },
+    )
+    out = json.loads(r.output)
+    assert out["hits"] == []
+    assert "substring" in out["hint"] and "auto" in out["hint"]
+
+
 async def test_a_literal_hit_carries_no_hint(system_toolset):
     r = await system_toolset.call(
         tool_name="wiki_search", ctx=USER,
