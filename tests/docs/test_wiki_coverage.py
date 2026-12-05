@@ -71,10 +71,32 @@ def _json_objects(block: str) -> list[dict[str, Any]]:
     return found
 
 
-def _json_blocks_of(page: WikiPage) -> Iterator[str]:
-    for info, block in _fenced_blocks(page.body):
-        if info.lower().startswith("json"):
-            yield block
+def _json_blocks_of(page: WikiPage) -> Iterator[tuple[int, str]]:
+    """(line in the page's body, content) of every json block of the page."""
+    for match in _FENCED_RE.finditer(page.body):
+        if match.group(2).strip().lower().startswith("json"):
+            yield page.body[: match.start()].count("\n") + 1, match.group(3)
+
+
+def _unparseable_blocks() -> list[str]:
+    """One line per json block the call scanner reads but ``json.loads``
+    refuses: the page and the line.
+
+    The scanner used to skip these (``_json_objects`` returned ``[]`` on a
+    decode error), so a broken example stayed invisible: the page that
+    promises the exact tool call is exactly the page whose copy-paste
+    breaks.
+    """
+    bad: list[str] = []
+    for path, page in sorted(repo_wiki().pages.items()):
+        if page.kind not in ("guide", "section", "toc", "reference"):
+            continue
+        for line, block in _json_blocks_of(page):
+            try:
+                json.loads(block)
+            except json.JSONDecodeError as exc:
+                bad.append(f"{path}: line {line} of the built body: the json block does not parse: {exc.msg}")
+    return bad
 
 
 def _inline_code_spans(body: str) -> list[str]:
@@ -106,7 +128,7 @@ def _call_objects() -> Iterator[tuple[str, str, dict[str, Any]]]:
     for path, page in sorted(repo_wiki().pages.items()):
         if page.kind not in ("guide", "section", "toc", "reference"):
             continue
-        for block in _json_blocks_of(page):
+        for _line, block in _json_blocks_of(page):
             for obj in _json_objects(block):
                 if (
                     _CALL_KEYS <= set(obj)
@@ -259,6 +281,13 @@ def test_every_call_tool_example_validates_against_the_live_schema():
     # keys {"toolset_id", "tool_name", "arguments"} is validated against call_tool's args_schema AND the inner tool's
     # args_schema; every object with keys {"name", "arguments"} whose name is a scoped id against that tool's schema.
     assert _invalid_calls() == [] and _call_count() >= 1
+
+
+def test_every_json_block_of_a_page_parses():
+    # A json block the scanner could not parse used to be skipped (_json_objects
+    # returned [] on a decode error), so a broken example stayed invisible: the
+    # page and the line are named.
+    assert _unparseable_blocks() == []
 
 
 def test_every_wiki_link_resolves():

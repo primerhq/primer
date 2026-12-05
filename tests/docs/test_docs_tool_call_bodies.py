@@ -98,6 +98,29 @@ def calls_in(text: str) -> list[Call]:
     return found
 
 
+def unparseable_blocks(text: str) -> list[str]:
+    """The json blocks the scanner reads but ``json.loads`` refuses, one line
+    each: the line in the page and the parser's complaint.
+
+    The scanner used to skip these silently (``except ValueError: continue``),
+    which is how a broken example stays invisible: the page that promises the
+    exact tool call is exactly the page whose copy-paste breaks. The prose
+    shape (a tool line above its json block) is a json fence too, so the one
+    fence scan below covers it, and a block no reader meant as a call (a
+    Response, a data example) is named like any other: the scanner reads
+    every json fence, whatever it holds.
+    """
+    bad: list[str] = []
+    for fence in _FENCE.finditer(text):
+        if fence["info"].strip() not in _JSON_INFO:
+            continue
+        try:
+            json.loads(fence["body"])
+        except ValueError as exc:
+            bad.append(f"line {text[:fence.start()].count(chr(10)) + 1}: a json block does not parse: {exc}")
+    return bad
+
+
 def problems_in(call: Call) -> list[str]:
     """What the live tool's input schema refuses in the call's arguments, with placeholders accepted."""
     tool = built_in_tools().get(call.toolset, {}).get(call.tool)
@@ -137,6 +160,16 @@ def test_every_documented_call_passes_its_tools_input_schema(doc: Path) -> None:
     problems = [p for call in calls_in(doc.read_text(encoding="utf-8")) for p in problems_in(call)]
 
     assert not problems, f"{doc.relative_to(REPO)} shows tool calls their tools would refuse:\n" + "\n".join(f"  {p}" for p in problems)
+
+
+@pytest.mark.parametrize("doc", DOC_FILES, ids=lambda p: str(p.relative_to(REPO)))
+def test_no_documented_json_block_is_unparseable(doc: Path) -> None:
+    """The scanner used to skip a json block it could not parse (``except
+    ValueError: continue``), so a broken example stayed invisible. The page
+    and the line are named."""
+    bad = unparseable_blocks(doc.read_text(encoding="utf-8"))
+
+    assert not bad, f"{doc.relative_to(REPO)} has json blocks that do not parse:\n" + "\n".join(f"  {b}" for b in bad)
 
 
 # ---- the scan itself ------------------------------------------------------------------------------------------------------------
@@ -184,6 +217,34 @@ def test_a_fence_in_another_language_does_not_hide_the_calls_after_it() -> None:
     )
 
     assert [(c.toolset, c.tool) for c in calls_in(text)] == [("system", "delete_agent"), ("system", "get_agent")]
+
+
+def test_an_unparseable_json_block_is_named_with_its_line() -> None:
+    """The scanner's skip used to hide exactly these: a block a closing brace
+    short (the audit's Response blocks) and a call whose arguments drop a
+    key's value."""
+    text = (
+        '```json\n{"tool": "system::get_agent", "arguments": {"id": "a"}\n```\n'
+        "\n"
+        '```json\n{"tool": "system::create_agent", "arguments": {"entity": {"id": "a", "description": }}}\n```\n'
+    )
+
+    bad = unparseable_blocks(text)
+
+    assert len(bad) == 2
+    assert bad[0].startswith("line 1: a json block does not parse: Expecting ',' delimiter")
+    assert bad[1].startswith("line 5: a json block does not parse: Expecting value")
+
+
+def test_an_unparseable_prose_call_block_is_named_with_its_line() -> None:
+    """The cookbook shape, a tool line followed by its json block, skips the
+    same way when the block does not parse."""
+    text = '`system::get_agent`\n```json\n{"id": "a"\n```\n'
+
+    bad = unparseable_blocks(text)
+
+    assert len(bad) == 1
+    assert bad[0].startswith("line 2: a json block does not parse: Expecting ',' delimiter")
 
 
 def test_a_string_where_the_schema_wants_a_list_is_refused() -> None:
