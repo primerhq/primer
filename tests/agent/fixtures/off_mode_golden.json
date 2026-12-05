@@ -12,8 +12,8 @@
      "parts": [
       [
        "text",
-       667,
-       "0d2f887474b27f22"
+       1015,
+       "9f25c3532d0a359c"
       ]
      ],
      "role": "system"
@@ -92,8 +92,8 @@
      "parts": [
       [
        "text",
-       109,
-       "fed840289ce76151"
+       229,
+       "adedada1da063732"
       ]
      ],
      "role": "user"
@@ -223,8 +223,8 @@
      "parts": [
       [
        "text",
-       667,
-       "0d2f887474b27f22"
+       1015,
+       "9f25c3532d0a359c"
       ]
      ],
      "role": "system"
@@ -393,8 +393,8 @@
      "parts": [
       [
        "text",
-       109,
-       "fed840289ce76151"
+       229,
+       "adedada1da063732"
       ]
      ],
      "role": "user"
@@ -782,8 +782,8 @@
      "parts": [
       [
        "text",
-       667,
-       "0d2f887474b27f22"
+       1015,
+       "9f25c3532d0a359c"
       ]
      ],
      "role": "system"
@@ -892,8 +892,8 @@
      "parts": [
       [
        "text",
-       109,
-       "fed840289ce76151"
+       229,
+       "adedada1da063732"
       ]
      ],
      "role": "user"
@@ -1073,8 +1073,8 @@
      "parts": [
       [
        "text",
-       667,
-       "0d2f887474b27f22"
+       1015,
+       "9f25c3532d0a359c"
       ]
      ],
      "role": "system"
@@ -1143,8 +1143,8 @@
      "parts": [
       [
        "text",
-       109,
-       "fed840289ce76151"
+       229,
+       "adedada1da063732"
       ]
      ],
      "role": "user"
@@ -1442,8 +1442,8 @@
      "parts": [
       [
        "text",
-       667,
-       "0d2f887474b27f22"
+       1015,
+       "9f25c3532d0a359c"
       ]
      ],
      "role": "system"
@@ -1502,8 +1502,8 @@
      "parts": [
       [
        "text",
-       109,
-       "fed840289ce76151"
+       229,
+       "adedada1da063732"
       ]
      ],
      "role": "user"
@@ -1623,8 +1623,8 @@
    ]
   }
  ],
- "captured_from": "e76dcf2f75d9a0261f6deb8ec15285f44610c9f8",
- "captured_from_subject": "feat(session): agent history edits as replayed records",
+ "captured_from": "5b3325e085ab6208bf7e60557837a6ee2062c235",
+ "captured_from_subject": "fix(agent): the summariser's instruction is the runtime's, never a user goal",
  "recaptures": [
   {
    "changed_turns": [
@@ -1762,6 +1762,18 @@
    "previous_captured_from": "80e7119dd497f9fd0d58157967e57c5135c9ff0d",
    "previous_fixture_sha256": "a01ffba8a40384eaf0ab459db0f3776e59992b378bd870867fbb9c4a5fd5b223",
    "reason": "compaction controls task 4: the compaction marker's payload gained kept_tail_anchors (parallel to kept_tail_messages), so in the five turns where the executor writes a tier-2 marker only the persisted marker line moved; every prompt, the marker figures and the call counts are byte-identical"
+  },
+  {
+   "changed_turns": [
+    1,
+    2,
+    3,
+    4,
+    6
+   ],
+   "previous_captured_from": "e76dcf2f75d9a0261f6deb8ec15285f44610c9f8",
+   "previous_fixture_sha256": "3ce9f7ff8fe42210190c8119d763ccee1d7a97351c08e5d7bf75d1cb5dbaf99c",
+   "reason": "the summariser's request changes shape at its one construction site: the system message carries the instruction's wording plus the runtime's boundary, and the trailing user message is the runtime's marked request (the conversation has ended, the message is the runtime's request and not the user's, and it must never be quoted or treated as a goal); every summariser call of the scenario's turns carries the new system text and the new trailing message"
   }
  ],
  "turns": [

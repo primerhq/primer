@@ -26,7 +26,7 @@ from typing import Any
 
 import pytest
 
-from primer.agent.compaction import CompactionStrategy
+from primer.agent.compaction import CompactionStrategy, SUMMARY_SYSTEM_BOUNDARY
 from primer.agent.prompts import DEFAULT_COMPACTION_PROMPT
 from primer.agent.summary_input import SUMMARISER_CHUNK_FRACTION
 from primer.agent.tool_manager import ToolExecutionManager
@@ -67,8 +67,14 @@ class _Call:
 
     @property
     def is_summary(self) -> bool:
+        """The pin on the summariser's request shape: the system message is the compaction prompt plus
+        the runtime's boundary (SUMMARY_SYSTEM_BOUNDARY), nothing else - the instruction's wording does
+        not stand in any conversation message."""
         first = self.messages[0]
-        return first.role == "system" and first.parts[0].text == DEFAULT_COMPACTION_PROMPT  # type: ignore[union-attr]
+        return (
+            first.role == "system"
+            and first.parts[0].text == DEFAULT_COMPACTION_PROMPT + "\n\n" + SUMMARY_SYSTEM_BOUNDARY  # type: ignore[union-attr]
+        )
 
     @property
     def text(self) -> str:

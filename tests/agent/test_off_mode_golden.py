@@ -87,8 +87,12 @@ FIXTURE = Path(__file__).parent / "fixtures" / "off_mode_golden.json"
 # unit moved with its calls (call 0 did not; see the fixture's recaptures).
 # Moved with compaction controls task 4: the marker's payload gained kept_tail_anchors, so the persisted
 # marker line of turn 1 moved (call 0 did not; its prompt is byte-identical; see the fixture's recaptures).
-TURN_1_SHA256 = "b742647f76f14bed45bdda4aee06380ddb34689503adb7dc48eca37ec054944a"
-CALL_0_SHA256 = "5c638ff787aca185b5d51d3bfcc9bf1f3b5d9935a526ebf7545aa1d4a4d3c3b1"
+# Moved with the summary-leak fix: the summariser's request changed shape at its one construction site
+# (the system message carries the instruction's wording plus the runtime's boundary, and the trailing
+# user message is the runtime's marked request), and call 0 is turn 1's summariser call, so both moved
+# (see the fixture's recaptures).
+TURN_1_SHA256 = "8c3da643926ae647601f12a6b0bb4fbdab4c60e1443068e9e3794eae533ad51d"
+CALL_0_SHA256 = "b2385efd530632c0aa8ba81ee8dab98b5a1205f43a877100ab13983d58661c45"
 
 
 @pytest.fixture(scope="module")

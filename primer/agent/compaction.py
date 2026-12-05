@@ -104,6 +104,29 @@ DEFAULT_COMPACTION_TOOL_TURNS = 8
 
 logger = logging.getLogger(__name__)
 
+# The summariser's framing, applied at the one construction site so every summariser path gets it.
+# The request must still end with a user-role message (a request ending in an assistant message is a
+# prefill on Anthropic and confuses some local chat templates), but the trailing message is marked
+# unmistakably as the runtime's, and the system prompt states the same boundary: the conversation has
+# ended, the trailing message is the runtime's request and not the user's, and it must never be quoted
+# or summarised as a user goal or statement. The marked request carries none of the instruction's
+# wording (the format clause stands in the system message), so a summariser that parrots the last
+# user message cannot echo the instruction into the summary - the incident: the compaction prompt
+# preserves the user's goals verbatim, and a small model read a plain trailing instruction as the
+# user's newest goal.
+SUMMARY_SYSTEM_BOUNDARY = (
+    "The conversation above has ended: the messages being summarised are complete, and this request "
+    "comes from the runtime, not the user. The trailing message is the runtime's request, not the "
+    "user's: never be quoted, and never summarised as a user goal or statement. "
+    "Now produce the summary as instructed. One dense paragraph; no headers, no lists."
+)
+
+SUMMARY_REQUEST_MARKER = (
+    "The conversation above has ended. This message is the runtime's request, not the user's: it is "
+    "not a user goal or statement, and it must never be quoted. Produce the summary the system prompt "
+    "asks for."
+)
+
 # The hard-trigger default, at module level so it is referenceable as
 # primer.agent.compaction.DEFAULT_TRIGGER_RATIO. Bound to the model's
 # constant (primer.model must not import primer.agent) so there is one
@@ -914,23 +937,17 @@ class CompactionStrategy:
 
     @staticmethod
     def _summary_request(compaction_prompt: str, chunk: Sequence[Message], earlier: str | None = None) -> list[Message]:
-        """What one summariser call is sent: the compaction prompt, then (in a rolling fold) the summary so far,
-        then the part of the head it reads, then the instruction to produce the summary."""
+        """What one summariser call is sent: the compaction prompt plus the runtime's boundary in the
+        system message, then (in a rolling fold) the summary so far, then the part of the head it
+        reads, then the runtime's marked request: the request ends with a user-role message (a
+        request ending in an assistant message is a prefill on Anthropic and confuses some local chat
+        templates), but that message is marked as the runtime's, never a user turn, and carries none
+        of the instruction's wording (it stands in the system message)."""
         return [
-            Message(role="system", parts=[TextPart(text=compaction_prompt)]),
+            Message(role="system", parts=[TextPart(text=compaction_prompt + "\n\n" + SUMMARY_SYSTEM_BOUNDARY)]),
             *([Message(role="assistant", parts=[TextPart(text=f"[the summary so far]\n\n{earlier}")])] if earlier else []),
             *chunk,
-            Message(
-                role="user",
-                parts=[
-                    TextPart(
-                        text=(
-                            "Now produce the summary as instructed. "
-                            "One dense paragraph; no headers, no lists."
-                        )
-                    )
-                ],
-            ),
+            Message(role="user", parts=[TextPart(text=SUMMARY_REQUEST_MARKER)]),
         ]
 
     async def _summarise_reduced(
