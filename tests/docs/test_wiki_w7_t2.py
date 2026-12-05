@@ -8,7 +8,7 @@ import pytest
 
 from primer.model.agent import Agent
 from primer.model.graph import Graph
-from tests.docs._wiki import repo_wiki, tool_entries
+from tests.docs._wiki import repo_wiki, runner_audience, tool_entries
 
 AGENT_TOOLS = tuple("system__" + name for name in (
     "create_agent", "update_agent", "delete_agent", "get_agent", "find_agents", "list_agents",
@@ -40,7 +40,7 @@ def _name(call: dict) -> str:
 def test_runbooks_have_the_authoring_structure_exact_tools_and_references(path):
     pages = repo_wiki().pages
     page = pages[path]
-    assert page.kind == "guide" and page.meta["audience"] == "admin"
+    assert page.kind == "guide" and page.meta.get("audience", "user") == runner_audience(page.body)
     assert page.meta["tools"] == list(FLOWS[path])
     assert re.findall(r"^## (.+)$", page.body, re.M) == ["Goal", "Preconditions", "Roles and gates", "Steps", "Verification", "Refusal and failure", "Related"]
     for scoped in FLOWS[path]:

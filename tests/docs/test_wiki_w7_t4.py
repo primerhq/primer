@@ -7,7 +7,7 @@ import jsonschema
 import pytest
 
 from primer.trigger.payload import render_payload
-from tests.docs._wiki import repo_wiki, tool_entries
+from tests.docs._wiki import repo_wiki, runner_audience, tool_entries
 
 PAGE = "runbooks/onboard-a-channel"
 TOOLS = (
@@ -33,7 +33,7 @@ def _name(call: dict) -> str:
 def test_channel_runbook_cites_current_tools_and_follows_the_authoring_contract():
     pages = repo_wiki().pages
     page = pages[PAGE]
-    assert page.kind == "guide" and page.meta["audience"] == "admin"
+    assert page.kind == "guide" and page.meta.get("audience", "user") == runner_audience(page.body)
     assert page.meta["tools"] == list(TOOLS)
     assert re.findall(r"^## (.+)$", page.body, re.M) == [
         "Goal", "Preconditions", "Roles and gates", "Steps", "Verification", "Refusal and failure", "Related",
