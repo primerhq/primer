@@ -336,3 +336,109 @@ def test_without_the_override_it_is_docs_wiki_beside_the_package(monkeypatch):
 def test_an_empty_override_counts_as_unset(monkeypatch):
     monkeypatch.setenv(WIKI_DIR_ENV, "")
     assert resolve_wiki_dir().parts[-2:] == ("docs", "wiki")
+
+
+# ---- the runbook block ---------------------------------------------------------
+
+
+RUNBOOK_PAGE = """\
+---
+title: Skill harvester
+summary: Find skills and harvest one into primer.
+runbook:
+  kind: playbook
+  does: Find skills and harvest one into primer
+  inputs:
+    - a need, or a link to a skill
+  outputs:
+    - a saved skill document
+  invokes:
+    - runbooks/adversarial-verification
+  parts:
+    - title: Find skills
+      anchor: find-skills
+    - title: Harvest a skill
+      anchor: harvest-a-skill
+---
+Where to look.
+
+## Find skills
+The candidate list.
+
+## Harvest a skill
+Map it to primer.
+"""
+
+
+def test_a_runbook_block_lands_in_the_meta_with_every_key():
+    page = parse_page_source(RUNBOOK_PAGE, path="runbooks/skill-harvester")
+    assert page.meta["runbook"] == {
+        "kind": "playbook",
+        "does": "Find skills and harvest one into primer",
+        "inputs": ["a need, or a link to a skill"],
+        "outputs": ["a saved skill document"],
+        "invokes": ["runbooks/adversarial-verification"],
+        "parts": [
+            {"title": "Find skills", "anchor": "find-skills"},
+            {"title": "Harvest a skill", "anchor": "harvest-a-skill"},
+        ],
+    }
+
+
+def test_a_page_without_a_runbook_block_has_no_runbook_key():
+    assert "runbook" not in parse_page_source(PAGE, path="a").meta
+
+
+def test_a_runbook_without_invokes_or_parts_gets_empty_lists():
+    text = RUNBOOK_PAGE.replace(
+        "  invokes:\n    - runbooks/adversarial-verification\n", "",
+    ).replace(
+        "  parts:\n    - title: Find skills\n      anchor: find-skills\n"
+        "    - title: Harvest a skill\n      anchor: harvest-a-skill\n",
+        "",
+    )
+    page = parse_page_source(text, path="runbooks/other")
+    assert page.meta["runbook"]["invokes"] == [] and page.meta["runbook"]["parts"] == []
+
+
+def test_a_does_of_exactly_160_chars_passes():
+    text = RUNBOOK_PAGE.replace("does: Find skills and harvest one into primer", "does: " + "y" * 160)
+    page = parse_page_source(text, path="runbooks/skill-harvester")
+    assert len(page.meta["runbook"]["does"]) == 160
+
+
+@pytest.mark.parametrize(
+    "text, rule",
+    [
+        (RUNBOOK_PAGE.replace("kind: playbook", "kind: ritual"), "runbook.kind must be"),
+        (
+            RUNBOOK_PAGE.replace("does: Find skills and harvest one into primer", "does: " + "y" * 161),
+            "at most 160",
+        ),
+        (
+            RUNBOOK_PAGE.replace("  kind: playbook", "  kind: playbook\n  flavor: spicy"),
+            "unknown key",
+        ),
+        (
+            RUNBOOK_PAGE.replace("anchor: harvest-a-skill", "anchor: missing-part"),
+            "is not a heading of the body",
+        ),
+        (
+            RUNBOOK_PAGE.replace("    - a need, or a link to a skill", "    - 1"),
+            "inputs must be a list",
+        ),
+        # beyond the brief's five: a part with an extra key, and a does that is not a string
+        (
+            RUNBOOK_PAGE.replace("      anchor: find-skills", "      anchor: find-skills\n      extra: x"),
+            "must be a mapping with the keys",
+        ),
+        (
+            RUNBOOK_PAGE.replace("does: Find skills and harvest one into primer", "does: 7"),
+            "runbook.does must be",
+        ),
+    ],
+)
+def test_a_bad_runbook_block_is_refused_naming_the_page(text, rule):
+    with pytest.raises(WikiSourceError, match=re.escape(rule)) as raised:
+        parse_page_source(text, path="runbooks/skill-harvester")
+    assert "runbooks/skill-harvester" in str(raised.value)
