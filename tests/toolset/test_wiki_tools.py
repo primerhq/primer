@@ -319,6 +319,38 @@ async def test_wiki_search_honours_path_prefix(system_toolset):
     assert [h["path"] for h in out["hits"]] == ["start-here/calling-tools"]
 
 
+async def test_a_literal_search_that_finds_nothing_says_why(system_toolset):
+    """literal matches an exact substring, not a question: an empty query of
+    several words carries a one-line hint pointing at auto."""
+    r = await system_toolset.call(
+        tool_name="wiki_search", ctx=USER,
+        arguments={"query": "why is the session context trimmed", "mode": "literal"},
+    )
+    out = json.loads(r.output)
+    assert out["hits"] == []
+    assert "substring" in out["hint"] and "auto" in out["hint"]
+
+
+async def test_a_literal_hit_carries_no_hint(system_toolset):
+    r = await system_toolset.call(
+        tool_name="wiki_search", ctx=USER,
+        arguments={"query": "keeps the tank", "mode": "literal"},
+    )
+    out = json.loads(r.output)
+    assert [h["path"] for h in out["hits"]] == ["start-here/calling-tools"]
+    assert "hint" not in out
+
+
+async def test_a_single_word_literal_miss_carries_no_hint(system_toolset):
+    r = await system_toolset.call(
+        tool_name="wiki_search", ctx=USER,
+        arguments={"query": "flummoxed", "mode": "literal"},
+    )
+    out = json.loads(r.output)
+    assert out["hits"] == []
+    assert "hint" not in out
+
+
 async def test_semantic_without_an_index_passes_the_collections_error_through(
     system_toolset,
 ):

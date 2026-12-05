@@ -320,6 +320,19 @@ def _wiki_search_tool(
                 if len(hits) > args.limit:
                     payload["truncated"] = True
                 payload["hits"] = hits[: args.limit]
+                # literal matches an exact substring, not a question: a
+                # query of several words rarely appears verbatim, so an
+                # empty answer says so.
+                if (
+                    args.mode == "literal"
+                    and not payload["hits"]
+                    and len(args.query.split()) > 1
+                ):
+                    payload["hint"] = (
+                        "literal matches an exact substring, not a question: "
+                        "several words rarely appear verbatim in one page - "
+                        "search with mode auto instead"
+                    )
                 return _ok(payload)
             except Exception:  # noqa: BLE001
                 return res
