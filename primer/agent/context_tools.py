@@ -23,12 +23,13 @@ CTX_TOOLSET_ID = "ctx"
 #: values (at least one id, unique, each >= 0) are enforced by the handler
 #: with ``validation-error`` answers, keeping the per-call size of the two
 #: definitions low (the user's ask; the spec's 150-token figure omitted the
-#: estimator's flat 50 per tool).
+#: estimator's flat 50 per tool). The description says what an anchor is:
+#: nothing else tells the model before the note (spec 4.5, Version 2).
 CTX_DELETE: Tool = Tool(
     id="ctx__delete",
     description=(
-        "Drop messages from your context by anchor. A tool call and its results "
-        "go together."
+        "Drop messages from your context by anchor (the `[#n]` each message "
+        "starts with). A tool call and its results go together."
     ),
     toolset_id=CTX_TOOLSET_ID,
     args_schema={
