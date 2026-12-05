@@ -336,7 +336,7 @@ def tool_runner_agent(profile_id: str) -> Agent:
 
 #: The five factories in roster order, keyed by the reserved agent id.
 #: The seed (``ensure_seeded_agents``), the setup reset (``POST
-#: /v1/setup/reset_agents``) and migrations 11, 15, 30, 34 and 40 all
+#: /v1/setup/reset_agents``) and migrations 11, 15, 30, 34, 38 and 40 all
 #: iterate THIS mapping, so the roster cannot drift in one place only.
 SEEDED_AGENT_FACTORIES: dict[str, Callable[[str], Agent]] = {
     RESERVED_PRIMER_AGENT: primer_agent,
