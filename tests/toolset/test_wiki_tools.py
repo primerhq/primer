@@ -36,8 +36,9 @@ from tests.knowledge.test_system_collection_wiki import (
 USER = caller("user")
 
 # A page with headings, for the partial reads wiki_read gained in runbooks
-# task 2. The rendered body opens with '# Parts page', so the line numbers
-# in the tests below count from that line. The long run of a's ending on a
+# task 2. The stored body opens with the summary line, then the '# Parts
+# page' heading, so the line numbers in the tests below count the summary
+# line as line 1. The long run of a's ending on a
 # non-matching character is what an over-budget pattern test can choke on:
 # a pattern that could succeed linearly would not burn a budget.
 _A_LINE = "a" * 199 + "!"
@@ -190,7 +191,8 @@ async def test_a_plain_page_read_carries_its_audience(system_toolset):
     # arguments adds audience to today's answer and no window fields.
     assert out["audience"] == "admin"
     assert set(out.keys()) == {"path", "title", "summary", "kind", "audience", "body", "children"}
-    assert out["body"].startswith("# Parts page")
+    # The stored body opens with the summary line, then the title heading.
+    assert out["body"].startswith("A page with headings.\n\n# Parts page")
 
 
 async def test_a_section_reads_from_its_heading_to_the_next_same_or_higher_heading(system_toolset):
@@ -205,7 +207,7 @@ async def test_a_section_reads_from_its_heading_to_the_next_same_or_higher_headi
         "## Alpha", "", "Alpha line one.", "Alpha line two.",
         "", "### Alpha nested", "", "Nested line.", "",
     ])
-    assert (out["start_line"], out["end_line"], out["total_lines"]) == (6, 14, 9)
+    assert (out["start_line"], out["end_line"], out["total_lines"]) == (8, 16, 9)
     assert out["truncated"] is False
     assert out["audience"] == "admin"
 
@@ -217,7 +219,7 @@ async def test_the_last_section_runs_to_the_end_of_the_page(system_toolset):
     out = json.loads(r.output)
     assert out["section"] == "beta"
     assert out["body"] == f"## Beta\n\nBeta only line.\n{_A_LINE}"
-    assert (out["start_line"], out["end_line"], out["total_lines"]) == (15, 18, 4)
+    assert (out["start_line"], out["end_line"], out["total_lines"]) == (17, 20, 4)
     assert out["truncated"] is False
 
 
@@ -229,9 +231,9 @@ async def test_offset_and_limit_inside_a_section_count_from_the_section_and_repo
         arguments={"path": "start-here/parts#alpha", "offset": 1, "limit": 2},
     )
     out = json.loads(r.output)
-    # The window is the section's lines 2-3, reported as page lines 7-8.
+    # The window is the section's lines 2-3, reported as page lines 9-10.
     assert out["body"] == "\nAlpha line one."
-    assert (out["start_line"], out["end_line"], out["total_lines"]) == (7, 8, 9)
+    assert (out["start_line"], out["end_line"], out["total_lines"]) == (9, 10, 9)
     assert out["truncated"] is True
 
 
@@ -243,10 +245,10 @@ async def test_a_pattern_returns_only_matching_lines_with_page_line_numbers(syst
     out = json.loads(r.output)
     assert out["body"] == "Alpha line one.\nAlpha line two."
     assert out["matches"] == [
-        {"line": 8, "text": "Alpha line one."},
-        {"line": 9, "text": "Alpha line two."},
+        {"line": 10, "text": "Alpha line one."},
+        {"line": 11, "text": "Alpha line two."},
     ]
-    assert (out["start_line"], out["end_line"], out["total_lines"]) == (6, 14, 9)
+    assert (out["start_line"], out["end_line"], out["total_lines"]) == (8, 16, 9)
     assert out["truncated"] is False
 
 
@@ -259,7 +261,7 @@ async def test_an_offset_past_the_end_of_a_section_is_empty_and_not_truncated(sy
     assert out["body"] == ""
     assert out["truncated"] is False
     # The window's bounds, reported as page lines (the ranged_read meaning).
-    assert (out["start_line"], out["end_line"]) == (65, 64)
+    assert (out["start_line"], out["end_line"]) == (67, 66)
 
 
 async def test_an_unknown_anchor_is_a_not_found_that_lists_the_pages_anchors(system_toolset):
