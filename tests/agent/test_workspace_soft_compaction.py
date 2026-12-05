@@ -16,18 +16,23 @@ the replay guard.
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 from datetime import datetime, timezone
+
+import pytest
 
 from primer.agent.compaction import CompactionStrategy
 from primer.model.agent import SoftCompaction
 from primer.model.chat import Done, TextDelta, ToolCallEnd, ToolCallStart, ToolResultPart, TextPart
 from primer.model.except_ import BadRequestError
 from primer.model.workspace_session import SessionMessageKind, SessionMessageRecord
+from primer.model.yield_ import Yielded, YieldToWorker
 from primer.workspace.session import reconstruct_compacted_history
 from tests._support.off_golden import (
     FnLLM,
+    Gate,
     TOOL_RESULT_CHARS,
     append_messages,
     assistant_message,
@@ -304,6 +309,342 @@ async def test_the_overflow_replay_composes_the_soft_guard(tmp_path) -> None:
         assert payload["op"] == "delete" and payload["anchors"] == [1] and payload["count"] == 1
         assert payload["tokens_before"] > payload["tokens_after"] > 0
         assert len([r for r in _records(workspace, session) if r["kind"] == "compaction_marker"]) == 1
+    finally:
+        await session.aclose()
+        await backend.aclose()
+
+
+# ---- the current turn's anchors (compaction controls, Version 2) ---------------
+
+
+def _ls_call(call_id: str) -> list:
+    """A real tool round: a catalogue call that the manager can dispatch."""
+    return [
+        ToolCallStart(id=call_id, name="workspace__ls", index=0),
+        ToolCallEnd(id=call_id, arguments={}, index=0),
+        Done(stop_reason="tool_use", raw_reason="tool_use"),
+    ]
+
+
+async def test_the_turns_second_call_anchors_its_own_round(tmp_path) -> None:
+    """The current turn's messages are anchored from the first call they appear
+    in (spec section 4.3): the turn's second call shows its own tool call and
+    result as [#N] and [#N+1], N the stream's length when the turn started."""
+    backend, workspace, session = await open_session(tmp_path)
+    try:
+        # Anchors: 0 the instructions, 1 the seeded call, 2 its result: N = 3.
+        await append_messages(workspace, session, *tool_round(0))
+
+        def fn(n, m, k):
+            if n == 1:
+                return _ls_call("ls1")
+            return text_events("done")
+
+        llm = FnLLM(fn)
+        await run_turn(session, llm, configure=_configure_soft)
+        # The first call carries no turn message yet: nothing but the anchors.
+        assert not any(t.startswith("[#3]") for t in _texts(llm.calls[0]))
+        # The second call shows the turn's own round, anchored.
+        second = _texts(llm.calls[1])
+        assert "[#3]" in second  # the tool-call-only call gets the short part
+        outputs = _result_outputs(llm.calls[1])
+        assert any(o.startswith("[#4] ") for o in outputs), outputs
+        # The record's figures are unchanged: the turn wrote no edit.
+        assert _edits(workspace, session) == []
+    finally:
+        await session.aclose()
+        await backend.aclose()
+
+
+async def test_same_turn_delete_hides_its_own_round_in_the_log_and_on_replay(
+    tmp_path,
+) -> None:
+    """Same-turn delete (spec sections 4.3 + 4.6): the model deletes its own
+    call and result (#N, #N+1) in the same turn; the next call omits them; the
+    log holds message N, message N+1, the delete record, then the turn's later
+    messages; the next turn's first call hides N and N+1 and shows the later
+    messages with the numbers turn 1 showed."""
+    backend, workspace, session = await open_session(tmp_path)
+    try:
+        await append_messages(workspace, session, *tool_round(0))  # 1, 2: N = 3
+
+        def fn(n, m, k):
+            if n == 1:
+                return _ls_call("ls1")  # the turn's own round: #3, #4
+            if n == 2:
+                return [
+                    ToolCallStart(id="tc1", name="ctx__delete", index=0),
+                    ToolCallEnd(id="tc1", arguments={"ids": [3, 4]}, index=0),
+                    Done(stop_reason="tool_use", raw_reason="tool_use"),
+                ]
+            return text_events("done")
+
+        llm = FnLLM(fn)
+        await run_turn(session, llm, configure=_configure_soft)
+        # The next call of the same turn omits the deleted round.
+        assert not any(o.startswith("[#4] ") for o in _result_outputs(llm.calls[2]))
+        assert not any(t.startswith("[#3]") for t in _texts(llm.calls[2]))
+
+        # The log's lines, in order: the seeded round, the turn's own round
+        # (#3, #4), the delete record, then the turn's later messages.
+        kinds: list[str] = []
+        for line in joined_log(workspace, session).read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            obj = json.loads(line)
+            kinds.append(obj.get("kind") or obj.get("role"))
+        assert kinds == [
+            "user", "assistant", "tool",   # 0, 1, 2: instructions + the seeded round
+            "assistant", "tool",           # 3, 4: the turn's own round
+            "history_edit",               # the delete record, beside them
+            "assistant", "tool", "assistant",  # 5, 6, 7: the ctx round + the reply
+        ], kinds
+        (delete,) = _edits(workspace, session)
+        assert delete["payload"]["op"] == "delete" and delete["payload"]["anchors"] == [3, 4]
+
+        # Turn 2: the first call hides 3 and 4 and shows the later messages
+        # with the numbers turn 1's last call showed (5, 6, 7). The tool
+        # results ride their ToolResultPart outputs; the tool-call-only calls
+        # carry their anchor as bare text.
+        llm2 = FnLLM(lambda n, m, k: text_events("ok"))
+        await run_turn(session, llm2, configure=_configure_soft)
+        second_turn = _texts(llm2.calls[0])
+        assert not any("[#3]" in t or "[#4]" in t for t in second_turn)
+        assert "[#5]" in second_turn and "[#7] done" in second_turn
+        outputs = _result_outputs(llm2.calls[0])
+        assert any(o.startswith("[#2] ") for o in outputs), outputs
+        assert any(o.startswith("[#6] ") for o in outputs), outputs
+        assert not any(o.startswith("[#3] ") or o.startswith("[#4] ") for o in outputs)
+    finally:
+        await session.aclose()
+        await backend.aclose()
+
+
+async def test_same_turn_replace_summary_number_holds_on_the_next_turn(tmp_path) -> None:
+    """Same-turn replace (spec section 4.3): the summary takes the next number
+    when made, the turn's later messages continue after it, and the next turn's
+    first call renders every one of them with the number turn 1's last call
+    showed."""
+    backend, workspace, session = await open_session(tmp_path)
+    try:
+        await append_messages(workspace, session, *tool_round(0))  # 1, 2: N = 3
+
+        def fn(n, m, k):
+            if n == 1:
+                return _ls_call("ls1")  # the turn's own round: #3, #4
+            if n == 2:
+                # replace the seeded round AND the turn's own: the summary
+                # takes #5 when it is made, the ctx round continues at 6, 7.
+                return [
+                    ToolCallStart(id="tc1", name="ctx__replace", index=0),
+                    ToolCallEnd(
+                        id="tc1", arguments={"first": 1, "last": 4, "text": "the summary"}, index=0,
+                    ),
+                    Done(stop_reason="tool_use", raw_reason="tool_use"),
+                ]
+            return text_events("done")
+
+        llm = FnLLM(fn)
+        await run_turn(session, llm, configure=_configure_soft)
+        # Turn 1's LAST call shows the turn's messages with their final
+        # numbers: the summary at 5, the ctx call at 6, the ctx result at 7
+        # (its anchor rides the ToolResultPart output).
+        last_call = _texts(llm.calls[2])
+        assert any(t.startswith("[#5] the summary") for t in last_call), last_call
+        assert "[#6]" in last_call
+        outputs = _result_outputs(llm.calls[2])
+        assert any(o.startswith("[#7] ") for o in outputs), outputs
+        # the replaced range (1..4) is gone from the prompt
+        assert not any(t.startswith("[#1]") or t.startswith("[#3]") for t in last_call)
+        assert not any(o.startswith("[#2] ") or o.startswith("[#4] ") for o in outputs)
+
+        (replace,) = _edits(workspace, session)
+        payload = replace["payload"]
+        assert payload["op"] == "replace" and payload["anchors"] == [1, 2, 3, 4]
+        assert payload["summary_anchor"] == 5
+
+        # Turn 2's first call renders every one of them with those numbers,
+        # the reply included (it takes the stream's next: 8).
+        llm2 = FnLLM(lambda n, m, k: text_events("ok"))
+        await run_turn(session, llm2, configure=_configure_soft)
+        second_turn = _texts(llm2.calls[0])
+        assert any(t.startswith("[#5] the summary") for t in second_turn), second_turn
+        assert "[#6]" in second_turn and "[#8] done" in second_turn
+        outputs = _result_outputs(llm2.calls[0])
+        assert any(o.startswith("[#7] ") for o in outputs), outputs
+        assert not any(t.startswith("[#1]") or t.startswith("[#2]") for t in second_turn)
+        assert not any(o.startswith("[#2] ") or o.startswith("[#4] ") for o in outputs)
+    finally:
+        await session.aclose()
+        await backend.aclose()
+
+
+async def test_a_steer_while_the_turn_runs_shifts_the_turn_and_its_record(
+    tmp_path,
+) -> None:
+    """A steer written while the turn runs (spec section 4.6): after the turn
+    the record's anchors at or above N moved up by 1, the right messages are
+    hidden on replay, and the turn's messages render one higher from the next
+    turn."""
+    backend, workspace, session = await open_session(tmp_path)
+    try:
+        await append_messages(workspace, session, *tool_round(0))  # 1, 2: N = 3
+
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        def fn(n, m, k):
+            if n == 1:
+                return _ls_call("ls1")  # the turn's own round: #3, #4
+            if n == 2:
+                return [
+                    ToolCallStart(id="tc1", name="ctx__delete", index=0),
+                    ToolCallEnd(id="tc1", arguments={"ids": [3, 4]}, index=0),
+                    Done(stop_reason="tool_use", raw_reason="tool_use"),
+                ]
+            # The reply streams while the steer is written: the steer lands in
+            # the log before the turn's commit, so the writer translates by 1.
+            return Gate(entered, release, text_events("done"))
+
+        llm = FnLLM(fn)
+        task = asyncio.ensure_future(run_turn(session, llm, configure=_configure_soft))
+        await asyncio.wait_for(entered.wait(), timeout=30)
+        await session.append_instruction("steer")
+        release.set()
+        await asyncio.wait_for(task, timeout=30)
+
+        (delete,) = _edits(workspace, session)
+        payload = delete["payload"]
+        # The anchors at or above N (3, 4) moved up by the steer's 1.
+        assert payload["anchors"] == [4, 5]
+
+        # Turn 2: the steer shows as #3, the deleted round (now 4, 5) is
+        # hidden, and the turn's messages render one higher (6, 7, 8).
+        llm2 = FnLLM(lambda n, m, k: text_events("ok"))
+        await run_turn(session, llm2, configure=_configure_soft)
+        second_turn = _texts(llm2.calls[0])
+        assert any(t.startswith("[#3] steer") for t in second_turn), second_turn
+        assert not any("[#4]" in t or "[#5]" in t for t in second_turn)
+        assert "[#6]" in second_turn and "[#8] done" in second_turn
+        outputs = _result_outputs(llm2.calls[0])
+        assert any(o.startswith("[#7] ") for o in outputs), outputs
+        assert not any(o.startswith("[#4] ") or o.startswith("[#5] ") for o in outputs)
+    finally:
+        await session.aclose()
+        await backend.aclose()
+
+
+async def test_a_failed_turn_writes_its_rounds_and_its_records_interleaved(
+    tmp_path,
+) -> None:
+    """A failed turn with completed rounds (spec section 4.6): the record is
+    QUEUED while the turn runs (not written when the edit is made) and the
+    chokepoint writes the rounds and the queued records in ONE commit,
+    interleaved in stream order."""
+    backend, workspace, session = await open_session(tmp_path)
+    try:
+        await append_messages(workspace, session, *tool_round(0))  # 1, 2: N = 3
+
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        def fn(n, m, k):
+            if n == 1:
+                return [
+                    ToolCallStart(id="tc1", name="ctx__delete", index=0),
+                    ToolCallEnd(id="tc1", arguments={"ids": [1, 2]}, index=0),
+                    Done(stop_reason="tool_use", raw_reason="tool_use"),
+                ]
+            if n == 2:
+                # Hold the turn: while it is suspended its record must not be
+                # in the log yet (the writer queues it for the turn's commit).
+                return Gate(entered, release, _ls_call("ls1"))  # a completed round: #5, #6
+            raise RuntimeError("the turn fails")
+
+        llm = FnLLM(fn)
+        task = asyncio.ensure_future(run_turn(session, llm, configure=_configure_soft))
+        await asyncio.wait_for(entered.wait(), timeout=30)
+        # The edit was made on call 1 and the turn is still running: the
+        # record is queued, not written.
+        assert _edits(workspace, session) == []
+        release.set()
+        with pytest.raises(RuntimeError):
+            await asyncio.wait_for(task, timeout=30)
+
+        # The chokepoint wrote the completed rounds beside the record: the
+        # record (made at #3) sits before the first message numbered after it.
+        kinds: list[str] = []
+        for line in joined_log(workspace, session).read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            obj = json.loads(line)
+            kinds.append(obj.get("kind") or obj.get("role"))
+        assert kinds == [
+            "user", "assistant", "tool",   # 0, 1, 2
+            "history_edit",               # the queued record
+            "assistant", "tool",           # 3, 4: the ctx round
+            "assistant", "tool",           # 5, 6: the ls round
+        ], kinds
+        (delete,) = _edits(workspace, session)
+        assert delete["payload"]["op"] == "delete" and delete["payload"]["anchors"] == [1, 2]
+    finally:
+        await session.aclose()
+        await backend.aclose()
+
+
+async def test_a_parked_turn_writes_no_record(tmp_path) -> None:
+    """A turn whose messages are never written writes no record (spec section
+    4.6): the queued edit rides the park, and the log is untouched."""
+    backend, workspace, session = await open_session(tmp_path)
+    try:
+        await append_messages(workspace, session, *tool_round(0))  # 1, 2: N = 3
+
+        def wrap(manager):
+            # The real tool manager, except that one call hands the turn back
+            # to the worker (a yielding tool), so the turn parks.
+            class _Parks:
+                def __init__(self, inner):
+                    self._inner = inner
+
+                def __getattr__(self, name):
+                    return getattr(self._inner, name)
+
+                async def execute(self, call, **kwargs):
+                    if call.id == "tc2":
+                        raise YieldToWorker(
+                            Yielded(tool_name=call.name, event_key="k", resume_metadata={}),
+                            tool_call_id=call.id,
+                        )
+                    return await self._inner.execute(call, **kwargs)
+
+            return _Parks(manager)
+
+        def fn(n, m, k):
+            if n == 1:
+                return [
+                    ToolCallStart(id="tc1", name="ctx__delete", index=0),
+                    ToolCallEnd(id="tc1", arguments={"ids": [1, 2]}, index=0),
+                    Done(stop_reason="tool_use", raw_reason="tool_use"),
+                ]
+            return [
+                ToolCallStart(id="tc2", name="park", index=0),
+                ToolCallEnd(id="tc2", arguments={}, index=0),
+                Done(stop_reason="tool_use", raw_reason="tool_use"),
+            ]
+
+        llm = FnLLM(fn)
+        with pytest.raises(YieldToWorker):
+            await run_turn(session, llm, wrap_tools=wrap, configure=_configure_soft)
+        # The turn's round was anchored in the prompt (#3 the ctx call, #4 its
+        # result) -- yet nothing of the turn reached the log: no record, no
+        # turn message.
+        assert any(t.startswith("[#3]") for t in _texts(llm.calls[1]))
+        assert any(o.startswith("[#4] ") for o in _result_outputs(llm.calls[1]))
+        assert _edits(workspace, session) == []
+        kinds: list[str] = []
+        for line in joined_log(workspace, session).read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                obj = json.loads(line)
+                kinds.append(obj.get("kind") or obj.get("role"))
+        assert kinds == ["user", "assistant", "tool"], kinds  # the seed, unextended
     finally:
         await session.aclose()
         await backend.aclose()

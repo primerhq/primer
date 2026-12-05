@@ -106,9 +106,11 @@ def test_delete_the_unanswered_input_is_bad_request() -> None:
 
 
 def test_delete_a_current_turn_message_is_bad_request() -> None:
-    # The current turn's message carries no anchor: anchor None cannot be
-    # named by an int id, so the only refusal reachable for it is a number
-    # past the history (not-found). The message itself stays put.
+    # Version 2 numbers the current turn's messages (the guard anchors them),
+    # so this pins the plan rule's remaining None-anchor case: an anchor
+    # None message (a system line) cannot be named by an int id, so the only
+    # refusal reachable for it is a number past the history (not-found).
+    # The message itself stays put.
     view = [
         *_view(),
         _user(6, "a question"),

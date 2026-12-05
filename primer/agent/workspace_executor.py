@@ -20,7 +20,8 @@ import json
 import logging
 from datetime import datetime, timezone
 from contextlib import aclosing
-from typing import TYPE_CHECKING, Protocol
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Protocol
 
 from primer.agent.base import _BaseAgentExecutor, refuse_compaction_summaries
 from primer.agent.compaction import CompactionStrategy, effective_budget
@@ -52,6 +53,7 @@ class _EventLog(Protocol):
 if TYPE_CHECKING:
     from primer.agent.context_edits import HistoryEdit
     from primer.agent.loop import PromptGuard
+    from primer.agent.soft_compaction import SoftCompactionGuard
     from primer.int.artifact_storage import ArtifactStorage
     from primer.int.llm import LLM
     from primer.model.agent import Agent
@@ -62,6 +64,23 @@ if TYPE_CHECKING:
 
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass
+class _SoftTurn:
+    """The soft-compaction state of one workspace turn (compaction controls, section 4.6).
+
+    ``next_anchor`` is the anchor stream's length when the turn started (the log view the
+    guard was built from); ``records`` are the turn's queued context edits, each with the
+    number the guard's counter held when the edit was made and the event's figures. They
+    are held -- not written -- until the turn's messages are written, so the commit can
+    interleave them with the messages in stream order; a turn that never writes its
+    messages writes none of them.
+    """
+
+    next_anchor: int
+    records: list[tuple["HistoryEdit", int, int, int]] = field(default_factory=list)
+    guard: "SoftCompactionGuard | None" = None
 
 
 def _anchor_history(history: list[Message], view: "LogView") -> "list[AnchoredMessage]":
@@ -191,6 +210,11 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         # The turn's event-log writer, bound by the dispatch layer when it has one (see
         # :meth:`bind_event_log`); ``None`` for an executor driven on its own.
         self._event_log: "_EventLog | None" = None
+        # The turn's queued context-edit records (compaction controls, section 4.6), set by
+        # :meth:`_soft_compaction_guard` and consumed by :meth:`_persist_turn` (or the
+        # failed-turn chokepoint that routes through it); ``None`` when the agent has no
+        # ``soft_compaction`` or the turn ran no guard.
+        self._soft_turn: "_SoftTurn | None" = None
 
     @property
     def session(self) -> "AgentSession":
@@ -227,8 +251,21 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         tagged with the last seq before it, so lines written ahead of the records the writer still buffers were tagged
         with the turn's user_input seq, and a rewind to it left the answer in the model's history. The writer takes the
         messages lock itself, so the flush runs before ours (as ``reserve_seq`` does for a compaction marker).
+
+        The turn's queued context-edit records (compaction controls, section 4.6) ride the SAME commit, interleaved
+        in stream order: a replace's record sits just before the first message numbered after its summary's number,
+        and a delete's just before the first message numbered at or after the moment it was made, so the log's
+        fold re-anchors the turn exactly the way the guard's numbers showed it. A turn that never writes its
+        messages (a park, a failure with no completed rounds) writes none of them.
         """
         refuse_compaction_summaries(turn_messages, "messages.jsonl")
+        soft = self._soft_turn
+        if soft is not None and soft.records and self._event_log is not None:
+            # The records' seqs come from the turn's writer, reserved now (each reserve flushes what is
+            # buffered, so the turn's event records all sit ahead of them in the log, in seq order).
+            reserved = [await self._event_log.reserve_seq() for _ in soft.records]
+        else:
+            reserved = None
         if self._event_log is not None:
             try:
                 await self._event_log.flush()
@@ -238,6 +275,10 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
                     "session %s: the turn's records were not made durable before its messages", self._session.session_id,
                 )
         async with self._session.messages_lock:
+            if soft is not None and soft.records:
+                new_messages: list[Message | SessionMessageRecord] = await self._soft_interleaved(soft, turn_messages, reserved)
+            else:
+                new_messages = list(turn_messages)
             newest_assistant = next((m for m in reversed(turn_messages) if m.role == "assistant"), None)
             excerpt = _summary_excerpt_from_messages(turn_messages)
             sid_short = self._session.session_id[-12:]
@@ -245,9 +286,92 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
                 subject = f"turn[{sid_short}]: {excerpt}"
             else:
                 subject = f"turn[{sid_short}]: assistant turn"
-            await self._commit_messages(summary=subject, op="message", new_messages=turn_messages)
+            await self._commit_messages(summary=subject, op="message", new_messages=new_messages)
             if newest_assistant is not None:
                 self._persisted_assistant = newest_assistant
+        self._soft_turn = None
+
+    async def _soft_interleaved(
+        self, soft: _SoftTurn, turn_messages: list[Message], reserved: list[int] | None
+    ) -> list[Message | SessionMessageRecord]:
+        """The turn's messages and its queued edit records as ONE commit's lines, interleaved in stream order.
+
+        The fold counts the anchor stream as it reads the log (a Message line and a replace record take a
+        number each, at their position), so a record must sit where the fold's counter gives back the numbers
+        the guard showed: a replace stands its summary in at its placement, so it goes just before the first
+        message numbered after it; a delete takes no number of its own, so it goes just before the first
+        message numbered after the moment it was made (spec section 4.6). A steer another writer put in the log
+        while the turn ran sits ahead of the turn's lines, so the turn's numbers and the records' are
+        translated up by its length (``s``) before the lines go out.
+        """
+        view = await self._log_view()
+        base = soft.next_anchor
+        s = view.next_anchor - base
+        if s < 0:
+            # A rewind (or another rewrite) took part of the stream back while the turn ran; the guard
+            # already showed the turn's changed messages as unnameable, so the records go out unshifted.
+            logger.warning(
+                "session %s: the log's stream shrank under a soft-compaction turn; writing its records unshifted",
+                self._session.session_id,
+            )
+            s = 0
+        numbers = soft.guard.turn_message_numbers if soft.guard is not None else []
+        now = datetime.now(timezone.utc)
+        lines: list[Message | SessionMessageRecord] = []
+        # (placement, its index in the queue, whether the record takes a stream slot of its own): creation
+        # order is the placement order, the guard's counter only advances.
+        pending: list[tuple[int, int, bool]] = [
+            (placed_at + (s if placed_at >= base else 0), i, saved.op == "replace")
+            for i, (saved, placed_at, _before, _after) in enumerate(soft.records)
+        ]
+
+        def _before(message_number: int | None) -> bool:
+            placement, _i, takes_slot = pending[0]
+            # A replace's summary takes the placement's number, so the record sits before the first message
+            # numbered after it; a delete was made when the counter held the placement, so the first message
+            # numbered after it carries the placement itself. An unnumbered message (one the guard never
+            # numbered) sits after everything the guard numbered.
+            if message_number is None:
+                return True
+            return message_number > placement if takes_slot else message_number >= placement
+
+        for j, m in enumerate(turn_messages):
+            num = numbers[j] if j < len(numbers) else None
+            while pending and _before(num):
+                _placement, i, _takes_slot = pending.pop(0)
+                seq = reserved[i] if reserved is not None else view.max_seq + 1 + i
+                lines.append(self._history_edit_record(soft, i, s, base, now, seq))
+            lines.append(m)
+        for _placement, i, _takes_slot in pending:
+            seq = reserved[i] if reserved is not None else view.max_seq + 1 + i
+            lines.append(self._history_edit_record(soft, i, s, base, now, seq))
+        return lines
+
+    def _history_edit_record(
+        self, soft: _SoftTurn, i: int, s: int, base: int, now: datetime, seq: int
+    ) -> SessionMessageRecord:
+        """Queued edit ``i`` as its ``history_edit`` record: the payload replay applies after the last
+        compaction marker and the session's history-edited event carries (its op, count and the guard's
+        measured figures), translated to the final numbers when a steer moved the stream (``s`` > 0)."""
+        saved, _placed_at, tokens_before, tokens_after = soft.records[i]
+        anchors = [a + s if a >= base else a for a in saved.anchors]
+        payload: dict[str, Any] = {
+            "op": saved.op,
+            "anchors": anchors,
+            "count": len(anchors),
+            "tokens_before": tokens_before,
+            "tokens_after": tokens_after,
+            # A replace stands its summary in at the anchor the guard showed: the fold counts the
+            # record's slot where this line sits, so writer and replay agree.
+            **({"text": saved.text, "summary_anchor": saved.summary_anchor + (s if saved.summary_anchor >= base else 0)} if saved.op == "replace" and saved.summary_anchor is not None else {}),
+            "created_at": now.isoformat(),
+        }
+        return SessionMessageRecord(
+            seq=seq,
+            kind=SessionMessageKind.HISTORY_EDIT,
+            payload=payload,
+            created_at=now,
+        )
 
     async def inject_resume_messages(
         self, messages: list[Message],
@@ -455,14 +579,17 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         ``soft_compaction`` setting. The history is the turn's prompt history re-anchored from the log's
         fold (the ``ctx__`` tools name those anchors, and a persisted edit is replayed against them), the
         budget is the model's usable context (the soft and hard triggers agree on the figure), and the
-        ``persist`` callback writes each edit as a ``history_edit`` record beside the turn's messages.
+        ``persist`` callback queues each edit's record for the turn's commit (section 4.6).
+
+        The guard numbers the current turn's messages too (section 4.3), continuing the stream from the
+        log's length at the turn's start -- the same view the fold will count when the turn is written.
         """
         if self._agent.soft_compaction is None:
             return None
         from primer.agent.soft_compaction import SoftCompactionGuard
 
         view = await self._log_view()
-        return SoftCompactionGuard(
+        guard = SoftCompactionGuard(
             agent=self._agent,
             usable_tokens=effective_budget(self._model.context_length, self._compaction.reserved_output_tokens),
             system_count=1 if self._agent.system_prompt else 0,
@@ -470,53 +597,30 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
             edits=[],
             persist=self._persist_history_edit,
             hard_pct=int(round(self._compaction.trigger_ratio * 100)),
+            next_anchor=view.next_anchor,
         )
+        self._soft_turn = _SoftTurn(next_anchor=view.next_anchor, guard=guard)
+        return guard
 
-    async def _persist_history_edit(self, plan: "HistoryEdit", tokens_before: int, tokens_after: int) -> "HistoryEdit":
-        """Store a context edit as one ``history_edit`` record -- the marker's own pattern: a reserved seq
-        (when there is a turn's event-log writer), the messages lock, the payload the fold applies on replay.
-
-        The record rides the tap as the session's history-edited event (its ``count``, ``tokens_before`` and
-        ``tokens_after`` are the event's figures); its replay data is what ``reconstruct_compacted_history``
-        applies after the last compaction marker. A replace's summary anchor is the anchor stream's next
-        number counted from the log (Message lines and replace records): the fold counts the same way, so a
-        re-fold stands the summary in at exactly the anchor the writer counted.
+    async def _persist_history_edit(
+        self, plan: "HistoryEdit", tokens_before: int, tokens_after: int, placed_at: int
+    ) -> "HistoryEdit":
+        """The turn's ``persist`` callback (compaction controls, section 4.6): the edit applies to the
+        turn's view at once, but its record is QUEUED -- written with the turn's messages, interleaved in
+        stream order, at the turn's commit. A replace's ``summary_anchor`` is the guard's number: the
+        turn's next number at the moment the edit was made (``placed_at``: the same figure for a delete,
+        where it is the record's position in the turn's commit). The session's history-edited event is
+        the record's payload -- its op, count and the guard's measured figures -- which is what the tap
+        maps the record to when the turn's commit lands it in the log.
         """
         import dataclasses
 
-        from primer.agent.context_edits import HistoryEdit
-
-        reserved = await self._event_log.reserve_seq() if self._event_log is not None else None
-        async with self._session.messages_lock:
-            view = await self._log_view()
-            boundary_seq = view.max_seq
-            now = datetime.now(timezone.utc)
-            payload = {
-                "op": plan.op,
-                "anchors": list(plan.anchors),
-                "count": len(plan.anchors),
-                "tokens_before": tokens_before,
-                "tokens_after": tokens_after,
-                # The store fills the planned edit's ``summary_anchor`` (left ``None`` by the planner) from the
-                # log it is counted on: the fold reuses the recorded number, so writer and replay agree.
-                **(
-                    {"text": plan.text, "summary_anchor": view.next_anchor}
-                    if plan.op == "replace"
-                    else {}
-                ),
-                "created_at": now.isoformat(),
-            }
-            record = SessionMessageRecord(
-                seq=reserved if reserved is not None else boundary_seq + 1,
-                kind=SessionMessageKind.HISTORY_EDIT,
-                payload=payload,
-                created_at=now,
-            )
-            summary = f"{self._session.session_id}: history edit"
-            await self._append_log_record(summary, (record.model_dump_json() + "\n").encode())
-        if plan.op == "replace":
-            return dataclasses.replace(plan, summary_anchor=view.next_anchor)
-        return plan
+        saved = (
+            dataclasses.replace(plan, summary_anchor=placed_at) if plan.op == "replace" else plan
+        )
+        if self._soft_turn is not None:
+            self._soft_turn.records.append((saved, placed_at, tokens_before, tokens_after))
+        return saved
 
     async def _open_compaction_window(self) -> list["Message"]:
         """Set the ``compacting`` flag AND snapshot history atomically.
@@ -754,9 +858,13 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         else:
             await self._rewrite_log(summary=summary, op="message", new_lines=line)
 
-    async def _commit_messages(self, *, summary: str, op: str, new_messages: list[Message]) -> None:
-        """Add ``new_messages`` to ``messages.jsonl`` and commit: the new lines alone when the log is append-only, else the whole file
-        rewritten from what was read. The caller holds the session's messages lock across this, either way."""
+    async def _commit_messages(
+        self, *, summary: str, op: str, new_messages: list[Message | SessionMessageRecord],
+    ) -> None:
+        """Add ``new_messages`` (Message lines and, beside them in stream order, the turn's context-edit
+        records -- compaction controls, section 4.6) to ``messages.jsonl`` and commit: the new lines alone
+        when the log is append-only, else the whole file rewritten from what was read. The caller holds
+        the session's messages lock across this, either way."""
         if self._append_only():
             payload = ("\n".join(m.model_dump_json() for m in new_messages) + "\n").encode()
             await self._session.commit_state(summary=summary, op=op, appends={"messages.jsonl": payload})  # type: ignore[arg-type]

@@ -55,13 +55,16 @@ class _GuardKit:
         self.edits: list[HistoryEdit] = []
         self.persisted: list[HistoryEdit] = []
 
-        async def persist(edit: HistoryEdit, tokens_before: int, tokens_after: int) -> HistoryEdit:
+        async def persist(edit: HistoryEdit, tokens_before: int, tokens_after: int, placed_at: int) -> HistoryEdit:
+            # The store's face of the guard's ``persist`` (compaction controls): a
+            # replace's ``summary_anchor`` is the guard's number at the moment it
+            # was made (``placed_at``).
             saved = (
                 HistoryEdit(
                     op=edit.op,
                     anchors=edit.anchors,
                     text=edit.text,
-                    summary_anchor=42,
+                    summary_anchor=placed_at,
                 )
                 if edit.op == "replace"
                 else edit
@@ -77,6 +80,7 @@ class _GuardKit:
             edits=self.edits,
             persist=persist,
             hard_pct=hard_pct,
+            next_anchor=len(self.history),
         )
 
     def prompt(self, rest=()) -> list[Message]:
@@ -171,8 +175,10 @@ async def test_handler_answers_and_persists_once():
     await kit2.guard.before_call(kit2.prompt(), tools=[])
     answer = await kit2.guard.replace(0, 2, "the short version")
     saved = kit2.persisted[0]
-    assert saved.op == "replace" and saved.summary_anchor == 42 and saved.text == "the short version"
-    match = re.fullmatch(r"replaced #0..#2 with #42; ~(\d+) -> ~(\d+) tokens", answer)
+    # Four history messages, no turn message numbered yet: the summary takes
+    # the stream's next number, 4.
+    assert saved.op == "replace" and saved.summary_anchor == 4 and saved.text == "the short version"
+    match = re.fullmatch(r"replaced #0..#2 with #4; ~(\d+) -> ~(\d+) tokens", answer)
     assert match, answer
     assert int(match.group(2)) < int(match.group(1))
 

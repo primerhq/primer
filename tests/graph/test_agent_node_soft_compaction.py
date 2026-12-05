@@ -246,6 +246,14 @@ async def test_node_edit_survives_park_and_resume(tmp_path):
     assert raised is not None and raised.graph_checkpoint is not None
     checkpoint = raised.graph_checkpoint
 
+    # The current turn's messages are anchored too (compaction controls,
+    # Version 2): the node's own user input - not in the seeded history -
+    # takes the turn's first number, #4, on the very first call.
+    first_texts = [
+        p.text for m in llm1.calls[0]["messages"] for p in m.parts if isinstance(p, TextPart)
+    ]
+    assert any(t.startswith("[#4] ") for t in first_texts), first_texts
+
     # the park carried the edit (made before the turn ended, so not yet
     # persisted with the turn's messages)
     pends = checkpoint.get("pending_agent_yields") or []
@@ -255,9 +263,11 @@ async def test_node_edit_survives_park_and_resume(tmp_path):
     assert edits[0]["op"] == "replace"
     assert edits[0]["anchors"] == [0, 1, 2, 3]
     assert edits[0]["text"] == "the summary"
-    # the seeded history had 4 messages when the edit was made
-    assert edits[0]["after_messages"] == 4
-    assert edits[0]["summary_anchor"] == 4
+    # The seeded history had 4 messages and the node's own user input took the
+    # turn's first number (#4) before the edit was made, so the run's messages
+    # before the summary number 5.
+    assert edits[0]["after_messages"] == 5
+    assert edits[0]["summary_anchor"] == 5
 
     # a fresh executor resumes: the edit applies to the rebuilt prompt
     llm2 = _ScriptedLLM([_finish("Noted: blue.")])
@@ -276,7 +286,10 @@ async def test_node_edit_survives_park_and_resume(tmp_path):
         for p in m.parts
     ]
     joined = "\n".join(texts)
-    assert any(t.startswith("[#4] the summary") for t in texts), texts
+    # the summary stands at the number the parked turn showed it (5: after the
+    # 4 seeded messages and the node's input, which the re-rendered input
+    # re-takes as #4 on the resume)
+    assert any(t.startswith("[#5] the summary") for t in texts), texts
     assert "fact 0" not in joined and "fact 3" not in joined  # the replaced range is gone
     assert "blue" in joined  # the ask_user answer was delivered
 
@@ -284,7 +297,7 @@ async def test_node_edit_survives_park_and_resume(tmp_path):
     raw = await repo.read_state_file("graphs/gsid-soft-2/nodes/A/context_edits.json")
     assert raw is not None
     saved = json.loads(raw)
-    assert len(saved) == 1 and saved[0]["op"] == "replace" and saved[0]["after_messages"] == 4
+    assert len(saved) == 1 and saved[0]["op"] == "replace" and saved[0]["after_messages"] == 5
     raw_msgs = await repo.read_state_file("graphs/gsid-soft-2/nodes/A/messages.jsonl")
     assert raw_msgs is not None and "blue" in raw_msgs.decode()
 
@@ -293,8 +306,8 @@ async def test_node_edit_survives_park_and_resume(tmp_path):
 async def test_node_anchors_stable_across_node_iterations(tmp_path):
     """The node dispatched twice in ONE run (a loop): the seeded messages keep
     the anchors they had at the first dispatch, and the first turn's summary
-    takes the stream position its after_messages names (4: after the 4 seeded
-    messages, so the first turn's own messages shift past it)."""
+    takes the number it was made at (5: after the 4 seeded messages and the
+    first turn's own input, so the first turn's later messages shift past it)."""
     repo = await _make_state_repo(tmp_path)
     await _seed_history(repo, "gsid-soft-3", "A", [f"keep-{i}-" + "y" * 300 for i in range(4)])
 
@@ -340,7 +353,7 @@ async def test_node_anchors_stable_across_node_iterations(tmp_path):
     p2 = llm.calls[2]["messages"]
     assert _anchor_of(p2, "keep-0-") == _anchor_of(p1, "keep-0-") == 0
     assert _anchor_of(p2, "keep-3-") == _anchor_of(p1, "keep-3-") == 3
-    assert _anchor_of(p2, "middle summary") == 4
+    assert _anchor_of(p2, "middle summary") == 5
     # the first turn's last message (index 7 of the append-only history)
     # sits after the summary's position
     assert _anchor_of(p2, "done") == 8
