@@ -23,6 +23,8 @@ REFS = {
     "file": "src/deep/nested path/api.ts",
     "diff": "9c1f2ab",
     "wiki": "col-1/guides/getting started",
+    # The canvas doc's ref is its session's id (feat/canvas-tab).
+    "canvas": "sess-4f1a2b3c",
     # trace and inbox died on the three-view flag day (the trace is a
     # split inside the session doc; attention lives in the bands).
 }

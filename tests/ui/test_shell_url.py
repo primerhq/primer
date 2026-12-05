@@ -537,3 +537,32 @@ def test_canvas_states_match_the_manifest() -> None:
     man = json.loads(MANIFEST.read_text(encoding="utf-8"))
     assert json.loads(ctx.eval("JSON.stringify(SH_CANVAS_STATES)")) == man["canvas_states"]
     assert json.loads(ctx.eval("JSON.stringify(SH_CANVAS_STATES)")) == ["open", "closed"]
+
+
+# --- The canvas doc kind (feat/canvas-tab) --------------------------------------
+# The canvas's home is now its own doc kind (doc=canvas:<sid>), addressable like any doc.
+# The session doc's canvas= param stays for old links only: it still parses (the shell opens
+# the canvas tab from it) and is still dropped on any other doc.
+
+
+def test_the_canvas_doc_kind_round_trips() -> None:
+    ctx = _ctx()
+    assert "canvas" in json.loads(ctx.eval("JSON.stringify(SH_DOC_KINDS)"))
+    out = json.loads(ctx.eval('JSON.stringify(SH_parseUrl("#/w/ws-1?doc=canvas:s1"))'))
+    assert out["doc"] == {"kind": "canvas", "ref": "s1"}
+    assert out["canvas"] is None
+    assert ctx.eval('SH_buildUrl({wid: "ws-1", doc: {kind: "canvas", ref: "s1"}})') == "#/w/ws-1?doc=canvas:s1"
+    # The parser and the builder are each other's inverse with the canvas doc.
+    assert json.loads(ctx.eval(
+        'JSON.stringify(SH_parseUrl(SH_buildUrl({wid: "ws-1", doc: {kind: "canvas", ref: "s1"}})))'
+    ))["doc"] == {"kind": "canvas", "ref": "s1"}
+
+
+def test_an_old_canvas_param_on_a_session_doc_still_parses() -> None:
+    ctx = _ctx()
+    out = json.loads(ctx.eval('JSON.stringify(SH_parseUrl("#/w/ws-1?doc=session:s1&canvas=open"))'))
+    assert out["doc"] == {"kind": "session", "ref": "s1"}
+    assert out["canvas"] == "open"
+    # And a canvas= on the canvas doc itself has nowhere to live: dropped.
+    assert json.loads(ctx.eval('JSON.stringify(SH_parseUrl("#/w/ws-1?doc=canvas:s1&canvas=open"))'))["canvas"] is None
+    assert ctx.eval('SH_buildUrl({wid: "ws-1", doc: {kind: "canvas", ref: "s1"}, canvas: "open"})') == "#/w/ws-1?doc=canvas:s1"

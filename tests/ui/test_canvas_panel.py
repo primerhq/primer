@@ -1,5 +1,11 @@
-"""The desktop canvas panel (pivot P5, Task 20): ``NV_CanvasPanel`` / ``NV_CanvasFrame`` in
+"""The canvas panel and frame (feat/canvas-tab): ``NV_CanvasPanel`` / ``NV_CanvasFrame`` in
 ``ui/components/console/nv-canvas.jsx``, run in MiniRacer on the ``mini_react_context`` harness.
+
+The panel is the canvas's one home (its own doc kind, full size in a tab on a
+desktop, its own screen on a phone): the frame, the bridge, and the three
+states (loading, an error with retry, the empty words). It no longer computes a
+split, a sheet or a visibility - the doc's existence IS the visibility (the
+tab's open/close and the auto-open-once rule live in test_canvas_tab.py).
 
 The pure seams are the bridge contract (``ui/canvas/renderer.js``'s header) and the lead's S8
 rulings: the frame is sandboxed to an opaque origin (never same-origin), ``run_html`` is true ONLY
@@ -54,6 +60,9 @@ window.__resources = {};
 window.__con = {
   wid: "w1", doc: { kind: "session", ref: "s1" }, canvas: "open",
   setCanvas: function (s) { window.__setCanvas = s; },
+  setDoc: function (d) { (window.__setDoc = window.__setDoc || []).push(d); },
+  promoteDoc: function (id) { (window.__promoted = window.__promoted || []).push(id); },
+  closeCanvasTab: function (sid) { (window.__closed = window.__closed || []).push(sid); },
   viewer: { type: "user", id: "u1", display: "Ada", role: "user", source: "local" },
   toast: function (msg, extra) { (window.__toasts = window.__toasts || []).push([msg, extra]); },
 };
@@ -103,24 +112,6 @@ def ctx():
         c.close()
 
 
-# --- visibility -----------------------------------------------------------------
-
-
-@pytest.mark.parametrize("url, local, count, mobile, expected", [
-    (None, None, 0, False, "hidden"),
-    (None, None, 3, False, "shown"),
-    ("closed", None, 3, False, "hidden"),
-    ("open", None, 0, False, "shown"),
-    (None, None, 3, True, "hidden"),
-    (None, "open", 0, False, "shown"),
-])
-def test_visibility(ctx, url, local, count, mobile, expected) -> None:
-    got = js(ctx, "NV_canvasVisibility(" + json.dumps({
-        "urlState": url, "localState": local, "elementCount": count, "mobile": mobile,
-    }) + ")")
-    assert got == expected
-
-
 # --- the frame ------------------------------------------------------------------
 
 
@@ -146,14 +137,22 @@ def test_no_frame_ever_gets_allow_same_origin() -> None:          # Review Focus
 # --- states ---------------------------------------------------------------------
 
 
-def _mount_panel(ctx, resource_expr, *, canvas="open") -> None:
-    ctx.eval("window.__con.canvas = " + json.dumps(canvas) + ";")
+def _resource(view: str) -> str:
+    """Wrap a raw canvas view (the PLAYLIST/EMPTY data) as the resource shape the
+    stub useResource returns: {data, error, loading, degraded, refetch}."""
+    return "{data: " + view + ", error: null, loading: false, degraded: false, refetch: function(){}}"
+
+
+def _mount_panel(ctx, resource_expr) -> None:
+    # The panel is the canvas's own doc (feat/canvas-tab): it takes no `focused`
+    # and reads no URL canvas state - its existence is its visibility.
     ctx.eval("window.__resources['nv-canvas:s1'] = " + resource_expr + ";")
-    ctx.eval("MR.mount(window.NV_CanvasPanel, {sid: 's1', wid: 'w1', session: " + SESSION + ", focused: true});")
+    ctx.eval("MR.mount(window.NV_CanvasPanel, {sid: 's1', wid: 'w1', session: " + SESSION + "});")
 
 
 def test_states_loading(ctx) -> None:
     _mount_panel(ctx, "{data: undefined, error: null, loading: true, degraded: false, refetch: function(){}}")
+    assert js(ctx, '!!MR.find("nv-canvas")')
     assert js(ctx, '!!MR.find("nv-canvas-loading")')
     assert any("Loading canvas" in t for t in js(ctx, "MR.texts()"))
 
@@ -169,34 +168,21 @@ def test_states_error_has_try_again(ctx) -> None:
     assert js(ctx, "window.__refetched") is True
 
 
-def test_states_empty_only_when_opened(ctx) -> None:
-    _mount_panel(ctx, EMPTY_VIEW)
+def test_states_empty(ctx) -> None:
+    """A canvas with no elements says the brief's words (the panel is the canvas's
+    own doc, so the empty state is always drawn - there is no auto-hidden split)."""
+    _mount_panel(ctx, _resource(EMPTY_VIEW))
     assert js(ctx, '!!MR.find("nv-canvas-empty")')
-    assert any("Nothing on the canvas yet" in t for t in js(ctx, "MR.texts()"))
-    # an auto-hidden empty canvas (no explicit open, no elements) shows no empty state
-    ctx.eval("MR.mount(window.NV_CanvasPanel, {sid: 's1', wid: 'w1', session: " + SESSION + ", focused: false});")
-    ctx.eval("window.__con.canvas = null; window.__resources['nv-canvas:s1'] = " + EMPTY_VIEW + ";")
-    ctx.eval("MR.rerender({sid: 's1', wid: 'w1', session: " + SESSION + ", focused: false});")
+    assert any("Nothing on the canvas yet. The agent draws here when it needs your input." in t
+               for t in js(ctx, "MR.texts()"))
+    # the panel writes the view the surfaces beside it read (shown while mounted)
+    assert js(ctx, "NV_canvasViewFor('s1')") == {"shown": True, "count": 0}
+    # and a drawn canvas shows the frame instead
+    ctx.eval("window.__resources['nv-canvas:s1'] = " + _resource(PLAYLIST_VIEW) + ";")
+    ctx.eval("MR.rerender({sid: 's1', wid: 'w1', session: " + SESSION + "});")
     assert js(ctx, 'MR.find("nv-canvas-empty")') is None
-
-
-# --- split ----------------------------------------------------------------------
-
-
-def test_the_split_is_clamped_and_stored(ctx) -> None:
-    assert js(ctx, "NV_canvasClampSplit(10)") == 20
-    assert js(ctx, "NV_canvasClampSplit(90)") == 80
-    assert js(ctx, "NV_canvasClampSplit(50)") == 50
-    assert js(ctx, "NV_canvasClampSplit(NaN)") == 50
-    # default is 50 when nothing is stored
-    assert js(ctx, "NV_canvasSplitGet()") == 50
-    # set + get round-trip through localStorage
-    assert js(ctx, "NV_canvasSplitSet(65)") == 65
-    assert js(ctx, "window.__ls['primer.canvas.split']") == "65"
-    assert js(ctx, "NV_canvasSplitGet()") == 65
-    # an out-of-range stored value is clamped back into 20..80
-    ctx.eval("window.__ls['primer.canvas.split'] = '99';")
-    assert js(ctx, "NV_canvasSplitGet()") == 80
+    assert js(ctx, '!!MR.find("nv-canvas-frame")')
+    assert js(ctx, "NV_canvasViewFor('s1')") == {"shown": True, "count": 2}
 
 
 # --- frame message validation ---------------------------------------------------
@@ -260,16 +246,20 @@ def test_the_verbs_register_with_pointer_affordances(ctx) -> None:
     assert js(ctx, '__reg.get("canvas.show").available({session: {id: "s1"}})') is True
     assert js(ctx, '__reg.get("canvas.hide").available({session: {id: "s1"}})') is False
     assert js(ctx, '__reg.get("canvas.clear").available({session: {id: "s1"}})') is False
-    # a shown panel with elements: hide + clear offered, show not
+    # a shown canvas (tab open) with elements: hide + clear offered, show not
     ctx.eval("window.NV_CANVAS_VIEWS['s1'] = {shown: true, count: 2};")
     assert js(ctx, '__reg.get("canvas.show").available({session: {id: "s1"}})') is False
     assert js(ctx, '__reg.get("canvas.hide").available({session: {id: "s1"}})') is True
     assert js(ctx, '__reg.get("canvas.clear").available({session: {id: "s1"}})') is True
-    # show/hide drive the URL canvas state (a replace, not a push)
+    # canvas.show opens or focuses the canvas tab; the session's own tab is promoted first
+    # so the canvas's open does not replace it while it is still a preview (the single-slot
+    # preview), then the canvas tab is promoted after its setDoc. canvas.hide closes the tab.
+    ctx.eval("window.NV_CANVAS_VIEWS['s1'] = {shown: false, count: 0};")
     ctx.eval('__reg.get("canvas.show").run();')
-    assert js(ctx, "window.__setCanvas") == "open"
+    assert js(ctx, "window.__setDoc") == [{"kind": "canvas", "ref": "s1"}]
+    assert js(ctx, "window.__promoted") == ["session:s1", "canvas:s1"]
     ctx.eval('__reg.get("canvas.hide").run();')
-    assert js(ctx, "window.__setCanvas") == "closed"
+    assert js(ctx, "window.__closed") == ["s1"]
 
 
 def test_the_overflow_menu_has_the_canvas_rows() -> None:
@@ -321,58 +311,16 @@ def test_the_window_listener_accepts_only_the_readiness(ctx) -> None:
     assert after is None
 
 
-# --- the phone: a chip in the header, a top sheet instead of a split -----------
+# --- the header chip -------------------------------------------------------------
 
 
-def test_a_phone_shows_a_chip_not_a_split(ctx) -> None:
-    """Mobile, count 3, state null: the header's chip reads 'Canvas · 3' and the
-    panel draws neither the split (nv-canvas) nor the sheet (nv-canvas-sheet) - a
-    phone shows the chip only until the person opens it."""
-    ctx.eval("window.__mobile = true;")
-    ctx.eval("window.__con.canvas = null;")
-    ctx.eval("window.__resources['nv-canvas:s1'] = " + PLAYLIST_VIEW + ";")
+def test_the_header_chip_names_the_count_and_verb(ctx) -> None:
+    """The Canvas chip the session header draws (desktop and phone alike) names the
+    element count and carries the canvas.show verb: its onOpen opens the canvas -
+    the tab on a desktop, the canvas screen on a phone (NV_canvasOpenTab, pinned in
+    test_canvas_tab.py and nv-session-doc.jsx)."""
     ctx.eval("MR.mount(window.NV_CanvasChip, {count: 3, onOpen: function () { window.__chipOpened = true; }});")
     chip = js(ctx, 'MR.find("nv-canvas-chip")')
     assert chip is not None
     assert js(ctx, 'MR.find("nv-canvas-chip").props["data-verb"]') == "canvas.show"
     assert any("Canvas · 3" in t for t in js(ctx, "MR.texts()"))
-    # the panel on a phone, not opened: no split, no sheet
-    ctx.eval("MR.mount(window.NV_CanvasPanel, {sid: 's1', wid: 'w1', session: " + SESSION + ", focused: true});")
-    assert js(ctx, 'MR.find("nv-canvas")') is None
-    assert js(ctx, 'MR.find("nv-canvas-sheet")') is None
-
-
-def test_the_chip_opens_the_top_sheet(ctx) -> None:
-    """Clicking the chip sets the canvas state to 'open'; on a phone with state
-    'open' the sheet holds the frame and carries a close affordance."""
-    ctx.eval("window.__mobile = true;")
-    ctx.eval("window.__con.canvas = null;")
-    ctx.eval("window.__resources['nv-canvas:s1'] = {data: " + PLAYLIST_VIEW + ", error: null, loading: false, degraded: false, refetch: function(){}};")
-    ctx.eval("MR.mount(window.NV_CanvasChip, {count: 3, onOpen: function () { window.__con.setCanvas('open'); }});")
-    ctx.eval('MR.click("nv-canvas-chip")')
-    assert js(ctx, "window.__setCanvas") == "open"
-    # with state 'open' the sheet (not the split) holds the frame
-    ctx.eval("window.__con.canvas = 'open';")
-    ctx.eval("MR.mount(window.NV_CanvasPanel, {sid: 's1', wid: 'w1', session: " + SESSION + ", focused: true});")
-    assert js(ctx, '!!MR.find("nv-canvas-sheet")') is True
-    assert js(ctx, 'MR.find("nv-canvas")') is None
-    assert js(ctx, '!!MR.find("nv-canvas-frame")') is True
-    close = js(ctx, 'MR.find("nv-canvas-sheet-close")')
-    assert close is not None
-    assert js(ctx, 'MR.find("nv-canvas-sheet-close").props["data-verb"]') == "canvas.hide"
-
-
-def test_closing_the_sheet_returns_to_automatic(ctx) -> None:
-    """The sheet's close button sets the canvas state back to null, so the phone
-    falls back to automatic (hidden until the person opens it again)."""
-    ctx.eval("window.__mobile = true;")
-    ctx.eval("window.__con.canvas = 'open';")
-    ctx.eval("window.__resources['nv-canvas:s1'] = {data: " + PLAYLIST_VIEW + ", error: null, loading: false, degraded: false, refetch: function(){}};")
-    ctx.eval("MR.mount(window.NV_CanvasPanel, {sid: 's1', wid: 'w1', session: " + SESSION + ", focused: true});")
-    assert js(ctx, '!!MR.find("nv-canvas-sheet")') is True
-    ctx.eval('MR.click("nv-canvas-sheet-close")')
-    assert js(ctx, "window.__setCanvas") is None
-    # a not-opened phone again draws no sheet
-    ctx.eval("window.__con.canvas = null;")
-    ctx.eval("MR.rerender({sid: 's1', wid: 'w1', session: " + SESSION + ", focused: true});")
-    assert js(ctx, 'MR.find("nv-canvas-sheet")') is None

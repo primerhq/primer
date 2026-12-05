@@ -170,7 +170,7 @@ def test_session_tab_resolves_meta_once_for_glyph_pulse_and_label() -> None:
         "the /* global */ directive must declare NV_identity"
     )
     m = re.search(
-        r"var meta = tab\.kind === \"session\"[\s\S]{0,200}", SRC,
+        r"var meta = \(tab\.kind === \"session\" \|\| tab\.kind === \"canvas\"\)[\s\S]{0,200}", SRC,
     )
     assert m
     assert "props.resolveSessionMeta(tab.ref)" in m.group(0)

@@ -40,8 +40,9 @@ def test_tg_model_seeds_from_the_initial_url_as_preview() -> None:
 def test_read_side_sync_opens_as_preview_and_leaves_null_alone() -> None:
     # Window widened past 700 (console review C-025): the listener now also writes the canonical form of what it parsed back to the bar
     # (a comment block and the replaceState lines). Widened again (pivot P5 Task 18): it now applies the canvas state and marks the doc change
-    # it makes, so the body is ~1700 characters; the three assertions are unchanged.
-    m = re.search(r"function onNav\(\)([\s\S]{0,2200}?)\n    \}", SHELL)
+    # it makes. Widened once more (feat/canvas-tab): an old canvas=open link also quietly opens the session's canvas tab, so the body is
+    # ~2300 characters; the assertions are unchanged.
+    m = re.search(r"function onNav\(\)([\s\S]{0,2600}?)\n    \}", SHELL)
     assert m
     body = m.group(1)
     assert "if (parsed.doc)" in body
