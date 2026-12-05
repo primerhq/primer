@@ -13,15 +13,26 @@ states the same boundary. The marked request carries none of the instruction's w
 format clause stands in the system message), so even a summariser that parrots the last
 user-role message it was given cannot echo the instruction into the stored summary.
 
-The scripted summariser here does exactly that worst case: it answers a summary call by echoing
-the LAST user-role message it was sent.
+The scrub, applied at the one funnel every summariser path's text passes through before it is
+stored: the stored summary is stripped of the marker's and the boundary's text. A summariser
+that echoes nothing but the runtime's request leaves nothing to store, and the turn takes the
+existing empty-summary path (the marker is never stored as the summary).
+
+The scripted summarisers here do the worst cases: one answers a summary call by echoing the
+LAST user-role message it was sent (the pure echo), one answers with that echo followed by the
+real summary it wrote.
 """
 from __future__ import annotations
 
-from primer.agent.compaction import CompactionStrategy
+import pytest
+
+from primer.agent.compaction import (
+    CompactionStrategy,
+    SUMMARY_REQUEST_MARKER,
+)
 from primer.agent.prompts import DEFAULT_COMPACTION_PROMPT
 from primer.model.chat import Done, Message, TextDelta, TextPart
-from primer.model.except_ import BadRequestError
+from primer.model.except_ import BadRequestError, ServerError
 from tests._support.off_golden import (
     append_messages, assistant_message, open_session, user_message,
 )
@@ -93,12 +104,58 @@ def _echo_window() -> _Window:
     return llm
 
 
+# What the echo carries behind the marker: the summary the summariser really wrote of the
+# head. The scrub keeps exactly this.
+REAL_TEXT = (
+    "The user asked to draw on the canvas and then to redraw it, "
+    "replying with the revision number."
+)
+
+
+def _marker_echo_window() -> _Window:
+    """The echo with real work behind it: the summariser answers with the runtime's
+    request marker followed by its actual summary of the head, and overflows the turn's
+    first call (the provider's word) so the compaction is forced."""
+    llm = _Window()
+
+    def script(call):
+        if call.is_summary:
+            return [
+                TextDelta(text=SUMMARY_REQUEST_MARKER + "\n\n" + REAL_TEXT, index=0),
+                Done(stop_reason="stop", raw_reason="stop"),
+            ]
+        return BadRequestError(OVERFLOW) if not llm.summaries else None
+
+    llm.script = script
+    return llm
+
+
 async def test_a_hard_compaction_summary_carries_no_instruction_wording(tmp_path):
     async def body(workspace, session):
         await _seed_marked(workspace, session)
-        await _turn(session, _echo_window())
+        llm = _echo_window()
+        # A pure echo of the runtime's request leaves nothing to store: the turn takes the
+        # existing empty-summary path (the same ServerError the text-only and tool paths
+        # raise for an empty final text), so no summary is stored at all - the marker never
+        # becomes the summary, and no stored summary can carry the instruction's wording.
+        with pytest.raises(ServerError, match="compaction produced empty summary text"):
+            await _turn(session, llm)
+        assert _markers(workspace, session) == [], "nothing was stored: the marker is never the summary"
+
+    await _with_session(tmp_path, body)
+
+
+async def test_a_summary_that_echoes_the_markers_request_keeps_only_the_real_text(tmp_path):
+    async def body(workspace, session):
+        await _seed_marked(workspace, session)
+        await _turn(session, _marker_echo_window())
         (marker,) = _markers(workspace, session)
         summary = marker["payload"]["summary"]
+        # The scrub removed the marker (and any boundary echo): the stored summary is the
+        # compaction's header over the real text alone, and none of the instruction's
+        # wording stands in it.
+        assert summary.split("\n\n", 1)[1] == REAL_TEXT, "the marker stands in the stored summary"
+        assert SUMMARY_REQUEST_MARKER not in summary
         for phrase in INSTRUCTION_PHRASES:
             assert phrase not in summary, f"the instruction's wording stands in the stored summary: {phrase!r}"
 
@@ -108,7 +165,10 @@ async def test_a_hard_compaction_summary_carries_no_instruction_wording(tmp_path
 async def test_the_next_turn_input_ends_with_the_users_request_verbatim(tmp_path):
     async def body(workspace, session):
         await _seed_marked(workspace, session)
-        llm = _echo_window()
+        # A pure echo now takes the empty-summary path (test 2), so the echo that completes
+        # the turn is the marker behind real text: the next turn's input still ends with the
+        # user's request verbatim.
+        llm = _marker_echo_window()
         await _turn(session, llm)
         last = llm.turns[-1].messages[-1]
         assert last.role == "user" and last.parts[0].text == MARKER_REQUEST

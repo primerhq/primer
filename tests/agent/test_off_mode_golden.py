@@ -91,8 +91,11 @@ FIXTURE = Path(__file__).parent / "fixtures" / "off_mode_golden.json"
 # (the system message carries the instruction's wording plus the runtime's boundary, and the trailing
 # user message is the runtime's marked request), and call 0 is turn 1's summariser call, so both moved
 # (see the fixture's recaptures).
-TURN_1_SHA256 = "8c3da643926ae647601f12a6b0bb4fbdab4c60e1443068e9e3794eae533ad51d"
-CALL_0_SHA256 = "b2385efd530632c0aa8ba81ee8dab98b5a1205f43a877100ab13983d58661c45"
+# Moved with the summary-leak scrub: the runtime's boundary gained a subject ("it must never be
+# quoted"), the summary calls' system message in turns 1, 2, 3, 4 and 6 moved with it, and call 0
+# is turn 1's summariser call, so both moved (see the fixture's recaptures).
+TURN_1_SHA256 = "c3e0241b74ee1b3b42304213eef118a6eb90b3189e8dd65821cd8652ac43b232"
+CALL_0_SHA256 = "7fd7b8fea6718e37295d572d4751d6bb75f0d653cae1ef4966d538d80f454792"
 
 
 @pytest.fixture(scope="module")
