@@ -113,6 +113,9 @@ from primer.storage.migrations.m036_default_gates_disabled import M036DefaultGat
 from primer.storage.migrations.m037_drop_read_doc_content import M037DropReadDocContent
 from primer.storage.migrations.m038_rename_operator_to_primer import M038RenameOperatorToPrimer
 from primer.storage.migrations.m039_primer_carry_forward import M039PrimerCarryForward
+from primer.storage.migrations.m040_seeded_agents_soft_compaction import (
+    M040SeededAgentsSoftCompaction,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -170,6 +173,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     M037DropReadDocContent(),
     M038RenameOperatorToPrimer(),
     M039PrimerCarryForward(),
+    M040SeededAgentsSoftCompaction(),
 )
 
 #: Highest version this build knows how to apply.

@@ -17,6 +17,12 @@ manager part (rendered only in the prime workspace, from the new
 knowledge, the workspace file and exec tools, the web tools, the
 role-rendered wiki entry point and the rules.
 
+The five seeded agents ship with soft compaction on at ``trigger_ratio`` 0.8
+(spec 4.9, below the runtime default hard trigger 0.90): a fresh install's
+seed and the setup reset write the setting with the row, and migration 40
+turns it on for an upgraded install's unedited rows (the definition digest
+does not include the field, so it is not a new shipped definition).
+
 Every earlier shipped definition is frozen in
 :mod:`primer.bootstrap.seeded_agents_v1` (digest-pinned), and
 ``tests/bootstrap/test_seeded_agents_v1.py`` pins these too: the ensure
@@ -39,7 +45,7 @@ from primer.bootstrap.defaults import (
     RESERVED_TOOL_RUNNER_AGENT,
 )
 from primer.model.access import Access
-from primer.model.agent import Agent, AgentModel
+from primer.model.agent import Agent, AgentModel, SoftCompaction
 from primer.toolset.core_kit import CORE_KIT_TOOLS
 
 
@@ -268,6 +274,7 @@ def primer_agent(profile_id: str) -> Agent:
         model=AgentModel(profile_id=profile_id),
         tools=list(PRIMER_TOOLS),
         system_prompt=list(PRIMER_PROMPT),
+        soft_compaction=SoftCompaction(trigger_ratio=0.8),
     )
 
 
@@ -281,6 +288,7 @@ def builder_agent(profile_id: str) -> Agent:
         model=AgentModel(profile_id=profile_id),
         tools=list(BUILDER_TOOLS),
         system_prompt=list(BUILDER_PROMPT),
+        soft_compaction=SoftCompaction(trigger_ratio=0.8),
     )
 
 
@@ -294,6 +302,7 @@ def planner_agent(profile_id: str) -> Agent:
         model=AgentModel(profile_id=profile_id),
         tools=list(PLANNER_TOOLS),
         system_prompt=list(PLANNER_PROMPT),
+        soft_compaction=SoftCompaction(trigger_ratio=0.8),
     )
 
 
@@ -307,6 +316,7 @@ def explorer_agent(profile_id: str) -> Agent:
         model=AgentModel(profile_id=profile_id),
         tools=list(EXPLORER_TOOLS),
         system_prompt=list(EXPLORER_PROMPT),
+        soft_compaction=SoftCompaction(trigger_ratio=0.8),
     )
 
 
@@ -320,13 +330,14 @@ def tool_runner_agent(profile_id: str) -> Agent:
         model=AgentModel(profile_id=profile_id),
         tools=list(TOOL_RUNNER_TOOLS),
         system_prompt=list(TOOL_RUNNER_PROMPT),
+        soft_compaction=SoftCompaction(trigger_ratio=0.8),
     )
 
 
 #: The five factories in roster order, keyed by the reserved agent id.
 #: The seed (``ensure_seeded_agents``), the setup reset (``POST
-#: /v1/setup/reset_agents``) and migrations 11, 15, 30 and 34 all iterate
-#: THIS mapping, so the roster cannot drift in one place only.
+#: /v1/setup/reset_agents``) and migrations 11, 15, 30, 34 and 40 all
+#: iterate THIS mapping, so the roster cannot drift in one place only.
 SEEDED_AGENT_FACTORIES: dict[str, Callable[[str], Agent]] = {
     RESERVED_PRIMER_AGENT: primer_agent,
     RESERVED_BUILDER_AGENT: builder_agent,

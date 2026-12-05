@@ -12,9 +12,10 @@ from primer.bootstrap.primer_defaults import (
     BUILDER_TOOLS,
     CORE_KIT_TOOLS,
     PRIMER_TOOLS,
+    SEEDED_AGENT_FACTORIES,
 )
 from primer.bootstrap.seed import ensure_seeded_agents
-from primer.model.agent import Agent
+from primer.model.agent import Agent, SoftCompaction
 from primer.model.model_profile import ModelProfile
 
 
@@ -37,6 +38,29 @@ async def test_no_profile_means_no_agents(fake_storage_provider):
     assert await fake_storage_provider.get_storage(Agent).get(
         RESERVED_PRIMER_AGENT
     ) is None
+
+
+def test_the_five_factories_ship_with_soft_compaction_on():
+    """Spec 4.9: the five default agents ship with soft compaction on at 0.8.
+
+    The hard trigger stays the runtime default 0.90 (no factory sets
+    ``compaction_trigger_ratio``), so 0.8 is below it on every one.
+    """
+    for agent_id, factory in SEEDED_AGENT_FACTORIES.items():
+        agent = factory("llm-1--qwen")
+        assert agent.soft_compaction == SoftCompaction(trigger_ratio=0.8), agent_id
+        assert agent.compaction_trigger_ratio is None, agent_id
+
+
+async def test_a_fresh_install_seeds_the_rows_with_soft_compaction_on(fake_storage_provider):
+    """The ensure pass writes the whole factory row, so the setting lands with the row."""
+    fake_storage_provider.get_storage(ModelProfile)._data.clear()
+    await _seed_profile(fake_storage_provider)
+    await ensure_seeded_agents(fake_storage_provider)
+    agents = fake_storage_provider.get_storage(Agent)
+    for agent_id in SEEDED_AGENT_FACTORIES:
+        row = await agents.get(agent_id)
+        assert row.soft_compaction == SoftCompaction(trigger_ratio=0.8), agent_id
 
 
 async def test_the_next_pass_repairs_the_agents(fake_storage_provider):
