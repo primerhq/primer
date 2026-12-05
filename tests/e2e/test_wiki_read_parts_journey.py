@@ -13,7 +13,12 @@ afterwards - and checks that wiki_read
 serves: the whole page (audience, no window fields), a #anchor section with
 the section's bounds as page line numbers, an offset/limit window, and a
 pattern's matching lines with their page line numbers; an unknown anchor is
-a not-found that lists the page's anchors.
+a not-found that lists the page's anchors. It also checks that a
+``system__wiki_search`` over the same endpoint finds the live-map page for a
+question whose words are not all on it (the most-words match; the pre-change
+AND of every word was a total miss), and that the same sentence with
+``mode: literal`` returns no hits plus the hint (literal matches an exact
+substring, not a question).
 """
 from __future__ import annotations
 
@@ -29,7 +34,12 @@ from mcp.shared._httpx_utils import create_mcp_http_client
 from tests._support.mock_llm import Rule
 
 _TOOL = "system__wiki_read"
+_SEARCH_TOOL = "system__wiki_search"
 _DESCRIPTION = "live map page for the partial-reads journey"
+# The search question: some of its words sit on the agent's live-map page
+# (in its description line), some do not - the most-words OR finds the
+# page, the pre-change AND of every word could not.
+_QUESTION = "Which page describes the live map journey?"
 
 
 def _text(result) -> str:
@@ -75,7 +85,7 @@ async def test_wiki_read_reads_a_section_a_line_window_and_matching_lines(
         cleanup.push_async_callback(put, "/v1/mcp_exposure", {
             key: exposure.json()[key] for key in ("enabled", "mode", "allowed_tools")
         })
-        await put("/v1/mcp_exposure", {"enabled": True, "mode": "allowlist", "allowed_tools": [_TOOL]})
+        await put("/v1/mcp_exposure", {"enabled": True, "mode": "allowlist", "allowed_tools": [_TOOL, _SEARCH_TOOL]})
 
         # The state that makes a headed page appear: a public agent the live
         # map lists. A fresh e2e install seeds no provider or profile, so
@@ -182,3 +192,31 @@ async def test_wiki_read_reads_a_section_a_line_window_and_matching_lines(
                     failure = json.loads(envelope["error"]["message"])
                     assert failure["type"] == "not-found"
                     assert "no-such-heading" in failure["message"] and agent_id in failure["message"]
+
+                    # 5. The search rung over the same endpoint: the question
+                    # holds words the page does not have (which, describes),
+                    # so only the most-words match finds it; the same
+                    # sentence literal is an exact-substring miss and carries
+                    # the hint.
+                    result = await session.call_tool("call_tool", arguments={
+                        "scoped_id": _SEARCH_TOOL,
+                        "arguments": {
+                            "query": _QUESTION, "mode": "fulltext", "path_prefix": "this-install",
+                        },
+                    })
+                    envelope = json.loads(_text(result))
+                    assert envelope["ok"] is True, envelope
+                    out = json.loads(envelope["output"])
+                    assert f"this-install/agents/{agent_id}" in [h["path"] for h in out["hits"]], out
+
+                    result = await session.call_tool("call_tool", arguments={
+                        "scoped_id": _SEARCH_TOOL,
+                        "arguments": {
+                            "query": _QUESTION, "mode": "literal", "path_prefix": "this-install",
+                        },
+                    })
+                    envelope = json.loads(_text(result))
+                    assert envelope["ok"] is True, envelope
+                    out = json.loads(envelope["output"])
+                    assert out["hits"] == []
+                    assert "literal matches an exact substring" in out["hint"], out
