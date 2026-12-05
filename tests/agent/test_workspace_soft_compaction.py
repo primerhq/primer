@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 
 from datetime import datetime, timezone
 
@@ -302,13 +303,98 @@ async def test_the_overflow_replay_composes_the_soft_guard(tmp_path) -> None:
         assert f"[#5] {blobs[1]}" in outputs and f"[#7] {blobs[2]}" in outputs
         assert any("ALREADY RAN" in out for out in outputs)
         assert sum(out.count(blob) for out in outputs for blob in blobs) == 2
-        # The turn completes on the replay's answer; the log holds the edit and the marker.
+        # The turn completes on the replay's answer. The mid-turn marker supersedes the turn's
+        # queued edit (spec section 4.6): the log holds the marker, and the replay's commit
+        # writes only the turn's messages.
         assert "done" in "".join(e.text for e in events if isinstance(e, TextDelta))
-        (edit,) = _edits(workspace, session)
-        payload = edit["payload"]
-        assert payload["op"] == "delete" and payload["anchors"] == [1] and payload["count"] == 1
-        assert payload["tokens_before"] > payload["tokens_after"] > 0
+        assert _edits(workspace, session) == []
         assert len([r for r in _records(workspace, session) if r["kind"] == "compaction_marker"]) == 1
+    finally:
+        await session.aclose()
+        await backend.aclose()
+
+
+# ---- the mid-turn compaction marker (compaction controls, review C1) -----------
+
+
+def _overflow_scenario_llm(overflow: BadRequestError) -> FnLLM:
+    """The review's C1 turn: a round (#8, #9), a ``ctx__replace`` of it (the ctx round is #11,
+    #12; its summary takes #10), an overflow on the third call, the summariser, and the replay."""
+
+    def fn(n, m, k):
+        if n == 1:
+            return _ls_call("ls1")  # the turn's round: #8, #9
+        if n == 2:
+            return [
+                ToolCallStart(id="tc1", name="ctx__replace", index=0),
+                ToolCallEnd(
+                    id="tc1", arguments={"first": 8, "last": 9, "text": "short"}, index=0,
+                ),
+                Done(stop_reason="tool_use", raw_reason="tool_use"),
+            ]  # the ctx round: #11, #12 (the replace's summary takes #10)
+        if n == 3:
+            return overflow  # the provider rejects the turn's third call
+        if n == 4:
+            return text_events("SUMMARY")  # the forced compaction's summariser
+        return text_events("done")  # the replay
+
+    return FnLLM(fn)
+
+
+async def _run_overflow_turn(workspace, session) -> None:
+    """Seed the review's 8 messages (anchors 0..7) and run its overflow turn: the marker is
+    written mid-turn with the turn's newest round as kept tail."""
+    await append_messages(workspace, session, user_message("filler"))
+    for i in range(3):
+        await append_messages(workspace, session, *tool_round(i))
+    overflow = BadRequestError(
+        "This model's maximum context length is 100000 tokens, however you requested more",
+        status_code=400,
+    )
+    await run_turn(session, _overflow_scenario_llm(overflow), configure=_configure_soft)
+
+
+async def test_a_mid_turn_marker_keeps_the_turns_round_numbers_on_the_next_turn(
+    tmp_path,
+) -> None:
+    """The kept tail's entries that are the turn's own messages keep the anchors the turn
+    showed (review C1): the next turn's first call renders the turn's newest round at #11
+    and #12 (the review's scenario), not the pre-turn log anchors the marker would record
+    for them instead."""
+    backend, workspace, session = await open_session(tmp_path)
+    try:
+        await _run_overflow_turn(workspace, session)
+        llm = FnLLM(lambda n, m, k: text_events("ok"))
+        await run_turn(session, llm, configure=_configure_soft)
+        first = _texts(llm.calls[0])
+        outputs = _result_outputs(llm.calls[0])
+        assert any(t.startswith("[#11]") for t in first), first  # the ctx__replace call
+        assert any(o.startswith("[#12] ") for o in outputs), outputs  # its one-line answer
+    finally:
+        await session.aclose()
+        await backend.aclose()
+
+
+async def test_a_mid_turn_marker_keeps_the_turns_final_answer(tmp_path) -> None:
+    """The marker supersedes the turn's queued record, so the replay's final answer is not
+    hidden by it, and the fold's counter advances past the marker's recorded anchors so no
+    two prompt lines share an anchor (review C1). The turn's in-flight replace summary
+    (#10) is subsumed by the marker's summary (the marker-supersedes rule): nothing stands
+    at #10 from the next turn on."""
+    backend, workspace, session = await open_session(tmp_path)
+    try:
+        await _run_overflow_turn(workspace, session)
+        await append_messages(workspace, session, user_message("the next question"))
+        llm = FnLLM(lambda n, m, k: text_events("ok"))
+        await run_turn(session, llm, configure=_configure_soft)
+        first = _texts(llm.calls[0])
+        outputs = _result_outputs(llm.calls[0])
+        # The replay's answer stands at the stream's next after the tail (13).
+        assert any(t.startswith("[#13] done") for t in first), first
+        # No two prompt lines share an anchor (the review's collision was the next
+        # turn's input and the edit's summary both standing at #10).
+        anchors = [n for line in [*first, *outputs] for n in re.findall(r"^\[#(\d+)\]", line, re.M)]
+        assert anchors and len(anchors) == len(set(anchors)), anchors
     finally:
         await session.aclose()
         await backend.aclose()
