@@ -58,7 +58,12 @@ class TestRegistry:
 
     def test_latest_version_matches_registry(self) -> None:
         assert LATEST_VERSION == len(MIGRATIONS)
-        assert LATEST_VERSION == 38
+        # Moved to 39 with m039 (the primer carry-forward): the local feat/compaction-anchors
+        # branch carries an unmerged m039 of its own, and the registry keeps the versions
+        # contiguous from one (a gap would re-run a migration on every boot and read a
+        # fresh install's database as newer than the build), so the later-landing branch
+        # renumbers and this pin moves with the renumber.
+        assert LATEST_VERSION == 39
 
     def test_every_migration_has_a_description(self) -> None:
         assert all(m.description.strip() for m in MIGRATIONS)

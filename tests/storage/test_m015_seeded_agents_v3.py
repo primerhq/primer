@@ -9,8 +9,10 @@ judged its operator and builder edited and left them with their
 pre-core-kit grants. Since the operator became Primer, the retired
 ``operator`` id is no longer a seeded factory key: migrations 11, 15, 30
 and 34 leave a stored ``operator`` row exactly as they find it (migration
-6 still rewrites its retired search grants in place), and migration 38
-renames it to ``primer``.
+6 still rewrites its retired search grants in place), migration 38
+renames it to ``primer``, and migration 39 moves its definition to the
+current one while it still equals a shipped one with migration 37's
+in-place tools rewrite allowed.
 """
 from __future__ import annotations
 
@@ -93,16 +95,12 @@ async def test_an_install_seeded_at_a_shipped_build_is_upgraded(sqlite_provider,
     for agent_id in _BUILDS[build]:
         if agent_id in SEEDED_AGENT_FACTORIES:
             await _assert_current(sqlite_provider, agent_id)
-    # the retired operator row ends the chain renamed: migration 38 moved it to primer
+    # the retired operator row ends the chain renamed (migration 38) and on the current
+    # definition (migration 39): migration 37's in-place tools rewrite (the retired
+    # read_doc_content dropped) no longer keeps the row from equaling its shipped freeze,
+    # so an unedited operator row of any build - drifted or not - ends the chain current
     assert await sqlite_provider.get_storage(AgentView).get("operator") is None
-    if "system__read_doc_content" in _BUILDS[build]["operator"].tools:
-        # the chain's migration 37 dropped that grant, so the row no longer equals a shipped
-        # definition and keeps its own content under the new id (reset_agents restores it)
-        row = await sqlite_provider.get_storage(AgentView).get("primer")
-        assert "system__read_doc_content" not in row.tools
-        assert row.system_prompt == list(_BUILDS[build]["operator"].system_prompt)
-    else:
-        await _assert_current(sqlite_provider, "primer")
+    await _assert_current(sqlite_provider, "primer")
 
 
 async def test_the_audited_install_reaches_v3_through_the_whole_chain(sqlite_provider):
@@ -110,9 +108,9 @@ async def test_the_audited_install_reaches_v3_through_the_whole_chain(sqlite_pro
 
     Migration 6 rewrites the retired grant, and the rows then equal the
     5c78cca62 freeze; whichever of 11 and 15 sees them first moves them.
-    The retired ``operator`` row ends the chain renamed to ``primer`` (migration 38);
-    migration 37 dropped its ``read_doc_content`` grant in the chain, so the row
-    no longer equals a shipped definition and keeps its own content.
+    The retired ``operator`` row ends the chain renamed to ``primer`` (migration 38) on
+    the current definition: migration 37 dropped its ``read_doc_content`` grant in the
+    chain, and migration 39 allows that rewrite in the shipped equality.
     """
     for agent_id, definition in SEEDED_AGENTS_AUGUST["5c78cca62"].items():
         tools = tuple(
@@ -127,11 +125,11 @@ async def test_the_audited_install_reaches_v3_through_the_whole_chain(sqlite_pro
     await _assert_current(sqlite_provider, "builder")
     row = await sqlite_provider.get_storage(AgentView).get("builder")
     assert not set(row.tools) & _RETIRED_SEARCH
-    # the retired row was renamed, its grants rewritten by migrations 6 and 37
+    # the retired row was renamed by migration 38; migration 37 dropped its read_doc_content
+    # grant in the chain, and migration 39 allows that rewrite in the shipped equality, so
+    # the row ends the chain on the current definition
     assert await sqlite_provider.get_storage(AgentView).get("operator") is None
-    primer = await sqlite_provider.get_storage(AgentView).get("primer")
-    assert "system__read_doc_content" not in primer.tools
-    assert primer.system_prompt == list(SEEDED_AGENTS_AUGUST["5c78cca62"]["operator"].system_prompt)
+    await _assert_current(sqlite_provider, "primer")
 
 
 async def test_an_edited_agent_is_left_alone_with_one_warning(sqlite_provider, caplog):
