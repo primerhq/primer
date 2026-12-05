@@ -725,7 +725,7 @@ RUNBOOKS_BLOCK = """## Runbooks
   - invokes: [Adversarial verification](runbooks/adversarial-verification)
   - parts: [Find skills](runbooks/skill-harvester#find-skills), [Harvest a skill](runbooks/skill-harvester#harvest-a-skill)
 
-Agent-made work lives in per-user collections - yours are `runbooks-<username>`, `skills-<username>` and `research-<username>`; read those and any other user's made public with the knowledge collection tools.
+Runbooks, skills and research that agents make on this install live in per-user collections: yours are `runbooks-<username>`, `skills-<username>` and `research-<username>`. Search them, and the ones other users made public, with the knowledge collection tools.
 """
 
 

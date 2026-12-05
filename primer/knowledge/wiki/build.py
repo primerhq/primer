@@ -76,9 +76,10 @@ _BY_PURPOSE_HEADER = ("| I want to... | page |", "|---|---|")
 
 _RUNBOOKS_HEADING = "## Runbooks"
 _RUNBOOKS_COLLECTIONS_LINE = (
-    "Agent-made work lives in per-user collections - yours are `runbooks-<username>`, "
-    "`skills-<username>` and `research-<username>`; read those and any other user's made "
-    "public with the knowledge collection tools."
+    "Runbooks, skills and research that agents make on this install live in per-user "
+    "collections: yours are `runbooks-<username>`, `skills-<username>` and "
+    "`research-<username>`. Search them, and the ones other users made public, with the "
+    "knowledge collection tools."
 )
 
 _RESERVED_ROOTS = (
