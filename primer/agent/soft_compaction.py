@@ -169,6 +169,18 @@ class SoftCompactionGuard:
         # Runs (build_soft_turn) pass a shared cell to read the turn's
         # message count when they fill a replace's ``after_messages``.
         self._turn_message_count = turn_message_count
+        # The stream's anchor floor a mid-turn overflow rebase moved the counter onto (the
+        # marker's kept tail continues at its true log anchors, the turn's new messages
+        # continue past them): records made after the rebase are already in the log's
+        # anchor coordinates, so the writer translates only lines the marker's fold does
+        # not count (review G1). None when the turn never rebased.
+        self._rebase_point: int | None = None
+
+    @property
+    def rebase_point(self) -> int | None:
+        """The anchor floor :meth:`rebase_on_compaction` moved the counter onto, or ``None``
+        when the turn never rebased (the writer then translates from the turn's start)."""
+        return self._rebase_point
 
     def _next_number(self) -> int:
         """The stream's next free number: past the region's length and past
@@ -263,6 +275,7 @@ class SoftCompactionGuard:
         self._turn_numbered = []
         used = [am.anchor for am in anchored if am.anchor is not None]
         self._turn_counter = max(used, default=-1) + 1
+        self._rebase_point = self._turn_counter
         self._occupied = frozenset()
         self._view = None
         self._last_estimate = None
