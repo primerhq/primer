@@ -76,6 +76,30 @@ class WikiPage:
     meta: dict[str, Any]
 
 
+def indexed_body(page: WikiPage) -> str:
+    """The body the write path stores: the page's summary line ahead of the
+    body, so the search indexes over the stored content (the full-text
+    match and the semantic chunks) see the summary, which lives in the
+    document's meta and is not in the body. A page without a summary is
+    stored as is. ``wiki_read`` strips the line again: what it returns is
+    unchanged (:func:`strip_summary_prefix`)."""
+    if not page.summary:
+        return page.body
+    return f"{page.summary}\n\n{page.body}"
+
+
+def strip_summary_prefix(body: str, summary: str | None) -> str:
+    """The read-side counterpart of :func:`indexed_body`: the stored body
+    carries the page's summary line ahead of the body so the search
+    indexes see it; the read of a page returns the body without it, as it
+    always has. A body that does not open with the line (no summary, or a
+    page written before the prefix landed) stands unchanged."""
+    if not summary:
+        return body
+    prefix = f"{summary}\n\n"
+    return body[len(prefix):] if body.startswith(prefix) else body
+
+
 def sibling_key(page: WikiPage) -> tuple[int, int, str, str, str]:
     """Sort key for pages that share a parent: ``order`` first (a page without one comes last), then title, then path."""
     order = page.meta.get("order")
@@ -328,9 +352,11 @@ __all__ = [
     "PageKind",
     "WikiPage",
     "WikiSourceError",
+    "indexed_body",
     "load_source_pages",
     "page_line",
     "parse_page_source",
     "resolve_wiki_dir",
     "sibling_key",
+    "strip_summary_prefix",
 ]
