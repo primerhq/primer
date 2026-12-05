@@ -223,6 +223,19 @@ class SoftCompactionGuard:
         interleaves the turn's edit records with its messages reads them, spec section 4.6)."""
         return [am.anchor for am in self._turn_numbered]
 
+    @property
+    def turn_user_run(self) -> int:
+        """The count of the leading user messages among the current turn's live messages (0 when the turn
+        has no user run of its own). The marker's writer splits the kept tail's anchors on it: a tail trim
+        that summarises the turn's earlier rounds keeps the turn's user run as the kept tail's head, and the
+        user run's anchors are the turn's FIRST live numbers only when the turn opened with it."""
+        count = 0
+        for am in self._turn_numbered:
+            if am.message.role != "user":
+                break
+            count += 1
+        return count
+
     async def before_call(self, prompt: list[Message], *, tools: list[Tool]) -> list[Message]:
         sc = self._system_count
         system = prompt[:sc]

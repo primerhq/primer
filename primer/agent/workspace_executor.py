@@ -588,7 +588,9 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
             boundary_seq = view.max_seq
             strategy_tail = kept_tail
             carried = self._lines_after_snapshot(view.history, snapshot)
-            kept_tail_anchors = self._kept_tail_anchors(view, strategy_tail, carried, snapshot)
+            kept_tail_anchors = self._kept_tail_anchors(
+                view, strategy_tail, carried, snapshot, summary_after=summary_after,
+            )
             kept_tail = [*strategy_tail, *carried]
             now = datetime.now(timezone.utc)
             marker = SessionMessageRecord(
@@ -671,6 +673,7 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
 
     def _kept_tail_anchors(
         self, view, strategy_tail: "list[Message]", carried: "list[Message]", snapshot: "list[Message] | None",
+        *, summary_after: int = 0,
     ) -> "list[int] | None":
         """The anchors the marker's kept tail holds in the log's anchor stream (compaction controls), parallel to
         ``[*strategy_tail, *carried]``: the next fold hands the tail back exactly these anchors, so an edit that
@@ -690,6 +693,14 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         guard's live numbers shifted PAST the carried lines (a steer written before the turn's commit numbers the
         turn's rounds after it, the same translation the queued records get, review F1), and the carried lines
         their fold anchors right after the snapshot.
+
+        When ``summary_after`` > 0 the tail trim summarised the turn's EARLIER rounds and the kept tail is the
+        turn's own [user run, newest rounds]: the user run keeps the turn's FIRST live numbers and the newest
+        rounds keep their OWN last live numbers, so the turn's part takes two slices of the live numbers, not
+        the contiguous run that follows the user run (whose numbers the summarised rounds held, review M1).
+        Only when the turn opened with its user run (``turn_user_run`` > 0) is the kept tail's head part of the
+        turn's live stream; a user run the trim kept that belongs to the PRE-turn history is in the pre-turn
+        part, read off by identity, and the turn's part stays the live numbers' contiguous tail.
         """
         if not strategy_tail and not carried:
             return None
@@ -702,11 +713,9 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
                 self._session.session_id,
             )
             return None
-        turn_numbers = (
-            self._soft_turn.guard.turn_message_numbers
-            if self._soft_turn is not None and self._soft_turn.guard is not None
-            else []
-        )
+        guard = self._soft_turn.guard if self._soft_turn is not None else None
+        turn_numbers = guard.turn_message_numbers if guard is not None else []
+        user_run = guard.turn_user_run if guard is not None else 0
         t = min(len(strategy_tail), len(turn_numbers))
         head = len(strategy_tail) - t
         snapshot_anchored = view.anchored_history[: len(snapshot)]
@@ -724,8 +733,17 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
             if anchor is None:
                 return None
             anchors.append(anchor)
-        # Turn's part: the guard's live numbers, shifted PAST the carried lines (review F1).
-        for n in turn_numbers[len(turn_numbers) - t :]:
+        # Turn's part: the guard's live numbers, shifted PAST the carried lines (review F1). When the
+        # tail trim summarised the turn's own earlier rounds the kept tail is [user run, newest rounds]:
+        # the user run keeps the turn's FIRST live numbers and the newest rounds keep their OWN last
+        # live numbers -- two slices, not the contiguous run after the user run, whose numbers the
+        # summarised rounds held (review M1).
+        if summary_after and user_run and t == len(strategy_tail) and user_run < len(strategy_tail):
+            kept = len(strategy_tail) - user_run
+            turn_part = [*turn_numbers[:user_run], *turn_numbers[len(turn_numbers) - kept :]]
+        else:
+            turn_part = turn_numbers[len(turn_numbers) - t :]
+        for n in turn_part:
             anchors.append(n + len(carried))
         # Carried lines: their fold anchors, right after the snapshot.
         for am in view.anchored_history[len(snapshot) : len(snapshot) + len(carried)]:
