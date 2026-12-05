@@ -646,6 +646,9 @@ def repark_graph_continuation(pool: "WorkerPool", session, parked, checkpoint, a
         # seed with, so carry the original park's snapshot forward
         # unchanged, same doctrine as 0b4e8bfc's repark_continuation.
         node_tool_call_seq=getattr(parked, "node_tool_call_seq", None),
+        # A graph park carries none (its continuation runs through the graph executor, not a workspace
+        # soft turn), but the re-park mirrors the original blob's field (review P1).
+        soft_state=getattr(parked, "soft_state", None),
     )
     return ReleaseOutcome(
         success=True,
@@ -877,6 +880,8 @@ def _repark_graph_yield_outcome(session, repark, *, node_tool_call_seq=None):
         tool_call_id=repark.tool_call_id,
         graph_checkpoint=repark.graph_checkpoint,
         node_tool_call_seq=node_tool_call_seq or None,
+        # A graph park carries none (review P1): the re-park mirrors the original blob's field.
+        soft_state=getattr(repark, "soft_state", None),
     )
     return ReleaseOutcome(
         success=True,

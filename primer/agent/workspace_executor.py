@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from primer.agent.base import _BaseAgentExecutor, refuse_compaction_summaries
 from primer.agent.compaction import CompactionStrategy, effective_budget
-from primer.agent.context_edits import AnchoredMessage
+from primer.agent.context_edits import AnchoredMessage, edit_from_dict, edit_to_dict
 from primer.agent.tool_manager import ToolExecutionManager
 from primer.model.chat import CompactionSummary, Message, TextPart
 from primer.model.except_ import ConflictError
@@ -75,12 +75,15 @@ class _SoftTurn:
     number the guard's counter held when the edit was made and the event's figures. They
     are held -- not written -- until the turn's messages are written, so the commit can
     interleave them with the messages in stream order; a turn that never writes its
-    messages writes none of them.
+    messages writes none of them. ``numbers`` is the live numbering the turn's messages
+    held when a park split them from the guard (review P1): the resume's fresh executor
+    carries them back so its commit interleaves the records under the same numbers.
     """
 
     next_anchor: int
     records: list[tuple["HistoryEdit", int, int, int]] = field(default_factory=list)
     guard: "SoftCompactionGuard | None" = None
+    numbers: "list[int] | None" = None
 
 
 def _anchor_history(history: list[Message], view: "LogView") -> "list[AnchoredMessage]":
@@ -315,7 +318,11 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
                 self._session.session_id,
             )
             s = 0
-        numbers = soft.guard.turn_message_numbers if soft.guard is not None else []
+        numbers = (
+            soft.guard.turn_message_numbers
+            if soft.guard is not None
+            else list(soft.numbers or ())
+        )
         now = datetime.now(timezone.utc)
         lines: list[Message | SessionMessageRecord] = []
         # (placement, its index in the queue, whether the record takes a stream slot of its own): creation
@@ -393,6 +400,58 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         if not messages:
             return
         await self._persist_turn(messages)
+
+    def soft_park_state(self) -> "dict[str, Any] | None":
+        """The turn's soft-compaction state for a park (review P1): a parked turn is written
+        LATER, by the resume, so its queued records and the live numbering they were made under
+        travel with the park -- the resume's fresh executor restores them before its commit
+        interleaves the records with the turn's messages. ``None`` when the turn queued no
+        edit: the resume then writes the turn's messages alone, as before.
+        """
+        soft = self._soft_turn
+        if soft is None or not soft.records:
+            return None
+        numbers = (
+            soft.guard.turn_message_numbers
+            if soft.guard is not None
+            else list(soft.numbers or ())
+        )
+        return {
+            "next_anchor": soft.next_anchor,
+            "numbers": numbers,
+            "records": [
+                {
+                    "edit": edit_to_dict(saved),
+                    "placed_at": placed_at,
+                    "tokens_before": tokens_before,
+                    "tokens_after": tokens_after,
+                }
+                for saved, placed_at, tokens_before, tokens_after in soft.records
+            ],
+        }
+
+    def restore_soft_park_state(self, state: "dict[str, Any] | None") -> None:
+        """The park's other half (review P1): the resume's executor is fresh, so the parked
+        turn's queued records and numbering come back to it -- ``_persist_turn`` then
+        interleaves the records with the turn's messages in stream order under the parked
+        numbers, and the next turn's fold reproduces the guard's numbering exactly.
+        """
+        if not state:
+            return
+        self._soft_turn = _SoftTurn(
+            next_anchor=int(state["next_anchor"]),
+            records=[
+                (
+                    edit_from_dict(rec["edit"]),
+                    int(rec["placed_at"]),
+                    int(rec["tokens_before"]),
+                    int(rec["tokens_after"]),
+                )
+                for rec in state["records"]
+            ],
+            guard=None,
+            numbers=[int(n) for n in state.get("numbers") or ()],
+        )
 
     async def _replace_compacted_head(
         self,

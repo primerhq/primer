@@ -274,6 +274,12 @@ async def resume_engine_tool_wait(
         Message.model_validate(m) for m in parked.llm_messages
     ]
     tool_result_msg = Message(role="tool", parts=result_parts)
+    # The parked turn's queued soft-compaction edits and live numbering (compaction controls,
+    # review P1): this executor is fresh, so they come back to it before its commit interleaves
+    # the records with the turn's messages. Absent on a park written before the field existed.
+    restore = getattr(executor, "restore_soft_park_state", None)
+    if callable(restore):
+        restore(getattr(parked, "soft_state", None))
     try:
         await executor.inject_resume_messages(
             [*rehydrated_assistant, tool_result_msg],

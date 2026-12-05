@@ -1072,6 +1072,9 @@ async def run_one_session_turn(
             # The round the park left (see above): the resume answers every call of it.
             **parked_round.stored_fields(),
             remaining_scoped_call_ids=remaining_scoped_call_ids,
+            # The turn's queued soft-compaction edits and live numbering (review P1): the
+            # resume's fresh executor restores them before its commit writes the records.
+            soft_state=_soft_park_state(executor),
         )
 
         logger.info(
@@ -1308,6 +1311,8 @@ async def run_one_session_turn(
             started_at=_turn_started_at,
             graph_checkpoint=graph_checkpoint,
             node_tool_call_seq=node_tool_call_seq,
+            # The turn's queued soft-compaction edits and live numbering (review P1).
+            soft_state=_soft_park_state(executor),
         )
 
         logger.info(
@@ -2499,6 +2504,16 @@ def _has_client_toolset(executor: Any) -> bool:
     manager = getattr(inner, "_tool_manager", None)
     providers = getattr(manager, "toolset_providers", None)
     return bool(providers) and CLIENT_TOOLSET_ID in providers
+
+
+def _soft_park_state(executor: Any) -> "dict[str, Any] | None":
+    """The turn's queued soft-compaction state for a park blob (compaction controls, review P1):
+    a parked turn is written by the resume, which restores this into its fresh executor.
+    ``None`` when the executor carries none (a turn with no queued edit, or a wrapper without
+    the method)."""
+    inner = getattr(executor, "_executor", executor)
+    capture = getattr(inner, "soft_park_state", None)
+    return capture() if callable(capture) else None
 
 
 async def _persist_last_seq(
