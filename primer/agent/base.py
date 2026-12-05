@@ -576,9 +576,11 @@ class _BaseAgentExecutor(ABC):
     def _compacted_history_anchored(self, forced, carried, drained):
         """The anchored compacted history for the overflow replay's guard rebase (review F3): the kept
         whole (the head user run and the tail) under the marker's kept-tail anchors, the summary
-        unanchored, the carried lines under their fold anchors, and the drained steers unanchored (the
-        marker does not hold them). ``None`` when the marker carried no anchors (a pruning-only
-        compaction, or a concurrent rewrite), in which case the replay keeps the pre-compaction view."""
+        unanchored, the carried lines under their fold anchors, and the drained steers under the first
+        free anchors past the marker (they were drained into the log right after it, so the fold hands
+        them out in order -- anchoring them puts the rebase's floor past them, so the replay's numbers
+        agree with the next turn's fold, review G1). ``None`` when the marker carried no anchors (a
+        pruning-only compaction, or a concurrent rewrite), in which case the replay keeps the pre-compaction view."""
         kept_tail_anchors = getattr(self, "_last_kept_tail_anchors", None)
         if kept_tail_anchors is None or forced.summary_message is None:
             return None
@@ -597,8 +599,11 @@ class _BaseAgentExecutor(ABC):
             anchored.append(AnchoredMessage(kept_tail_anchors[k + i], m))
         for i, m in enumerate(carried):
             anchored.append(AnchoredMessage(kept_tail_anchors[tail_len + i], m))
-        for m in drained:
-            anchored.append(AnchoredMessage(None, m))
+        # The drained steers landed in the log right after the marker, so the fold hands them
+        # the first free anchors past the marker's kept tail, in order (review G1).
+        drained_base = max(kept_tail_anchors) + 1
+        for i, m in enumerate(drained):
+            anchored.append(AnchoredMessage(drained_base + i, m))
         return anchored
 
     async def _recover_from_overflow(

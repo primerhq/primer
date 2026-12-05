@@ -80,12 +80,17 @@ class _SoftTurn:
     messages writes none of them. ``numbers`` is the live numbering the turn's messages
     held when a park split them from the guard (review P1): the resume's fresh executor
     carries them back so its commit interleaves the records under the same numbers.
+    ``rebase_point`` is the floor a mid-turn overflow rebase moved the guard's counter
+    onto (review G1): a park after the recovery carries post-rebase records whose numbers
+    are already in the log's anchor coordinates, so the resume's commit translates them
+    from that floor, not from the turn's start.
     """
 
     next_anchor: int
     records: list[tuple["HistoryEdit", int, int, int]] = field(default_factory=list)
     guard: "SoftCompactionGuard | None" = None
     numbers: "list[int] | None" = None
+    rebase_point: int | None = None
 
 
 def _anchor_history(history: list[Message], view: "LogView") -> "list[AnchoredMessage]":
@@ -314,13 +319,27 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         number each, at their position), so a record must sit where the fold's counter gives back the numbers
         the guard showed: a replace stands its summary in at its placement, so it goes just before the first
         message numbered after it; a delete takes no number of its own, so it goes just before the first
-        message numbered after the moment it was made (spec section 4.6). A steer another writer put in the log
-        while the turn ran sits ahead of the turn's lines, so the turn's numbers and the records' are
-        translated up by its length (``s``) before the lines go out.
+        message numbered at or after the moment it was made (spec section 4.6). A steer another writer put in
+        the log while the turn ran sits ahead of the turn's lines, so the turn's numbers and the records' are
+        translated up by its length (``s``) before the lines go out -- but a mid-turn overflow rebase already
+        moved the guard's counter onto the marker's post position, and the marker dropped every record queued
+        before it: a rebased guard's records are in the log's anchor coordinates already, so ``s`` then
+        counts only the lines written AFTER the marker (the steers drained past it) and the placement is
+        compared unshifted -- the same translation applies to the placement and to every turn number, so it
+        cancels in the position test (review G1).
         """
         view = await self._log_view()
-        base = soft.next_anchor
-        s = view.next_anchor - base
+        # A live turn reads the floor off its guard (set by the rebase); a resumed park has
+        # no guard, so the floor travels in the park state (review G1).
+        rebase = soft.guard.rebase_point if soft.guard is not None else soft.rebase_point
+        if rebase is not None:
+            # The rebase's floor is where the fold continues past the marker's kept tail; only the lines
+            # the fold wrote after the marker (the drained steers) move the stream from there (review G1).
+            base = rebase
+            s = view.next_anchor - rebase
+        else:
+            base = soft.next_anchor
+            s = view.next_anchor - base
         if s < 0:
             # A rewind (or another rewrite) took part of the stream back while the turn ran; the guard
             # already showed the turn's changed messages as unnameable, so the records go out unshifted.
@@ -337,9 +356,14 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         now = datetime.now(timezone.utc)
         lines: list[Message | SessionMessageRecord] = []
         # (placement, its index in the queue, whether the record takes a stream slot of its own): creation
-        # order is the placement order, the guard's counter only advances.
+        # order is the placement order, the guard's counter only advances. The placement is the guard's
+        # OWN number at the moment the edit was made -- the SAME coordinate as the turn's numbers below --
+        # so the position test compares them directly. The ``s`` translation (steers written after the
+        # baseline) applies to both sides of the fold equally and cancels here; it is applied to the
+        # PERSISTED anchors and summary anchor in ``_history_edit_record``, where the guard's numbers
+        # must become the fold's numbers (review G1).
         pending: list[tuple[int, int, bool]] = [
-            (placed_at + (s if placed_at >= base else 0), i, saved.op == "replace")
+            (placed_at, i, saved.op == "replace")
             for i, (saved, placed_at, _before, _after) in enumerate(soft.records)
         ]
 
@@ -427,9 +451,14 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
             if soft.guard is not None
             else list(soft.numbers or ())
         )
+        # The rebase's floor (review G1): a park after a mid-turn overflow recovery carries
+        # post-rebase records whose numbers are already in the log's anchor coordinates, so
+        # the resume's commit must translate them from the floor, not the turn's start.
+        rebase_point = soft.guard.rebase_point if soft.guard is not None else soft.rebase_point
         return {
             "next_anchor": soft.next_anchor,
             "numbers": numbers,
+            "rebase_point": rebase_point,
             "records": [
                 {
                     "edit": edit_to_dict(saved),
@@ -466,6 +495,10 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
                 for rec in state["records"]
             ]
             numbers = [int(n) for n in state.get("numbers") or ()]
+            # The rebase's floor (review G1): absent on a park from before the field (no rebase
+            # then); present but malformed is damage like any other and drops the whole blob.
+            raw_rebase = state.get("rebase_point")
+            rebase_point = int(raw_rebase) if raw_rebase is not None else None
         except (KeyError, ValueError, TypeError, ValidationError) as exc:
             logger.warning(
                 "session %s: the park's soft_state is damaged (%s); resuming with no restored edits",
@@ -474,7 +507,11 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
             )
             return
         self._soft_turn = _SoftTurn(
-            next_anchor=next_anchor, records=records, guard=None, numbers=numbers
+            next_anchor=next_anchor,
+            records=records,
+            guard=None,
+            numbers=numbers,
+            rebase_point=rebase_point,
         )
 
     async def _replace_compacted_head(
