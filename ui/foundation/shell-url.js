@@ -23,10 +23,12 @@
 // trace is a split inside the session doc and attention lives in the
 // Inbox (cross-workspace feed in the rail, beside the workspace tree) +
 // the system dashboard, so neither is a document kind.
-var SH_DOC_KINDS = ["session", "file", "diff", "wiki"];
+var SH_DOC_KINDS = ["session", "file", "diff", "wiki", "canvas"];
 
 // The canvas state of the session doc (pivot P5 Task 18): "open" or "closed",
-// the desktop panel's split being local to the doc and not addressable here.
+// kept for OLD LINKS: a session doc's canvas=open opens the session doc and its
+// canvas tab (the shell applies it on navigation). The canvas's own home is now
+// its own doc kind (doc=canvas:<sid>), so nothing writes the param fresh.
 // Read and written only while a session doc is focused (a canvas state on any
 // other doc, or with no doc, has nowhere to live and is dropped on parse);
 // written right after doc=. A value the list does not name is dropped on

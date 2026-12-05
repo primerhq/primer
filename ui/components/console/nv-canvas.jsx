@@ -1,10 +1,11 @@
 /* global React, NV_useConsole, SH_api */
-// The desktop canvas panel (pivot P5, Task 20). The agent's canvas is a live,
-// shared part of the session: an agent draws it with canvas_apply, a person
-// clicks and chooses on it, and the agent reads what they did. The panel is the
-// desktop home for that surface - a split above the chat, with the frame (the
-// sandboxed iframe the renderer draws into) and the bridge (the MessageChannel
-// the console and the renderer talk over).
+// The session canvas, live and shared (pivot P5). An agent draws it with
+// canvas_apply, a person clicks and chooses on it, and the agent reads what
+// they did. The panel (NV_CanvasPanel, with the frame - the sandboxed iframe
+// the renderer draws into - and the bridge - the MessageChannel the console
+// and the renderer talk over) is the canvas's ONE home (feat/canvas-tab):
+// its own doc kind, its own tab beside the session doc on a desktop, its
+// own screen on a phone.
 //
 // Security (the lead's S8 rulings, binding):
 //   * the frame is sandboxed to an OPAQUE origin - never same-origin (ruling 4).
@@ -21,40 +22,6 @@
 //     reply, and only from the renderer frame's own window, is accepted.
 
 // --- pure seams (run in MiniRacer, tests/ui/test_canvas_panel.py) ---------------
-
-// Which way the panel sits: an explicit state wins (the URL's when the doc is
-// the focused one, else the doc's local state); otherwise it is automatic -
-// shown when the canvas has elements, hidden on a phone.
-function NV_canvasVisibility(p) {
-  p = p || {};
-  var explicit = (p.urlState != null) ? p.urlState : p.localState;
-  if (explicit === "open") return "shown";
-  if (explicit === "closed") return "hidden";
-  if (p.mobile) return "hidden";
-  return (p.elementCount > 0) ? "shown" : "hidden";
-}
-
-// The panel/transcript split, as a percentage of the height the panel takes.
-// Clamped to 20..80 (a sliver and a takeover are both useless), persisted in
-// localStorage, default 50.
-var NV_CANVAS_SPLIT_KEY = "primer.canvas.split";
-function NV_canvasClampSplit(pct) {
-  var n = (typeof pct === "number" && isFinite(pct)) ? pct : 50;
-  if (n < 20) return 20;
-  if (n > 80) return 80;
-  return n;
-}
-function NV_canvasSplitGet() {
-  var raw = null;
-  try { raw = window.localStorage.getItem(NV_CANVAS_SPLIT_KEY); } catch (e) { raw = null; }
-  var n = (raw === null || raw === undefined) ? 50 : parseFloat(raw);
-  return NV_canvasClampSplit(n);
-}
-function NV_canvasSplitSet(pct) {
-  var c = NV_canvasClampSplit(pct);
-  try { window.localStorage.setItem(NV_CANVAS_SPLIT_KEY, String(c)); } catch (e) { /* private mode */ }
-  return c;
-}
 
 // The frame->console message shapes (ui/canvas/renderer.js's header): `ready`,
 // `event`, `open_link`, `copy`, `error`. Every inbound message is validated and
@@ -173,30 +140,72 @@ function NV_canvasHostOf(url) {
   return m ? m[1] : String(url || "");
 }
 
-// Each panel writes its view here (a plain module global, like NV_SESSION_INSTANCES)
-// so the verbs' `available` predicates can read whether the focused session's
-// canvas is shown and how many elements it holds.
+// The canvas's view: whether its tab is open (or its phone screen) and how many
+// elements it holds. Written by the two components that see the canvas's
+// snapshot - the panel (NV_CanvasPanel, while the tab or screen is mounted: the
+// canvas is shown) and the session doc's monitor (NV_CanvasMonitor: the tab's
+// existence from the TG model) - and read by the verbs' `available`
+// predicates, the session header's Canvas button and the rail's row button.
 var NV_CANVAS_VIEWS = {};
 function NV_canvasViewFor(sid) {
   return NV_CANVAS_VIEWS[sid] || { shown: false, count: 0 };
 }
 
-// The doc's local open/closed state, held when the doc is NOT the focused one
-// (the focused doc's state lives in the URL).
-var NV_CANVAS_LOCAL = {};
+// The rail's row-button visibility rule (the lead's call): the button shows on
+// hover or focus for every row (CSS), and STAYS visible while the console knows
+// the session's canvas has elements - no new server field, the view's count.
+function NV_railCanvasVisible(view) {
+  return !!(view && view.count > 0);
+}
+
+// The auto-open-once rule (the lead's call), as a pure decision: the agent's
+// first draw in this browser session - the elements go from 0 to more than 0
+// (the first read the console makes is the baseline, not a draw) - seen at most
+// once per session (openedBefore), and only when the canvas tab is not already
+// open (tabOpen): a person who closed the tab does not get it reopened, and a
+// tab they opened themselves is not opened a second time. The open itself is
+// the QUIET one (TG_openTabQuiet): it lands beside the session doc without
+// taking its focus.
+function NV_canvasAutoOpen(p) {
+  p = p || {};
+  if (p.openedBefore) return false;
+  if (p.prevCount !== 0) return false;
+  if (!(p.count > 0)) return false;
+  return !p.tabOpen;
+}
+
+// The sids whose first draw this browser session has already seen (in memory on
+// purpose: a reload is a new browser session, a new chance to open once).
+var NV_CANVAS_AUTO_OPENED = {};
+
+// The canvas doc's open: the rail's row button, the session header's Canvas
+// button, the phone's chip and the canvas.show verb all open or focus the
+// canvas tab through this one seam. A real navigation (a doc open - setDoc
+// carries its own markPush); promoted, so a single click does not leave it a
+// preview the next doc open would replace.
+function NV_canvasOpenTab(con, sid) {
+  // The session doc the canvas belongs to is the person's anchor: if it is only a
+  // preview tab (a URL-seeded open), opening the canvas doc would replace it (a new
+  // preview takes the group's single preview slot), so promote it first.
+  if (con.promoteDoc) con.promoteDoc("session:" + sid);
+  con.setDoc({ kind: "canvas", ref: sid });
+  if (con.promoteDoc) con.promoteDoc("canvas:" + sid);
+}
 
 // --- the verbs (the palette entry + the tab-menu pointer affordance) -----------
 
 function NV_registerCanvasVerbs(registry, focused) {
   function reg(v) { if (!registry.get(v.id)) registry.register(v); }
+  // Show and Hide are the canvas tab's open and close (feat/canvas-tab): the
+  // tab is the panel's one home, so "shown" is "the canvas tab is open" (the
+  // view's shown, written by the panel and the session doc's monitor).
   reg({
     id: "canvas.show", label: "Show Canvas",
     contexts: ["session"], surfaces: ["palette", "tab-menu"],
     available: function (c) { return !!(c && c.session) && !NV_canvasViewFor(c.session.id).shown; },
     run: function () {
-      var f = focused(); if (!f) return;
-      NV_CANVAS_LOCAL[f.sid] = "open";
-      if (f.con && f.con.setCanvas) f.con.setCanvas("open");
+      var f = focused(); if (!f || !f.con) return;
+      NV_canvasOpenTab(f.con, f.sid);
     },
   });
   reg({
@@ -204,9 +213,8 @@ function NV_registerCanvasVerbs(registry, focused) {
     contexts: ["session"], surfaces: ["palette", "tab-menu"],
     available: function (c) { return !!(c && c.session) && NV_canvasViewFor(c.session.id).shown; },
     run: function () {
-      var f = focused(); if (!f) return;
-      NV_CANVAS_LOCAL[f.sid] = "closed";
-      if (f.con && f.con.setCanvas) f.con.setCanvas("closed");
+      var f = focused(); if (!f || !f.con) return;
+      if (f.con.closeCanvasTab) f.con.closeCanvasTab(f.sid);
     },
   });
   reg({
@@ -445,12 +453,15 @@ function NV_CanvasFrame(props) {
 
 // --- the panel -----------------------------------------------------------------
 
+// The canvas's panel (feat/canvas-tab): the frame, the bridge, and the three
+// states (loading, an error with retry, the empty words). Mounted full size in
+// the canvas doc - its own tab on a desktop, its own screen on a phone - so it
+// no longer computes a split, a sheet or a visibility: the doc's existence is
+// the visibility.
 function NV_CanvasPanel(props) {
   var con = NV_useConsole();
   var sid = props.sid;
   var wid = props.wid;
-  var focused = !!props.focused;
-  var mobile = window.primerApi.useViewport().isMobile;
   // The session store's canvas channel is a REFRESH signal (the tap's CanvasFrame
   // {rev, event_seq}), not data: the panel refetches the snapshot when it moves.
   var canvasChannel = window.useSessionStore(wid, sid, "canvas");
@@ -459,55 +470,17 @@ function NV_CanvasPanel(props) {
     function (signal) { return SH_api.canvas(wid, sid, signal); },
     { deps: [sid, wid, canvasChannel && canvasChannel.rev, canvasChannel && canvasChannel.eventSeq], ignoreIdle: true }
   );
-  var tickState = React.useState(0);
-  var setTick = tickState[1];
-  // The panel/transcript split (a % of the height the panel takes), persisted
-  // (NV_canvasSplitGet/Set); the resize handle below moves it.
-  var splitState = React.useState(window.NV_canvasSplitGet());
-  var split = splitState[0];
-  var setSplit = splitState[1];
-  function changeSplit(next) {
-    var c = window.NV_canvasClampSplit(next);
-    window.NV_canvasSplitSet(c);
-    setSplit(c);
-  }
-  function onResizeKey(ev) {
-    // A horizontal separator moves vertically: up grows the panel, down shrinks it.
-    if (ev.key === "ArrowUp" || ev.key === "ArrowRight") { ev.preventDefault(); changeSplit(split + 5); }
-    else if (ev.key === "ArrowDown" || ev.key === "ArrowLeft") { ev.preventDefault(); changeSplit(split - 5); }
-  }
   var data = res.data;
   var count = (data && data.element_count) || 0;
-  // An explicit state wins: the URL's when this doc is the focused one, else the
-  // doc's local state (the URL belongs to the focused doc only).
-  var urlState = focused ? (con.canvas || null) : null;
-  var localState = NV_CANVAS_LOCAL[sid] || null;
-  var shown = window.NV_canvasVisibility({
-    urlState: urlState, localState: localState, elementCount: count, mobile: mobile,
-  }) === "shown";
-  // Written for the verbs' `available` predicates (a plain module global).
-  NV_CANVAS_VIEWS[sid] = { shown: shown, count: count };
+  // Written while the tab (or the phone's screen) is mounted: the canvas is
+  // shown, and the verbs and the surfaces beside it (the rail, the session
+  // header) read the view here.
+  NV_CANVAS_VIEWS[sid] = { shown: true, count: count };
 
   var loading = !!res.loading && !data;
   var errored = !!res.error && !data;
 
-  function toggle() {
-    var next = shown ? "closed" : "open";
-    NV_CANVAS_LOCAL[sid] = next;
-    if (focused && con.setCanvas) con.setCanvas(next);
-    setTick(function (t) { return t + 1; });
-  }
-
-  // The sheet's close: back to null (automatic), not "closed" - the phone falls
-  // back to the chip-driven flow rather than pinning itself shut.
-  function closeSheet() {
-    NV_CANVAS_LOCAL[sid] = null;
-    if (focused && con.setCanvas) con.setCanvas(null);
-    setTick(function (t) { return t + 1; });
-  }
-
-  // The body the split and the sheet both hold: loading, error, empty, or the
-  // frame (with the bridge).
+  // The body: loading, error, empty, or the frame (with the bridge).
   function body() {
     if (loading) {
       return (
@@ -527,7 +500,7 @@ function NV_CanvasPanel(props) {
     if (count === 0) {
       return (
         <div className="nv-canvas-state" data-testid="nv-canvas-empty">
-          Nothing on the canvas yet. An agent draws here with canvas_apply.
+          Nothing on the canvas yet. The agent draws here when it needs your input.
         </div>
       );
     }
@@ -537,54 +510,86 @@ function NV_CanvasPanel(props) {
     );
   }
 
-  if (!shown) return null;
-  if (mobile) {
-    // A phone gets a top sheet (70vh, pinned at the top) instead of the split:
-    // the chip in the header opens it, its close button returns to automatic.
-    return (
-      <div className="nv-canvas-sheet" data-testid="nv-canvas-sheet">
-        <div className="nv-canvas-sheet-head">
-          <span className="nv-canvas-title">Canvas</span>
-          {data ? <span className="nv-canvas-rev">rev {data.rev}</span> : null}
-          <span style={{ flex: 1 }} />
-          <button type="button" className="nv-canvas-sheet-close"
-            data-testid="nv-canvas-sheet-close" data-verb="canvas.hide"
-            aria-label="Close canvas" onClick={closeSheet}>×</button>
-        </div>
-        <div className="nv-canvas-sheet-body">{body()}</div>
-      </div>
-    );
-  }
   return (
-    <div className="nv-canvas" data-testid="nv-canvas" style={{ height: split + "%" }}>
+    <div className="nv-canvas nv-canvas-doc" data-testid="nv-canvas">
       <div className="nv-canvas-head">
         <span className="nv-canvas-title">Canvas</span>
         {data ? <span className="nv-canvas-rev">rev {data.rev}</span> : null}
-        <span style={{ flex: 1 }} />
-        <button type="button" className="nv-canvas-hide"
-          data-testid="nv-canvas-hide" data-verb="canvas.hide"
-          aria-label="Hide canvas" onClick={toggle}>×</button>
       </div>
       <div className="nv-canvas-body">{body()}</div>
-      <div className="nv-canvas-resize" data-testid="nv-canvas-resize"
-        role="separator" aria-orientation="horizontal"
-        aria-valuemin={20} aria-valuemax={80} aria-valuenow={split}
-        tabIndex={0}
-        onKeyDown={onResizeKey}
-        onDoubleClick={function () { changeSplit(50); }}
-        title="Resize the canvas (arrows, or double-click to reset)">
-        <span aria-hidden="true">⋯</span>
-      </div>
     </div>
   );
 }
 
-// --- the phone chip -------------------------------------------------------------
+// The canvas doc (feat/canvas-tab): the tab host's renderDoc for the canvas
+// kind - the panel, full size. The frame's run_html identity (ruling 1) reads
+// the session's initiated_by, so the doc fetches the session row; the session
+// doc's detail read shares the key, so an open session doc pays no second
+// request.
+function NV_CanvasDoc(props) {
+  var con = NV_useConsole();
+  var sid = props.sid;
+  var meta = con.resolveSessionMeta ? con.resolveSessionMeta(sid) : null;
+  var wid = (meta && meta.wid) || con.wid;
+  var detail = window.primerApi.useResource(
+    SH_api.keys.session(sid),
+    function (signal) { return SH_api.session(sid, signal); },
+    { deps: [sid], ignoreIdle: true }
+  );
+  return (
+    <NV_CanvasPanel sid={sid} wid={wid} session={detail.data} />
+  );
+}
 
-// The affordance a phone gets in the session header (the desktop gets the split
-// and the overflow menu): a button that names the canvas and its element count,
-// and opens the top sheet. Shown by the header only while the canvas has
-// elements or is open.
+// The session doc's canvas monitor (feat/canvas-tab): the panel's home moved to
+// its own doc kind, but the surfaces beside it (the rail's row button, the
+// session header's Canvas button, the canvas verbs) still need the element
+// count and whether the canvas tab is open. The monitor keeps the snapshot
+// fresh on the session's delta channel (the SAME resource key the panel reads,
+// so an open canvas tab pays no second request) and writes the view the rest
+// of the console reads. It renders nothing.
+//
+// The auto-open-once (the lead's call): when the agent first draws (elements go
+// from 0 to more than 0) while this session's doc is open, the canvas tab opens
+// beside it WITHOUT taking focus, once per session per browser session; a tab
+// a person closed is not reopened (NV_CANVAS_AUTO_OPENED holds for the whole
+// browser session - a reload is a new one).
+function NV_CanvasMonitor(props) {
+  var con = NV_useConsole();
+  var sid = props.sid;
+  var wid = props.wid;
+  var canvasChannel = window.useSessionStore(wid, sid, "canvas");
+  var res = window.primerApi.useResource(
+    SH_api.keys.canvas(sid),
+    function (signal) { return SH_api.canvas(wid, sid, signal); },
+    { deps: [sid, wid, canvasChannel && canvasChannel.rev, canvasChannel && canvasChannel.eventSeq], ignoreIdle: true }
+  );
+  var data = res.data;
+  var count = (data && data.element_count) || 0;
+  var shown = !!(con.tgModel && window.TG_findTab(con.tgModel, window.TG_tabId("canvas", sid)));
+  NV_CANVAS_VIEWS[sid] = { shown: shown, count: count };
+  var prevCountRef = React.useRef(null);
+  React.useEffect(function () {
+    if (!data) return;   // nothing loaded yet: the count while loading is not a baseline
+    var prev = prevCountRef.current;
+    prevCountRef.current = count;
+    if (prev === null) return;   // the first read the console makes is the baseline, not a draw
+    if (NV_CANVAS_AUTO_OPENED[sid]) return;   // the first draw was seen already: once per session per browser session
+    if (prev !== 0 || !(count > 0)) return;   // not the 0 -> more-than-0 move
+    NV_CANVAS_AUTO_OPENED[sid] = true;
+    if (window.NV_canvasAutoOpen({ openedBefore: false, prevCount: prev, count: count, tabOpen: shown })
+        && con.openCanvasTabQuiet) {
+      con.openCanvasTabQuiet(sid);
+    }
+  }, [count, shown, data]);
+  return null;
+}
+
+// --- the header chip ---------------------------------------------------------------
+
+// The Canvas button the session header draws while the canvas has elements
+// (desktop and phone alike): it names the element count and opens the canvas -
+// the tab on a desktop, the canvas screen on a phone (NV_canvasOpenTab).
 function NV_CanvasChip(props) {
   return (
     <button type="button" className="nv-canvas-chip"
@@ -756,10 +761,9 @@ function NV_CanvasSettingsDialog(props) {
 }
 
 // --- window exports --------------------------------------------------------------
-window.NV_canvasVisibility = NV_canvasVisibility;
-window.NV_canvasClampSplit = NV_canvasClampSplit;
-window.NV_canvasSplitGet = NV_canvasSplitGet;
-window.NV_canvasSplitSet = NV_canvasSplitSet;
+window.NV_canvasAutoOpen = NV_canvasAutoOpen;
+window.NV_railCanvasVisible = NV_railCanvasVisible;
+window.NV_canvasOpenTab = NV_canvasOpenTab;
 window.NV_canvasValidateFrameMessage = NV_canvasValidateFrameMessage;
 window.NV_canvasProblemText = NV_canvasProblemText;
 window.NV_canvasEventErrorText = NV_canvasEventErrorText;
@@ -772,10 +776,8 @@ window.NV_CANVAS_VIEWS = NV_CANVAS_VIEWS;
 window.NV_canvasViewFor = NV_canvasViewFor;
 window.NV_registerCanvasVerbs = NV_registerCanvasVerbs;
 window.NV_CanvasPanel = NV_CanvasPanel;
+window.NV_CanvasDoc = NV_CanvasDoc;
+window.NV_CanvasMonitor = NV_CanvasMonitor;
 window.NV_CanvasFrame = NV_CanvasFrame;
 window.NV_CanvasChip = NV_CanvasChip;
 window.NV_CanvasSettingsDialog = NV_CanvasSettingsDialog;
-// The docs' local open/closed state (exported so the session header's phone chip
-// can set it when the doc is not the focused one; the focused doc's state lives
-// in the URL).
-window.NV_CANVAS_LOCAL = NV_CANVAS_LOCAL;

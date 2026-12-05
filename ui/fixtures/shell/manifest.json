@@ -41,6 +41,11 @@
       "describes": "Wiki doc: a collection document with children"
     },
     {
+      "id": "canvas-snapshot",
+      "file": "canvas-snapshot.json",
+      "describes": "Canvas doc: the session canvas (elements, values, events, settings, frame)"
+    },
+    {
       "id": "pending-yields",
       "file": "pending-yields.json",
       "describes": "Attention: parked gates and questions"
@@ -75,7 +80,8 @@
     "session",
     "file",
     "diff",
-    "wiki"
+    "wiki",
+    "canvas"
   ],
   "canvas_states": [
     "open",
