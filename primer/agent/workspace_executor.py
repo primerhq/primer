@@ -622,6 +622,16 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         (Review Focus 4) -- when the tail's positions cannot be read off the fold: the snapshot is not a prefix of
         the history as it is now (a concurrent rewrite), or a tail position holds an unanchored message (an older
         marker's synthetic summary reached the tail).
+
+        The tail is ``[*strategy_tail, *carried]``. ``strategy_tail`` is the compaction's kept whole, whose newest
+        units are the turn's own rounds (kept whole at the end by the forced compaction) and whose older part is
+        the pre-turn kept whole (the head user run and the newest pre-turn rounds); ``carried`` is the lines written
+        to the log after the snapshot (a mid-turn steer, before the turn's commit). Each takes the anchor it will
+        hold in the log's anchor stream: the pre-turn messages their TRUE snapshot anchors (a non-contiguous
+        selection, so read off by identity, not sliced from the snapshot's tail, review F2), the turn's rounds the
+        guard's live numbers shifted PAST the carried lines (a steer written before the turn's commit numbers the
+        turn's rounds after it, the same translation the queued records get, review F1), and the carried lines
+        their fold anchors right after the snapshot.
         """
         if not strategy_tail and not carried:
             return None
@@ -634,9 +644,6 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
                 self._session.session_id,
             )
             return None
-        # The tail is a suffix of the compaction's input, and a mid-turn marker's input ends with
-        # the turn's own messages (the overflow's forced compaction): those are not in the log yet,
-        # so they take the guard's live numbers, not the pre-turn positions (review C1).
         turn_numbers = (
             self._soft_turn.guard.turn_message_numbers
             if self._soft_turn is not None and self._soft_turn.guard is not None
@@ -644,13 +651,30 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         )
         t = min(len(strategy_tail), len(turn_numbers))
         head = len(strategy_tail) - t
-        anchors = [
-            am.anchor
-            for am in view.anchored_history[len(snapshot) - head : len(snapshot) + len(carried)]
-        ]
-        if t:
-            anchors = [*anchors[:head], *turn_numbers[-t:], *anchors[head:]]
-        if len(anchors) != len(strategy_tail) + len(carried) or any(a is None for a in anchors):
+        snapshot_anchored = view.anchored_history[: len(snapshot)]
+        snapshot_anchors = {id(am.message): am.anchor for am in snapshot_anchored}
+        anchors: list[int] = []
+        # Pre-turn part: each kept message's TRUE anchor in the snapshot. The part is a non-contiguous
+        # selection (the head user run plus the newest pre-turn rounds), so a slice of the snapshot's
+        # tail would take the wrong anchors (review F2).
+        for m in strategy_tail[:head]:
+            if id(m) in snapshot_anchors:
+                anchor = snapshot_anchors[id(m)]
+            else:
+                match = next((a for a in snapshot_anchored if a.message == m), None)
+                anchor = match.anchor if match is not None else None
+            if anchor is None:
+                return None
+            anchors.append(anchor)
+        # Turn's part: the guard's live numbers, shifted PAST the carried lines (review F1).
+        for n in turn_numbers[len(turn_numbers) - t :]:
+            anchors.append(n + len(carried))
+        # Carried lines: their fold anchors, right after the snapshot.
+        for am in view.anchored_history[len(snapshot) : len(snapshot) + len(carried)]:
+            if am.anchor is None:
+                return None
+            anchors.append(am.anchor)
+        if len(anchors) != len(strategy_tail) + len(carried):
             return None
         return anchors
 
