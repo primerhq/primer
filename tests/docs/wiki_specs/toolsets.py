@@ -22,6 +22,7 @@ SPECS = (
     PageSpec("toolsets/python-toolsets", "Python toolsets",
              "Turn a Python module into a toolset: how functions become tools, and how to create and update one.",
              "feature", 3,
+             audience="admin",
              tools=scoped("crud", "create_python_toolset update_python_toolset_source list_python_tools"),
              related=("toolsets/mcp-toolsets", "approvals/policies")),
     PageSpec("toolsets/list-and-describe-tools", "List and describe tools",

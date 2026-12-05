@@ -10,7 +10,7 @@ trigger kinds, the subscription kinds and the pausing tools.
 from tests.docs._wiki_specs import PageSpec, scoped
 
 SPECS = (
-    PageSpec("triggers/triggers", "Triggers",
+    PageSpec("triggers/triggers", "Create and manage triggers",
              "Create, read, change, enable and delete triggers: delayed, scheduled, webhook and channel.",
              "feature", 1,
              tools=scoped("crud", "create_trigger update_trigger") + scoped("trigger", "list get create update delete"),
