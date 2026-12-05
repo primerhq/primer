@@ -517,6 +517,12 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
             )
             summary = f"{self._session.session_id}: compaction marker"
             await self._append_log_record(summary, (marker.model_dump_json() + "\n").encode())
+            # The marker supersedes everything written before it, and the turn's queued records name
+            # anchors in that superseded region (spec section 4.6): a later marker voids every edit
+            # made before it, so the turn's records drop here, not at its commit. The guard's own
+            # view keeps them, so this turn's replay still sends the pre-compaction view edited.
+            if self._soft_turn is not None:
+                self._soft_turn.records.clear()
         return carried
 
     def _lines_after_snapshot(
@@ -564,10 +570,22 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
                 self._session.session_id,
             )
             return None
+        # The tail is a suffix of the compaction's input, and a mid-turn marker's input ends with
+        # the turn's own messages (the overflow's forced compaction): those are not in the log yet,
+        # so they take the guard's live numbers, not the pre-turn positions (review C1).
+        turn_numbers = (
+            self._soft_turn.guard.turn_message_numbers
+            if self._soft_turn is not None and self._soft_turn.guard is not None
+            else []
+        )
+        t = min(len(strategy_tail), len(turn_numbers))
+        head = len(strategy_tail) - t
         anchors = [
             am.anchor
-            for am in view.anchored_history[len(snapshot) - len(strategy_tail) : len(snapshot) + len(carried)]
+            for am in view.anchored_history[len(snapshot) - head : len(snapshot) + len(carried)]
         ]
+        if t:
+            anchors = [*anchors[:head], *turn_numbers[-t:], *anchors[head:]]
         if len(anchors) != len(strategy_tail) + len(carried) or any(a is None for a in anchors):
             return None
         return anchors

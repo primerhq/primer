@@ -236,10 +236,11 @@ class HistoryFold:
                 edit = self._parse_edit(obj)
                 if edit is not None:
                     self.edits.append((self.seen_seq, edit))
-                    # A replace stands a summary in at the stream's next anchor: the record takes that
-                    # slot (the writer counted it from the log the same way); a delete hides and takes none.
+                    # A replace stands its summary in at ``summary_anchor`` (the writer's number when the
+                    # edit was made): the stream continues past it, whichever is further on; a delete
+                    # hides and takes none.
                     if edit.op == "replace":
-                        self.next_anchor += 1
+                        self.next_anchor = max(self.next_anchor, edit.summary_anchor + 1)
                 # A malformed record is skipped whole, like an unreadable line: it names nothing the
                 # fold can apply, and counting it would shift every anchor after it.
                 continue
@@ -265,6 +266,11 @@ class HistoryFold:
             and len(anchors) == len(kept)
             and all(isinstance(a, int) and not isinstance(a, bool) for a in anchors)
         ):
+            # The tail's anchors outrun the fold's counter when the marker was written mid-turn (the
+            # overflow's forced compaction keeps the turn's own round as its tail, numbered by the
+            # guard's live counter, not by this fold yet): the stream continues past them, so the
+            # lines after the marker keep the numbers the turn showed (review C1).
+            self.next_anchor = max(self.next_anchor, max(anchors) + 1)
             return [AnchoredMessage(a, m) for a, m in zip(anchors, kept)]
         tail = [AnchoredMessage(self.next_anchor + i, m) for i, m in enumerate(kept)]
         self.next_anchor += len(kept)
