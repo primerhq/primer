@@ -32,6 +32,7 @@ from primer.model.workspace_session import SessionMessageKind, SessionMessageRec
 from primer.model.yield_ import Yielded, YieldToWorker
 from primer.workspace.session import reconstruct_compacted_history
 from tests._support.off_golden import (
+    BIG_USER_CHARS,
     FnLLM,
     Gate,
     TOOL_RESULT_CHARS,
@@ -253,9 +254,11 @@ async def test_the_overflow_replay_composes_the_soft_guard(tmp_path) -> None:
     being replaced by it: the replayed call is the guarded view (the anchors, the ``ctx__``
     tools, the turn's own edit applied) and what the replay guard reduces is exactly that view.
 
-    Three ~22.5k-token rounds sit under the hard trigger (no pre-turn compaction) but over the
-    replay guard's target (the fixed part plus 0.6 of the budget): after the turn's own delete
-    the guarded view still has to be reduced, so the replay call shows both guards' work.
+    The replay follows the compacted history (review F3): it is the summary and the kept tail
+    (the head user run and the newest rounds), NOT the pre-compaction view the guard was built
+    on. The older rounds are folded into the summary (so the replay fits even when the
+    pre-compaction view would overflow), the turn's own delete is applied, and the replay
+    guard still runs its reduction over the compacted view.
     """
     backend, workspace, session = await open_session(tmp_path)
     try:
@@ -290,26 +293,79 @@ async def test_the_overflow_replay_composes_the_soft_guard(tmp_path) -> None:
         assert len(llm.calls) == 4, "the turn's call, the rejected call, the summariser and the replay"
         replay_call = llm.calls[3]
         texts = _texts(replay_call)
-        # The soft guard ran first on the replay: the call carries its view -- the anchors...
+        # The soft guard ran first on the replay: the call carries its view -- the compacted
+        # history (the head user run and the summary), anchored...
         assert "ctx__delete" in _tool_ids(replay_call) and "ctx__replace" in _tool_ids(replay_call)
-        assert "[#0] hello" in texts and "[#2]" in texts and "[#4]" in texts and "[#6]" in texts
+        assert "[#0] hello" in texts and "[#6]" in texts, texts
+        # ...the summary of the folded head (the two oldest rounds are in it, not whole)...
+        assert any("earlier conversation compacted" in t for t in texts), texts
         # ...the turn's own edit, recorded before the overflow, applied...
         assert not any("filler" in t for t in texts)
-        # ...and the note, the replay's estimate still at or above the soft line and below the hard one.
-        assert any("Your context is about" in t for t in texts)
-        # The replay guard ran on that view: the oldest result cut to its placeholder, the two
-        # newest left whole with their anchor prefix. Reversed, the soft guard would send its own
-        # unreduced view (all three blobs, no placeholder) and the replay would overflow again.
+        # ...and no note: the compacted view is under the soft line, so the call is clean.
+        assert not any("Your context is about" in t for t in texts)
+        # The replay guard ran on that view: the kept tail's newest result left whole with its
+        # anchor prefix; the folded rounds (blobs[0], blobs[1]) stand in the summary, not here.
         outputs = _result_outputs(replay_call)
-        assert f"[#5] {blobs[1]}" in outputs and f"[#7] {blobs[2]}" in outputs
-        assert any("ALREADY RAN" in out for out in outputs)
-        assert sum(out.count(blob) for out in outputs for blob in blobs) == 2
+        assert f"[#7] {blobs[2]}" in outputs, outputs
+        assert not any(blob in out for out in outputs for blob in blobs[:2]), outputs
         # The turn completes on the replay's answer. The mid-turn marker supersedes the turn's
         # queued edit (spec section 4.6): the log holds the marker, and the replay's commit
         # writes only the turn's messages.
         assert "done" in "".join(e.text for e in events if isinstance(e, TextDelta))
         assert _edits(workspace, session) == []
         assert len([r for r in _records(workspace, session) if r["kind"] == "compaction_marker"]) == 1
+    finally:
+        await session.aclose()
+        await backend.aclose()
+
+
+async def test_a_text_heavy_overflow_recovers_through_the_summary(tmp_path) -> None:
+    """An overflow caused by a TEXT-HEAVY pre-turn history (review F3): the replay guard prunes
+    tool results only, so the pre-compaction view (a large user text) cannot be reduced to fit.
+    The replay must instead send the COMPACTED view (the summary and the kept tail): the large
+    text is folded into the summary, so the replay fits and the turn completes through it.
+
+    Pre-branch the replay sent the pre-compaction view (the large text whole), which the replay
+    guard could not shrink, so the turn ended ``ContextOverflowUnrecoverable``.
+    """
+    backend, workspace, session = await open_session(tmp_path)
+    try:
+        # A text-heavy pre-turn history: a large user message (not a tool result, so the replay
+        # guard's tool-result pruning cannot shrink it), the agent's earlier round, and a newest
+        # user message (the protected head user run, kept whole).
+        heavy = "x" * BIG_USER_CHARS
+        await append_messages(workspace, session, user_message(heavy))
+        await append_messages(workspace, session, *tool_round(0))
+        await append_messages(workspace, session, user_message("what is next"))
+        overflow = BadRequestError(
+            "This model's maximum context length is 100000 tokens, however you requested more",
+            status_code=400,
+        )
+
+        def fn(n, m, k):
+            if n == 1:
+                return _ls_call("ls1")
+            if n == 2:
+                return overflow  # the text-heavy history overflows on the turn's second call
+            if n == 3:
+                return text_events("SUMMARY")  # the forced compaction's summariser
+            return text_events("done")  # the replay
+
+        events: list = []
+        llm = FnLLM(fn)
+        await run_turn(session, llm, configure=_configure_soft, collect=events)
+
+        assert len(llm.calls) == 4, "the turn's call, the rejected call, the summariser and the replay"
+        replay_call = llm.calls[3]
+        texts = _texts(replay_call)
+        # The replay sends the compacted view: the summary of the folded head...
+        assert any("earlier conversation compacted" in t for t in texts), texts
+        # ...and NOT the large text whole (it is in the summary, not the kept tail)...
+        assert not any(heavy in t for t in texts), "the folded head must be summarised, not replayed whole"
+        # ...and the kept tail (the protected head user run and the turn's round).
+        assert any("what is next" in t for t in texts), texts
+        # The turn completes on the replay's answer.
+        assert "done" in "".join(e.text for e in events if isinstance(e, TextDelta))
     finally:
         await session.aclose()
         await backend.aclose()

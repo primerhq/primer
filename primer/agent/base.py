@@ -573,6 +573,34 @@ class _BaseAgentExecutor(ABC):
             if soft_guard is not None:
                 self._tool_manager.context_edit_handler = None
 
+    def _compacted_history_anchored(self, forced, carried, drained):
+        """The anchored compacted history for the overflow replay's guard rebase (review F3): the kept
+        whole (the head user run and the tail) under the marker's kept-tail anchors, the summary
+        unanchored, the carried lines under their fold anchors, and the drained steers unanchored (the
+        marker does not hold them). ``None`` when the marker carried no anchors (a pruning-only
+        compaction, or a concurrent rewrite), in which case the replay keeps the pre-compaction view."""
+        kept_tail_anchors = getattr(self, "_last_kept_tail_anchors", None)
+        if kept_tail_anchors is None or forced.summary_message is None:
+            return None
+        from primer.agent.context_edits import AnchoredMessage
+
+        new = forced.new_messages
+        k = forced.summary_after
+        tail_len = len(new) - 1  # the compacted minus the summary
+        if k >= len(new) or len(kept_tail_anchors) != tail_len + len(carried):
+            return None
+        anchored: list[AnchoredMessage] = []
+        for i, m in enumerate(new[:k]):
+            anchored.append(AnchoredMessage(kept_tail_anchors[i], m))
+        anchored.append(AnchoredMessage(None, new[k]))  # the summary
+        for i, m in enumerate(new[k + 1 :]):
+            anchored.append(AnchoredMessage(kept_tail_anchors[k + i], m))
+        for i, m in enumerate(carried):
+            anchored.append(AnchoredMessage(kept_tail_anchors[tail_len + i], m))
+        for m in drained:
+            anchored.append(AnchoredMessage(None, m))
+        return anchored
+
     async def _recover_from_overflow(
         self,
         exc: BadRequestError,
@@ -831,6 +859,16 @@ class _BaseAgentExecutor(ABC):
         # the compacted history, the lines written since it was read (mid-turn steers) and the steers
         # deferred while it ran: a steer is not left for the next turn
         replay_history = [*forced.new_messages, *carried, *drained]
+        if budget is not None:
+            # The soft guard was built on the pre-compaction history; the replay must send the compacted
+            # one (the summary and the kept tail), not the view it was built from, or a text-heavy
+            # overflow that recovered before this branch ends unrecoverable (review F3).
+            from primer.agent.soft_compaction import SoftCompactionGuard
+
+            if isinstance(budget, SoftCompactionGuard):
+                anchored = self._compacted_history_anchored(forced, carried, drained)
+                if anchored is not None:
+                    budget.rebase_on_compaction(anchored)
         # what the guard's recorded reductions are keyed against: the prompt before the record's own rounds
         # (without a marker the reduced rounds are in the record AND at the end of the compacted history)
         record.base = (
