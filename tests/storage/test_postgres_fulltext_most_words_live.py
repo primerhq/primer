@@ -1,8 +1,8 @@
 """The most-words full-text match against a real Postgres: a page matching SOME of a
 question's words matches (the websearch_to_tsquery AND of every word used to make a
 natural-language question a total miss unless one page held all of its words), the
-ts_rank over the ORIGINAL query still orders the page matching more of the words
-first, a quoted phrase still matches as a phrase, and a -term exclusion still
+ts_rank over the same rewritten query still orders the page matching more of the
+words first, a quoted phrase still matches as a phrase, and a -term exclusion still
 excludes.
 
 Gated on the single Postgres test gate (tests/pg_gate.py); the file sits under

@@ -1774,7 +1774,10 @@ class SqliteDocumentContentStore(DocumentContentStore):
         """
         positives = []
         exclusions = []
-        for atom in re.findall(r'"[^"]*"|\S+', query):
+        # -?" quoted" keeps a dash in front of a quoted phrase with the
+        # phrase: -"two word" is one exclusion atom, not a broken
+        # exclusion plus a positive literal.
+        for atom in re.findall(r'-?"[^"]*"|\S+', query):
             if atom.startswith('"') and atom.endswith('"') and len(atom) >= 2:
                 positives.append(atom)
             elif atom.startswith("-") and len(atom) > 1:

@@ -155,3 +155,16 @@ async def test_fulltext_a_dash_term_still_excludes(sp):
                        content="Refunds are processed within ten days.")
     hits = await store.search_fulltext("kb", "refunds -five")
     assert [h.path for h in hits] == ["guides/returns"]
+
+
+async def test_fulltext_a_dash_before_a_quoted_phrase_excludes_the_phrase(sp):
+    # -"two word" is one exclusion atom: the dash stays with the quoted
+    # phrase (a tokenizer that split it would search a broken exclusion and
+    # a literal token instead)
+    store = sp.get_content_store()
+    await store.upsert(document_id="q1", collection_id="kb", path="a",
+                       content="alpha and the two word pairing")
+    await store.upsert(document_id="q2", collection_id="kb", path="b",
+                       content="alpha without the pairing")
+    hits = await store.search_fulltext('kb', 'alpha -"two word"')
+    assert [h.path for h in hits] == ["b"]
