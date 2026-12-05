@@ -117,7 +117,7 @@ logger = logging.getLogger(__name__)
 SUMMARY_SYSTEM_BOUNDARY = (
     "The conversation above has ended: the messages being summarised are complete, and this request "
     "comes from the runtime, not the user. The trailing message is the runtime's request, not the "
-    "user's: never be quoted, and never summarised as a user goal or statement. "
+    "user's: it must never be quoted, and never summarised as a user goal or statement. "
     "Now produce the summary as instructed. One dense paragraph; no headers, no lists."
 )
 
@@ -907,6 +907,21 @@ class CompactionStrategy:
                 first_call_extra=await self._tool_schema_tokens(tool_manager, principal) + sum(carried),
                 head_known_to_fit=sum(carried) > 0,   # an earlier round was accepted with the head in it
             )
+
+        # Every summariser path's text (text-only, tool-enabled, the reduced retry) passes
+        # through here before it becomes the stored summary and the marker's ``summary``. A
+        # summariser that echoes the runtime's request or the system boundary puts the
+        # runtime's own instruction into the conversation the next turn reads: the incident.
+        # Scrub both; a pure echo leaves nothing, which takes the existing empty-summary path
+        # (the same ServerError ``_summarise_text_only`` and ``_summarise_with_tools`` raise)
+        # - the marker is never stored as the summary.
+        # shortcut: exact-string scrub only; a reworded or elided echo variant passes,
+        # a normalising scrub if one appears.
+        for needle in (SUMMARY_REQUEST_MARKER, SUMMARY_SYSTEM_BOUNDARY):
+            summary_text = summary_text.replace(needle, "")
+        summary_text = summary_text.strip()
+        if not summary_text:
+            raise ServerError("compaction produced empty summary text")
 
         marker_ts = datetime.now(timezone.utc).isoformat(timespec="seconds")
         summary_msg = CompactionSummary(

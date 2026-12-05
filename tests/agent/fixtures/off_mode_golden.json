@@ -12,8 +12,8 @@
      "parts": [
       [
        "text",
-       1015,
-       "9f25c3532d0a359c"
+       1023,
+       "9b43a25600ca5b16"
       ]
      ],
      "role": "system"
@@ -223,8 +223,8 @@
      "parts": [
       [
        "text",
-       1015,
-       "9f25c3532d0a359c"
+       1023,
+       "9b43a25600ca5b16"
       ]
      ],
      "role": "system"
@@ -782,8 +782,8 @@
      "parts": [
       [
        "text",
-       1015,
-       "9f25c3532d0a359c"
+       1023,
+       "9b43a25600ca5b16"
       ]
      ],
      "role": "system"
@@ -1073,8 +1073,8 @@
      "parts": [
       [
        "text",
-       1015,
-       "9f25c3532d0a359c"
+       1023,
+       "9b43a25600ca5b16"
       ]
      ],
      "role": "system"
@@ -1442,8 +1442,8 @@
      "parts": [
       [
        "text",
-       1015,
-       "9f25c3532d0a359c"
+       1023,
+       "9b43a25600ca5b16"
       ]
      ],
      "role": "system"
@@ -1623,8 +1623,8 @@
    ]
   }
  ],
- "captured_from": "5b3325e085ab6208bf7e60557837a6ee2062c235",
- "captured_from_subject": "fix(agent): the summariser's instruction is the runtime's, never a user goal",
+ "captured_from": "201efc6eda0f795730afc81366f950d812a63bc1",
+ "captured_from_subject": "fix(agent): a summary that echoes the runtime's request is scrubbed",
  "recaptures": [
   {
    "changed_turns": [
@@ -1774,6 +1774,18 @@
    "previous_captured_from": "e76dcf2f75d9a0261f6deb8ec15285f44610c9f8",
    "previous_fixture_sha256": "3ce9f7ff8fe42210190c8119d763ccee1d7a97351c08e5d7bf75d1cb5dbaf99c",
    "reason": "the summariser's request changes shape at its one construction site: the system message carries the instruction's wording plus the runtime's boundary, and the trailing user message is the runtime's marked request (the conversation has ended, the message is the runtime's request and not the user's, and it must never be quoted or treated as a goal); every summariser call of the scenario's turns carries the new system text and the new trailing message"
+  },
+  {
+   "changed_turns": [
+    1,
+    2,
+    3,
+    4,
+    6
+   ],
+   "previous_captured_from": "5b3325e085ab6208bf7e60557837a6ee2062c235",
+   "previous_fixture_sha256": "4cf3206f21e17abcc561527a4699c98175d1dd0202b32ba859e1a55632f7f7e6",
+   "reason": "SUMMARY_SYSTEM_BOUNDARY grammar fix ('never be quoted' -> 'it must never be quoted'): the summary calls' system message moves in turns 1, 2, 3, 4 and 6; no other behaviour changed"
   }
  ],
  "turns": [
