@@ -22,6 +22,7 @@ from typing import Any
 import pytest
 
 from primer.agent.context_tools import CTX_TOOL_NAMES
+from primer.agent.soft_compaction import SOFT_NOTE_CARRY_ON, SOFT_NOTE_MARKER
 from primer.agent.tool_manager import ToolExecutionManager
 from primer.graph.router import RouterRegistry
 from primer.graph.workspace_executor import WorkspaceGraphExecutor
@@ -224,12 +225,15 @@ async def test_node_with_setting_gets_tools_anchors_and_note_without_hard_senten
             f"history message {i} lost its anchor: {m.parts[0].text[:30]!r}"
         )
 
-    # the note is on (the prompt is over the 0.2 trigger) and leaves the
+    # the note is on (the prompt is over the 0.2 trigger), reads as the
+    # runtime's (marker opens, carry-on closes), and leaves the
     # automatic-compaction sentence out: the node has no hard trigger
     note = msgs[-1]
     assert note.role == "user"
-    assert "Your context is about" in note.parts[0].text
-    assert "Automatic compaction will summarise" not in note.parts[0].text
+    note_text = note.parts[0].text
+    assert note_text.startswith(SOFT_NOTE_MARKER) and note_text.endswith(SOFT_NOTE_CARRY_ON), note_text
+    assert "Your context is about" in note_text
+    assert "Automatic compaction will summarise" not in note_text
 
 
 @pytest.mark.asyncio
@@ -376,7 +380,7 @@ async def test_node_and_subagent_without_setting_unchanged(tmp_path):
     assert not (CTX_TOOL_NAMES & {t.id for t in call["tools"]})
     joined = "\n".join(p.text for m in call["messages"] for p in m.parts if isinstance(p, TextPart))
     assert "[#" not in joined
-    assert "Your context is about" not in joined
+    assert SOFT_NOTE_MARKER not in joined and "Your context is about" not in joined
     assert await repo.read_state_file("graphs/gsid-soft-off/nodes/A/context_edits.json") is None
 
 

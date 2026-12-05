@@ -64,6 +64,15 @@ class ContextEditHandler(Protocol):
     async def replace(self, first: int, last: int, text: str) -> str: ...
 
 
+SOFT_NOTE_MARKER = (
+    "This note is from the runtime, not the user: it is not a request to reply to."
+)
+
+SOFT_NOTE_CARRY_ON = (
+    "Carry on with the task you were working on, after freeing context if you choose to."
+)
+
+
 def soft_note(
     *,
     pct: int,
@@ -75,13 +84,23 @@ def soft_note(
 ) -> str:
     """The warning note (spec section 4.4): appended at the END of the outgoing prompt.
 
+    It opens with :data:`SOFT_NOTE_MARKER` and ends with
+    :data:`SOFT_NOTE_CARRY_ON`: the note rides the prompt as the LAST message
+    (as a user message, where a model reads the current request), so it must
+    read as the runtime's and never as the user's request - a weaker model
+    answering the note instead of the task is the failure the marker and the
+    carry-on line exist to rule out.
+
     ``hard_pct`` (the hard trigger as a percentage of the usable context)
     leaves the automatic-compaction sentence out when it is ``None`` (graph
     agent nodes and subagent runs have no automatic compaction). ``largest``
     is the up-to-10 list of the view's largest anchored messages, largest
     first.
     """
-    lines = [f"Your context is about {pct}% full ({used} of {usable} tokens)."]
+    lines = [
+        SOFT_NOTE_MARKER,
+        f"Your context is about {pct}% full ({used} of {usable} tokens).",
+    ]
     if hard_pct is not None:
         lines.append(f"Automatic compaction will summarise your older history at {hard_pct}%.")
     lines.append(
@@ -96,6 +115,7 @@ def soft_note(
         )
     if compaction_prompt:
         lines.append(compaction_prompt)
+    lines.append(SOFT_NOTE_CARRY_ON)
     return "\n".join(lines)
 
 
@@ -543,6 +563,8 @@ def build_soft_turn(
 
 __all__ = [
     "ContextEditHandler",
+    "SOFT_NOTE_CARRY_ON",
+    "SOFT_NOTE_MARKER",
     "SoftCompactionGuard",
     "anchor_stream",
     "build_soft_turn",

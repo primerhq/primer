@@ -67,7 +67,10 @@ _STEER = (
 _FINAL = f"the file is {len(_BLOB)} characters"
 _STEER_FINAL = f"{len(_BLOB)} characters"
 _CTX_DELETE_ANSWER = "deleted #"  # the guard's delete answer starts with "deleted #<anchors>"
-_NOTE_MARKER = "Your context is about"  # the soft note's first line
+# The soft note's marker line (its first line): it reads as the runtime's.
+_NOTE_MARKER = (
+    "This note is from the runtime, not the user: it is not a request to reply to."
+)
 
 
 def _tool_names(request: dict) -> list[str]:
