@@ -22,6 +22,7 @@ from primer.model.yield_ import ToolContext
 from primer.common.line_window import ranged_read
 from primer.common.user_regex import UserRegexError, UserRegexTimeout
 from primer.knowledge.wiki.anchors import page_anchors
+from primer.knowledge.wiki.pages import strip_summary_prefix
 from primer.toolset._describe import make_tool
 from primer.toolset._helpers import err as _err, ok as _ok
 from primer.toolset._system_common import (
@@ -163,6 +164,10 @@ def _wiki_read_tool(
         except PrimerError as exc:
             return _err_from_primer(exc, error_type="storage-error")
         meta = res.document.meta or {}
+        # The stored body carries the page's summary line ahead of the body
+        # (the search indexes over the stored content see it); the read
+        # returns the body without it, as it always has.
+        body = strip_summary_prefix(res.body, meta.get("summary"))
         if meta.get("kind") == "toc":
             # The table of contents is a root page with no tree-children;
             # its children are the collection root's entries, the Contents
@@ -188,14 +193,14 @@ def _wiki_read_tool(
         # The page's lines on the same list the heading indexes address
         # (ranged_read's meaning: a trailing newline ends the last line, so
         # it is not a line).
-        lines = res.body.split("\n")
+        lines = body.split("\n")
         if lines and lines[-1] == "":
             lines = lines[:-1]
         base = 0
         if anchor is not None:
-            found = _section_range(res.body, anchor, len(lines))
+            found = _section_range(body, anchor, len(lines))
             if found is None:
-                available = ", ".join(name for name, _level, _line in page_anchors(res.body))
+                available = ", ".join(name for name, _level, _line in page_anchors(body))
                 return _err(
                     f"no such anchor {anchor!r} on page {res.document.path!r}; "
                     f"the page's anchors: {available}",
@@ -207,7 +212,7 @@ def _wiki_read_tool(
             section_text = "\n".join(lines[base:end])
             window_text = section_text + "\n"
         else:
-            window_text = res.body
+            window_text = body
         try:
             ranged = ranged_read(
                 window_text, offset=args.offset, limit=args.limit, pattern=args.pattern,

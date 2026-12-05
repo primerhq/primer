@@ -133,7 +133,10 @@ async def test_a_pass_writes_the_wiki_with_titles_and_summaries(sp, wiki):
     await regenerate_system_collection(sp, toolset_providers=MISC, app_version="0.6.0")
     res = await DocumentTreeService(sp).read(collection_id="system", path="start-here/calling-tools")
     assert res.document.title == "Calling tools" and res.document.meta["summary"] == "How call_tool works."
-    assert res.body.startswith("# Calling tools\n")
+    # Moved with the summary-indexed body: the stored body now carries the
+    # page's summary line ahead of the rendered body (the search indexes
+    # over the stored content see it; wiki_read strips it again).
+    assert res.body.startswith("How call_tool works.\n\n# Calling tools\n")
     assert (await DocumentTreeService(sp).read(collection_id="system", path="index")).document.title == "Platform wiki"
 
 

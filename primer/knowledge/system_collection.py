@@ -39,6 +39,7 @@ from primer.knowledge.indexing import (
 )
 from primer.knowledge.tree import DocumentTreeService
 from primer.knowledge.wiki.build import LIVE_ROOT, LIVE_SUMMARY, build_wiki
+from primer.knowledge.wiki.pages import indexed_body
 from primer.knowledge.wiki.pages import (
     WIKI_REPO_BRANCH,
     WIKI_REPO_URL_ENV,
@@ -621,6 +622,10 @@ async def _converge(
         if guard is not None and not await guard():
             break
         page = pages[path]
+        # The stored body carries the page's summary line ahead of the body
+        # (the search indexes over the stored content see it; wiki_read
+        # strips it again, so what it returns is unchanged).
+        body = indexed_body(page)
         try:
             current = await tree.read(
                 collection_id=SYSTEM_COLLECTION_ID, path=path, with_children=False,
@@ -629,14 +634,14 @@ async def _converge(
             current = None
         if (
             current is not None
-            and current.body == page.body
+            and current.body == body
             and current.document.title == page.title
             and current.document.meta == page.meta
         ):
             continue
         try:
             await _write_tree_page(
-                tree, path=path, body=page.body, title=page.title, meta=page.meta,
+                tree, path=path, body=body, title=page.title, meta=page.meta,
             )
             written += 1
         except Exception as exc:  # noqa: BLE001 - one bad page never stops the pass
