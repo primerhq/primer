@@ -21,6 +21,7 @@ from tests.ui._mini_react import mini_react_context, transpile
 ROOT = Path(__file__).resolve().parents[2]
 NV_CANVAS = ROOT / "ui" / "components" / "console" / "nv-canvas.jsx"
 NV_TAB_GROUPS = ROOT / "ui" / "components" / "console" / "nv-tab-groups.jsx"
+NV_MOBILE_SHELL = ROOT / "ui" / "components" / "console" / "nv-mobile-shell.jsx"
 TAB_MODEL = ROOT / "ui" / "foundation" / "tab-group-model.js"
 SHELL_VERBS = ROOT / "ui" / "foundation" / "shell-verbs.js"
 SHELL_URL = ROOT / "ui" / "foundation" / "shell-url.js"
@@ -136,6 +137,23 @@ def canvas_ctx():
         c.close()
 
 
+# The phone's canvas screen (nv-mobile-shell.jsx) renders the canvas doc
+# (nv-canvas.jsx): both are loaded so the screen's NV_CanvasDoc mount is the real one.
+@pytest.fixture
+def phone_ctx():
+    py_mini_racer = pytest.importorskip("py_mini_racer")
+    code = (
+        transpile(NV_MOBILE_SHELL) + "\n"
+        + transpile(NV_CANVAS) + "\n"
+        + SHELL_URL.read_text(encoding="utf-8")
+    )
+    c = mini_react_context(code, PRELUDE)
+    try:
+        yield c
+    finally:
+        c.close()
+
+
 # --- the doc kind: label and glyph ----------------------------------------------
 
 
@@ -146,6 +164,18 @@ def test_the_canvas_tab_label_is_the_session_name_plus_canvas(tab_ctx) -> None:
     # The other kinds are left alone.
     assert js(tab_ctx, 'NV_TG_tabLabel({kind: "session", ref: "s1"}, {name: "Playlist"})') == "Playlist"
     assert js(tab_ctx, 'NV_TG_tabLabel({kind: "file", ref: "a/b.txt"}, null)') == "b.txt"
+
+
+def test_the_canvas_tab_label_keeps_the_suffix_for_an_unnamed_session(tab_ctx) -> None:
+    """An unnamed canvas tab truncates the session id - never the ' canvas' marker - so
+    the marker stays visible in a narrow tab bar; a short id and a named session keep
+    their whole base (the marker is appended, not the id)."""
+    # a real (long) session id: the id is truncated, the ' canvas' suffix kept
+    assert js(tab_ctx, 'NV_TG_tabLabel({kind: "canvas", ref: "sess-6c4531eb116f"}, null)') == "sess-6c4\u2026 canvas"
+    # a short id is left whole (the pre-existing behavior)
+    assert js(tab_ctx, 'NV_TG_tabLabel({kind: "canvas", ref: "s1"}, null)') == "s1 canvas"
+    # a named session keeps its name whole; the marker is still appended
+    assert js(tab_ctx, 'NV_TG_tabLabel({kind: "canvas", ref: "sess-6c4531eb116f"}, {name: "Playlist"})') == "Playlist canvas"
 
 
 def test_the_canvas_tab_gets_its_own_glyph(tab_ctx) -> None:
@@ -357,3 +387,33 @@ def test_the_panel_writes_the_view_for_the_surfaces_beside_it(canvas_ctx) -> Non
         "Nothing on the canvas yet. The agent draws here when it needs your input." in t
         for t in js(canvas_ctx, "MR.texts()")
     )
+
+
+# --- the phone canvas screen keeps the creator's run_html -----------------------
+
+
+def test_the_phone_screen_keeps_the_creators_run_html(phone_ctx) -> None:
+    """The phone canvas screen renders the canvas DOC (feat/canvas-tab fix): the doc
+    fetches the session row on the shared key and hands it to the panel, so the frame's
+    run_html (ruling 1) reads the real initiated_by. The creator with strict mode off
+    runs HTML at once (run_html true); a session the viewer did not start, or strict
+    mode on, is inert. Before the fix the screen passed session={null}, so the creator
+    lost run_html on a phone."""
+    creator_row = {"id": "s1", "initiated_by": {"type": "user", "id": "u1", "display": "Ada", "role": "user", "source": "local"}}
+    other_row = {"id": "s1", "initiated_by": {"type": "user", "id": "u2", "display": "Bob", "role": "user", "source": "local"}}
+    phone_ctx.eval("window.__creatorRow = " + json.dumps(creator_row) + ";")
+    phone_ctx.eval("window.__otherRow = " + json.dumps(other_row) + ";")
+    # the doc's session read (the shared key) resolves to the session row
+    phone_ctx.eval("window.__resources['nv-session:s1'] = {data: window.__creatorRow, error: null, loading: false, degraded: false, refetch: function () {}};")
+    phone_ctx.eval("window.__resources['nv-canvas:s1'] = " + resource(PLAYLIST_VIEW) + ";")
+    phone_ctx.eval("MR.mount(window.NV_MobileCanvasScreen, {doc: {kind: 'canvas', ref: 's1'}});")
+    # the panel got the REAL session row the doc fetched (not null): it is what
+    # feeds the frame's run_html identity
+    assert js(phone_ctx, '!!MR.findProp("session", window.__creatorRow)')
+    # run_html is the creators-only ruling, computed from that wired session:
+    # the creator, strict mode off, runs HTML at once
+    assert js(phone_ctx, "NV_canvasRunHtml(window.__con.viewer, window.__creatorRow, {strict_mode: false})") is True
+    # anyone else (a session the viewer did not start) is inert
+    assert js(phone_ctx, "NV_canvasRunHtml(window.__con.viewer, window.__otherRow, {strict_mode: false})") is False
+    # strict mode wins even for the creator
+    assert js(phone_ctx, "NV_canvasRunHtml(window.__con.viewer, window.__creatorRow, {strict_mode: true})") is False

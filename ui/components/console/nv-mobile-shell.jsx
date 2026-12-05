@@ -493,16 +493,18 @@ function NV_MobileFileScreen(props) {
 
 // The phone's canvas screen (feat/canvas-tab): the canvas has no tab groups on
 // a phone, so the header chip and the row's canvas button open it as its own
-// full-screen doc (doc.kind === "canvas", ref = the session id). The panel is
-// the SAME one the desktop tab hosts (NV_CanvasPanel - frame, bridge, the
-// loading/error/empty states). Back returns to the session's own doc (the
-// usual back), not to the tab list.
+// full-screen doc (doc.kind === "canvas", ref = the session id). It renders the
+// SAME canvas doc the desktop tab hosts (NV_CanvasDoc - the panel, the frame,
+// the bridge and the loading/error/empty states): the doc fetches the session
+// row on the shared key and hands it to the panel, so the frame's run_html
+// identity (ruling 1) reads the real initiated_by - the creator keeps run_html
+// on a phone (an open session doc pays no second request, the key is shared).
+// Back returns to the session's own doc (the usual back), not to the tab list.
 function NV_MobileCanvasScreen(props) {
   var con = NV_useConsole();
   var doc = props.doc;
   var sid = doc.ref;
   var meta = con.resolveSessionMeta && con.resolveSessionMeta(sid);
-  var wid = (meta && meta.wid) || con.wid;
   return (
     <div className="nv-mob-screen" data-testid="nv-mob-canvas-screen">
       <div className="nv-mob-screen-head">
@@ -512,8 +514,8 @@ function NV_MobileCanvasScreen(props) {
         <span className="nv-mob-screen-title">{"Canvas · " + ((meta && meta.name) || sid)}</span>
       </div>
       <div className="nv-mob-screen-body">
-        {typeof window.NV_CanvasPanel === "function" ? (
-          <window.NV_CanvasPanel sid={sid} wid={wid} session={null} />
+        {typeof window.NV_CanvasDoc === "function" ? (
+          <window.NV_CanvasDoc sid={sid} />
         ) : null}
       </div>
     </div>
