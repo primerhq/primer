@@ -35,14 +35,24 @@ import re
 import pytest
 
 from primer.model.agent import SoftCompaction
-from primer.model.chat import TextPart, ToolCallEnd, ToolCallStart, ToolResultPart, Done
+from primer.model.chat import (
+    Message,
+    TextPart,
+    ToolCallEnd,
+    ToolCallStart,
+    ToolResultPart,
+    Done,
+)
 from primer.model.except_ import BadRequestError
+from primer.model.yield_ import Yielded, YieldToWorker
 
 from tests._support.off_golden import (
+    BIG_USER_CHARS,
     FnLLM,
     Gate,
     append_messages,
     joined_log,
+    make_executor,
     open_session,
     run_turn,
     text_events,
@@ -358,6 +368,281 @@ async def test_a_replace_after_an_overflow_recovery_anchors_its_summary_in_the_r
         assert len(anchors) == len(set(anchors)), "no anchor repeats"
         assert any("REPLACED" in t for t in _texts(llm2.calls[0])), "the summary stands in the fold"
         assert not any(str(a) in anchors for a in range(first, last + 1)), "the replaced range stays hidden"
+    finally:
+        await session.aclose()
+        await backend.aclose()
+
+
+# Fix round 4 (review M1, M3): the tail trim that summarises the turn's own earlier
+# rounds, and a park after a mid-turn overflow rebase.
+#
+# M1: the forced compaction's pending-suffix trim summarises the turn's EARLIER rounds
+# (the tail keeps only the opening user run and the newest round, the summary placed
+# after the user run). The marker's kept tail is then the turn's own [user run, newest
+# round], and its anchors are the user run's live numbers AND the newest round's own
+# live numbers (the guard's live tail's last unit, the middle rounds summarised) -- not
+# the run of live numbers after the user run, which is the summarised round's. The
+# rebase's floor lands past the newest round, so a post-recovery edit aimed at a
+# remembered number names the true line.
+#
+# M3: a turn that overflows, recovers through the mid-turn marker (the rebase moves the
+# guard's counter onto the log's anchor coordinates), and then PARKS: the floor rides
+# the park's soft_state, and the resume's commit writes the queued record under the
+# numbers the guard showed (the next turn's fold shows the same anchors; the edit hides
+# what it named).
+
+# About 90k characters (roughly 22.5k tokens, like off_golden's TOOL_RESULT_CHARS):
+# [user run, newest round] alone then overruns the tail budget, so the pending-suffix
+# trim summarises the turn's earlier round.
+_BIG_OUTPUT = "A-BIG-OUTPUT\n" + "x" * 89_989
+
+
+def _big_wrap(manager):
+    """The real tool manager, except the bigread calls answer with the big output."""
+
+    class _Big:
+        def __init__(self, inner):
+            self._inner = inner
+
+        def __getattr__(self, name):
+            return getattr(self._inner, name)
+
+        def __setattr__(self, name, value):
+            if name == "_inner":
+                object.__setattr__(self, name, value)
+            else:
+                setattr(self._inner, name, value)
+
+        async def execute(self, call, **kwargs):
+            if call.id in ("big2", "big3"):
+                return ToolResultPart(id=call.id, output=_BIG_OUTPUT)
+            return await self._inner.execute(call, **kwargs)
+
+    return _Big(manager)
+
+
+def _big_call(call_id: str) -> list:
+    return [
+        ToolCallStart(id=call_id, name="bigread", index=0),
+        ToolCallEnd(id=call_id, arguments={}, index=0),
+    ]
+
+
+def _overflow() -> BadRequestError:
+    return BadRequestError(
+        "This model's maximum context length is 100000 tokens, however you requested more",
+        status_code=400,
+    )
+
+
+def _result_outputs(call: dict) -> list[str]:
+    return [p.output for m in call["messages"] for p in m.parts if isinstance(p, ToolResultPart)]
+
+
+@pytest.mark.asyncio
+async def test_an_overflow_whose_tail_trim_summarises_the_turns_earlier_rounds_keeps_the_true_anchors(
+    tmp_path,
+) -> None:
+    """A text-heavy overflow whose tail trim summarises the turn's earlier round
+    (review M1): the marker's kept tail is the turn's own [user run, newest round], so
+    its anchors are the user run's live numbers AND the newest round's own live numbers
+    (the guard's live tail's last unit), the replay shows every kept message the anchor
+    it had before the compaction, the post-recovery delete on a remembered number hides
+    exactly that message, and no anchor repeats."""
+    backend, workspace, session = await open_session(tmp_path)
+    try:
+        # Anchors: 0 the instructions (hello), 1 the filler, 2 and 3 the seed round.
+        await append_messages(workspace, session, user_message("filler"))
+        await append_messages(workspace, session, *tool_round(0))
+
+        def fn(n, m, k):
+            if n == 1:
+                return _ls_call("ls1")  # the turn's earlier round: #5, #6
+            if n == 2:
+                return _big_call("big2")  # the turn's newest round: #7, #8
+            if n == 3:
+                return _overflow()  # the overflow, from the live LLM call
+            if n == 4:
+                return text_events("SUMMARY")
+            if n == 5:
+                # The replay: delete the turn's newest round, whole unit (its live numbers).
+                return [
+                    ToolCallStart(id="tc1", name="ctx__delete", index=0),
+                    ToolCallEnd(id="tc1", arguments={"ids": [7, 8]}, index=0),
+                    Done(stop_reason="tool_use", raw_reason="tool_use"),
+                ]
+            return text_events("done")
+
+        llm = FnLLM(fn)
+        executor = make_executor(
+            session, llm, wrap_tools=_big_wrap, configure=_configure_soft,
+        )
+        async for _ in executor.invoke([user_message("x" * BIG_USER_CHARS)]):
+            pass
+
+        # The replay prompt shows the kept tail under the anchors the messages held
+        # before the compaction: the user run at 4, the newest round at 7 and 8 (pre-fix
+        # the tail took the run of live numbers after the user run, 6 and 7 and 8, and the
+        # user run showed the summarised round's number).
+        assert _anchors(llm.calls[4]) == ["4", "7", "8"], _anchors(llm.calls[4])
+
+        lines = [
+            json.loads(line)
+            for line in joined_log(workspace, session).read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        marker_i = next(i for i, l in enumerate(lines) if l.get("kind") == "compaction_marker")
+        # The user run takes the turn's first live number, the newest round its own live
+        # numbers (pre-fix the whole tail took the run of live numbers after the user run).
+        assert lines[marker_i]["payload"]["kept_tail_anchors"] == [4, 7, 8]
+        assert [l.get("kind") or l.get("role") for l in lines[marker_i + 1 :]] == [
+            "history_edit", "assistant", "tool", "assistant",
+        ]
+        (record,) = [l for l in lines if l.get("kind") == "history_edit"]
+        assert record["payload"]["anchors"] == [7, 8], "the record names the true log positions"
+
+        # The next turn's fold shows every anchor the guard showed before the
+        # compaction: the deleted round stays hidden, and no anchor repeats.
+        llm2 = FnLLM(lambda n, m, k: text_events("ok"))
+        await run_turn(session, llm2, configure=_configure_soft)
+        anchors = _anchors(llm2.calls[0])
+        assert anchors == ["4", "9", "10", "11"], anchors
+        assert len(anchors) == len(set(anchors)), "no anchor repeats"
+        assert not any("A-BIG-OUTPUT" in o for o in _result_outputs(llm2.calls[0])), (
+            "the deleted newest round's output stays hidden"
+        )
+    finally:
+        await session.aclose()
+        await backend.aclose()
+
+
+@pytest.mark.asyncio
+async def test_a_park_after_an_overflow_rebase_carries_the_floor_through_the_resume(
+    tmp_path,
+) -> None:
+    """A turn that overflows, recovers through the mid-turn marker (the rebase moves
+    the guard's counter onto the log's anchor coordinates), and then PARKS (review M3):
+    the floor rides the park's soft_state, the resume's commit writes the queued record
+    under the numbers the guard showed (not translated from the resumed turn's start),
+    and the next turn's fold shows the same anchors, the edit hiding what it named."""
+    backend, workspace, session = await open_session(tmp_path)
+    try:
+        # Anchors: 0 the instructions (hello), 1 the filler, then three rounds at 2..7.
+        await append_messages(workspace, session, user_message("filler"))
+        for i in range(3):
+            await append_messages(workspace, session, *tool_round(i))
+
+        def wrap(manager):
+            # The real tool manager, except that one call hands the turn back
+            # to the worker (a yielding tool), so the turn parks.
+            class _Parks:
+                def __init__(self, inner):
+                    self._inner = inner
+
+                def __getattr__(self, name):
+                    return getattr(self._inner, name)
+
+                def __setattr__(self, name, value):
+                    if name == "_inner":
+                        object.__setattr__(self, name, value)
+                    else:
+                        setattr(self._inner, name, value)
+
+                async def execute(self, call, **kwargs):
+                    if call.id == "tc2":
+                        raise YieldToWorker(
+                            Yielded(tool_name=call.name, event_key="k", resume_metadata={}),
+                            tool_call_id=call.id,
+                        )
+                    return await self._inner.execute(call, **kwargs)
+
+            return _Parks(manager)
+
+        g2, g2r = asyncio.Event(), asyncio.Event()
+        g3, g3r = asyncio.Event(), asyncio.Event()
+
+        def fn(n, m, k):
+            if n == 1:
+                return _ls_call("ls1")  # the turn's own pre-overflow round: #8, #9
+            if n == 2:
+                return Gate(g2, g2r, [], error=_overflow())
+            if n == 3:
+                return Gate(g3, g3r, text_events("SUMMARY"))  # the summariser
+            if n == 4:
+                # The replay: delete the turn's own pre-overflow round (its live numbers).
+                return [
+                    ToolCallStart(id="tc1", name="ctx__delete", index=0),
+                    ToolCallEnd(id="tc1", arguments={"ids": [8, 9]}, index=0),
+                    Done(stop_reason="tool_use", raw_reason="tool_use"),
+                ]
+            return [
+                ToolCallStart(id="tc2", name="park", index=0),
+                ToolCallEnd(id="tc2", arguments={}, index=0),
+                Done(stop_reason="tool_use", raw_reason="tool_use"),
+            ]
+
+        llm = FnLLM(fn)
+        executor = make_executor(session, llm, wrap_tools=wrap, configure=_configure_soft)
+
+        async def _drain() -> None:
+            async for _ in executor.invoke([]):
+                pass
+
+        task = asyncio.ensure_future(_drain())
+        await asyncio.wait_for(g2.wait(), timeout=30)
+        g2r.set()
+        await asyncio.wait_for(g3.wait(), timeout=30)
+        g3r.set()
+        with pytest.raises(YieldToWorker) as excinfo:
+            await asyncio.wait_for(task, timeout=30)
+        parked = excinfo.value
+
+        # The park's soft_state carries the rebase's floor: the queued record's numbers
+        # are already in the log's anchor coordinates, so the resume's commit must
+        # translate them from the floor, not the resumed turn's start.
+        state = executor.soft_park_state()
+        assert state is not None
+        assert state["rebase_point"] == 10
+        assert state["numbers"] == [10, 11]
+        assert state["records"][0]["edit"]["anchors"] == [8, 9]
+
+        # The resume (the worker's own two steps): a fresh executor restores the
+        # parked state and writes the turn's messages and the queued record in one
+        # commit, interleaved in stream order under the parked numbers.
+        resumed = make_executor(
+            session, FnLLM(lambda n, m, k: text_events("ok")), configure=_configure_soft,
+        )
+        resumed.restore_soft_park_state(state)
+        await resumed.inject_resume_messages(
+            [
+                *parked.llm_messages,
+                Message(role="tool", parts=[ToolResultPart(id="tc2", output="the yield's answer")]),
+            ],
+        )
+        lines = [
+            json.loads(line)
+            for line in joined_log(workspace, session).read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        marker_i = next(i for i, l in enumerate(lines) if l.get("kind") == "compaction_marker")
+        assert lines[marker_i]["payload"]["kept_tail_anchors"] == [0, 1, 6, 7, 8, 9]
+        assert [l.get("kind") or l.get("role") for l in lines[marker_i + 1 :]] == [
+            "history_edit", "assistant", "tool", "assistant", "tool",
+        ]
+        (delete,) = [l for l in lines if l.get("kind") == "history_edit"]
+        assert delete["payload"]["op"] == "delete"
+        assert delete["payload"]["anchors"] == [8, 9], "the record names the numbers the guard showed"
+
+        # The next turn's fold shows the same anchors: the deleted round stays hidden
+        # and every other message keeps the number it had.
+        llm2 = FnLLM(lambda n, m, k: text_events("ok"))
+        await run_turn(session, llm2, configure=_configure_soft)
+        anchors = _anchors(llm2.calls[0])
+        assert anchors == ["0", "1", "6", "7", "10", "11", "12", "13"], anchors
+        assert len(anchors) == len(set(anchors)), "no anchor repeats"
+        assert not any("[#8]" in t for t in _texts(llm2.calls[0]))
+        assert not any("[#9]" in t for t in _texts(llm2.calls[0]))
+        assert not any(o.startswith("[#8] ") for o in _result_outputs(llm2.calls[0]))
     finally:
         await session.aclose()
         await backend.aclose()

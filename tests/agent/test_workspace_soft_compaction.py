@@ -882,3 +882,84 @@ async def test_a_damaged_park_state_is_dropped_with_a_warning(tmp_path, caplog) 
     finally:
         await session.aclose()
         await backend.aclose()
+
+
+async def test_a_steer_while_the_turn_runs_shifts_a_replace_and_its_summary(
+    tmp_path,
+) -> None:
+    """A plain turn (no overflow) with a steer written while it runs and a
+    ``ctx__replace`` (review M4): the steer lands in the log before the turn's commit,
+    so the record's anchors and summary anchor are the guard's live numbers translated
+    up by one, the record lands where the guard showed it (just before the first
+    message numbered after the placement), and the summary's anchor holds on the next
+    turn. Pins the pre-rebase half of the unshifted-placement fix (fix round 3)."""
+    backend, workspace, session = await open_session(tmp_path)
+    try:
+        await append_messages(workspace, session, *tool_round(0))  # 1, 2: N = 3
+
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        def fn(n, m, k):
+            if n == 1:
+                return _ls_call("ls1")  # the turn's own round: live #3, #4
+            if n == 2:
+                # Replace the turn's own round: live, the summary takes #5 when it is
+                # made and the ctx round continues at 6, 7.
+                return [
+                    ToolCallStart(id="tc1", name="ctx__replace", index=0),
+                    ToolCallEnd(
+                        id="tc1", arguments={"first": 3, "last": 4, "text": "REPLACED"}, index=0,
+                    ),
+                    Done(stop_reason="tool_use", raw_reason="tool_use"),
+                ]
+            # The final reply streams while the steer is written: the steer lands in
+            # the log before the turn's commit, so the writer translates by 1.
+            return Gate(entered, release, text_events("done"))
+
+        llm = FnLLM(fn)
+        task = asyncio.ensure_future(run_turn(session, llm, configure=_configure_soft))
+        await asyncio.wait_for(entered.wait(), timeout=30)
+        await session.append_instruction("steer")
+        release.set()
+        await asyncio.wait_for(task, timeout=30)
+
+        kinds: list[str] = []
+        for line in joined_log(workspace, session).read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                obj = json.loads(line)
+                kinds.append(obj.get("kind") or obj.get("role"))
+        assert kinds == [
+            "user", "assistant", "tool",   # 0, 1, 2: instructions + the seed
+            "user",                        # 3: the steer
+            "assistant", "tool",           # 4, 5: the turn's round (live 3, 4), hidden by the record
+            "history_edit",                # the replace record, before the first message numbered after it
+            "assistant", "tool",           # 6, 7: the ctx round
+            "assistant",                    # 8: the reply
+        ], kinds
+
+        (replace,) = _edits(workspace, session)
+        payload = replace["payload"]
+        # The guard showed 3..4 and made the summary at live 5; the fold numbers the
+        # steer at 3 and the turn's round at 4, 5, so the persisted anchors are the
+        # guard's numbers translated up by one.
+        assert payload["op"] == "replace" and payload["anchors"] == [4, 5]
+        assert payload["summary_anchor"] == 6
+
+        # The next turn's fold shows the summary at the number the guard's answer
+        # promised (the first free anchor past the steer) and hides the replaced round.
+        llm2 = FnLLM(lambda n, m, k: text_events("ok"))
+        await run_turn(session, llm2, configure=_configure_soft)
+        second_turn = _texts(llm2.calls[0])
+        assert any(t.startswith("[#6] REPLACED") for t in second_turn), second_turn
+        assert any(t.startswith("[#9] done") for t in second_turn), second_turn
+        assert not any(
+            t.startswith("[#4]") or t.startswith("[#5]") for t in second_turn
+        ), "the replaced round stays hidden from the text"
+        outputs = _result_outputs(llm2.calls[0])
+        assert any(o.startswith("[#8] ") for o in outputs), outputs
+        assert not any(o.startswith("[#4] ") or o.startswith("[#5] ") for o in outputs), (
+            "the replaced round's tool output stays hidden"
+        )
+    finally:
+        await session.aclose()
+        await backend.aclose()
