@@ -180,3 +180,107 @@ def test_the_attention_items_of_a_metadataless_approval_row_are_built() -> None:
     assert items[0]["preview"] == ""
     assert items[0]["id"] == "pending:s1:tc1"
     assert items[0]["resolved"] is False
+
+
+# ---- a wait is not a decision: the pending row filter -------------------------------------------------
+
+
+def _wait_row(kind: str, tool_call_id: str) -> dict:
+    """The session route's shape for a park that carries no decision: the
+    kind is the tool name (_extract_yield_kind verbatim) and the original
+    call, when named, is the meta-tool wrap the model reached it through."""
+    return {
+        "session_id": "s1",
+        "kind": kind,
+        "tool_call_id": tool_call_id,
+        "resume_metadata": {
+            "original_call": {
+                "id": tool_call_id,
+                "name": "system__call_tool",
+                "arguments": {
+                    "toolset_id": "canvas",
+                    "tool_name": "canvas_wait",
+                    "arguments": {"reason": "the canvas is busy"},
+                },
+            }
+        },
+    }
+
+
+def test_a_wait_row_yields_no_attention_item() -> None:
+    """canvas_wait / sleep / watch_files / invoke_graph and any unknown
+    kind park the session with nothing to decide: the status line and
+    the canvas already show the wait, and its respond route answers 404,
+    so a card for it only offers a button that fails (the console drew
+    an Approve card for a canvas_wait reached through system__call_tool).
+    A wait row yields NO item at all."""
+    ctx = _ctx()
+    pending = [
+        _wait_row("canvas_wait", "tc-w1"),
+        {"session_id": "s1", "kind": "sleep", "tool_call_id": "tc-w2"},
+        {"session_id": "s1", "kind": "watch_files", "tool_call_id": "tc-w3"},
+        {"session_id": "s1", "kind": "invoke_graph", "tool_call_id": "tc-w4"},
+        {"session_id": "s1", "kind": "a_brand_new_kind", "tool_call_id": "tc-w5"},
+    ]
+    items = _js(ctx, "SH_toAttentionItems(" + json.dumps(
+        {"pending": pending, "records": []}) + ")")
+    assert items == [], "a wait is not a decision; no card for it"
+
+
+def test_an_approval_row_still_yields_an_approval_item() -> None:
+    """The gate keeps its card: kind "approval" is an approval item."""
+    ctx = _ctx()
+    items = _js(ctx, "SH_toAttentionItems(" + json.dumps(
+        {"pending": [{"session_id": "s1", "kind": "approval",
+                      "tool_call_id": "tc-a1",
+                      "resume_metadata": {"original_call": {
+                          "id": "tc-a1", "name": "workspace__write_file",
+                          "arguments": {"path": "src/x.ts"}}}}],
+         "records": []}) + ")")
+    assert len(items) == 1
+    assert items[0]["kind"] == "approval"
+    assert items[0]["id"] == "pending:s1:tc-a1"
+
+
+def test_an_ask_user_row_still_yields_a_question_item() -> None:
+    """The question keeps its card: kind "ask_user" is a question item."""
+    ctx = _ctx()
+    items = _js(ctx, "SH_toAttentionItems(" + json.dumps(
+        {"pending": [{"session_id": "s1", "kind": "ask_user",
+                      "tool_call_id": "tc-q1",
+                      "prompt": "What is your name?"}],
+         "records": []}) + ")")
+    assert len(items) == 1
+    assert items[0]["kind"] == "question"
+    assert items[0]["title"] == "Question"
+
+
+def test_the_aggregate_feed_keeps_ask_a_question_and_parked_cardless() -> None:
+    """The cross-workspace aggregate (GET /yields/pending - sh-api.jsx's
+    pendingAttention) uses a different vocabulary: the same question is
+    "ask" (never "ask_user") and a wait is "parked". An "ask" must stay a
+    question item; a "parked" must not become an approval."""
+    ctx = _ctx()
+    pending = [
+        {"session_id": "s2", "kind": "ask", "tool_call_id": "tc-q2",
+         "prompt": "Pick a path"},
+        {"session_id": "s3", "kind": "parked", "tool_call_id": "tc-w6"},
+        {"session_id": "s4", "kind": "approval", "tool_call_id": "tc-a2",
+         "resume_metadata": {"original_call": {
+             "id": "tc-a2", "name": "workspace__write_file",
+             "arguments": {}}}},
+    ]
+    items = _js(ctx, "SH_toAttentionItems(" + json.dumps(
+        {"pending": pending, "records": []}) + ")")
+    by_id = {item["id"]: item for item in items}
+    assert "pending:s3:tc-w6" not in by_id, "a parked row is not a decision"
+    ask = by_id["pending:s2:tc-q2"]
+    assert ask["kind"] == "question", ask
+    assert ask["title"] == "Question"
+    assert ask["gatedTool"] == "ask_user"
+    assert ask["preview"] == "Pick a path"
+    # A question parks the session and needs a decision: interrupt under
+    # either spelling (pinned decision 17), same as the gate.
+    assert ask["tier"] == "interrupt"
+    assert by_id["pending:s4:tc-a2"]["kind"] == "approval"
+    assert by_id["pending:s4:tc-a2"]["tier"] == "interrupt"
