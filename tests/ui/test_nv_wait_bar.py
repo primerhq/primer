@@ -272,13 +272,9 @@ def test_the_bar_mounts_above_the_composer_status_strip_and_loads() -> None:
     assert "session={session}" in call
 
 
-def test_the_composer_renders_the_bar_for_a_parked_session() -> None:
-    # PR #1119: in the browser both files are loaded, so the guard passes and
-    # the composer's bar mount must read only identifiers of its own scope.
-    # The mount's bare ``sid`` (NV_Composer has none, only ``props.sid``)
-    # ReferenceError'd every session view. This runs the REAL doc and the REAL
-    # bar on the mini-React harness, the way tests/ui/test_session_doc_rendering.py
-    # does, with the row parked.
+def _doc_with_bar_context() -> object:
+    """The real session doc and the real bar on the mini-React harness, the way
+    index.html loads both."""
     from tests.ui._mini_react import mini_react_context, transpile
     from tests.ui.test_session_doc_rendering import STUBS, _src
 
@@ -294,18 +290,58 @@ def test_the_composer_renders_the_bar_for_a_parked_session() -> None:
         STUBS,
         transpile(ui / "components" / "console" / "nv-wait-bar.jsx"),
     ])
-    c = mini_react_context(transpile(ui / "components" / "console" / "nv-session-doc.jsx"), prelude)
+    return mini_react_context(transpile(ui / "components" / "console" / "nv-session-doc.jsx"), prelude)
+
+
+def _park_the_row(c) -> None:
+    c.eval(
+        "SESSION_ROW.parked_status = 'parked';"
+        " SESSION_ROW.parked_until = new Date(Date.now() + 3600000).toISOString();"
+        " SESSION_ROW.parked_state = { tool_call_id: 'tc-1',"
+        " yielded: { tool_name: 'canvas_wait', event_key: 'canvas_wait:s1:tc-1', resume_metadata: {} } };",
+    )
+
+
+def test_the_composer_renders_the_bar_for_a_parked_session() -> None:
+    # PR #1119: in the browser both files are loaded, so the guard passes and
+    # the composer's bar mount must read only identifiers of its own scope.
+    # The mount's bare ``sid`` (NV_Composer has none, only ``props.sid``)
+    # ReferenceError'd every session view. This runs the REAL doc and the REAL
+    # bar on the mini-React harness, the way tests/ui/test_session_doc_rendering.py
+    # does, with the row parked.
+    c = _doc_with_bar_context()
     try:
-        c.eval(
-            "SESSION_ROW.parked_status = 'parked';"
-            " SESSION_ROW.parked_until = new Date(Date.now() + 3600000).toISOString();"
-            " SESSION_ROW.parked_state = { tool_call_id: 'tc-1',"
-            " yielded: { tool_name: 'canvas_wait', event_key: 'canvas_wait:s1:tc-1', resume_metadata: {} } };",
-        )
+        _park_the_row(c)
         c.eval("MR.mount(NV_SessionDoc, { sid: 's1' }); commit(); MR.settle();")
         assert c.eval("MR.find('nv-wait-bar')") is not None, (
             "the parked session's composer draws the Stop waiting bar"
         )
         assert c.eval("MR.find('nv-wait-bar-label')") is not None, "the bar names the wait"
+    finally:
+        c.close()
+
+
+def test_a_read_level_viewer_gets_the_access_words_instead_of_the_button() -> None:
+    # The bar's decide gate is the shared SH_mayDecideFor over the same source
+    # every decision surface draws (con.viewer + con.wsLevel from the console
+    # handle, the same props the approval and ask cards use): a read grant sees
+    # the shared access words, never the Stop button.
+    c = _doc_with_bar_context()
+    try:
+        _park_the_row(c)
+        c.eval(
+            "CON.viewer = { type: 'user', id: 'reader', display: 'reader', role: 'user' };"
+            " CON.wsLevel = 'read';",
+        )
+        c.eval("MR.mount(NV_SessionDoc, { sid: 's1' }); commit(); MR.settle();")
+        assert c.eval("MR.find('nv-wait-bar')") is not None, (
+            "the read-level viewer still sees what is waiting"
+        )
+        assert c.eval("MR.find('nv-wait-bar-stop')") is None, (
+            "a read-level viewer gets no Stop button"
+        )
+        assert c.eval("MR.find('nv-wait-bar-rank-note')") is not None, (
+            "the shared access words instead"
+        )
     finally:
         c.close()
