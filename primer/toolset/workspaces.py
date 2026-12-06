@@ -1084,7 +1084,7 @@ def watch_files_resume(
     * :class:`YieldTimeout` from the sweeper → ``{"timed_out": true,
       "changes": [], "elapsed_seconds": ...}``
     * :class:`YieldCancelled` from the cancel-yielded-tool API →
-      ``{"cancelled": true, "reason": ..., "changes": []}``
+      ``{"cancelled": true, "cancel_reason": ..., "changes": []}``
     """
     from primer.model.yield_ import YieldCancelled, YieldTimeout  # avoid cycle
 
@@ -1100,7 +1100,7 @@ def watch_files_resume(
         return _ok(
             {
                 "cancelled": True,
-                "reason": event_payload.reason,
+                "cancel_reason": event_payload.reason,
                 "changes": [],
                 "elapsed_seconds": event_payload.elapsed_seconds,
             }

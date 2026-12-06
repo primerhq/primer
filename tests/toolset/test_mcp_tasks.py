@@ -318,7 +318,7 @@ class TestMcpTaskResumeHook:
         )
         body = json.loads(result.output)
         assert body["cancelled"] is True
-        assert body["reason"] == "operator stopped"
+        assert body["cancel_reason"] == "operator stopped"
         assert body["task_id"] == "t-1"
 
     def test_resume_with_error_payload_marks_is_error(self):
