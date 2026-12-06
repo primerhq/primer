@@ -189,8 +189,7 @@ def test_stop_waiting_on_a_canvas_wait_park_resumes_the_turn(
         expect(page.get_by_test_id("nv-wait-bar-stop")).to_be_visible()
         # The bar sits where the session's waiting state lives: above the input row, inside the composer.
         composer = page.get_by_test_id("nv-composer")
-        order = composer.eval_on_selector_all(
-            ".nv-wait-bar, .nv-composer-row",
+        order = composer.locator(".nv-wait-bar, .nv-composer-row").evaluate_all(
             "els => els.map(function (el) { return el.classList.contains('nv-wait-bar') ? 'bar' : 'row'; })",
         )
         assert order == ["bar", "row"], f"the bar must sit above the composer's input row; saw {order}"
@@ -272,6 +271,35 @@ def test_a_read_level_viewer_sees_the_bar_without_the_button(
 
         expect(page.get_by_test_id("nv-wait-bar")).to_be_visible(timeout=20_000)
         expect(page.get_by_test_id("nv-wait-bar-label")).to_have_text("Waiting for a canvas interaction")
+        # The bar fails OPEN on an unknown viewer or level (like every decision
+        # surface), so the button assertion is only meaningful once the mocked
+        # inputs actually reached the shell: read back the shell's own resources
+        # (window.primerApi._resource, the same cache the console draws from).
+        # composeKey appends "::" + JSON.stringify(deps) to the access key.
+        access_key = f"workspace-access:{wid}::[\"{wid}\"]"
+        level = None
+        principal = None
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            level = page.evaluate(
+                "window.primerApi._resource.peekData(" + json.dumps(access_key) + ")"
+            )
+            status = page.evaluate(
+                "window.primerApi._resource.peekData(" + json.dumps("nv-shell:auth-status") + ")"
+            )
+            principal = (status or {}).get("principal") if isinstance(status, dict) else None
+            if isinstance(level, dict) and level.get("your_level") == "read" \
+                    and isinstance(principal, dict) and principal.get("type") == "user":
+                break
+            time.sleep(0.3)
+        assert isinstance(level, dict) and level.get("your_level") == "read", (
+            f"the shell's workspace-access read never said read (the mocked access "
+            f"view did not reach the shell; got {level!r})"
+        )
+        assert isinstance(principal, dict) and principal.get("type") == "user", (
+            f"the shell's auth read never said a plain user (got {principal!r}); a "
+            f"system principal fails open in SH_mayDecideFor"
+        )
         expect(page.get_by_test_id("nv-wait-bar-stop")).to_have_count(0)
         expect(page.get_by_test_id("nv-wait-bar-rank-note")).to_have_text(
             "You need full access to this workspace to decide this."
