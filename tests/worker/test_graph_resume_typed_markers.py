@@ -356,7 +356,7 @@ async def test_nested_reyield_then_cancel_delivers_cancelled_to_the_leaf(monkeyp
     outcome = await _resume(pool, storage)
 
     (answer,) = subagent.leaf_answers()
-    assert answer.get("cancelled") is True and answer.get("reason") == "operator cancelled", (
+    assert answer.get("cancelled") is True and answer.get("cancel_reason") == "operator cancelled", (
         f"the re-yielded ask_user leaf was answered as an operator reply instead of a cancel: {answer!r}"
     )
     assert outcome == "ENDED:completed"
@@ -431,7 +431,7 @@ async def test_a_plain_agent_node_cancel_beside_a_nested_reply_is_typed(monkeypa
     [
         pytest.param(make_timeout_payload(), {"timed_out": True}, id="timeout"),
         pytest.param(
-            make_cancelled_payload(reason="skipped"), {"cancelled": True, "reason": "skipped"}, id="cancel",
+            make_cancelled_payload(reason="skipped"), {"cancelled": True, "cancel_reason": "skipped"}, id="cancel",
         ),
     ],
 )

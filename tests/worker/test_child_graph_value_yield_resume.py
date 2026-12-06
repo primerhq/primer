@@ -175,7 +175,7 @@ _CANCELLED_AT = datetime(2026, 10, 5, 12, 0, tzinfo=timezone.utc)
     pytest.param(YieldTimeout(elapsed_seconds=3.0), {"timed_out": True, "elapsed_seconds": 3.0}, id="timeout"),
     pytest.param(
         YieldCancelled(reason="no longer needed", cancelled_at=_CANCELLED_AT, elapsed_seconds=4.5),
-        {"cancelled": True, "reason": "no longer needed", "elapsed_seconds": 4.5},
+        {"cancelled": True, "cancel_reason": "no longer needed", "elapsed_seconds": 4.5},
         id="cancelled",
     ),
 ])
