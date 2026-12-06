@@ -212,7 +212,7 @@ class TestAskUserResumeHook:
         )
         body = json.loads(result.output)
         assert body["cancelled"] is True
-        assert body["reason"] == "operator skipped"
+        assert body["cancel_reason"] == "operator skipped"
         assert body["elapsed_seconds"] == 1.2
 
 
