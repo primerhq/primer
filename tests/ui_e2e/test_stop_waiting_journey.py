@@ -161,9 +161,11 @@ def test_stop_waiting_on_a_canvas_wait_park_resumes_the_turn(
     ids = _seed(base_url, mock_base_url, suffix, tmp_path)
     wid = ids["workspace"]
     registry.register(ids["model_name"], [
-        # The wait comes only after the drawing: its own apply result (the one
-        # named "changed") is the last tool message, and an empty canvas would
-        # refuse the wait before parking.
+        # The cancelled wait's result answers the resumed turn: it takes the
+        # round first, before the wait and apply rules can see it (the wait
+        # keys on the drawing's "changed" result and the apply on the first
+        # call - neither may re-wait or re-draw after a cancel).
+        Rule(when_last_tool_result_contains='"cancelled": true', emit_text="stopped, carrying on"),
         Rule(when_last_user_contains="wait for the canvas", when_last_tool_result_contains='"changed"',
              emit_tool=CANVAS_WAIT, emit_args={}),
         Rule(when_tool_result=True, emit_text="stopped, carrying on"),
@@ -205,19 +207,26 @@ def test_stop_waiting_on_a_canvas_wait_park_resumes_the_turn(
 
         expect(page.get_by_test_id("nv-wait-bar")).to_have_count(0, timeout=30_000)
         _wait_for_cancelled_result(base_url, sid)
-        # The agent's next message follows the cancelled result.
+        # The agent's next message follows the cancelled result. Its text
+        # streams as assistant_token records (there is no assistant_message
+        # kind), possibly split across records, so read the joined text.
         deadline = time.monotonic() + 30
+        answered = False
         while time.monotonic() < deadline:
             with httpx.Client(base_url=base_url, timeout=30.0) as c:
                 r = c.get(f"/v1/sessions/{sid}/messages", params={"limit": 200})
-                if r.status_code == 200 and any(
-                    item.get("kind") == "assistant_message" and "stopped, carrying on" in json.dumps(item)
-                    for item in r.json().get("items", [])
-                ):
-                    break
+                if r.status_code == 200:
+                    texts = "".join(
+                        (item.get("payload") or {}).get("text", "")
+                        for item in r.json().get("items", [])
+                        if item.get("kind") == "assistant_token"
+                        and isinstance(item.get("payload"), dict)
+                    )
+                    answered = "stopped, carrying on" in texts
+            if answered:
+                break
             time.sleep(0.5)
-        else:
-            raise AssertionError("the agent never answered after the cancelled result")
+        assert answered, "the agent never answered after the cancelled result"
     finally:
         _cleanup(base_url, wid, sid, ids["agent"], ids["llm"])
 
@@ -234,9 +243,11 @@ def test_a_read_level_viewer_sees_the_bar_without_the_button(
     ids = _seed(base_url, mock_base_url, suffix, tmp_path)
     wid = ids["workspace"]
     registry.register(ids["model_name"], [
-        # The wait comes only after the drawing: its own apply result (the one
-        # named "changed") is the last tool message, and an empty canvas would
-        # refuse the wait before parking.
+        # The cancelled wait's result answers the resumed turn: it takes the
+        # round first, before the wait and apply rules can see it (the wait
+        # keys on the drawing's "changed" result and the apply on the first
+        # call - neither may re-wait or re-draw after a cancel).
+        Rule(when_last_tool_result_contains='"cancelled": true', emit_text="stopped, carrying on"),
         Rule(when_last_user_contains="wait for the canvas", when_last_tool_result_contains='"changed"',
              emit_tool=CANVAS_WAIT, emit_args={}),
         Rule(when_tool_result=True, emit_text="stopped, carrying on"),
@@ -267,6 +278,14 @@ def test_a_read_level_viewer_sees_the_bar_without_the_button(
                 body=json.dumps({"your_level": "read"}),
             ),
         )
+        # A FRESH document: the page fixture already loaded the console root,
+        # and a goto to a console URL from the console origin is a same-document
+        # fragment navigation (no new document) - the shell's one-shot
+        # auth-status resource would keep the real system principal (which
+        # fails open in SH_mayDecideFor). The about:blank hop makes the next
+        # load a new document whose first auth read is the mocked one (the
+        # pattern of test_tab_groups_survive_reload_journey).
+        page.goto("about:blank")
         open_session_in_studio(page, console_url, wid, sid)
 
         expect(page.get_by_test_id("nv-wait-bar")).to_be_visible(timeout=20_000)
@@ -374,9 +393,11 @@ def test_a_stale_cancel_reads_as_already_resumed(
     ids = _seed(base_url, mock_base_url, suffix, tmp_path)
     wid = ids["workspace"]
     registry.register(ids["model_name"], [
-        # The wait comes only after the drawing: its own apply result (the one
-        # named "changed") is the last tool message, and an empty canvas would
-        # refuse the wait before parking.
+        # The cancelled wait's result answers the resumed turn: it takes the
+        # round first, before the wait and apply rules can see it (the wait
+        # keys on the drawing's "changed" result and the apply on the first
+        # call - neither may re-wait or re-draw after a cancel).
+        Rule(when_last_tool_result_contains='"cancelled": true', emit_text="stopped, carrying on"),
         Rule(when_last_user_contains="wait for the canvas", when_last_tool_result_contains='"changed"',
              emit_tool=CANVAS_WAIT, emit_args={}),
         Rule(when_tool_result=True, emit_text="stopped, carrying on"),
