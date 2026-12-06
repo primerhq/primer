@@ -29,6 +29,7 @@ import primer.toolset.canvas
 import primer.toolset.events_wait
 import primer.toolset.mcp
 import primer.toolset.misc
+import primer.toolset.system
 import primer.toolset.trigger
 import primer.toolset.workspaces
 from primer.model.chat import ToolCallResult

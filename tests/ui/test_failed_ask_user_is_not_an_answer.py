@@ -85,4 +85,4 @@ def test_another_tool_with_a_result_is_unchanged(render) -> None:
 def test_a_timed_out_or_cancelled_ask_is_still_an_answered_card_because_the_call_succeeded(render) -> None:
     """Those are terminal forms the tool returns on purpose (``error`` false), not failures of the call."""
     assert render("system__ask_user", _result(json.dumps({"timed_out": True, "elapsed_seconds": 30}), False)) == "answered-ask"
-    assert render("system__ask_user", _result(json.dumps({"cancelled": True, "reason": "stopped"}), False)) == "answered-ask"
+    assert render("system__ask_user", _result(json.dumps({"cancelled": True, "cancel_reason": "stopped"}), False)) == "answered-ask"
