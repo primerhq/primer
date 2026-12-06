@@ -44,6 +44,34 @@ extra status reads. See the welcome behavior in
 [ui-pages.md](ui-pages.md) and the persistence contract in
 [access-control.md](../architecture/access-control.md#65-the-per-user-default-workspace).
 
+The Stop waiting bar (stop-waiting design, Task 3) reuses only what the session
+document already holds and reads: the row's `parked_status`, `parked_state` and
+`parked_until` (the same fields the state chip and the status line judge), the
+shared access helpers (`SH_mayDecideFor`, `SH_accessDecisionWords` and
+`SH_isStaleGate` in `ui/foundation/shell-attention.js`, the same gate every
+decision surface draws), and the tool-agnostic cancel route
+(`POST /sessions/{sid}/yields/{tcid}/cancel`, the one the legacy yield
+controls used). It mounts in the shared `NV_SessionDoc`'s composer, directly
+above the status strip, so the phone's session screen - which mounts the same
+document - needs no change of its own, and it introduces no polling: the bar
+draws from the row's next poll and disappears with the park. The bar's label is
+the session's waiting state, so the composer's legacy "parked, waiting on a
+wake" line goes quiet for the parks the bar draws (`NV_waitNoteOf` keeps it
+for the gate parks and the workspace-refusal note, which the bar never owns).
+Its countdown
+keeps its own 1s ticker, the way the status strip's clock does, so the
+transcript does not re-render for the clock, and the ticking text stays outside
+any live region for the same reason a status strip's clock does. The button
+always sends `expected_tool_name` (the kind of yield the bar was drawn for,
+never `_approval`): the provider repeats `tool_call_id` across rounds, and a
+graph park labels its outer yield `_approval` whatever its leaf is, so the bar
+targets the checkpoint's pending agent yield keyed on the row's
+`tool_call_id` - the leaf's id with the leaf's own tool name - and a cancel
+that loses the race to the awaited event (a 409 `approval_stale`) reads as
+"Already resumed", not an error. `tests/ui/test_nv_wait_bar.py` runs the pure
+functions (the park gate, the labels, the countdown) in V8 and pins the wire
+contract; `tests/ui_e2e/test_stop_waiting_journey.py` drives a real park.
+
 - **Same-origin REST client with the ProblemDetails contract.** `apiFetch` (`ui/foundation/api.js`) resolves bare or `/v1`-prefixed paths to `/v1/*`, sets `credentials: "same-origin"`, and parses every error response as an RFC 7807 envelope into an `ApiError` (`type`, `status`, `title`, `detail`, `requestId`, `fieldErrors`). This is the consumer side of the contract documented in [architecture/rest-api.md](../architecture/rest-api.md): the backend emits `application/problem+json` with `extensions.request_id` and `extensions.errors`, and `ApiError` reads exactly those fields. The console's "Copy request id" affordance depends on `requestId` being threaded through on both success and failure.
 
 - **Polling-only reactivity.** There is no SSE or push for read state (the one exception is the workspace tap: a single shared SSE `EventSource` per workspace, `use-workspace-tap.js`). `useResource` is a module-level cache that polls on an interval, dedupes concurrent subscribers behind one fetch, retains stale data on error (stale-while-error), and suppresses re-renders when a poll returns structurally-identical data.

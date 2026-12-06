@@ -960,7 +960,10 @@ def test_composer_wait_note_uses_the_shared_parked_status_line():
     implementation) with gateItems shaped exactly like
     shell-attention.js's SH_toAttentionItems produces.
     """
-    assert "waitNote={window.SH_parkedStatusLine(session, gateItems)}" in DOC
+    assert "waitNote={NV_waitNoteOf(session, gateItems)}" in DOC
+    assert "window.SH_parkedStatusLine(session, gateItems)" in DOC, (
+        "the helper still delegates to the shared line for the lines the bar does not own"
+    )
     assert "waiting_reason" not in DOC, (
         "the dead session.waiting_reason field read must be gone"
     )

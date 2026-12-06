@@ -477,6 +477,18 @@ function NV_failToast(toast, what, err) {
 function NV_canPark(session) {
   return !session || (session.status !== "paused" && session.status !== "ended");
 }
+// The Stop waiting bar (stop-waiting design, Task 3) owns the waiting-state display for every park it draws: for those the composer's
+// waitNote is the bar's own label, so the shared line's generic filler (a non-gate park with no gate items) goes quiet. The lines the
+// bar never draws keep: the gate park's own line, and the workspace-refusal note that outranks the park wording.
+function NV_waitNoteOf(session, gateItems) {
+  if (typeof window.NV_waitParkOf === "function"
+      && window.NV_waitParkOf(session)
+      && !(session && session.workspace_refusal && session.status !== "ended")
+      && !(gateItems || []).length) {
+    return null;
+  }
+  return window.SH_parkedStatusLine(session, gateItems);
+}
 // Park, End and Delete back the rail's context menu, the session header's overflow menu (the only menu a phone has) and the
 // palette verbs. Each resolves {ok: true}, {cancelled: true} (the user said no) or {failed: true} (already toasted); none rejects.
 // Park is the pause route and asks nothing first: sending a message resumes the session. A RUNNING session is only flagged (the
@@ -3069,6 +3081,14 @@ function NV_Composer(props) {
             <span className="nv-status-verb">{con.wsRoNote}</span>
           </div>
         ) : null}
+        {/* Stop waiting bar (stop-waiting design, Task 3): a park that is not a
+            human gate (not an approval, not ask_user) shows what it waits on
+            and offers the tool-agnostic cancel, directly above the status strip. */}
+        {typeof window.NV_WaitBar === "function" ? (
+          <window.NV_WaitBar sid={sid} session={props.session}
+            viewer={props.viewer} level={props.level}
+            pushToast={props.pushToast} />
+        ) : null}
         <NV_StatusStrip shown={props.statusShown}
           stopping={props.stopping}
           canStop={props.canStop}
@@ -4627,13 +4647,17 @@ function NV_SessionDoc(props) {
         ) : null}
       </div>
       <NV_Composer sid={sid}
+        session={session}
+        viewer={con.viewer}
+        level={con.wsLevel || undefined}
+        pushToast={con.toast}
         welcomeComposer={welcomeComposer}
         welcomeAccepted={welcomeAccepted}
         running={!!shown}
         statusShown={shown}
         degraded={degraded}
         queueLabel={props.queueLabel}
-        waitNote={window.SH_parkedStatusLine(session, gateItems)}
+        waitNote={NV_waitNoteOf(session, gateItems)}
         agentName={agentId}
         terminal={NV_sessionIsOver(session)}
         micEnabled={!!(con.speech && con.speech.stt_configured)}

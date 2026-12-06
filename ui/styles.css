@@ -4448,6 +4448,13 @@ button.nv-trace-line { cursor: pointer; }
 /* A Stop already requested (the "stopping" state): not clickable, and no destructive hover as if it would act. */
 .nv-interrupt-btn:disabled { cursor: not-allowed; opacity: 0.65; }
 .nv-interrupt-btn:disabled:hover { border-color: var(--border-strong); color: var(--text-2); }
+/* Stop waiting bar (stop-waiting design, Task 3): a non-gate park's label, its
+   countdown and the cancel, one quiet strip above the status strip. The
+   countdown wears the parked colour - it is the wait itself, not a failure. */
+.nv-wait-bar { display: flex; align-items: center; gap: 8px; padding: 4px 16px; border-bottom: 1px solid var(--border); }
+.nv-wait-bar-label { font-family: var(--font-mono); font-size: 11px; color: var(--text-2); }
+.nv-wait-bar-countdown { font-family: var(--font-mono); font-size: 11px; color: var(--warn); }
+.nv-wait-bar-rank { font-size: 11px; color: var(--text-3); }
 /* 01a052a5 item 5: pending attachment chips, above the input row. */
 .nv-attach-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 14px 0; }
 .nv-attach-chip { gap: 8px; }
