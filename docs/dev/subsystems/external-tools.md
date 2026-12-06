@@ -115,10 +115,12 @@ The `_external` resume hook (registered at import; the worker's
 `session_resume_coordinator` imports the module explicitly so a process
 that never injected external tools can still resume one) translates the
 wake payload into the tool result: `{"result", "is_error"}` verbatim
-from the invoker, `{"timed_out": true}` for a `YieldTimeout`, and
-`{"cancelled": true, "reason": ...}` for a `YieldCancelled`. A graph
-agent node gets the same: the multi-event graph drain classifies a
-timeout or cancel marker before any hook sees it (see
+from the invoker, `{"timed_out": true}` (an error result) for a
+`YieldTimeout`, and the cancel contract's OK result `{"cancelled":
+true, "cancel_reason": ...}` for a `YieldCancelled` (see
+[sessions](sessions.md), "The cancel contract every resume hook
+answers"). A graph agent node gets the same: the multi-event graph drain
+classifies a timeout or cancel marker before any hook sees it (see
 [graphs](graphs.md), the multi-event drain).
 
 ## 7. Persistence
@@ -145,10 +147,13 @@ WS frame carry the same field. Every invocation applies, in order:
    left `pending` in between, because a cancel or the lazy timeout won,
    keeps that status).
 3. Message content cancels every still-pending external call with the
-   synthetic result `{"cancelled": true, "reason": "superseded by new
-   user message"}` (the park wakes with the cancelled marker payload so
-   the turn pairs the call before consuming the message), then the
-   message flows through the normal steer path.
+   row-side synthetic result `{"cancelled": true, "reason": "superseded
+   by new user message"}`: that is the `ExternalToolCall` row's
+   `result` column (served by the read surface below), not the tool
+   result the agent sees, which is the resume hook's `{"cancelled":
+   true, "cancel_reason": ...}` (section 6). The park wakes with the
+   cancelled marker payload so the turn pairs the call before consuming
+   the message, then the message flows through the normal steer path.
 4. A pure-results body just resumes; nothing else happens.
 
 The helpers live in `primer/session/external_tools.py`:
