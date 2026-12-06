@@ -270,3 +270,42 @@ def test_the_bar_mounts_above_the_composer_status_strip_and_loads() -> None:
     # The session row reaches the bar through the composer's props.
     call = DOC[DOC.index("<NV_Composer sid={sid}"):DOC.index("onSendStarted", DOC.index("<NV_Composer sid={sid}"))]
     assert "session={session}" in call
+
+
+def test_the_composer_renders_the_bar_for_a_parked_session() -> None:
+    # PR #1119: in the browser both files are loaded, so the guard passes and
+    # the composer's bar mount must read only identifiers of its own scope.
+    # The mount's bare ``sid`` (NV_Composer has none, only ``props.sid``)
+    # ReferenceError'd every session view. This runs the REAL doc and the REAL
+    # bar on the mini-React harness, the way tests/ui/test_session_doc_rendering.py
+    # does, with the row parked.
+    from tests.ui._mini_react import mini_react_context, transpile
+    from tests.ui.test_session_doc_rendering import STUBS, _src
+
+    ui = ROOT / "ui"
+    prelude = "var window = globalThis;\n" + "\n;\n".join([
+        _src("foundation/shell-status.js"),
+        _src("foundation/shell-turns.js"),
+        _src("foundation/session-store.js"),
+        _src("foundation/use-workspace-tap.js"),
+        _src("foundation/shell-attention.js"),
+        _src("foundation/shell-verbs.js"),
+        transpile(ui / "components" / "session-adapter.jsx"),
+        STUBS,
+        transpile(ui / "components" / "console" / "nv-wait-bar.jsx"),
+    ])
+    c = mini_react_context(transpile(ui / "components" / "console" / "nv-session-doc.jsx"), prelude)
+    try:
+        c.eval(
+            "SESSION_ROW.parked_status = 'parked';"
+            " SESSION_ROW.parked_until = new Date(Date.now() + 3600000).toISOString();"
+            " SESSION_ROW.parked_state = { tool_call_id: 'tc-1',"
+            " yielded: { tool_name: 'canvas_wait', event_key: 'canvas_wait:s1:tc-1', resume_metadata: {} } };",
+        )
+        c.eval("MR.mount(NV_SessionDoc, { sid: 's1' }); commit(); MR.settle();")
+        assert c.eval("MR.find('nv-wait-bar')") is not None, (
+            "the parked session's composer draws the Stop waiting bar"
+        )
+        assert c.eval("MR.find('nv-wait-bar-label')") is not None, "the bar names the wait"
+    finally:
+        c.close()

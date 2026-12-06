@@ -3085,7 +3085,7 @@ function NV_Composer(props) {
             human gate (not an approval, not ask_user) shows what it waits on
             and offers the tool-agnostic cancel, directly above the status strip. */}
         {typeof window.NV_WaitBar === "function" ? (
-          <window.NV_WaitBar sid={sid} session={props.session}
+          <window.NV_WaitBar sid={props.sid} session={props.session}
             viewer={props.viewer} level={props.level}
             pushToast={props.pushToast} />
         ) : null}
