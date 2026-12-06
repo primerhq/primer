@@ -22,7 +22,8 @@ After the write, and best effort (a canvas that has been written never fails bec
 
 * the transcript record (``primer.canvas.records``), under the record rule of plan Decision 2;
 * the platform event (``canvas.updated`` for a batch, ``canvas.event`` for an interaction);
-* the ``canvas`` frame on the session's delta channel, so a console refetches the snapshot.
+* the ``canvas`` frame on the session's delta channel, so a console refetches the snapshot;
+* the unanswerable wake of the session's parked ``canvas_wait``, when the write has left it with nothing able to end it (stop-waiting, Task 1).
 
 A refused batch or a refused event writes nothing and announces nothing.
 
@@ -64,7 +65,9 @@ from primer.canvas.state import (
     check_select_value,
     json_equal,
 )
+from primer.canvas.wait import CANVAS_WAIT_PREFIX, canvas_wait_blocker
 from primer.events.recorder import recorder_for
+from primer.events.wake import emit_session_wake
 from primer.model.canvas import (
     MAX_CLIENT_EVENT_IDS,
     MAX_EMIT_DATA_BYTES,
@@ -75,7 +78,10 @@ from primer.model.canvas import (
     SessionCanvas,
 )
 from primer.model.except_ import ConflictError, NotFoundError
-from primer.model.workspace_session import SessionMessageKind
+from primer.model.workspace_session import SessionMessageKind, WorkspaceSession
+from primer.model.yield_ import entry_id_of, with_wake_entry, with_wake_park
+from primer.session.pending_gates import enumerate_pending_gates
+from primer.session.yields import durably_wake_session
 from primer.storage.cas import patch_if_checked
 from primer.tap.delta import publish_canvas_frame
 
@@ -478,6 +484,7 @@ class CanvasService:
                 written, result.state, result.changed, statements, source=source, by=by, call_id=call_id,
                 session_id=session_id, workspace_id=written.workspace_id,
             )
+            await self._end_parked_wait_that_can_no_longer_end(session_id, written)
             return ApplyOutcome(written.rev, result.changed, result.warnings)
         raise ConflictError(_CONFLICT)
 
@@ -641,6 +648,42 @@ class CanvasService:
         if self._bus is None:
             return
         await publish_canvas_frame(self._bus.publish, session_id=session_id, rev=written.rev, event_seq=written.event_seq)
+
+    async def _end_parked_wait_that_can_no_longer_end(self, session_id: str, written: SessionCanvas) -> None:
+        """A parked ``canvas_wait`` that this write has made unanswerable (stop-waiting, Task 1): wake it at once.
+
+        The session's parked entries are judged against the state the write left (``canvas_wait_blocker``; a batch that disables and
+        re-enables in one leaves nothing to wake). On a blocker the row is flipped to resumable holding the unanswerable payload, and
+        the payload is published on the wait's event key through the same wake the cancel route makes: the durable flip first, so the
+        wake is not lost when the bus listener is down (the flip is guarded on the park it read, so a wait that has already ended keeps
+        its own decision), then the session.wake event and the bus publish. Best effort and alone, like the announcements: a wake that
+        could not be made is logged, and the wait keeps its timeout.
+        """
+        sessions = self._sp.get_storage(WorkspaceSession)
+        sess = await sessions.get(session_id)
+        if sess is None or sess.parked_status not in ("parked", "resumable"):
+            return
+        for entry in enumerate_pending_gates(sess.parked_state or {}):
+            event_key = entry.get("event_key") or ""
+            if not event_key.startswith(CANVAS_WAIT_PREFIX):
+                continue
+            meta = entry.get("resume_metadata") or {}
+            blocker = canvas_wait_blocker(meta.get("ids") or [], meta.get("kinds") or [], written.elements)
+            if blocker is None:
+                continue
+            code, ids = blocker
+            # The wake names the park and the entry it read (as a cancel of a non-gate yield does): a redelivery after the session
+            # re-parked under the same key names an earlier park and a gone subscription, and is refused.
+            payload = with_wake_entry(
+                with_wake_park({"unanswerable": {"reason": code, "ids": ids}}, sess.parked_at), entry_id_of(meta),
+            )
+            try:
+                if not await durably_wake_session(sess, event_key=event_key, payload=payload, session_storage=sessions, engine=None):
+                    continue
+            except Exception:  # noqa: BLE001 - the canvas is written; its wake is advisory
+                logger.warning("canvas %s: the unanswerable wake of the parked wait could not be made", session_id, exc_info=True)
+                continue
+            await emit_session_wake(self._sp, self._bus, event_key, payload)
 
     # ---- interactions ----------------------------------------------------------------------------------------------------------
 

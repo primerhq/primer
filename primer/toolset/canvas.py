@@ -29,7 +29,6 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from primer.canvas.catalog import EVENT_KINDS
 from primer.canvas.decompile import MAX_EVENT_LINES, decompile, preorder
 from primer.canvas.lang import ROOT_ID, CanvasLangError, LangError, parse_program
 from primer.canvas.ops import (
@@ -48,6 +47,8 @@ from primer.canvas.service import (
 )
 from primer.canvas.wait import (
     CANVAS_WAIT_TOOL,
+    canvas_wait_disabled_reason,
+    canvas_wait_element_reason,
     canvas_wait_event_key,
     canvas_wait_filter,
     canvas_wait_matches,
@@ -139,40 +140,45 @@ def _unknown_ids(ids: Sequence[str], elements: Mapping[str, Any]) -> ToolCallRes
     return _error("validation-error", f"no {noun} named " + ", ".join(f"'{element_id}'" for element_id in missing))
 
 
-def _why_it_cannot_end(element_id: str, element: Mapping[str, Any], kinds: Sequence[str]) -> str | None:
+def _why_it_cannot_end(element_id: str, element: Mapping[str, Any] | None, elements: Mapping[str, Any], kinds: Sequence[str]) -> str | None:
     """Why an event of ``element`` can never end a wait for ``kinds`` (no kinds: an event that wakes the agent), or ``None`` when one can.
 
-    The same rule the service applies to an event (``primer.canvas.service``): an element sends the kinds ``EVENT_KINDS`` gives its type,
-    and one of them wakes the agent by the type's default or, when the element has one, by its ``wake`` prop.
+    The sends rule (``primer.canvas.wait.canvas_wait_element_reason``), plus the states a canvas can be left in: an id that names no
+    element, and an element that is disabled, or sits in a disabled container (a user cannot act on it, so no event of it will ever come).
     """
-    etype = str(element.get("type"))
-    sends = EVENT_KINDS.get(etype, {})
-    if not sends:
-        return f"'{element_id}' ({etype}) sends no events"
-    if kinds:
-        if not set(kinds) & set(sends):
-            return f"'{element_id}' ({etype}) sends only {', '.join(sends)} events"
-        return None
-    props = element.get("props") or {}
-    if any(bool(props["wake"]) if "wake" in props else wakes for wakes in sends.values()):
-        return None
-    return f"'{element_id}' ({etype}) does not wake you with its {', '.join(sends)} events; name kinds to wait for one"
+    if element is None:
+        return f"'{element_id}' is not on the canvas"
+    disabled = canvas_wait_disabled_reason(element_id, elements)
+    if disabled is not None:
+        return disabled
+    return canvas_wait_element_reason(element_id, element, kinds)
 
 
 def _never_ends(ids: Sequence[str], kinds: Sequence[str], elements: Mapping[str, Any]) -> ToolCallResult | None:
-    """The refusal for a wait no event can ever end (audit G8-09), or ``None``: a wait on an empty canvas, on an element that sends no
-    event the wait takes (a Column, a Button for ``change``, a Select without ``kinds``), or, without ``ids``, on a canvas where nothing
-    sends one. Every named id is judged, as ``_unknown_ids`` judges them, so one reply fixes them all."""
+    """The refusal for a wait no event can ever end (audit G8-09), or ``None``: a wait on an empty canvas, on a disabled element (or one
+    under a disabled container), on an element that sends no event the wait takes (a Column, a Button for ``change``, a Select without
+    ``kinds``), or, without ``ids``, on a canvas where nothing can end the wait. Every named id is judged, as ``_unknown_ids`` judges them,
+    so one reply fixes them all. The same rule a canvas write re-runs for a parked wait (``primer.canvas.service``)."""
     if not any(element_id != ROOT_ID for element_id in elements):
         return _error("validation-error", "the canvas is empty, so nothing on it can end the wait; draw on it with canvas_apply first")
     if ids:
         problems = [
             problem for element_id in dict.fromkeys(ids)
-            if (problem := _why_it_cannot_end(element_id, elements[element_id], kinds)) is not None
+            if (problem := _why_it_cannot_end(element_id, elements.get(element_id), elements, kinds)) is not None
         ]
         return _error("validation-error", "this wait could never end: " + "; ".join(problems)) if problems else None
-    if any(_why_it_cannot_end(element_id, element, kinds) is None for element_id, element in elements.items()):
+    if any(_why_it_cannot_end(element_id, element, elements, kinds) is None for element_id, element in elements.items()):
         return None
+    if any(canvas_wait_disabled_reason(element_id, elements) is not None for element_id in elements if element_id != ROOT_ID):
+        # A disabled element (or a container above one) would have been a way out: name what is actually wrong, not the sends rule.
+        problems = [
+            problem for problem in (
+                _why_it_cannot_end(element_id, element, elements, kinds)
+                for element_id, element in elements.items() if element_id != ROOT_ID
+            )
+            if problem is not None
+        ]
+        return _error("validation-error", "this wait could never end: " + "; ".join(problems))
     wanted = " or ".join(kinds) + " events" if kinds else "an event that wakes you (a Button click or an Html emit)"
     return _error("validation-error", f"this wait could never end: nothing on the canvas sends {wanted}")
 
@@ -470,7 +476,8 @@ async def canvas_wait_resume(meta: dict[str, Any], payload: Any, rctx: ResumeCon
     """Format the result of a woken ``canvas_wait`` park.
 
     ``payload`` is the event envelope the dispatcher published (the ``canvas.event`` itself is its ``payload`` key, and the result lists
-    it under ``events``), or a synthetic timeout or cancel.
+    it under ``events``), a synthetic timeout or cancel, or the service's unanswerable wake (a canvas write removed the wait's way out;
+    the result is ``{"ended": "unanswerable", "reason": <code>, "ids"}`` and the subscription is discarded, as on timeout).
 
     With ``rctx.resolve_provider`` the result also carries the canvas's ``rev`` and ``values`` as they are now. The event that ended the
     wait is marked seen and its queued copy is dropped (a click that arrived while the turn was running was queued as a steer), so the
@@ -496,6 +503,19 @@ async def canvas_wait_resume(meta: dict[str, Any], payload: Any, rctx: ResumeCon
         if isinstance(payload, YieldTimeout):
             return _ok({"timeout": True, **state})
         return _ok({"cancelled": True, "cancel_reason": payload.reason})
+    unanswerable = payload.get("unanswerable") if isinstance(payload, dict) else None
+    if isinstance(unanswerable, dict):
+        # A canvas write left the wait with nothing able to end it (stop-waiting, Task 1): the service woke it with the reason and the
+        # ids that block it. Nothing will ever deliver to this wait's subscription now: remove it, as on timeout.
+        stale = meta.get("subscription_id") if isinstance(meta, dict) else None
+        if storage_provider is not None and isinstance(stale, str):
+            await _discard(storage_provider, stale)
+        return _ok({
+            "ended": "unanswerable",
+            "reason": unanswerable.get("reason"),
+            "ids": list(unanswerable.get("ids") or []),
+            **state,
+        })
     found = payload.get("payload") if isinstance(payload, dict) else None
     if isinstance(found, dict) and row is not None:
         event_id = found.get("id")
