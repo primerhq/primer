@@ -147,6 +147,47 @@ async def test_removing_the_waited_element_ends_it(provider, ctx, world):
     assert (body["ended"], body["reason"], body["ids"]) == ("unanswerable", "element_removed", ["b1"])
 
 
+async def test_a_clear_ends_a_parked_wait(provider, ctx, world):
+    """clear routes through the same batch write, so the same re-check runs for it."""
+    y = await _wait(provider, ctx, ids=["b1"])
+    await _park(world, y)
+    await world.service.clear(session_id="s1", workspace_id="ws-1", by="operator")
+    row = await world.sessions.get("s1")
+    assert row.parked_status == "resumable"
+    assert (row.parked_state or {})["resume_event_payload"]["unanswerable"] == {"reason": "element_removed", "ids": ["b1"]}
+    body = await _resumed(world, provider, y)
+    assert (body["ended"], body["reason"], body["ids"]) == ("unanswerable", "element_removed", ["b1"])
+
+
+async def test_a_wait_without_ids_on_an_emptied_canvas_ends_element_removed(provider, ctx, world):
+    """No ids: every element was a candidate; a write that empties the canvas leaves none (ids come back empty)."""
+    y = await _wait(provider, ctx)
+    await _park(world, y)
+    await _operator(world, "del b1\ndel b2")
+    row = await world.sessions.get("s1")
+    assert row.parked_status == "resumable"
+    assert (row.parked_state or {})["resume_event_payload"]["unanswerable"] == {"reason": "element_removed", "ids": []}
+    body = await _resumed(world, provider, y)
+    assert (body["ended"], body["reason"], body["ids"]) == ("unanswerable", "element_removed", [])
+
+
+async def test_a_post_park_write_that_turns_off_the_waited_wake_ends_it(provider, ctx, world):
+    """A Select only wakes its agent through its wake prop: a write that turns it off removes the last way out
+    (reported as element_removed: the plan's codes are the two states, and a sends-rule blocker is not a disablement)."""
+    await world.service.apply(
+        session_id="s1", workspace_id="ws-1", unit="line", base_rev=None, source="agent", by="agent",
+        statements=parse_program('root = Column([sel, b2])\ndel b1\nsel = Select("Pick", ["a", "b"], wake=true)'),
+    )
+    y = await _wait(provider, ctx, ids=["sel"])
+    await _park(world, y)
+    await _operator(world, "sel.wake = false")
+    row = await world.sessions.get("s1")
+    assert row.parked_status == "resumable"
+    assert (row.parked_state or {})["resume_event_payload"]["unanswerable"] == {"reason": "element_removed", "ids": ["sel"]}
+    body = await _resumed(world, provider, y)
+    assert (body["ended"], body["reason"], body["ids"]) == ("unanswerable", "element_removed", ["sel"])
+
+
 # ---- a write that leaves a way out keeps the wait --------------------------------------------------------------------------
 
 
