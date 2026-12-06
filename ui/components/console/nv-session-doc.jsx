@@ -1477,7 +1477,8 @@ function NV_ResolvedDecisionCard(props) {
 // TOOL_RESULT.output is a JSON STRING (ask_user_resume's own shape,
 // primer/toolset/_system_tools.py) parsing to exactly one of three
 // terminal forms: {response} | {timed_out, elapsed_seconds} |
-// {cancelled, reason, elapsed_seconds}.
+// {cancelled, cancel_reason, elapsed_seconds} (transcripts written before
+// the rename carry reason; the card reads cancel_reason and falls back).
 // The answer's own words for the resolved line: a plain answer reads as
 // itself, and a choices answer (the {choices, other} object,
 // primer/model/ask_choices.py) reads as the picked labels joined with
@@ -1516,9 +1517,10 @@ function NV_askAnsweredLine(output) {
       };
     }
     if (parsed.cancelled) {
+      var cancelReason = parsed.cancel_reason != null ? parsed.cancel_reason : parsed.reason;
       return {
         status: "cancelled", title: "Cancelled",
-        text: parsed.reason ? String(parsed.reason) : "Cancelled before it was answered",
+        text: cancelReason ? String(cancelReason) : "Cancelled before it was answered",
       };
     }
   }

@@ -1685,10 +1685,19 @@ def test_ask_answered_line_via_mini_racer():
 
     cancelled = ctx.call(
         "NV_askAnsweredLine",
-        '{"cancelled": true, "reason": "operator dismissed", "elapsed_seconds": 3}',
+        '{"cancelled": true, "cancel_reason": "operator dismissed", "elapsed_seconds": 3}',
     )
     assert cancelled["status"] == "cancelled"
     assert cancelled["text"] == "operator dismissed"
+
+    # A transcript written before the reason -> cancel_reason rename still shows its reason:
+    # the reader falls back to the old key (ask_user_resume now emits cancel_reason).
+    cancelled_legacy = ctx.call(
+        "NV_askAnsweredLine",
+        '{"cancelled": true, "reason": "operator dismissed", "elapsed_seconds": 3}',
+    )
+    assert cancelled_legacy["status"] == "cancelled"
+    assert cancelled_legacy["text"] == "operator dismissed"
 
     cancelled_no_reason = ctx.call("NV_askAnsweredLine", '{"cancelled": true}')
     assert cancelled_no_reason["status"] == "cancelled"
