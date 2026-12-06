@@ -31,7 +31,16 @@ from tests._support.mock_llm import Rule
 from tests._support.model_profiles import agent_model, seed_llm_provider_with
 from tests.ui_e2e._studio_helpers import open_session_in_studio
 
+CANVAS_APPLY = "canvas__canvas_apply"
 CANVAS_WAIT = "canvas__canvas_wait"
+
+# One Button, the same drawing shape the agent journeys in tests/e2e/test_canvas_journey.py
+# apply: canvas_wait refuses to park on an EMPTY canvas (_never_ends), so the wait's
+# three cases draw this first, then wait - with no ids, so the button can end it.
+STOP_BUTTON = """
+root = Column([go])
+go = Button("Go", "primary")
+"""
 
 
 def _seed(base_url: str, mock_base_url: str, suffix: str, tmp_path: Path) -> dict:
@@ -52,7 +61,7 @@ def _seed(base_url: str, mock_base_url: str, suffix: str, tmp_path: Path) -> dic
         ids["workspace"] = r.json()["id"]
         r = c.post("/v1/agents", json={
             "id": ids["agent"], "description": "stop waiting journey agent",
-            "model": agent_model(ids["llm"], model_name), "tools": [CANVAS_WAIT],
+            "model": agent_model(ids["llm"], model_name), "tools": [CANVAS_APPLY, CANVAS_WAIT],
         })
         assert r.status_code == 201, f"seed agent failed: {r.status_code} {r.text}"
     ids["model_name"] = model_name
@@ -152,8 +161,14 @@ def test_stop_waiting_on_a_canvas_wait_park_resumes_the_turn(
     ids = _seed(base_url, mock_base_url, suffix, tmp_path)
     wid = ids["workspace"]
     registry.register(ids["model_name"], [
+        # The wait comes only after the drawing: its own apply result (the one
+        # named "changed") is the last tool message, and an empty canvas would
+        # refuse the wait before parking.
+        Rule(when_last_user_contains="wait for the canvas", when_last_tool_result_contains='"changed"',
+             emit_tool=CANVAS_WAIT, emit_args={}),
         Rule(when_tool_result=True, emit_text="stopped, carrying on"),
-        Rule(when_last_user_contains="wait for the canvas", emit_tool=CANVAS_WAIT, emit_args={}),
+        Rule(when_tool_result=False, when_last_user_contains="wait for the canvas",
+             emit_tool=CANVAS_APPLY, emit_args={"source": STOP_BUTTON}),
     ])
     sid = _start(base_url, wid, ids["agent"], "wait for the canvas", True)
     cancelled_bodies: list[dict] = []
@@ -220,8 +235,14 @@ def test_a_read_level_viewer_sees_the_bar_without_the_button(
     ids = _seed(base_url, mock_base_url, suffix, tmp_path)
     wid = ids["workspace"]
     registry.register(ids["model_name"], [
+        # The wait comes only after the drawing: its own apply result (the one
+        # named "changed") is the last tool message, and an empty canvas would
+        # refuse the wait before parking.
+        Rule(when_last_user_contains="wait for the canvas", when_last_tool_result_contains='"changed"',
+             emit_tool=CANVAS_WAIT, emit_args={}),
         Rule(when_tool_result=True, emit_text="stopped, carrying on"),
-        Rule(when_last_user_contains="wait for the canvas", emit_tool=CANVAS_WAIT, emit_args={}),
+        Rule(when_tool_result=False, when_last_user_contains="wait for the canvas",
+             emit_tool=CANVAS_APPLY, emit_args={"source": STOP_BUTTON}),
     ])
     sid = _start(base_url, wid, ids["agent"], "wait for the canvas", True)
     try:
@@ -325,8 +346,14 @@ def test_a_stale_cancel_reads_as_already_resumed(
     ids = _seed(base_url, mock_base_url, suffix, tmp_path)
     wid = ids["workspace"]
     registry.register(ids["model_name"], [
+        # The wait comes only after the drawing: its own apply result (the one
+        # named "changed") is the last tool message, and an empty canvas would
+        # refuse the wait before parking.
+        Rule(when_last_user_contains="wait for the canvas", when_last_tool_result_contains='"changed"',
+             emit_tool=CANVAS_WAIT, emit_args={}),
         Rule(when_tool_result=True, emit_text="stopped, carrying on"),
-        Rule(when_last_user_contains="wait for the canvas", emit_tool=CANVAS_WAIT, emit_args={}),
+        Rule(when_tool_result=False, when_last_user_contains="wait for the canvas",
+             emit_tool=CANVAS_APPLY, emit_args={"source": STOP_BUTTON}),
     ])
     sid = _start(base_url, wid, ids["agent"], "wait for the canvas", True)
     try:
