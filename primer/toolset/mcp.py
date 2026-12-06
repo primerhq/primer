@@ -809,10 +809,13 @@ def mcp_task_resume(
 
     The bridge publishes ``{"result": <CallToolResult-shaped dict>}``
     on the bus when a task transitions to a terminal state. This hook
-    translates that payload into a Primer :class:`ToolCallResult`. On
-    timeout / cancel, the upstream MCP task is cancelled by the
-    bridge / pre_cancel hook (best-effort) and the agent sees a
-    structured marker so it can decide what to do next.
+    translates that payload into a Primer :class:`ToolCallResult`:
+    ``timed_out`` at the deadline, and on a cancel the cancel contract's
+    result (``cancelled``, ``cancel_reason``, ``task_id``,
+    ``elapsed_seconds``). The upstream MCP task is not asked to cancel
+    on either; it runs on to its own terminal state and, once the park
+    resumes, the bridge's next tick no longer polls it, so its
+    completion is never delivered.
     """
     from primer.model.yield_ import YieldCancelled, YieldTimeout  # local: cycle
 
