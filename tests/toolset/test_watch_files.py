@@ -234,7 +234,7 @@ class TestWatchFilesResumeHook:
         )
         body = json.loads(result.output)
         assert body["cancelled"] is True
-        assert body["reason"] == "operator skipped"
+        assert body["cancel_reason"] == "operator skipped"
         assert body["changes"] == []
 
 

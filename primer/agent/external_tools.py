@@ -203,11 +203,11 @@ def external_resume_hook(
             output=json.dumps(
                 {
                     "cancelled": True,
-                    "reason": event_payload.reason
+                    "cancel_reason": event_payload.reason
                     or "superseded by new user message",
                 }
             ),
-            is_error=True,
+            is_error=False,
         )
     data = (
         event_payload

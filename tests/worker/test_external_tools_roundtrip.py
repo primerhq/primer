@@ -201,7 +201,7 @@ async def test_cancelled_marker_resumes_with_synthetic_result(monkeypatch):
     tool_part = next(
         p for p in injected[-1].parts if isinstance(p, ToolResultPart)
     )
-    assert tool_part.error is True
+    assert tool_part.error is False
     assert '"cancelled": true' in tool_part.output
     assert "superseded" in tool_part.output
 

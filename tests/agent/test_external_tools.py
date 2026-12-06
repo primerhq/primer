@@ -146,5 +146,5 @@ def test_resume_hook_builds_tool_results():
         ),
         _ctx(),
     )
-    assert '"cancelled": true' in c.output and c.is_error is True
+    assert '"cancelled": true' in c.output and c.is_error is False
     assert "superseded" in c.output

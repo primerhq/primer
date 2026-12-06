@@ -834,7 +834,7 @@ def mcp_task_resume(
                 {
                     "cancelled": True,
                     "task_id": task_id,
-                    "reason": event_payload.reason,
+                    "cancel_reason": event_payload.reason,
                     "elapsed_seconds": event_payload.elapsed_seconds,
                 }
             ),
