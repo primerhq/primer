@@ -120,7 +120,17 @@ async def test_a_canvas_wait_with_no_click_times_out_through_the_sweeper(client:
         assert body["parked_status"] is None, body
         # The wait's tool result is an OK result naming the timeout, and the turn advanced to the final line.
         items = await _wait_for(client, sid, timed_out)
-        agent_recs = [rec for rec in items if rec.get("kind") != "user_input"]
-        assert any('"timeout": true' in json.dumps(rec) for rec in agent_recs), "the wait's result names the timeout that ended it"
+        # The result rides a tool_result record whose output is the JSON TEXT of the result: a raw
+        # substring match can never see it (json.dumps escapes the embedded quotes), so parse it,
+        # paired to the canvas_wait call through the record's call id.
+        wait_call_ids = {
+            rec["payload"]["id"] for rec in items
+            if rec.get("kind") == "tool_call" and rec.get("payload", {}).get("name") == "canvas__canvas_wait"
+        }
+        results = [
+            json.loads(rec["payload"]["output"]) for rec in items
+            if rec.get("kind") == "tool_result" and rec.get("payload", {}).get("call_id") in wait_call_ids
+        ]
+        assert any(out.get("timeout") is True for out in results), "the wait's result names the timeout that ended it"
     finally:
         await client.delete(f"/v1/agents/{agent_id}")
