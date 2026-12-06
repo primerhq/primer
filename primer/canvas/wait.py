@@ -20,6 +20,8 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
+from primer.canvas.catalog import EVENT_KINDS
+from primer.canvas.lang import ROOT_ID
 from primer.model.event import EventFilter, FieldMatcher
 from primer.model.except_ import NotFoundError
 from primer.model.storage import FieldRef, OffsetPage, Op, OrderBy, Predicate, Value
@@ -84,6 +86,77 @@ def canvas_wait_matches(meta: Mapping[str, Any], event: Mapping[str, Any]) -> bo
     if kinds:
         return event.get("kind") in kinds
     return event.get("wake") is True
+
+
+def canvas_wait_element_reason(element_id: str, element: Mapping[str, Any], kinds: Sequence[str]) -> str | None:
+    """Why an event of ``element`` can never end a wait for ``kinds`` (no kinds: an event that wakes the agent), or ``None`` when one can.
+
+    The same rule the service applies to an event (``primer.canvas.service``): an element sends the kinds ``EVENT_KINDS`` gives its type,
+    and one of them wakes the agent by the type's default or, when the element has one, by its ``wake`` prop.
+    """
+    etype = str(element.get("type"))
+    sends = EVENT_KINDS.get(etype, {})
+    if not sends:
+        return f"'{element_id}' ({etype}) sends no events"
+    if kinds:
+        if not set(kinds) & set(sends):
+            return f"'{element_id}' ({etype}) sends only {', '.join(sends)} events"
+        return None
+    props = element.get("props") or {}
+    if any(bool(props["wake"]) if "wake" in props else wakes for wakes in sends.values()):
+        return None
+    return f"'{element_id}' ({etype}) does not wake you with its {', '.join(sends)} events; name kinds to wait for one"
+
+
+def canvas_wait_disabled_reason(element_id: str, elements: Mapping[str, Any]) -> str | None:
+    """Why ``element_id`` cannot end a wait because it is disabled, or ``None`` when it is not: it is disabled, or a container above it is.
+
+    A user cannot act on a disabled element (or one under a disabled container), so no event of it will ever come; a wait named for it has
+    lost that way out. Judged on the elements as they are (a write that disables and re-enables in one batch leaves no reason).
+    """
+    element = elements.get(element_id)
+    if not isinstance(element, Mapping):
+        return None
+    etype = str(element.get("type"))
+    if (element.get("props") or {}).get("disabled"):
+        return f"'{element_id}' ({etype}) is disabled"
+    parent_of = {child: parent for parent, el in elements.items() if isinstance(el, Mapping) for child in el.get("children", ())}
+    seen: set[str] = set()
+    current = element_id
+    while current in parent_of and current not in seen:
+        seen.add(current)
+        current = parent_of[current]
+        above = elements.get(current)
+        if isinstance(above, Mapping) and (above.get("props") or {}).get("disabled"):
+            return f"'{element_id}' ({etype}) is inside a disabled container"
+    return None
+
+
+def canvas_wait_blocker(ids: Sequence[str], kinds: Sequence[str], elements: Mapping[str, Any]) -> tuple[str, list[str]] | None:
+    """What, if anything, the canvas as written makes a wait for ``ids``/``kinds`` unable to answer (stop-waiting, Task 1).
+
+    ``None`` while some event can still end the wait, else ``(code, ids)``: ``element_removed`` when a waited element is gone (the canvas
+    became empty, or the id no longer names an element that sends an event the wait takes), ``element_disabled`` when every waited element
+    is disabled or sits in a disabled container. With no ``ids`` every element of the canvas is a candidate. Judged on ``elements`` alone:
+    the state a write left, not the way it got there. ``_never_ends`` refuses a wait with a blocker before it parks, so a wait on a disabled
+    element is told now, not left to its timeout.
+    """
+    candidates = list(dict.fromkeys(ids)) if ids else [eid for eid in elements if eid != ROOT_ID]
+    if not candidates:
+        return "element_removed", []
+    blocked: dict[str, str] = {}
+    for eid in candidates:
+        element = elements.get(eid)
+        if not isinstance(element, Mapping):
+            blocked[eid] = "removed"
+        elif canvas_wait_disabled_reason(eid, elements) is not None:
+            blocked[eid] = "disabled"
+        elif canvas_wait_element_reason(eid, element, kinds) is not None:
+            blocked[eid] = "never"
+    if len(blocked) < len(candidates):
+        return None                        # one candidate can still end the wait
+    code = "element_disabled" if all(why == "disabled" for why in blocked.values()) else "element_removed"
+    return code, list(blocked)
 
 
 def _event_id_of(attribution: Mapping[str, Any] | None) -> str | None:
@@ -158,6 +231,9 @@ async def consume_events(service: Any, storage_provider: Any, session_id: str, e
 __all__ = [
     "CANVAS_WAIT_PREFIX",
     "CANVAS_WAIT_TOOL",
+    "canvas_wait_blocker",
+    "canvas_wait_disabled_reason",
+    "canvas_wait_element_reason",
     "canvas_wait_event_key",
     "canvas_wait_filter",
     "canvas_wait_matches",
