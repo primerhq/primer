@@ -55,6 +55,7 @@ BUILTIN_CASES = [
     pytest.param("canvas_wait", id="canvas_wait"),
     pytest.param("__mcp_task__", id="mcp_task"),
     pytest.param("_external", id="client_tool"),
+    pytest.param("ask_user", id="ask_user"),
 ]
 
 

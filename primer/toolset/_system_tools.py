@@ -206,7 +206,7 @@ def ask_user_resume(
     * :class:`YieldTimeout` from the sweeper → ``{"timed_out": true,
       "elapsed_seconds": ...}``
     * :class:`YieldCancelled` from the cancel-yielded-tool API →
-      ``{"cancelled": true, "reason": ..., "elapsed_seconds": ...}``
+      ``{"cancelled": true, "cancel_reason": ..., "elapsed_seconds": ...}``
 
     ``yield_metadata`` carries ``parked_at_iso`` (worker-injected) so
     we can compute elapsed even if the event payload didn't include
@@ -227,7 +227,7 @@ def ask_user_resume(
         return _ok(
             {
                 "cancelled": True,
-                "reason": event_payload.reason,
+                "cancel_reason": event_payload.reason,
                 "elapsed_seconds": event_payload.elapsed_seconds,
             }
         )
