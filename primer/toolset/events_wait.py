@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, Field, ValidationError
 
 from primer.access.person import person_for_tool
-from primer.access.workspaces import workspace_level
+from primer.access.workspaces import require_session, workspace_level
 from primer.agent.inner_dispatch import run_principal
 from primer.authz import _role_allows
 from primer.common.user_regex import UserRegexError
@@ -42,6 +42,7 @@ from primer.events.visibility import (
     user_safe_glob,
     user_safe_kinds,
 )
+from primer.model.access import AccessLevel
 from primer.model.event import (
     EventFilter,
     EventSubscription,
@@ -49,8 +50,10 @@ from primer.model.event import (
     SessionWakeSink,
 )
 from primer.model.chat import ToolCallResult
-from primer.model.except_ import NotFoundError
+from primer.model.except_ import AccessDeniedError, NotFoundError
+from primer.model.workspace_session import SessionStatus
 from primer.model.yield_ import ToolContext, Yielded, scoped_event_key
+from primer.session.autonomy import session_is_autonomous
 from primer.toolset._helpers import err as _err, ok as _ok
 from primer.toolset._system_common import _err_from_validation
 
@@ -180,6 +183,32 @@ def make_wait_for_event_handler(storage_provider: "StorageProvider"):
         refusal = _non_admin_refusal(ctx, args)
         if refusal is not None:
             return _err(refusal, error_type="forbidden")
+        # A wait whose only wake is one session's end, matched on a session
+        # that cannot end, would park until its timeout for nothing: refuse
+        # it here, naming the event that CAN wake it. The session is read
+        # through the caller's person (a missing one, or one the caller may
+        # not read, is left to today's behaviour: the dispatcher re-checks
+        # access at delivery).
+        if args.event_types == ["session.ended"]:
+            target = next(
+                (m.value for m in args.fields or [] if m.path == "session_id" and m.op == "eq" and m.value),
+                None,
+            )
+            if target is not None:
+                try:
+                    target_session = await require_session(storage_provider, person_for_tool(ctx), target, AccessLevel.READ)
+                except (NotFoundError, AccessDeniedError):
+                    target_session = None
+                if (
+                    target_session is not None
+                    and not session_is_autonomous(target_session)
+                    and target_session.status is not SessionStatus.ENDED
+                ):
+                    return _err(
+                        f"session {target_session.id} is interactive and never ends by itself: "
+                        "wait on session.replied to see its next reply",
+                        error_type="validation-error",
+                    )
         try:
             validate_filter_expr(args.expr)
         except ValueError as exc:
