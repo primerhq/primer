@@ -56,7 +56,7 @@
   }
  ],
  "this-install/agents/primer": [
-  "# primer\n\nUser-supplied description: \"Primer, the default agent of this install and its main entry point: it answers, delegates and conducts. Use when a request arrives, small or large. Returns the answer itself, or the result of the sessions and specialists it launched.\"\n\n- model profile: `prof`\n",
+  "# primer\n\nUser-supplied description: \"Primer, the default agent of this install and its main entry point: it answers, delegates and conducts. Use when a request arrives, small or large. Returns the answer itself, or the result of the sessions it launched.\"\n\n- model profile: `prof`\n",
   "primer",
   {
    "kind": "live",
