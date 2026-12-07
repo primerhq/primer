@@ -68,16 +68,20 @@ _SAFE_HEADERS = frozenset({
 })
 
 
-def _text(value: str) -> str:
-    """``value`` with credentials masked (the same string object when there is nothing to mask); a value the masker cannot check is not exported."""
+def redact_text(text: str) -> str:
+    """``text`` with credentials masked (the same string object when there is nothing to mask); a value the masker cannot check is not exported.
+
+    The same mask the spans cross, applied to plain text: the self-repair
+    buffers and tools send every outgoing string through it.
+    """
     try:
-        masked = redact_credentials(value)
+        masked = redact_credentials(text)
         masked = _BOT_TOKEN_ENCODED.sub(r"\1" + _REDACTED, masked)
         masked = _SPAN_QUERY_SECRETS.sub(r"\1" + _REDACTED, masked)
     except Exception:  # noqa: BLE001 - a span must never be lost, or leak, because the masker failed
         logger.exception("span_redaction: masking failed; the value is replaced")
         return _REDACTED
-    return value if masked == value else masked
+    return text if masked == text else masked
 
 
 def _is_unsafe_header(key: str) -> bool:
@@ -91,7 +95,7 @@ def _bare_query(value: str, *, callback: bool = False) -> str:
     """A bare query string masked as a query: a ``?`` in front gives its first parameter the anchor the rules need. On an MCP OAuth callback span
     the anchor is the callback path, so its ``code`` and ``state`` are masked too."""
     anchor = _OAUTH_CALLBACK + "?" if callback else "?"
-    masked = _text(anchor + value)
+    masked = redact_text(anchor + value)
     return value if masked == anchor + value else masked.removeprefix(anchor)
 
 
@@ -108,12 +112,12 @@ def _value(key: str, value: Any, *, unsafe_header: bool, callback: bool = False)
     if isinstance(value, str):
         if unsafe_header:
             return _REDACTED
-        return _bare_query(value, callback=callback) if key in _QUERY_STRING_KEYS else _text(value)
+        return _bare_query(value, callback=callback) if key in _QUERY_STRING_KEYS else redact_text(value)
     if isinstance(value, (bytes, bytearray)):
         if unsafe_header:
             return b"[REDACTED]"
         text = bytes(value).decode("utf-8", "replace")
-        masked = _text(text)
+        masked = redact_text(text)
         return value if masked == text else masked.encode("utf-8")
     if isinstance(value, Mapping):
         items = {k: _value(key, v, unsafe_header=unsafe_header, callback=callback) for k, v in value.items()}
@@ -138,7 +142,7 @@ class _RedactedEvent(Event):
     """An event with masked attributes; the dropped-attribute count is the original's."""
 
     def __init__(self, source: Event, attributes: Mapping[str, Any] | None) -> None:
-        super().__init__(name=_text(source.name), attributes=attributes, timestamp=source.timestamp)
+        super().__init__(name=redact_text(source.name), attributes=attributes, timestamp=source.timestamp)
         self._source = source
 
     @property
@@ -195,14 +199,14 @@ class _RedactedSpan(ReadableSpan):
 
 def redact_span(span: ReadableSpan) -> ReadableSpan:
     """``span`` itself when it carries nothing to mask, else a :class:`_RedactedSpan` of it."""
-    name = _text(span.name)
+    name = redact_text(span.name)
     attributes, attributes_changed = _attributes(span.attributes)
 
     events: list[Event] = []
     events_changed = False
     for event in span.events:
         masked, changed = _attributes(event.attributes)
-        renamed = _text(event.name)
+        renamed = redact_text(event.name)
         if changed or renamed != event.name:
             events.append(_RedactedEvent(event, masked))
             events_changed = True
@@ -220,7 +224,7 @@ def redact_span(span: ReadableSpan) -> ReadableSpan:
             links.append(link)
 
     status = span.status
-    description = _text(status.description) if status.description else status.description
+    description = redact_text(status.description) if status.description else status.description
     status_changed = description != status.description
 
     if not (name != span.name or attributes_changed or events_changed or links_changed or status_changed):
