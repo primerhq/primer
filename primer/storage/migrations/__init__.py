@@ -119,6 +119,9 @@ from primer.storage.migrations.m040_seeded_agents_soft_compaction import (
 from primer.storage.migrations.m041_primer_diagnose_and_repair import (
     M041PrimerDiagnoseAndRepair,
 )
+from primer.storage.migrations.m042_retire_specialist_agents import (
+    M042RetireSpecialistAgents,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -178,6 +181,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     M039PrimerCarryForward(),
     M040SeededAgentsSoftCompaction(),
     M041PrimerDiagnoseAndRepair(),
+    M042RetireSpecialistAgents(),
 )
 
 #: Highest version this build knows how to apply.
