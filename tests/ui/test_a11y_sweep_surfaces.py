@@ -147,7 +147,7 @@ def test_the_artifact_storage_page_is_swept_through_its_register_overlay_and_no_
     # and its "New template" form, which Task 15 removed (the templates are swept on their Platform page), and less the Services page and its
     # "New service" / "+ Service" forms plus the five harness surfaces, which the services and harness feature removals deleted (the pages are gone from the shell),
     # plus the secrets page and its "+ Secret" form (task 1.3)
-    assert len(surfaces.expected_surfaces(7)) == 95
+    assert len(surfaces.expected_surfaces(7)) == 96
 
 
 def test_every_platform_create_button_the_console_draws_has_a_form_entry() -> None:

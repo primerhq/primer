@@ -56,7 +56,7 @@ def test_role_gating():
     admin_navs = json.loads(ctx.eval("JSON.stringify(adminOut)"))
     assert admin_navs == [
         "dashboard", "users", "apikeys", "sso", "mcp", "internal",
-        "activity", "profile",
+        "activity", "selfrepair", "profile",
     ]
 
 

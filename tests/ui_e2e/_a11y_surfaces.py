@@ -125,7 +125,7 @@ PLATFORM_FORMS: dict[str, list[Form]] = {
 }
 
 # the System VIEWS (view=system:<id>), one entry per id of ui/foundation/shell-url.js SH_VIEWS.system, and the create forms three of them open from their own page
-SYSTEM_VIEWS: list[str] = ["dashboard", "users", "apikeys", "sso", "mcp", "internal", "activity", "profile"]
+SYSTEM_VIEWS: list[str] = ["dashboard", "users", "apikeys", "sso", "mcp", "internal", "activity", "selfrepair", "profile"]
 
 SYSTEM_FORMS: dict[str, list[Form]] = {
     "users": [Form("Create user", MODAL)],
@@ -141,6 +141,7 @@ NO_FORM: dict[str, str] = {
     "system-view mcp": "the MCP page lists the install's MCP servers and their tools; nothing is created from it",
     "system-view internal": "its Configure form is swept through the overlay-page of the internal collections",
     "system-view activity": "the activity feed is read only",
+    "system-view selfrepair": "the preference saves on change and the Revert asks in a confirm dialog; nothing is created from it",
 }
 
 PHONE_TABS = ["Inbox", "Spaces", "Files", "More"]
@@ -301,6 +302,7 @@ FLOORS: dict[str, int] = {
     "system-view mcp": 10,
     "system-view internal": 1,
     "system-view activity": 4,
+    "system-view selfrepair": 1,
     "system-view profile": 3,
     "system-view apikeys / + API key": 1,
     "system-view profile / + API key": 1,
