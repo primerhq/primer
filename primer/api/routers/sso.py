@@ -102,6 +102,7 @@ from primer.model.oidc import OidcProvider, UserIdentity
 from primer.model.storage import OffsetPage
 from primer.model.user import User
 from primer.secret.placeholders import resolve_row
+from primer.secret.references import referrer_identity
 from primer.storage.q import Q
 
 
@@ -665,9 +666,14 @@ async def _complete_oidc_flow(
     if provider is None or not provider.enabled:
         raise _reject(404, "provider_not_found")
     # Spec 2.4: the client_secret may be ${secret:NAME}; the token exchange
-    # is the process's one moment of knowing the value.
+    # is the process's one moment of knowing the value. Spec 5.3: the
+    # reference resolves as the provider's recorded referrer (their live
+    # user row), a disabled or deleted referrer failing closed above.
     provider = await resolve_row(
         provider, getattr(request.app.state, "secret_provider", None),
+        identity=await referrer_identity(
+            provider, getattr(request.app.state, "storage_provider", None), site="oidc provider"
+        ),
         site="oidc provider",
     )
 

@@ -25,12 +25,14 @@ from primer.model.web_search import (
     WebSearchProviderType,
 )
 from primer.secret.placeholders import resolve_row
+from primer.secret.references import referrer_identity
 from primer.web_search.adapter import WebSearchAdapter
 
 
 if TYPE_CHECKING:
     from primer.int.secret_provider import SecretProvider
     from primer.int.storage import Storage
+    from primer.int.storage_provider import StorageProvider
 
 
 logger = logging.getLogger(__name__)
@@ -46,12 +48,15 @@ class WebSearchRegistry(BusInvalidated):
         factory: Callable[[WebSearchProvider], WebSearchAdapter] | None = None,
         retire_idle_seconds: float = RETIRE_IDLE_SECONDS,
         secret_provider: "SecretProvider | None" = None,
+        storage_provider: "StorageProvider | None" = None,
     ) -> None:
         self._retirement = AdapterRetirement(retire_idle_seconds)
         self._init_invalidation(InvalidationTopic.WEB_SEARCH_PROVIDER)
         self._storage = storage
         self._factory = factory or default_web_search_factory
         self._secret_provider = secret_provider
+        # The full storage provider, for the referrer's live user row (spec 5.3); None on an unwired install.
+        self._storage_provider = storage_provider
         self._instances: dict[str, WebSearchAdapter] = {}
         self._lock = asyncio.Lock()
         # Bumped by every eviction and flush: a get that read its row before one never caches what it built (GX-4).
@@ -82,7 +87,9 @@ class WebSearchRegistry(BusInvalidated):
         # Spec 2.4: the provider's api_key may hold ${secret:NAME}; the build
         # is the process's one moment of knowing the value.
         row = await resolve_row(
-            row, self._secret_provider, site=f"web search provider {provider_id!r}"
+            row, self._secret_provider,
+            identity=await referrer_identity(row, self._storage_provider, site=f"web search provider {provider_id!r}"),
+            site=f"web search provider {provider_id!r}",
         )
         candidate = self._retirement.track(self._factory(row))
 

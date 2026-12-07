@@ -18,6 +18,15 @@ class OidcProvider(Identifiable):
     client_secret: ReferenceAwareSecret | None = Field(default=None)
     scopes: list[str] = Field(default_factory=lambda: ["openid", "email", "profile"])
     enabled: bool = Field(default=True)
+    secret_referrer: str | None = Field(
+        default=None,
+        description=(
+            "The user id of the person who last wrote a ${secret:NAME} reference into this row (spec 5.3). "
+            "Server-set by the write hook when a new or changed reference is written (a request body cannot "
+            "choose it); shown on read. The row's references resolve as this person's live account, loaded at "
+            "every build; None on rows written before this change: they resolve as nobody."
+        ),
+    )
 
 
 class UserIdentity(Identifiable):

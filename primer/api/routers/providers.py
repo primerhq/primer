@@ -75,6 +75,7 @@ from primer.api.deps import (
     get_storage_provider,
     get_toolset_storage,
     require_admin,
+    stamp_secret_referrer_on_write,
 )
 from primer.api.errors import common_responses
 from primer.api.routers.access import make_access_router
@@ -183,12 +184,14 @@ def _make_reserved_delete_guard(reserved_ids: frozenset[str], kind: str):
 
 def _create_with_reference_check(reserved_ids: frozenset[str], kind: str):
     """The provider-row create door (spec 5.2): the reserved-id refusal, then a credential field may
-    only name a secret the writer can use (422 ``secret_not_usable``)."""
+    only name a secret the writer can use (422 ``secret_not_usable``), and the row's
+    ``secret_referrer`` is stamped (spec 5.4) when a reference enters it."""
     guard = _make_reserved_create_guard(reserved_ids, kind)
 
     async def _hook(entity, request: Request) -> None:
         await guard(entity, request)
         await check_secret_references_on_write(entity, request)
+        stamp_secret_referrer_on_write(entity, None, request)
 
     _hook.__name__ = f"_reject_reserved_{kind}_create_with_reference_check"
     return _hook
@@ -197,10 +200,12 @@ def _create_with_reference_check(reserved_ids: frozenset[str], kind: str):
 def _update_with_reference_check(kind: str):
     """The provider-row update door (spec 5.2): restore the served masks, then a credential field may
     only name a secret the writer can use. The check judges the restored value, so a full-replace PUT
-    that carries a served mask back is checked on the stored value it keeps (audit G2-01)."""
+    that carries a served mask back is checked on the stored value it keeps (audit G2-01); the
+    ``secret_referrer`` stamp (spec 5.4) diffs that same restored value against the stored row."""
     async def _hook(entity, existing, request: Request) -> None:
         await preserve_masked_secrets_on_update(entity, existing, request)
         await check_secret_references_on_write(entity, request)
+        stamp_secret_referrer_on_write(entity, existing, request)
 
     _hook.__name__ = f"_preserve_masks_and_check_{kind}_update"
     return _hook
@@ -2033,6 +2038,7 @@ async def _toolset_on_pre_create(entity: Toolset, request: Request) -> None:
     # secret the writer can use (spec 5.2), on every toolset kind: before the probe bypasses, so a
     # stdio or python toolset is checked too, and before the outbound probe, so a bad name fails fast.
     await check_secret_references_on_write(entity, request)
+    stamp_secret_referrer_on_write(entity, None, request)
     _refuse_a_resource_uri_elsewhere(entity)
     await _refuse_a_name_that_resolves_internal(entity, request)
     if _toolset_probe_bypassed(request):
@@ -2131,8 +2137,10 @@ async def _toolset_on_pre_update(
         if service is not None:
             await service.forget(entity.id)
     # Last, on the restored value (spec 5.2): preserve_masked_secrets put the stored credential back,
-    # so the check judges what will actually be stored, a carried-back mask included.
+    # so the check judges what will actually be stored, a carried-back mask included; the referrer
+    # stamp (spec 5.4) diffs that restored value against the stored row the same way.
     await check_secret_references_on_write(entity, request)
+    stamp_secret_referrer_on_write(entity, existing, request)
 
 
 async def _toolset_on_delete(toolset_id: str, request: Request) -> None:

@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING
 from primer.artifact.routing import RoutingArtifactStorage
 from primer.int.coordinator import InvalidationTopic
 from primer.secret.placeholders import resolve_row
+from primer.secret.references import referrer_identity
 
 # Reserved id of the auto-seeded default provider (the DB backend), so chat
 # media works with zero operator configuration. Re-exported: it is defined in
@@ -111,6 +112,7 @@ class ArtifactStorageRegistry:
         # moment of knowing the value.
         row = await resolve_row(
             row, self._secret_provider,
+            identity=await referrer_identity(row, self._storage_provider, site=f"artifact storage provider {provider_id!r}"),
             site=f"artifact storage provider {provider_id!r}",
         )
         provider = self._factory(row, self._storage_provider)

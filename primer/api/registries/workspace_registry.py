@@ -48,6 +48,7 @@ from primer.model.workspace import (
     validate_workspace_root,
 )
 from primer.secret.placeholders import resolve_row
+from primer.secret.references import referrer_identity, secret_referrer_after_write
 from primer.storage import raw_generation
 from primer.workspace.env_names import refuse_bad_env_names
 from primer.workspace.files import FileResolvers
@@ -94,11 +95,14 @@ def new_workspace_row(
     name: str | None = None,
     reply_binding: WorkspaceChannelLink | None = None,
     access: Access | None = None,
+    person: Person | None = None,
 ) -> WorkspaceRow:
     """The durable row of a workspace ``materialise`` has just built, as every create door writes it (REST, the ``create_workspace`` tool, the
     bootstrap seed): the full create-time template snapshot (what re-attach uses), the provider the template names, the live instance's runtime
     coordinates, and :data:`NEW_WORKSPACE_PHASE`. ``access`` is the create door's ownership stamp (the creator as the sole owner); ``None``
-    leaves the model default (an unowned row the bootstrap seed writes)."""
+    leaves the model default (an unowned row the bootstrap seed writes). ``person`` is the creator: the row's ``secret_referrer`` stamp
+    (spec 5.4) records it when the overrides reference a secret; a create with no references, or the bootstrap seed (``person=None``),
+    records nobody. The template's own references belong to the template row's stamp, so they do not ride this one."""
     return WorkspaceRow(
         id=workspace_id,
         name=name,
@@ -111,6 +115,11 @@ def new_workspace_row(
         runtime_meta=live.runtime_meta,
         reply_binding=reply_binding,
         access=access or Access(),
+        secret_referrer=secret_referrer_after_write(
+            overrides or WorkspaceTemplateOverrides(),
+            None,
+            person.user_id if person is not None else None,
+        ),
     )
 
 
@@ -199,6 +208,19 @@ class WorkspaceRegistry(BusInvalidated):
                 raise NotFoundError(
                     f"WorkspaceProvider {provider_id!r} does not exist"
                 )
+            # Spec 5.3: the provider's credential fields (a Kubernetes
+            # service-account token, a container mTLS client key) may hold
+            # ${secret:NAME}; the build is the process's one moment of knowing
+            # the value. This is the row's NEW resolution seam (spec 2: it
+            # used to build with no resolution, so a placeholder would reach
+            # the backend as-is): the references resolve as the row's
+            # recorded referrer, a disabled or deleted referrer failing
+            # closed above, naming the secret and the reason.
+            row = await resolve_row(
+                row, self._secret_provider,
+                identity=await referrer_identity(row, self._sp, site=f"workspace provider {provider_id!r}"),
+                site=f"workspace provider {provider_id!r}",
+            )
             self._local_policy.check_provider(row)
             backend = self._factory(row)             # not instrumented: a flush retires it after the idle period alone
             await backend.initialize()
@@ -297,16 +319,19 @@ class WorkspaceRegistry(BusInvalidated):
             template = template.model_copy(update={"env": {**template.env, **row.overrides.env}})
         # Spec 2.4: a template env value may be ${secret:NAME}; the snapshot
         # holds the placeholder, so the re-attach resolves it again. It
-        # resolves as the workspace's owner (the principal that created it,
-        # fix round 1 I-2): a non-public secret the owner no longer holds
-        # read on fails closed, naming the secret.
+        # resolves as the template's recorded referrer (spec 5.3) when one is
+        # set - a disabled or deleted referrer fails closed above, naming the
+        # secret and the reason - else as the workspace's owner (the principal
+        # that created it, fix round 1 I-2): a non-public secret the owner no
+        # longer holds read on fails closed, naming the secret.
         if template is not None:
             owner_id = row.access.owners[0] if row.access.owners else None
+            referrer = await referrer_identity(template, self._sp, site="workspace env")
             try:
                 template = await resolve_row(
                     template,
                     self._secret_provider,
-                    identity=Person(owner_id, "user") if owner_id else None,
+                    identity=referrer or (Person(owner_id, "user") if owner_id else None),
                     site="workspace env",
                 )
             except ConfigError as exc:
@@ -465,9 +490,15 @@ class WorkspaceRegistry(BusInvalidated):
         # resolved for the creator, now that every other refusal of this
         # request has passed. The durable row keeps the placeholder (a
         # re-attach resolves again); only the live backend gets the value.
+        # Spec 5.3: a template that records a referrer resolves its references
+        # as that person's live account instead of the creator; the overrides
+        # resolve as the creator, the same person the row's referrer stamp
+        # (new_workspace_row) records.
         if self._secret_provider is not None:
             template = await resolve_row(
-                template, self._secret_provider, identity=person, site="workspace template"
+                template, self._secret_provider,
+                identity=await referrer_identity(template, self._sp, site="workspace template") or person,
+                site="workspace template",
             )
             if overrides is not None:
                 overrides = await resolve_row(
@@ -562,6 +593,7 @@ class WorkspaceRegistry(BusInvalidated):
                 name=name,
                 reply_binding=reply_binding,
                 access=access,
+                person=person,
             )
             await self._sp.get_storage(WorkspaceRow).create(row)
         except BaseException as exc:

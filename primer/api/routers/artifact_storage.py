@@ -15,7 +15,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from primer.api.deps import check_secret_references_on_write, get_artifact_storage_provider_storage
+from primer.api.deps import check_secret_references_on_write, get_artifact_storage_provider_storage, stamp_secret_referrer_on_write
 from primer.api.errors import common_responses
 from primer.api.registries.artifact_storage_registry import (
     DEFAULT_ARTIFACT_PROVIDER_ID,
@@ -75,15 +75,18 @@ async def _pre_create(entity: ArtifactStorageProvider, request: Request) -> None
     The preparation runs last, so a refused create prepares nothing."""
     _refuse_an_unbuildable_default(entity)
     await check_secret_references_on_write(entity, request)
+    stamp_secret_referrer_on_write(entity, None, request)
     await _prepare(entity)
 
 
 async def _pre_update(entity: ArtifactStorageProvider, existing: ArtifactStorageProvider, request: Request) -> None:
     """Restore masked secrets, refuse a write that leaves the reserved default naming a kind the factory cannot build or that moves a store
     holding artifacts, then prepare the (possibly new) location, last. On the restored value a credential field may only name a secret the
-    writer can use (spec 5.2), so the check runs after the restore and before any store is moved."""
+    writer can use (spec 5.2), so the check runs after the restore and before any store is moved, and the
+    referrer stamp (spec 5.4) diffs the restored value against the stored row."""
     preserve_masked_secrets(entity, existing)
     await check_secret_references_on_write(entity, request)
+    stamp_secret_referrer_on_write(entity, existing, request)
     _refuse_an_unbuildable_default(entity)
     try:
         await check_artifact_provider_update(request.app.state.storage_provider, entity, existing)

@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 
-from primer.api.deps import check_secret_references_on_write, get_storage_provider
+from primer.api.deps import check_secret_references_on_write, get_storage_provider, stamp_secret_referrer_on_write
 from primer.api.routers._crud import make_crud_router
 from primer.api.route_tools import CrudToolDeclaration
 from primer.api.routers._references import ReferenceCheck
@@ -66,12 +66,13 @@ async def _provider_changed(entity_id: str, request: Request) -> None:
 
 async def _channel_provider_on_pre_create(entity: ChannelProvider, request: Request) -> None:
     """The secrets that will be stored must be real tokens (the create route has already refused a served mask), and a token field may only
-    name a secret the writer can use (spec 5.2)."""
+    name a secret the writer can use (spec 5.2). A reference that enters the row records the writer as its ``secret_referrer`` (spec 5.4)."""
     try:
         check_channel_provider_secrets(entity)
     except EntityCheckError as exc:
         raise _as_rest_error(exc, at_field=True) from exc
     await check_secret_references_on_write(entity, request)
+    stamp_secret_referrer_on_write(entity, None, request)
 
 
 async def _channel_provider_on_pre_update(entity: ChannelProvider, existing: ChannelProvider, request: Request) -> None:
@@ -87,6 +88,7 @@ async def _channel_provider_on_pre_update(entity: ChannelProvider, existing: Cha
     except EntityCheckError as exc:
         raise _as_rest_error(exc, at_field=True) from exc
     await check_secret_references_on_write(entity, request)
+    stamp_secret_referrer_on_write(entity, existing, request)
 
 
 def make_channel_provider_router() -> APIRouter:
@@ -145,8 +147,9 @@ async def _channel_on_pre_create(entity: Channel, request: Request) -> None:
         raise _as_rest_error(exc) from exc
     # The spec 2 door the Channel row stands on too: a credential field may only name a secret the writer can use. The row carries no
     # SecretStr field today (the credentials live on the ChannelProvider row), so this walks nothing - the write is checked regardless,
-    # so a field added later is refused at save, not at the first dispatch.
+    # so a field added later is refused at save, not at the first dispatch - and the referrer stamp (spec 5.4) walks the same no-op.
     await check_secret_references_on_write(entity, request)
+    stamp_secret_referrer_on_write(entity, None, request)
 
 
 async def _channel_on_pre_update(entity: Channel, existing: Channel, request: Request) -> None:
@@ -163,8 +166,10 @@ async def _channel_on_pre_update(entity: Channel, existing: Channel, request: Re
         )
     except EntityCheckError as exc:
         raise _as_rest_error(exc) from exc
-    # The spec 2 door the Channel row stands on too (a no-op walk while the row carries no SecretStr field; see the create hook).
+    # The spec 2 door the Channel row stands on too (a no-op walk while the row carries no SecretStr field; see the create hook),
+    # and the referrer stamp on the same walk (spec 5.4).
     await check_secret_references_on_write(entity, request)
+    stamp_secret_referrer_on_write(entity, existing, request)
 
 
 def _as_rest_error(exc: EntityCheckError, *, at_field: bool = False) -> Exception:

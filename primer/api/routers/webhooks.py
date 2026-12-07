@@ -83,6 +83,7 @@ from primer.api.deps import (
 )
 from primer.model.except_ import ConflictError
 from primer.secret.placeholders import resolve_row
+from primer.secret.references import referrer_identity
 from primer.trigger.dispatch import fire_trigger
 from primer.trigger.fire_id import make_fire_id
 from primer.trigger.hold import HOLD_MAX_SECONDS, HeldFire, fire_and_hold
@@ -617,8 +618,14 @@ async def receive_webhook(
     # Spec 2.4: the trigger's hmac_secret may be ${secret:NAME}; the verify
     # below is the process's one moment of knowing the value. A name the
     # process may not use fails closed (503), before any signature compare.
+    # Spec 5.3: the reference resolves as the trigger's recorded referrer
+    # (their live user row), a disabled or deleted referrer failing closed
+    # above, naming the secret.
     trigger = await resolve_row(
         trigger, getattr(request.app.state, "secret_provider", None),
+        identity=await referrer_identity(
+            trigger, getattr(request.app.state, "storage_provider", None), site="trigger webhook"
+        ),
         site="trigger webhook",
     )
 

@@ -67,6 +67,7 @@ from primer.model.trigger import (
     Trigger,
     TriggerConfig,
 )
+from primer.secret.references import secret_referrer_after_write
 from primer.trigger.channel_access import require_channel_trigger_access
 from primer.trigger.cron import CronInvalid, TimezoneInvalid
 from primer.model.access import LEVEL_RANK, AccessLevel
@@ -232,8 +233,10 @@ async def create_trigger_endpoint(
         # A webhook hmac_secret may only name a secret the saver can use (spec 5.2), walked on the
         # whole body so the refusal names config.hmac_secret as written. The trigger tool doors
         # (primer/toolset/trigger.py, and the crud twins that re-export the same handlers) run the
-        # same check on their own args; this route does not dispatch them.
+        # same check on their own args; this route does not dispatch them. The referrer stamp
+        # (spec 5.4) walks the same body: a reference entering the row records the saver.
         await check_secret_references_on_write(body, request)
+        person = person_from_request(request)
         trigger = await create_trigger(
             slug=body.slug,
             name=body.name,
@@ -241,7 +244,8 @@ async def create_trigger_endpoint(
             config=body.config,
             enabled=body.enabled,
             owner=_owner(request),
-            person=person_from_request(request),
+            person=person,
+            secret_referrer=secret_referrer_after_write(body, None, person.user_id),
             deps=deps,
         )
     except TriggerSlugConflict as exc:
@@ -320,6 +324,10 @@ async def update_trigger_endpoint(
         # A re-written webhook hmac_secret may only name a secret the saver can use (spec 5.2); a
         # None config carries no credential field and re-checks nothing, as the channel check above.
         await check_secret_references_on_write(body, request)
+        # The referrer stamp (spec 5.4) diffs the body's references against the stored row's: a
+        # new or changed reference records the saver, unchanged references keep the recorded person.
+        person = person_from_request(request)
+        existing = await sp.get_storage(Trigger).get(trigger_id)
         trigger = await update_trigger(
             trigger_id=trigger_id,
             name=body.name,
@@ -327,7 +335,8 @@ async def update_trigger_endpoint(
             enabled=body.enabled,
             config=body.config,
             owner=_owner(request),
-            person=person_from_request(request),
+            person=person,
+            secret_referrer=secret_referrer_after_write(body, existing, person.user_id),
             reach=_reach(request),
             deps=deps,
         )

@@ -23,6 +23,7 @@ from primer.model.except_ import ConfigError, NotFoundError
 from primer.model.storage import CursorPage, OffsetPage
 from primer.int.coordinator import InvalidationTopic
 from primer.secret.placeholders import resolve_row
+from primer.secret.references import referrer_identity
 
 
 if TYPE_CHECKING:
@@ -133,10 +134,16 @@ class ChannelRegistry:
         # knowing the value. A whole-placeholder token skipped the model's
         # platform check: the rule applies to the RESOLVED value here, and a
         # miss fails closed naming the secret (never the value).
-        channel = await resolve_row(channel, self._secret_provider, site="channel")
+        channel = await resolve_row(
+            channel, self._secret_provider,
+            identity=await referrer_identity(channel, self._storage_provider, site="channel"),
+            site="channel",
+        )
         raw_provider = provider
         provider = await resolve_row(
-            provider, self._secret_provider, site="channel provider"
+            provider, self._secret_provider,
+            identity=await referrer_identity(provider, self._storage_provider, site="channel provider"),
+            site="channel provider",
         )
         for secret_name, message in placeholder_token_violations(
             raw_provider.config, provider.config
