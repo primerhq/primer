@@ -180,6 +180,29 @@ def test_symlink_escape_is_refused_and_changes_nothing(root: Path, tmp_path: Pat
     assert (tmp_path / "outside" / "target.py").read_text(encoding="utf-8") == OUTSIDE
 
 
+SYMLINK_DIFF = """diff --git a/evil_link b/evil_link
+new file mode 120000
+index 0000000..1234567
+--- /dev/null
++++ b/evil_link
+@@ -0,0 +1 @@
++/outside/target
+"""
+
+
+def test_symlink_mode_diff_is_refused_and_creates_no_link(
+    root: Path, tmp_path: Path
+) -> None:
+    store = _store(root, tmp_path)
+    before = _snapshot(tmp_path)
+    with pytest.raises(PatchRefused, match="symlink"):
+        store.apply(SYMLINK_DIFF, VERIFICATION, None)
+    assert not (root / "evil_link").exists()
+    assert not (root / "evil_link").is_symlink()
+    assert _snapshot(tmp_path) == before
+    assert store.list() == []
+
+
 def test_hunk_that_does_not_apply_is_refused_and_changes_nothing(
     root: Path, tmp_path: Path
 ) -> None:
