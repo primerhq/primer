@@ -96,9 +96,11 @@ def install_restart_signal_handler() -> None:
     uvicorn saves the current handler as its original, restores it after the
     graceful shutdown, and re-raises the captured signal, so the re-exec is
     delivered through this handler. While no restart is pending the handler
-    hands off to the previous one when it is callable, or restores SIG_DFL
-    and re-raises, so a plain SIGTERM still terminates exactly as before.
-    Idempotent; a no-op off the main thread, where handlers cannot be set.
+    hands off to the previous one when it is callable, keeps ignoring the
+    signal when the process started with SIGTERM ignored, or restores SIG_DFL
+    and re-raises otherwise, so a plain SIGTERM still terminates exactly as
+    before. Idempotent; a no-op off the main thread, where handlers cannot
+    be set.
     """
     global _sigterm_installed, _previous_sigterm_handler
     if threading.current_thread() is not threading.main_thread():
@@ -122,6 +124,10 @@ def _on_sigterm(signum: int, frame: FrameType | None) -> None:
     previous = _previous_sigterm_handler
     if callable(previous):
         previous(signum, frame)
+        return
+    if previous == signal.SIG_IGN:
+        # the process started ignoring SIGTERM; a plain SIGTERM must not
+        # turn into a death because the handler was installed
         return
     signal.signal(signal.SIGTERM, signal.SIG_DFL)
     signal.raise_signal(signum)

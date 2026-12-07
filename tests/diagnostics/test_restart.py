@@ -182,6 +182,28 @@ uvicorn.Server(config).run()
 """
 
 
+_SUBPROCESS_SIG_IGN_SCRIPT = """\
+import signal
+import sys
+import time
+
+import uvicorn
+from starlette.applications import Starlette
+from starlette.responses import PlainTextResponse
+
+from primer.diagnostics import restart
+
+# the process starts with SIGTERM ignored; the installed handler must keep a
+# plain SIGTERM ignored, not turn it into a death
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+restart.install_restart_signal_handler()
+app = Starlette(routes=[("/", lambda r: PlainTextResponse("ok"))])
+config = uvicorn.Config(app, host="127.0.0.1", port=int(sys.argv[1]), log_level="warning")
+uvicorn.Server(config).run()
+time.sleep(60)
+"""
+
+
 def _free_port() -> int:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -254,6 +276,33 @@ def test_plain_sigterm_without_a_request_still_exits_by_the_signal(
         _wait_serving(port)
         process.send_signal(signal.SIGTERM)
         assert process.wait(timeout=30) == -signal.SIGTERM
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=10)
+
+
+def test_plain_sigterm_stays_ignored_when_the_process_ignored_it_from_the_start(
+    tmp_path: Path,
+) -> None:
+    """A process started with SIGTERM ignored keeps ignoring it: SIGTERM ends the server, not the process."""
+    script = tmp_path / "server.py"
+    script.write_text(_SUBPROCESS_SIG_IGN_SCRIPT, encoding="utf-8")
+    port = _free_port()
+    process = subprocess.Popen(
+        [sys.executable, str(script), str(port)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        env=_child_env(),
+        cwd=_REPO_ROOT,
+    )
+    try:
+        _wait_serving(port)
+        process.send_signal(signal.SIGTERM)
+        time.sleep(5.0)
+        assert process.poll() is None, "the process died on a SIGTERM it should keep ignoring"
+        process.send_signal(signal.SIGKILL)
+        assert process.wait(timeout=10) == -signal.SIGKILL
     finally:
         if process.poll() is None:
             process.kill()
