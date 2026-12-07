@@ -45,7 +45,9 @@ class RestartTicket:
     pid: int
 
 
-def request_restart(reason: str, *, delay_seconds: float = 1.0) -> RestartTicket:
+def request_restart(
+    reason: str, *, delay_seconds: float = 1.0, journal_dir: Path | None = None
+) -> RestartTicket:
     """Ask this process to restart itself gracefully after ``delay_seconds``.
 
     Returns the ticket before any signal is sent. After the delay the process
@@ -53,7 +55,9 @@ def request_restart(reason: str, *, delay_seconds: float = 1.0) -> RestartTicket
     over; on interpreter exit the ``atexit`` hook re-executes the same
     interpreter and arguments, so the PID and the container stay. A request
     while one is pending returns the pending ticket and does not append a
-    second journal line.
+    second journal line. ``journal_dir`` is the installation's data
+    directory when the caller knows it (the app passes it); the
+    ``PRIMER_SQLITE_PATH`` guess below stays only as the fallback.
     """
     global _pending, _last, _reexec_on_exit, _timer, _atexit_registered
     with _lock:
@@ -62,7 +66,7 @@ def request_restart(reason: str, *, delay_seconds: float = 1.0) -> RestartTicket
         ticket = RestartTicket(
             requested_at=datetime.now(UTC), reason=reason, pid=os.getpid()
         )
-        _append_journal(ticket)
+        _append_journal(ticket, journal_dir=journal_dir)
         _timer = threading.Timer(delay_seconds, _send_sigterm)
         _timer.daemon = True
         _timer.start()
@@ -82,12 +86,13 @@ def last_restart() -> RestartTicket | None:
 
 
 def _data_dir() -> Path:
-    """The installation's data directory (the journal's home).
+    """The installation's data directory (the journal's fallback home).
 
     The parent of ``PRIMER_SQLITE_PATH`` when the operator set it (the
     container entrypoint points it at ``/app/data``), else ``~/.primer/db``
     (the embedded-SQLite default the bootstrap uses for pip and source
-    installs).
+    installs). The app passes ``data_dir(config)`` explicitly as
+    ``journal_dir``; this guess stays for callers that cannot.
     """
     override = os.environ.get("PRIMER_SQLITE_PATH")
     if override:
@@ -95,8 +100,9 @@ def _data_dir() -> Path:
     return Path.home() / ".primer" / "db"
 
 
-def _append_journal(ticket: RestartTicket) -> None:
-    path = _data_dir() / _JOURNAL_DIR_NAME / _JOURNAL_FILE_NAME
+def _append_journal(ticket: RestartTicket, *, journal_dir: Path | None = None) -> None:
+    base = journal_dir if journal_dir is not None else _data_dir()
+    path = base / _JOURNAL_DIR_NAME / _JOURNAL_FILE_NAME
     path.parent.mkdir(parents=True, exist_ok=True)
     line = json.dumps(
         {

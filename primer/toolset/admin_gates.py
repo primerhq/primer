@@ -53,6 +53,7 @@ if TYPE_CHECKING:
 # The toolsets' ids, spelled out: this module is imported by the toolsets it names (the completeness test pins them against the live builds).
 _SYSTEM = "system"
 _INTERNAL_COLLECTIONS = "internal_collections"
+_DIAGNOSTICS = "diagnostics"
 
 #: The tool approval policy writes. A gate an admin-run model can delete is no gate.
 POLICY_WRITES: tuple[tuple[str, str], ...] = (
@@ -75,6 +76,21 @@ INTERNAL_COLLECTIONS_WRITES: tuple[tuple[str, str], ...] = (
     (_INTERNAL_COLLECTIONS, "put_config"),
     (_INTERNAL_COLLECTIONS, "delete_config"),
     (_INTERNAL_COLLECTIONS, "bootstrap"),
+)
+
+#: The self-repair diagnostics writes (spec 5.8): they change the installed code,
+#: restart the process, open remote code, or rewrite the stored remote choice -
+#: platform self-modification a run at an admin's rank must not make ungated.
+#: ``copy_installation`` is a write (it writes into a workspace through the
+#: workspace registry's file API), so it is gated with the rest.
+DIAGNOSTICS_WRITES: tuple[tuple[str, str], ...] = (
+    (_DIAGNOSTICS, "apply_patch"),
+    (_DIAGNOSTICS, "revert_patch"),
+    (_DIAGNOSTICS, "restart"),
+    (_DIAGNOSTICS, "set_remote_preference"),
+    (_DIAGNOSTICS, "open_pull_request"),
+    (_DIAGNOSTICS, "open_issue"),
+    (_DIAGNOSTICS, "copy_installation"),
 )
 
 #: The shipped gate on ``system::create_toolset`` and ``system::update_toolset`` (see the module docstring). Migration 16 keeps its own copy of
@@ -106,6 +122,7 @@ ADMIN_GATES: Mapping[tuple[str, str], RequiredApprovalConfig | PolicyApprovalCon
     **{key: RequiredApprovalConfig() for key in POLICY_WRITES},
     **{key: PolicyApprovalConfig(policy=HOST_CODE_TOOLSET_POLICY) for key in HOST_CODE_TOOLSET_WRITES},
     **{key: RequiredApprovalConfig() for key in INTERNAL_COLLECTIONS_WRITES},
+    **{key: RequiredApprovalConfig() for key in DIAGNOSTICS_WRITES},
 })
 
 

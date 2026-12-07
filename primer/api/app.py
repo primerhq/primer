@@ -358,6 +358,30 @@ def create_test_app(
         event_bus=None,
         workspace_registry=workspace_registry,
     )
+    # Always-on diagnostics toolset (self-repair, spec 5.1 to 5.5): the same
+    # wiring the lifespan performs, over the test app's default config. The
+    # patch store gets the lifespan's default (a real store over this
+    # process's data dir) so the self_repair routes and the tools agree;
+    # tests that need their own store swap app.state.self_repair_patch_store.
+    from primer.api.config import AppConfig as _DiagAppConfig
+    from primer.diagnostics.installation import data_dir as _data_dir
+    from primer.diagnostics.patches import PatchStore as _PatchStore
+    from primer.toolset.diagnostics import build_diagnostics_toolset
+
+    import primer as _primer
+    from pathlib import Path as _Path
+
+    _diagnostics_config = _DiagAppConfig()
+    app.state.self_repair_patch_store = _PatchStore(
+        _Path(_primer.__file__).parent,
+        _data_dir(_diagnostics_config) / "self-repair" / "patches",
+    )
+    diagnostics_toolset = build_diagnostics_toolset(
+        config=_diagnostics_config,
+        storage_provider=storage_provider,
+        workspace_registry=workspace_registry,
+        patch_store=app.state.self_repair_patch_store,
+    )
     # Always-on collections toolset (document-tree navigation): the test
     # ssp registry's stub factory degrades indexing, like the web
     # toolset's stub above. Guarded because build_collections_toolset
@@ -405,6 +429,7 @@ def create_test_app(
     )
     provider_registry._crud_toolset_provider = crud_toolset  # noqa: SLF001
     provider_registry._canvas_toolset_provider = canvas_toolset  # noqa: SLF001
+    provider_registry._diagnostics_toolset_provider = diagnostics_toolset  # noqa: SLF001
     app.state.storage_provider = storage_provider
     app.state.provider_registry = provider_registry
     app.state.mcp_oauth = mcp_oauth

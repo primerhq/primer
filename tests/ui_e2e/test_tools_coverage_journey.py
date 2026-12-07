@@ -39,8 +39,9 @@ def test_admin_tools_show_mapping_reference_default_policy_and_reviewed_skips(pa
         expect(_find(page, scoped)).to_contain_text("POST /v1/agents")
     skips = page.get_by_test_id("nv-plat-skips")
     expect(skips.get_by_role("heading", name="Reviewed skips")).to_be_visible()
-    # 8 human sign-in skips plus 8 console-only skips.
-    expect(skips.locator("[data-testid^='nv-plat-skip:']")).to_have_count(16)
+    # 8 human sign-in skips plus 10 console-only skips (the self-repair
+    # patches list and the status join the workspace console-only skips).
+    expect(skips.locator("[data-testid^='nv-plat-skip:']")).to_have_count(18)
     # 385: 410 after the console-only skips, 399 after the services removal,
     # 390 after the memory removal, 375 after the harnesses removal, 377
     # after the git-collection sync and push routes, 385 after the secrets

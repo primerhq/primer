@@ -3,10 +3,10 @@
 Built with every optional collaborator wired (the real app wires them): a tool that exists only then, such as ``web::download``, which needs a
 workspace registry, is a real tool. A name is stale only if no wiring has it.
 
-``built_in_providers()`` maps ``toolset id -> provider`` for all nine curated toolsets (``collections`` included: a
+``built_in_providers()`` maps ``toolset id -> provider`` for all ten curated toolsets (``collections`` included: a
 check that left one out would pass for every document that names its tools; ``canvas`` joined with pivot P5, design 8.3),
 built with fixture fakes for the collaborators the checks that use it do not exercise. ``live_providers()`` (M4) is the
-same reserved union built the way the boot builds it: ``create_test_app`` wires the curated nine against the test storage
+same reserved union built the way the boot builds it: ``create_test_app`` wires the curated ten against the test storage
 production-shaped and compiles every generated REST-backed provider onto the same registry, and the boot's own seam
 (``seed.builtin_toolset_providers``) resolves the union from it. ``reserved_tools()`` (M3) is the whole live catalogue the
 docs may cite: that union plus the session and client scopes (``collect_tool_entries`` adds them, as the boot does).
@@ -28,11 +28,13 @@ from primer.model.chat import Tool
 
 @lru_cache(maxsize=1)
 def built_in_providers() -> dict[str, ToolsetProvider]:
-    """The nine curated toolsets' providers, keyed by toolset id. Shared and cached: read them, do not change them."""
+    """The ten curated toolsets' providers, keyed by toolset id. Shared and cached: read them, do not change them."""
+    from primer.api.config import AppConfig
     from primer.api.registries import ProviderRegistry
     from primer.toolset.canvas import build_canvas_toolset
     from primer.toolset.collections import build_collections_toolset
     from primer.toolset.crud import build_crud_toolset
+    from primer.toolset.diagnostics import build_diagnostics_toolset
     from primer.toolset.misc import build_misc_toolset
     from primer.toolset.system import build_system_toolset
     from primer.toolset.trigger import build_trigger_toolset_provider
@@ -68,6 +70,12 @@ def built_in_providers() -> dict[str, ToolsetProvider]:
         ),
         "misc": build_misc_toolset(),
         "canvas": build_canvas_toolset(storage_provider=sp),
+        "diagnostics": build_diagnostics_toolset(
+            config=AppConfig(),
+            storage_provider=sp,
+            workspace_registry=MagicMock(),
+            patch_store=MagicMock(),
+        ),
     }
     return providers
 

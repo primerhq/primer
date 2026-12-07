@@ -441,6 +441,22 @@ def _make_lifespan(config: AppConfig):
         )
         logger.info("lifespan: web toolset built")
         provider_registry._web_toolset_provider = web_toolset  # noqa: SLF001
+        # Build the always-on `diagnostics` toolset (the self-repair
+        # surface, spec 5.1 to 5.5): the installation facts, the in-memory
+        # buffers, the patch store the lifespan constructed above, and the
+        # GitHub remote actions. Admin-only; its write tools ship approval
+        # gates (primer.toolset.admin_gates).
+        logger.info("lifespan: building diagnostics toolset")
+        from primer.toolset.diagnostics import build_diagnostics_toolset
+
+        diagnostics_toolset = build_diagnostics_toolset(
+            config=config,
+            storage_provider=storage_provider,
+            workspace_registry=workspace_registry,
+            patch_store=app.state.self_repair_patch_store,
+        )
+        logger.info("lifespan: diagnostics toolset built")
+        provider_registry._diagnostics_toolset_provider = diagnostics_toolset  # noqa: SLF001
         app.state.storage_provider = storage_provider
         app.state.secret_provider = secret_provider
         # The secrets write surfaces (the /v1/secrets pre-write hooks) seal with
@@ -452,6 +468,7 @@ def _make_lifespan(config: AppConfig):
         app.state.system_toolset = system_toolset
         app.state.misc_toolset = misc_toolset
         app.state.web_toolset = web_toolset
+        app.state.diagnostics_toolset = diagnostics_toolset
         app.state.config = config
         # The session log settings apply to this process whether or not it runs a worker: a steer is committed here.
         from primer.workspace.message_log import apply_worker_config

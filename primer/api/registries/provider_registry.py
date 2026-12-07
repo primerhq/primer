@@ -242,6 +242,8 @@ _COLLECTIONS_TOOLSET_ID = "collections"
 _CRUD_TOOLSET_ID = "crud"
 # The session canvas (pivot P5, design 8.3): canvas_get, canvas_apply and canvas_wait.
 _CANVAS_TOOLSET_ID = "canvas"
+# The self-repair diagnostics toolset (spec 5.1 to 5.5, plan Task 7).
+_DIAGNOSTICS_TOOLSET_ID = "diagnostics"
 
 # Public: ids that are always resolvable by the live registry (built-in
 # providers), so external reference-integrity checks can skip the
@@ -256,6 +258,7 @@ _FIXED_RESERVED_TOOLSET_IDS: frozenset[str] = frozenset({
     _COLLECTIONS_TOOLSET_ID,
     _CRUD_TOOLSET_ID,
     _CANVAS_TOOLSET_ID,
+    _DIAGNOSTICS_TOOLSET_ID,
 })
 
 _GENERATED_API_TOOLSET_IDS: frozenset[str] = frozenset()
@@ -500,6 +503,7 @@ class ProviderRegistry:
         workspace_ext_toolset_provider: ToolsetProvider | None = None,
         crud_toolset_provider: ToolsetProvider | None = None,
         canvas_toolset_provider: ToolsetProvider | None = None,
+        diagnostics_toolset_provider: ToolsetProvider | None = None,
         generated_api_toolset_providers: Mapping[str, ToolsetProvider] | None = None,
         rate_limiter: RateLimiter | None = None,
         trace_llm_io: bool = False,
@@ -535,6 +539,7 @@ class ProviderRegistry:
             _WORKSPACE_EXT_TOOLSET_ID: workspace_ext_toolset_provider,
             _CRUD_TOOLSET_ID: crud_toolset_provider,
             _CANVAS_TOOLSET_ID: canvas_toolset_provider,
+            _DIAGNOSTICS_TOOLSET_ID: diagnostics_toolset_provider,
         }
         generated_toolsets = dict(generated_api_toolset_providers or {})
         collisions = set(fixed_toolsets) & set(generated_toolsets)
@@ -711,6 +716,14 @@ class ProviderRegistry:
     @_canvas_toolset_provider.setter
     def _canvas_toolset_provider(self, provider: ToolsetProvider | None) -> None:
         self._set_fixed_toolset(_CANVAS_TOOLSET_ID, provider)
+
+    @property
+    def _diagnostics_toolset_provider(self) -> ToolsetProvider | None:
+        return self._builtin_toolset_providers.get(_DIAGNOSTICS_TOOLSET_ID)
+
+    @_diagnostics_toolset_provider.setter
+    def _diagnostics_toolset_provider(self, provider: ToolsetProvider | None) -> None:
+        self._set_fixed_toolset(_DIAGNOSTICS_TOOLSET_ID, provider)
 
     # ---- Lookups ----------------------------------------------------------
 
