@@ -22,10 +22,12 @@ from typing import TYPE_CHECKING
 
 from fastapi import Depends, HTTPException, Request
 
+from primer.access.person import person_from_request
 from primer.api.registries import (
     ProviderRegistry,
     WorkspaceRegistry,
 )
+from primer.common.entity_checks import EntityCheckError
 from primer.model.agent import Agent
 from primer.model.model_profile import ModelProfile
 from primer.model.collection import Collection, Document
@@ -45,9 +47,12 @@ from primer.model.workspace import (
     WorkspaceProvider,
     WorkspaceTemplate,
 )
+from primer.secret.references import check_secret_references, secret_not_usable_error
 
 
 if TYPE_CHECKING:
+    from pydantic import BaseModel
+
     from primer.int.claim import ClaimEngine
     from primer.int.event_bus import EventBus
     from primer.int.scheduler import Scheduler
@@ -677,7 +682,27 @@ def require_scope(scope: str):
     return Depends(_dep)
 
 
+async def check_secret_references_on_write(entity: "BaseModel", request: Request) -> None:
+    """The REST pre-write door of the shared reference check (spec 5.2): a 422 ``secret_not_usable`` when a credential
+    field of the write names a secret the writer may not use, before anything is stored.
+
+    Runs the shared :func:`primer.secret.references.check_secret_references` with the writer's identity
+    (:func:`primer.access.person.person_from_request`) and the process's :class:`SecretProvider`. A request
+    without a wired app (a unit test that drives the endpoint function directly) or an app without a
+    wired provider is a no-op, as :func:`primer.secret.placeholders.resolve_row` is for such an install.
+    """
+    app = getattr(request, "app", None)
+    provider = getattr(getattr(app, "state", None), "secret_provider", None) if app is not None else None
+    if provider is None:
+        return
+    try:
+        await check_secret_references(entity, person=person_from_request(request), provider=provider)
+    except EntityCheckError as exc:
+        raise secret_not_usable_error(exc) from exc
+
+
 __all__ = [
+    "check_secret_references_on_write",
     "get_approval_resolver",
     "get_agent_storage",
     "get_channel_dispatcher",

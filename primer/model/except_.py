@@ -195,6 +195,17 @@ class DimensionMismatchError(ValidationError):
         self.collection_id = collection_id
 
 
+class SecretNotUsableError(ValidationError):
+    """A credential field names a secret the writer may not use (secret references, spec 5.2).
+
+    Maps to HTTP 422 with its own type URI (``/errors/secret-not-usable``), so the console can show
+    the refusal under the field. The message names the dotted field path and the secret name, never
+    a value; the system tools answer the same text as ``type=validation-error`` (the shared
+    :class:`~primer.secret.references.check_secret_references` refusal, through
+    :class:`primer.common.entity_checks.EntityCheckError`).
+    """
+
+
 class ProviderError(PrimerError):
     """Upstream provider returned an error.
 

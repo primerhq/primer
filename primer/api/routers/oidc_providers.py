@@ -5,7 +5,7 @@ from fastapi import HTTPException, Request
 
 from primer.api.routers._crud import make_crud_router
 from primer.api.route_tools import CrudToolDeclaration
-from primer.api.deps import get_oidc_provider_storage
+from primer.api.deps import check_secret_references_on_write, get_oidc_provider_storage
 from primer.auth import oidc
 from primer.common.origin import origin_of
 from primer.model.common import REENTER_KEY, restore_served_masked_url
@@ -56,6 +56,9 @@ async def _on_pre_create(entity: OidcProvider, request: Request) -> None:
     _check_discovery_url_shape(entity)
     if entity.enabled:
         await _check_discoverable(entity.discovery_url)
+    # The client secret may only name a secret the writer can use (spec 5.2); the tools are the
+    # generated route tools that dispatch here, so this door covers both surfaces.
+    await check_secret_references_on_write(entity, request)
 
 
 async def _preserve_client_secret_if_blank(
@@ -117,6 +120,9 @@ async def _on_pre_update(entity: OidcProvider, existing: OidcProvider, request: 
     # another URL. An unrelated edit (a rename) must not depend on the IdP being up.
     if entity.enabled and (not existing.enabled or entity.discovery_url != existing.discovery_url):
         await _check_discoverable(entity.discovery_url)
+    # On the preserved-or-new secret (spec 5.2): a blank incoming secret put the stored one back, so
+    # the check judges the value that will actually be stored.
+    await check_secret_references_on_write(entity, request)
 
 
 oidc_providers_router = make_crud_router(

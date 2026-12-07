@@ -32,6 +32,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ValidationError
 
+from primer.api.deps import check_secret_references_on_write
 from primer.api.errors import common_responses
 from primer.llm._failure import scrubbed_event_text
 from primer.api.routers._crud import (
@@ -82,6 +83,15 @@ async def _reject_reserved_create(entity, request: Request) -> None:
                 ),
             },
         )
+    # A credential field (the provider's API key) may only name a secret the writer can use (spec 5.2):
+    # these routes' tools are the generated route tools that dispatch here, so this door covers both.
+    await check_secret_references_on_write(entity, request)
+
+
+async def _on_pre_update(entity: WebSearchProvider, existing: WebSearchProvider, request: Request) -> None:
+    """Restore the served masks, then check the value that will be stored (spec 5.2)."""
+    await preserve_masked_secrets_on_update(entity, existing, request)
+    await check_secret_references_on_write(entity, request)
 
 
 async def _reject_reserved_delete(entity_id: str, request: Request) -> None:
@@ -249,7 +259,7 @@ web_search_providers_router = make_crud_router(
     ),
     tag="web-search",
     on_pre_create=_reject_reserved_create,
-    on_pre_update=preserve_masked_secrets_on_update,
+    on_pre_update=_on_pre_update,
     on_pre_delete_id=_pre_delete_id_chain,
     on_update=_invalidate_registry,
     on_delete=_invalidate_registry,

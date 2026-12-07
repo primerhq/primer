@@ -34,6 +34,7 @@ from primer.model.except_ import (
     ProviderError,
     RateLimitError,
     ServerError,
+    SecretNotUsableError,
     ToolsetUnreachableError,
     UnsupportedContentError,
     ValidationError,
@@ -77,6 +78,10 @@ _PRIMER_ERROR_MAP: list[tuple[type[PrimerError], int, str, str]] = [
     (ConflictError, 409, "/errors/conflict", "Conflict"),
     (RateLimitError, 429, "/errors/rate-limited", "Rate Limited"),
     (DimensionMismatchError, 422, "/errors/dimension-mismatch", "Dimension Mismatch"),
+    # A credential field naming a secret the writer may not use (secret references, spec 5.2): a 422
+    # with its own type URI so the console shows the refusal under the field (before ValidationError
+    # in MRO dispatch; the message names the field and the secret, never a value).
+    (SecretNotUsableError, 422, "/errors/secret-not-usable", "Secret Not Usable"),
     (ValidationError, 422, "/errors/validation-error", "Validation Error"),
     (UnsupportedContentError, 422, "/errors/unsupported-content", "Unsupported Content"),
     (ServerError, 502, "/errors/provider-server-error", "Provider Server Error"),

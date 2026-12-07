@@ -50,6 +50,7 @@ from primer.access.workspaces import require_session, require_workspace, scope_t
 from primer.api.routers.access import make_access_router
 from primer.channel.checks import channel_for_binding
 from primer.api.deps import (
+    check_secret_references_on_write,
     get_claim_engine,
     get_collection_storage,
     get_event_bus,
@@ -503,6 +504,9 @@ async def _reject_reserved_workspace_provider_create(
                 ),
             },
         )
+    # A credential field (a Kubernetes service-account token, a container mTLS client key) may only
+    # name a secret the writer can use (spec 5.2), on the same door the curated create tool hits.
+    await check_secret_references_on_write(entity, request)
 
 
 async def _reject_reserved_workspace_provider_delete(
@@ -548,6 +552,9 @@ async def _reject_reserved_workspace_provider_update(
         )
     # 01a05198: see primer.model.common.preserve_masked_secrets.
     preserve_masked_secrets(entity, existing)
+    # On the restored value (spec 5.2): a credential field may only name a secret the writer can
+    # use, and the check judges the value that will actually be stored, a carried-back mask included.
+    await check_secret_references_on_write(entity, request)
 
 
 # ReferenceCheck.child_storage takes the raw Request (the FastAPI deps
@@ -781,6 +788,19 @@ async def _workspace_template_pre_update(entity, existing, request: Request) -> 
     restore_template_secrets(entity, existing, admin=_caller_is_admin(request))
 
 
+async def _workspace_template_on_pre_create(entity, request: Request) -> None:
+    """The template's create door, then the spec 5.2 door on the same row: an env value may only
+    name a secret the writer can use."""
+    await _workspace_template_pre_create(entity, request)
+    await check_secret_references_on_write(entity, request)
+
+
+async def _workspace_template_on_pre_update(entity, existing, request: Request) -> None:
+    """The template's update door (restore last), then the spec 5.2 door on the restored value."""
+    await _workspace_template_pre_update(entity, existing, request)
+    await check_secret_references_on_write(entity, request)
+
+
 # The access sub-resource (GET/PUT /workspace_templates/{id}/access) is
 # mounted BEFORE the CRUD router (route-order rule in _crud.py).
 workspace_template_access_router = make_access_router(
@@ -808,8 +828,8 @@ template_router = make_crud_router(
         },
     ),
     tag="workspace-templates",
-    on_pre_create=_workspace_template_pre_create,
-    on_pre_update=_workspace_template_pre_update,
+    on_pre_create=_workspace_template_on_pre_create,
+    on_pre_update=_workspace_template_on_pre_update,
     # 403: a non-admin writing admin-only fields, or updating or deleting a template that holds them.
     extra_create_responses=common_responses(403),
     extra_update_responses=common_responses(403),
@@ -1134,6 +1154,10 @@ async def create_workspace(
     # The overrides are kept on the workspace row and served masked (overrides.env): a body that sends a served mask back (the copy-a-workspace move) is a 422 before anything is materialised,
     # because the workspace would start with the mask as the variable's value (01a1212a, round 3 of #711).
     refuse_served_masks(body.overrides or WorkspaceTemplateOverrides())
+    # An overrides env value may only name a secret the writer can use (spec 5.2), walked on the whole
+    # body so the refusal names the path as written (overrides.env.<key>): before anything is
+    # materialised, the tool door included - the route tool dispatches here.
+    await check_secret_references_on_write(body, request)
     # The one create path of this route and the create_workspace tool (ticket 01a16d72): the live instance, pinned to the caller-supplied id
     # (the id the row is keyed by, so re-attach after cache eviction resolves the SAME backend object), then the row, written last with the
     # first phase every create door writes (pending until the probe's first good ping), and the live instance torn back down if the row

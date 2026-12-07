@@ -50,6 +50,7 @@ from pydantic import BaseModel, Field
 from primer.access.person import person_from_request
 from primer.access.policy import level_of
 from primer.api.deps import (
+    check_secret_references_on_write,
     get_claim_engine,
     get_event_bus,
     get_storage_provider,
@@ -228,6 +229,10 @@ async def create_trigger_endpoint(
     try:
         # The channel the trigger fires from must be readable by its saver (access P3, decision 5).
         await require_channel_trigger_access(sp, person_from_request(request), body.config)
+        # A webhook hmac_secret may only name a secret the saver can use (spec 5.2), walked on the
+        # whole body so the refusal names config.hmac_secret as written; the tool doors dispatch
+        # here, so this check covers both surfaces.
+        await check_secret_references_on_write(body, request)
         trigger = await create_trigger(
             slug=body.slug,
             name=body.name,
@@ -311,6 +316,9 @@ async def update_trigger_endpoint(
     try:
         # The channel a re-pointed config fires from must be readable by the saver (access P3, decision 5); a None config re-checks nothing.
         await require_channel_trigger_access(sp, person_from_request(request), body.config)
+        # A re-written webhook hmac_secret may only name a secret the saver can use (spec 5.2); a
+        # None config carries no credential field and re-checks nothing, as the channel check above.
+        await check_secret_references_on_write(body, request)
         trigger = await update_trigger(
             trigger_id=trigger_id,
             name=body.name,
