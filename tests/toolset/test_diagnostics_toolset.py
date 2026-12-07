@@ -430,6 +430,24 @@ async def test_metrics_filters_by_prefix_and_labels(toolset: Any) -> None:
     assert empty["samples"] == []
 
 
+async def test_metrics_reads_the_live_registry_after_a_reset(toolset: Any) -> None:
+    """reset_for_test rebinds metrics.registry; the tool reads it at call time, so a counter after a reset is visible (sweep, shard 2)."""
+    provider, _ = toolset
+    from primer.observability import metrics
+
+    marker = "diag-test-after-reset"
+    metrics.reset_for_test()
+    metrics.llm_tokens_total.labels(provider=marker, direction="in").inc(3)
+
+    body = await _call(
+        provider,
+        "metrics",
+        {"name_prefix": "llm_tokens", "labels": {"provider": marker, "direction": "in"}},
+    )
+    assert {s["name"] for s in body["samples"]} == {"llm_tokens_total"}, body
+    assert body["samples"][0]["value"] == 3.0, body
+
+
 async def test_traces_filters_and_caps(toolset: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     provider, fixtures = toolset
     dtools = fixtures["tools"]
