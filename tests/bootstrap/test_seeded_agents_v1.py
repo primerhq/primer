@@ -23,22 +23,19 @@ from primer.bootstrap.seeded_agents_v1 import (
     SEEDED_AGENTS_V4,
     SEEDED_AGENTS_V5,
     SEEDED_AGENTS_V6,
+    SEEDED_AGENTS_V7,
     SeededDefinition,
     definition_digest,
 )
 
-#: The sha256 of each definition the current factories build (primer is the
-#: operator's successor: the ten-part prompt of spec 5 with the core kit plus
-#: the discovery, workspaces messaging and file and web grants, and the
-#: self-repair sentence of spec 10.1; the builder's gate sentence says a
-#: write may be gated only when the operator enabled its policy; the rest
-#: are v4).
+#: The sha256 of the definition the current factory builds (primer is the
+#: operator's successor: the ten-part prompt of spec 5 with the core kit
+#: plus the discovery, workspaces messaging and file and web grants, the
+#: self-repair sentence of spec 10.1 and the runbook delegation sentence
+#: of removal spec 5.3). The four retired specialists are no longer
+#: seeded, so they are no longer current.
 CURRENT_DIGESTS = {
-    "primer": "569908a5c664e2940317d76f86c808a40c4aaafe6e0ccd5cb64fcaa2b5df0861",
-    "builder": "a8d2e0b2d4e0665917c5d082aa28518a8115fa8b814d25859d1a9d18f072fca1",
-    "planner": "40f5bf20f0a6cc4e815ff50b626f5b465312ca5fdfa075f69daf3dabdb04b10b",
-    "explorer": "50f932123849c0e47f83139fe7c8aeebdb5b7038606ac5954b1e5f1068f6413e",
-    "tool-runner": "a9359ccaf4c26092159337cf3383b4cb4124f5209dd89909f59b6db772ab6d8c",
+    "primer": "5a41c29c078c4c6eb19e7772e97016031cb57e2dc7e34e4293c00b6d6acb2006",
 }
 
 #: The v5 freeze (wiki-first W6; the operator's last shipped definition before
@@ -58,6 +55,20 @@ _V5_DIGESTS = {
 #: only primer is frozen.
 _V6_DIGESTS = {
     "primer": "13dec020c229fc04dc9941ca7b353eec324cc7012feb7c6be41fe15183f5d388",
+}
+
+#: The v7 freeze (removal spec 5.4): the definitions the previous build
+#: shipped. Primer holds the post-migration-41 definition (the v6 text with
+#: the self-repair sentence, before the delegation rewording): migration 42
+#: re-stamps an unedited row from the v6 or the v7 shape. The four
+#: specialists were unchanged in that build, so their entries ride the v5
+#: freeze.
+_V7_DIGESTS = {
+    "primer": "569908a5c664e2940317d76f86c808a40c4aaafe6e0ccd5cb64fcaa2b5df0861",
+    "builder": "a8d2e0b2d4e0665917c5d082aa28518a8115fa8b814d25859d1a9d18f072fca1",
+    "planner": "40f5bf20f0a6cc4e815ff50b626f5b465312ca5fdfa075f69daf3dabdb04b10b",
+    "explorer": "50f932123849c0e47f83139fe7c8aeebdb5b7038606ac5954b1e5f1068f6413e",
+    "tool-runner": "a9359ccaf4c26092159337cf3383b4cb4124f5209dd89909f59b6db772ab6d8c",
 }
 
 #: The v4 freeze (wiki-first M1's current shapes; migration 34 moves an
@@ -158,9 +169,10 @@ def test_v2_is_the_core_kit_definition_migration_11_wrote():
 
 
 def test_previous_shipped_holds_every_shipped_definition_once_in_shipping_order():
-    builds = (*SEEDED_AGENTS_AUGUST.values(), SEEDED_AGENTS_V1, SEEDED_AGENTS_V2, SEEDED_AGENTS_V3, SEEDED_AGENTS_V4, SEEDED_AGENTS_V5, SEEDED_AGENTS_V6)
-    # the retired ``operator`` id keeps its full lineage: migration 38 reads it
-    assert set(PREVIOUS_SHIPPED) == set(SEEDED_AGENT_FACTORIES) | {"operator"}
+    builds = (*SEEDED_AGENTS_AUGUST.values(), SEEDED_AGENTS_V1, SEEDED_AGENTS_V2, SEEDED_AGENTS_V3, SEEDED_AGENTS_V4, SEEDED_AGENTS_V5, SEEDED_AGENTS_V6, SEEDED_AGENTS_V7)
+    # the retired ``operator`` id keeps its full lineage: migration 38 reads it;
+    # the four retired specialists keep theirs: migration 42 reads it
+    assert set(PREVIOUS_SHIPPED) == set(SEEDED_AGENT_FACTORIES) | set(SEEDED_AGENTS_V1)
     for agent_id, lineage in PREVIOUS_SHIPPED.items():
         expected: list[str] = []
         for build in builds:
@@ -194,17 +206,29 @@ def test_v6_is_frozen_as_the_previous_primer_definition():
     assert {k: definition_digest(v) for k, v in SEEDED_AGENTS_V6.items()} == _V6_DIGESTS
 
 
-def test_the_current_definitions_carry_the_wiki_loop():
-    """The four specialists keep v4's loop shape (the purpose-mapped index and the
-    no-raw-API rule) unchanged since v3; primer carries the spec-5 discovery and
-    knowledge parts instead."""
-    current = _current()
+def test_v7_is_frozen_as_the_previous_build_definitions():
+    """The v7 freeze (removal spec 5.4): the definitions the previous build
+    shipped, pinned verbatim. Primer's is the post-migration-41 definition
+    (migration 42's before half, together with the v6 shape); the specialists
+    ride the v5 freeze and migration 42 checks their digests before it may
+    delete or mark a row."""
+    assert {k: definition_digest(v) for k, v in SEEDED_AGENTS_V7.items()} == _V7_DIGESTS
+    # the specialists' v7 entries are the v5 definitions, byte for byte
     for agent_id in ("builder", "planner", "explorer", "tool-runner"):
-        joined = "\n\n".join(current[agent_id].system_prompt)
-        assert "purpose-map" in joined, agent_id
-        assert "raw REST API" in joined, agent_id
-        assert current[agent_id].description == SEEDED_AGENTS_V3[agent_id].description
-        assert current[agent_id].tools == SEEDED_AGENTS_V3[agent_id].tools
+        assert SEEDED_AGENTS_V7[agent_id] == SEEDED_AGENTS_V5[agent_id], agent_id
+    # primer's v7 entry is the v6 text with the self-repair sentence, nothing else
+    v6, v7 = SEEDED_AGENTS_V6["primer"], SEEDED_AGENTS_V7["primer"]
+    assert v7.description == v6.description and v7.tools == v6.tools
+    assert v7.system_prompt[1] == v6.system_prompt[1] + (
+        "On an unexpected platform error in your own work, follow the "
+        "runbooks/diagnose-and-repair wiki page before you retry or give up."
+    )
+    assert [p for p in v7.system_prompt[2:]] == list(v6.system_prompt[2:])
+
+
+def test_the_current_definitions_carry_the_wiki_loop():
+    """Primer carries the spec-5 discovery and knowledge parts."""
+    current = _current()
     primer = "\n\n".join(current["primer"].system_prompt)
     for marker in ("search_tools", "describe_tool", "call_tool", "wiki_search", "wiki_read"):
         assert marker in primer

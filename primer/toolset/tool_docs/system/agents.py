@@ -226,7 +226,7 @@ DOCS: dict[str, ToolDoc] = {
             "names the agent: remove or end those first. It is also refused "
             "while the agent is the system default agent (the one a session "
             "created without a binding runs), except the seeded primer. "
-            "Deleting the seeded primer or builder agent marks the "
+            "Deleting the seeded primer agent marks the "
             "install as not set up: from their next page load admins see "
             "the Finish setup screen and every other user waits on a setup "
             "screen until the agent is back. An admin re-runs the setup "

@@ -1,15 +1,17 @@
-"""The seeded prompts satisfy the core-kit contract clause by clause.
+"""The seeded prompt satisfies the core-kit contract clause by clause.
 
 Prompt WORDING is expected to iterate. What may not drift is the contract:
 the primer agent states its identity (the default agent and main entry
 point), carries the guarded identity block (the person prompting, by role),
 states its working pattern (do it yourself when small, delegate when
-large), carries the manager part guarded on the prime workspace, walks the
-discovery loop (search_tools, describe_tool, call_tool by scoped id),
-grounds itself in the wiki, names the workspace file and exec tools and
-when to use which, the web tools, the role-rendered wiki entry point and
-the rules (gates park for a person, secrets are referenced only as
-`${secret:NAME}` and never asked for, stop when done);
+large), names the delegation: a session of itself seeded with the runbook
+for the job (``base_runbook``, the four runbooks) or a graph, carries the
+manager part guarded on the prime workspace, walks the discovery loop
+(search_tools, describe_tool, call_tool by scoped id), grounds itself in
+the wiki, names the workspace file and exec tools and when to use which,
+the web tools, the role-rendered wiki entry point and the rules (gates
+park for a person, secrets are referenced only as ``${secret:NAME}`` and
+never asked for, stop when done);
 every grant the roster carries resolves to a real tool of the built-in
 toolsets.
 """
@@ -18,22 +20,13 @@ from __future__ import annotations
 import re
 
 from primer.bootstrap.primer_defaults import (
-    BUILDER_PROMPT,
-    BUILDER_TOOLS,
     CORE_KIT_TOOLS,
-    EXPLORER_PROMPT,
-    EXPLORER_TOOLS,
     PRIMER_DESCRIPTION,
     PRIMER_EXTRA_TOOLS,
     PRIMER_IDENTITY_PROMPT_PART,
     PRIMER_PROMPT,
     PRIMER_TOOLS,
-    PLANNER_PROMPT,
-    PLANNER_TOOLS,
     SEEDED_AGENT_FACTORIES,
-    TOOL_RUNNER_PROMPT,
-    TOOL_RUNNER_TOOLS,
-    builder_agent,
     primer_agent,
 )
 from tests.docs._live_toolsets import built_in_tools
@@ -41,10 +34,6 @@ from tests.docs._live_toolsets import built_in_tools
 
 def _primer_text() -> str:
     return "\n".join(PRIMER_PROMPT).lower()
-
-
-def _builder_text() -> str:
-    return "\n".join(BUILDER_PROMPT).lower()
 
 
 def test_primer_states_its_identity() -> None:
@@ -62,6 +51,26 @@ def test_primer_does_small_itself_and_delegates_large() -> None:
     assert "delegate when it is large" in text
     # follow-up through the session messaging tools
     assert "list_my_sessions" in text and "message_session" in text
+
+
+def test_primer_delegates_through_runbook_seeded_sessions_or_a_graph() -> None:
+    """Removal spec 5.3: the delegation sentence is a session of primer seeded
+    with the runbook for the job (``base_runbook``, naming the four runbooks)
+    or a graph; the four retired specialist agents are no longer named."""
+    text = _primer_text()
+    assert "start a session of yourself" in text
+    assert "base_runbook" in text
+    for runbook in (
+        "runbooks/build-platform-objects",
+        "runbooks/plan-a-large-task",
+        "runbooks/find-what-exists",
+        "runbooks/run-a-tool-for-a-request",
+    ):
+        assert runbook in text, runbook
+    assert "or run a graph" in text
+    for retired in ("builder", "planner", "explorer", "tool-runner"):
+        assert retired not in PRIMER_DESCRIPTION, retired
+        assert f" {retired} " not in text and f"{retired} " not in text, retired
 
 
 def test_primer_names_the_discovery_loop() -> None:
@@ -133,13 +142,7 @@ def test_the_wiki_pages_the_prompt_names_exist() -> None:
 
 def test_the_core_kit_is_the_base_grant() -> None:
     assert PRIMER_TOOLS == CORE_KIT_TOOLS + PRIMER_EXTRA_TOOLS
-    for tools in (BUILDER_TOOLS, PLANNER_TOOLS, EXPLORER_TOOLS,
-                  TOOL_RUNNER_TOOLS):
-        assert tools == CORE_KIT_TOOLS
-    assert not any(
-        t.startswith(("crud__", "collections__", "search__"))
-        for t in PRIMER_TOOLS + BUILDER_TOOLS
-    )
+    assert not any(t.startswith(("crud__", "collections__", "search__")) for t in PRIMER_TOOLS)
 
 
 def test_every_seeded_grant_is_a_real_tool() -> None:
@@ -151,62 +154,16 @@ def test_every_seeded_grant_is_a_real_tool() -> None:
             assert name in live[toolset], (agent_id, scoped)
 
 
-def test_the_seeded_rows_carry_the_prompts_and_grants() -> None:
+def test_the_seeded_row_carries_the_prompt_and_grants() -> None:
     primer = primer_agent("llm-1--qwen")
-    builder = builder_agent("llm-1--qwen")
     assert primer.system_prompt == list(PRIMER_PROMPT)
-    assert builder.system_prompt == list(BUILDER_PROMPT)
     assert primer.tools == list(PRIMER_TOOLS)
-    assert builder.tools == list(BUILDER_TOOLS)
 
 
-def test_every_base_description_is_an_advertisement() -> None:
+def test_the_description_is_an_advertisement() -> None:
     """Does X. Use when Y. Returns Z. - the searchable surface."""
-    from primer.bootstrap.primer_defaults import (
-        BUILDER_DESCRIPTION,
-        EXPLORER_DESCRIPTION,
-        PLANNER_DESCRIPTION,
-        TOOL_RUNNER_DESCRIPTION,
-    )
-    for name, desc in {
-        "primer": PRIMER_DESCRIPTION,
-        "builder": BUILDER_DESCRIPTION,
-        "planner": PLANNER_DESCRIPTION,
-        "explorer": EXPLORER_DESCRIPTION,
-        "tool-runner": TOOL_RUNNER_DESCRIPTION,
-    }.items():
-        assert "Use when" in desc, name
-        assert "Returns" in desc, name
-
-
-def test_builder_knows_how_to_emit_a_graph() -> None:
-    text = " ".join(BUILDER_PROMPT)
-    assert "input_template" in text, (
-        "the builder must know an agent node's input field by name"
-    )
-    assert "static" in text and "begin" in text.lower()
-
-
-# ---- the specialist prompts ------------------------------------------------
-
-
-def test_planner_grounds_its_plans_and_never_executes() -> None:
-    text = "\n".join(PLANNER_PROMPT).lower()
-    assert "wiki_search" in text
-    assert "never execute" in text
-
-
-def test_explorer_reads_but_never_mutates() -> None:
-    text = "\n".join(EXPLORER_PROMPT).lower()
-    assert "wiki_search" in text and "wiki_read" in text
-    assert "never create, edit or delete" in text
-
-
-def test_tool_runner_names_only_tools_it_has_seen() -> None:
-    text = "\n".join(TOOL_RUNNER_PROMPT).lower()
-    assert "wiki_search" in text
-    assert "describe_tool" in text
-    assert "never guess a tool id" in text
+    assert "Use when" in PRIMER_DESCRIPTION
+    assert "Returns" in PRIMER_DESCRIPTION
 
 
 # ---- the self-repair sentence (spec 5.7) -----------------------------------

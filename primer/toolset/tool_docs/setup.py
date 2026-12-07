@@ -14,11 +14,10 @@ from primer.toolset.tool_docs import ToolDoc, ToolErrorDoc
 DOCS: dict[str, ToolDoc] = {
     "get_setup_state": ToolDoc(
         purpose=(
-            "Evaluate the six first-run setup predicates live and report "
+            "Evaluate the five first-run setup predicates live and report "
             "which are complete: the LLM provider responds, a model profile "
             "is registered, the default workspace is reachable, the primer "
-            "and builder agents are seeded, and the system collection "
-            "exists."
+            "agent is seeded, and the system collection exists."
         ),
         when=(
             "Use when you need to see exactly what first-run setup still "
@@ -56,8 +55,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"ok":true,"live":true,"detail":null},'
                     '{"key":"primer_agent","label":"Primer agent seeded",'
                     '"ok":true,"live":false,"detail":null},'
-                    '{"key":"builder_agent","label":"Builder agent seeded",'
-                    '"ok":true,"live":false,"detail":null},'
                     '{"key":"system_collection","label":"System collection exists",'
                     '"ok":true,"live":false,"detail":null}]}'
                 ),
@@ -84,7 +81,7 @@ DOCS: dict[str, ToolDoc] = {
             "`{created, skipped, errors, setup_complete, setup_missing}`: the "
             "names created and skipped this run, per-item failures "
             "(credentials redacted) reported in-band instead of aborting, "
-            "and the six-predicate state afterwards."
+            "and the five-predicate state afterwards."
         ),
         errors=(
             ToolErrorDoc(
@@ -100,7 +97,7 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={},
                 returns=(
-                    '{"created":["primer","builder","planner","explorer","tool-runner"],'
+                    '{"created":["primer"],'
                     '"skipped":[],"errors":[],'
                     '"setup_complete":true,"setup_missing":[]}'
                 ),
@@ -144,7 +141,7 @@ DOCS: dict[str, ToolDoc] = {
         examples=(
             ToolExample(
                 args={},
-                returns='{"reset":["primer","builder","planner","explorer","tool-runner"]}',
+                returns='{"reset":["primer"]}',
             ),
             ToolExample(
                 args={},

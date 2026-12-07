@@ -28,7 +28,6 @@ from primer.bootstrap.primer_defaults import SEEDED_AGENT_FACTORIES
 from primer.bootstrap.prime import reset_prime_agents_md, resolve_default_workspace_id
 from primer.bootstrap.seed import builtin_toolset_providers, default_profile_id, run_ensure_pass
 from primer.bootstrap.setup_state import (
-    MISSING_BUILDER_AGENT,
     MISSING_DEFAULT_WORKSPACE,
     MISSING_LLM_PROVIDER,
     MISSING_MODEL_PROFILE,
@@ -231,7 +230,6 @@ _PREDICATE_LABELS: dict[str, str] = {
     MISSING_MODEL_PROFILE: "Model profile registered",
     MISSING_DEFAULT_WORKSPACE: "Default workspace reachable",
     MISSING_PRIMER_AGENT: "Primer agent seeded",
-    MISSING_BUILDER_AGENT: "Builder agent seeded",
     MISSING_SYSTEM_COLLECTION: "System collection exists",
 }
 
@@ -243,7 +241,6 @@ _PREDICATE_ORDER: list[str] = [
     MISSING_MODEL_PROFILE,
     MISSING_DEFAULT_WORKSPACE,
     MISSING_PRIMER_AGENT,
-    MISSING_BUILDER_AGENT,
     MISSING_SYSTEM_COLLECTION,
 ]
 

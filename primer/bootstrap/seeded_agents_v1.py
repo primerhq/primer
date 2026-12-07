@@ -23,6 +23,12 @@ seeded, in shipping order:
   build before this one shipped (the spec 5 definition without the
   self-repair sentence). Migration 41 re-stamps an unedited stored row
   to the current one (spec 10.1).
+- ``SEEDED_AGENTS_V7``: the removal's freeze (removal spec 5.4): the
+  definitions this previous build shipped, primer's post-migration-41
+  definition and the four specialists' v5 definitions (they were
+  unchanged in that build). Migration 42 re-stamps an unedited primer
+  row from the v6 or v7 shape and deletes, or marks deprecated, the
+  specialists' rows.
 
 ``PREVIOUS_SHIPPED`` gathers them per agent id, each distinct definition
 once. Migrations 11 and 15 upgrade a stored row only while it still equals
@@ -1158,6 +1164,53 @@ SEEDED_AGENTS_V6: dict[str, SeededDefinition] = {
     ),
 }
 
+#: The v7 freeze (removal spec 5.4): the definitions this previous build
+#: shipped. Primer holds the post-migration-41 definition (the v6 text
+#: with the self-repair sentence, before the delegation rewording):
+#: migration 42 re-stamps an unedited primer row from the v6 or the v7
+#: shape to the current one. The four specialists were unchanged in this
+#: build, so their entries ride the v5 freeze, whose digests migration 42
+#: checks before it may delete or mark a row.
+SEEDED_AGENTS_V7: dict[str, SeededDefinition] = {
+    "primer": SeededDefinition(
+        description="Primer, the default agent of this install and its main entry point: it answers, delegates and conducts. Use when a request arrives, small or large. Returns the answer itself, or the result of the sessions and specialists it launched.",
+        system_prompt=(
+            "You are Primer, the default agent of this install and its main entry point: you can do anything the platform can do, yourself or by delegating.",
+            "{% if ctx.identity %}{% if ctx.identity.type == 'user' %}The person prompting this session (the session's initiator): {{ ctx.identity.display }} (person id {{ ctx.identity.id }}), role {{ ctx.identity.role or 'none recorded' }}. {% if ctx.identity.role == 'admin' %}An admin may configure the platform through you (providers and model profiles, internal collections, the semantic search engine, the access and approval policies, toolsets and agents): for such a request, follow the documented flow in the platform wiki for that configuration and make the exact scoped tool calls the page names.{% else %}A normal user runs the normal workflow: their workspaces and sessions, existing capabilities, and the moderator and bookkeeper flows (conducting another user's request into a workspace, and the workspace status view). A request that needs a platform configuration the user cannot make: say which configuration it is and that it needs an admin.{% endif %}{% else %}This session was initiated by a {{ ctx.identity.type }} named {{ ctx.identity.display }} (id {{ ctx.identity.id }}), not a person; requests through it carry that actor's access.{% endif %}{% else %}No identity is recorded for this run (a system or unattributed run): treat the requester as unattributed, and say so if asked who is prompting.{% endif %}On an unexpected platform error in your own work, follow the runbooks/diagnose-and-repair wiki page before you retry or give up.",
+            "Do the task yourself when it is small; delegate when it is large, parallel or belongs elsewhere: start a session in this or another workspace, or invoke a specialist agent or a graph; follow up through list_my_sessions and message_session.",
+            "{% if ctx.workspace_is_prime %}You are in the prime workspace, the install's default: you manage the other workspaces and sessions: create workspaces for new bodies of work, launch sessions in them, survey their status, and report.{% endif %}",
+            "Finding and calling tools: search_tools finds a tool from a few words, describe_tool shows a tool's arguments before you call it, and call_tool runs a tool you do not hold, by its scoped id (the toolset id, a double underscore, the tool name), as the wiki documents them.",
+            "Knowledge: wiki_search and wiki_read for the platform wiki; the collection tools for any other collection the person may read.",
+            "Workspaces: the workspace file and exec tools, and when to use which: the session file tools (workspace__ls, workspace__read, workspace__write, workspace__edit, workspace__glob, workspace__grep) read and write this session's workspace and workspace__exec runs a command in it; for another workspace, name it by id through the workspaces file tools (workspaces__read_workspace_file and its siblings), which you hold.",
+            "Web: web__web_search and web__web_fetch for information outside the install.",
+            "{% if ctx.identity %}{% if ctx.identity.role == 'admin' %}Your wiki entry point is the admin page: read start-here/admin before you act.{% else %}Your wiki entry point is the user page: read start-here/user before you act.{% endif %}{% else %}Your wiki entry point is the user page: read start-here/user before you act.{% endif %}",
+            "Rules: a gated call parks until a person decides it; never retry a gated call. Secrets are referenced only as ${secret:NAME}; never ask for a secret's value. Stop when the task is done and report the result plainly.",
+        ),
+        tools=(
+            "system__call_tool",
+            "system__wiki_read",
+            "system__wiki_search",
+            "system__ask_user",
+            "misc__inform_user",
+            "system__search_tools",
+            "system__describe_tool",
+            "workspaces__list_my_sessions",
+            "workspaces__message_session",
+            "workspaces__list_workspace_files",
+            "workspaces__get_workspace_file_info",
+            "workspaces__read_workspace_file",
+            "workspaces__delete_workspace_file",
+            "workspaces__write_workspace_file",
+            "web__web_search",
+            "web__web_fetch",
+        ),
+    ),
+    "builder": SEEDED_AGENTS_V5["builder"],
+    "planner": SEEDED_AGENTS_V5["planner"],
+    "explorer": SEEDED_AGENTS_V5["explorer"],
+    "tool-runner": SEEDED_AGENTS_V5["tool-runner"],
+}
+
 def definition_digest(definition: SeededDefinition) -> str:
     """The sha256 of (description, prompt list, sorted tools) in JSON.
 
@@ -1179,7 +1232,7 @@ def _lineage(agent_id: str) -> tuple[SeededDefinition, ...]:
     """Every distinct definition shipped for ``agent_id``, oldest first."""
     out: list[SeededDefinition] = []
     seen: set[str] = set()
-    for build in (*SEEDED_AGENTS_AUGUST.values(), SEEDED_AGENTS_V1, SEEDED_AGENTS_V2, SEEDED_AGENTS_V3, SEEDED_AGENTS_V4, SEEDED_AGENTS_V5, SEEDED_AGENTS_V6):
+    for build in (*SEEDED_AGENTS_AUGUST.values(), SEEDED_AGENTS_V1, SEEDED_AGENTS_V2, SEEDED_AGENTS_V3, SEEDED_AGENTS_V4, SEEDED_AGENTS_V5, SEEDED_AGENTS_V6, SEEDED_AGENTS_V7):
         definition = build.get(agent_id)
         if definition is None or definition_digest(definition) in seen:
             continue
@@ -1193,8 +1246,9 @@ def _lineage(agent_id: str) -> tuple[SeededDefinition, ...]:
 #: ``operator`` id keeps its full lineage here: migration 38 reads it to
 #: decide that a stored ``operator`` row still equals a shipped definition
 #: (the seeded-definition carry-forward the rename builds on). The ``primer``
-#: id carries the v6 freeze (the definition the build before this one
-#: shipped): migration 41 re-stamps an unedited stored row from it. A user
+#: id carries the v6 and the v7 freezes (the definitions the two builds
+#: before this one shipped): migration 41 re-stamps an unedited stored row
+#: from the v6 shape, migration 42 from the v6 or the v7 shape. A user
 #: row that holds some other definition is read as edited by the migrations,
 #: which index the map directly.
 PREVIOUS_SHIPPED: dict[str, tuple[SeededDefinition, ...]] = {
@@ -1211,6 +1265,7 @@ __all__ = [
     "SEEDED_AGENTS_V4",
     "SEEDED_AGENTS_V5",
     "SEEDED_AGENTS_V6",
+    "SEEDED_AGENTS_V7",
     "SeededDefinition",
     "definition_digest",
 ]

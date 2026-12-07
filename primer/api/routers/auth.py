@@ -155,7 +155,7 @@ class AuthStatus(BaseModel):
         description=(
             "Setup pieces that are still missing, in wizard order "
             "(llm_provider, model_profile, default_workspace, "
-            "primer_agent, builder_agent, system_collection). Empty when "
+            "primer_agent, system_collection). Empty when "
             "setup_complete is true."
         ),
     )

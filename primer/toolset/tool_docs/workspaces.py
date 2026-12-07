@@ -473,7 +473,7 @@ DOCS: dict[str, ToolDoc] = {
             ToolErrorDoc(type="forbidden", meaning="a level below read is held on the named workspace"),
         ),
         examples=(
-            ToolExample(args={"agent_id": "builder", "limit": 5}, returns="the matching session rows, newest first"),
+            ToolExample(args={"agent_id": "code-reviewer", "limit": 5}, returns="the matching session rows, newest first"),
             ToolExample(args={"workspace_id": "nope", "state": "running"}, returns="error not-found: the workspace does not exist"),
         ),
     ),

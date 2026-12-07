@@ -1,4 +1,4 @@
-"""GET /v1/setup/state - the six live setup predicates (R5, uiv2 notes
+"""GET /v1/setup/state - the five live setup predicates (R5, uiv2 notes
 section 4/5; docs/superpowers/uiv2/03-backend-gap-map.md:162,
 BACKEND-GAP #13: 2 of 6 predicates were presence-only, not live).
 """
@@ -15,11 +15,11 @@ from primer.model.workspace import Workspace, WorkspaceRuntimeMeta
 
 _ALL_KEYS = {
     "llm_provider", "model_profile", "default_workspace",
-    "primer_agent", "builder_agent", "system_collection",
+    "primer_agent", "system_collection",
 }
 
 
-async def test_state_returns_six_predicates_default_fixture(client, app):
+async def test_state_returns_five_predicates_default_fixture(client, app):
     r = await client.get("/v1/setup/state")
     assert r.status_code == 200, r.text
     body = r.json()
@@ -36,8 +36,6 @@ async def test_state_returns_six_predicates_default_fixture(client, app):
         "key": "primer_agent", "label": "Primer agent seeded",
         "ok": True, "live": False, "detail": None,
     }
-    assert by_key["builder_agent"]["ok"] is True
-    assert by_key["builder_agent"]["live"] is False
     assert by_key["system_collection"]["ok"] is True
     assert by_key["system_collection"]["live"] is False
 

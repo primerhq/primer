@@ -22,7 +22,7 @@ import pytest
 import pytest_asyncio
 
 from primer.bootstrap.primer_defaults import SEEDED_AGENT_FACTORIES
-from primer.bootstrap.seeded_agents_v1 import SEEDED_AGENTS_V3
+from primer.bootstrap.seeded_agents_v1 import SEEDED_AGENTS_V6
 from primer.model.storage import OffsetPage
 from primer.model.provider import PoolConfig, PostgresConfig, SqliteConfig
 from primer.storage.migrations import LATEST_VERSION, MIGRATIONS, run_migrations
@@ -134,56 +134,55 @@ async def test_an_install_at_the_current_definitions_gets_the_setting(provider):
 async def test_a_row_at_a_previous_shipped_definition_gets_the_setting(provider):
     """The setting is not a new shipped definition: an unedited older row keeps
     its text and still gets it."""
-    v3 = SEEDED_AGENTS_V3["builder"]
-    await _write_definition(provider, "builder", v3)
-    await _at_schema(provider, _M040_PRIOR_VERSION)
+    v6 = SEEDED_AGENTS_V6["primer"]
+    await _write_definition(provider, "primer", v6)
 
-    assert await run_migrations(provider, is_fresh_install=False) == LATEST_VERSION
+    await M040SeededAgentsSoftCompaction().apply(provider)
 
-    row = await _row(provider, "builder")
+    row = await _row(provider, "primer")
     assert row.soft_compaction == _SETTING
-    assert row.description == v3.description  # the older text is preserved
-    assert row.system_prompt == list(v3.system_prompt)
-    assert row.tools == list(v3.tools)
+    assert row.description == v6.description  # the older text is preserved
+    assert row.system_prompt == list(v6.system_prompt)
+    assert row.tools == list(v6.tools)
 
 
 async def test_an_edited_row_is_left_alone_with_one_info_line(provider, caplog):
-    v3 = SEEDED_AGENTS_V3["builder"]
-    await _write_definition(provider, "builder", v3._replace(description="mine"))
+    v6 = SEEDED_AGENTS_V6["primer"]
+    await _write_definition(provider, "primer", v6._replace(description="mine"))
 
     with caplog.at_level(logging.INFO):
         await M040SeededAgentsSoftCompaction().apply(provider)
 
-    row = await _row(provider, "builder")
+    row = await _row(provider, "primer")
     assert row.soft_compaction is None
     assert row.description == "mine"
-    assert len(_infos_naming(caplog, "builder")) == 1
+    assert len(_infos_naming(caplog, "primer")) == 1
 
 
 async def test_an_already_set_row_is_left_alone_with_one_info_line(provider, caplog):
-    await _write_current(provider, "builder", soft_compaction={"trigger_ratio": 0.5})
+    await _write_current(provider, "primer", soft_compaction={"trigger_ratio": 0.5})
 
     with caplog.at_level(logging.INFO):
         await M040SeededAgentsSoftCompaction().apply(provider)
 
-    row = await _row(provider, "builder")
+    row = await _row(provider, "primer")
     assert row.soft_compaction == {"trigger_ratio": 0.5}  # the person's value wins
-    assert len(_infos_naming(caplog, "builder")) == 1
+    assert len(_infos_naming(caplog, "primer")) == 1
 
 
 @pytest.mark.parametrize("hard", [0.8, 0.7])
 async def test_a_low_hard_trigger_row_is_left_alone_with_one_info_line(provider, caplog, hard):
     """At or below the threshold the setting would be invalid on the row (the
     agent's validator keeps the soft threshold below the hard trigger)."""
-    await _write_current(provider, "builder", compaction_trigger_ratio=hard)
+    await _write_current(provider, "primer", compaction_trigger_ratio=hard)
 
     with caplog.at_level(logging.INFO):
         await M040SeededAgentsSoftCompaction().apply(provider)
 
-    row = await _row(provider, "builder")
+    row = await _row(provider, "primer")
     assert row.soft_compaction is None
     assert row.compaction_trigger_ratio == hard
-    assert len(_infos_naming(caplog, "builder")) == 1
+    assert len(_infos_naming(caplog, "primer")) == 1
 
 
 async def test_a_second_run_changes_nothing(provider, caplog):

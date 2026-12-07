@@ -2,7 +2,7 @@
 
 #566 made the console refuse, before it posts, an id that is not ``^[a-z0-9][a-z0-9_-]{0,62}$`` and a blank description. That was a UI
 convention only: ``POST /v1/agents`` answered 201 for ``Bad Name!`` or for a description of spaces, and so did the system ``create_agent``
-tool and the builder's ``crud`` toolset. The rule is now one shared check (``primer/agent/agent_checks.py``) behind all three.
+tool and the ``crud`` toolset's ``create_agent``. The rule is now one shared check (``primer/agent/agent_checks.py``) behind all three.
 
 * the id is checked on CREATE only: an existing row keeps whatever id it has (it is immutable, and a deployment may hold ids older than
   the rule), and the seeded agents are written straight to storage, not through the check. An omitted id is generated
@@ -26,13 +26,7 @@ from urllib.parse import quote
 
 import pytest
 
-from primer.bootstrap.defaults import (
-    RESERVED_BUILDER_AGENT,
-    RESERVED_EXPLORER_AGENT,
-    RESERVED_PRIMER_AGENT,
-    RESERVED_PLANNER_AGENT,
-    RESERVED_TOOL_RUNNER_AGENT,
-)
+from primer.bootstrap.defaults import RESERVED_PRIMER_AGENT
 from primer.model.agent import Agent, AgentModel
 from tests._support.agent_check_rows import AGENT_DESCRIPTION_MESSAGE, agent_body, agent_id_message, profile_row
 from tests.api.conftest import app, client, fake_provider_registry  # noqa: F401
@@ -105,9 +99,7 @@ def test_the_backend_constant_is_the_rule_the_console_form_and_these_tests_spell
 
 def test_the_seeded_agents_and_the_generated_prefix_satisfy_the_rule() -> None:
     """They are written straight to storage, so the rule never sees them; still, nothing the platform makes may break it."""
-    for seeded in (
-        RESERVED_PRIMER_AGENT, RESERVED_BUILDER_AGENT, RESERVED_PLANNER_AGENT, RESERVED_EXPLORER_AGENT, RESERVED_TOOL_RUNNER_AGENT,
-    ):
+    for seeded in (RESERVED_PRIMER_AGENT,):
         assert re.fullmatch(AGENT_ID_PATTERN, seeded), seeded
     generated = Agent(description="d", model=AgentModel(profile_id="mp-1")).id
     assert generated and re.fullmatch(AGENT_ID_PATTERN, generated), generated

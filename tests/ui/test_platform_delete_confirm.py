@@ -1,9 +1,8 @@
 """Deleting a built-in agent from a Platform card says what it does (ADM-13).
 
-Setup completeness is derived live (``primer/bootstrap/setup_state.py``): when the ``primer`` or
-``builder`` agent row is missing, ``GET /v1/auth/status`` reports ``setup_complete: false`` and the
+Setup completeness is derived live (``primer/bootstrap/setup_state.py``): when the ``primer`` agent row is missing, ``GET /v1/auth/status`` reports ``setup_complete: false`` and the
 console gate sends every admin to the Finish setup screen and parks every other user on a waiting screen.
-The agents card used to delete either one behind the same generic "Permanently delete ...?" prompt, so
+The agents card used to delete it behind the same generic "Permanently delete ...?" prompt, so
 one click and one OK locked everyone out of the console without a word of warning.
 
 The confirm text and the whole confirm-then-DELETE flow are pure functions in ``nv-platform.jsx``
@@ -88,7 +87,7 @@ def _delete(ctx, nav: str, row: dict, path: str):
 # ---- the confirm text ------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("agent_id", ["primer", "builder"])
+@pytest.mark.parametrize("agent_id", ["primer"])
 def test_deleting_a_setup_agent_says_it_reopens_setup_and_how_to_get_it_back(agent_id: str) -> None:
     ctx = _ctx()
     _delete(ctx, "agents", {"id": agent_id}, f"/agents/{agent_id}")
@@ -197,16 +196,10 @@ async def test_the_ids_the_console_warns_about_are_exactly_the_agents_whose_abse
 
     The console cannot import the Python constants, so the list lives in nv-platform.jsx; this is what
     stops it drifting (a renamed reserved id, or a third agent added to the setup predicate)."""
-    from primer.bootstrap.defaults import (
-        RESERVED_BUILDER_AGENT,
-        RESERVED_EXPLORER_AGENT,
-        RESERVED_PRIMER_AGENT,
-        RESERVED_PLANNER_AGENT,
-        RESERVED_TOOL_RUNNER_AGENT,
-    )
+    from primer.bootstrap.defaults import RESERVED_PRIMER_AGENT
+    from primer.bootstrap.primer_defaults import SEEDED_AGENT_FACTORIES
     from primer.bootstrap.seed import ensure_seeded_agents
     from primer.bootstrap.setup_state import (
-        MISSING_BUILDER_AGENT,
         MISSING_PRIMER_AGENT,
         evaluate_setup_state,
     )
@@ -222,20 +215,15 @@ async def test_the_ids_the_console_warns_about_are_exactly_the_agents_whose_abse
     await ensure_seeded_agents(sp)
     agents = sp.get_storage(Agent)
     reopens: set[str] = set()
-    for agent_id in (
-        RESERVED_PRIMER_AGENT,
-        RESERVED_BUILDER_AGENT,
-        RESERVED_PLANNER_AGENT,
-        RESERVED_EXPLORER_AGENT,
-        RESERVED_TOOL_RUNNER_AGENT,
-    ):
+    for agent_id in SEEDED_AGENT_FACTORIES:
         row = await agents.get(agent_id)
         assert row is not None, f"{agent_id} was not seeded"
         await agents.delete(agent_id)
         missing = set((await evaluate_setup_state(sp)).missing)
-        if missing & {MISSING_PRIMER_AGENT, MISSING_BUILDER_AGENT}:
+        if missing & {MISSING_PRIMER_AGENT}:
             reopens.add(agent_id)
         await agents.create(row)
+    assert RESERVED_PRIMER_AGENT in reopens  # the only seeded agent reopens setup
 
     ctx = _ctx()
     assert set(_js(ctx, "NV_SETUP_AGENT_IDS")) == reopens
