@@ -11,6 +11,7 @@ repo's `scripts` package the tests import.
 from __future__ import annotations
 
 import asyncio
+import re
 from pathlib import Path
 
 import pytest
@@ -208,7 +209,10 @@ def test_speed_rejects_a_zero_target_before_ffmpeg_runs(tmp_path, monkeypatch):
     # other exit code means the command body ran (the probe goes through
     # subprocess.check_output, which the guard above does not cover).
     assert result.exit_code == 2
-    assert "Invalid value for '--target'" in result.output
+    # GitHub Actions forces colour (rich), which wraps the usage error in
+    # ANSI escapes; strip them before matching the phrase.
+    output = re.sub(r"\x1b\[[0-9;]*m", "", result.output)
+    assert "Invalid value for '--target'" in output
 
 
 def test_a_click_or_open_result_step_without_a_selector_names_the_step():
