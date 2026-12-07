@@ -31,6 +31,11 @@ _LOCK = threading.Lock()
 _GIT_TIMEOUT = 30
 _MAX_ERROR_CHARS = 500
 
+#: A git mode line that adds or changes a symlink. Symlink writes are refused
+#: because the containment check cannot see where a not-yet-existing link
+#: would point.
+_SYMLINK_MODE_RE = re.compile(r"^(?:new file mode|old mode|new mode) 120000$")
+
 
 class PatchRefused(Exception):
     """A patch could not be applied or reverted; nothing was left half-written."""
@@ -137,6 +142,22 @@ def _normalize_diff(diff: str) -> str:
     return "".join(out)
 
 
+def _refuse_symlink_modes(diff: str) -> None:
+    """Refuse a diff that adds or changes a symlink (mode 120000)."""
+    target = None
+    for line in diff.splitlines():
+        if line.startswith("diff --git "):
+            parts = line.split()
+            if len(parts) > 3 and parts[-1].startswith("b/"):
+                target = parts[-1][2:]
+        elif _SYMLINK_MODE_RE.match(line):
+            name = target or "a file"
+            raise PatchRefused(
+                f"patch {name!r} adds or changes a symlink (mode 120000); "
+                "symlink writes are refused"
+            )
+
+
 def _resolve_inside(root: Path, raw: str) -> tuple[str, Path]:
     """Validate a diff path and return (relative path, resolved path) inside ``root``."""
     path = raw
@@ -207,6 +228,7 @@ class PatchStore:
         self._require_verification(verification)
         if not diff.strip():
             raise PatchRefused("diff is empty")
+        _refuse_symlink_modes(diff)
         if not self._root.is_dir():
             raise PatchRefused(f"package root {self._root} does not exist")
         targets: list[tuple[str, Path]] = []
