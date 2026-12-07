@@ -53,6 +53,11 @@ TOOLSET_ID = "diagnostics"
 _LIMIT_CAP = 1000
 _DEFAULT_LIMIT = 200
 
+#: The most of the log file the include_file scan reads at once (review A,
+#: Minor 2): a seek from the end capped at this many bytes, so a large
+#: unrotated log costs a fixed 8 MiB, not its whole size.
+_MAX_FILE_SCAN_BYTES = 8 * 1024 * 1024
+
 _NO_ARGS_SCHEMA: dict[str, Any] = {"type": "object", "properties": {}}
 
 
@@ -276,10 +281,18 @@ def _file_records(
     ``stop_after`` is the buffer's oldest record time: file lines at or
     after it are already buffered, so the scan skips them (no duplicates).
     The file is one JSON line per record (the ``_JsonFormatter`` layout);
-    torn or rotated lines are skipped. Newest first.
+    torn or rotated lines are skipped. Newest first. Only the file's last
+    ``_MAX_FILE_SCAN_BYTES`` bytes are read (review A, Minor 2), so a line
+    older than that tail is out of reach; a torn first line of the tail is
+    skipped the way any torn line is.
     """
     try:
-        data = path.read_bytes()
+        size = path.stat().st_size
+        with path.open("rb") as handle:
+            # A seek from the end past the start of the file is EINVAL, so
+            # the smaller file reads from 0 instead.
+            handle.seek(max(0, size - _MAX_FILE_SCAN_BYTES))
+            data = handle.read()
     except OSError:
         return []
     kept: list[dict[str, Any]] = []
@@ -685,7 +698,11 @@ def _copy_installation(workspace_registry: Any) -> ToolHandler:
                 content = await asyncio.to_thread(source.read_bytes)
                 await workspace.write_file(prefix + relative, content)
         except PrimerError as exc:
-            return err(f"the installation could not be copied into {root!r}: {exc}", error_type="tool-error")
+            return err(
+                f"the installation could not be copied into {root!r}: {exc}; "
+                "the target may hold a partial copy, re-running the tool repairs it",
+                error_type="tool-error",
+            )
         return _ok({"files": len(new_files), "removed": removed})
 
     return handler

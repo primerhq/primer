@@ -294,6 +294,80 @@ async def test_logs_filters_and_reads_the_log_file(
     assert [r["message"] for r in body["records"]] == ["the thing failed", "quiet"]
 
 
+class _CountingRead:
+    """A file handle wrapper that counts the bytes ``read`` takes."""
+
+    def __init__(self, handle: Any) -> None:
+        self._handle = handle
+        self.bytes = 0
+
+    def seek(self, offset: int, whence: int = 0) -> int:
+        return self._handle.seek(offset, whence)
+
+    def read(self, size: int = -1) -> bytes:
+        chunk = self._handle.read(size)
+        self.bytes += len(chunk)
+        return chunk
+
+    def __enter__(self) -> "_CountingRead":
+        return self
+
+    def __exit__(self, *exc: Any) -> bool:
+        self._handle.close()
+        return False
+
+
+class _CountingPath(Path):
+    """A Path whose binary reads count their bytes (the bounded-tail check)."""
+
+    def open(self, *args: Any, **kwargs: Any) -> Any:
+        self.counted = _CountingRead(super().open(*args, **kwargs))
+        return self.counted
+
+
+def test_file_records_reads_only_the_bounded_tail(toolset: Any, tmp_path: Path) -> None:
+    """A log file bigger than the cap costs a capped read, and the newest matching line still lands first (review A, Minor 2)."""
+    provider, fixtures = toolset
+    dtools = fixtures["tools"]
+    cap = dtools._MAX_FILE_SCAN_BYTES
+
+    log = tmp_path / "server.log"
+    with log.open("w", encoding="utf-8") as handle:
+        for i in range(40_000):  # ~8 MiB of older filler lines
+            handle.write(json.dumps(
+                {"timestamp": f"2026-12-06T00:{i // 60:02d}:{i % 60:02d}+00:00",
+                 "level": "INFO", "logger": "primer.core", "message": f"filler {i} " + "x" * 150}
+            ) + "\n")
+        handle.write(json.dumps(
+            {"timestamp": "2026-12-07T00:00:00+00:00", "level": "ERROR",
+             "logger": "primer.core", "message": "the newest failure"}
+        ) + "\n")
+    assert log.stat().st_size > cap, "the fixture must outgrow the cap"
+
+    path = _CountingPath(log)
+    records = dtools._file_records(
+        path, stop_after=None, min_level="ERROR", logger_prefix=None, contains=None,
+        session_id=None, trace_id=None, since=None, cap=10,
+    )
+    assert [r["message"] for r in records] == ["the newest failure"], records
+    assert 0 < path.counted.bytes <= cap, "the read must stay within the cap"
+    assert path.counted.bytes < log.stat().st_size, "and must not read the whole file"
+
+    # A file smaller than the cap reads from 0 (the clamp), not a refused seek.
+    small = tmp_path / "small.log"
+    small.write_text(json.dumps(
+        {"timestamp": "2026-12-07T00:00:00+00:00", "level": "ERROR",
+         "logger": "primer.core", "message": "the only failure"}
+    ) + "\n", encoding="utf-8")
+    small_path = _CountingPath(small)
+    rows = dtools._file_records(
+        small_path, stop_after=None, min_level="ERROR", logger_prefix=None, contains=None,
+        session_id=None, trace_id=None, since=None, cap=10,
+    )
+    assert [r["message"] for r in rows] == ["the only failure"], rows
+    assert small_path.counted.bytes == small.stat().st_size
+
+
 async def test_logs_caps_the_limit_at_1000(toolset: Any) -> None:
     provider, fixtures = toolset
     dtools = fixtures["tools"]
@@ -596,6 +670,7 @@ async def test_copy_installation_a_failing_delete_answers_a_tool_error(
     body = await _call(provider, "copy_installation", {"workspace_id": "ws-1", "path": "ws-root"})
     assert body["type"] == "tool-error", body
     assert "copied into" in body["message"], body
+    assert "re-running the tool repairs it" in body["message"], "the target is partial; the error must say a re-run repairs it"
     # the failure landed in the delete phase: none of the new files were written
     assert not any(p.startswith("ws-root/primer/mod/") for p in registry.workspace.files)
 

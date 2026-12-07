@@ -66,8 +66,9 @@ DOCS: dict[str, ToolDoc] = {
             "Use when you need what the process logged around a failure. "
             "Every record is redacted the way spans are. With include_file "
             "it also reads older lines from the log file (when this "
-            "deployment logs to a file) with the same filters; for the "
-            "session history, use the session turn-log tools."
+            "deployment logs to a file, the newest 8 MiB of it) with the "
+            "same filters; for the session history, use the session "
+            "turn-log tools."
         ),
         returns=(
             "`{records}`: each record is `{timestamp, level, logger, "
@@ -539,7 +540,7 @@ DOCS: dict[str, ToolDoc] = {
             ),
             ToolErrorDoc(
                 type="tool-error",
-                meaning="the installed code could not be written into the workspace (a write was refused, or the workspace went away); the message names the cause",
+                meaning="the installation could not be copied into the workspace (a write was refused, or the workspace went away); the message names the cause and that re-running the tool repairs the partial copy",
             ),
         ),
         examples=(
