@@ -207,3 +207,17 @@ def test_tool_runner_names_only_tools_it_has_seen() -> None:
     assert "wiki_search" in text
     assert "describe_tool" in text
     assert "never guess a tool id" in text
+
+
+# ---- the self-repair sentence (spec 5.7) -----------------------------------
+
+
+def test_primer_carries_the_diagnose_and_repair_sentence() -> None:
+    """On an unexpected platform error in its own work, primer follows the
+    diagnose-and-repair wiki runbook before it retries or gives up."""
+    sentence = (
+        "On an unexpected platform error in your own work, follow the "
+        "runbooks/diagnose-and-repair wiki page before you retry or give up."
+    )
+    assert sentence in PRIMER_IDENTITY_PROMPT_PART
+    assert sentence in "\n".join(PRIMER_PROMPT)

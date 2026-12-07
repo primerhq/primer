@@ -116,6 +116,9 @@ from primer.storage.migrations.m039_primer_carry_forward import M039PrimerCarryF
 from primer.storage.migrations.m040_seeded_agents_soft_compaction import (
     M040SeededAgentsSoftCompaction,
 )
+from primer.storage.migrations.m041_primer_diagnose_and_repair import (
+    M041PrimerDiagnoseAndRepair,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -174,6 +177,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     M038RenameOperatorToPrimer(),
     M039PrimerCarryForward(),
     M040SeededAgentsSoftCompaction(),
+    M041PrimerDiagnoseAndRepair(),
 )
 
 #: Highest version this build knows how to apply.

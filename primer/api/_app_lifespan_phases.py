@@ -88,6 +88,33 @@ async def run_first_boot_bootstrap(
             )
 
 
+def mark_self_repair_patches_stale(config: AppConfig) -> None:
+    """Self-repair boot step (spec 5.4): a patch recorded against another version reads stale.
+
+    A patch an earlier build verified and applied is flipped to stale when the
+    running version differs, so it is listed as history and never reapplied as
+    if it were current. A patch of the running version stays live, and a boot
+    without a patch store (the common case) does nothing.
+    """
+    import os
+    from importlib.metadata import PackageNotFoundError, version
+
+    import primer
+    from primer.diagnostics import installation, patches
+
+    try:
+        running = version("primer-ai")
+    except PackageNotFoundError:
+        running = "unknown"  # the same fallback the patch record writes at apply time
+    store_dir = installation.data_dir(config) / "self-repair" / "patches"
+    flipped = patches.PatchStore(Path(os.path.dirname(primer.__file__)), store_dir).mark_stale(running)
+    if flipped:
+        logger.info(
+            "self-repair: marked %d recorded patch(es) stale (running version %s)",
+            flipped, running,
+        )
+
+
 async def seed_default_artifact_provider(asp_storage) -> None:
     """Seed the reserved default DB-backed artifact provider.
 

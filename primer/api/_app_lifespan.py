@@ -24,6 +24,7 @@ from primer.api._app_bootstrap import (
 )
 from primer.api._app_lifespan_phases import (
     check_filesystem_artifact_stores,
+    mark_self_repair_patches_stale,
     recover_ic_bootstrap,
     recover_interrupted_indexing,
     recover_sessions,
@@ -131,6 +132,11 @@ def _make_lifespan(config: AppConfig):
         from primer.storage.migrations import prepare_storage
 
         await prepare_storage(storage_provider)
+
+        # The self-repair boot step (spec 5.4): a patch an earlier version
+        # verified and applied reads stale under the running one, so a later
+        # repair never reapplies it as if it were current.
+        mark_self_repair_patches_stale(config)
 
         _size_span_buffer(config)
 
