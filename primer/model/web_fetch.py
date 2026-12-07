@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 
-from primer.model.common import Identifiable
+from primer.model.common import Identifiable, ReferenceAwareSecret
 
 
 RESERVED_WEB_FETCH_IDS: frozenset[str] = frozenset({"local"})
@@ -37,7 +37,7 @@ class JinaFetchConfig(BaseModel):
     """Jina Reader (r.jina.ai). Works keyless (rate-limited); a key raises limits."""
 
     type: Literal[WebFetchProviderType.JINA] = Field(default=WebFetchProviderType.JINA)
-    api_key: SecretStr | None = Field(
+    api_key: ReferenceAwareSecret | None = Field(
         default=None,
         description="Optional Jina API key; raises rate limits when set.",
     )
@@ -49,14 +49,14 @@ class FirecrawlFetchConfig(BaseModel):
     type: Literal[WebFetchProviderType.FIRECRAWL] = Field(
         default=WebFetchProviderType.FIRECRAWL,
     )
-    api_key: SecretStr = Field(..., description="Firecrawl API key (fc-...).")
+    api_key: ReferenceAwareSecret = Field(..., description="Firecrawl API key (fc-...).")
 
 
 class ExaFetchConfig(BaseModel):
     """Exa /contents. Returns page text."""
 
     type: Literal[WebFetchProviderType.EXA] = Field(default=WebFetchProviderType.EXA)
-    api_key: SecretStr = Field(..., description="Exa API key (x-api-key header).")
+    api_key: ReferenceAwareSecret = Field(..., description="Exa API key (x-api-key header).")
 
 
 WebFetchProviderConfig = Annotated[

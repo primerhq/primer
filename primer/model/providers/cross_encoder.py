@@ -13,7 +13,7 @@ from typing import ClassVar
 from pydantic import BaseModel, Field, PositiveInt, SecretStr
 
 from primer.model.access import Grantable
-from primer.model.common import Identifiable
+from primer.model.common import Identifiable, ReferenceAwareSecret
 from primer.model.providers._shared import Limits
 
 
@@ -35,7 +35,7 @@ class HuggingFaceCrossEncoderConfig(BaseModel):
     optional and only needed for gated repos.
     """
 
-    token: SecretStr | None = Field(
+    token: ReferenceAwareSecret | None = Field(
         default=None,
         description=(
             "Optional HuggingFace token. Required only if the model "

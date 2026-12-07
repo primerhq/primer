@@ -29,7 +29,7 @@ from pydantic import (
     model_validator,
 )
 
-from primer.model.common import Identifiable
+from primer.model.common import Identifiable, ReferenceAwareSecret
 
 
 # Reserved id of the bootstrap-managed DuckDuckGo provider row.
@@ -77,7 +77,7 @@ class TavilyConfig(BaseModel):
     type: Literal[WebSearchProviderType.TAVILY] = Field(
         default=WebSearchProviderType.TAVILY,
     )
-    api_key: SecretStr = Field(
+    api_key: ReferenceAwareSecret = Field(
         ...,
         description=(
             "Tavily API key. Stored as SecretStr so list/get responses "
@@ -96,7 +96,7 @@ class FirecrawlConfig(BaseModel):
     type: Literal[WebSearchProviderType.FIRECRAWL] = Field(
         default=WebSearchProviderType.FIRECRAWL,
     )
-    api_key: SecretStr = Field(
+    api_key: ReferenceAwareSecret = Field(
         ...,
         description=(
             "Firecrawl API key (``fc-...``). Stored as SecretStr so "
@@ -114,7 +114,7 @@ class ExaConfig(BaseModel):
     type: Literal[WebSearchProviderType.EXA] = Field(
         default=WebSearchProviderType.EXA,
     )
-    api_key: SecretStr = Field(
+    api_key: ReferenceAwareSecret = Field(
         ...,
         description=(
             "Exa API key. Stored as SecretStr so list/get responses "

@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, m
 
 from primer.common.url_userinfo import MASK
 from primer.model.access import Owned, Grantable
-from primer.model.common import Identifiable
+from primer.model.common import Identifiable, ReferenceAwareSecret
 from primer.secret.placeholders import is_placeholder, placeholder_name
 
 
@@ -62,21 +62,21 @@ def _token_or_served_mask(v: SecretStr, problem: Callable[[str], str | None]) ->
 class SlackChannelProviderConfig(BaseModel):
     """Credentials for one Slack workspace (Slack-team)."""
 
-    app_token: SecretStr = Field(
+    app_token: ReferenceAwareSecret = Field(
         ...,
         description=(
             "App-level token (xapp-…) required for Socket Mode. "
             "Generated in the Slack app's Basic Information panel."
         ),
     )
-    bot_token: SecretStr = Field(
+    bot_token: ReferenceAwareSecret = Field(
         ...,
         description=(
             "Bot OAuth token (xoxb-…) used for chat.postMessage, "
             "conversations.history, etc."
         ),
     )
-    signing_secret: SecretStr | None = Field(
+    signing_secret: ReferenceAwareSecret | None = Field(
         default=None,
         description=(
             "Optional. Unused in Socket Mode (signing only matters "
@@ -103,7 +103,7 @@ class SlackChannelProviderConfig(BaseModel):
 class TelegramChannelProviderConfig(BaseModel):
     """One Telegram bot token + polling knob."""
 
-    bot_token: SecretStr = Field(
+    bot_token: ReferenceAwareSecret = Field(
         ...,
         description=(
             "Telegram bot token in '123456:ABCDEF…' shape "
@@ -127,7 +127,7 @@ class TelegramChannelProviderConfig(BaseModel):
 class DiscordChannelProviderConfig(BaseModel):
     """One Discord bot token + intent toggle."""
 
-    bot_token: SecretStr = Field(
+    bot_token: ReferenceAwareSecret = Field(
         ...,
         description=(
             "Discord bot token from the Developer Portal. Do NOT "

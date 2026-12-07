@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, PlainSerializer, PositiveInt, SecretStr, 
 
 from primer.model.common import SERVING_NON_ADMIN, reading_a_stored_row
 from primer.model.masked_url import MaskedUserinfoUrl
+from primer.secret.placeholders import placeholder_name
 
 
 def _mask_with_tail(secret: SecretStr) -> str:
@@ -26,8 +27,13 @@ def _mask_with_tail(secret: SecretStr) -> str:
     stays fully masked (no tail) rather than exposing the whole thing;
     real API keys are always far longer than 4 characters, so this only
     ever protects a pathological/test value, never a real key's tail.
+
+    A whole-value ${secret:NAME} reference is a name, not a value, and
+    is served as itself, unmasked (spec 5.5).
     """
     value = secret.get_secret_value()
+    if placeholder_name(value) is not None:
+        return value
     if len(value) <= 4 or SERVING_NON_ADMIN.get():  # a non-admin's read of a global setting: no tail (security review of P4, 6)
         return "**********"
     return "**********" + value[-4:]

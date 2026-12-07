@@ -5,15 +5,25 @@ from __future__ import annotations
 from collections.abc import Mapping
 from contextvars import ContextVar
 from types import MappingProxyType
-from typing import Any, ClassVar
+from typing import Annotated, Any, ClassVar
 from uuid import uuid4
 
-from pydantic import AnyUrl, BaseModel, Field, SecretStr, TypeAdapter, ValidationInfo, model_validator
+from pydantic import (
+    AnyUrl,
+    BaseModel,
+    Field,
+    PlainSerializer,
+    SecretStr,
+    TypeAdapter,
+    ValidationInfo,
+    model_validator,
+)
 from pydantic import ValidationError as PydanticValidationError
 
 from primer.common.origin import origin_of
 from primer.common.url_userinfo import MASK, MaskCannotBeRestored, carries_mask, restore_userinfo
 from primer.model.except_ import ValidationError
+from primer.secret.placeholders import placeholder_name
 
 
 class Identifiable(BaseModel):
@@ -114,6 +124,25 @@ def reading_a_stored_row(info: ValidationInfo) -> bool:
     """Whether this validation is the read-back of a stored row (:data:`STORAGE_LOAD_CONTEXT`), not a write."""
     context = info.context
     return isinstance(context, Mapping) and context.get("stored_row") is True
+
+
+def _serve_masked_or_reference(secret: SecretStr) -> str:
+    """The JSON a plain credential field serves: the bare mask, or the reference itself when the whole value is exactly one ${secret:NAME} placeholder (spec 5.5).
+
+    A reference is a name, not a value, so it is shown as is: the console can name the secret a field uses and an edit can tell a reference from a value. Literals and mixed fields keep the bare ten-asterisk mask exactly as before.
+    """
+    value = secret.get_secret_value()
+    if placeholder_name(value) is not None:
+        return value
+    return MASK
+
+
+#: A credential ``SecretStr`` that serves a whole-value reference as itself instead of masking it (spec 5.5).
+#: The storage dump and the mask-preserving update helpers are unaffected; they read the live value, never the served shape.
+ReferenceAwareSecret = Annotated[
+    SecretStr,
+    PlainSerializer(_serve_masked_or_reference, return_type=str, when_used="json"),
+]
 
 
 def dump_for_storage(entity: BaseModel) -> dict[str, Any]:
@@ -277,7 +306,10 @@ def preserve_masked_secrets(entity: Any, existing: Any) -> None:
     ``storage.update()`` (an ``on_pre_update`` hook, mutating ``entity``
     in place): any ``SecretStr`` field whose incoming plaintext equals
     what would have been served for ``existing``'s CURRENT value is
-    swapped back for that real value.
+    swapped back for that real value. A field whose stored value is a
+    whole-value secret reference is served as itself, so a reference
+    sent back is kept unchanged; the masks a read served before the
+    reference started being shown still restore the stored reference.
 
     A restored secret goes only where it was stored for: when the model, or a model it sits in,
     names another origin than the stored one (the scheme, host or port of its ``url`` /
@@ -468,6 +500,7 @@ __all__ = [
     "STORAGE_LOAD_CONTEXT",
     "Describeable",
     "Identifiable",
+    "ReferenceAwareSecret",
     "dump_for_storage",
     "preserve_masked_secrets",
     "reading_a_stored_row",

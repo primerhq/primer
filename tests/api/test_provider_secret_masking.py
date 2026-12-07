@@ -11,6 +11,11 @@ of the wired families (LLMProvider's tail-revealing ApiKeySecret,
 Toolset's dict[str, SecretStr] env, ArtifactStorageProvider's plain
 SecretStr) through the real HTTP router + storage layer - the exhaustive
 mask-recognition logic itself is unit-tested in tests/test_common.py.
+
+The reference round trips (task 3) add the other half of the served
+shape: a field whose whole value is exactly one ${secret:NAME} reference
+is served as that text, and a PUT that sends it back unchanged keeps the
+reference in the stored row.
 """
 
 from __future__ import annotations
@@ -193,3 +198,70 @@ async def test_optional_secret_blank_on_put_still_nulls(client, app):
     stored = await _stored(app, CrossEncoderProvider, "ce-mask-1")
     cleared = stored.config.token is None or stored.config.token.get_secret_value() == ""
     assert cleared, "a deliberately blanked optional secret must be cleared, not preserved"
+
+
+# ---------------------------------------------------------------------------
+# Reference round trips (task 3): a served reference is kept as the
+# reference, exactly like a mask keeps a stored literal
+# ---------------------------------------------------------------------------
+
+_REFERENCE = "${secret:OPENAI_KEY}"
+
+
+@pytest.mark.asyncio
+async def test_llm_provider_put_round_trip_keeps_a_reference(client, app):
+    provider = LLMProvider(
+        id="anthropic-ref-1",
+        provider=LLMProviderType.ANTHROPIC,
+        config=AnthropicConfig(api_key=SecretStr(_REFERENCE)),
+        limits=Limits(max_concurrency=4),
+    )
+    r = await client.post("/v1/llm_providers", json=dump_for_storage(provider))
+    assert r.status_code == 201, r.text
+
+    got = await client.get("/v1/llm_providers/anthropic-ref-1")
+    assert got.status_code == 200, got.text
+    fetched = got.json()
+    # A reference is a name, not a value: it is served as itself, unmasked.
+    assert fetched["config"]["api_key"] == _REFERENCE
+
+    put_body = {**fetched, "limits": {**fetched["limits"], "max_concurrency": 8}}
+    put = await client.put("/v1/llm_providers/anthropic-ref-1", json=put_body)
+    assert put.status_code == 200, put.text
+    assert put.json()["config"]["api_key"] == _REFERENCE
+
+    stored = await _stored(app, LLMProvider, "anthropic-ref-1")
+    assert stored.config.api_key.get_secret_value() == _REFERENCE, (
+        "a reference sent back unchanged must stay the reference, not be masked or lost"
+    )
+
+
+@pytest.mark.asyncio
+async def test_toolset_put_round_trip_keeps_a_reference_in_stdio_env(client, app):
+    """The dict[str, SecretStr] shape: a reference value round-trips as itself."""
+    toolset = Toolset(
+        id="ts-ref-1",
+        provider=ToolsetProviderType.MCP,
+        config=McpConfig(
+            transport=TransportType.STDIO,
+            config=StdioConfig(
+                command=["echo"],
+                env={"API_TOKEN": SecretStr(_REFERENCE)},
+            ),
+        ),
+    )
+    r = await client.post("/v1/toolsets", json=dump_for_storage(toolset))
+    assert r.status_code == 201, r.text
+
+    got = await client.get("/v1/toolsets/ts-ref-1")
+    fetched = got.json()
+    assert fetched["config"]["config"]["env"]["API_TOKEN"] == _REFERENCE
+
+    put_body = {**fetched, "description": "renamed"}
+    put = await client.put("/v1/toolsets/ts-ref-1", json=put_body)
+    assert put.status_code == 200, put.text
+
+    stored = await _stored(app, Toolset, "ts-ref-1")
+    assert (
+        stored.config.config.env["API_TOKEN"].get_secret_value() == _REFERENCE
+    ), "a reference in a dict[str, SecretStr] field must survive the round trip"

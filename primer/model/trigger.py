@@ -10,7 +10,7 @@ from typing import Annotated, Any, Literal, get_args
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, SecretStr, ValidationInfo, field_validator, model_serializer
 
 from primer.model.access import Owned
-from primer.model.common import Identifiable, reading_a_stored_row
+from primer.model.common import Identifiable, ReferenceAwareSecret, reading_a_stored_row
 from primer.model.event_matcher import EventMatcher
 from primer.model.principal import PrincipalRef
 from primer.model.work_priority import WorkPriority
@@ -88,7 +88,7 @@ class WebhookTriggerConfig(BaseModel):
     # The service ALWAYS replaces this with a server-minted value before
     # persisting. Stored tokens are always exactly 32 hex chars.
     token: str = Field(default="", max_length=64)
-    hmac_secret: SecretStr | None = None
+    hmac_secret: ReferenceAwareSecret | None = None
     interactive: bool = Field(
         default=False,
         description=(
