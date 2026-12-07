@@ -21,7 +21,13 @@ from primer.session.approvers import ADMIN_ONLY_SPEC
 from primer.storage.migrations import MIGRATIONS
 from primer.storage.migrations.m016_admin_run_gates import M016AdminRunGates
 from primer.storage.sqlite import SqliteStorageProvider
-from primer.toolset.admin_gates import ADMIN_GATES, HOST_CODE_TOOLSET_POLICY, HOST_CODE_TOOLSET_WRITES, INTERNAL_COLLECTIONS_WRITES
+from primer.toolset.admin_gates import (
+    ADMIN_GATES,
+    DIAGNOSTICS_WRITES,
+    HOST_CODE_TOOLSET_POLICY,
+    HOST_CODE_TOOLSET_WRITES,
+    INTERNAL_COLLECTIONS_WRITES,
+)
 
 _REGO = "package primer.tool_approval\ndefault required := false\n"
 
@@ -58,19 +64,21 @@ async def test_an_untouched_install_gets_the_shipped_gate_on_every_admin_tier_wr
     rows = await _rows(sp)
     # The step writes what it shipped: the harness lifecycle rows are stored under the scoped tool name; migration 20
     # strips that prefix. Undoing that move, the row set is the legacy (pre-M4) gate set under the live shipped gates:
-    # M033 carries the three internal-collections writes, not M016.
+    # M033 carries the three internal-collections writes, not M016, and the diagnostics writes (self-repair Task 7)
+    # reach an existing install through the ensure pass, not a migration (below).
     def frozen(toolset_id: str, tool_name: str) -> str:
         return m020._PREFIX + tool_name if toolset_id == "harness" else tool_name
 
-    legacy = {key: shipped for key, shipped in ADMIN_GATES.items() if key not in INTERNAL_COLLECTIONS_WRITES}
+    beyond = set(INTERNAL_COLLECTIONS_WRITES) | set(DIAGNOSTICS_WRITES)
+    legacy = {key: shipped for key, shipped in ADMIN_GATES.items() if key not in beyond}
     expected = {
         default_policy_id(toolset_id, frozen(toolset_id, tool_name)): (
             toolset_id, frozen(toolset_id, tool_name), shipped,
         )
         for (toolset_id, tool_name), shipped in legacy.items()
     }
-    # Beyond M016: the exact three M033 writes.
-    assert set(ADMIN_GATES) - set(legacy) == set(INTERNAL_COLLECTIONS_WRITES)
+    # Beyond M016: the exact M033 writes, plus the ensure-pass diagnostics writes.
+    assert set(ADMIN_GATES) - set(legacy) == set(beyond)
     assert set(rows) - {default_policy_id(t, n) for t, n in _REMOVED_WITH_HARNESSES} == set(expected)
     for policy_id, (toolset_id, tool_name, shipped) in expected.items():
         row = rows[policy_id]
@@ -127,24 +135,48 @@ async def test_a_second_run_writes_nothing(sp):
 def test_the_frozen_table_is_the_live_one_today():
     """The step carries its own copy of the table, the Rego text and the policy ids (a later change to the live code must not change what it did);
     when it shipped it agreed with the live legacy subset - the live table's M4 addition (the three internal-collections
-    writes) is carried by M033, not M016.
+    writes) is carried by M033, and the diagnostics writes (self-repair Task 7) by the ensure pass, not M016.
     """
     from primer.storage.migrations import m016_admin_run_gates as m016
     from primer.storage.migrations import m020_harness_policy_rekey as m020
 
     # Migration 20 re-keys the harness names to the bare tool ids (stripping the prefix m016 stored them under); undoing
     # that move, the step's frozen table is still the live legacy one (the chain m016 + m020 reproduces the live gate set
-    # minus the M033 internal-collections writes).
+    # minus the M033 internal-collections writes and the ensure-pass diagnostics writes).
     def frozen_name(toolset_id: str, tool_name: str) -> str:
         return m020._PREFIX + tool_name if toolset_id == "harness" else tool_name
 
-    legacy = {key: shipped for key, shipped in ADMIN_GATES.items() if key not in INTERNAL_COLLECTIONS_WRITES}
+    beyond = set(INTERNAL_COLLECTIONS_WRITES) | set(DIAGNOSTICS_WRITES)
+    legacy = {key: shipped for key, shipped in ADMIN_GATES.items() if key not in beyond}
     frozen = {(t, n): approval for t, n, approval in m016._GATES}
     live = {(t, frozen_name(t, n)): shipped for (t, n), shipped in legacy.items()}
     assert set(frozen) - _REMOVED_WITH_HARNESSES == set(live)
-    # Beyond M016: the exact three M033 writes.
-    assert set(ADMIN_GATES) - set(legacy) == set(INTERNAL_COLLECTIONS_WRITES)
+    # Beyond M016: the exact M033 writes, plus the ensure-pass diagnostics writes.
+    assert set(ADMIN_GATES) - set(legacy) == set(beyond)
     assert all(frozen[key] == shipped.model_dump(mode="json") for key, shipped in live.items())
     assert m016._HOST_CODE_TOOLSET_POLICY == HOST_CODE_TOOLSET_POLICY
     assert m016._ADMIN_ONLY == ADMIN_ONLY_SPEC
     assert all(m016._policy_id(t, n) == default_policy_id(t, n) for t, n, _ in m016._GATES)
+
+
+async def test_an_upgraded_install_gets_the_diagnostics_rows_from_the_ensure_pass(sp):
+    """The frozen step predates the diagnostics writes and no migration carries them: the ensure pass
+    (``ensure_crud_approval_policies``, a step of ``run_ensure_pass`` on every boot) seeds the missing
+    default-gate rows, so an upgraded install gets the seven rows here, disabled, with the shipped gate
+    and the admin-only approvers, while the rows the migration wrote ride untouched.
+    """
+    from primer.bootstrap.seed import ensure_crud_approval_policies
+
+    await M016AdminRunGates().apply(sp)
+    before = await _rows(sp)
+
+    await ensure_crud_approval_policies(sp)
+
+    rows = await _rows(sp)
+    for toolset_id, tool_name in DIAGNOSTICS_WRITES:
+        row = rows[default_policy_id(toolset_id, tool_name)]
+        assert (row.toolset_id, row.tool_name, row.enabled) == (toolset_id, tool_name, False)
+        assert row.approval == ADMIN_GATES[(toolset_id, tool_name)]
+        assert row.approvers == ApproverSpec.model_validate(ADMIN_ONLY_SPEC), "an admin-tier gate is decided by an admin only"
+    for pid in before:
+        assert rows[pid] == before[pid], "a row the migration wrote rides untouched"
