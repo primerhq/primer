@@ -108,6 +108,27 @@ async def _bootstrap_web_fetch(storage_provider) -> None:
             logger.debug("bootstrap: active web-fetch config created concurrently")
 
 
+async def _bootstrap_self_repair(storage_provider) -> None:
+    """Idempotent: ensure the remote-action preference singleton exists
+    (default ``ask``). Mirrors the web-search singleton bootstrap."""
+    from primer.model.self_repair import (
+        SELF_REPAIR_PREFERENCE_ID,
+        SelfRepairPreference,
+    )
+
+    from primer.model.except_ import ConflictError
+
+    pref_storage = storage_provider.get_storage(SelfRepairPreference)
+    if await pref_storage.get(SELF_REPAIR_PREFERENCE_ID) is None:
+        try:
+            await pref_storage.create(SelfRepairPreference(
+                id=SELF_REPAIR_PREFERENCE_ID,
+            ))
+            logger.info("bootstrap: created self-repair preference (default ask)")
+        except ConflictError:
+            logger.debug("bootstrap: self-repair preference created concurrently")
+
+
 def _build_storage_provider(config: AppConfig) -> "StorageProvider":
     """Construct the storage provider from the AppConfig.
 

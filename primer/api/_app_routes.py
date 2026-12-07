@@ -419,6 +419,11 @@ def _mount_routers(
     app.include_router(
         sso_settings_router, prefix=prefix, dependencies=[Depends(require_admin)],
     )
+    # Self-repair (spec 5.5/5.9) - the remote-action preference, the applied
+    # patches and the status; the platform's own diagnostics and repair
+    # surface => admin only.
+    from primer.api.routers.self_repair import self_repair_router
+    app.include_router(self_repair_router, prefix=prefix, dependencies=admin_dep)
     # Instrumentation endpoints — only mounted when the env var is set.
     # Public to keep the distributed test harness simple; the env var
     # itself is the access gate.

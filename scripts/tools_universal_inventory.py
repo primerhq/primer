@@ -31,9 +31,10 @@ HTTP_METHODS = frozenset({"delete", "get", "head", "options", "patch", "post", "
 # harnesses removal (fifteen routes, eleven paths) after rebasing onto the
 # console-skips surface, plus the two git-collection routes
 # (POST /v1/collections/{collection_id}/sync and .../push) and the eight
-# secrets routes (four paths).
-EXPECTED_OPERATION_COUNT = 385
-EXPECTED_PATH_COUNT = 260
+# secrets routes (four paths) and the five self-repair routes
+# (preference GET/PUT, patches GET, patches/{patch_id}/revert POST, status GET).
+EXPECTED_OPERATION_COUNT = 390
+EXPECTED_PATH_COUNT = 264
 REVIEWED_SURFACE_REVISION = "agent-memory-removed-v1"
 MANIFEST_SCHEMA_VERSION = 1
 BASE_COMMIT = "fb18c24b92bec57131bc5e49959344a4d7d97960"
