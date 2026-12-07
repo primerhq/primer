@@ -29,6 +29,10 @@ def _patch_ddgs(scripted_results):
     return patch("ddgs.DDGS", fake_class), fake_client, fake_class
 
 
+class DDGSException(Exception):
+    """Stand-in for ``ddgs.DDGSException``; the adapter matches by name."""
+
+
 class TestSearch:
     @pytest.mark.asyncio
     async def test_returns_normalised_hits_in_input_order(self) -> None:
@@ -97,6 +101,33 @@ class TestSearch:
                 await backend.search(
                     query="x", count=3, safe_search="moderate"
                 )
+
+    @pytest.mark.asyncio
+    async def test_empty_result_says_what_usually_happened(self) -> None:
+        cm, _, _ = _patch_ddgs(DDGSException("No results found"))
+        with cm:
+            backend = DuckDuckGoAdapter(DuckDuckGoConfig())
+            with pytest.raises(WebSearchUnavailable) as err:
+                await backend.search(query="x", count=3, safe_search="moderate")
+        assert str(err.value) == (
+            "DuckDuckGoAdapter: no search engine returned results for this "
+            "query. Keyless search scrapes public engines, which often "
+            "rate-limit or show a captcha to repeated queries from one "
+            "address; retry later, or add an API-backed provider (Tavily, "
+            "Exa or Firecrawl) in the web search settings."
+        )
+
+    @pytest.mark.asyncio
+    async def test_other_ddg_exception_keeps_the_search_failed_form(self) -> None:
+        cm, _, _ = _patch_ddgs(DDGSException("proxy answered 403"))
+        with cm:
+            backend = DuckDuckGoAdapter(DuckDuckGoConfig())
+            with pytest.raises(
+                WebSearchUnavailable,
+                match="DuckDuckGoAdapter: search failed: DDGSException: "
+                "proxy answered 403",
+            ):
+                await backend.search(query="x", count=3, safe_search="moderate")
 
     @pytest.mark.asyncio
     async def test_handles_legacy_url_snippet_keys(self) -> None:

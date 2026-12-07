@@ -127,10 +127,33 @@ def _to_hit(item: dict[str, Any]) -> SearchHit:
     return SearchHit(title=title, url=url, snippet=snippet)
 
 
+# The ddgs library's empty-result error. Keyless search scrapes public
+# engines, which often answer repeated queries from one address with a
+# rate-limit or a captcha that parses as zero results, so this message
+# names that and the API-backed providers instead of the bare error.
+_NO_RESULTS_MESSAGE = (
+    "DuckDuckGoAdapter: no search engine returned results for this query. "
+    "Keyless search scrapes public engines, which often rate-limit or show "
+    "a captcha to repeated queries from one address; retry later, or add "
+    "an API-backed provider (Tavily, Exa or Firecrawl) in the web search "
+    "settings."
+)
+
+
 def _classify_ddg_exception(exc: BaseException) -> WebSearchUnavailable:
-    """Translate ``ddgs`` errors into the framework's typed exception."""
+    """Translate ``ddgs`` errors into the framework's typed exception.
+
+    Matched by class name and text, without importing ``ddgs`` (the
+    module imports it lazily on purpose).
+    """
+    message = (
+        _NO_RESULTS_MESSAGE
+        if type(exc).__name__ == "DDGSException"
+        and str(exc).startswith("No results found")
+        else f"DuckDuckGoAdapter: search failed: {type(exc).__name__}: {exc}"
+    )
     return WebSearchUnavailable(
-        f"DuckDuckGoAdapter: search failed: {type(exc).__name__}: {exc}",
+        message,
         cause=exc if isinstance(exc, Exception) else None,
     )
 
