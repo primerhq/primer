@@ -132,6 +132,23 @@ The instrumentation plumbing lives in `primer/observability/`:
   raw `exc_info` and ships it as a log record, past the credential filter below
   (ticket 01a12171-2d5a). The existing `_JsonFormatter` (`primer/common/log.py`) emits any non-reserved
   record attribute as a top-level JSON field, so the IDs appear automatically.
+- `log_buffer` (`primer/observability/log_buffer.py`): the in-memory log ring
+  buffer the self-repair tools read the process's recent logs from.
+  `LogBuffer` is a `logging.Handler` over a locked deque, installed on the
+  root logger by `configure_logging` with the `SessionIdFilter` that stamps
+  `record.session_id` from the turn runner's `current_session_id` context
+  when a record has none. Every stored record is a redacted and capped dict
+  (8,192 characters per stored string) carrying the correlation fields
+  already on the record.
+- `span_buffer` (`primer/observability/span_buffer.py`): the in-memory span
+  ring buffer for the same tools. `SpanBuffer` is an OTel `SpanExporter` kept
+  behind a `SimpleSpanProcessor` and wrapped in the existing
+  `RedactingSpanExporter`, added by `tracing.setup` beside any OTLP exporter,
+  so every finished span crosses the redaction once and is appended to a
+  bounded deque whether or not OTLP is configured. Both buffers are
+  process-wide singletons sized from `config.self_repair` (5,000 records and
+  2,000 spans by default) and dropped on process exit; see
+  [self-repair](../subsystems/self-repair.md).
 - Spans carry none of the credential shapes below out of the process (ticket 01a12171-2d5a). The spans Primer
   opens itself go through `tracing.span` (section 5). The AUTO-instrumentors' spans do not: the httpx client span keeps the whole request URL in
   `http.url` (a Telegram call is `/bot<id>:<secret>/getMe`, a provider call may carry `?key=`), and with header capture on
@@ -595,6 +612,13 @@ Specifics:
   `claim_active_count` is a database snapshot, not an inc/dec in the engines, because an
   expired lease that another worker re-claims never gets a dec. In-memory engines skip
   the sampler because the gauges would always be zero outside tests.
+
+The self-repair buffers run from the same entry points without an
+observability switch of their own: `configure_logging` installs the log
+buffer handler on the root logger (both CLI entry points call it before
+`uvicorn.run`), and `tracing.setup` adds the span buffer beside any OTLP
+exporter. Their sizes come from `config.self_repair`, not
+`ObservabilityConfig`; see [self-repair](../subsystems/self-repair.md).
 
 The turn-log writers reach their data sinks through their own wiring.
 `WorkerPool._run_engine_session` (`primer/worker/pool.py`) builds a
