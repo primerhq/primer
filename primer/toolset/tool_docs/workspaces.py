@@ -356,6 +356,16 @@ DOCS: dict[str, ToolDoc] = {
                 returns="the created session, e.g. {id, status: \"running\"}",
             ),
             ToolExample(
+                args={
+                    "workspace_id": "ws-1",
+                    "binding": {"kind": "agent", "agent_id": "primer"},
+                    "base_runbook": "runbooks/plan-a-large-task",
+                    "initial_instructions": "Plan the release cut.",
+                    "auto_start": True,
+                },
+                returns="the created session, seeded with the runbook page stored at the head of its base prompt and recorded as its base_runbook",
+            ),
+            ToolExample(
                 args={"workspace_id": "ws-1", "binding": {"kind": "agent"}},
                 returns="error validation-error: a binding of kind agent needs its agent_id",
             ),

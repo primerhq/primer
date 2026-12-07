@@ -116,6 +116,20 @@ class SessionCreateBody(SessionPriorityRequest):
             "written again (there is no update or patch session route)."
         ),
     )
+    base_runbook: str | None = Field(
+        default=None,
+        description=(
+            "Optional system runbook to seed the session with: the slug "
+            "path of a page under runbooks/ in the platform wiki (for "
+            "example runbooks/plan-a-large-task). The server reads the "
+            "page and stores its text verbatim at the head of the session "
+            "base prompt, ahead of a base_prompt given alongside it, and "
+            "records the page with the wiki content hash on the row. The "
+            "text is written once here and never changed again. Only "
+            "runbooks/ paths may be named (any other path is a 422); a "
+            "page that is missing is a 404."
+        ),
+    )
     parent_session_id: str | None = None
     auto_start: bool = False
     autonomous: bool | None = Field(
@@ -227,6 +241,7 @@ async def create_session(
         binding=binding,
         initial_instructions=body.initial_instructions,
         base_prompt=body.base_prompt,
+        base_runbook=body.base_runbook,
         graph_input=body.graph_input,
         auto_start=body.auto_start,
         metadata=body.metadata,

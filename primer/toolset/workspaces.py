@@ -426,6 +426,19 @@ class _CreateSessionArgs(SessionPriorityRequest):
             "written again (no steer, restart or update touches it)."
         ),
     )
+    base_runbook: str | None = Field(
+        default=None,
+        description=(
+            "Optional system runbook to seed the session with: the slug "
+            "path of a page under runbooks/ in the platform wiki (for "
+            "example runbooks/plan-a-large-task). The server copies the "
+            "page text verbatim into the session base prompt, ahead of a "
+            "base_prompt given alongside it, and records the page with the "
+            "wiki content hash on the row. Set once here and never written "
+            "again. Only runbooks/ paths may be named (any other path is "
+            "refused); a page that is missing is a not-found."
+        ),
+    )
     auto_start: bool = True
     autonomous: bool | None = None
     graph_input: Any | None = None
@@ -1991,6 +2004,7 @@ def build_workspaces_toolset(
                 binding=args.binding,
                 initial_instructions=args.initial_instructions,
                 base_prompt=args.base_prompt,
+                base_runbook=args.base_runbook,
                 graph_input=args.graph_input,
                 auto_start=args.auto_start,
                 metadata=args.metadata,

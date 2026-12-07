@@ -43,11 +43,13 @@ from primer.model.workspace_session import (
 )
 from primer.model.workspace_session import (
     AgentSessionBinding,
+    BaseRunbookRef,
     GraphSessionBinding,
     SessionBinding,
     SessionStatus,
     WorkspaceSession,
 )
+from primer.session.runbook_seed import resolve_base_runbook
 
 
 if TYPE_CHECKING:
@@ -151,6 +153,7 @@ async def start_workspace_session(
     binding: SessionBinding,
     initial_instructions: str | None,
     base_prompt: str | None = None,
+    base_runbook: str | None = None,
     graph_input: Any | None,
     auto_start: bool,
     metadata: dict | None,
@@ -268,6 +271,23 @@ async def start_workspace_session(
             # initial_instructions-as-JSON fallback path).
             graph_input = resolved_input
 
+    # A seed runbook (base_runbook) is read here, before the sid and the
+    # on-disk slot exist: a 422 or a 404 must not leave a slot behind. The
+    # page's stored text becomes the session's base prompt, ahead of the
+    # caller's own base_prompt when one is given (one blank line between),
+    # and the row records the page with the wiki hash it was read from.
+    base_runbook_ref: BaseRunbookRef | None = None
+    if base_runbook is not None:
+        runbook_text, base_runbook_ref = await resolve_base_runbook(
+            deps.storage_provider, base_runbook,
+        )
+        if base_prompt is None:
+            base_prompt = runbook_text
+        else:
+            # One blank line between the page text (stored with a trailing
+            # newline) and the caller's prompt, never two.
+            base_prompt = runbook_text.rstrip("\n") + "\n\n" + base_prompt
+
     # Pre-generate the sid so we can allocate the on-disk slot BEFORE
     # the factory's auto_start path makes the row claimable. Spec §12.5
     # (Plan §3.2): persist + auto-start + claim registration live in
@@ -332,6 +352,7 @@ async def start_workspace_session(
             binding=binding,
             initial_instructions=initial_instructions,
             base_prompt=base_prompt,
+            base_runbook=base_runbook_ref,
             graph_input=graph_input,
             auto_start=auto_start,
             metadata={**(metadata or {}), **(system_metadata or {})},
@@ -503,6 +524,7 @@ async def create_session(
     binding: SessionBinding,
     initial_instructions: str | None,
     base_prompt: str | None = None,
+    base_runbook: BaseRunbookRef | None = None,
     graph_input: Any | None,
     auto_start: bool,
     metadata: dict | None,
@@ -558,6 +580,11 @@ async def create_session(
     to the row exactly once, here, and never again - every other session
     writer is field-scoped or a read, so the create is the only write and
     the field is immutable by construction.
+
+    ``base_runbook``: the reference to the system runbook the page text
+    was read from (``start_workspace_session`` resolves it); the create
+    writes it to the row the same once-only way, and it stays with the
+    stored text for the row's life, after the page has moved on.
     """
     # Config guard: an auto_start session that has no ClaimEngine to register
     # with flips to RUNNING but is NEVER claimed by any worker -- it hangs in
@@ -601,6 +628,7 @@ async def create_session(
         parent_session_id=parent_session_id,
         initial_instructions=initial_instructions,
         base_prompt=base_prompt,
+        base_runbook=base_runbook,
         metadata=md,
         autonomous=autonomous,
         initiated_by=initiated_by,

@@ -580,6 +580,36 @@ def _require_aware_utc(value: datetime, name: str) -> None:
         raise ValueError(f"{name} must be timezone-aware UTC")
 
 
+class BaseRunbookRef(BaseModel):
+    """The system runbook a session was seeded with, named at create.
+
+    The create's ``base_runbook`` argument names a page under ``runbooks/``
+    in the system wiki, and the server copies its stored text verbatim into
+    the row's ``base_prompt``. The row keeps the page name and the content
+    hash of the wiki build that held it, so a reader can tell which page
+    the stored text came from and whether the wiki has moved on since
+    (a renamed or removed page changes nothing on the row). Set once at
+    create and never written again, like ``base_prompt``.
+    """
+
+    path: str = Field(
+        ...,
+        min_length=1,
+        description=(
+            "The runbook page named at create, as stored in the system "
+            "wiki (runbooks/plan-a-large-task)."
+        ),
+    )
+    wiki_content_hash: str | None = Field(
+        default=None,
+        description=(
+            "The content hash of the wiki build that held the page when "
+            "its text was read (the stamp's content_hash); None on a "
+            "create before any build had written a stamp."
+        ),
+    )
+
+
 class WorkspaceSession(Identifiable):
     """Persisted session row - scheduler's source of truth.
 
@@ -633,6 +663,18 @@ class WorkspaceSession(Identifiable):
             "the executor from it. Deliberately NOT a storage-only field: "
             "like initial_instructions it rides every session read to "
             "persons with READ. None on rows older than the field."
+        ),
+    )
+    base_runbook: BaseRunbookRef | None = Field(
+        default=None,
+        description=(
+            "The system runbook the session was seeded with, if the create "
+            "named one (base_runbook): the page and the wiki content hash "
+            "that held it when its text was copied into base_prompt. Set "
+            "once at create and never written again (no route, patch site, "
+            "steer or restart writes it). Deliberately NOT a storage-only "
+            "field: like base_prompt it rides every session read to persons "
+            "with READ. None on rows created without a runbook."
         ),
     )
     metadata: dict[str, Any] = Field(default_factory=dict)
