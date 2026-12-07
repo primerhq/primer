@@ -248,12 +248,12 @@ class PatchStore:
         if not self._root.is_dir():
             raise PatchRefused(f"package root {self._root} does not exist")
         targets: list[tuple[str, Path]] = []
-        seen: set[str] = set()
+        seen: set[Path] = set()
         for raw in _diff_paths(diff):
             rel, resolved = _resolve_inside(self._root, raw)
-            if rel in seen:
+            if resolved in seen:
                 continue
-            seen.add(rel)
+            seen.add(resolved)
             targets.append((rel, resolved))
         if not targets:
             raise PatchRefused("diff has no file headers, so there is nothing to apply")
