@@ -83,9 +83,11 @@ and graph turn-log and message tools.
   (`installation_facts`, the `data_dir` rule, `copy_installation`, the
   installed-code copy into a sandbox clone), `patches.py` (`PatchStore`:
   `apply`, `revert`, `list`, `mark_stale`, and the containment, writability
-  and verification checks), `restart.py` (`request_restart`, `last_restart`,
-  the journal), `github.py` (`github_status`, `open_pull_request`,
-  `open_issue`, `issue_link`).
+  and verification checks), `restart.py` (`request_restart`,
+  `last_restart`, `install_restart_signal_handler`, the journal; the two
+  server entry points, `primer/cli.py` and `primer/api/__main__.py`, install
+  the handler before `uvicorn.run`), `github.py` (`github_status`,
+  `open_pull_request`, `open_issue`, `issue_link`).
 - `primer/observability/log_buffer.py` and `primer/observability/span_buffer.py`
   - the two in-memory ring buffers (also documented in
   [observability](../architecture/observability.md)), the
@@ -191,16 +193,20 @@ originals when every file still holds the patched bytes (the sha256
 contract), removes a file the patch created (and the directories the patch
 created for it, up to the package root), and marks the record `reverted`.
 
-**Restart.** `request_restart(reason)` returns the ticket before any signal
-is sent, appends the journal line, and sends the process itself `SIGTERM`
-after a short delay; the server's own graceful shutdown path (stop taking new
-work, let in-flight calls finish up to the bound, run the lifespan shutdown)
-then completes, and the `atexit` hook re-executes the same interpreter and
-arguments with `os.execv`, so the PID and the container stay and sessions
-resume through the existing leases. A plain shutdown (an operator stop, a
-crash that still lets the interpreter exit) leaves the flag unset and the
-process ends. A request while one is pending returns the pending ticket and
-appends no second line.
+**Restart.** The two server entry points install
+`install_restart_signal_handler` before `uvicorn.run`, and
+`request_restart(reason)` returns the ticket before any signal is sent,
+appends the journal line, and sends the process itself `SIGTERM` after a
+short delay. The server's own graceful shutdown path (stop taking new work,
+let in-flight calls finish up to the bound, run the lifespan shutdown) then
+completes, uvicorn restores the handler it saved at serve start and
+re-raises the captured signal, and that handler re-executes the same
+interpreter and arguments with `os.execv`, so the PID and the container stay
+and sessions resume through the existing leases; the `atexit` hook re-execs
+the same way and stays the fallback for the exit paths that never go through
+the signal. A plain shutdown (an operator stop, a crash that still lets the
+interpreter exit) leaves the flag unset and the process ends. A request
+while one is pending returns the pending ticket and appends no second line.
 
 **Upgrade.** At boot, a patch whose recorded version differs from the
 running version is marked `stale` (listed as history, never reapplied as if
