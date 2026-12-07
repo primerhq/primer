@@ -9,6 +9,7 @@ import uvicorn
 from primer.api.app import create_app
 from primer.api.config import UVICORN_GRACEFUL_SHUTDOWN_SECONDS, AppConfig
 from primer.common.log import configure_logging
+from primer.diagnostics.restart import install_restart_signal_handler
 
 
 def main() -> None:
@@ -23,6 +24,7 @@ def main() -> None:
         log_buffer_records=config.self_repair.log_buffer_records,
     )
     app = create_app(config)
+    install_restart_signal_handler()
     uvicorn.run(
         app,
         host=config.host,

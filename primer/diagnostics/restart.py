@@ -24,6 +24,8 @@ import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from types import FrameType
+from typing import Any
 
 _JOURNAL_DIR_NAME = "self-repair"
 _JOURNAL_FILE_NAME = "restarts.jsonl"
@@ -34,6 +36,8 @@ _last: RestartTicket | None = None
 _reexec_on_exit = False
 _timer: threading.Timer | None = None
 _atexit_registered = False
+_sigterm_installed = False
+_previous_sigterm_handler: Any = None
 
 
 @dataclass(frozen=True)
@@ -83,6 +87,44 @@ def last_restart() -> RestartTicket | None:
     """The most recently requested restart, or None when none has been requested."""
     with _lock:
         return _last
+
+
+def install_restart_signal_handler() -> None:
+    """Install the SIGTERM handler that re-execs a requested restart.
+
+    Call on the main thread before uvicorn installs its own handlers:
+    uvicorn saves the current handler as its original, restores it after the
+    graceful shutdown, and re-raises the captured signal, so the re-exec is
+    delivered through this handler. While no restart is pending the handler
+    hands off to the previous one when it is callable, or restores SIG_DFL
+    and re-raises, so a plain SIGTERM still terminates exactly as before.
+    Idempotent; a no-op off the main thread, where handlers cannot be set.
+    """
+    global _sigterm_installed, _previous_sigterm_handler
+    if threading.current_thread() is not threading.main_thread():
+        return
+    with _lock:
+        if _sigterm_installed:
+            return
+        _previous_sigterm_handler = signal.getsignal(signal.SIGTERM)
+        signal.signal(signal.SIGTERM, _on_sigterm)
+        _sigterm_installed = True
+
+
+def _on_sigterm(signum: int, frame: FrameType | None) -> None:
+    """Re-exec a requested restart; otherwise behave like the previous handler.
+
+    ``_reexec_if_requested`` replaces the process image (os.execv) when a
+    restart was requested, so the hand-off below only runs for a plain
+    SIGTERM with no restart pending.
+    """
+    _reexec_if_requested()
+    previous = _previous_sigterm_handler
+    if callable(previous):
+        previous(signum, frame)
+        return
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    signal.raise_signal(signum)
 
 
 def _data_dir() -> Path:
@@ -135,6 +177,7 @@ def _reexec_if_requested() -> None:
 def _reset_for_test() -> None:
     """Clear the module state and cancel a pending timer (test isolation)."""
     global _pending, _last, _reexec_on_exit, _timer, _atexit_registered
+    global _sigterm_installed, _previous_sigterm_handler
     with _lock:
         if _timer is not None:
             _timer.cancel()
@@ -143,3 +186,10 @@ def _reset_for_test() -> None:
         _reexec_on_exit = False
         _timer = None
         _atexit_registered = False
+        _sigterm_installed = False
+        if (
+            threading.current_thread() is threading.main_thread()
+            and _previous_sigterm_handler is not None
+        ):
+            signal.signal(signal.SIGTERM, _previous_sigterm_handler)
+            _previous_sigterm_handler = None
