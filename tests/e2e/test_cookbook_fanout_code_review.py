@@ -4,7 +4,7 @@ A graph fans the same code out to two scripted reviewer agents (bugs, style)
 via a ``fan_out`` (tee) node, then a ``fan_in`` aggregator concatenates both
 findings into a single report.
 
-Recipe: primerhq.github.io/docs_source/cookbook/fanout-code-review.md
+Recipe (removed from the site in 1.0): primerhq/primerhq.github.io@495824f, docs_source/cookbook/fanout-code-review.md
 
 Asserts (the recipe's verified outcome):
   * the graph ends ``completed``,

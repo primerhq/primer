@@ -5,7 +5,7 @@ internal semantic search (``search__search_tools`` over the ``_internal_*``
 catalogue), then calls ``system__create_agent`` once to register a new agent
 wired to the tool it found -- no hand-assembly.
 
-Recipe: primerhq.github.io/docs_source/cookbook/meta-agent-builder.md
+Recipe (removed from the site in 1.0): primerhq/primerhq.github.io@495824f, docs_source/cookbook/meta-agent-builder.md
 
 Asserts (the recipe's verified outcome):
   * the meta-agent calls ``search_tools`` and the discovery returns real hits

@@ -12,8 +12,9 @@ Closes #
 - [ ] Tests added or updated for the changed behavior
 - [ ] Narrowed unit sweep passes locally
 - [ ] Docs updated, or explicitly N/A. **User-facing docs live in the
-      separate `primerhq/primerhq.github.io` repo** (`docs_source/`), not in
-      this one; dev docs are under `docs/dev/`. Doc hygiene passes
+      separate `primerhq/primerhq.github.io` repo** (under `src/content/docs/`),
+      the agent-facing wiki lives in `primerhq/primer-wiki`, and the dev docs
+      are under `docs/dev/`, not in this one. Doc hygiene passes
 - [ ] No em-dash characters introduced
 - [ ] No secrets, tokens, or internal-only references added
 

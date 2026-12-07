@@ -8,7 +8,7 @@ a subgraph target. A ``fan_in`` rolls the regions up and the ``end`` node weaves
 every child's output into one onboarding summary. The coordinator runs the whole
 assembly inside its own session via ``workspace_ext__invoke_graph``.
 
-Recipe: primerhq.github.io/docs_source/cookbook/onboarding-assembly.md
+Recipe (removed from the site in 1.0): primerhq/primerhq.github.io@495824f, docs_source/cookbook/onboarding-assembly.md
 
 This is the HIGH-RISK composition recipe: it exercises the TWO distinct subgraph
 code paths (the ``kind: graph`` NODE path in ``primer/graph/base.py``'s

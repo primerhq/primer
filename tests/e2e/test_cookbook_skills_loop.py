@@ -4,7 +4,7 @@ A background skill-evaluator agent watches a results file, grades it against a
 skill stored in a collection, rewrites that skill, and goes back to watching --
 a loop that improves the skill over time with no human in the loop.
 
-Recipe: primerhq.github.io/docs_source/cookbook/self-improving-skill.md
+Recipe (removed from the site in 1.0): primerhq/primerhq.github.io@495824f, docs_source/cookbook/self-improving-skill.md
 
 Asserts (the recipe's verified outcome):
   * the agent's first turn calls ``watch_files`` and the session PARKS at zero

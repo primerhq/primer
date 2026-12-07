@@ -12,7 +12,7 @@ passed under was being ignored, so the third collection here was a duplicate of
 the second and its diversification assertions were reading plain rerank output.
 Covered here now: the two ranking modes that exist.
 
-Recipe: primerhq.github.io/docs_source/cookbook/policy-desk.md
+Recipe (removed from the site in 1.0): primerhq/primerhq.github.io@495824f, docs_source/cookbook/policy-desk.md
 
 The corpus is designed so a phrasing-sensitive deadline question
 ("what is the deadline to notify the regulator of a breach?") makes the three

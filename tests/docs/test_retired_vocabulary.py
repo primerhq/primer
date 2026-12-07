@@ -132,6 +132,7 @@ _CHAT_OK = re.compile(
     r"|chat Part-union"
     r"|claim fields were removed"          # the straight-cutover note
     r"|Plain chat and the"          # the README transition banner
+    r"|outlives a chat"            # the 1.0 pillar name (docs revamp spec 3)
     r"|messaging platform"
 )
 

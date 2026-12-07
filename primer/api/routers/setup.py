@@ -56,7 +56,7 @@ setup_router = APIRouter(prefix="/setup", tags=["setup"])
 
 @setup_router.post(
     "/seed",
-    summary="Run the S5 ensure pass now",
+    summary="Ensure the seeded defaults now",
     responses=common_responses(500),
 )
 @route_tool(scoped_id="setup__seed_now")

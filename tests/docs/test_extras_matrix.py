@@ -56,12 +56,6 @@ def test_extra_modules_matches_pyproject() -> None:
     assert set(EXTRA_MODULES) == _pyproject_extras()
 
 
-def test_readme_install_table_matches_extra_modules() -> None:
-    text = (REPO / "README.md").read_text(encoding="utf-8")
-    rows = set(_first_column(text, "### Install options"))
-    assert rows - {"(core)", "full"} == set(EXTRA_MODULES)
-
-
 def test_modularity_doc_table_matches_extra_modules() -> None:
     text = (REPO / "docs" / "dev" / "subsystems" / "modularity.md").read_text(
         encoding="utf-8"

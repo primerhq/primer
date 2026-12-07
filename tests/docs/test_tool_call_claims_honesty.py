@@ -70,7 +70,7 @@ def test_flag_default_and_schema_description_keep_the_capability_guardrails() ->
     human_schema = WorkerConfig.model_json_schema()["properties"]["task_gate_human_decisions_enabled"]
     assert human_field.default is False
     assert human_schema["default"] is False
-    assert "not available before P3" in (human_field.description or "")
+    assert "not available yet" in (human_field.description or "")
 
 
 def test_s0_docs_and_code_disable_human_task_gate_surfaces() -> None:

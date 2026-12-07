@@ -7,7 +7,7 @@ the conversation runs under the specialist, and the history it inherits is
 the SAME history, because a handoff is a binding switch on one session
 rather than a new conversation.
 
-Recipe: primerhq.github.io/docs_source/cookbook/tiered-help-desk.md
+Recipe (removed from the site in 1.0): primerhq/primerhq.github.io@495824f, docs_source/cookbook/tiered-help-desk.md
 
 This module replaces the chat-driven original, which drove the recipe over
 ``WS /v1/chats/{id}/ws`` and pinned four chat mechanics. Three of those have

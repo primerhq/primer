@@ -19,7 +19,7 @@ Guards the SESSION-HITL loop a DevOps "Release Conductor" agent relies on:
      ``ToolApprovalRecord{decision:"rejected"}`` is written (the denial audit
      trail).
 
-Recipe: primerhq.github.io/docs_source/cookbook/release-conductor.md
+Recipe (removed from the site in 1.0): primerhq/primerhq.github.io@495824f, docs_source/cookbook/release-conductor.md
 
 The "irreversible deploy" tool is the built-in ``workspaces__write_workspace_file``
 (it executes for real on approve and is re-dispatchable through the approval
