@@ -8,6 +8,10 @@
 // case the mask the list served rides back and the stored value is kept. The
 // share button opens the console's share dialog over the access sub-resource.
 //
+// In edit mode the form also lists the rows that reference the secret (the
+// server's own person-scoped read: a row the caller may not see is not
+// listed), so a value change or a delete names what it would break.
+//
 // The component name and its window export are PINNED: the Platform page's
 // modal host (nv-platform.jsx) mounts window.SEC_SecretModal.
 // ============================================================================
@@ -15,6 +19,51 @@
 // The model's name rule (primer/model/secret.py): a letter or underscore,
 // then up to 63 more letters, digits or underscores.
 const SEC_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+
+// The rows that reference the secret (spec 5.6): the server answers the
+// section-2 rows whose credential field names it, scoped to the rows the
+// caller may see (an invisible row is not listed). A failed read says so and
+// offers a retry; an empty list is the normal state of a fresh secret.
+function SEC_References({ id, name }) {
+  const { useResource, apiFetch } = window.primerApi;
+  const refs = useResource(
+    "secrets:references:" + id,
+    (signal) => apiFetch("GET", "/secrets/" + encodeURIComponent(id) + "/references", null, { signal }),
+    { pollMs: null },
+  );
+  var loading = !!refs.loading && !refs.data;
+  var error = !!refs.error && !refs.data;
+  var rows = refs.data || [];
+  return (
+    <div className="col" style={{ gap: 4 }}>
+      <span className="pk-section-title">Used by</span>
+      {loading ? (
+        <div className="muted text-sm" role="status" data-testid="sec-refs-loading">Loading the rows that use it…</div>
+      ) : null}
+      {error ? (
+        <div className="row" style={{ gap: 8, alignItems: "center" }} data-testid="sec-refs-error">
+          <span className="field-help">Could not load the rows that use it</span>
+          <Btn size="sm" kind="ghost" data-testid="sec-refs-retry" onClick={refs.refetch}>Try again</Btn>
+        </div>
+      ) : null}
+      {!loading && !error && rows.length === 0 ? (
+        <div className="field-help" data-testid="sec-refs-empty">Nothing references this secret yet.</div>
+      ) : null}
+      {!loading && !error && rows.length > 0 ? (
+        <div className="col" style={{ gap: 2 }} data-testid="sec-refs-list">
+          {rows.map(function (u) {
+            return (
+              <div key={u.kind + ":" + u.id + ":" + u.field} className="muted text-sm mono"
+                data-testid={"sec-ref-" + u.kind}>
+                {u.kind} · {u.field}
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 function SEC_SecretModal({ row, onClose, onSaved }) {
   var isEdit = !!row;
@@ -127,6 +176,7 @@ function SEC_SecretModal({ row, onClose, onSaved }) {
           {isEdit && row.last_used_at ? (
             <div className="muted text-sm">Last used {row.last_used_at}</div>
           ) : null}
+          {isEdit ? <SEC_References id={row.id} name={row.name} /> : null}
           {error ? <Banner kind="error" title="Save failed" detail={error} /> : null}
           <div className="row" style={{ justifyContent: isEdit ? "space-between" : "flex-end", gap: 6 }}>
             {isEdit ? (

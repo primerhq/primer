@@ -588,8 +588,10 @@ function WorkspaceProviderCreateModal({ onClose, pushToast, existing = null, onC
           <WS_FieldRow label="tls_cert" hint="optional · PEM client cert for mTLS">
             <textarea className="input mono" value={form.c_remote_tls_cert} onChange={(e) => update("c_remote_tls_cert", e.target.value)} rows={3} placeholder="-----BEGIN CERTIFICATE-----" style={{ width: "100%" }} />
           </WS_FieldRow>
-          <WS_FieldRow label="tls_key" hint="optional · PEM client key for mTLS (secret)">
-            <textarea className="input mono" value={form.c_remote_tls_key} onChange={(e) => update("c_remote_tls_key", e.target.value)} rows={3} placeholder="-----BEGIN PRIVATE KEY-----" style={{ width: "100%" }} />
+          <WS_FieldRow label="tls_key" hint="optional · PEM client key for mTLS (secret)" err={fieldErrors.c_remote_tls_key}>
+            <window.SR_SecretValue testid="ws-provider-tls-key" ariaLabel="tls key" textarea rows={3}
+              value={form.c_remote_tls_key} placeholder="-----BEGIN PRIVATE KEY-----"
+              onChange={(v) => update("c_remote_tls_key", v)} />
           </WS_FieldRow>
         </>)}
         <WS_Section label="Reachability" />
@@ -647,7 +649,8 @@ function WorkspaceProviderCreateModal({ onClose, pushToast, existing = null, onC
             <textarea className="input mono" value={form.k_sat_ca_data} onChange={(e) => update("k_sat_ca_data", e.target.value)} rows={3} placeholder="-----BEGIN CERTIFICATE-----" style={{ width: "100%" }} />
           </WS_FieldRow>
           <WS_FieldRow label="token" err={fieldErrors.k_sat_token} hint="bearer token (secret)">
-            <input className="input mono" type="password" value={form.k_sat_token} onChange={(e) => update("k_sat_token", e.target.value)} style={{ width: "100%" }} />
+            <window.SR_SecretValue testid="ws-provider-sat-token" ariaLabel="bearer token"
+              value={form.k_sat_token} onChange={(v) => update("k_sat_token", v)} />
           </WS_FieldRow>
           <WS_FieldRow label="namespace" hint="namespace claimed by the token (informational)">
             <input className="input mono" value={form.k_sat_namespace} onChange={(e) => update("k_sat_namespace", e.target.value)} style={{ width: "100%" }} />

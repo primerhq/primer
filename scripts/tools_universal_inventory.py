@@ -35,9 +35,11 @@ HTTP_METHODS = frozenset({"delete", "get", "head", "options", "patch", "post", "
 # (preference GET/PUT, patches GET, patches/{patch_id}/revert POST, status GET),
 # whose three agent-reachable operations were curated onto the diagnostics
 # toolset and whose patches list and status became console-only skips
-# (plan Task 7).
-EXPECTED_OPERATION_COUNT = 390
-EXPECTED_PATH_COUNT = 264
+# (plan Task 7), plus the per-secret references read
+# (GET /v1/secrets/{secret_id}/references), a console-only skip
+# (secret references, Task 5).
+EXPECTED_OPERATION_COUNT = 391
+EXPECTED_PATH_COUNT = 265
 REVIEWED_SURFACE_REVISION = "agent-memory-removed-v1"
 MANIFEST_SCHEMA_VERSION = 1
 BASE_COMMIT = "fb18c24b92bec57131bc5e49959344a4d7d97960"
@@ -68,6 +70,9 @@ CONSOLE_ONLY_PATHS = frozenset(
         ("GET", "/v1/workspaces/{workspace_id}/commit/{sha}"),
         ("GET", "/v1/self_repair/patches"),
         ("GET", "/v1/self_repair/status"),
+        # The Secrets page's per-secret "rows that reference it" list (secret references,
+        # Task 5): a browser read with no agent surface, so it is skipped.
+        ("GET", "/v1/secrets/{secret_id}/references"),
     }
 )
 

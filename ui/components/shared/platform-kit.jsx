@@ -555,10 +555,20 @@ function PK_RowTable(props) {
                   </select>
                 );
               }
-              var type = c.input === "secret" ? "password" : c.input === "number" ? "number" : "text";
+              if (c.input === "secret") {
+                // A credential cell: a literal value or a whole-value
+                // ${secret:NAME} (the chip), with the picker (secret
+                // references, Task 5).
+                return (
+                  <window.SR_SecretValue key={c.key} testid={testid} ariaLabel={name} value={value}
+                    disabled={readOnly || undefined}
+                    onChange={function (next) { edit(i, c.key, next); }} />
+                );
+              }
+              var type = c.input === "number" ? "number" : "text";
               return (
                 <input key={c.key} className="pk-rowtable-input" data-testid={testid} aria-label={name} type={type}
-                  autoComplete={c.input === "secret" ? "off" : undefined} value={value} onChange={onChange} readOnly={readOnly || undefined} />
+                  value={value} onChange={onChange} readOnly={readOnly || undefined} />
               );
             })}
             {readOnly ? <span /> : (

@@ -73,6 +73,9 @@ scrubbed before it is reported.
 - `primer/secret/` - the subsystem: `checks.py` (the name-uniqueness check),
   `placeholders.py` (the placeholder grammar, resolution, and the redaction
   helpers), `registry.py` (the process-wide registry of resolved values),
+  `usage.py` (`rows_referencing`, the shared scan of every row kind's
+  `SecretStr` credential fields for the placeholder; the per-secret
+  "rows that reference it" read and the invalidation caller both call it),
   `provider.py`-level pieces via `store.py` and `env.py` (the two
   `SecretProvider` backends), `factory.py` (the discriminated-config
   factory), `__init__.py` (exports).
@@ -80,9 +83,12 @@ scrubbed before it is reported.
   (`SecretBox.from_key_material`), `encrypt`, and `is_sealed`, the marker
   that a value is already ciphertext.
 - `primer/api/routers/secrets.py` - `make_secret_router` (the six CRUD
-  routes with the pre-write hooks and the curated tool declarations) and
-  `make_secret_access_router` (the stock access sub-resource), mounted in
-  `primer/api/_app_routes.py` with the access router before the CRUD router.
+  routes with the pre-write hooks and the curated tool declarations),
+  `make_secret_access_router` (the stock access sub-resource) and
+  `make_secret_references_router` (the per-secret "rows that reference it"
+  read, a console-only skip in the route-tool inventory), mounted in
+  `primer/api/_app_routes.py` with both sub-resource routers before the
+  CRUD router.
 - `primer/api/_app_lifespan.py` and `primer/api/app.py` - the app's
   `state.secret_box`, built from the configured key material at startup and
   passed to the system toolset and the store provider.
@@ -154,8 +160,13 @@ key of its own.
 ## 8. Public surfaces
 
 - **REST** (`/v1/secrets`): the six CRUD routes (`POST`, `GET` list, `GET`
-  by id, `PUT`, `DELETE`, `POST /find`) plus `PUT /v1/secrets/{id}/access`.
-  A create/update body takes the `value` in plaintext; every response serves
+  by id, `PUT`, `DELETE`, `POST /find`) plus `PUT /v1/secrets/{id}/access`
+  and `GET /v1/secrets/{id}/references`, the rows - across every row kind
+  that can carry a reference - whose credential field names the secret,
+  scoped to the rows the caller may see (an invisible secret answers a 404
+  like a missing one). The references read is a console-only route (no
+  agent surface); it serves the list the Secrets page draws. A create/update
+  body takes the `value` in plaintext; every response serves
   `"***"` and the fingerprint. Name conflict is a 409 at `name`; a mask on
   create, a sealed value, a bad name or a bad fingerprint is a 422
   (RFC 7807).
@@ -170,7 +181,13 @@ key of its own.
   `ui/components/secrets.jsx`). The value is a password field that is never
   pre-filled; an update with nothing re-entered posts the served mask back
   and keeps the stored value; sharing is the shared share dialog over the
-  access sub-resource.
+  access sub-resource. The edit form lists the rows that reference the
+  secret (the references read). Every credential field in a provider,
+  toolset, channel, OIDC or workspace form is the shared secret-or-value
+  control (`ui/components/shared/secret-ref.jsx`): a literal value or a
+  whole-value reference drawn as the chip, with the picker of the secrets
+  the person may use; a save the server refuses at the field (the
+  write-time reference check) is said under that field.
 - **The placeholder**: `${secret:NAME}` in any field the resolution seam
   resolves (`resolve_row` for the row-backed fields the REST surfaces
   carry, `resolve_arguments` for tool arguments on the direct tool path and
@@ -229,6 +246,10 @@ key of its own.
   storage: seal at rest, mask and fingerprint on read, the 409/422 shapes,
   the mask-aware update, visibility (owner/granted/admin), the access
   round trip, the rev-stale 409, and the 404s out of access.
+- `tests/secret/test_usage.py` and `tests/api/test_secret_references_route.py`
+  - the per-secret references read: the scan's whole-value, mixed and
+  dict-field matches and its per-person scoping, and the route's 404s
+  (unknown id, invisible secret) and its person-scoped list.
 - `tests/toolset/test_system_secret_tools.py` - the tool surface: exactly
   the four tools, seal at rest, the same refusal shapes as the REST,
   metadata-only list output, visibility, and delete.

@@ -809,6 +809,8 @@ function TS_NewToolsetModal({ onClose, onCreate, pushToast, existing }) {
                 onChange={setStdioEnv}
                 keyPlaceholder="GITHUB_TOKEN"
                 valuePlaceholder="ghp_…"
+                testid="ts-stdio-env"
+                secretValues
               />
             </>
           ) : (
@@ -845,6 +847,8 @@ function TS_NewToolsetModal({ onClose, onCreate, pushToast, existing }) {
                   onChange={(headers) => setAuthForm({ ...authForm, headers })}
                   keyPlaceholder="Authorization"
                   valuePlaceholder="Bearer ..."
+                  testid="ts-headers"
+                  secretValues
                 />
               )}
             </>
@@ -858,7 +862,10 @@ function TS_NewToolsetModal({ onClose, onCreate, pushToast, existing }) {
 }
 
 // Reusable key/value editor for dict[str, str] fields (env vars, HTTP headers).
-function TS_KvEditor({ label, hint, pairs, onChange, keyPlaceholder, valuePlaceholder }) {
+// With `secretValues` the value cell is the shared secret-or-value control: a
+// value may hold a whole-value ${secret:NAME} (secret references, Task 5), and
+// the cell says so as the chip instead of as raw text.
+function TS_KvEditor({ label, hint, pairs, onChange, keyPlaceholder, valuePlaceholder, testid, secretValues }) {
   const updateAt = (i, patch) => onChange(pairs.map((p, idx) => idx === i ? { ...p, ...patch } : p));
   const removeAt = (i) => onChange(pairs.filter((_, idx) => idx !== i));
   const add = () => onChange([...pairs, { key: "", value: "" }]);
@@ -866,23 +873,37 @@ function TS_KvEditor({ label, hint, pairs, onChange, keyPlaceholder, valuePlaceh
     <FormField label={label} hint={hint}>
       {pairs.length === 0 && <div className="field-help muted">none</div>}
       {pairs.map((p, i) => (
-        <div key={i} style={{ display: "flex", gap: 6, marginTop: 4 }}>
+        <div key={i} style={{ display: "flex", gap: 6, marginTop: 4, alignItems: "flex-start" }}>
           <input
             className="input mono"
             value={p.key}
             aria-label={label + " key " + (i + 1)}
+            data-testid={testid ? testid + "-key-" + i : undefined}
             onChange={(e) => updateAt(i, { key: e.target.value })}
             placeholder={keyPlaceholder}
             style={{ flex: 1 }}
           />
-          <input
-            className="input mono"
-            value={p.value}
-            aria-label={label + " value " + (i + 1)}
-            onChange={(e) => updateAt(i, { value: e.target.value })}
-            placeholder={valuePlaceholder}
-            style={{ flex: 2 }}
-          />
+          {secretValues ? (
+            <div style={{ flex: 2, minWidth: 0 }}>
+              <window.SR_SecretValue
+                testid={testid ? testid + "-value-" + i : "ts-kv-value-" + i}
+                ariaLabel={label + " value " + (i + 1)}
+                value={p.value}
+                onChange={(next) => updateAt(i, { value: next })}
+                placeholder={valuePlaceholder}
+              />
+            </div>
+          ) : (
+            <input
+              className="input mono"
+              value={p.value}
+              aria-label={label + " value " + (i + 1)}
+              data-testid={testid ? testid + "-value-" + i : undefined}
+              onChange={(e) => updateAt(i, { value: e.target.value })}
+              placeholder={valuePlaceholder}
+              style={{ flex: 2 }}
+            />
+          )}
           <Btn size="sm" kind="ghost" onClick={() => removeAt(i)} title="Remove">×</Btn>
         </div>
       ))}

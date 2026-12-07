@@ -12,17 +12,22 @@ make public), mounted BEFORE the CRUD router per the route-order rule.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.exceptions import RequestValidationError
 
+from primer.access.person import person_from_request
+from primer.access.policy import require
 from primer.api.deps import get_secret_storage, get_storage_provider
+from primer.api.errors import common_responses
 from primer.api.routers._crud import make_crud_router
 from primer.api.routers.access import make_access_router
-from primer.api.route_tools import CrudToolDeclaration
+from primer.api.route_tools import CrudToolDeclaration, route_tool
 from primer.common.entity_checks import EntityCheckError
-from primer.model.except_ import ConflictError
+from primer.model.access import AccessLevel
+from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.secret import Secret, prepare_secret_write
 from primer.secret.checks import check_secret_name
+from primer.secret.usage import rows_referencing
 
 
 def _as_rest_error(exc: EntityCheckError) -> Exception:
@@ -88,4 +93,40 @@ def make_secret_access_router() -> APIRouter:
     )
 
 
-__all__ = ["make_secret_access_router", "make_secret_router"]
+def make_secret_references_router() -> APIRouter:
+    """The per-secret "rows that reference it" list (spec 5.6).
+
+    ``GET /secrets/{id}/references`` answers the rows - across every spec section 2
+    kind - whose credential fields name the secret, scoped to the rows the caller
+    may see. It is a console-only read (the Secrets page draws it); there is no new
+    agent surface, so the route tool is a ``console_only`` skip. A secret the caller
+    may not see answers a 404, exactly like a missing one (spec 9).
+    """
+    router = APIRouter(tags=["secrets"])
+
+    @router.get(
+        "/secrets/{secret_id}/references",
+        responses=common_responses(404, 500),
+        summary="List the rows that reference a secret",
+    )
+    @route_tool(mapping_state="skip", skip_code="console_only")
+    async def list_secret_references(
+        request: Request,
+        secret_id: str,
+        storage_provider=Depends(get_storage_provider),
+    ) -> list[dict[str, str]]:
+        """The section-2 rows whose credential field names this secret, scoped to the caller's visibility."""
+        person = person_from_request(request)
+        storage = storage_provider.get_storage(Secret)
+        secret = await storage.get(secret_id)
+        if secret is None:
+            raise NotFoundError(f"secret {secret_id} does not exist")
+        # An invisible secret reads as a missing one (spec 9), so a 404, never a 403 that names it.
+        require(person, secret.access, AccessLevel.READ, what=f"secret {secret_id}")
+        usages = await rows_referencing(secret.name, storage_provider=storage_provider, person=person)
+        return [{"kind": u.kind, "id": u.id, "field": u.field} for u in usages]
+
+    return router
+
+
+__all__ = ["make_secret_access_router", "make_secret_references_router", "make_secret_router"]
