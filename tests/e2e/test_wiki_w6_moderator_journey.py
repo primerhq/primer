@@ -5,6 +5,10 @@ resolver, workspace materialization, claiming, ask_user park/resume and
 bookkeeper reads use the running server. The fixture provisions existing
 worker agents; it never disables approval policies or injects session state.
 CI owns execution, serially with the rest of the live-server suite.
+
+Primer-only roster: the planner specialist was retired by the removal,
+so the moderator plans inline (its own turn delivers the plan as its
+final answer) and a second steer builds what the plan named.
 """
 
 from __future__ import annotations
@@ -79,15 +83,16 @@ async def test_primer_moderates_then_rereads_bookkeeper_state(client: httpx.Asyn
     registry, mock_url = mock_llm
     target = f"w6-request-{unique_suffix}"
     provider = f"w6-llm-{unique_suffix}"
-    models = {role: f"w6-{role}-{unique_suffix}" for role in ("primer", "planner", "parked", "running")}
+    models = {role: f"w6-{role}-{unique_suffix}" for role in ("primer", "parked", "running")}
     profiles = {role: profile_id_for(provider, model) for role, model in models.items()}
     parked_agent, running_agent = f"w6-parked-{unique_suffix}", f"w6-running-{unique_suffix}"
     moderate = f"MODERATE-{unique_suffix}"
+    build = f"BUILD-{unique_suffix}"
     survey = f"BOOKKEEP-{unique_suffix}"
     moderated, surveyed, resumed = (f"{name}-{unique_suffix}" for name in ("MODERATED", "SURVEYED", "RESUMED"))
     plan = f"PLAN-{unique_suffix}: 1. local-default; 2. {parked_agent}; 3. {running_agent}"
 
-    def step(after, call_id, toolset, tool, arguments, request=moderate):
+    def step(after, call_id, toolset, tool, arguments, request=build):
         return _AfterTool(
             after, when_last_user_contains=request, emit_tool="system__call_tool",
             emit_args={"tool": f"{toolset}__{tool}", "arguments": arguments},
@@ -104,7 +109,10 @@ async def test_primer_moderates_then_rereads_bookkeeper_state(client: httpx.Asyn
         step("w6_status_wiki", "w6_workspaces", "workspaces", "list_workspaces", {"limit": 20, "order_by": ["created_at:desc"]}, survey),
         Rule(when_last_user_contains=survey, emit_tool="system__wiki_read",
              emit_args={"path": "runbooks/workspace-status"}, emit_tool_call_id="w6_status_wiki"),
-        _AfterTool("w6_launched", when_last_user_contains=moderate, emit_text=moderated),
+        # Build steer (the plan was delivered on the moderate steer, inline):
+        # execute what the plan named, starting from the create_workspace
+        # describe (the meta-dispatch the plan's step 1 needs to see).
+        _AfterTool("w6_launched", when_last_user_contains=build, emit_text=moderated),
         step("w6_running_session", "w6_launched", "workspaces", "list_workspace_sessions", {"workspace_id": target, "limit": 20}),
         step("w6_parked_session", "w6_running_session", "workspaces", "create_workspace_session", {
             "workspace_id": target, "binding": {"kind": "agent", "agent_id": running_agent},
@@ -116,16 +124,15 @@ async def test_primer_moderates_then_rereads_bookkeeper_state(client: httpx.Asyn
         }),
         step("w6_templates", "w6_workspace", "workspaces", "create_workspace", {"id": target, "template_id": "local-default"}),
         step("w6_gate", "w6_templates", "workspaces", "list_workspace_templates", {"limit": 200}),
-        step("w6_plan", "w6_gate", "system", "describe_tool", {"toolset_id": "workspaces", "tool_name": "create_workspace"}),
-        step("w6_moderator_wiki", "w6_plan", "system", "invoke_agent", {
-            "agent_id": "planner", "prompt": f"{moderate}: plan a separate workspace using existing workers. Context: local-default; {parked_agent}; {running_agent}.",
-        }),
+        Rule(when_last_user_contains=build, emit_tool="system__call_tool",
+             emit_args={"tool": "system__describe_tool",
+                        "arguments": {"toolset_id": "workspaces", "tool_name": "create_workspace"}},
+             emit_tool_call_id="w6_gate"),
+        # Moderate steer: the moderator plans INLINE (no planner agent). It
+        # reads its runbook, then delivers the plan as its own final answer.
+        _AfterTool("w6_moderator_wiki", when_last_user_contains=moderate, emit_text=plan),
         Rule(when_last_user_contains=moderate, emit_tool="system__wiki_read",
              emit_args={"path": "runbooks/moderate-a-request"}, emit_tool_call_id="w6_moderator_wiki"),
-    ])
-    registry.register(models["planner"], [
-        _AfterTool("w6_planner_ground", emit_text=plan),
-        Rule(emit_tool="system__wiki_read", emit_args={"path": "purpose-map"}, emit_tool_call_id="w6_planner_ground"),
     ])
     registry.register(models["parked"], [
         Rule(when_tool_result=True, emit_text=resumed),
@@ -142,9 +149,7 @@ async def test_primer_moderates_then_rereads_bookkeeper_state(client: httpx.Asyn
         # The seeded primer agent ships with soft compaction at 0.8: this journey's tool
         # results would cross 80% of 32000, where the runtime appends its note as the last
         # user message, which this journey's when_last_user_contains rules do not script.
-        # The planner (a seeded default too) keeps 32000 because its rules are emit_tool
-        # and _AfterTool with no when_last_user_contains, so a trailing note does not
-        # break them; the worker roles are API-created agents without soft compaction.
+        # The worker roles are API-created agents without soft compaction.
         response = await client.post("/v1/model_profiles", json={
             "id": profiles[role], "description": "W6 scripted profile", "provider_id": provider,
             "model_name": model, "context_length": 64000 if role == "primer" else 32000,
@@ -160,7 +165,7 @@ async def test_primer_moderates_then_rereads_bookkeeper_state(client: httpx.Asyn
     primer_sid = None
     worker_rows = {}
     try:
-        for agent_id in ("primer", "planner"):
+        for agent_id in ("primer",):
             response = await client.get(f"/v1/agents/{agent_id}")
             assert response.status_code == 200, response.text
             originals[agent_id] = response.json()
@@ -178,7 +183,7 @@ async def test_primer_moderates_then_rereads_bookkeeper_state(client: httpx.Asyn
             response = await client.post("/v1/agents", json={
                 "id": agent_id, "description": "Existing worker in the moderator's plan",
                 "model": {"profile_id": profiles[role]}, "system_prompt": ["Follow this session's request."],
-                "tools": originals["planner"]["tools"],
+                "tools": originals["primer"]["tools"],
             })
             assert response.status_code == 201, response.text
         response = await client.post(f"/v1/workspaces/{origin}/sessions", json={"binding": {"kind": "agent", "agent_id": "primer"}})
@@ -186,12 +191,16 @@ async def test_primer_moderates_then_rereads_bookkeeper_state(client: httpx.Asyn
         primer_sid = response.json()["id"]
         response = await client.post(f"/v1/workspaces/{origin}/sessions/{primer_sid}/steer", json={"instruction": moderate})
         assert response.status_code in (200, 201, 202), response.text
+        # The moderator plans inline: the plan is its own final answer, in
+        # this session's transcript (no planner agent, no sub-agent result).
+        await _wait_text(client, primer_sid, plan)
+        response = await client.post(f"/v1/workspaces/{origin}/sessions/{primer_sid}/steer", json={"instruction": build})
+        assert response.status_code in (200, 201, 202), response.text
         observed = await _wait_result(registry, models["primer"], "w6_gate")
         assert observed["scoped_id"] == "workspaces__create_workspace"
         assert observed["approval"] == {"gated": False}, observed  # observed live state, not a presumed approval park
         await _wait_text(client, primer_sid, moderated)
         results = _results(registry, models["primer"])
-        assert plan in json.dumps(results["w6_plan"])
         assert results["w6_workspace"]["id"] == target
         assert {item["binding"]["agent_id"] for item in results["w6_launched"]["items"]} == {parked_agent, running_agent}
 
