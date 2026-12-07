@@ -91,6 +91,7 @@ class _Storage:
 
     async def list(self, page, *, order_by=None):
         items = list(self._data.values())
+        _sort_items(items, order_by)
         if isinstance(page, OffsetPage):
             return OffsetPageResponse(
                 offset=page.offset,
@@ -106,10 +107,29 @@ class _Storage:
         from tests.conftest import _eval_predicate
 
         matching = [e for e in self._data.values() if _eval_predicate(e, predicate)] if predicate is not None else list(self._data.values())
+        _sort_items(matching, order_by)
         if isinstance(page, OffsetPage):
             sliced = matching[page.offset : page.offset + page.length]
             return OffsetPageResponse(offset=page.offset, length=len(sliced), total=len(matching), items=sliced)
         return CursorPageResponse(next_cursor=None, items=matching)
+
+
+def _sort_items(items, order_by):
+    """The order_by the real backends apply (the in-memory store used to return
+    insertion order): stable multi-key sort by reversing key order, None last."""
+    from tests.conftest import _resolve_field
+
+    if not order_by:
+        return
+    for ob in reversed(order_by):
+        field = ob.field
+        items.sort(
+            key=lambda e, f=field: (
+                _resolve_field(e, f) is None,
+                _resolve_field(e, f) if _resolve_field(e, f) is not None else 0,
+            ),
+            reverse=ob.direction == "desc",
+        )
 
 
 class _SP:
@@ -1894,4 +1914,130 @@ class TestFindSessions:
     @pytest.mark.asyncio
     async def test_a_bad_state_is_a_validation_error(self, toolset):
         result = await toolset.call(tool_name="find_sessions", arguments={"state": "sleeping"})
+        assert result.is_error and "validation" in result.output
+
+
+# ===========================================================================
+# find_sessions time window + offset (spec 7.11)
+# ===========================================================================
+
+
+@pytest.fixture
+async def ended_rows(sp) -> None:
+    """Ended sessions with distinct and tied ``ended_at`` plus one never-ended.
+
+    e1, e4 and e5 all ended at the same instant (a tie ordered by id desc),
+    e6 ended newest of all, e2 and e3 earlier, and live has no ``ended_at``.
+    Insertion order is unrelated: the store applies the tool's order_by.
+    """
+    from primer.model.workspace_session import (
+        AgentSessionBinding,
+        SessionStatus,
+        WorkspaceSession,
+    )
+
+    store = sp.get_storage(WorkspaceSession)
+    base = datetime(2026, 12, 7, 12, 0, 0, tzinfo=timezone.utc)
+
+    def row(sid, ended):
+        return WorkspaceSession(
+            id=sid,
+            workspace_id="ws-t",
+            binding=AgentSessionBinding(agent_id="builder"),
+            status=SessionStatus.ENDED,
+            created_at=base,
+            turn_status="idle",
+            ended_at=ended,
+        )
+
+    for sid, ended in (
+        ("e1", base),
+        ("e2", base - timedelta(minutes=1)),
+        ("e3", base - timedelta(minutes=2)),
+        ("e4", base),
+        ("e5", base),
+        ("e6", base + timedelta(hours=1)),
+        ("live", None),
+    ):
+        await store.create(row(sid, ended))
+
+
+class TestFindSessionsByEndTime:
+    @pytest.mark.asyncio
+    async def test_the_window_is_inclusive_after_and_exclusive_before(self, toolset, ended_rows):
+        # The instant e1/e4/e5 ended is IN the after window and OUT of the before window.
+        assert _ids(await _find(toolset, {"ended_after": "2026-12-07T12:00:00+00:00"})) == [
+            "e6", "e5", "e4", "e1",
+        ]
+        assert _ids(await _find(toolset, {"ended_before": "2026-12-07T12:00:00+00:00"})) == [
+            "e2", "e3",
+        ]
+        assert _ids(await _find(toolset, {
+            "ended_after": "2026-12-07T11:59:00+00:00",
+            "ended_before": "2026-12-07T12:00:00+00:00",
+        })) == ["e2"]
+
+    @pytest.mark.asyncio
+    async def test_a_never_ended_session_falls_out_of_the_window(self, toolset, ended_rows):
+        assert _ids(await _find(toolset, {"ended_after": "2020-01-01T00:00:00+00:00"})) == [
+            "e6", "e5", "e4", "e1", "e2", "e3",
+        ]
+
+    @pytest.mark.asyncio
+    async def test_a_tie_orders_by_id_desc_newest_first(self, toolset, ended_rows):
+        # With a time filter the rows are ordered by end time, then id, newest first.
+        assert _ids(await _find(toolset, {"ended_after": "2026-12-07T11:00:00+00:00"})) == [
+            "e6", "e5", "e4", "e1", "e2", "e3",
+        ]
+
+    @pytest.mark.asyncio
+    async def test_offset_pages_past_200(self, toolset, sp):
+        """offset reaches the rows beyond the first 200, none skipped, none repeated."""
+        from primer.model.workspace_session import (
+            AgentSessionBinding,
+            SessionStatus,
+            WorkspaceSession,
+        )
+
+        store = sp.get_storage(WorkspaceSession)
+        base = datetime(2026, 12, 7, 12, 0, 0, tzinfo=timezone.utc)
+        for i in range(1, 211):
+            await store.create(WorkspaceSession(
+                id=f"p-{i:03d}",
+                workspace_id="ws-t",
+                binding=AgentSessionBinding(agent_id="builder"),
+                status=SessionStatus.ENDED,
+                created_at=base,
+                turn_status="idle",
+                ended_at=base,
+            ))
+        first = _ids(await _find(toolset, {
+            "ended_after": "2026-12-07T00:00:00+00:00", "limit": 200,
+        }))
+        second = _ids(await _find(toolset, {
+            "ended_after": "2026-12-07T00:00:00+00:00", "limit": 200, "offset": 200,
+        }))
+        assert len(first) == 200
+        assert second == ["p-010", "p-009", "p-008", "p-007", "p-006",
+                          "p-005", "p-004", "p-003", "p-002", "p-001"]
+        assert len(set(first) | set(second)) == 210
+        assert not set(first) & set(second)
+
+    @pytest.mark.asyncio
+    async def test_same_instant_sessions_across_a_page_boundary(self, toolset, ended_rows):
+        """A tie that spans two pages is neither skipped nor repeated."""
+        window = {"ended_after": "2026-12-07T11:59:59+00:00",
+                  "ended_before": "2026-12-07T12:30:00+00:00"}
+        page1 = _ids(await _find(toolset, {**window, "limit": 2}))
+        page2 = _ids(await _find(toolset, {**window, "limit": 2, "offset": 2}))
+        page3 = _ids(await _find(toolset, {**window, "limit": 2, "offset": 4}))
+        assert page1 == ["e5", "e4"]
+        assert page2 == ["e1"]
+        assert page3 == []
+
+    @pytest.mark.asyncio
+    async def test_a_bad_time_string_is_a_validation_error(self, toolset):
+        result = await toolset.call(
+            tool_name="find_sessions", arguments={"ended_after": "not-a-time"},
+        )
         assert result.is_error and "validation" in result.output
