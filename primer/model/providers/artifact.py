@@ -13,7 +13,7 @@ from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
-from primer.model.common import Identifiable
+from primer.model.common import Identifiable, ReferenceAwareSecret
 from primer.model.masked_url import NonAdminStrippedUrlStr
 
 #: Reserved id of the auto-seeded default provider (the DB backend), so chat media works with zero operator configuration. It is the store
@@ -98,10 +98,10 @@ class S3ArtifactConfig(BaseModel):
             "endpoint URL is set, else botocore's own choice)."
         ),
     )
-    access_key: SecretStr | None = Field(
+    access_key: ReferenceAwareSecret | None = Field(
         default=None, description="Access key id.",
     )
-    secret_key: SecretStr | None = Field(
+    secret_key: ReferenceAwareSecret | None = Field(
         default=None, description="Secret access key.",
     )
 

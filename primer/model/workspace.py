@@ -48,7 +48,7 @@ from pydantic import (
 from pydantic import ValidationError as PydanticValidationError
 
 from primer.model.access import Owned, Grantable
-from primer.model.common import Describeable, Identifiable, reading_a_stored_row
+from primer.model.common import Describeable, Identifiable, ReferenceAwareSecret, reading_a_stored_row
 from primer.model.masked_url import MaskedUserinfoUrl
 from primer.secret.placeholders import PLACEHOLDER_RE
 
@@ -999,7 +999,7 @@ class WorkspaceTemplate(Owned, Describeable):
         default_factory=list,
         description="Files to seed into the workspace at materialisation time.",
     )
-    env: dict[str, SecretStr] = Field(
+    env: dict[str, ReferenceAwareSecret] = Field(
         default_factory=dict,
         description=(
             "Environment variables injected for every shell session. PRIMER_RUNTIME_TOKEN and RUNTIME_TOKEN are reserved "
@@ -1144,7 +1144,7 @@ class WorkspaceTemplateOverrides(BaseModel):
       ``primer/workspace/size_overrides.py``).
     """
 
-    env: dict[str, SecretStr] = Field(
+    env: dict[str, ReferenceAwareSecret] = Field(
         default_factory=dict,
         description=(
             "Environment variables overlaid on the template for this workspace. PRIMER_RUNTIME_TOKEN and RUNTIME_TOKEN are "
@@ -1344,7 +1344,7 @@ class ContainerConnectionRemote(BaseModel):
     url: str = Field(..., description="Remote runtime endpoint, e.g. tcp://docker:2375.")
     tls_ca: str | None = Field(default=None, description="PEM CA cert for mTLS.")
     tls_cert: str | None = Field(default=None, description="PEM client cert for mTLS.")
-    tls_key: SecretStr | None = Field(default=None, description="PEM client key for mTLS.")
+    tls_key: ReferenceAwareSecret | None = Field(default=None, description="PEM client key for mTLS.")
 
 
 ContainerConnectionConfig = Annotated[
@@ -1433,7 +1433,7 @@ class K8sConnectionServiceAccountToken(BaseModel):
     )
     apiserver_url: str = Field(..., description="https://<host>:<port> apiserver URL.")
     ca_data: str = Field(..., description="PEM cluster CA cert (multi-line string).")
-    token: SecretStr = Field(..., description="Bearer token for the service account.")
+    token: ReferenceAwareSecret = Field(..., description="Bearer token for the service account.")
     namespace: str = Field(
         default="default",
         description="Namespace claimed by the token; informational.",
@@ -1888,8 +1888,8 @@ class Workspace(Owned, Identifiable):
 def env_uses_secret(row: Workspace) -> bool:
     """Whether the workspace's own env names a secret (spec 2.4): a ``${secret:NAME}`` placeholder in the template snapshot's env or the row's override env.
 
-    The response-only flag the REST rows and the tool rows both serve (one derivation for both doors), because the env values themselves are served
-    masked (the ``SecretStr`` JSON serializer) and a reader cannot tell a placeholder from a literal."""
+    The response-only flag the REST rows and the tool rows both serve (one derivation for both doors), because a literal env value is served
+    masked and a mixed literal-plus-placeholder value is indistinguishable from a literal; only a whole-value reference is shown as itself."""
     envs: list[dict[str, SecretStr]] = []
     if row.template_snapshot is not None:
         envs.append(row.template_snapshot.env)

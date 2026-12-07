@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, SecretStr, field_validator, model_validator
 
 from primer.model.access import Owned
-from primer.model.common import Identifiable
+from primer.model.common import Identifiable, ReferenceAwareSecret
 from primer.model.masked_url import MaskedUserinfoStr
 
 
@@ -32,7 +32,7 @@ class OAuthClientCredentials(BaseModel):
         min_length=1,
         description="OAuth client identifier.",
     )
-    client_secret: SecretStr | None = Field(
+    client_secret: ReferenceAwareSecret | None = Field(
         default=None,
         description="OAuth client secret. None for public PKCE-only clients.",
     )
@@ -146,7 +146,7 @@ class StdioConfig(BaseModel):
         min_length=1,
         description="Command (argv) to launch the MCP server subprocess.",
     )
-    env: dict[str, SecretStr] = Field(
+    env: dict[str, ReferenceAwareSecret] = Field(
         default_factory=dict,
         description=(
             "Environment variables to set when launching the subprocess. "
@@ -170,13 +170,15 @@ class HttpConfig(BaseModel):
         min_length=1,
         description="Base URL of the remote MCP server endpoint.",
     )
-    headers: dict[str, SecretStr] = Field(
+    headers: dict[str, ReferenceAwareSecret] = Field(
         default_factory=dict,
         description=(
             "HTTP headers to include on every request to the MCP server "
             "(e.g. Authorization). Values are secrets (they routinely carry "
             "bearer tokens): they are masked on every API read path and only "
-            "unwrapped when the request is issued."
+            "unwrapped when the request is issued, except that a value that "
+            "is exactly one ${secret:NAME} reference is served as that "
+            "reference (spec 5.5)."
         ),
     )
     oauth: OAuthConfig | None = Field(
@@ -263,11 +265,13 @@ class PythonConfig(BaseModel):
             "300s is the hard server ceiling."
         ),
     )
-    env: dict[str, SecretStr] = Field(
+    env: dict[str, ReferenceAwareSecret] = Field(
         default_factory=dict,
         description=(
             "Environment variables for the runner process. Secrets: masked on "
-            "every API read path, same as the MCP stdio env."
+            "every API read path, same as the MCP stdio env; a value that is "
+            "exactly one ${secret:NAME} reference is served as that "
+            "reference (spec 5.5)."
         ),
     )
     image: str | None = Field(
