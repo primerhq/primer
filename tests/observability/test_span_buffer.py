@@ -64,13 +64,14 @@ def test_filters_narrow_the_result() -> None:
 def test_the_configured_span_buffer_size_reaches_the_buffer() -> None:
     # The lifespan sizes the process-wide buffer from
     # config.self_repair.span_buffer_spans before tracing.setup wires its
-    # processor; a configured size of 3 keeps exactly 3 finished spans.
+    # processor (setup reuses the existing singleton). The keep-bound is
+    # proven with a provider this test builds itself: the global tracer
+    # provider is set once per process, so an earlier test's setup would
+    # pin it to its own buffer, not the one created here.
     import primer.observability.span_buffer as span_buffer_module
 
-    from opentelemetry import trace
     from primer.api import _app_lifespan
-    from primer.api.config import AppConfig, ObservabilityConfig, SelfRepairConfig
-    from primer.observability import tracing
+    from primer.api.config import AppConfig, SelfRepairConfig
 
     previous = span_buffer_module._buffer
     span_buffer_module._buffer = None
@@ -78,13 +79,17 @@ def test_the_configured_span_buffer_size_reaches_the_buffer() -> None:
         _app_lifespan._size_span_buffer(
             AppConfig(self_repair=SelfRepairConfig(span_buffer_spans=3))
         )
-        tracing.setup(ObservabilityConfig(otlp_endpoint=None))
-        tracer = trace.get_tracer("test")
+        buffer = get_span_buffer()
+        assert buffer._spans.maxlen == 3
+        provider = TracerProvider()
+        provider.add_span_processor(
+            SimpleSpanProcessor(RedactingSpanExporter(buffer))
+        )
+        tracer = provider.get_tracer("test")
         for number in range(5):
             span = tracer.start_span(f"span-{number}")
             span.end()
-        kept = get_span_buffer().spans()
-        assert [s["name"] for s in kept] == ["span-2", "span-3", "span-4"]
+        assert [s["name"] for s in buffer.spans()] == ["span-2", "span-3", "span-4"]
     finally:
         span_buffer_module._buffer = previous
 
