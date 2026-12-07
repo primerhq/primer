@@ -324,6 +324,7 @@ def configure_logging(
     file_path: str | Path | None = None,
     file_max_bytes: int = 10 * 1024 * 1024,
     file_backup_count: int = 5,
+    log_buffer_records: int = 5000,
 ) -> None:
     """Idempotent root-logger configuration.
 
@@ -347,6 +348,11 @@ def configure_logging(
     file_backup_count
         Number of rotated backups to retain. Only consulted when
         ``file_path`` is set.
+    log_buffer_records
+        Size of the in-memory diagnostics ring buffer installed on the
+        root logger (the newest records, redacted and capped). Consulted
+        only when the buffer is created by this call; a buffer already
+        installed keeps its size.
     """
     root = logging.getLogger()
     # Idempotent — drop existing handlers rather than stacking new ones.
@@ -367,6 +373,13 @@ def configure_logging(
     handler.setFormatter(_JsonFormatter() if json_format else _DevFormatter())
     handler.addFilter(_URL_SECRET_FILTER)
     root.addHandler(handler)
+    # Diagnostics ring buffer: the newest records stay in memory (redacted,
+    # capped) for the self-repair tools. Imported here (not at module level)
+    # because the buffer's redaction lives in primer.observability, which
+    # imports this module.
+    from primer.observability.log_buffer import get_log_buffer
+
+    root.addHandler(get_log_buffer(maxlen=log_buffer_records))
     for name in _SELF_HANDLED_LOGGERS:
         logger_ = logging.getLogger(name)
         if _URL_SECRET_FILTER not in logger_.filters:

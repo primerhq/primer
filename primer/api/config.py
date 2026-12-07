@@ -180,6 +180,40 @@ class LocalWorkspacesConfig(BaseModel):
     )
 
 
+class SelfRepairConfig(BaseModel):
+    """Self-diagnosis and repair: the in-memory diagnostic buffers and the
+    upstream repository a repair targets.
+
+    The buffers keep the newest records/spans in memory (redacted and
+    capped) so the diagnostics tools can show what the process recently
+    logged and traced without a file or an external collector.
+    """
+
+    upstream_repo: str = Field(
+        default="primerhq/primer",
+        description=(
+            "The upstream primer repository a repair pull request or issue "
+            "targets. Env: PRIMER_SELF_REPAIR__UPSTREAM_REPO."
+        ),
+    )
+    log_buffer_records: int = Field(
+        default=5000,
+        description=(
+            "How many recent log records the in-memory diagnostics buffer "
+            "keeps; older records fall off the ring. Env: "
+            "PRIMER_SELF_REPAIR__LOG_BUFFER_RECORDS."
+        ),
+    )
+    span_buffer_spans: int = Field(
+        default=2000,
+        description=(
+            "How many finished spans the in-memory diagnostics buffer keeps; "
+            "older spans fall off the ring. Env: "
+            "PRIMER_SELF_REPAIR__SPAN_BUFFER_SPANS."
+        ),
+    )
+
+
 class AppConfig(BaseSettings):
     """Lightweight app-level configuration."""
 
@@ -337,6 +371,15 @@ class AppConfig(BaseSettings):
     limits: RequestLimitsConfig = Field(
         default_factory=RequestLimitsConfig,
         description="Request-body size caps; see RequestLimitsConfig.",
+    )
+
+    # --- Self-repair ------------------------------------------------------
+    self_repair: SelfRepairConfig = Field(
+        default_factory=SelfRepairConfig,
+        description=(
+            "Self-diagnosis and repair: the in-memory diagnostic buffers and "
+            "the upstream repository; see SelfRepairConfig."
+        ),
     )
 
     # --- MCP toolset stdio safety ----------------------------------------

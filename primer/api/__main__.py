@@ -20,6 +20,7 @@ def main() -> None:
         level=getattr(logging, config.log_level.upper()),
         json_format=config.log_json,
         file_path=config.log_file,
+        log_buffer_records=config.self_repair.log_buffer_records,
     )
     app = create_app(config)
     uvicorn.run(

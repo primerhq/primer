@@ -155,6 +155,7 @@ def _apply_logging(config: AppConfig) -> None:
         level=_LEVEL_MAP[config.log_level],
         json_format=config.log_json,
         file_path=config.log_file,
+        log_buffer_records=config.self_repair.log_buffer_records,
     )
 
 

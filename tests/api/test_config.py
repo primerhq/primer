@@ -53,6 +53,21 @@ class TestZeroConfigDefaults:
         assert cfg.log_level == "info"
         assert cfg.runtime_mode == RuntimeMode.API_PLUS_WORKER
 
+    def test_self_repair_defaults(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # No PRIMER_SELF_REPAIR__* env vars: the three defaults stand.
+        for var in (
+            "PRIMER_SELF_REPAIR__UPSTREAM_REPO",
+            "PRIMER_SELF_REPAIR__LOG_BUFFER_RECORDS",
+            "PRIMER_SELF_REPAIR__SPAN_BUFFER_SPANS",
+        ):
+            monkeypatch.delenv(var, raising=False)
+        cfg = AppConfig()
+        assert cfg.self_repair.upstream_repo == "primerhq/primer"
+        assert cfg.self_repair.log_buffer_records == 5000
+        assert cfg.self_repair.span_buffer_spans == 2000
+
 
 class TestDbField:
     def test_db_accepts_sqlite(self, tmp_path: Path) -> None:

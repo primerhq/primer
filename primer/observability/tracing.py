@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 from opentelemetry import trace
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from opentelemetry.sdk.trace.export import BatchSpanProcessor, SimpleSpanProcessor
 from opentelemetry.trace import Status, StatusCode
 
 from primer.common.log import redact_credentials
@@ -82,6 +82,16 @@ def setup(config: "ObservabilityConfig") -> None:
             logger.exception(
                 "tracing: failed to wire OTLP exporter; traces will not be exported"
             )
+
+    # The in-memory span buffer runs whether or not OTLP is configured:
+    # the self-repair tools read recent spans from it, and every finished
+    # span still crosses the redacting wrapper once.
+    from primer.observability.span_buffer import get_span_buffer
+    from primer.observability.span_redaction import RedactingSpanExporter
+
+    provider.add_span_processor(
+        SimpleSpanProcessor(RedactingSpanExporter(get_span_buffer()))
+    )
 
     trace.set_tracer_provider(provider)
     _provider = provider
