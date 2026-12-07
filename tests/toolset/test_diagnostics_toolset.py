@@ -21,10 +21,14 @@ import pytest
 from primer.api.config import AppConfig
 from primer.diagnostics.installation import InstallationFacts, data_dir
 from primer.diagnostics.patches import PatchRecord, PatchedFile, PatchStore, Verification
+from primer.model.principal import PrincipalRef
 from primer.model.tool_approval import RequiredApprovalConfig
+from primer.model.yield_ import ToolContext
 from primer.toolset import admin_gates
 from primer.toolset.diagnostics import build_diagnostics_toolset
+from primer.toolset.system import build_system_toolset
 from primer.toolset.tool_docs import doc_for
+from tests.mcp.test_required_role_completeness import reserved_provider_registry  # noqa: F401  (the fixture: a registry with every built-in toolset wired)
 
 
 TOOL_IDS = [
@@ -565,3 +569,62 @@ async def test_copy_installation_writes_the_package_into_the_workspace(
 
     gone = await _call(provider, "copy_installation", {"workspace_id": "missing", "path": "x"})
     assert gone["type"] == "not-found", gone
+
+
+# ---- Ruling (i): the primer agent reaches this toolset through system__call_tool ----------------------------------------
+# The diagnostics tools are NOT in the primer agent's own tool list; the run's principal is
+# ranked against the INNER tool's role by the call_tool dispatcher (primer.agent.inner_dispatch).
+
+
+@pytest.fixture
+def system_toolset(fake_storage_provider, reserved_provider_registry):  # noqa: F811 - the re-exported fixture
+    """The real system toolset over the production-shaped registry (it carries the diagnostics provider)."""
+    return build_system_toolset(
+        storage_provider=fake_storage_provider,
+        provider_registry=reserved_provider_registry,
+    )
+
+
+def _run_ctx(role: str) -> ToolContext:
+    """A run context ranked as the named role (the role gate reads ``initiated_by``)."""
+    return ToolContext(
+        tool_call_id="call-d1", session_id="sess-d1", workspace_id=None, chat_id=None,
+        initiated_by=PrincipalRef(type="user", id=f"sr-{role}", display=f"SR {role}", role=role, source="local"),
+    )
+
+
+async def test_call_tool_runs_installation_for_an_admin(system_toolset: Any) -> None:
+    result = await system_toolset.call(
+        tool_name="call_tool",
+        arguments={"tool": "diagnostics__installation", "arguments": {}},
+        ctx=_run_ctx("admin"),
+    )
+    assert not result.is_error, result.output
+    body = json.loads(result.output)
+    assert body["installation"]["version"], body
+    assert body["installation"]["upstream_repo"] == "primerhq/primer"
+
+
+async def test_call_tool_refuses_installation_for_a_non_admin(system_toolset: Any) -> None:
+    result = await system_toolset.call(
+        tool_name="call_tool",
+        arguments={"tool": "diagnostics__installation", "arguments": {}},
+        ctx=_run_ctx("user"),
+    )
+    assert result.is_error
+    body = json.loads(result.output)
+    assert body["type"] == "forbidden", body
+    assert "admin" in body["message"]
+
+
+async def test_search_tools_finds_the_diagnostics_toolset(system_toolset: Any) -> None:
+    result = await system_toolset.call(
+        tool_name="search_tools", arguments={"query": "diagnostics", "limit": 50},
+    )
+    assert not result.is_error, result.output
+    rows = json.loads(result.output)
+    tools = [row["tool"] for row in rows["tools"]]
+    # the toolset is found: every one of its fourteen tools ranks in (a name
+    # match on the toolset-id word beats description-only matches)
+    assert len([t for t in tools if t.startswith("diagnostics__")]) == len(TOOL_IDS)
+    assert "diagnostics__installation" in tools
