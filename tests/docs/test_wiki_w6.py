@@ -181,7 +181,7 @@ def test_the_workspace_status_runbook_walks_the_pinned_surface():
     # the own-workspace view is named as the complement, not the flow
     assert "list_my_sessions" in body
     assert "without a park key" in body  # a rested/paused session is not necessarily blocked
-    assert "no offset or cursor" in body and "remaining truncation" in body
+    assert "takes `offset`" in body and "remaining truncation" in body  # find_sessions pages past its 200 with offset; the harvest's window enumerates it that way
 
 
 def test_the_index_rows_replaced_the_pending_rows():
