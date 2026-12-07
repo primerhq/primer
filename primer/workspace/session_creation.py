@@ -117,7 +117,8 @@ class CreationAttempt:
 async def preparing_creation(
     sp: StorageProvider, *, sid: str, workspace: Workspace, person: Person | None,
     sources: Sequence[Agent | Graph], caller_id: str | None, caller_turn: int | None,
-    requested_priority: int | None, fire: TriggerFireMetadata | None, binding_default: int,
+    requested_priority: int | None, fire: TriggerFireMetadata | None,
+    fire_override: int | None = None, binding_default: int,
 ) -> AsyncIterator[CreationAttempt]:
     """Only the allocator that inserted the receipt may attempt to publish."""
     sessions = sp.get_storage(WorkspaceSession)
@@ -128,7 +129,8 @@ async def preparing_creation(
     caller = await sessions.get(caller_id) if caller_id is not None else None
     version = _caller_version(caller, caller_turn) if caller_id is not None else None
     priority = choose_creation_priority(
-        requested=requested_priority, caller=caller, fire=fire, binding_default=binding_default,
+        requested=requested_priority, caller=caller, fire=fire,
+        fire_override=fire_override, binding_default=binding_default,
     )
     receipt = SessionCreationIntent(id=sid, workspace_id=workspace.id, priority=priority)
 

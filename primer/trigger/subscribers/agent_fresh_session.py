@@ -107,6 +107,9 @@ class AgentFreshSessionDispatcher:
                 workspace_id=sub.config.workspace_id,
                 binding=AgentSessionBinding(agent_id=sub.config.agent_id),
                 initial_instructions=rendered_payload,
+                # The configured runbook is resolved here (404 when the page was
+                # removed after save) so the failure names the page.
+                base_runbook=sub.config.base_runbook,
                 graph_input=None,
                 auto_start=True,
                 # Trigger/webhook-fired agent sessions are one-shot: no
@@ -131,6 +134,9 @@ class AgentFreshSessionDispatcher:
                 initiated_by=await principal_for_fire(
                     sub, deps.storage_provider,
                 ),
+                # The configured priority rides the fire as an override of the
+                # agent default (spec 7.10); None keeps the fire's own choice.
+                fire_priority=sub.config.priority,
                 fire_metadata=deps.require_fire_metadata(sub.trigger_id),
                 deps=factory_deps,
             )

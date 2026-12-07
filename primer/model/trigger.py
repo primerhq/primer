@@ -13,6 +13,7 @@ from primer.model.access import Owned
 from primer.model.common import Identifiable, reading_a_stored_row
 from primer.model.event_matcher import EventMatcher
 from primer.model.principal import PrincipalRef
+from primer.model.work_priority import WorkPriority
 
 # ---------------------------------------------------------------------------
 # Triggers
@@ -211,6 +212,17 @@ class AgentFreshSubConfig(BaseModel):
     kind: Literal["agent_fresh_session"] = "agent_fresh_session"
     workspace_id: str
     agent_id: str
+    base_runbook: str | None = Field(
+        default=None,
+        min_length=1,
+        description="A page under the system wiki's runbooks/ tree the fired session is "
+                    "seeded with; validated at save and re-read at every fire.",
+    )
+    priority: WorkPriority | None = Field(
+        default=None,
+        description="The fired session's priority (smaller is more urgent); an omitted "
+                    "value keeps the agent's default.",
+    )
 
 
 class GraphFreshSubConfig(BaseModel):

@@ -612,6 +612,12 @@ async def create_subscription(
     if event_matcher is not None:
         validate_text_pattern(event_matcher.text_pattern)
     trigger = await _require_trigger(trigger_id, person, AccessLevel.FULL, deps)
+    # A named runbook must be a readable page before the schedule is saved: a typo or a
+    # deleted page would otherwise fail every fire (spec 7.9). 422/404 semantics come
+    # from the same primitive a session create uses.
+    if config.kind == "agent_fresh_session" and config.base_runbook is not None:
+        from primer.session.runbook_seed import resolve_base_runbook  # local: the session package is imported lazily to keep the trigger layer independent of it
+        await resolve_base_runbook(deps.storage_provider, config.base_runbook)
     if config.kind == "parked_session":
         raise ParkedSessionOnlyFromYield(
             "subscriptions of kind 'parked_session' are only created via "

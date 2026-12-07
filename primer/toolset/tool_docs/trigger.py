@@ -420,20 +420,26 @@ DOCS: dict[str, ToolDoc] = {
             "subscription-kind union (agent_fresh_session, "
             "graph_fresh_session, session_append); subs of kind "
             "``parked_session`` are refused - only the ``subscribe_to_trigger`` "
-            "yielding tool creates those. From a session outside the default "
-            "workspace (prime) the config may name only that workspace or a "
-            "session in it: another target answers as an unknown id, and "
-            "every fire checks it again."
+            "yielding tool creates those. An ``agent_fresh_session`` config may "
+            "name a ``base_runbook`` (a page under the system wiki's "
+            "``runbooks/`` tree the fired session is seeded with) and a "
+            "``priority`` for the fired session (an omitted one keeps the "
+            "agent's default); the page is read at save (a path outside "
+            "``runbooks/`` or a missing page answers validation or not-found, "
+            "nothing is stored) and re-read at every fire. From a session "
+            "outside the default workspace (prime) the config may name only "
+            "that workspace or a session in it: another target answers as an "
+            "unknown id, and every fire checks it again."
         ),
         returns="the created Subscription row.",
         errors=(
             ToolErrorDoc(
                 type="validation-error",
-                meaning="the body does not match the schema",
+                meaning="the body does not match the schema, or a named runbook path is outside runbooks/",
             ),
             ToolErrorDoc(
                 type="not-found",
-                meaning="the trigger is unknown, or the target workspace or session is out of the caller's reach",
+                meaning="the trigger is unknown, the target workspace or session is out of the caller's reach, or a named runbook page is not stored",
             ),
             ToolErrorDoc(
                 type="forbidden",
@@ -452,6 +458,8 @@ DOCS: dict[str, ToolDoc] = {
                         "kind": "agent_fresh_session",
                         "workspace_id": "ws-7c3e9b2a8f4d",
                         "agent_id": "digest-writer",
+                        "base_runbook": "runbooks/harvest-memories",
+                        "priority": 100,
                     },
                 },
                 returns=(
