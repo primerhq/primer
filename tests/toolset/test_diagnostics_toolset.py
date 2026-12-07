@@ -571,6 +571,46 @@ async def test_copy_installation_writes_the_package_into_the_workspace(
     assert gone["type"] == "not-found", gone
 
 
+class _RefusingDeleteWorkspace(_FakeWorkspace):
+    """The workspace file API double that refuses every delete (M1)."""
+
+    async def delete_file(self, path: str, *, recursive: bool = False) -> None:
+        from primer.model.except_ import PrimerError
+
+        raise PrimerError("the workspace refused the delete")
+
+
+async def test_copy_installation_a_failing_delete_answers_a_tool_error(
+    toolset: Any, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A PrimerError mid-delete answers the fixed tool error instead of escaping the handler (M1)."""
+    _provider, fixtures = toolset
+    from primer.toolset.diagnostics import tools as dtools
+
+    registry = _FakeWorkspaceRegistry(_RefusingDeleteWorkspace())
+    registry.workspace.files["ws-root/primer/stale.py"] = b"old"
+    monkeypatch.setattr(dtools, "_installed_package_root", lambda: fixtures["package"])
+    store = PatchStore(Path("/tmp/diag-none"), Path("/tmp/diag-store"))
+    provider = _build(AppConfig(), _FakeStorageProvider(), registry, store)
+
+    body = await _call(provider, "copy_installation", {"workspace_id": "ws-1", "path": "ws-root"})
+    assert body["type"] == "tool-error", body
+    assert "copied into" in body["message"], body
+    # the failure landed in the delete phase: none of the new files were written
+    assert not any(p.startswith("ws-root/primer/mod/") for p in registry.workspace.files)
+
+
+async def test_error_messages_are_redacted(toolset: Any) -> None:
+    """A secret planted in the error text leaves masked: the err path shares the mask (M2)."""
+    provider, _ = toolset
+    token = "sk-bearer-ABCDEFGH12345678"
+    result = await provider.call(tool_name="logs", arguments={"since": f"Bearer {token}"})
+    assert result.is_error
+    assert json.loads(result.output)["type"] == "validation-error"
+    assert token not in result.output
+    assert "[REDACTED]" in result.output
+
+
 # ---- Ruling (i): the primer agent reaches this toolset through system__call_tool ----------------------------------------
 # The diagnostics tools are NOT in the primer agent's own tool list; the run's principal is
 # ranked against the INNER tool's role by the call_tool dispatcher (primer.agent.inner_dispatch).

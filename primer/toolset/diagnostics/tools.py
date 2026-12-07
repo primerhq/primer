@@ -41,7 +41,7 @@ from primer.observability.metrics import registry as _metrics_registry
 from primer.observability.span_buffer import get_span_buffer
 from primer.observability.span_redaction import redact_text
 from primer.toolset._describe import make_tool
-from primer.toolset._helpers import err, ok_json
+from primer.toolset._helpers import err as _raw_err, ok_json
 from primer.toolset.internal import InternalToolsetProvider, ToolHandler
 
 logger = logging.getLogger(__name__)
@@ -185,6 +185,17 @@ def _redact(value: Any) -> Any:
 
 def _ok(payload: Any) -> ToolCallResult:
     return ok_json(_redact(payload))
+
+
+def err(message: str, *, error_type: str = "tool-error") -> ToolCallResult:
+    """The toolset's error result: the message through the mask on the way out.
+
+    The failure branches embed exception text (``str(exc)``); a storage
+    error that prints a DSN or a git remote URL with embedded credentials
+    would leak through it, so the whole surface redacts in this one place
+    instead of per branch (review T7, Minor 2).
+    """
+    return _raw_err(redact_text(message), error_type=error_type)
 
 
 def _cap_limit(limit: Any) -> int:
@@ -663,18 +674,18 @@ def _copy_installation(workspace_registry: Any) -> ToolHandler:
         new_files = await asyncio.to_thread(_package_files, package_root)
         new_names = {source.relative_to(package_root).as_posix() for source in new_files}
         removed = 0
-        for entry in existing:
-            relative = entry.path.removeprefix(prefix)
-            if not relative or relative not in new_names:
-                await workspace.delete_file(entry.path)
-                removed += 1
         try:
+            for entry in existing:
+                relative = entry.path.removeprefix(prefix)
+                if not relative or relative not in new_names:
+                    await workspace.delete_file(entry.path)
+                    removed += 1
             for source in new_files:
                 relative = source.relative_to(package_root).as_posix()
                 content = await asyncio.to_thread(source.read_bytes)
                 await workspace.write_file(prefix + relative, content)
         except PrimerError as exc:
-            return err(f"the installed code could not be written to {root!r}: {exc}", error_type="tool-error")
+            return err(f"the installation could not be copied into {root!r}: {exc}", error_type="tool-error")
         return _ok({"files": len(new_files), "removed": removed})
 
     return handler
