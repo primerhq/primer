@@ -4,8 +4,12 @@ The flow: ``request_restart`` returns a ticket before any signal is sent,
 then after a short delay the process sends itself SIGTERM. The server's own
 graceful SIGTERM path (uvicorn's ``timeout_graceful_shutdown``: stop taking
 new work, let in-flight calls finish up to the bound, run the lifespan
-shutdown) then completes and the interpreter exits, at which point an
-``atexit`` hook re-executes the same command line with ``os.execv``. The PID
+shutdown) then completes. The server entry points install
+``install_restart_signal_handler`` before ``uvicorn.run``; uvicorn saves the
+handler current at serve start, restores it once the graceful shutdown is
+done, and re-raises the captured signal, so that handler re-executes the
+requested restart with ``os.execv`` (an ``atexit`` hook does the same and
+stays the fallback for the exits that never go through the signal). The PID
 and the container stay, and sessions resume through the existing leases.
 
 Every request is appended to ``<data dir>/self-repair/restarts.jsonl`` so
@@ -56,11 +60,13 @@ def request_restart(
 
     Returns the ticket before any signal is sent. After the delay the process
     sends itself SIGTERM and the server's own graceful shutdown path takes
-    over; on interpreter exit the ``atexit`` hook re-executes the same
-    interpreter and arguments, so the PID and the container stay. A request
-    while one is pending returns the pending ticket and does not append a
-    second journal line. ``journal_dir`` is the installation's data
-    directory when the caller knows it (the app passes it); the
+    over; the signal handler the server entry points install with
+    ``install_restart_signal_handler`` re-executes the same interpreter and
+    arguments (the ``atexit`` hook does the same as the fallback for the
+    exits that never go through the signal), so the PID and the container
+    stay. A request while one is pending returns the pending ticket and does
+    not append a second journal line. ``journal_dir`` is the installation's
+    data directory when the caller knows it (the app passes it); the
     ``PRIMER_SQLITE_PATH`` guess below stays only as the fallback.
     """
     global _pending, _last, _reexec_on_exit, _timer, _atexit_registered
