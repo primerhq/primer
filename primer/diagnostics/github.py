@@ -258,7 +258,10 @@ def _run_checked(
     result = _run(args, timeout=timeout, cwd=cwd, input=input)
     if result.returncode != 0:
         detail = result.stderr.strip().splitlines()
-        raise ProviderError(f"{what} failed: {detail[0] if detail else f'exit {result.returncode}'}")
+        # stderr text reaches tool results and logs; the detail is redacted
+        # the same way as every other outgoing string.
+        first = redact_text(detail[0]) if detail else f"exit {result.returncode}"
+        raise ProviderError(f"{what} failed: {first}")
     return result
 
 

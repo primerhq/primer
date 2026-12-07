@@ -74,6 +74,12 @@ fi
 exit 0
 """
 
+# A git that always fails, with a planted secret on its stderr.
+_FAILING_GIT = """#!/bin/bash
+echo "error: remote said Bearer plantedsecret9999" >&2
+exit 1
+"""
+
 
 class _FakeResponse:
     def __init__(self, status_code: int, payload: dict) -> None:
@@ -381,6 +387,49 @@ async def test_open_issue_via_git_credential_only(
     assert issue_post["json"]["title"] == "Broken"
     assert TOKEN not in issue_post["json"]["body"]
     _no_secret(url)
+
+
+# ---------------------------------------------------------------------------
+# error redaction
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_error_detail_is_redacted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A logged-in gh plus a git that fails with a planted token on its
+    # stderr; the raised error must carry the detail masked.
+    from primer.model.except_ import ProviderError
+
+    bin_dir = tmp_path / "bins-redact"
+    bin_dir.mkdir()
+    (bin_dir / "gh").write_text(
+        _GH_SCRIPT.format(
+            log=tmp_path / "gh-redact.argv",
+            login=LOGIN,
+            logged_in="1",
+            pr_url=PR_URL,
+            issue_url=ISSUE_URL,
+        ),
+        encoding="utf-8",
+    )
+    (bin_dir / "git").write_text(_FAILING_GIT, encoding="utf-8")
+    for script in bin_dir.iterdir():
+        script.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_dir))
+    with pytest.raises(ProviderError) as excinfo:
+        await open_pull_request(
+            upstream=UPSTREAM,
+            base_ref="main",
+            diff=DIFF,
+            branch="sr/fix-branch",
+            title="t",
+            body="b",
+        )
+    message = str(excinfo.value)
+    assert "plantedsecret9999" not in message
+    assert "[REDACTED]" in message
 
 
 # ---------------------------------------------------------------------------
