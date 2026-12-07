@@ -51,9 +51,11 @@ and graph turn-log and message tools.
   and replaces it, and a missing row is a 503 `subsystem_not_bootstrapped`,
   never a lazy create.
 - **The route-as-tool pattern.** The five REST routes declare their
-  generated-tool scoped ids with `@route_tool` (see 8), so an admin agent
-  calls the same checks and refusals the HTTP surface uses, and the route
-  stays the behaviour owner.
+  agent-facing surface with `@route_tool` (see 8): the three agent-reachable
+  operations are curated onto the `diagnostics` tools, so an admin agent
+  calls the same checks and refusals the HTTP surface uses, and the two
+  console-only operations stay skipped for the console's section. The route
+  stays the behaviour owner either way.
 - **Redaction at the seams.** Every string that leaves the process passes the
   span redaction's `redact_text` (`primer/observability/span_redaction.py`):
   the buffered log messages and exception texts (capped at 8,192 characters
@@ -95,7 +97,8 @@ and graph turn-log and message tools.
 - `primer/api/config.py` - `SelfRepairConfig` under `AppConfig.self_repair`.
 - `primer/api/_app_bootstrap.py` (`_bootstrap_self_repair`),
   `primer/api/_app_lifespan.py` (the patch store on
-  `app.state.self_repair_patch_store`) and
+  `app.state.self_repair_patch_store` and the diagnostics toolset on
+  `app.state.diagnostics_toolset`) and
   `primer/api/_app_lifespan_phases.py` (`mark_self_repair_patches_stale`) -
   the boot wiring.
 - `primer/storage/migrations/m041_primer_diagnose_and_repair.py` - migration
@@ -107,8 +110,13 @@ and graph turn-log and message tools.
 - `primer/common/log.py` (`configure_logging` installs the buffer handler and
   the filter) and `primer/observability/tracing.py` (`setup` adds the span
   buffer).
-- `primer/toolset/diagnostics/` - the diagnostics toolset, in flight (Task 7
-  of the self-repair plan); its surface is described from the spec in 8.
+- `primer/toolset/diagnostics/` - the diagnostics toolset (the fourteen
+  admin-only tools, their schemas and handlers; the seven write tools join
+  `DIAGNOSTICS_WRITES` in `primer/toolset/admin_gates.py`), and
+  `primer/toolset/tool_docs/diagnostics.py` - its fourteen ToolDocs entries.
+- `ui/components/console/nv-system.jsx` - the console's Self-repair section
+  (`NV_SysSelfRepair`), its palette verb in `nv-shell.jsx`, and the
+  `selfrepair` view in the shell-url grammar and the shell manifest.
 
 ## 5. Data model
 
@@ -119,6 +127,7 @@ singleton row at id `_self_repair_preference`. `remote_action` is a
 
 `PatchRecord` (pydantic; `primer/diagnostics/patches.py`): one applied patch.
 `id` (uuid4 hex), `created_at`, `version` (the primer version at apply time,
+stamped from `installed_version` in `installation.py`, the single source;
 `unknown` when the distribution metadata is absent), `files` (a list of
 `PatchedFile`: `path` relative to the package root, `sha256_before` and
 `sha256_after`, with `sha256_before` `None` when the patch created the
@@ -162,8 +171,10 @@ buffer. `tracing.setup` adds a `SimpleSpanProcessor` over the
 span buffer runs whether or not an OTLP endpoint is configured. The boot
 then marks the recorded patches stale against the running version, right
 after the data migrations, and the lifespan bootstraps the preference
-singleton and builds the `PatchStore` on
-`app.state.self_repair_patch_store`.
+singleton, builds the `PatchStore` on
+`app.state.self_repair_patch_store`, and builds the `diagnostics` toolset
+on that store and the config (set on `app.state.diagnostics_toolset` and
+the provider registry).
 
 **Turn.** The worker pool wraps a session turn and its resume handlers in
 the `current_session(session_id)` context, and the filter stamps
@@ -240,41 +251,92 @@ under `/v1`):
 - `GET /v1/self_repair/status` - the installation summary without secrets
   (`InstallationFacts`) and the last requested restart (the ticket, or null).
 
-Every route declares a generated-tool scoped id: `self_repair__get_preference`,
-`self_repair__put_preference`, `self_repair__list_patches`,
-`self_repair__revert_patch`, `self_repair__status`, so an admin agent calls
-them through `system__call_tool` under the caller's role.
+The routes restamp the agent-facing surface (the Tools Universal restamp):
+the three agent-reachable operations are curated onto the `diagnostics`
+tools instead of generating route tools - `GET /v1/self_repair/preference`
+onto `diagnostics__remote_preference`, `PUT /v1/self_repair/preference`
+onto `diagnostics__set_remote_preference`, and
+`POST /v1/self_repair/patches/{patch_id}/revert` onto
+`diagnostics__revert_patch` - while the two console-only operations
+(`GET /v1/self_repair/patches` and `GET /v1/self_repair/status`) carry the
+`console_only` skip; the console's Self-repair section keeps all five routes
+for itself. The curated declarations are validated at boot (a curated id
+that names no live tool is a ConfigError), so there is exactly one
+agent-visible surface per operation and the `self_repair__*` route tools
+are out of the catalogue.
 
-The `diagnostics` toolset (in flight; the surface below is from the spec and
-the plan, not yet in this branch). A fixed reserved toolset of fourteen
-tools, scoped `diagnostics__<id>`: `installation`, `logs`, `metrics`,
-`traces`, `apply_patch`, `revert_patch`, `restart`, `github_status`,
-`remote_preference`, `set_remote_preference`, `open_pull_request`,
-`open_issue`, `issue_link`, `copy_installation`. Every tool needs the admin
-role (logs and traces describe every user's work, reads included); the read
-tools are `read_only`; the write tools join the admin-gate list in
-`primer/toolset/admin_gates.py`, so an operator who turns approval gates on
-approves each one. The tools read the in-memory buffers with the spec 5.2
-filters (logs: minimum level, logger prefix, text contains, session id,
-trace id, since, a limit capped at 1,000, and matching lines from the
-`log_file` when it is set; traces: trace id, name prefix, error status,
-since), and `metrics` reads the in-process registry by name prefix and
-labels with no HTTP round trip, so it works when `/metrics` is gated or
-private. `apply_patch` without a verification record is a tool error.
-`copy_installation` is a write tool too: it copies the installed package
-into a sandbox clone, over the clone's `primer/`, through the workspace
-registry's file API, so it works for local, Docker and Kubernetes workspaces
-and verification runs the exact installed code. The toolset is not listed on
-the primer agent (spec 5.7, amended in the build: listing all fourteen would
-put their schemas in every primer request); primer reaches it through
-`system__call_tool`, and the runbook's examples use that form. An admin may
-give the tools to other agents.
+The `diagnostics` toolset (`primer/toolset/diagnostics/tools.py`, built in
+the lifespan on the app's patch store, the config, the storage provider and
+the workspace registry). A fixed reserved toolset of fourteen tools, scoped
+`diagnostics__<id>`; every tool needs the admin role (logs and traces
+describe every user's work, reads included), and the seven read tools are
+`read_only`:
 
-Console (from spec 5.9, not built yet in this branch). A Self-repair section
-under System settings: the remote preference with a reset to `ask`; the
-applied patches (id, time, files, verification record, session link, state)
-with a Revert action; the last restart and its reason. A command-palette verb
-opens it. It consumes the five routes above.
+- `installation` (no arguments) - the installation facts and the applied
+  patches with their state.
+- `logs` (`min_level`, `logger_prefix`, `contains`, `session_id`,
+  `trace_id`, `since`, `limit` default 200 and capped at 1,000,
+  `include_file`) - the in-memory log buffer with the spec 5.2 filters, and
+  the matching older lines from the `log_file` when it is set (the buffer's
+  oldest record bounds the scan, so the answer has no duplicates).
+- `metrics` (`name_prefix`, `labels`, `limit`) - the in-process registry by
+  name prefix and label match, with no HTTP round trip, so it works when
+  `/metrics` is gated or private.
+- `traces` (`trace_id`, `name_prefix`, `errors_only`, `since`, `limit`) -
+  the finished spans of the span buffer.
+- `apply_patch` (`diff`, `verification` with `workspace_id`, `command` and
+  `result`) - applies the diff through the app's `PatchStore` (the same
+  instance the routes and the boot marking use); the verification record is
+  required and an empty one is refused, and the store's refusals answer
+  `conflict`.
+- `revert_patch` (`patch_id`) - reverts through the same store; an unknown
+  patch id answers `not-found`, the other refusals `conflict`.
+- `restart` (`reason`, required) - `request_restart` with `journal_dir`
+  the config-derived data directory (the env-var guess stays the fallback).
+- `github_status` (no arguments) - the login situation; never a token.
+- `remote_preference` (no arguments) and `set_remote_preference`
+  (`remote_action` one of `ask`, `fork_pull_request`, `issue`, `none`) - the
+  preference singleton through the storage provider.
+- `open_pull_request` (`diff`, `branch`, `title`, `body`) and `open_issue`
+  (`title`, `body`) - the GitHub remote actions (see 9); `issue_link`
+  (`title`, `body`) - the prefilled `issues/new` URL.
+- `copy_installation` (`workspace_id`, `path` default `.`) - a write: it
+  copies the installed package into a sandbox clone, over the clone's
+  `primer/`, through the workspace registry's file API, so it works for
+  local, Docker and Kubernetes workspaces and verification runs the exact
+  installed code.
+
+The seven write tools join the admin-gate list under `DIAGNOSTICS_WRITES`
+in `primer/toolset/admin_gates.py`, each with a `required` approval gate on
+a row stored disabled (spec 5.8: no tool is approval-gated by default, and
+the turn parks for approval only when the operator has turned the gate on).
+Every answer passes the redaction on the way out (the `_ok` helper runs the
+payload through `redact_text`), the error answers use the curated error
+vocabulary, and the GitHub module redacts its own stderr before it reaches
+an answer. The toolset is not listed on the primer agent (spec 5.7, amended
+in the build: listing all fourteen would put their schemas in every primer
+request); the primer agent reaches it through `system__call_tool` (all
+fourteen rank in; a run below admin is refused `forbidden`), and the
+runbook's examples use that form. An admin may grant the scoped ids to
+other agents.
+
+Console (`ui/components/console/nv-system.jsx`; the surface below is the
+merged panel). A Self-repair section under System settings, admin-only:
+`NV_SysSelfRepair` (exported as `window.NV_SysSelfRepair`, mounted by
+`NV_SysBody` for the `selfrepair` view) reads the preference, the patches
+and the status through the three GET routes, and writes through the PUT and
+the revert POST. The Remote preference section holds the stored action in a
+select over the four `RemoteAction` values (a change PUTs and toasts) plus a
+reset to `ask`; the Patches section lists the applied patches (state,
+version, the changed files, the time, the session id when set) and offers
+Revert on a live patch only, behind a confirm dialog (a refused revert's
+toast carries the store's own sentence naming the changed file); the Last
+restart section shows the reason and the time. The palette verb
+`view.system.selfrepair` ("Open Self-repair") opens the view for an admin
+only; the nav rail row is offered to an admin only (a non-admin's System
+view still shows Profile only), and the view joins the shell-url grammar and
+the shell manifest. A read that is stuck draws the server's own words and a
+retry, per read.
 
 Primer agent. The identity prompt (`PRIMER_IDENTITY_PROMPT_PART` in
 `primer/bootstrap/primer_defaults.py`) carries one appended sentence,
@@ -311,10 +373,10 @@ fourteen tools.
   of the running version stays live.
 - **The restart ticket.** A pending request returns the pending ticket and
   appends no second journal line; the `atexit` re-exec runs only for a
-  requested restart. The journal's home follows the `PRIMER_SQLITE_PATH`
-  override (its parent directory) or `~/.primer/db`; the in-flight toolset
-  passes the config-derived data directory as the journal's home, and the
-  env-var guess stays the fallback.
+  requested restart. The `restart` tool passes the config-derived data
+  directory as the journal's home (`journal_dir=data_dir(config)`), and the
+  `PRIMER_SQLITE_PATH` override (its parent directory) or `~/.primer/db`
+  stays the fallback for callers that cannot.
 - **Redaction and caps.** Buffered messages and exception texts are redacted
   with `redact_text` and capped at 8,192 characters. Pull request and issue
   titles and bodies pass `redact_text` before they leave the process. The
@@ -357,6 +419,19 @@ fourteen tools.
   missing.
 - `tests/api/test_config.py` pins the `SelfRepairConfig` defaults with the
   `PRIMER_SELF_REPAIR__*` vars cleared.
+- `tests/toolset/test_diagnostics_toolset.py` covers the toolset: the
+  descriptors (all admin, the exact read/write `read_only` split), the seven
+  write gates, the buffer-backed tools against fixture buffers (the shared
+  filters, the `include_file` redaction, the 1,000 limit cap), apply and
+  revert against a real store on a fixture package (the verification
+  refusal, the containment refusal, the unknown-id `not-found`), the
+  `journal_dir` keyword of the restart, the GitHub paths against fakes, the
+  copy into a fake workspace, and the `system__call_tool` door (an admin
+  run reaches `diagnostics__installation`, a run below admin is refused
+  `forbidden`, and `system__search_tools` finds the toolset).
+- `tests/ui/test_self_repair_panel.py` covers the panel's three sections,
+  its admin-only rail and palette verb, the revert confirm and the refusal
+  toasts.
 - The seeded-agent migration pins in `tests/storage/` move with it
   (`LATEST_VERSION` 40 to 41), as the seeded-agent migrations do.
 
@@ -372,6 +447,7 @@ fourteen tools.
 - **`apply_patch` refuses without a verification record, and the record's three fields (workspace id, command, result) are all required non-blank.** Why: trusting the runbook alone would let an unverified fix touch the installed code, and the tighter rule matches the spec's "the tool refuses an empty one" to the record it actually names. Spec: docs/superpowers/specs/2026-12-07-self-repair-design.md.
 - **With no GitHub login the agent offers a prefilled issue link instead of doing nothing remote.** Why: the loop still ends with a usable artifact (the link with the root cause, the evidence and the diff prefilled) under the stored preference. Spec: docs/superpowers/specs/2026-12-07-self-repair-design.md.
 - **The upstream repository defaults to `primerhq/primer` and is configurable.** Why: a self-hosted fork targets its own upstream, and the runbook's clone ref (the release tag, else the commit) comes from the same installation facts. Spec: docs/superpowers/specs/2026-12-07-self-repair-design.md.
+- **The three agent-reachable self-repair routes are curated onto the `diagnostics` tools, and the two console-only routes carry the `console_only` skip, so the agent sees one surface per operation (the restamp of Task 7).** Why: a generated route tool and a curated tool would be two agent-visible names for one operation, and the diagnostics tools already carry the operation's full checks; the console keeps the five routes for its section, and the curated declarations validate at boot.
 - **The diagnostics tools are not listed on the primer agent; primer reaches them through `system__call_tool` (amended in the build, lead's call).** Why: listing all fourteen would put their schemas in every primer request, and `system__call_tool` already runs tools outside an agent's list under the caller's role and the admin gates. Spec: docs/superpowers/specs/2026-12-07-self-repair-design.md (section 5.7, amended).
 - **Existing installs get the prompt sentence through migration 41 in the seeded-agent pattern, with the build-before-this definition frozen as `SEEDED_AGENTS_V6` (amendment 10.1).** Why: an unedited stored row is re-stamped to the new definition while an edited one is left alone, and the frozen digest is what the "unedited" test compares against. Spec: docs/superpowers/specs/2026-12-07-self-repair-design.md.
 - **Session correlation rides a `current_session_id` context variable and a logging filter, not a new record field (amendment 10.2).** Why: the turn runners already own the session id, and stamping the record from the context when it has none keeps the buffer's session filter working for call sites that never pass the id. Spec: docs/superpowers/specs/2026-12-07-self-repair-design.md.
