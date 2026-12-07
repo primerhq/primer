@@ -42,6 +42,7 @@ from primer.model.workspace import (
     WorkspaceTemplate,
     WorkspaceTemplateOverrides,
 )
+from primer.secret.placeholders import placeholder_name
 
 REF = "${secret:OPENAI_KEY}"
 LITERAL = "sk-ant-api-key-1234"
@@ -197,6 +198,51 @@ def test_artifact_storage_row_serves_the_reference_through_the_config_union() ->
     # The pair keeps the bare, tail-less mask for a literal (the ApiKeySecret
     # tail shape is reserved for LLM/embedding api_key fields).
     assert dumped["config"]["secret_key"] == MASK
+
+
+# ---------------------------------------------------------------------------
+# The whole-value gate (review minor). Only an exact reference is served
+# unmasked; every near-miss keeps the mask. A whole-value reference is
+# byte-exact, so any deviation keeps the mask.
+# ---------------------------------------------------------------------------
+
+#: The six near-miss values that must stay masked (review focus 1).
+_ADVERSARIAL = [
+    ("a trailing space", REF + " "),
+    ("two placeholders", "${secret:A}${secret:B}"),
+    ("a trailing newline", REF + "\n"),
+    # \uff04 is the fullwidth dollar sign, a lookalike of the ASCII $ the gate
+    # expects, so it must not fullmatch.
+    ("a unicode lookalike", "\uff04{secret:OPENAI_KEY}"),
+    ("an empty value", ""),
+    ("a value equal to the mask", MASK),
+]
+
+
+def test_only_an_exact_reference_is_served_unmasked() -> None:
+    """placeholder_name is the single gate, a fullmatch on an anchored
+    ASCII-only regex. It names a secret only for a whole-value
+    ${secret:NAME}, and both serializers serve the value as itself only then.
+    Every near-miss keeps the mask, so a literal credential can never be
+    served unmasked."""
+    for label, value in _ADVERSARIAL:
+        assert placeholder_name(value) is None, label
+        # The plain serializer (_serve_masked_or_reference) serves a
+        # non-reference as the bare mask, never the value.
+        plain = _dump(TavilyConfig(api_key=SecretStr(value)))["api_key"]
+        assert plain == MASK, label
+        # The tail serializer (_mask_with_tail) serves a non-reference as a
+        # mask (the bare mask or the mask-plus-tail), never the raw value.
+        tail = _dump(AnthropicConfig(api_key=SecretStr(value)))["api_key"]
+        assert tail.startswith(MASK), label
+        assert tail != value, label
+
+    # The positive case. A whole-value reference is named and served as itself.
+    assert placeholder_name(REF) == "OPENAI_KEY"
+    plain = _dump(TavilyConfig(api_key=SecretStr(REF)))["api_key"]
+    assert plain == REF
+    tail = _dump(AnthropicConfig(api_key=SecretStr(REF)))["api_key"]
+    assert tail == REF
 
 
 # ---------------------------------------------------------------------------
