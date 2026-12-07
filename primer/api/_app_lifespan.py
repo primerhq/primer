@@ -58,6 +58,20 @@ from primer.workspace.probe import WorkspaceProbeTask
 logger = logging.getLogger(__name__)
 
 
+def _size_span_buffer(config: AppConfig) -> None:
+    """Create the process-wide span buffer at its configured size.
+
+    Called before ``tracing.setup`` wires its span processor: the buffer
+    is a singleton that keeps whatever size it was first created with, so
+    the ``config.self_repair.span_buffer_spans`` value must be applied here
+    (at the lifespan call site) to reach it. A buffer already created (by
+    an earlier reconfigure or a test) keeps its size.
+    """
+    from primer.observability.span_buffer import get_span_buffer
+
+    get_span_buffer(config.self_repair.span_buffer_spans)
+
+
 def _make_lifespan(config: AppConfig):
     # Only the full API route graph is authoritative for the shared wiki: a
     # worker's reduced surface must not publish or republish it.
@@ -116,6 +130,8 @@ def _make_lifespan(config: AppConfig):
         from primer.storage.migrations import prepare_storage
 
         await prepare_storage(storage_provider)
+
+        _size_span_buffer(config)
 
         _tracing.setup(config.observability)
         if config.observability.enabled:
