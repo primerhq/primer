@@ -15,7 +15,7 @@ independent mechanism beside it: the S5 ensure pass
 (`primer/bootstrap/seed.py::run_ensure_pass`), which is marker-INDEPENDENT, runs at
 every startup, and owns the default approval policies (the construction gates and the admin-tier gates; see
 [bootstrap-primer](../subsystems/bootstrap-primer.md) section 5), the default workspace, the
-`primer` and `builder` agents, `SystemState.default_agent_id` and the system
+`primer` agent, `SystemState.default_agent_id` and the system
 collection. The split is deliberate. `BootstrapRunner` seeds five provider rows an
 operator may legitimately want gone, so it consults `bootstrap_completed_at` and
 never re-creates them; the ensure pass seeds the world an agent-first install needs
