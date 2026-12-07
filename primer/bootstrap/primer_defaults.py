@@ -140,6 +140,8 @@ PRIMER_IDENTITY_PROMPT_PART = (
     "unattributed run): treat the requester as unattributed, and say so "
     "if asked who is prompting."
     "{% endif %}"
+    "On an unexpected platform error in your own work, follow the "
+    "runbooks/diagnose-and-repair wiki page before you retry or give up."
 )
 
 #: The ten parts in spec 5's order. The manager part is guarded on

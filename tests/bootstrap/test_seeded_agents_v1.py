@@ -22,17 +22,19 @@ from primer.bootstrap.seeded_agents_v1 import (
     SEEDED_AGENTS_V3,
     SEEDED_AGENTS_V4,
     SEEDED_AGENTS_V5,
+    SEEDED_AGENTS_V6,
     SeededDefinition,
     definition_digest,
 )
 
 #: The sha256 of each definition the current factories build (primer is the
 #: operator's successor: the ten-part prompt of spec 5 with the core kit plus
-#: the discovery, workspaces messaging and file and web grants; the builder's
-#: gate sentence says a write may be gated only when the operator enabled its
-#: policy; the rest are v4).
+#: the discovery, workspaces messaging and file and web grants, and the
+#: self-repair sentence of spec 10.1; the builder's gate sentence says a
+#: write may be gated only when the operator enabled its policy; the rest
+#: are v4).
 CURRENT_DIGESTS = {
-    "primer": "13dec020c229fc04dc9941ca7b353eec324cc7012feb7c6be41fe15183f5d388",
+    "primer": "569908a5c664e2940317d76f86c808a40c4aaafe6e0ccd5cb64fcaa2b5df0861",
     "builder": "a8d2e0b2d4e0665917c5d082aa28518a8115fa8b814d25859d1a9d18f072fca1",
     "planner": "40f5bf20f0a6cc4e815ff50b626f5b465312ca5fdfa075f69daf3dabdb04b10b",
     "explorer": "50f932123849c0e47f83139fe7c8aeebdb5b7038606ac5954b1e5f1068f6413e",
@@ -48,6 +50,14 @@ _V5_DIGESTS = {
     "planner": "40f5bf20f0a6cc4e815ff50b626f5b465312ca5fdfa075f69daf3dabdb04b10b",
     "explorer": "50f932123849c0e47f83139fe7c8aeebdb5b7038606ac5954b1e5f1068f6413e",
     "tool-runner": "a9359ccaf4c26092159337cf3383b4cb4124f5209dd89909f59b6db772ab6d8c",
+}
+
+#: The v6 freeze (spec 10.1): the primer's own first freeze, the definition the
+#: build before this one shipped (the spec 5 definition without the
+#: self-repair sentence). The other four were unchanged in this build, so
+#: only primer is frozen.
+_V6_DIGESTS = {
+    "primer": "13dec020c229fc04dc9941ca7b353eec324cc7012feb7c6be41fe15183f5d388",
 }
 
 #: The v4 freeze (wiki-first M1's current shapes; migration 34 moves an
@@ -148,7 +158,7 @@ def test_v2_is_the_core_kit_definition_migration_11_wrote():
 
 
 def test_previous_shipped_holds_every_shipped_definition_once_in_shipping_order():
-    builds = (*SEEDED_AGENTS_AUGUST.values(), SEEDED_AGENTS_V1, SEEDED_AGENTS_V2, SEEDED_AGENTS_V3, SEEDED_AGENTS_V4, SEEDED_AGENTS_V5)
+    builds = (*SEEDED_AGENTS_AUGUST.values(), SEEDED_AGENTS_V1, SEEDED_AGENTS_V2, SEEDED_AGENTS_V3, SEEDED_AGENTS_V4, SEEDED_AGENTS_V5, SEEDED_AGENTS_V6)
     # the retired ``operator`` id keeps its full lineage: migration 38 reads it
     assert set(PREVIOUS_SHIPPED) == set(SEEDED_AGENT_FACTORIES) | {"operator"}
     for agent_id, lineage in PREVIOUS_SHIPPED.items():
@@ -173,6 +183,15 @@ def test_v5_is_frozen_as_the_primer_base():
     """The v5 definitions (migration 38's before half) are pinned verbatim: the
     operator's last shipped definition before it became Primer."""
     assert {k: definition_digest(v) for k, v in SEEDED_AGENTS_V5.items()} == _V5_DIGESTS
+
+
+def test_v6_is_frozen_as_the_previous_primer_definition():
+    """The v6 freeze (spec 10.1): the primer's own first freeze, pinned verbatim.
+
+    It is the definition the build before this one shipped (the spec 5
+    definition without the self-repair sentence), and migration 41's before
+    half."""
+    assert {k: definition_digest(v) for k, v in SEEDED_AGENTS_V6.items()} == _V6_DIGESTS
 
 
 def test_the_current_definitions_carry_the_wiki_loop():
