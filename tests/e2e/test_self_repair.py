@@ -319,18 +319,45 @@ async def test_diagnose_patch_restart_and_resume(
                     break
                 await asyncio.sleep(0.5)
             assert info["turn_status"] == "idle", info
-            assert info["ended_reason"] == "completed", info
+            # An interactive session after a clean stop rests WAITING with no
+            # ended_reason; only autonomous sessions end ENDED/completed. The
+            # transcript asserts below (a done record after the resume, the
+            # whole final answer after it) are the proof of completion.
+            assert info["status"] == "waiting", info
+            assert info["ended_reason"] is None, info
 
-            # 4. The transcript: a resumed turn, a whole final answer after
-            # the resume, no cancellation.
+            # 4. The turn log: the pre-restart turn was cut mid-flight, and the
+            # post-re-exec turn completed. The cut takes no park (parked_at
+            # stays unset, so no resumed record is due); the deterministic
+            # witnesses are the missing terminal of the first turn and the
+            # completed terminal after the re-exec's second started.
+            got = await admin.get(f"/v1/sessions/{sid}/turn_log", params={"limit": 1000})
+            assert got.status_code == 200, got.text
+            turns = got.json()["items"]
+            started = [row["seq"] for row in turns if row["kind"] == "started"]
+            assert len(started) >= 2, turns[-8:]
+            cut_terminals = [
+                row for row in turns
+                if row["kind"] in ("completed", "failed")
+                and started[0] <= row["seq"] < started[1]
+            ]
+            assert not cut_terminals, turns[-8:]
+            completed = [row["seq"] for row in turns if row["kind"] == "completed"]
+            assert completed and completed[-1] > started[1], turns[-8:]
+
+            # And the messages log: the whole final answer after the restart
+            # results, a final done, no cancellation. (The log also carries
+            # legacy role/parts rows without a kind; filter them out.) The
+            # tokens end with the final answer rather than equal it, because
+            # a pre-restart partial stream that flushed before the cut may
+            # keep its tokens in front of the re-streamed answer.
             got = await admin.get(f"/v1/sessions/{sid}/messages", params={"limit": 1000})
             assert got.status_code == 200, got.text
-            rows = got.json()["items"]
-            resumed_seq = [row["seq"] for row in rows if row["kind"] == "resumed"]
-            assert resumed_seq, rows[-8:]
-            assert _assistant_text([row for row in rows if row["seq"] > max(resumed_seq)]) == final_text, rows[-8:]
-            done_seq = [row["seq"] for row in rows if row["kind"] == "done"]
-            assert done_seq and done_seq[-1] > max(resumed_seq), rows[-8:]
+            rows = [row for row in got.json()["items"] if "kind" in row]
+            assert _assistant_text(rows).endswith(final_text), rows[-8:]
+            tool_result_seqs = [row["seq"] for row in rows if row["kind"] == "tool_result"]
+            done_rows = [row for row in rows if row["kind"] == "done"]
+            assert done_rows and done_rows[-1]["seq"] > max(tool_result_seqs), rows[-8:]
             assert not any(row["kind"] == "cancelled" for row in rows), rows[-8:]
 
             # 5. Every tool result the server fed back to the model.
