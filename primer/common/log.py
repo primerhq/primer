@@ -376,10 +376,13 @@ def configure_logging(
     # Diagnostics ring buffer: the newest records stay in memory (redacted,
     # capped) for the self-repair tools. Imported here (not at module level)
     # because the buffer's redaction lives in primer.observability, which
-    # imports this module.
-    from primer.observability.log_buffer import get_log_buffer
+    # imports this module. The filter stamps record.session_id from the
+    # turn runner's current_session context when a record has none.
+    from primer.observability.log_buffer import SessionIdFilter, get_log_buffer
 
-    root.addHandler(get_log_buffer(maxlen=log_buffer_records))
+    buffer = get_log_buffer(maxlen=log_buffer_records)
+    buffer.addFilter(SessionIdFilter())
+    root.addHandler(buffer)
     for name in _SELF_HANDLED_LOGGERS:
         logger_ = logging.getLogger(name)
         if _URL_SECRET_FILTER not in logger_.filters:

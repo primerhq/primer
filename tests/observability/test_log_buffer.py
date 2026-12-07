@@ -5,7 +5,12 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timezone
 
-from primer.observability.log_buffer import LogBuffer, get_log_buffer
+from primer.observability.log_buffer import (
+    LogBuffer,
+    SessionIdFilter,
+    current_session,
+    get_log_buffer,
+)
 
 
 def _record(
@@ -102,6 +107,26 @@ def test_planted_secret_is_redacted() -> None:
     message = buffer.records()[0]["message"]
     assert token not in message
     assert "[REDACTED]" in message
+
+
+def test_session_id_is_stamped() -> None:
+    buffer = LogBuffer(maxlen=10)
+    buffer.addFilter(SessionIdFilter())
+    logger = logging.getLogger("primer.test.session_stamp")
+    logger.setLevel(logging.INFO)
+    logger.addHandler(buffer)
+    try:
+        logger.info("outside the turn")
+        with current_session("sess-x"):
+            logger.info("inside the turn")
+        logger.info("already stamped", extra={"session_id": "ses_pre"})
+    finally:
+        logger.removeHandler(buffer)
+    by_message = {r["message"]: r for r in buffer.records()}
+    assert by_message["outside the turn"]["session_id"] is None
+    assert by_message["inside the turn"]["session_id"] == "sess-x"
+    # A record that already carries a session_id keeps it.
+    assert by_message["already stamped"]["session_id"] == "ses_pre"
 
 
 def test_get_log_buffer_returns_a_singleton() -> None:

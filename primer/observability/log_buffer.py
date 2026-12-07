@@ -12,10 +12,13 @@ memory (review focus 1).
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import threading
 import traceback
 from collections import deque
+from collections.abc import Iterator
+from contextvars import ContextVar
 from datetime import datetime
 from typing import Any
 
@@ -26,7 +29,35 @@ MAX_CHARS = 8192
 
 DEFAULT_RECORDS = 5000
 
+# The session whose turn is running now (None outside a turn). The turn
+# runners set it via ``current_session``; ``SessionIdFilter`` stamps it onto
+# records that carry no session of their own, so the buffer's session_id
+# filter finds a session's records even when the call site did not pass
+# ``extra={"session_id": ...}``.
+current_session_id: ContextVar[str | None] = ContextVar("current_session_id", default=None)
+
 _buffer: "LogBuffer | None" = None
+
+
+@contextlib.contextmanager
+def current_session(session_id: str) -> Iterator[None]:
+    """The context of a session turn; records logged inside it carry its id."""
+    token = current_session_id.set(session_id)
+    try:
+        yield
+    finally:
+        current_session_id.reset(token)
+
+
+class SessionIdFilter(logging.Filter):
+    """Stamp ``record.session_id`` from ``current_session_id`` when the record has none."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if not getattr(record, "session_id", None) and (
+            session_id := current_session_id.get()
+        ) is not None:
+            record.session_id = session_id
+        return True
 
 
 class LogBuffer(logging.Handler):
@@ -112,4 +143,4 @@ def get_log_buffer(maxlen: int | None = None) -> LogBuffer:
     return _buffer
 
 
-__all__ = ["LogBuffer", "get_log_buffer", "DEFAULT_RECORDS", "MAX_CHARS"]
+__all__ = ["LogBuffer", "SessionIdFilter", "current_session", "current_session_id", "get_log_buffer", "DEFAULT_RECORDS", "MAX_CHARS"]
