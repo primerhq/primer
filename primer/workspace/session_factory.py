@@ -169,6 +169,7 @@ async def start_workspace_session(
     calling_session_id: str | None = None,
     calling_turn_no: int | None = None,
     priority: int | None = None,
+    fire_priority: int | None = None,
     fire_metadata: TriggerFireMetadata | None = None,
 ) -> WorkspaceSession:
     """Full create flow shared by the REST route and the workspaces tool:
@@ -187,6 +188,10 @@ async def start_workspace_session(
     provenance) and is stored over it. ``trusted_starter`` is separate from
     ``initiated_by`` on purpose: only a server-authenticated human create path
     may opt the initial USER_INPUT into responder attribution.
+    ``fire_priority`` is the priority a trigger fire configured on its
+    subscription: on a fire it overrides whatever the fire would otherwise
+    choose (the agent default, or 0 on an interactive fire); ``None`` keeps
+    today's behaviour.
     """
     reserved = sorted(RESERVED_SESSION_METADATA_KEYS.intersection(metadata or {}))
     if reserved:
@@ -339,7 +344,7 @@ async def start_workspace_session(
     async with preparing_creation(
         deps.storage_provider, sid=sid, workspace=workspace, person=workspace_person,
         sources=sources, caller_id=calling_session_id, caller_turn=calling_turn_no,
-        requested_priority=priority, fire=fire_metadata,
+        requested_priority=priority, fire=fire_metadata, fire_override=fire_priority,
         binding_default=bound_source.default_priority,
     ) as attempt:
         initial_last_seq, initial_responder_ledger = await _materialize_initial_slot(
