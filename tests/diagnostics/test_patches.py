@@ -285,6 +285,18 @@ def test_read_only_package_root_is_refused_and_changes_nothing(tmp_path: Path) -
     assert store.list() == []
 
 
+def test_unreadable_manifest_is_skipped_and_logged(
+    root: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    bad_dir = tmp_path / "store" / "bad-id"
+    bad_dir.mkdir(parents=True)
+    (bad_dir / "manifest.json").write_text("{not json", encoding="utf-8")
+    store = _store(root, tmp_path)
+    with caplog.at_level("WARNING", logger="primer.diagnostics.patches"):
+        assert store.list() == []
+    assert any("unreadable manifest" in record.message for record in caplog.records)
+
+
 def test_two_threads_applying_same_diff_end_with_one_applied(
     root: Path, tmp_path: Path
 ) -> None:
