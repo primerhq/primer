@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import importlib.metadata
 import json
+import logging
 import os
 import re
 import shutil
@@ -25,6 +26,8 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel
+
+logger = logging.getLogger(__name__)
 
 # One process-wide lock serializes apply and revert on the installed package.
 _LOCK = threading.Lock()
@@ -342,7 +345,8 @@ class PatchStore:
                 records.append(
                     PatchRecord.model_validate(json.loads(manifest.read_text(encoding="utf-8")))
                 )
-            except (OSError, ValueError):
+            except (OSError, ValueError) as exc:
+                logger.warning("skipping unreadable manifest %s: %s", manifest, exc)
                 continue
         records.sort(key=lambda record: record.created_at, reverse=True)
         return records
