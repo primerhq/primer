@@ -110,6 +110,54 @@ class TestCopyInstallation:
         assert not (dest / "primer" / "stale.pyc").exists()
         assert not (dest / "primer" / "sub" / "__pycache__").exists()
 
+    def test_stale_files_are_removed_on_recopy(self, tmp_path: Path) -> None:
+        pkg = tmp_path / "src" / "primer"
+        (pkg / "sub").mkdir(parents=True)
+        (pkg / "__init__.py").write_text("A = 1\n", encoding="utf-8")
+        (pkg / "sub" / "gone.py").write_text("B = 2\n", encoding="utf-8")
+        dest = tmp_path / "clone"
+
+        installation.copy_installation(package_root=pkg, dest=dest)
+        (pkg / "sub" / "gone.py").unlink()
+        installation.copy_installation(package_root=pkg, dest=dest)
+
+        assert not (dest / "primer" / "sub" / "gone.py").exists()
+        assert (dest / "primer" / "__init__.py").read_text(encoding="utf-8") == "A = 1\n"
+
+    def test_skips_symlinked_sources(self, tmp_path: Path) -> None:
+        pkg = tmp_path / "src" / "primer"
+        pkg.mkdir(parents=True)
+        outside = tmp_path / "outside.txt"
+        outside.write_text("secret\n", encoding="utf-8")
+        (pkg / "__init__.py").write_text("A = 1\n", encoding="utf-8")
+        (pkg / "link.txt").symlink_to(outside)
+        dest = tmp_path / "clone"
+
+        count = installation.copy_installation(package_root=pkg, dest=dest)
+
+        assert count == 1
+        assert not (dest / "primer" / "link.txt").exists()
+        assert outside.read_text(encoding="utf-8") == "secret\n"
+
+    def test_refuses_when_the_destination_subtree_is_a_symlink(
+        self, tmp_path: Path
+    ) -> None:
+        pkg = tmp_path / "src" / "primer"
+        pkg.mkdir(parents=True)
+        (pkg / "__init__.py").write_text("A = 1\n", encoding="utf-8")
+        outside = tmp_path / "outside"
+        (outside / "primer").mkdir(parents=True)
+        (outside / "primer" / "victim.py").write_text("x\n", encoding="utf-8")
+        dest = tmp_path / "clone"
+        dest.mkdir()
+        (dest / "primer").symlink_to(outside / "primer")
+
+        with pytest.raises(OSError):
+            installation.copy_installation(package_root=pkg, dest=dest)
+
+        assert (outside / "primer" / "victim.py").exists()
+        assert not (dest / "primer" / "__init__.py").exists()
+
 
 class TestShape:
     def test_source_when_the_package_root_parent_holds_git(
@@ -189,6 +237,18 @@ class TestFacts:
     def test_metrics_path_when_metrics_are_disabled(self) -> None:
         config = AppConfig(observability=ObservabilityConfig(metrics_enabled=False))
         assert installation.installation_facts(config).metrics_path == "disabled"
+
+    def test_missing_distribution_gives_unknown_version(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def _missing(name: str):
+            raise importlib.metadata.PackageNotFoundError(name=name)
+
+        monkeypatch.setattr(importlib.metadata, "version", _missing)
+        facts = installation.installation_facts(AppConfig())
+        assert facts.version == "unknown"
+        # Not a release version, so the clone ref falls back to the commit.
+        assert facts.clone_ref == facts.git_commit
 
     def test_postgres_storage_kind(self) -> None:
         config = AppConfig(db=_postgres_config())

@@ -80,14 +80,23 @@ def data_dir(config: AppConfig) -> Path:
 def copy_installation(*, package_root: Path, dest: Path) -> int:
     """Copy the installed package into a sandbox clone at ``dest/primer``.
 
-    Copies every file of the package (code and data), replacing what is
-    there, and skips ``__pycache__`` directories and ``*.pyc`` files.
-    Returns the number of files copied.
+    Replaces ``dest/primer`` with an exact copy of the package (code and
+    data). Existing files are overwritten and files that the package no
+    longer has are removed; ``__pycache__`` directories and ``*.pyc`` files
+    and symlinked sources are skipped. Returns the number of files copied.
+    Refuses with an ``OSError`` when ``dest/primer`` is a symlink or
+    resolves outside ``dest``, so nothing outside that subtree is removed.
     """
     target = dest / "primer"
+    if target.is_symlink():
+        raise OSError(f"refusing to replace {target}: it is a symlink")
+    if target.exists() and target.resolve().parent != dest.resolve():
+        raise OSError(f"refusing to replace {target}: it resolves outside {dest}")
+    if target.exists():
+        shutil.rmtree(target)
     copied = 0
     for source in sorted(package_root.rglob("*")):
-        if not source.is_file():
+        if not source.is_file() or source.is_symlink():
             continue
         relative = source.relative_to(package_root)
         if "__pycache__" in relative.parts or source.suffix == ".pyc":
@@ -105,6 +114,13 @@ def _install_shape(package_root: Path) -> str:
     if os.path.exists(package_root.parent / ".git"):
         return "source"
     return "pip"
+
+
+def _installed_version() -> str:
+    try:
+        return importlib.metadata.version("primer-ai")
+    except importlib.metadata.PackageNotFoundError:
+        return "unknown"
 
 
 def _git_facts(package_root: Path) -> tuple[str | None, bool | None]:
@@ -143,7 +159,7 @@ def _clone_ref(version: str, git_commit: str | None) -> str | None:
 def installation_facts(config: AppConfig) -> InstallationFacts:
     """Describe this install without secrets (spec 5.1)."""
     package_root = Path(os.path.dirname(primer.__file__))
-    version = importlib.metadata.version("primer-ai")
+    version = _installed_version()
     git_commit, git_dirty = _git_facts(package_root)
     observability = config.observability
     return InstallationFacts(
