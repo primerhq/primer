@@ -87,7 +87,7 @@ def test_mobile_uses_the_same_coverage_facts_and_reviewed_skips(page: Page, cons
     page.get_by_test_id("nv-mob-plat-filter").fill("internal_collections__put_config")
     row = page.get_by_test_id("nv-mob-plat-row:internal_collections__put_config")
     expect(row).to_be_visible(timeout=SLOW)
-    expect(page.get_by_test_id("nv-plat-skips").locator("[data-testid^='nv-plat-skip:']")).to_have_count(16)
+    expect(page.get_by_test_id("nv-plat-skips").locator("[data-testid^='nv-plat-skip:']")).to_have_count(18)
     row.click()
     sheet = page.get_by_test_id("nv-mob-fact-body")
     expect(sheet).to_contain_text("generated")
