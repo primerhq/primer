@@ -127,7 +127,7 @@ var SH_VIEWS = {
   ],
   system: [
     "dashboard", "users", "apikeys", "sso", "mcp", "internal",
-    "activity", "profile",
+    "activity", "selfrepair", "profile",
   ],
 };
 

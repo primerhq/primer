@@ -691,6 +691,14 @@ function NV_Shell() {
       surfaces: ["topbar", "palette"],
       run: function () { goView("system"); },
     });
+    // The self-repair section (spec 5.9): an admin-only System nav, so the
+    // verb is offered to an admin only and lands on the section directly.
+    reg({
+      id: "view.system.selfrepair", label: "Open Self-repair",
+      surfaces: ["rail", "palette"],
+      available: function (c) { return c.role === "admin"; },
+      run: function () { goView("system", "selfrepair"); },
+    });
     // D3 (platform revamp): your own profile page, for every role, and the three theme choices. The pointer affordances are the profile menu's
     // "Your profile" row and its Theme buttons (nv-chrome.jsx), and the phone's More tab carries the same three buttons (nv-mobile-shell.jsx).
     reg({

@@ -18,6 +18,7 @@ var NV_SYS_ICONS = {
   mcp: "M2 4h10v6H2Z M4 10v2h6v-2 M5 6.5h4",
   internal: "M3.5 1.5h7v11h-5.5a1.5 1.5 0 0 0-1.5 1.5Z M3.5 1.5V14 M6 5h3",
   activity: "M1.5 7h2.5l1.5-4 2.5 8L9.5 7H12",
+  selfrepair: "M9.2 1.8a2.6 2.6 0 0 0-3.4 3.4L2.4 8.6 3.4 9.6l3.4-3.4a2.6 2.6 0 0 0 3.4-3.4L9 4.2 6.8 7 5.8 6 8.6 3.2Z",
   profile: "M7 6.5a2.4 2.4 0 1 0 0-.01 M2.5 12.5c0-2.4 2-3.8 4.5-3.8s4.5 "
     + "1.4 4.5 3.8",
 };
@@ -30,6 +31,7 @@ var NV_SYS_LABELS = {
   mcp: "MCP server",
   internal: "Internal collections",
   activity: "Activity",
+  selfrepair: "Self-repair",
   profile: "Profile",
 };
 
@@ -44,7 +46,7 @@ var NV_SYS_LABELS = {
 // with nothing lost.
 function NV_sysNavsFor(role) {
   var all = ["dashboard", "users", "apikeys", "sso", "mcp", "internal",
-    "activity", "profile"];
+    "activity", "selfrepair", "profile"];
   if (role === "admin") return all;
   return ["profile"];
 }
@@ -1010,6 +1012,263 @@ function NV_SysProfile() {
   );
 }
 
+// --- Self-repair (spec 5.9): the remote-action preference, the patches
+// applied to the installed code, and the last requested restart --------
+
+// The four remote actions the self-repair loop may take once a fix is
+// ready (the RemoteAction enum), with operator-facing words.
+var NV_SR_ACTIONS = [
+  { id: "ask", label: "Ask first" },
+  { id: "fork_pull_request", label: "Fork and open a pull request" },
+  { id: "issue", label: "Open an issue" },
+  { id: "none", label: "Never send it upstream" },
+];
+
+// The revert asks first: the store restores the files the patch touched
+// and removes the files it created; the row then reads reverted.
+var NV_SR_REVERT_CONFIRM = {
+  title: "Revert patch",
+  message: "This restores the files the patch touched to the bytes they held before it, and removes the files the patch created. The patch is marked reverted afterwards; the server does not roll anything back by itself.",
+  confirmLabel: "Revert patch",
+  danger: true,
+};
+
+function NV_SysSelfRepair() {
+  var pref = window.primerApi.useResource(
+    "nv-sys:self-repair:preference",
+    function (signal) {
+      return window.primerApi.apiFetch(
+        "GET", "/self_repair/preference", null, { signal: signal });
+    },
+    { pollMs: 0 }
+  );
+  var patches = window.primerApi.useResource(
+    "nv-sys:self-repair:patches",
+    function (signal) {
+      return window.primerApi.apiFetch(
+        "GET", "/self_repair/patches", null, { signal: signal });
+    },
+    { pollMs: 0 }
+  );
+  var status = window.primerApi.useResource(
+    "nv-sys:self-repair:status",
+    function (signal) {
+      return window.primerApi.apiFetch(
+        "GET", "/self_repair/status", null, { signal: signal });
+    },
+    { pollMs: 0 }
+  );
+  var savingState = React.useState(false);
+  var saving = savingState[0];
+  var setSaving = savingState[1];
+  var fieldErrState = React.useState(null);
+  var fieldErr = fieldErrState[0];
+  var setFieldErr = fieldErrState[1];
+  var revertingState = React.useState(null);
+  var reverting = revertingState[0];
+  var setReverting = revertingState[1];
+
+  var prefState = window.primerApi.resourceState(pref);
+  var patchesState = window.primerApi.resourceState(patches);
+  var statusState = window.primerApi.resourceState(status);
+
+  // One honest state each while the reads settle: loading before the first
+  // data, and an error with the server's own words (and a retry) once a
+  // read is stuck - the three sections are not drawn half-filled.
+  var stuck = prefState === "stuck" || patchesState === "stuck" ||
+    statusState === "stuck";
+  if (prefState === "loading" || patchesState === "loading" ||
+      statusState === "loading") {
+    return (
+      <div className="col" data-testid="nv-sys-selfrepair" style={{ gap: 20 }}>
+        <div className="nv-plat-title nv-sys-title">Self-repair</div>
+        <div className="muted" data-testid="nv-sys-selfrepair-loading">
+          Loading self-repair…
+        </div>
+      </div>
+    );
+  }
+  if (stuck) {
+    var parts = [];
+    if (prefState === "stuck") parts.push(
+      window.primerApi.readRefusal(pref.error,
+        "the preference did not load").message);
+    if (patchesState === "stuck") parts.push(
+      window.primerApi.readRefusal(patches.error,
+        "the patches did not load").message);
+    if (statusState === "stuck") parts.push(
+      window.primerApi.readRefusal(status.error,
+        "the status did not load").message);
+    return (
+      <div className="col" data-testid="nv-sys-selfrepair" style={{ gap: 20 }}>
+        <div className="nv-plat-title nv-sys-title">Self-repair</div>
+        <div className="col" data-testid="nv-sys-selfrepair-error"
+          style={{ gap: 10 }}>
+          <div style={{ color: "var(--red)" }}>
+            Self-repair did not load: {parts.join("; ")}
+          </div>
+          <Btn kind="secondary" data-testid="nv-sys-selfrepair-retry"
+            onClick={function () {
+              if (pref.refetch) pref.refetch();
+              if (patches.refetch) patches.refetch();
+              if (status.refetch) status.refetch();
+            }}>Retry</Btn>
+        </div>
+      </div>
+    );
+  }
+
+  var stored = (pref.data && pref.data.remote_action) || "ask";
+  var list = (patches.data && patches.data.patches) || [];
+  var last = status.data && status.data.last_restart;
+
+  function savePref(action) {
+    setSaving(true);
+    setFieldErr(null);
+    window.primerApi.apiFetch(
+      "PUT", "/self_repair/preference", { remote_action: action }, {}
+    ).then(
+      function () {
+        window.primerApi.toastPush({
+          kind: "success",
+          text: "Self-repair preference updated",
+        });
+        if (pref.refetch) pref.refetch();
+      },
+      function (e) {
+        var r = window.primerApi.readRefusal(e);
+        setFieldErr(r.message);
+        window.primerApi.toastPush({
+          kind: "error",
+          text: "Couldn't update the preference: " + r.message,
+          requestId: e && e.requestId,
+        });
+      }
+    ).finally(function () { setSaving(false); });
+  }
+
+  function revertPatch(p) {
+    window.confirmDialog(NV_SR_REVERT_CONFIRM).then(function (ok) {
+      if (!ok) return;
+      setReverting(p.id);
+      window.primerApi.apiFetch(
+        "POST", "/self_repair/patches/" + encodeURIComponent(p.id) + "/revert",
+        null, {}
+      ).then(
+        function () {
+          window.primerApi.toastPush({
+            kind: "success",
+            text: "Reverted " + p.id + ": the files are back to the bytes the patch found.",
+          });
+          if (patches.refetch) patches.refetch();
+        },
+        function (e) {
+          // The store's sentence names the changed files ("file changed
+          // since the patch was applied: a.py, b.py"); the reader's seam
+          // carries it, and it says them.
+          var r = window.primerApi.readRefusal(e);
+          window.primerApi.toastPush({
+            kind: "error",
+            text: "Couldn't revert " + p.id + ": " + r.message,
+            requestId: e && e.requestId,
+          });
+        }
+      ).finally(function () { setReverting(null); });
+    });
+  }
+
+  return (
+    <div className="col" data-testid="nv-sys-selfrepair" style={{ gap: 20 }}>
+      <div className="nv-plat-title nv-sys-title">Self-repair</div>
+
+      <PK_Section title="Remote preference" testid="nv-sys-selfrepair-preference">
+        <PK_Field label="What the repair loop does with a ready fix"
+          error={fieldErr}>
+          <select
+            className="input"
+            value={stored}
+            aria-label="Remote action"
+            data-testid="nv-sys-selfrepair-action"
+            onChange={function (ev) { savePref(ev.target.value); }}
+          >
+            {NV_SR_ACTIONS.map(function (a) {
+              return (
+                <option key={a.id} value={a.id}>
+                  {a.label}
+                </option>
+              );
+            })}
+          </select>
+        </PK_Field>
+        <PK_Field label="Reset" help="Back to asking first.">
+          <Btn kind="secondary" disabled={stored === "ask"} busy={saving}
+            data-testid="nv-sys-selfrepair-reset"
+            onClick={function () { savePref("ask"); }}>
+            Reset to ask
+          </Btn>
+        </PK_Field>
+      </PK_Section>
+
+      <PK_Section title="Patches" testid="nv-sys-selfrepair-patches">
+        {list.length === 0 ? (
+          <div className="muted" data-testid="nv-sys-selfrepair-empty">
+            No patches applied to the installed code.
+          </div>
+        ) : (
+          <div style={{ width: "100%" }}>
+            {list.map(function (p) {
+              return (
+                <div key={p.id} className="nv-attn-row"
+                  style={{ alignItems: "flex-start", wordBreak: "break-word" }}
+                  data-testid={"nv-sys-selfrepair-patch:" + p.id}>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div>
+                      <span data-testid={"nv-sys-selfrepair-patch-state:" + p.id}>
+                        {p.state}
+                      </span>
+                      <span className="muted">{"  " + p.version}</span>
+                    </div>
+                    <div className="muted">
+                      {(p.files || []).map(function (f) { return f.path; }).join(", ")}
+                    </div>
+                    <div className="muted">
+                      {fmtDate(new Date(p.created_at))}
+                      {p.session_id ? "  (session " + p.session_id + ")" : ""}
+                    </div>
+                  </div>
+                  {p.state === "live" ? (
+                    <Btn kind="secondary"
+                      busy={reverting === p.id}
+                      data-testid={"nv-sys-selfrepair-revert:" + p.id}
+                      onClick={function () { revertPatch(p); }}>
+                      {reverting === p.id ? "Reverting…" : "Revert"}
+                    </Btn>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </PK_Section>
+
+      <PK_Section title="Last restart" testid="nv-sys-selfrepair-restart">
+        <PK_Field label="The last requested restart">
+          <div data-testid="nv-sys-selfrepair-last-restart">
+            {last ? (
+              <span>
+                {last.reason}{"  "}{fmtDate(new Date(last.requested_at))}
+                {"  "}(pid {last.pid})
+              </span>
+            ) : (
+              <span className="muted">None</span>
+            )}
+          </div>
+        </PK_Field>
+      </PK_Section>
+    </div>
+  );
+}
+
 // nav -> body. The re-hosted pages carry their own action headers, so
 // each mounts bare (one-title rule).
 function NV_SysBody(props) {
@@ -1029,6 +1288,7 @@ function NV_SysBody(props) {
     );
   }
   if (nav === "activity") return <window.SH_ActivityPanel />;
+  if (nav === "selfrepair") return <NV_SysSelfRepair />;
   return null;
 }
 
@@ -1045,6 +1305,11 @@ function NV_System() {
           return (
             <button type="button" key={id} className="nv-plat-row"
               data-active={id === nav ? "true" : "false"}
+              // The row is the pointer affordance of the view's palette verb
+              // (view.system. plus the row's id), computed per row like the
+              // Platform rows; the dual-render guard derives the verbs from
+              // the grammar.
+              data-verb={"view.system." + id}
               data-testid={"nv-sys-row:" + id}
               aria-current={id === nav ? "page" : undefined}
               onClick={function () { con.goView("system", id); }}>
@@ -1070,6 +1335,7 @@ function NV_System() {
 window.NV_sysNavsFor = NV_sysNavsFor;
 window.NV_sysNavFor = NV_sysNavFor;
 window.NV_System = NV_System;
+window.NV_SysSelfRepair = NV_SysSelfRepair;
 window.NV_SysSetupCard = NV_SysSetupCard;
 window.NV_resetPrimeInstructions = NV_resetPrimeInstructions;
 window.NV_primeResetOutcome = NV_primeResetOutcome;

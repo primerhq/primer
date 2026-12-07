@@ -379,7 +379,7 @@ PLATFORM_NAVS = [
     "providers", "profiles", "agents", "graphs", "templates", "toolsets", "tools", "collections", "web",
     "triggers", "channels", "approvals", "secrets",
 ]
-SYSTEM_NAVS = ["dashboard", "users", "apikeys", "sso", "mcp", "internal", "activity", "profile"]
+SYSTEM_NAVS = ["dashboard", "users", "apikeys", "sso", "mcp", "internal", "activity", "selfrepair", "profile"]
 
 
 def test_the_grammar_lists_the_navs_in_the_order_of_the_sidebar() -> None:

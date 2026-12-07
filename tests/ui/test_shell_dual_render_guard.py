@@ -101,6 +101,20 @@ def _nav_row_verbs(platform_source: str) -> set[str]:
     return {f"platform.open.{nav}" for nav in navs} | {f"platform.open.providers.{kind}" for kind in types}
 
 
+# The System rail's rows (nv-system.jsx) open the System views the same way the Platform rows open the Platform views (data-verb={"view.system." + id}),
+# so the literal-attribute scan cannot read them either (self-repair, plan Task 9a: the row is the affordance of the section's palette verb). They count as
+# rendered exactly while the expression is in nv-system.jsx, and the verbs are derived from the grammar the rows are drawn from: view.system.<nav>
+# for every nav of SH_VIEWS.system.
+SYSTEM_NAV_ROW_ATTRIBUTE = 'data-verb={"view.system." + id}'
+
+
+def _system_nav_row_verbs(system_source: str | None) -> set[str]:
+    if not system_source or SYSTEM_NAV_ROW_ATTRIBUTE not in system_source:
+        return set()
+    navs = _mini_racer_value(FOUNDATION / "shell-url.js", "SH_VIEWS.system")
+    return {f"view.system.{nav}" for nav in navs}
+
+
 # Chrome-owned verbs: the control is the affordance; the testid
 # pins below keep them honest.
 CHROME_OWNED = {
@@ -115,9 +129,10 @@ CHROME_OWNED = {
 }
 
 
-def _verbs_without_a_pointer_affordance(registrations: list[dict[str, str]], text: str, platform_source: str) -> list[str]:
+def _verbs_without_a_pointer_affordance(registrations: list[dict[str, str]], text: str, platform_source: str,
+                                        system_source: str | None = None) -> list[str]:
     """The ids of the registrations that declare a pointer surface and render none: no data-verb of their own, no sidebar row (the nav-row verbs), no chrome control."""
-    rendered = set(re.findall(r'data-verb="([\w.]+)"', text)) | _nav_row_verbs(platform_source)
+    rendered = set(re.findall(r'data-verb="([\w.]+)"', text)) | _nav_row_verbs(platform_source) | _system_nav_row_verbs(system_source)
     missing = []
     for entry in registrations:
         vid = entry.get("id")
@@ -140,7 +155,9 @@ def test_every_registered_verb_has_a_pointer_affordance() -> None:
     a non-palette surface carries a data-verb affordance somewhere, or
     is one of the chrome verbs whose affordance IS the chrome control
     (topbar toggles, the search field, the workspace selector)."""
-    missing = _verbs_without_a_pointer_affordance(_registrations(), _all_console_text(), _console_sources()["nv-platform.jsx"])
+    missing = _verbs_without_a_pointer_affordance(_registrations(), _all_console_text(),
+                                                  _console_sources()["nv-platform.jsx"],
+                                                  _console_sources()["nv-system.jsx"])
     assert not missing, f"verbs with no pointer affordance: {sorted(missing)}"
 
 
@@ -172,6 +189,29 @@ def test_the_nav_row_verbs_count_only_while_both_row_attributes_are_in_the_sourc
     for attribute in NAV_ROW_ATTRIBUTES:
         assert attribute in platform, attribute
         assert _nav_row_verbs(platform.replace(attribute, "")) == set(), f"without {attribute} the nav rows render no verb"
+
+
+def test_the_system_nav_row_verbs_are_every_nav_of_the_grammar() -> None:
+    system = _console_sources()["nv-system.jsx"]
+    navs = _mini_racer_value(FOUNDATION / "shell-url.js", "SH_VIEWS.system")
+    assert _system_nav_row_verbs(system) == {f"view.system.{n}" for n in navs}
+
+
+def test_the_system_nav_row_verbs_count_only_while_the_row_attribute_is_in_the_source() -> None:
+    """The extension is gated on the literal attribute: remove it from nv-system.jsx and a verb that only the rail row renders is palette-only again."""
+    system = _console_sources()["nv-system.jsx"]
+    assert SYSTEM_NAV_ROW_ATTRIBUTE in system, "the real source carries the row attribute"
+    assert _system_nav_row_verbs(system.replace(SYSTEM_NAV_ROW_ATTRIBUTE, "")) == set()
+    assert _verbs_without_a_pointer_affordance(
+        [{"id": "view.system.selfrepair", "surfaces": '"rail", "palette"'}],
+        _all_console_text(), _console_sources()["nv-platform.jsx"],
+        system.replace(SYSTEM_NAV_ROW_ATTRIBUTE, "")) == ["view.system.selfrepair"], (
+        "with the row attribute gone, the section's verb has no pointer affordance"
+    )
+    assert _verbs_without_a_pointer_affordance(
+        [{"id": "view.system.selfrepair", "surfaces": '"rail", "palette"'},
+         {"id": "view.system.selfrepairz", "surfaces": '"rail", "palette"'}],
+        _all_console_text(), _console_sources()["nv-platform.jsx"], system) == ["view.system.selfrepairz"]
 
 
 def test_a_custom_pages_literal_verb_is_rendered_by_its_row_and_an_unknown_one_is_not() -> None:
