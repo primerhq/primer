@@ -63,6 +63,7 @@ def isolated_config(root: Path, port: int) -> dict:
             "concurrency": 2,
             "poll_interval_seconds": 0.1,
             "drain_timeout_seconds": 2,
+            "heartbeat_interval_seconds": 5,
             "lease_ttl_seconds": 15,
         },
         "log_level": "info",
@@ -98,23 +99,48 @@ async def _start_server(root: Path, port: int, log: Path) -> subprocess.Popen:
     )
 
 
-async def _wait_healthy(base: str, process: subprocess.Popen | None, log: Path | None, deadline_s: float) -> None:
-    """Poll /v1/health until 200, proving the process re-executed rather than died."""
+async def _wait_healthy(base: str, deadline_s: float, process: subprocess.Popen | None = None, log: Path | None = None) -> None:
+    """Poll /v1/health until 200."""
     loop = asyncio.get_running_loop()
     deadline = loop.time() + deadline_s
     async with httpx.AsyncClient(base_url=base, timeout=5) as client:
         while loop.time() < deadline:
-            assert process is None or process.poll() is None, (
+            if process is not None:
+                assert process.poll() is None, (
+                    "server process exited: " + (log.read_text()[-6000:] if log is not None else "")
+                )
+            try:
+                if (await client.get("/v1/health")).status_code == 200:
+                    return
+            except httpx.HTTPError:
+                pass
+            await asyncio.sleep(0.2)
+    pytest.fail(f"server did not become healthy at {base} within {deadline_s:.0f}s")
+
+
+async def _wait_reexec(base: str, process: subprocess.Popen, log: Path, deadline_s: float = 90.0) -> None:
+    """The re-exec window: health must go down (the SIGTERM plus the shutdown)
+    and come back, on the same process (os.execv keeps the PID). A 200 before
+    the SIGTERM is the pre-restart server answering, not the re-exec."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + deadline_s
+    saw_down = False
+    async with httpx.AsyncClient(base_url=base, timeout=5) as client:
+        while loop.time() < deadline:
+            assert process.poll() is None, (
                 "server process exited instead of re-executing: "
                 + (log.read_text()[-6000:] if log is not None else "")
             )
             try:
                 if (await client.get("/v1/health")).status_code == 200:
-                    return
+                    if saw_down:
+                        return
+                else:
+                    saw_down = True
             except httpx.HTTPError:
-                pass  # down between the SIGTERM and the re-exec
+                saw_down = True
             await asyncio.sleep(0.2)
-    pytest.fail(f"server did not become healthy at {base} within {deadline_s:.0f}s")
+    pytest.fail(f"server never came back healthy after the re-exec at {base} (saw_down={saw_down})")
 
 
 @pytest.mark.asyncio
@@ -158,6 +184,7 @@ async def test_diagnose_patch_restart_and_resume(
         # The one file the patch touches: created inside the package tree for
         # this run and removed in `finally`, whatever happens.
         probe_path.write_text(before, encoding="utf-8")
+        (tmp_path / "logs").mkdir(parents=True, exist_ok=True)
         # The error the session's log read finds: written as an older log-file
         # line (a full hour before this process started, so it is older than
         # anything the buffer holds and only the file scan can return it).
@@ -204,7 +231,7 @@ async def test_diagnose_patch_restart_and_resume(
         ])
 
         process = await _start_server(tmp_path, unused_tcp_port, log)
-        await _wait_healthy(base, process, log, 60)
+        await _wait_healthy(base, 60, process, log)
         async with httpx.AsyncClient(base_url=base, timeout=10) as admin:
             response = await admin.post(
                 "/v1/auth/register", json={"username": "sr9b-admin", "password": "sr9b-admin-password-123"}
@@ -276,8 +303,10 @@ async def test_diagnose_patch_restart_and_resume(
             )
 
             # 2. The re-exec: the server is down (port refused) and back, on
-            # the same process (os.execv keeps the PID).
-            await _wait_healthy(base, process, log, 90)
+            # the same process (os.execv keeps the PID). A 200 before the
+            # SIGTERM is the pre-restart server, so the wait must see a
+            # down-then-up, not the first 200.
+            await _wait_reexec(base, process, log)
 
             # 3. The mid-turn session resumes and completes.
             deadline = loop.time() + 120
