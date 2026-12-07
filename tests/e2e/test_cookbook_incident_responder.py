@@ -7,7 +7,7 @@ session must be CREATED, CLAIMED, and RUN TO TERMINAL -- producing a transcript
 -- not stranded ``running``/``ended`` with no execution (the recipe's documented
 "Known issue" before this fix).
 
-Recipe: primerhq.github.io/docs_source/cookbook/incident-responder.md
+Recipe (removed from the site in 1.0): primerhq/primerhq.github.io@495824f, docs_source/cookbook/incident-responder.md
 
 The webhook dispatch is fire-and-forget (a FastAPI BackgroundTask returns 202
 immediately), so the test polls the workspace sessions for the dispatched row

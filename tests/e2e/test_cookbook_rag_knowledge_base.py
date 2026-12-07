@@ -6,7 +6,7 @@ pgvector SSP index the bodies on PUT. A scripted Q&A agent then calls
 ``system__search_collection`` for the user's question and answers grounded in
 the top hit, citing the source path.
 
-Recipe: primerhq.github.io/docs_source/cookbook/rag-knowledge-base.md
+Recipe (removed from the site in 1.0): primerhq/primerhq.github.io@495824f, docs_source/cookbook/rag-knowledge-base.md
 
 Asserts (the recipe's verified outcome):
   * semantic search matches "how do I add a printer" to printer.md even without

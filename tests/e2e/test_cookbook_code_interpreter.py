@@ -5,7 +5,7 @@ and returns the result. The isolation is the whole point: on the LOCAL backend
 an agent can leak host-shell exec, so this recipe -- and this test -- run the
 code on the CONTAINER backend, where the code is confined to the sandbox.
 
-Recipe: primerhq.github.io/docs_source/cookbook/code-interpreter.md
+Recipe (removed from the site in 1.0): primerhq/primerhq.github.io@495824f, docs_source/cookbook/code-interpreter.md
 
 Flow (the recipe's verified outcome):
   1. Materialise a CONTAINER workspace from a ``ContainerTemplateConfig``.

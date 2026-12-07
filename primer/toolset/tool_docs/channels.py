@@ -1,5 +1,5 @@
 """Docs for the ``channels`` toolset: the generated REST tools for channel
-rooms and chats.
+rooms and conversations.
 
 Written from the routes in ``primer/api/routers/channels.py`` (the
 ``channels`` CRUD router is user-tier and owned: only channels the caller
@@ -20,7 +20,7 @@ DOCS: dict[str, ToolDoc] = {
             "Find Channel rows matching a predicate, with pagination."
         ),
         when=(
-            "Use when filtering a provider's rooms and chats by field "
+            "Use when filtering a provider's rooms and conversations by field "
             "values; pass a null predicate to list them all. Only channels "
             "the caller holds read access to come back."
         ),

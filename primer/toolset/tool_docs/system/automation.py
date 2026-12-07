@@ -22,7 +22,7 @@ from primer.toolset.tool_docs import ToolDoc, ToolErrorDoc
 DOCS: dict[str, ToolDoc] = {
     "list_channels": ToolDoc(
         purpose=(
-            "List Channel rows (the rooms and chats of the configured "
+            "List Channel rows (the rooms and conversations of the configured "
             "messaging platforms) as a page."
         ),
         when=(

@@ -114,13 +114,9 @@ _SUFFIXES = {".py", ".jsx", ".js", ".md", ".yml", ".yaml", ".toml", ".sh"}
 def _tracked_files() -> list[Path]:
     """Git-tracked candidates only.
 
-    Walking the filesystem would sweep build artifacts in: the embed
-    harness bundle at scripts/docs/embed_harness/_app.js is gitignored,
-    is 1.7M of compiled JSX, and carries whatever the console said when
-    it was last built. Grepping it makes this gate pass in CI (fresh
-    checkout, no bundle) and fail on any developer machine that has run
-    the capture harness. `git ls-files` is the repo, which is what
-    "repo-wide grep-clean" means.
+    Walking the filesystem would sweep build artifacts in (gitignored,
+    large, and stale since the last build); `git ls-files` is the repo,
+    which is what "repo-wide grep-clean" means.
     """
     out = subprocess.run(
         ["git", "-C", str(REPO), "ls-files", "-z", *_SEARCH_ROOTS, *_SEARCH_FILES],

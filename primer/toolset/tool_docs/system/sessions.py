@@ -32,7 +32,7 @@ DOCS: dict[str, ToolDoc] = {
             "response_schema is an optional JSON Schema the reply must satisfy, "
             "validated at answer time (a violation is surfaced to the operator "
             "without resuming the turn); it is mutually exclusive with choices. "
-            "Available everywhere, including chats."
+            "Available everywhere."
         ),
         returns=(
             "`{response: <the operator's reply>}` on the answer; `{timed_out: "

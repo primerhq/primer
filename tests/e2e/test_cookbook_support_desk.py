@@ -6,7 +6,7 @@ collection plus a front-line support agent that calls
 source. A second agent covers the escalation/specialist leg -- a billing
 specialist answering independently from the same KB.
 
-Recipe: primerhq.github.io/docs_source/cookbook/support-desk.md
+Recipe (removed from the site in 1.0): primerhq/primerhq.github.io@495824f, docs_source/cookbook/support-desk.md
 
 NOT automated here (human-driven, verified MANUALLY, not CI-automatable): the
 LIVE channel-inbound path -- a user posting in a Slack/Discord/Telegram thread,

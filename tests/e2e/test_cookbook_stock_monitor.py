@@ -8,7 +8,7 @@ that ACTUALLY RUNS TO TERMINAL (allocates its on-disk slot, claims, executes
 the agent turn) -- not a row that silently flips to ``ended`` with no
 transcript.
 
-Recipe: primerhq.github.io/docs_source/cookbook/scheduled-stock-monitor.md
+Recipe (removed from the site in 1.0): primerhq/primerhq.github.io@495824f, docs_source/cookbook/scheduled-stock-monitor.md
 
 The recipe's "judge material news, then alert" behaviour is scripted with the
 deterministic mock LLM:

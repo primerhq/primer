@@ -1561,7 +1561,7 @@ def build_system_toolset(
         _switch_binding_handler,
     )
 
-    # ---- ask_user (yielding; available everywhere incl. chats) -------
+    # ---- ask_user (yielding; available everywhere) -------------------
     registry["ask_user"] = (
         make_tool(
             id="ask_user",

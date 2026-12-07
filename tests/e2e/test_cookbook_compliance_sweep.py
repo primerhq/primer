@@ -6,7 +6,7 @@ in-scope service via ``fan_out: map`` (one instance per list item), each branch
 runs a deterministic audit, and ``on_failure: collect`` keeps the whole sweep
 alive when one service is unreachable. A ``fan_in`` aggregates a posture report.
 
-Recipe: primerhq.github.io/docs_source/cookbook/compliance-sweep.md
+Recipe (removed from the site in 1.0): primerhq/primerhq.github.io@495824f, docs_source/cookbook/compliance-sweep.md
 
 This is the FIRST cookbook to exercise ``graph_fresh_session`` end-to-end and
 the ``map`` + ``on_failure: collect`` combination. It guards four mechanics:

@@ -5,7 +5,7 @@ execution service: over the platform's ``/v1/mcp`` StreamableHTTP endpoint it
 spins up a workspace SESSION, lets it run, reads the result, and cancels a
 long run -- never touching primer's REST API to drive the session.
 
-Recipe: primerhq.github.io/docs_source/cookbook/mcp-service.md
+Recipe (removed from the site in 1.0): primerhq/primerhq.github.io@495824f, docs_source/cookbook/mcp-service.md
 
 Surface exercised (the gap this recipe closes):
   * ``McpExposure{enabled, allowed_tools}`` -- the operator allowlist that

@@ -87,7 +87,7 @@ class WorkerConfig(BaseModel):
     session_log_append_only: bool = Field(
         default=True,
         description=(
-            "Task 14 stage 2. Write a session's messages.jsonl by appending only the new lines (an O_APPEND write under the session's messages "
+            "Write a session's messages.jsonl by appending only the new lines (an O_APPEND write under the session's messages "
             "lock, staged and committed as that file's delta) instead of reading the whole file and writing it back for every turn, steer and "
             "compaction marker. The file's bytes and the commit history (count, subjects, files per commit) are identical either way; "
             "only the I/O differs. A state repo that cannot append (a sandbox) keeps writing the whole file. ON by default; false is the kill switch."
@@ -100,13 +100,13 @@ class WorkerConfig(BaseModel):
             "Segment a session's message log: when its active segment file holds at least this many bytes, "
             "the next commit continues the log in a new file, so a closed segment is never written again and each commit stores only the small "
             "active one. Rotation is only ever done by the state commit, between whole batches of records. 0 is the kill switch: no new segment is started; existing "
-            "segments are always read. See docs/superpowers/specs/2026-11-02-segmented-session-log-design.md."
+            "segments are always read."
         ),
     )
     session_log_verify_reads: bool = Field(
         default=False,
         description=(
-            "Compare every cached read of a session's messages.jsonl with a full parse and fail loudly on a mismatch (Task 14 stage 1). "
+            "Compare every cached read of a session's messages.jsonl with a full parse and fail loudly on a mismatch. "
             "Costs one full parse per read, so it is for tests and a canary instance; the cache itself is always on."
         ),
     )
@@ -122,8 +122,6 @@ class WorkerConfig(BaseModel):
     tool_calls_as_claims_enabled: bool = Field(
         default=False,
         description=(
-            "Phase 3 stage 7a (docs/superpowers/2026-08-29-"
-            "phase3-execution-topology-design.md, 01a0518b, user-approved). "
             "Standalone non-gated agent batches are implemented with this boundary: "
             "only when a batch has at least one claimable call does the claims path "
             "create an independently claimable ToolCallTask for each claimable call "
@@ -148,7 +146,7 @@ class WorkerConfig(BaseModel):
         default=False,
         description=(
             "Reserved responder-ordering capability for human task gates. "
-            "Default OFF. The capability is not available before P3, so a "
+            "Default OFF. The capability is not available yet, so a "
             "true value is rejected during configuration validation. Approval, "
             "ask_user, and other yielding calls stay on the classic session "
             "park path."
@@ -160,8 +158,7 @@ class WorkerConfig(BaseModel):
         ge=1,
         le=127,
         description=(
-            "Phase 3 stage 7a (01a0518b) pool-class separation (leader "
-            "ruling C: 'build the minimal form into 7a's first cut'). "
+            "Reserves pool slots for tool-call claims. "
             "None (default) = no reservation; ClaimKind.TOOL_CALL shares "
             "the single general pool exactly like every other kind does "
             "today. A value carves this many slots EXCLUSIVELY out of "

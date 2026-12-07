@@ -101,15 +101,6 @@ def test_item_4_agents_md_updated() -> None:
     assert "primectl" not in (REPO / "AGENTS.md").read_text(encoding="utf-8")
 
 
-def test_item_5_banner_and_version_agree() -> None:
-    """Delegates to the banner gate so the checklist cannot disagree."""
-    from tests.docs.test_transition_banner import (
-        test_transition_versions_stay_below_v2,
-    )
-
-    test_transition_versions_stay_below_v2()
-
-
 def test_item_6_reference_deployment_is_in_iac() -> None:
     """The 2026-08-14 audit item: limits codified, postgres in IaC.
 

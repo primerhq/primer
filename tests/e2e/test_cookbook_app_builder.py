@@ -7,7 +7,7 @@ creates a summarizer agent, creates a digest graph, and creates a scheduled
 trigger plus a ``graph_fresh_session`` subscription. The recipe then fires the
 trigger once to prove the assembled app actually RUNS.
 
-Recipe: primerhq.github.io/docs_source/cookbook/app-builder.md
+Recipe (removed from the site in 1.0): primerhq/primerhq.github.io@495824f, docs_source/cookbook/app-builder.md
 
 This closes the internal CRUD coverage gap beyond ``system__create_agent``:
 

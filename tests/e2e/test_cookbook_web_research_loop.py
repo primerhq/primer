@@ -11,7 +11,7 @@ The judge carries a ``response_format`` so its verdict parses into
 ``nodes.judge.parsed.verdict``, which the ``json_path`` router reads to either
 loop back (revise) or end (accept).
 
-Recipe: primerhq.github.io/docs_source/cookbook/iterative-web-research.md
+Recipe (removed from the site in 1.0): primerhq/primerhq.github.io@495824f, docs_source/cookbook/iterative-web-research.md
 
 The judge is SCRIPTED to return ``revise`` ONCE and then ``accept`` -- so the
 back-edge fires at least once and the loop then converges. Asserts:
