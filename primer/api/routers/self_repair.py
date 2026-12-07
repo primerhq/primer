@@ -23,13 +23,14 @@ from pydantic import BaseModel
 from primer.api.errors import common_responses
 from primer.api.route_tools import route_tool
 from primer.diagnostics.installation import installation_facts
-from primer.diagnostics.patches import PatchRefused, PatchStore
+from primer.diagnostics.patches import PatchRecord, PatchRefused, PatchStore
 from primer.diagnostics.restart import last_restart
 from primer.model.self_repair import (
     RemoteAction,
     SELF_REPAIR_PREFERENCE_ID,
     SelfRepairPreference,
 )
+from primer.observability.span_redaction import redact_text
 
 
 self_repair_router = APIRouter(tags=["self-repair"])
@@ -69,28 +70,28 @@ def _not_bootstrapped(message: str) -> HTTPException:
 
 
 def _refusal_problem(exc: PatchRefused) -> HTTPException:
-    """Map a store refusal onto its RFC7807 shape.
+    """Map a store refusal onto its RFC7807 shape, on the refusal's kind.
 
-    The words are the store's; the anchors match
-    :mod:`primer.diagnostics.patches` (unknown id, changed file, not live).
+    The words in the body are the store's; the shape (status and error
+    code) follows :attr:`PatchRefused.kind`, set where the store raises
+    (review A, Minor 3), so a reworded message cannot change the status.
     """
     message = str(exc)
-    if "unknown patch id" in message:
+    if exc.kind == "not_found":
         return HTTPException(
             status_code=404,
             detail={"error": "unknown_patch_id", "message": message},
         )
-    if message.startswith("file changed since the patch was applied: "):
-        changed = message.split(": ", 1)[1]
+    if exc.kind == "conflict":
         return HTTPException(
             status_code=409,
             detail={
                 "error": "patch_conflict",
                 "message": message,
-                "changed": changed.split(", "),
+                "changed": list(exc.changed),
             },
         )
-    if message.endswith(", not live"):
+    if exc.kind == "not_live":
         return HTTPException(
             status_code=409,
             detail={"error": "patch_not_live", "message": message},
@@ -99,6 +100,24 @@ def _refusal_problem(exc: PatchRefused) -> HTTPException:
         status_code=422,
         detail={"error": "patch_refused", "message": message},
     )
+
+
+def _redacted_record(record: PatchRecord) -> dict:
+    """The record as the console serves it: the free-form agent text masked on the way out.
+
+    The manifest stores the verification verbatim (the audit record); the
+    response passes its command and result through the same mask the tools
+    apply, so a credential an operator typed into them never leaves the
+    route in the clear (review A, Minor 1).
+    """
+    data = record.model_dump(mode="json")
+    verification = data.get("verification")
+    if isinstance(verification, dict):
+        for field in ("command", "result"):
+            value = verification.get(field)
+            if isinstance(value, str):
+                verification[field] = redact_text(value)
+    return data
 
 
 # The route_tool mapping (Tools Universal): the three agent-reachable
@@ -147,7 +166,7 @@ async def put_preference(request: Request, body: _PreferenceBody) -> dict:
 )
 @route_tool(mapping_state="skip", skip_code="console_only")
 async def list_patches(request: Request) -> dict:
-    return {"patches": [r.model_dump(mode="json") for r in _patch_store(request).list()]}
+    return {"patches": [_redacted_record(r) for r in _patch_store(request).list()]}
 
 
 @self_repair_router.post(
@@ -161,7 +180,7 @@ async def revert_patch(request: Request, patch_id: str) -> dict:
         record = _patch_store(request).revert(patch_id)
     except PatchRefused as exc:
         raise _refusal_problem(exc) from exc
-    return {"patch": record.model_dump(mode="json")}
+    return {"patch": _redacted_record(record)}
 
 
 @self_repair_router.get(
@@ -180,7 +199,9 @@ async def status(request: Request) -> dict:
         "last_restart": (
             {
                 "requested_at": ticket.requested_at,
-                "reason": ticket.reason,
+                # The reason is free-form agent text (review A, Minor 1):
+                # mask it on the way out, the way the tools mask theirs.
+                "reason": redact_text(ticket.reason),
                 "pid": ticket.pid,
             }
             if ticket is not None

@@ -156,6 +156,57 @@ async def test_revert_of_a_live_patch_succeeds_and_lists_as_reverted(
 
 
 @pytest.mark.asyncio
+async def test_revert_of_a_reverted_patch_is_409_not_live(client, store) -> None:
+    record = store.apply(DIFF, VERIFICATION, "sess-1")
+    await client.post(f"{PATCHES}/{record.id}/revert")
+
+    r = await client.post(f"{PATCHES}/{record.id}/revert")
+
+    assert r.status_code == 409, r.text
+    assert r.json()["extensions"]["error"] == "patch_not_live"
+    assert "not live" in r.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_stored_agent_text_leaves_the_routes_masked(
+    client, store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The manifest's verification and the restart reason are free-form agent text: masked on the way out (review A, Minor 1)."""
+    token = "secret-token-0123456789"
+    record = store.apply(
+        DIFF,
+        Verification(
+            workspace_id="ws",
+            command=f"pytest --key=Bearer {token}",
+            result=f"1 passed, key was Bearer {token}",
+        ),
+        "sess-1",
+    )
+    monkeypatch.setattr(
+        restart,
+        "_last",
+        RestartTicket(requested_at=datetime.now(UTC), reason=f"patch {record.id} Bearer {token}", pid=42),
+    )
+
+    listed = await client.get(PATCHES)
+    assert listed.status_code == 200, listed.text
+    assert token not in listed.text, "the manifest's verification must leave masked"
+    verification = listed.json()["patches"][0]["verification"]
+    assert "[REDACTED]" in verification["command"], verification
+    assert "[REDACTED]" in verification["result"], verification
+    assert verification["workspace_id"] == "ws"
+
+    reverted = await client.post(f"{PATCHES}/{record.id}/revert")
+    assert reverted.status_code == 200, reverted.text
+    assert token not in reverted.text, "the revert's record must leave masked"
+
+    status = await client.get(STATUS)
+    assert status.status_code == 200, status.text
+    assert token not in status.text, "the restart reason must leave masked"
+    assert "[REDACTED]" in status.json()["last_restart"]["reason"]
+
+
+@pytest.mark.asyncio
 async def test_get_patches_carries_the_verification_and_the_session_link(
     client, store
 ) -> None:

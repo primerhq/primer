@@ -511,10 +511,10 @@ def _revert_patch(patch_store: PatchStore) -> ToolHandler:
         try:
             record = await asyncio.to_thread(patch_store.revert, patch_id)
         except PatchRefused as exc:
-            # The same anchors the self_repair route maps (Task 6): an
-            # unknown id is a 404-shaped error, a changed or not-live file
-            # a 409-shaped one.
-            if "unknown patch id" in str(exc):
+            # The same shapes the self_repair route maps (Task 6), on the
+            # refusal's kind: an unknown id is a 404-shaped error, a
+            # changed or not-live file a 409-shaped one.
+            if exc.kind == "not_found":
                 return err(str(exc), error_type="not-found")
             return err(str(exc), error_type="conflict")
         return _ok({"patch_id": record.id, "state": record.state})
