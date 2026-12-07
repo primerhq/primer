@@ -2332,7 +2332,7 @@ def build_workspaces_toolset(
         _find_sessions,
         examples=[
             ToolExample(args={"workspace_id": "ws-1", "state": "running"}),
-            ToolExample(args={"agent_id": "builder", "limit": 5}),
+            ToolExample(args={"agent_id": "code-reviewer", "limit": 5}),
         ],
         required_role="user",
     )

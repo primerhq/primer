@@ -9,11 +9,14 @@ guarded identity block. Rows are written as each earlier build seeded them
 the upgrade runs through ``run_migrations`` from the schema version a
 deployed install was at, so the tests cover the chain an upgrade really
 takes: a deployed install at the latest version before this build carries
-v3 rows. Since the operator became Primer, a chain run also lands on
-migration 38, which renames the stored ``operator`` row to ``primer``, and
-on migration 39, which moves the renamed row's definition to the current
-one while it still equals a shipped one with migration 37's in-place tools
-rewrite allowed; migration 30 applied on its own leaves that row untouched.
+v3 rows. Since the operator became Primer and the four specialists were
+retired (migration 42), the retired ids are no longer seeded factory keys:
+a chain run lands on migration 38, which renames the stored ``operator``
+row to ``primer``, and on migration 39, which moves the renamed row's
+definition to the current one while it still equals a shipped one with
+migration 37's in-place tools rewrite allowed, and it leaves the stored
+specialist rows exactly as it finds them; migration 30 applied on its own
+leaves all the retired rows untouched.
 """
 from __future__ import annotations
 
@@ -31,6 +34,7 @@ from primer.bootstrap.seeded_agents_v1 import (
     SEEDED_AGENTS_V1,
     SEEDED_AGENTS_V2,
     SEEDED_AGENTS_V3,
+    SEEDED_AGENTS_V6,
     SeededDefinition,
 )
 from primer.model.storage import OffsetPage
@@ -152,44 +156,46 @@ async def test_v4_carries_the_identity_block_and_the_loop(sqlite_provider):
 
 
 async def test_an_edited_agent_is_left_alone_with_one_warning(sqlite_provider, caplog):
+    v6 = SEEDED_AGENTS_V6["primer"]
+    await _write(sqlite_provider, "primer", v6._replace(system_prompt=("mine",)))
     v3 = SEEDED_AGENTS_V3
     await _write(sqlite_provider, "builder", v3["builder"]._replace(system_prompt=("mine",)))
-    await _write(sqlite_provider, "operator", v3["operator"]._replace(tools=v3["operator"].tools + ("web__web_fetch",)))
 
     with caplog.at_level(logging.WARNING):
         await M030SeededAgentsV4().apply(sqlite_provider)
 
     agents = sqlite_provider.get_storage(AgentView)
+    primer = await agents.get("primer")
+    assert primer.system_prompt == ["mine"]
+    assert primer.description == v6.description
+    # the retired ids (the four specialists and the operator) are no longer seeded
+    # factory keys: m030 neither rewrites their rows nor warns about them
     builder = await agents.get("builder")
     assert builder.system_prompt == ["mine"]
     assert builder.description == v3["builder"].description
-    # the retired operator id: m030 neither rewrites it nor warns about it
-    operator = await agents.get("operator")
-    assert "web__web_fetch" in operator.tools
-    assert operator.system_prompt == list(v3["operator"].system_prompt)
-    assert len(_warnings_naming(caplog, "builder")) == 1
-    assert len(_warnings_naming(caplog, "operator")) == 0
+    assert len(_warnings_naming(caplog, "primer")) == 1
+    assert len(_warnings_naming(caplog, "builder")) == 0
 
 
 async def test_tool_order_does_not_count_as_an_edit(sqlite_provider):
-    v3 = SEEDED_AGENTS_V3["builder"]
-    await _write(sqlite_provider, "builder", v3._replace(tools=tuple(reversed(v3.tools))))
+    v6 = SEEDED_AGENTS_V6["primer"]
+    await _write(sqlite_provider, "primer", v6._replace(tools=tuple(reversed(v6.tools))))
 
     await M030SeededAgentsV4().apply(sqlite_provider)
 
-    await _assert_current(sqlite_provider, "builder")
+    await _assert_current(sqlite_provider, "primer")
 
 
 async def test_other_fields_survive(sqlite_provider):
     await _write(
-        sqlite_provider, "builder", SEEDED_AGENTS_V3["builder"],
+        sqlite_provider, "primer", SEEDED_AGENTS_V6["primer"],
         temperature=0.2, max_tool_turns=7,
     )
 
     await M030SeededAgentsV4().apply(sqlite_provider)
 
-    row = await sqlite_provider.get_storage(AgentView).get("builder")
-    assert row.system_prompt == _current("builder").system_prompt
+    row = await sqlite_provider.get_storage(AgentView).get("primer")
+    assert row.system_prompt == _current("primer").system_prompt
     assert row.temperature == 0.2
     assert row.max_tool_turns == 7
     assert row.model.profile_id == "custom"

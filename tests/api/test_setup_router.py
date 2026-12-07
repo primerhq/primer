@@ -1,16 +1,10 @@
-"""S5 P3: explicit seeding and the operator/builder reset affordance."""
+"""S5 P3: explicit seeding and the primer reset affordance."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
-from primer.bootstrap.defaults import (
-    RESERVED_EXPLORER_AGENT,
-    RESERVED_PLANNER_AGENT,
-    RESERVED_TOOL_RUNNER_AGENT,
-    RESERVED_BUILDER_AGENT,
-    RESERVED_PRIMER_AGENT,
-)
+from primer.bootstrap.defaults import RESERVED_PRIMER_AGENT
 from primer.bootstrap.primer_defaults import (
     PRIMER_PROMPT,
     PRIMER_TOOLS,
@@ -64,14 +58,9 @@ async def test_reset_agents_restores_prompt_and_grants(client, app):
 
     r = await client.post("/v1/setup/reset_agents")
     assert r.status_code == 200
-    # Phase 1 widened the reset to the whole base roster.
-    assert r.json()["reset"] == [
-        RESERVED_PRIMER_AGENT,
-        RESERVED_BUILDER_AGENT,
-        RESERVED_PLANNER_AGENT,
-        RESERVED_EXPLORER_AGENT,
-        RESERVED_TOOL_RUNNER_AGENT,
-    ]
+    # The reset scopes to the seeded roster: the primer, the specialists'
+    # retirement left it alone.
+    assert r.json()["reset"] == [RESERVED_PRIMER_AGENT]
 
     restored = await agents.get(RESERVED_PRIMER_AGENT)
     assert restored.system_prompt == list(PRIMER_PROMPT)
@@ -314,11 +303,11 @@ async def test_reset_agents_iterates_the_factory_mapping(client, app, monkeypatc
     """Audit G7-11: the reset's roster is SEEDED_AGENT_FACTORIES, not a list of its own."""
     from primer.bootstrap.primer_defaults import (
         SEEDED_AGENT_FACTORIES,
-        tool_runner_agent,
+        primer_agent,
     )
 
     def probe(profile_id: str) -> Agent:
-        return tool_runner_agent(profile_id).model_copy(
+        return primer_agent(profile_id).model_copy(
             update={"id": "probe-agent", "system_prompt": ["probe"]},
         )
 

@@ -50,10 +50,6 @@ RESERVED_LOCAL_WORKSPACE_TEMPLATE: str = "local-default"
 # DELETE -> 403) and these are not provider rows. They are ensure-seeded
 # by primer.bootstrap.seed and remain user-editable and deletable.
 RESERVED_PRIMER_AGENT: str = "primer"
-RESERVED_BUILDER_AGENT: str = "builder"
-RESERVED_PLANNER_AGENT: str = "planner"
-RESERVED_EXPLORER_AGENT: str = "explorer"
-RESERVED_TOOL_RUNNER_AGENT: str = "tool-runner"
 
 # The default workspace ("prime") is named by ``SystemState.default_workspace_id``, never by one of these constants:
 # code reads it through ``primer.bootstrap.prime.resolve_default_workspace_id``. The two ids and the display name
@@ -193,10 +189,6 @@ RESERVED_WORKSPACE_TEMPLATES: dict[str, dict] = {
 
 __all__ = [
     "RESERVED_PRIMER_AGENT",
-    "RESERVED_BUILDER_AGENT",
-    "RESERVED_PLANNER_AGENT",
-    "RESERVED_EXPLORER_AGENT",
-    "RESERVED_TOOL_RUNNER_AGENT",
     "LEGACY_DEFAULT_WORKSPACE_ID",
     "PRIME_WORKSPACE_ID",
     "PRIME_WORKSPACE_NAME",

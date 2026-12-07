@@ -12,7 +12,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from primer.bootstrap.defaults import (
-    RESERVED_BUILDER_AGENT,
     RESERVED_PRIMER_AGENT,
 )
 from primer.bootstrap.prime import resolve_default_workspace_id
@@ -29,7 +28,6 @@ MISSING_LLM_PROVIDER = "llm_provider"
 MISSING_MODEL_PROFILE = "model_profile"
 MISSING_DEFAULT_WORKSPACE = "default_workspace"
 MISSING_PRIMER_AGENT = "primer_agent"
-MISSING_BUILDER_AGENT = "builder_agent"
 MISSING_SYSTEM_COLLECTION = "system_collection"
 
 
@@ -65,8 +63,6 @@ async def evaluate_setup_state(storage_provider) -> SetupState:
     agents = storage_provider.get_storage(Agent)
     if await agents.get(RESERVED_PRIMER_AGENT) is None:
         missing.append(MISSING_PRIMER_AGENT)
-    if await agents.get(RESERVED_BUILDER_AGENT) is None:
-        missing.append(MISSING_BUILDER_AGENT)
     collections = storage_provider.get_storage(Collection)
     if await collections.get(SYSTEM_COLLECTION_ID) is None:
         missing.append(MISSING_SYSTEM_COLLECTION)
@@ -74,7 +70,6 @@ async def evaluate_setup_state(storage_provider) -> SetupState:
 
 
 __all__ = [
-    "MISSING_BUILDER_AGENT",
     "MISSING_DEFAULT_WORKSPACE",
     "MISSING_LLM_PROVIDER",
     "MISSING_MODEL_PROFILE",

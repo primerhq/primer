@@ -1,22 +1,19 @@
-"""S5 P3: operator and builder are ensure-seeded once a profile exists."""
+"""S5 P3: primer is the only ensure-seeded agent.
+
+The four specialist agents (builder, planner, explorer, tool-runner) were
+retired by the removal: a fresh install seeds the primer row and nothing
+else, and a deleted primer row is the only one the next pass repairs.
+"""
 from __future__ import annotations
 
-from primer.bootstrap.defaults import (
-    RESERVED_EXPLORER_AGENT,
-    RESERVED_PLANNER_AGENT,
-    RESERVED_TOOL_RUNNER_AGENT,
-    RESERVED_BUILDER_AGENT,
-    RESERVED_PRIMER_AGENT,
-)
-from primer.bootstrap.primer_defaults import (
-    BUILDER_TOOLS,
-    CORE_KIT_TOOLS,
-    PRIMER_TOOLS,
-    SEEDED_AGENT_FACTORIES,
-)
+from primer.bootstrap.defaults import RESERVED_PRIMER_AGENT
+from primer.bootstrap.primer_defaults import PRIMER_TOOLS, SEEDED_AGENT_FACTORIES
 from primer.bootstrap.seed import ensure_seeded_agents
 from primer.model.agent import Agent, SoftCompaction
 from primer.model.model_profile import ModelProfile
+
+#: The retired specialist ids: a fresh install must not seed them.
+RETIRED_SPECIALISTS = ("builder", "planner", "explorer", "tool-runner")
 
 
 async def _seed_profile(sp, profile_id="llm-1--qwen"):
@@ -40,11 +37,11 @@ async def test_no_profile_means_no_agents(fake_storage_provider):
     ) is None
 
 
-def test_the_five_factories_ship_with_soft_compaction_on():
-    """Spec 4.9: the five default agents ship with soft compaction on at 0.8.
+def test_the_factory_ships_with_soft_compaction_on():
+    """Spec 4.9: the seeded agent ships with soft compaction on at 0.8.
 
-    The hard trigger stays the runtime default 0.90 (no factory sets
-    ``compaction_trigger_ratio``), so 0.8 is below it on every one.
+    The hard trigger stays the runtime default 0.90 (the factory does not
+    set ``compaction_trigger_ratio``), so 0.8 is below it.
     """
     for agent_id, factory in SEEDED_AGENT_FACTORIES.items():
         agent = factory("llm-1--qwen")
@@ -52,15 +49,19 @@ def test_the_five_factories_ship_with_soft_compaction_on():
         assert agent.compaction_trigger_ratio is None, agent_id
 
 
-async def test_a_fresh_install_seeds_the_rows_with_soft_compaction_on(fake_storage_provider):
-    """The ensure pass writes the whole factory row, so the setting lands with the row."""
+async def test_a_fresh_install_seeds_primer_only_with_soft_compaction_on(fake_storage_provider):
+    """The ensure pass writes the whole factory row (the setting lands with
+    it) and seeds the primer row and nothing else."""
     fake_storage_provider.get_storage(ModelProfile)._data.clear()
     await _seed_profile(fake_storage_provider)
-    await ensure_seeded_agents(fake_storage_provider)
+    created = await ensure_seeded_agents(fake_storage_provider)
+    assert created == [RESERVED_PRIMER_AGENT]
     agents = fake_storage_provider.get_storage(Agent)
-    for agent_id in SEEDED_AGENT_FACTORIES:
-        row = await agents.get(agent_id)
-        assert row.soft_compaction == SoftCompaction(trigger_ratio=0.8), agent_id
+    row = await agents.get(RESERVED_PRIMER_AGENT)
+    assert row.soft_compaction == SoftCompaction(trigger_ratio=0.8)
+    assert row.tools == list(PRIMER_TOOLS)
+    for agent_id in RETIRED_SPECIALISTS:
+        assert await agents.get(agent_id) is None, agent_id
 
 
 async def test_the_next_pass_repairs_the_agents(fake_storage_provider):
@@ -68,19 +69,15 @@ async def test_the_next_pass_repairs_the_agents(fake_storage_provider):
     await ensure_seeded_agents(fake_storage_provider)
     profile_id = await _seed_profile(fake_storage_provider)
     created = await ensure_seeded_agents(fake_storage_provider)
-    assert set(created) == {
-        RESERVED_PRIMER_AGENT, RESERVED_BUILDER_AGENT,
-        RESERVED_PLANNER_AGENT, RESERVED_EXPLORER_AGENT,
-        RESERVED_TOOL_RUNNER_AGENT,
-    }
+    assert set(created) == {RESERVED_PRIMER_AGENT}
     agents = fake_storage_provider.get_storage(Agent)
-    operator = await agents.get(RESERVED_PRIMER_AGENT)
-    builder = await agents.get(RESERVED_BUILDER_AGENT)
-    assert operator.model.profile_id == profile_id
-    assert operator.tools == list(PRIMER_TOOLS)
-    assert builder.tools == list(BUILDER_TOOLS)
-    assert "system__call_tool" in builder.tools
-    assert not any(t.startswith("crud__") for t in operator.tools)
+    primer = await agents.get(RESERVED_PRIMER_AGENT)
+    assert primer.model.profile_id == profile_id
+    assert primer.tools == list(PRIMER_TOOLS)
+    assert "system__call_tool" in primer.tools
+    assert not any(t.startswith("crud__") for t in primer.tools)
+    for agent_id in RETIRED_SPECIALISTS:
+        assert await agents.get(agent_id) is None, agent_id
     state = await fake_storage_provider.get_system_state()
     assert state.default_agent_id == RESERVED_PRIMER_AGENT
 
@@ -90,55 +87,24 @@ async def test_user_edits_survive_the_next_pass(fake_storage_provider):
     await _seed_profile(fake_storage_provider)
     await ensure_seeded_agents(fake_storage_provider)
     agents = fake_storage_provider.get_storage(Agent)
-    operator = await agents.get(RESERVED_PRIMER_AGENT)
-    operator.system_prompt = ["my own prompt"]
-    operator.tools = ["system__ask_user"]
-    await agents.update(operator)
+    primer = await agents.get(RESERVED_PRIMER_AGENT)
+    primer.system_prompt = ["my own prompt"]
+    primer.tools = ["system__ask_user"]
+    await agents.update(primer)
     assert await ensure_seeded_agents(fake_storage_provider) == []
     again = await agents.get(RESERVED_PRIMER_AGENT)
     assert again.system_prompt == ["my own prompt"]
     assert again.tools == ["system__ask_user"]
 
 
-async def test_a_deleted_builder_is_repaired(fake_storage_provider):
+async def test_a_deleted_primer_is_repaired(fake_storage_provider):
     fake_storage_provider.get_storage(ModelProfile)._data.clear()
     await _seed_profile(fake_storage_provider)
     await ensure_seeded_agents(fake_storage_provider)
-    await fake_storage_provider.get_storage(Agent).delete(RESERVED_BUILDER_AGENT)
+    await fake_storage_provider.get_storage(Agent).delete(RESERVED_PRIMER_AGENT)
     assert await ensure_seeded_agents(fake_storage_provider) == [
-        RESERVED_BUILDER_AGENT
+        RESERVED_PRIMER_AGENT
     ]
-
-
-# ---- the phase-1 roster ---------------------------------------------------
-
-
-async def test_roster_grants_match_the_design(fake_storage_provider):
-    """Every non-operator seeded agent gets exactly the core kit, nothing more."""
-    fake_storage_provider.get_storage(ModelProfile)._data.clear()
-    await _seed_profile(fake_storage_provider)
-    await ensure_seeded_agents(fake_storage_provider)
-    agents = fake_storage_provider.get_storage(Agent)
-
-    for agent_id in (
-        RESERVED_BUILDER_AGENT,
-        RESERVED_PLANNER_AGENT,
-        RESERVED_EXPLORER_AGENT,
-        RESERVED_TOOL_RUNNER_AGENT,
-    ):
-        row = await agents.get(agent_id)
-        assert row.tools == list(CORE_KIT_TOOLS), agent_id
-
-
-async def test_a_deleted_planner_is_repaired(fake_storage_provider):
-    fake_storage_provider.get_storage(ModelProfile)._data.clear()
-    await _seed_profile(fake_storage_provider)
-    await ensure_seeded_agents(fake_storage_provider)
-    agents = fake_storage_provider.get_storage(Agent)
-    await agents.delete(RESERVED_PLANNER_AGENT)
-    created = await ensure_seeded_agents(fake_storage_provider)
-    assert created == [RESERVED_PLANNER_AGENT]
-    assert await agents.get(RESERVED_PLANNER_AGENT) is not None
 
 
 async def test_descriptions_carry_the_advertisement_convention(
@@ -149,22 +115,20 @@ async def test_descriptions_carry_the_advertisement_convention(
     await _seed_profile(fake_storage_provider)
     await ensure_seeded_agents(fake_storage_provider)
     agents = fake_storage_provider.get_storage(Agent)
-    for agent_id in (RESERVED_PLANNER_AGENT, RESERVED_EXPLORER_AGENT,
-                     RESERVED_TOOL_RUNNER_AGENT):
-        row = await agents.get(agent_id)
-        assert "Use when" in row.description, agent_id
-        assert "Returns" in row.description, agent_id
+    row = await agents.get(RESERVED_PRIMER_AGENT)
+    assert "Use when" in row.description
+    assert "Returns" in row.description
 
 
 async def test_the_seed_iterates_the_factory_mapping(fake_storage_provider, monkeypatch):
     """Audit G7-11: the seed's roster is SEEDED_AGENT_FACTORIES, not a list of its own."""
     from primer.bootstrap.primer_defaults import (
         SEEDED_AGENT_FACTORIES,
-        tool_runner_agent,
+        primer_agent,
     )
 
     def probe(profile_id: str) -> Agent:
-        return tool_runner_agent(profile_id).model_copy(
+        return primer_agent(profile_id).model_copy(
             update={"id": "probe-agent", "system_prompt": ["probe"]},
         )
 

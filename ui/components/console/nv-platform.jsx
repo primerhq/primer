@@ -69,7 +69,7 @@ function NV_countOf(v) {
 // setup_state.py) reports the install as not set up when either row is
 // missing. tests/ui/test_platform_delete_confirm.py pins this list to
 // that predicate, so a renamed reserved id cannot drift unnoticed.
-var NV_SETUP_AGENT_IDS = ["primer", "builder"];
+var NV_SETUP_AGENT_IDS = ["primer"];
 
 // What one card's delete prompt says. Deleting a setup agent locks every
 // user out of the console, so that prompt names the consequence and the

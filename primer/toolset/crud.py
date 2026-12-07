@@ -1,6 +1,6 @@
 """``crud`` reserved internal toolset - platform construction tools.
 
-The builder agent (S5) holds this toolset; the primer deliberately does
+Custom agents hold this toolset; the seeded primer deliberately does
 not. It re-homes the construction half of the generic CRUD surface plus the
 python-toolset management tools under ONE scope, so a single set of
 ``ToolApprovalPolicy`` rows keyed on ``toolset_id="crud"`` gates every

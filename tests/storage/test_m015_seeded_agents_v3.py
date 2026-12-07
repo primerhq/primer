@@ -6,13 +6,14 @@ upgrade runs through ``run_migrations`` from the schema version a deployed
 install was at, so the tests cover the chain an upgrade really takes. The
 headline case is an install seeded on 2026-08-19 to 08-22: migration 11
 judged its operator and builder edited and left them with their
-pre-core-kit grants. Since the operator became Primer, the retired
-``operator`` id is no longer a seeded factory key: migrations 11, 15, 30
-and 34 leave a stored ``operator`` row exactly as they find it (migration
-6 still rewrites its retired search grants in place), migration 38
-renames it to ``primer``, and migration 39 moves its definition to the
-current one while it still equals a shipped one with migration 37's
-in-place tools rewrite allowed.
+pre-core-kit grants. Since the operator became Primer and the four
+specialists were retired (migration 42), the retired ids are no longer
+seeded factory keys: migrations 11, 15, 30, 34, 38 and 40 leave a stored
+row of a retired id exactly as they find it (migration 6 still rewrites
+its retired search grants in place), migration 38 renames the ``operator``
+row to ``primer``, and migration 39 moves its definition to the current
+one while it still equals a shipped one with migration 37's in-place tools
+rewrite allowed; migration 42 then retires the specialists' rows.
 """
 from __future__ import annotations
 
@@ -29,6 +30,7 @@ from primer.bootstrap.seeded_agents_v1 import (
     SEEDED_AGENTS_AUGUST,
     SEEDED_AGENTS_V1,
     SEEDED_AGENTS_V2,
+    SEEDED_AGENTS_V6,
     SeededDefinition,
 )
 from primer.model.storage import OffsetPage
@@ -95,6 +97,17 @@ async def test_an_install_seeded_at_a_shipped_build_is_upgraded(sqlite_provider,
     for agent_id in _BUILDS[build]:
         if agent_id in SEEDED_AGENT_FACTORIES:
             await _assert_current(sqlite_provider, agent_id)
+    # the retired specialist rows are no longer seeded factory keys: the chain leaves
+    # them exactly as the build wrote them (migration 42 reads them as edited relative
+    # to the v7 freeze and leaves them, one INFO line each)
+    for agent_id in ("builder", "planner", "explorer", "tool-runner"):
+        if agent_id not in _BUILDS[build]:
+            continue
+        written = _BUILDS[build][agent_id]
+        row = await sqlite_provider.get_storage(AgentView).get(agent_id)
+        assert row.description == written.description, agent_id
+        assert row.system_prompt == list(written.system_prompt), agent_id
+        assert set(row.tools) == set(written.tools), agent_id
     # the retired operator row ends the chain renamed (migration 38) and on the current
     # definition (migration 39): migration 37's in-place tools rewrite (the retired
     # read_doc_content dropped) no longer keeps the row from equaling its shipped freeze,
@@ -122,8 +135,13 @@ async def test_the_audited_install_reaches_v3_through_the_whole_chain(sqlite_pro
 
     await run_migrations(sqlite_provider, is_fresh_install=False)
 
-    await _assert_current(sqlite_provider, "builder")
+    # the retired builder id is no longer a seeded factory key: the chain leaves its row
+    # as migration 6 left it (the retired search grant rewritten), and migration 42 reads
+    # it as edited relative to the v7 freeze and leaves it, one INFO line
+    august = SEEDED_AGENTS_AUGUST["5c78cca62"]["builder"]
     row = await sqlite_provider.get_storage(AgentView).get("builder")
+    assert row.description == august.description
+    assert row.system_prompt == list(august.system_prompt)
     assert not set(row.tools) & _RETIRED_SEARCH
     # the retired row was renamed by migration 38; migration 37 dropped its read_doc_content
     # grant in the chain, and migration 39 allows that rewrite in the shipped equality, so
@@ -135,42 +153,42 @@ async def test_the_audited_install_reaches_v3_through_the_whole_chain(sqlite_pro
 async def test_an_edited_agent_is_left_alone_with_one_warning(sqlite_provider, caplog):
     from primer.storage.migrations.m015_seeded_agents_v3 import M015SeededAgentsV3
 
-    august = SEEDED_AGENTS_AUGUST["8d8b10dd9"]["builder"]
-    await _write(sqlite_provider, "builder", august._replace(system_prompt=("mine",)))
+    v6 = SEEDED_AGENTS_V6["primer"]
+    await _write(sqlite_provider, "primer", v6._replace(system_prompt=("mine",)))
 
     with caplog.at_level(logging.WARNING):
         await M015SeededAgentsV3().apply(sqlite_provider)
 
     agents = sqlite_provider.get_storage(AgentView)
-    builder = await agents.get("builder")
-    assert builder.system_prompt == ["mine"]
-    assert builder.description == august.description
-    assert len(_warnings_naming(caplog, "builder")) == 1
+    primer = await agents.get("primer")
+    assert primer.system_prompt == ["mine"]
+    assert primer.description == v6.description
+    assert len(_warnings_naming(caplog, "primer")) == 1
 
 
 async def test_tool_order_does_not_count_as_an_edit(sqlite_provider):
     from primer.storage.migrations.m015_seeded_agents_v3 import M015SeededAgentsV3
 
-    august = SEEDED_AGENTS_AUGUST["64704ff5d"]["builder"]
-    await _write(sqlite_provider, "builder", august._replace(tools=tuple(reversed(august.tools))))
+    v6 = SEEDED_AGENTS_V6["primer"]
+    await _write(sqlite_provider, "primer", v6._replace(tools=tuple(reversed(v6.tools))))
 
     await M015SeededAgentsV3().apply(sqlite_provider)
 
-    await _assert_current(sqlite_provider, "builder")
+    await _assert_current(sqlite_provider, "primer")
 
 
 async def test_other_fields_survive(sqlite_provider):
     from primer.storage.migrations.m015_seeded_agents_v3 import M015SeededAgentsV3
 
     await _write(
-        sqlite_provider, "builder", SEEDED_AGENTS_V2["builder"],
+        sqlite_provider, "primer", SEEDED_AGENTS_V6["primer"],
         temperature=0.2, max_tool_turns=7,
     )
 
     await M015SeededAgentsV3().apply(sqlite_provider)
 
-    row = await sqlite_provider.get_storage(AgentView).get("builder")
-    assert row.system_prompt == _current("builder").system_prompt
+    row = await sqlite_provider.get_storage(AgentView).get("primer")
+    assert row.system_prompt == _current("primer").system_prompt
     assert row.temperature == 0.2
     assert row.max_tool_turns == 7
     assert row.model.profile_id == "custom"
@@ -230,23 +248,23 @@ async def test_a_description_edited_after_the_read_wins(sqlite_provider, caplog)
     """The write is guarded on the stored description: an edit that lands first is kept."""
     from primer.storage.migrations.m015_seeded_agents_v3 import M015SeededAgentsV3
 
-    august = SEEDED_AGENTS_AUGUST["5c78cca62"]["builder"]
-    await _write(sqlite_provider, "builder", august._replace(description="edited meanwhile"))
+    v6 = SEEDED_AGENTS_V6["primer"]
+    await _write(sqlite_provider, "primer", v6._replace(description="edited meanwhile"))
     snapshot = {
-        "id": "builder",
-        "description": august.description,
+        "id": "primer",
+        "description": v6.description,
         "model": {"profile_id": "custom"},
-        "tools": list(august.tools),
-        "system_prompt": list(august.system_prompt),
+        "tools": list(v6.tools),
+        "system_prompt": list(v6.system_prompt),
     }
 
     with caplog.at_level(logging.WARNING):
-        await M015SeededAgentsV3().apply(_StaleReads(sqlite_provider, {"builder": snapshot}))
+        await M015SeededAgentsV3().apply(_StaleReads(sqlite_provider, {"primer": snapshot}))
 
-    row = await sqlite_provider.get_storage(AgentView).get("builder")
+    row = await sqlite_provider.get_storage(AgentView).get("primer")
     assert row.description == "edited meanwhile"
-    assert row.system_prompt == list(august.system_prompt)
-    assert [r for r in caplog.records if "builder" in r.getMessage() and r.levelno == logging.WARNING]
+    assert row.system_prompt == list(v6.system_prompt)
+    assert [r for r in caplog.records if "primer" in r.getMessage() and r.levelno == logging.WARNING]
 
 
 async def test_a_fresh_install_baselines_past_15_and_seeds_v3(sqlite_provider):

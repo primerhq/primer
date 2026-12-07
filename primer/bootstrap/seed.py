@@ -322,7 +322,7 @@ async def default_profile_id(storage_provider) -> str | None:
 async def publish_default_profile(storage_provider, profile_id: str) -> None:
     """Make the profile the public seeded agents run on, and what it resolves to, public (access-control P4 Task 3).
 
-    A new profile or provider is private (an admin opts a costly model in), but the seeded primer and builder are public agents bound
+    A new profile or provider is private (an admin opts a costly model in), but the seeded primer is a public agent bound
     to this profile: without a public profile a new user's primer session could not run. The ensure pass calls it only while it writes
     the seeded roster for the first time (the install's setup). Only a row no admin ever shared (``rev`` 0) is touched, so it never undoes
     an admin's deliberate choice, and the write is fenced on that rev.
@@ -587,7 +587,6 @@ async def run_ensure_pass(
     the default, including normal version/stamp and degraded-build guards.
     """
     from primer.bootstrap.defaults import (
-        RESERVED_BUILDER_AGENT,
         RESERVED_PRIMER_AGENT,
     )
     from primer.knowledge.system_collection import regenerate_system_collection
@@ -616,9 +615,7 @@ async def run_ensure_pass(
     # install creates nothing and is not skipped. The only deferral is
     # amendment C3's, and its cause is the absent profile.
     if await default_profile_id(storage_provider) is None:
-        result.skipped.extend(
-            [RESERVED_PRIMER_AGENT, RESERVED_BUILDER_AGENT]
-        )
+        result.skipped.extend([RESERVED_PRIMER_AGENT])
 
     created_subs = await _step(
         "system_event_subscriptions",

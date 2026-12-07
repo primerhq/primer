@@ -127,27 +127,32 @@ def test_the_boot_build_includes_the_w6_runbooks():
 def test_the_moderator_runbook_walks_the_pinned_surface():
     page = PAGES["runbooks/moderate-a-request"]
     assert page.meta["tools"] == [
-        "system__invoke_agent",
+        "workspaces__create_workspace_session",
         "workspaces__list_workspace_templates",
         "workspaces__create_workspace",
-        "workspaces__create_workspace_session",
         "workspaces__get_workspace_session",
+        "workspaces__read_workspace_session_messages",
+        "system__wait_for_event",
         "system__create_agent",
         "system__describe_tool",
     ]
     for ref in (
-        "reference/tools/system/invoke_agent",
+        "reference/tools/workspaces/create_workspace_session",
         "reference/tools/workspaces/list_workspace_templates",
         "reference/tools/workspaces/create_workspace",
-        "reference/tools/workspaces/create_workspace_session",
         "reference/tools/workspaces/get_workspace_session",
+        "reference/tools/workspaces/read_workspace_session_messages",
+        "reference/tools/system/wait_for_event",
         "reference/tools/system/create_agent",
         "reference/tools/system/describe_tool",
     ):
         assert f"]({ref})" in page.body, f"{ref}: no link to the reference page"
     body = page.body
-    # the flow shape the verdict composes: planner, separate workspace, launch
-    assert '"planner"' in body and "separate workspace" in body
+    # the flow shape the verdict composes: the primer binding, the runbook
+    # seed and a separate workspace (the retired specialists' bindings are
+    # gone: a runbook-seeded primer session does the work)
+    assert '"primer"' in body and '"runbooks/plan-a-large-task"' in body
+    assert "separate workspace" in body
     # the gate table states the shipped states the catalogue pins
     assert "shipped gate: none" in body and "shipped gate: required" in body
     # the live gate is asserted, not assumed (the B3 acceptance)

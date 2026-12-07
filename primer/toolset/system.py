@@ -675,10 +675,10 @@ def build_system_toolset(
     )
     cache_notes_by_label = dict.fromkeys(("channel", "channel_provider"), channel_refresh_note)
     # A consequence of deleting a row that the agent reads in the delete descriptor before it acts (ADM-13). The tool still deletes: setup
-    # completeness is derived live, so removing the seeded primer or builder reopens setup, and a restart or the seed route restores it
+    # completeness is derived live, so removing the seeded primer reopens setup, and a restart or the seed route restores it
     # (the lead ruled: no refusal, the same facts as the console's prompt). The wording avoids "restart": test_system_cache_caveats uses
     # that word to prove the warm-adapter caveat is absent from delete_agent.
-    from primer.bootstrap.defaults import RESERVED_BUILDER_AGENT, RESERVED_PRIMER_AGENT
+    from primer.bootstrap.defaults import RESERVED_PRIMER_AGENT
 
     delete_notes_by_label: dict[str, str] = {
         "artifact_storage_provider": ARTIFACT_DELETE_NOTE,
@@ -691,7 +691,7 @@ def build_system_toolset(
             "nothing until you retry (its vectors are dropped first); the documents that remain are intact and deleting again finishes the job."
         ),
         "agent": (
-            f"Deleting the seeded ``{RESERVED_PRIMER_AGENT}`` or ``{RESERVED_BUILDER_AGENT}`` agent marks the install as not set up: "
+            f"Deleting the seeded ``{RESERVED_PRIMER_AGENT}`` agent marks the install as not set up: "
             "from their next page load admins see the Finish setup screen and every other user waits on a setup screen until the agent is back. "
             "``POST /v1/setup/seed`` (Re-run seed, on the Finish setup screen or in the Setup card's menu on System > Dashboard), "
             "or the next server start, re-creates it with its default "

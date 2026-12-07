@@ -1,20 +1,24 @@
 """S5 P3: a booted app has the seeded world (lifespan parity in conftest)."""
 from __future__ import annotations
 
-from primer.bootstrap.defaults import (
-    RESERVED_BUILDER_AGENT,
-    RESERVED_PRIMER_AGENT,
-)
+from primer.bootstrap.defaults import RESERVED_PRIMER_AGENT
 from primer.bootstrap.setup_state import MISSING_DEFAULT_WORKSPACE
 from primer.knowledge.system_collection import SYSTEM_COLLECTION_ID
 from primer.model.agent import Agent
 from primer.model.collection import Collection
 
+#: The four ids migration 42 retires; pinned here (a test pin, like the
+#: digest pins) so this suite does not import the migration module.
+RETIRED_SPECIALIST_IDS = ("builder", "planner", "explorer", "tool-runner")
+
 
 async def test_the_seeded_agents_exist_after_startup(app):
+    """The removal left the primer as the only seeded agent: the four
+    specialists are not re-created on boot."""
     agents = app.state.storage_provider.get_storage(Agent)
     assert await agents.get(RESERVED_PRIMER_AGENT) is not None
-    assert await agents.get(RESERVED_BUILDER_AGENT) is not None
+    for agent_id in RETIRED_SPECIALIST_IDS:
+        assert await agents.get(agent_id) is None, agent_id
 
 
 async def test_the_system_collection_exists_after_startup(app):

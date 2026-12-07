@@ -39,9 +39,9 @@ from primer.bootstrap.primer_defaults import (
     SEEDED_AGENT_FACTORIES,
 )
 from primer.bootstrap.seeded_agents_v1 import (
-    SEEDED_AGENTS_V3,
     SEEDED_AGENTS_V4,
     SEEDED_AGENTS_V5,
+    SEEDED_AGENTS_V6,
     SeededDefinition,
 )
 from primer.model.storage import OffsetPage
@@ -153,43 +153,45 @@ async def test_the_frozen_v5_operator_definition_carries_the_role_text(provider)
 
 async def test_an_edited_agent_is_left_alone_with_one_warning(provider, caplog):
     v4 = SEEDED_AGENTS_V4
+    v6 = SEEDED_AGENTS_V6["primer"]
+    await _write(provider, "primer", v6._replace(system_prompt=("mine",)))
     await _write(provider, "builder", v4["builder"]._replace(system_prompt=("mine",)))
-    await _write(provider, "operator", v4["operator"]._replace(tools=v4["operator"].tools + ("web__web_fetch",)))
 
     with caplog.at_level(logging.WARNING):
         await M034SeededAgentsV5().apply(provider)
 
     agents = provider.get_storage(AgentView)
+    primer = await agents.get("primer")
+    assert primer.system_prompt == ["mine"]
+    assert primer.description == v6.description
+    # the retired ids (the four specialists and the operator) are no longer seeded
+    # factory keys: m034 neither rewrites their rows nor warns about them
     builder = await agents.get("builder")
     assert builder.system_prompt == ["mine"]
     assert builder.description == v4["builder"].description
-    # the retired operator id: m034 neither rewrites it nor warns about it
-    operator = await agents.get("operator")
-    assert "web__web_fetch" in operator.tools
-    assert operator.system_prompt == list(v4["operator"].system_prompt)
-    assert len(_warnings_naming(caplog, "builder")) == 1
-    assert len(_warnings_naming(caplog, "operator")) == 0
+    assert len(_warnings_naming(caplog, "primer")) == 1
+    assert len(_warnings_naming(caplog, "builder")) == 0
 
 
 async def test_tool_order_does_not_count_as_an_edit(provider):
-    v3 = SEEDED_AGENTS_V3["builder"]
-    await _write(provider, "builder", v3._replace(tools=tuple(reversed(v3.tools))))
+    v6 = SEEDED_AGENTS_V6["primer"]
+    await _write(provider, "primer", v6._replace(tools=tuple(reversed(v6.tools))))
 
     await M034SeededAgentsV5().apply(provider)
 
-    await _assert_current(provider, "builder")
+    await _assert_current(provider, "primer")
 
 
 @pytest.mark.parametrize("field", ["description", "system_prompt", "tools"])
 async def test_an_edit_after_the_read_wins(provider, caplog, field):
     """Every field the upgrade replaces must still match its read generation."""
-    v3 = SEEDED_AGENTS_V3["builder"]
+    v6 = SEEDED_AGENTS_V6["primer"]
     value = "my description" if field == "description" else ("my edited value",)
-    edited = v3._replace(**{field: value})
-    await _write(provider, "builder", edited)
+    edited = v6._replace(**{field: value})
+    await _write(provider, "primer", edited)
     snapshot = {
-        "id": "builder", "description": v3.description, "model": {"profile_id": "custom"},
-        "system_prompt": list(v3.system_prompt), "tools": list(v3.tools),
+        "id": "primer", "description": v6.description, "model": {"profile_id": "custom"},
+        "system_prompt": list(v6.system_prompt), "tools": list(v6.tools),
     }
 
     class StaleReads:
@@ -200,7 +202,7 @@ async def test_an_edit_after_the_read_wins(provider, caplog, field):
 
             class Handle:
                 async def get(self, agent_id):
-                    return model(**snapshot) if agent_id == "builder" else await handle.get(agent_id)
+                    return model(**snapshot) if agent_id == "primer" else await handle.get(agent_id)
 
                 async def patch_if(self, *args, **kwargs):
                     return await handle.patch_if(*args, **kwargs)
@@ -209,11 +211,11 @@ async def test_an_edit_after_the_read_wins(provider, caplog, field):
 
     with caplog.at_level(logging.WARNING):
         await M034SeededAgentsV5().apply(StaleReads())
-    row = await provider.get_storage(AgentView).get("builder")
+    row = await provider.get_storage(AgentView).get("primer")
     assert row.description == edited.description
     assert row.system_prompt == list(edited.system_prompt)
     assert row.tools == list(edited.tools)
-    assert len(_warnings_naming(caplog, "builder")) == 1
+    assert len(_warnings_naming(caplog, "primer")) == 1
 
 
 @pytest.mark.parametrize("field", ["description", "system_prompt", "tools"])
@@ -226,7 +228,7 @@ async def test_an_editor_waits_for_the_recheck_transaction_then_its_edit_survive
     it, not the migration provider's asyncio lock. Both then preserve the
     independently committed edit after the upgrade releases its lock.
     """
-    await _write(provider, "builder", SEEDED_AGENTS_V3["builder"])
+    await _write(provider, "primer", SEEDED_AGENTS_V6["primer"])
     locked, proceed, editing = asyncio.Event(), asyncio.Event(), asyncio.Event()
     connections = []
 
@@ -259,19 +261,23 @@ async def test_an_editor_waits_for_the_recheck_transaction_then_its_edit_survive
             await peer.initialize()
             try:
                 other = peer.get_storage(AgentView)
-                assert await other.get("builder") is not None  # ensure DDL before holding the lock
+                assert await other.get("primer") is not None  # ensure DDL before holding the lock
                 yield other, None
             finally:
                 await peer.aclose()
 
     value = "edited while upgrading" if field == "description" else ["edited while upgrading"]
     store = provider.get_storage(AgentView)
+    # The editor reads the row AFTER the migration's upgrade write would commit, so it
+    # guards on the description the upgraded row carries: the removal reworded the primer
+    # description, so no previously shipped primer shape still carries it.
+    current_description = _current("primer").description
 
     async def edit(other, conn):
         editing.set()
         return await other.patch_if(
-            "builder", {field: value},
-            where={"description": [SEEDED_AGENTS_V3["builder"].description]}, conn=conn,
+            "primer", {field: value},
+            where={"description": [current_description]}, conn=conn,
         )
 
     # Close/release the editor connection only after both tasks have ended,
@@ -308,16 +314,16 @@ async def test_an_editor_waits_for_the_recheck_transaction_then_its_edit_survive
 
     assert len(connections) == 2 and connections[0] is connections[1]
     assert connections[0] is not None, "both writes must use the outer transaction connection"
-    row = await store.get("builder")
-    expected = _current("builder").model_dump(mode="json")
+    row = await store.get("primer")
+    expected = _current("primer").model_dump(mode="json")
     for name in ("description", "system_prompt", "tools"):
         assert getattr(row, name) == (value if name == field else expected[name])
 
 
 async def test_the_locking_write_and_upgrade_roll_back_together(provider):
-    await _write(provider, "builder", SEEDED_AGENTS_V3["builder"])
+    await _write(provider, "primer", SEEDED_AGENTS_V6["primer"])
     store = provider.get_storage(AgentView)
-    before = (await store.get("builder")).model_dump()
+    before = (await store.get("primer")).model_dump()
 
     class FailAfterUpgrade:
         transaction = provider.transaction
@@ -338,31 +344,31 @@ async def test_the_locking_write_and_upgrade_roll_back_together(provider):
 
     with pytest.raises(RuntimeError, match="before commit"):
         await M034SeededAgentsV5().apply(FailAfterUpgrade())
-    assert (await store.get("builder")).model_dump() == before
+    assert (await store.get("primer")).model_dump() == before
     await M034SeededAgentsV5().apply(provider)
-    await _assert_current(provider, "builder")  # transaction cleanup permits a real retry
+    await _assert_current(provider, "primer")  # transaction cleanup permits a real retry
 
 
 @pytest.mark.parametrize("change,upgraded", [
-    pytest.param({"tools": list(reversed(SEEDED_AGENTS_V3["builder"].tools))}, True, id="tool-order-is-not-an-edit"),
-    pytest.param({"system_prompt": list(reversed(SEEDED_AGENTS_V3["builder"].system_prompt))}, False, id="prompt-order-is-an-edit"),
+    pytest.param({"tools": list(reversed(SEEDED_AGENTS_V6["primer"].tools))}, True, id="tool-order-is-not-an-edit"),
+    pytest.param({"system_prompt": list(reversed(SEEDED_AGENTS_V6["primer"].system_prompt))}, False, id="prompt-order-is-an-edit"),
     pytest.param({"system_prompt": []}, False, id="empty-prompt-is-an-edit"),
     pytest.param({"tools": []}, False, id="empty-tools-is-an-edit"),
     pytest.param({"model": None}, False, id="null-profile-is-preserved"),
 ])
 async def test_order_empty_lists_and_null_profile_keep_the_shipped_equality_rule(provider, change, upgraded):
-    await _write(provider, "builder", SEEDED_AGENTS_V3["builder"])
+    await _write(provider, "primer", SEEDED_AGENTS_V6["primer"])
     store = provider.get_storage(AgentView)
-    row = await store.get("builder")
+    row = await store.get("primer")
     row = type(row).model_validate({**row.model_dump(), **change})
     await store.update(row)
 
     await M034SeededAgentsV5().apply(provider)
 
     if upgraded:
-        await _assert_current(provider, "builder")
+        await _assert_current(provider, "primer")
     else:
-        assert (await store.get("builder")).model_dump() == row.model_dump()
+        assert (await store.get("primer")).model_dump() == row.model_dump()
 
 
 @pytest.mark.parametrize("reverse_keys", [False, True])
@@ -370,27 +376,27 @@ async def test_unrelated_json_order_null_and_scalar_types_are_not_reinterpreted(
     """No JSON text equality is involved; a field patch preserves these values."""
     items = [("null", None), ("boolean", True), ("number", 1), ("string", "1"), ("array", ["b", "a"])]
     extra = dict(reversed(items) if reverse_keys else items)
-    await _write(provider, "builder", SEEDED_AGENTS_V3["builder"], preferences=extra)
+    await _write(provider, "primer", SEEDED_AGENTS_V6["primer"], preferences=extra)
 
     await M034SeededAgentsV5().apply(provider)
 
-    row = await provider.get_storage(AgentView).get("builder")
+    row = await provider.get_storage(AgentView).get("primer")
     assert row.preferences == extra
     for key, value in extra.items():
         assert type(row.preferences[key]) is type(value), key  # bool must not become the number 1
-    await _assert_current(provider, "builder")
+    await _assert_current(provider, "primer")
 
 
 async def test_other_fields_survive(provider):
     await _write(
-        provider, "builder", SEEDED_AGENTS_V3["builder"],
+        provider, "primer", SEEDED_AGENTS_V6["primer"],
         temperature=0.2, max_tool_turns=7,
     )
 
     await M034SeededAgentsV5().apply(provider)
 
-    row = await provider.get_storage(AgentView).get("builder")
-    assert row.system_prompt == _current("builder").system_prompt
+    row = await provider.get_storage(AgentView).get("primer")
+    assert row.system_prompt == _current("primer").system_prompt
     assert row.temperature == 0.2
     assert row.max_tool_turns == 7
     assert row.model.profile_id == "custom"
