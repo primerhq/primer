@@ -363,9 +363,16 @@ class PatchStore:
         return flipped
 
     def _remove_empty_parents(self, start: Path) -> None:
-        """Remove empty directories above ``start`` up to, not including, the package root."""
+        """Remove empty directories above ``start`` up to, not including, the package root.
+
+        Defence in depth: refuses to touch anything unless ``start`` is the
+        package root or below it, so a caller that skips the containment
+        check cannot remove directories outside the package.
+        """
         root = self._root.resolve()
         current = start.resolve()
+        if current != root and root not in current.parents:
+            return
         while current != root and current != current.parent:
             try:
                 current.rmdir()

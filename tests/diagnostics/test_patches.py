@@ -348,6 +348,16 @@ def test_new_file_in_missing_directory_applies_and_revert_removes_dirs(
     assert not (root / "newsub").exists()
 
 
+def test_remove_empty_parents_outside_root_removes_nothing(
+    root: Path, tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside-empty"
+    outside.mkdir()
+    store = _store(root, tmp_path)
+    store._remove_empty_parents(outside)
+    assert outside.exists()
+
+
 def test_mark_stale_flips_live_records_of_another_version(root: Path, tmp_path: Path) -> None:
     store = _store(root, tmp_path)
     record = store.apply(DIFF, VERIFICATION, None)
