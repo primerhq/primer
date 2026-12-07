@@ -361,6 +361,7 @@ def _make_lifespan(config: AppConfig):
             storage=storage_provider.get_storage(WebSearchProvider),
             factory=default_web_search_factory,
             secret_provider=secret_provider,
+            storage_provider=storage_provider,
         )
         web_search_service = WebSearchService(
             registry=web_search_registry,
@@ -398,6 +399,7 @@ def _make_lifespan(config: AppConfig):
             storage=storage_provider.get_storage(WebFetchProvider),
             factory=default_web_fetch_factory,
             secret_provider=secret_provider,
+            storage_provider=storage_provider,
         )
         web_fetch_service = WebFetchService(
             registry=web_fetch_registry,

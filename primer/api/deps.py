@@ -47,7 +47,11 @@ from primer.model.workspace import (
     WorkspaceProvider,
     WorkspaceTemplate,
 )
-from primer.secret.references import check_secret_references, secret_not_usable_error
+from primer.secret.references import (
+    check_secret_references,
+    secret_not_usable_error,
+    secret_referrer_after_write,
+)
 
 
 if TYPE_CHECKING:
@@ -701,8 +705,17 @@ async def check_secret_references_on_write(entity: "BaseModel", request: Request
         raise secret_not_usable_error(exc) from exc
 
 
+def stamp_secret_referrer_on_write(entity: "BaseModel", existing: "BaseModel | None", request: Request) -> None:
+    """The REST twin of the referrer stamp (spec 5.4), run on the same doors as the check: a new or changed
+    reference records the writer as the row's ``secret_referrer``, unchanged references keep the recorded
+    person. The server always assigns the field on a write, so a value a request body sends never survives
+    the save (the field is server-set)."""
+    entity.secret_referrer = secret_referrer_after_write(entity, existing, person_from_request(request).user_id)
+
+
 __all__ = [
     "check_secret_references_on_write",
+    "stamp_secret_referrer_on_write",
     "get_approval_resolver",
     "get_agent_storage",
     "get_channel_dispatcher",

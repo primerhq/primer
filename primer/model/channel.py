@@ -214,6 +214,15 @@ class ChannelProvider(Grantable, Identifiable):
 
     provider: ChannelProviderType = Field(...)
     config: ChannelProviderConfig = Field(...)
+    secret_referrer: str | None = Field(
+        default=None,
+        description=(
+            "The user id of the person who last wrote a ${secret:NAME} reference into this row (spec 5.3). "
+            "Server-set by the write hook when a new or changed reference is written (a request body cannot "
+            "choose it); shown on read. The row's references resolve as this person's live account, loaded at "
+            "every build; None on rows written before this change: they resolve as nobody."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -317,6 +326,15 @@ class Channel(Owned, Identifiable):
     config: SlackChannelConfig | DiscordChannelConfig | TelegramChannelConfig = Field(
         default=None,
         description="Provider-specific config; must match provider.",
+    )
+    secret_referrer: str | None = Field(
+        default=None,
+        description=(
+            "The user id of the person who last wrote a ${secret:NAME} reference into this row (spec 5.3). "
+            "Server-set by the write hook when a new or changed reference is written (a request body cannot "
+            "choose it); shown on read. The row's references resolve as this person's live account, loaded at "
+            "every build; None on rows written before this change: they resolve as nobody."
+        ),
     )
 
     @model_validator(mode="before")

@@ -32,7 +32,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ValidationError
 
-from primer.api.deps import check_secret_references_on_write
+from primer.api.deps import check_secret_references_on_write, stamp_secret_referrer_on_write
 from primer.api.errors import common_responses
 from primer.llm._failure import scrubbed_event_text
 from primer.api.routers._crud import (
@@ -84,14 +84,18 @@ async def _reject_reserved_create(entity, request: Request) -> None:
             },
         )
     # A credential field (the provider's API key) may only name a secret the writer can use (spec 5.2):
-    # these routes' tools are the generated route tools that dispatch here, so this door covers both.
+    # these routes' tools are the generated route tools that dispatch here, so this door covers both,
+    # and the referrer stamp (spec 5.4) records the writer when a reference enters the row.
     await check_secret_references_on_write(entity, request)
+    stamp_secret_referrer_on_write(entity, None, request)
 
 
 async def _on_pre_update(entity: WebSearchProvider, existing: WebSearchProvider, request: Request) -> None:
-    """Restore the served masks, then check the value that will be stored (spec 5.2)."""
+    """Restore the served masks, then check the value that will be stored (spec 5.2) and stamp the
+    referrer on the same restored value (spec 5.4)."""
     await preserve_masked_secrets_on_update(entity, existing, request)
     await check_secret_references_on_write(entity, request)
+    stamp_secret_referrer_on_write(entity, existing, request)
 
 
 async def _reject_reserved_delete(entity_id: str, request: Request) -> None:

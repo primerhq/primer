@@ -271,6 +271,7 @@ async def create_trigger(
     enabled: bool = True,
     owner: PrincipalRef | None = None,
     person: Person | None = None,
+    secret_referrer: str | None = None,
     deps: ServiceDeps,
 ) -> Trigger:
     """Create a new Trigger row.
@@ -330,6 +331,7 @@ async def create_trigger(
         next_fire_at=nxt,
         created_at=_now(),
         owner=owner,
+        secret_referrer=secret_referrer,
         access=Access.owned_by(person.user_id) if person is not None and person.user_id is not None else Access(),
     )
     await storage.create(trigger)
@@ -400,6 +402,7 @@ async def update_trigger(
     owner: PrincipalRef | None = None,
     person: Person | None = None,
     reach: Person | None = None,
+    secret_referrer: str | None = None,
     deps: ServiceDeps,
 ) -> Trigger:
     """Partial update; needs full on the trigger (Decision 3).
@@ -445,6 +448,11 @@ async def update_trigger(
 
     adopted = not await same_owner(trigger.owner, owner, deps.storage_provider)
     trigger.owner = owner
+    if secret_referrer is not None:
+        # The referrer stamp (spec 5.4): the write door computed it by diffing the body's references
+        # against this stored row (a new or changed reference records the saver; unchanged ones keep
+        # the recorded person). A None stamp (a write with no identity) leaves the row's stamp alone.
+        trigger.secret_referrer = secret_referrer
     if name is not None:
         trigger.name = name
     if description is not None:

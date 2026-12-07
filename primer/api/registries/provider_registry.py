@@ -33,6 +33,7 @@ from primer.model.provider import (
     Toolset,
 )
 from primer.secret.placeholders import resolve_row
+from primer.secret.references import referrer_identity
 
 
 if TYPE_CHECKING:
@@ -770,9 +771,13 @@ class ProviderRegistry:
                     f"LLMProvider {provider_id!r} does not exist"
                 )
             # Spec 2.4: a credential field may hold ${secret:NAME}; the build
-            # is the process's one moment of knowing the value.
+            # is the process's one moment of knowing the value. Spec 5.3: the
+            # references resolve as the row's recorded referrer (their live
+            # user row), a disabled or deleted referrer failing closed above.
             row = await resolve_row(
-                row, self._secret_provider, site=f"llm provider {provider_id!r}"
+                row, self._secret_provider,
+                identity=await referrer_identity(row, self._sp, site=f"llm provider {provider_id!r}"),
+                site=f"llm provider {provider_id!r}",
             )
             return self._retirement.track(self._llm_factory(row))
 
@@ -838,6 +843,7 @@ class ProviderRegistry:
                 )
             row = await resolve_row(
                 row, self._secret_provider,
+                identity=await referrer_identity(row, self._sp, site=f"embedding provider {provider_id!r}"),
                 site=f"embedding provider {provider_id!r}",
             )
             return self._retirement.track(self._embedder_factory(row))
@@ -853,6 +859,7 @@ class ProviderRegistry:
                 )
             row = await resolve_row(
                 row, self._secret_provider,
+                identity=await referrer_identity(row, self._sp, site=f"cross-encoder provider {provider_id!r}"),
                 site=f"cross-encoder provider {provider_id!r}",
             )
             return self._retirement.track(self._cross_encoder_factory(row))
@@ -888,8 +895,14 @@ class ProviderRegistry:
                 )
             # Spec 2.4: MCP header/env and OAuth client_secret values may
             # hold ${secret:NAME}; resolved before the provider is built.
+            # Spec 5.3: a user's toolset resolves its references as the row's
+            # recorded referrer (the user who last wrote a reference into it),
+            # a disabled or deleted referrer failing closed above, naming the
+            # secret.
             row = await resolve_row(
-                row, self._secret_provider, site=f"toolset {toolset_id!r}"
+                row, self._secret_provider,
+                identity=await referrer_identity(row, self._sp, site=f"toolset {toolset_id!r}"),
+                site=f"toolset {toolset_id!r}",
             )
             return self._toolset_factory(row)
 

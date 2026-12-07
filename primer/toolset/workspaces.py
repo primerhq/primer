@@ -85,7 +85,7 @@ from primer.model.storage import (
     Predicate,
     Value,
 )
-from primer.secret.references import check_secret_references
+from primer.secret.references import check_secret_references, secret_referrer_after_write
 from primer.storage.secret_fields import refuse_secret_fields
 from primer.model.workspace import (
     DEFAULT_GPU_RESOURCE_NAME,
@@ -1367,22 +1367,26 @@ def build_workspaces_toolset(
         entity: WorkspaceTemplate, existing: WorkspaceTemplate | None, ctx: ToolContext | None,
     ) -> ToolCallResult | None:
         """An env value may only name a secret the saver can use (spec 5.2), as the REST doors check. The update tool runs this
-        AFTER the masks are restored (the ``post_restore_check`` slot), so it judges the value that will be stored."""
+        AFTER the masks are restored (the ``post_restore_check`` slot), so it judges the value that will be stored; the
+        referrer stamp (spec 5.4) diffs that same value against the stored row."""
         try:
             await check_secret_references(entity, person=person_for_tool(ctx), provider=secret_provider)
         except EntityCheckError as exc:
             return _err(exc.tool_message(), error_type=exc.tool_error_type)
+        entity.secret_referrer = secret_referrer_after_write(entity, existing, person_for_tool(ctx).user_id)
         return None
 
     async def _workspace_provider_reference_refusal(
         entity: WorkspaceProvider, existing: WorkspaceProvider | None, ctx: ToolContext | None,
     ) -> ToolCallResult | None:
         """A credential field (a Kubernetes token, a container mTLS key) may only name a secret the saver can use (spec 5.2).
-        The update operation is the generated route tool, which dispatches the REST door that runs the same check."""
+        The update operation is the generated route tool, which dispatches the REST door that runs the same check; the
+        referrer stamp (spec 5.4) records the saver on this create."""
         try:
             await check_secret_references(entity, person=person_for_tool(ctx), provider=secret_provider)
         except EntityCheckError as exc:
             return _err(exc.tool_message(), error_type=exc.tool_error_type)
+        entity.secret_referrer = secret_referrer_after_write(entity, None, person_for_tool(ctx).user_id)
         return None
 
     async def _template_create_check(

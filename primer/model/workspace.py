@@ -1036,6 +1036,15 @@ class WorkspaceTemplate(Owned, Describeable):
         default_factory=ResourceLimits,
         description="CPU / memory / network bounds the backend SHOULD enforce.",
     )
+    secret_referrer: str | None = Field(
+        default=None,
+        description=(
+            "The user id of the person who last wrote a ${secret:NAME} reference into this row (spec 5.3). "
+            "Server-set by the write hook when a new or changed reference is written (a request body cannot "
+            "choose it); shown on read. The row's references resolve as this person's live account, loaded at "
+            "every build; None on rows written before this change: they resolve as nobody."
+        ),
+    )
 
     @field_validator("state_path", "tmp_path")
     @classmethod
@@ -1638,6 +1647,15 @@ class WorkspaceProvider(Grantable, Identifiable):
         ...,
         description="Backend-specific connection settings; must match ``provider``.",
     )
+    secret_referrer: str | None = Field(
+        default=None,
+        description=(
+            "The user id of the person who last wrote a ${secret:NAME} reference into this row (spec 5.3). "
+            "Server-set by the write hook when a new or changed reference is written (a request body cannot "
+            "choose it); shown on read. The row's references resolve as this person's live account, loaded at "
+            "every build; None on rows written before this change: they resolve as nobody."
+        ),
+    )
 
     @model_validator(mode="after")
     def _config_matches_provider(self) -> "WorkspaceProvider":
@@ -1867,6 +1885,15 @@ class Workspace(Owned, Identifiable):
             "the ``user`` role too (``restricted`` never gets a shell). Set "
             "via ``PUT /workspaces/{id}/terminal_access``. Backward-"
             "compatible default for existing rows."
+        ),
+    )
+    secret_referrer: str | None = Field(
+        default=None,
+        description=(
+            "The user id of the person who last wrote a ${secret:NAME} reference into this row (spec 5.3). "
+            "Server-set by the write hook when a new or changed reference is written (a request body cannot "
+            "choose it); shown on read. The row's references resolve as this person's live account, loaded at "
+            "every build; None on rows written before this change: they resolve as nobody."
         ),
     )
 

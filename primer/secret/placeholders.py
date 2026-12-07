@@ -413,7 +413,10 @@ async def _resolve_fields(
     them)."""
     updates: dict[str, Any] = {}
     changed = False
-    for field_name in model.model_fields:
+    # The CLASS's fields, never the instance's (accessing model_fields on an instance is deprecated since
+    # Pydantic 2.11, and a filterwarnings=error test that hits this walk first in its worker process would
+    # turn the deprecation into a failure).
+    for field_name in type(model).model_fields:
         value = getattr(model, field_name, None)
         if isinstance(value, SecretStr):
             text = value.get_secret_value()

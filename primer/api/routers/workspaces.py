@@ -64,6 +64,7 @@ from primer.api.deps import (
     get_workspace_storage,
     get_workspace_template_storage,
     require_user,
+    stamp_secret_referrer_on_write,
 )
 from primer.api.route_tools import CrudToolDeclaration
 import primer.observability.metrics as _metrics
@@ -505,8 +506,10 @@ async def _reject_reserved_workspace_provider_create(
             },
         )
     # A credential field (a Kubernetes service-account token, a container mTLS client key) may only
-    # name a secret the writer can use (spec 5.2), on the same door the curated create tool hits.
+    # name a secret the writer can use (spec 5.2), on the same door the curated create tool hits,
+    # and the referrer stamp (spec 5.4) records the writer when a reference enters the row.
     await check_secret_references_on_write(entity, request)
+    stamp_secret_referrer_on_write(entity, None, request)
 
 
 async def _reject_reserved_workspace_provider_delete(
@@ -553,8 +556,10 @@ async def _reject_reserved_workspace_provider_update(
     # 01a05198: see primer.model.common.preserve_masked_secrets.
     preserve_masked_secrets(entity, existing)
     # On the restored value (spec 5.2): a credential field may only name a secret the writer can
-    # use, and the check judges the value that will actually be stored, a carried-back mask included.
+    # use, and the check judges the value that will actually be stored, a carried-back mask included;
+    # the referrer stamp (spec 5.4) diffs that restored value against the stored row.
     await check_secret_references_on_write(entity, request)
+    stamp_secret_referrer_on_write(entity, existing, request)
 
 
 # ReferenceCheck.child_storage takes the raw Request (the FastAPI deps
@@ -790,15 +795,19 @@ async def _workspace_template_pre_update(entity, existing, request: Request) -> 
 
 async def _workspace_template_on_pre_create(entity, request: Request) -> None:
     """The template's create door, then the spec 5.2 door on the same row: an env value may only
-    name a secret the writer can use."""
+    name a secret the writer can use, and the referrer stamp (spec 5.4) records the writer when a
+    reference enters the row."""
     await _workspace_template_pre_create(entity, request)
     await check_secret_references_on_write(entity, request)
+    stamp_secret_referrer_on_write(entity, None, request)
 
 
 async def _workspace_template_on_pre_update(entity, existing, request: Request) -> None:
-    """The template's update door (restore last), then the spec 5.2 door on the restored value."""
+    """The template's update door (restore last), then the spec 5.2 door on the restored value, and
+    the referrer stamp (spec 5.4) diffing that restored value against the stored row."""
     await _workspace_template_pre_update(entity, existing, request)
     await check_secret_references_on_write(entity, request)
+    stamp_secret_referrer_on_write(entity, existing, request)
 
 
 # The access sub-resource (GET/PUT /workspace_templates/{id}/access) is

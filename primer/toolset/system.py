@@ -181,7 +181,7 @@ from primer.artifact.checks import (
 from primer.channel.checks import channel_for_binding, check_channel_on_create, check_channel_on_update, check_channel_provider_secrets
 from primer.model_profile.checks import check_profile_on_create, check_profile_on_update
 from primer.secret.checks import check_secret_name
-from primer.secret.references import check_secret_references
+from primer.secret.references import check_secret_references, secret_referrer_after_write
 from primer.knowledge.checks import (
     RESERVED_COLLECTION_ID_PREFIX,
     arm_collection_next_fire,
@@ -526,14 +526,18 @@ def build_system_toolset(
             # A credential field (an MCP header, a stdio env value, an OAuth client secret) may only
             # name a secret the saver can use (spec 5.2); the REST create door runs the same check.
             await check_secret_references(entity, person=person, provider=secret_provider)
+            # A reference entering the row records the saver as its accountable person (spec 5.4).
+            entity.secret_referrer = secret_referrer_after_write(entity, None, person.user_id)
 
     async def _toolset_pre_update(entity: Toolset, existing: Toolset, *, person: Any = None) -> None:
         check_toolset_on_update(entity, existing)
         if person is not None:
             await check_mcp_url_resolves_public(entity, person)
             # The handler restored the served masks before this ran (the REST twin does the same), so
-            # the check judges the value that will be stored (spec 5.2).
+            # the check judges the value that will be stored (spec 5.2); the referrer stamp (spec 5.4)
+            # diffs that restored value against the stored row the same way.
             await check_secret_references(entity, person=person, provider=secret_provider)
+            entity.secret_referrer = secret_referrer_after_write(entity, existing, person.user_id)
         if mcp_oauth is not None and oauth_settings_changed(entity, existing):
             await mcp_oauth.forget(entity.id)
 
@@ -550,15 +554,18 @@ def build_system_toolset(
         await check_channel_on_create(entity, storage_provider=storage_provider, person=person)
         # The spec 2 door the Channel row stands on too: a credential field may only name a secret the
         # saver can use. The row carries no SecretStr field today (the credentials live on the
-        # ChannelProvider row), so this walks nothing - checked regardless, as the REST door is.
+        # ChannelProvider row), so this walks nothing - checked regardless, as the REST door is -
+        # and the referrer stamp (spec 5.4) walks the same no-op.
         if person is not None:
             await check_secret_references(entity, person=person, provider=secret_provider)
+            entity.secret_referrer = secret_referrer_after_write(entity, None, person.user_id)
 
     async def _channel_pre_update(entity: Channel, existing: Channel, *, person: Any = None) -> None:
         # The new pair is what counts (the row is rewritten whole); the saver is asked only about a provider the update adds.
         await check_channel_on_update(entity, storage_provider=storage_provider, person=person, existing=existing)
         if person is not None:
             await check_secret_references(entity, person=person, provider=secret_provider)
+            entity.secret_referrer = secret_referrer_after_write(entity, existing, person.user_id)
 
     _channel_pre_create.takes_person = True  # type: ignore[attr-defined]
     _channel_pre_update.takes_person = True  # type: ignore[attr-defined]
@@ -577,14 +584,16 @@ def build_system_toolset(
         check_channel_provider_secrets(entity)
         if person is not None:
             await check_secret_references(entity, person=person, provider=secret_provider)
+            entity.secret_referrer = secret_referrer_after_write(entity, None, person.user_id)
 
     async def _channel_provider_pre_update(entity: ChannelProvider, existing: ChannelProvider, *, person: Any = None) -> None:
         # The update handler has already restored the served masks (preserve_masked_secrets); this judges the restored value (audit G2-01).
-        del existing
         check_channel_provider_secrets(entity)
-        # On the restored value (spec 5.2): a token field may only name a secret the saver can use.
+        # On the restored value (spec 5.2): a token field may only name a secret the saver can use,
+        # and the referrer stamp (spec 5.4) diffs it against the stored row.
         if person is not None:
             await check_secret_references(entity, person=person, provider=secret_provider)
+            entity.secret_referrer = secret_referrer_after_write(entity, existing, person.user_id)
 
     _channel_provider_pre_create.takes_person = True  # type: ignore[attr-defined]
     _channel_provider_pre_update.takes_person = True  # type: ignore[attr-defined]
@@ -630,16 +639,20 @@ def build_system_toolset(
         check_artifact_provider_write(entity)
         if person is not None:
             # An S3 access key or secret key may only name a secret the saver can use (spec 5.2), before
-            # the location is prepared, so a refused write prepares nothing.
+            # the location is prepared, so a refused write prepares nothing; the referrer stamp
+            # (spec 5.4) records the saver when a reference enters the row.
             await check_secret_references(entity, person=person, provider=secret_provider)
+            entity.secret_referrer = secret_referrer_after_write(entity, None, person.user_id)
         await prepare_artifact_provider(entity)
 
     async def _artifact_provider_pre_update(entity: ArtifactStorageProvider, existing: ArtifactStorageProvider, *, person: Any = None) -> None:
         check_artifact_provider_write(entity)
         if person is not None:
             # The handler restored the served masks before this ran (spec 5.2): on the value that will
-            # be stored, before the write moves any store holding artifacts.
+            # be stored, before the write moves any store holding artifacts; the referrer stamp
+            # (spec 5.4) diffs that restored value against the stored row.
             await check_secret_references(entity, person=person, provider=secret_provider)
+            entity.secret_referrer = secret_referrer_after_write(entity, existing, person.user_id)
         await check_artifact_provider_update(storage_provider, entity, existing)
         await prepare_artifact_provider(entity, existing)
 
@@ -648,33 +661,37 @@ def build_system_toolset(
 
     # The provider-config rows the REST routers guard the same way (spec 5.2): a credential field (an
     # API key, a token) may only name a secret the saver can use. The update closures run after the
-    # handler restored the served masks, so they judge the value that will be stored.
+    # handler restored the served masks, so they judge the value that will be stored. The referrer
+    # stamp (spec 5.4) records the saver when a reference enters or changes in the row.
     async def _llm_provider_pre_create(entity: LLMProvider, *, person: Any = None) -> None:
         if person is not None:
             await check_secret_references(entity, person=person, provider=secret_provider)
+            entity.secret_referrer = secret_referrer_after_write(entity, None, person.user_id)
 
     async def _llm_provider_pre_update(entity: LLMProvider, existing: LLMProvider, *, person: Any = None) -> None:
-        del existing
         if person is not None:
             await check_secret_references(entity, person=person, provider=secret_provider)
+            entity.secret_referrer = secret_referrer_after_write(entity, existing, person.user_id)
 
     async def _embedding_provider_pre_create(entity: EmbeddingProvider, *, person: Any = None) -> None:
         if person is not None:
             await check_secret_references(entity, person=person, provider=secret_provider)
+            entity.secret_referrer = secret_referrer_after_write(entity, None, person.user_id)
 
     async def _embedding_provider_pre_update(entity: EmbeddingProvider, existing: EmbeddingProvider, *, person: Any = None) -> None:
-        del existing
         if person is not None:
             await check_secret_references(entity, person=person, provider=secret_provider)
+            entity.secret_referrer = secret_referrer_after_write(entity, existing, person.user_id)
 
     async def _cross_encoder_pre_create(entity: CrossEncoderProvider, *, person: Any = None) -> None:
         if person is not None:
             await check_secret_references(entity, person=person, provider=secret_provider)
+            entity.secret_referrer = secret_referrer_after_write(entity, None, person.user_id)
 
     async def _cross_encoder_pre_update(entity: CrossEncoderProvider, existing: CrossEncoderProvider, *, person: Any = None) -> None:
-        del existing
         if person is not None:
             await check_secret_references(entity, person=person, provider=secret_provider)
+            entity.secret_referrer = secret_referrer_after_write(entity, existing, person.user_id)
 
     for _hook in (
         _llm_provider_pre_create, _llm_provider_pre_update,
