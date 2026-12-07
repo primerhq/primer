@@ -493,6 +493,19 @@ class _FindSessionsArgs(BaseModel):
         min_length=1,
         description="The initiating principal's id (PrincipalRef.id)",
     )
+    ended_after: datetime | None = Field(
+        None,
+        description="ISO 8601; only sessions that ended at or after this instant (naive means UTC).",
+    )
+    ended_before: datetime | None = Field(
+        None,
+        description="ISO 8601; only sessions that ended strictly before this instant (naive means UTC).",
+    )
+    offset: int = Field(
+        0,
+        ge=0,
+        description="How many matching rows to skip; page past the first 200.",
+    )
     limit: int = Field(20, ge=1, le=200)
 
 
@@ -2303,15 +2316,37 @@ def build_workspaces_toolset(
                     right=Value(value=args.initiated_by),
                 )
             )
+        time_windowed = args.ended_after is not None or args.ended_before is not None
+        # ended_at is stored as text (pydantic's JSON form of an aware UTC datetime), so the
+        # comparison binds the bound instant in exactly that text; never-ended rows compare as
+        # NULL and fall out of every window.
+        for bound, op in ((args.ended_after, Op.GE), (args.ended_before, Op.LT)):
+            if bound is not None:
+                instant = bound if bound.tzinfo is not None else bound.replace(tzinfo=timezone.utc)
+                filters.append(
+                    Predicate(
+                        left=FieldRef(name="ended_at"),
+                        op=op,
+                        right=Value(value=instant.astimezone(timezone.utc).isoformat()),
+                    )
+                )
         predicate = None
         for part in filters:
             predicate = part if predicate is None else Predicate(
                 left=predicate, op=Op.AND, right=part
             )
+        # With either time filter set the rows are ordered by end time, then id (a stable,
+        # newest-first order, so a tie across a page boundary is neither skipped nor
+        # repeated); without them the created_at order is kept.
+        order_by = (
+            [OrderBy(field="ended_at", direction="desc"), OrderBy(field="id", direction="desc")]
+            if time_windowed
+            else [OrderBy(field="created_at", direction="desc")]
+        )
         page = await _session_row_storage().find(
             predicate,
-            OffsetPage(offset=0, length=args.limit),
-            order_by=[OrderBy(field="created_at", direction="desc")],
+            OffsetPage(offset=args.offset, length=args.limit),
+            order_by=order_by,
         )
         return _ok(page)
 
@@ -2319,7 +2354,9 @@ def build_workspaces_toolset(
         "find_sessions",
         (
             "Find sessions across the workspaces you can read by workspace, "
-            "agent, state or initiator, newest first."
+            "agent, state, initiator or the window they ended in; newest "
+            "first (by end time when a window is given), pageable with "
+            "offset."
         ),
         (
             "Use when you manage sessions in OTHER workspaces, as the "
@@ -2333,6 +2370,15 @@ def build_workspaces_toolset(
         examples=[
             ToolExample(args={"workspace_id": "ws-1", "state": "running"}),
             ToolExample(args={"agent_id": "code-reviewer", "limit": 5}),
+            ToolExample(args={
+                "ended_after": "2026-12-01T00:00:00Z",
+                "ended_before": "2026-12-07T00:00:00Z",
+                "limit": 100,
+            }),
+            ToolExample(args={
+                "ended_after": "2026-12-01T00:00:00Z",
+                "limit": 200, "offset": 200,
+            }),
         ],
         required_role="user",
     )

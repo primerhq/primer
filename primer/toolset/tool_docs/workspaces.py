@@ -455,25 +455,44 @@ DOCS: dict[str, ToolDoc] = {
         ),
     ),
     "find_sessions": ToolDoc(
-        purpose="Find sessions across the workspaces you can read, by workspace, agent, state or initiator.",
+        purpose=(
+            "Find sessions across the workspaces you can read, by workspace, agent, "
+            "state, initiator or the window in which they ended."
+        ),
         when=(
             "Use when you manage sessions in OTHER workspaces, as the operator does; "
             "not for listing one workspace's sessions (use "
             "``list_workspace_sessions``). It finds sessions only in the workspaces "
             "your person can read, wherever your session runs; a ``workspace_id`` you "
-            "cannot read answers type=not-found."
+            "cannot read answers type=not-found. ``ended_after`` (ISO 8601, inclusive) "
+            "and ``ended_before`` (ISO 8601, exclusive) read the sessions that ended "
+            "inside a window, in newest-first order by end time then id: a stable "
+            "order, so two sessions that ended at the same instant are neither "
+            "skipped nor repeated across pages, and ``offset`` pages past the first "
+            "200. A session with no end time is outside every window; with no time "
+            "filter the rows keep their created-time order."
         ),
         returns=(
             "a page of session rows (the full rows, with ``session_state`` and "
-            "``parked_event_key``), newest first."
+            "``parked_event_key``), newest first (by end time when a window is "
+            "given)."
         ),
         errors=(
-            ToolErrorDoc(type="validation-error", meaning="bad arguments"),
+            ToolErrorDoc(type="validation-error", meaning="bad arguments, including a time that is not ISO 8601"),
             ToolErrorDoc(type="not-found", meaning="the named workspace is unknown or you hold no level on it"),
             ToolErrorDoc(type="forbidden", meaning="a level below read is held on the named workspace"),
         ),
         examples=(
             ToolExample(args={"agent_id": "code-reviewer", "limit": 5}, returns="the matching session rows, newest first"),
+            ToolExample(args={
+                "ended_after": "2026-12-01T00:00:00Z",
+                "ended_before": "2026-12-07T00:00:00Z",
+                "limit": 100,
+            }, returns="the sessions that ended inside the window, newest end time first"),
+            ToolExample(args={
+                "ended_after": "2026-12-01T00:00:00Z",
+                "limit": 200, "offset": 200,
+            }, returns="the rows beyond the first 200 of the same window"),
             ToolExample(args={"workspace_id": "nope", "state": "running"}, returns="error not-found: the workspace does not exist"),
         ),
     ),
