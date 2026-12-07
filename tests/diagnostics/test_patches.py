@@ -312,6 +312,30 @@ def test_two_threads_applying_same_diff_end_with_one_applied(
     assert records[0].state == "live"
 
 
+NEW_SUBPACKAGE_DIFF = """diff --git a/newsub/mod.py b/newsub/mod.py
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/newsub/mod.py
+@@ -0,0 +1,2 @@
++n1 = 1
++n2 = 2
+"""
+
+
+def test_new_file_in_missing_directory_applies_and_revert_removes_dirs(
+    root: Path, tmp_path: Path
+) -> None:
+    store = _store(root, tmp_path)
+    record = store.apply(NEW_SUBPACKAGE_DIFF, VERIFICATION, None)
+    assert (root / "newsub" / "mod.py").read_text(encoding="utf-8") == "n1 = 1\nn2 = 2\n"
+    assert record.files[0].sha256_before is None
+    reverted = store.revert(record.id)
+    assert reverted.state == "reverted"
+    assert not (root / "newsub" / "mod.py").exists()
+    assert not (root / "newsub").exists()
+
+
 def test_mark_stale_flips_live_records_of_another_version(root: Path, tmp_path: Path) -> None:
     store = _store(root, tmp_path)
     record = store.apply(DIFF, VERIFICATION, None)

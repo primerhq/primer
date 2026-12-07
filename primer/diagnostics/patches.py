@@ -177,11 +177,24 @@ def _resolve_inside(root: Path, raw: str) -> tuple[str, Path]:
     return "/".join(parts), resolved
 
 
+def _nearest_existing_writable(path: Path) -> bool:
+    """The writability of the nearest existing ancestor of ``path``.
+
+    git creates a target's missing parent directories itself, so the
+    nearest existing ancestor's writability is what matters. The walk ends
+    at or above the package root, which the containment check guarantees.
+    """
+    current = path
+    while not current.exists() and current != current.parent:
+        current = current.parent
+    return os.access(current, os.W_OK)
+
+
 def _require_writable(root: Path, targets: list[tuple[str, Path]]) -> None:
     if not os.access(root, os.W_OK):
         raise PatchRefused(f"package root {root} is read-only; the patch cannot be applied")
     for rel, resolved in targets:
-        if not os.access(resolved.parent, os.W_OK):
+        if not _nearest_existing_writable(resolved.parent):
             raise PatchRefused(f"directory {resolved.parent} is read-only; the patch cannot be applied")
         if resolved.exists() and not os.access(resolved, os.W_OK):
             raise PatchRefused(f"file {rel} is read-only; the patch cannot be applied")
@@ -305,9 +318,11 @@ class PatchStore:
             for pf in record.files:
                 resolved = self._root / pf.path
                 if pf.sha256_before is None:
-                    # The patch created this file; reverting removes it.
+                    # The patch created this file; reverting removes it and
+                    # the directories the patch created for it.
                     if resolved.exists():
                         resolved.unlink()
+                    self._remove_empty_parents(resolved.parent)
                     continue
                 backup = self._store / patch_id / "originals" / pf.path
                 data = backup.read_bytes()
@@ -342,6 +357,17 @@ class PatchStore:
                     self._write_manifest(record)
                     flipped += 1
         return flipped
+
+    def _remove_empty_parents(self, start: Path) -> None:
+        """Remove empty directories above ``start`` up to, not including, the package root."""
+        root = self._root.resolve()
+        current = start.resolve()
+        while current != root and current != current.parent:
+            try:
+                current.rmdir()
+            except OSError:
+                return
+            current = current.parent
 
     def _require_verification(self, verification: Verification) -> None:
         if not verification.workspace_id.strip():
