@@ -48,7 +48,6 @@ class _FakeSetupApi:
             {"key": "model_profile", "label": "Model profile registered", "ok": bool(self.profiles), "detail": None},
             {"key": "default_workspace", "label": "Default workspace reachable", "ok": True, "detail": None},
             {"key": "primer_agent", "label": "Primer agent seeded", "ok": self.seeded, "detail": None},
-            {"key": "builder_agent", "label": "Builder agent seeded", "ok": self.seeded, "detail": None},
             {"key": "system_collection", "label": "System collection exists", "ok": True, "detail": None},
         ]
 

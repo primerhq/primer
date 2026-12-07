@@ -1,6 +1,6 @@
 """Deleting a built-in setup agent from the Platform agents card says what it does (ADM-13).
 
-The agents card used to ask the generic "Permanently delete primer?" for the ``primer`` and ``builder`` rows, and a
+The agents card used to ask the generic "Permanently delete primer?" for the seeded agent rows, and a
 single confirm then made ``GET /v1/auth/status`` report ``setup_complete: false``: every admin was sent to the Finish setup screen
 and every other user parked on a waiting screen. The unit tests (``tests/ui/test_platform_delete_confirm.py``)
 run the prompt and the confirm-then-DELETE flow through MiniRacer; this journey drives the real card on the real server.

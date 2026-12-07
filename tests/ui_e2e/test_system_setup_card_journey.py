@@ -17,6 +17,27 @@ from tests.ui_e2e._shell_helpers import default_wid, open_view
 pytestmark = [smk("SMK-UI-06", status="partial"), pytest.mark.ui_e2e]
 
 
+def _reachable_mock_url(mock_base_url: str) -> str:
+    """The mock (bound to 0.0.0.0) at a host the server can actually reach.
+
+    The fixture advertises the LAN IP - the primer-app container's route to
+    the host. A host-process server reaches the same listener on 127.0.0.1,
+    and on hosts whose default interface IP is a non-local tunnel address the
+    advertised route accepts a TCP connection yet times out at HTTP, so the
+    reachability check is an HTTP round-trip: any answer (even a 404) proves
+    the route works, and the loopback is tried when it does not.
+    """
+    url = httpx.URL(mock_base_url)
+    for host in (url.host, "127.0.0.1"):
+        candidate = mock_base_url.replace(url.host, host, 1)
+        try:
+            httpx.get(candidate, timeout=2.0)
+            return candidate
+        except httpx.HTTPError:
+            continue
+    return mock_base_url
+
+
 @contextmanager
 def _default_provider_answers(base_url: str, mock_base_url: str) -> Iterator[None]:
     """Point the provider the live check probes at the mock LLM for the journey, and put it back after.
@@ -39,13 +60,13 @@ def _default_provider_answers(base_url: str, mock_base_url: str) -> Iterator[Non
 
 def test_a_set_up_install_shows_a_green_setup_card(page: Page, base_url: str, console_url: str, mock_llm_lan) -> None:
     _registry, mock_base_url = mock_llm_lan
-    with _default_provider_answers(base_url, mock_base_url):
+    with _default_provider_answers(base_url, _reachable_mock_url(mock_base_url)):
         wid = default_wid(console_url) or "primer"
         open_view(page, console_url, wid, "system:dashboard")
         card = page.get_by_test_id("nv-sys-setup")
         expect(card).to_be_visible(timeout=20_000)
         expect(card).to_have_attribute("data-tone", "ok")
-        expect(page.get_by_test_id("nv-sys-setup-headline")).to_have_text("All 6 setup checks pass")
+        expect(page.get_by_test_id("nv-sys-setup-headline")).to_have_text("All 5 setup checks pass")
 
 
 def test_a_failing_check_is_listed_with_its_fix_and_open_providers_goes_there(
@@ -66,7 +87,6 @@ def test_a_failing_check_is_listed_with_its_fix_and_open_providers_goes_there(
                 {"key": "model_profile", "label": "Model profile registered", "ok": True, "detail": None},
                 {"key": "default_workspace", "label": "Default workspace reachable", "ok": True, "detail": None},
                 {"key": "primer_agent", "label": "Primer agent seeded", "ok": False, "detail": "not found"},
-                {"key": "builder_agent", "label": "Builder agent seeded", "ok": True, "detail": None},
                 {"key": "system_collection", "label": "System collection exists", "ok": True, "detail": None},
             ]
         }
@@ -79,7 +99,7 @@ def test_a_failing_check_is_listed_with_its_fix_and_open_providers_goes_there(
 
     card = page.get_by_test_id("nv-sys-setup")
     expect(card).to_be_visible(timeout=20_000)
-    expect(page.get_by_test_id("nv-sys-setup-headline")).to_have_text("2 of 6 setup checks fail")
+    expect(page.get_by_test_id("nv-sys-setup-headline")).to_have_text("2 of 5 setup checks fail")
 
     fix_llm = page.get_by_test_id("nv-sys-setup-fix:llm_provider")
     expect(fix_llm).to_have_text("Open Providers")
@@ -129,7 +149,7 @@ def test_reset_default_agents_asks_first_and_cancel_resets_nothing(
         route.fulfill(
             status=200,
             content_type="application/json",
-            body=json.dumps({"reset": ["primer", "builder", "planner", "explorer", "tool-runner"]}),
+            body=json.dumps({"reset": ["primer"]}),
         )
 
     page.route(re.compile(r".*/v1/setup/reset_agents$"), handle_reset)
@@ -143,7 +163,7 @@ def test_reset_default_agents_asks_first_and_cancel_resets_nothing(
     modal = page.locator(".modal-overlay")
     expect(modal).to_be_visible(timeout=10_000)
     expect(modal).to_contain_text("Reset default agents")
-    expect(modal).to_contain_text("tool-runner")
+    expect(modal).to_contain_text("primer")
 
     modal.get_by_role("button", name="Cancel").click()
     expect(modal).not_to_be_visible(timeout=10_000)
