@@ -61,6 +61,7 @@ from primer.access.workspaces import require_workspace, workspace_level
 from primer.bus.watch_notify import wake_watchers_best_effort
 from primer.agent.inner_dispatch import run_principal
 from primer.authz import _role_allows
+from primer.common.entity_checks import EntityCheckError
 from primer.common.validation_errors import without_input
 from primer.model.access import Access, AccessLevel
 from primer.model.chat import Tool, ToolCallResult, ToolExample
@@ -84,6 +85,7 @@ from primer.model.storage import (
     Predicate,
     Value,
 )
+from primer.secret.references import check_secret_references
 from primer.storage.secret_fields import refuse_secret_fields
 from primer.model.workspace import (
     DEFAULT_GPU_RESOURCE_NAME,
@@ -155,6 +157,7 @@ from primer.workspace.template_secrets import restore_template_secrets
 
 if TYPE_CHECKING:
     from primer.api.registries import WorkspaceRegistry
+    from primer.int.secret_provider import SecretProvider
     from primer.int.storage_provider import StorageProvider
     from primer.tap.router import WorkspaceTapRouter
 
@@ -908,6 +911,7 @@ def _make_update_handler(
     privilege_check: _PrivilegeCheck = None,
     restore: _RestoreSecrets = None,
     preserve_access: bool = False,
+    post_restore_check: _PrivilegeCheck = None,
 ) -> ToolHandler:
     guards = guards or CrudGuards(kind=cls_name)
 
@@ -949,6 +953,14 @@ def _make_update_handler(
                 preserve_masked_secrets(entity, existing)
         except PrimerValidationError as exc:
             return _err(exc.message, error_type="validation-error")
+        if post_restore_check is not None:
+            # The reference check on the restored value (spec 5.2): the masks are put back, so a kept
+            # reference is judged like a written one, as the REST on_pre_update doors order it.
+            refusal = post_restore_check(entity, existing, ctx)
+            if inspect.isawaitable(refusal):
+                refusal = await refusal
+            if refusal is not None:
+                return refusal
         try:
             if preserve_access:
                 # Guarded on the stored sharing's rev (a share changed meanwhile is a conflict, never a resurrected grant).
@@ -1271,6 +1283,7 @@ def build_workspaces_toolset(
     event_bus: "Any | None" = None,
     tap_router: "WorkspaceTapRouter | None" = None,
     toolset_id: str = WORKSPACES_TOOLSET_ID,
+    secret_provider: "SecretProvider | None" = None,
 ) -> InternalToolsetProvider:
     """Construct the immutable ``_workspaces`` toolset.
 
@@ -1350,12 +1363,35 @@ def build_workspaces_toolset(
             return _err(exc.message, error_type="not-found")
         return None
 
+    async def _template_reference_refusal(
+        entity: WorkspaceTemplate, existing: WorkspaceTemplate | None, ctx: ToolContext | None,
+    ) -> ToolCallResult | None:
+        """An env value may only name a secret the saver can use (spec 5.2), as the REST doors check. The update tool runs this
+        AFTER the masks are restored (the ``post_restore_check`` slot), so it judges the value that will be stored."""
+        try:
+            await check_secret_references(entity, person=person_for_tool(ctx), provider=secret_provider)
+        except EntityCheckError as exc:
+            return _err(exc.tool_message(), error_type=exc.tool_error_type)
+        return None
+
+    async def _workspace_provider_reference_refusal(
+        entity: WorkspaceProvider, existing: WorkspaceProvider | None, ctx: ToolContext | None,
+    ) -> ToolCallResult | None:
+        """A credential field (a Kubernetes token, a container mTLS key) may only name a secret the saver can use (spec 5.2).
+        The update operation is the generated route tool, which dispatches the REST door that runs the same check."""
+        try:
+            await check_secret_references(entity, person=person_for_tool(ctx), provider=secret_provider)
+        except EntityCheckError as exc:
+            return _err(exc.tool_message(), error_type=exc.tool_error_type)
+        return None
+
     async def _template_create_check(
         entity: WorkspaceTemplate, existing: WorkspaceTemplate | None, ctx: ToolContext | None,
     ) -> ToolCallResult | None:
         return (
             _template_refusal(entity, existing, ctx) or await _template_provider_refusal(entity, existing, ctx)
             or await _template_mount_refusal(entity, ctx)
+            or await _template_reference_refusal(entity, existing, ctx)
         )
 
     async def _template_write_access_check(
@@ -1497,6 +1533,7 @@ def build_workspaces_toolset(
         _CreateProviderArgs,
         _make_create_handler(
             _CreateProviderArgs, _provider_storage, "WorkspaceProvider", guards=provider_guards,
+            privilege_check=_workspace_provider_reference_refusal,
             stamp_access=lambda ctx: Access(),  # a new provider is private; its use grant is set through set_entity_access (admins)
         ),
         examples=[
@@ -1671,7 +1708,7 @@ def build_workspaces_toolset(
         _make_update_handler(
             _UpdateTemplateArgs, _template_storage, "WorkspaceTemplate", guards=template_guards,
             privilege_check=_template_write_access_check, restore=_restore_template_secrets,
-            preserve_access=True,
+            preserve_access=True, post_restore_check=_template_reference_refusal,
         ),
         examples=[
             ToolExample(

@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 
-from primer.api.deps import get_storage_provider
+from primer.api.deps import check_secret_references_on_write, get_storage_provider
 from primer.api.routers._crud import make_crud_router
 from primer.api.route_tools import CrudToolDeclaration
 from primer.api.routers._references import ReferenceCheck
@@ -65,26 +65,28 @@ async def _provider_changed(entity_id: str, request: Request) -> None:
 
 
 async def _channel_provider_on_pre_create(entity: ChannelProvider, request: Request) -> None:
-    """The secrets that will be stored must be real tokens (the create route has already refused a served mask)."""
-    del request
+    """The secrets that will be stored must be real tokens (the create route has already refused a served mask), and a token field may only
+    name a secret the writer can use (spec 5.2)."""
     try:
         check_channel_provider_secrets(entity)
     except EntityCheckError as exc:
         raise _as_rest_error(exc, at_field=True) from exc
+    await check_secret_references_on_write(entity, request)
 
 
 async def _channel_provider_on_pre_update(entity: ChannelProvider, existing: ChannelProvider, request: Request) -> None:
     """Restore first, then validate (audit G2-01).
 
     An edit that leaves a token alone sends back the mask a GET served; the model lets it through, this puts the stored token back,
-    and then the value that will be stored is checked, so a mask that was not restored is refused and never stored.
+    and then the value that will be stored is checked, so a mask that was not restored is refused and never stored. The same restored
+    value must only name a secret the writer can use (spec 5.2).
     """
-    del request
     preserve_masked_secrets(entity, existing)
     try:
         check_channel_provider_secrets(entity)
     except EntityCheckError as exc:
         raise _as_rest_error(exc, at_field=True) from exc
+    await check_secret_references_on_write(entity, request)
 
 
 def make_channel_provider_router() -> APIRouter:
@@ -141,6 +143,10 @@ async def _channel_on_pre_create(entity: Channel, request: Request) -> None:
         await check_channel_on_create(entity, storage_provider=get_storage_provider(request), person=person_from_request(request))
     except EntityCheckError as exc:
         raise _as_rest_error(exc) from exc
+    # The spec 2 door the Channel row stands on too: a credential field may only name a secret the writer can use. The row carries no
+    # SecretStr field today (the credentials live on the ChannelProvider row), so this walks nothing - the write is checked regardless,
+    # so a field added later is refused at save, not at the first dispatch.
+    await check_secret_references_on_write(entity, request)
 
 
 async def _channel_on_pre_update(entity: Channel, existing: Channel, request: Request) -> None:
@@ -157,6 +163,8 @@ async def _channel_on_pre_update(entity: Channel, existing: Channel, request: Re
         )
     except EntityCheckError as exc:
         raise _as_rest_error(exc) from exc
+    # The spec 2 door the Channel row stands on too (a no-op walk while the row carries no SecretStr field; see the create hook).
+    await check_secret_references_on_write(entity, request)
 
 
 def _as_rest_error(exc: EntityCheckError, *, at_field: bool = False) -> Exception:

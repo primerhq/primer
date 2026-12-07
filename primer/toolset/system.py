@@ -181,6 +181,7 @@ from primer.artifact.checks import (
 from primer.channel.checks import channel_for_binding, check_channel_on_create, check_channel_on_update, check_channel_provider_secrets
 from primer.model_profile.checks import check_profile_on_create, check_profile_on_update
 from primer.secret.checks import check_secret_name
+from primer.secret.references import check_secret_references
 from primer.knowledge.checks import (
     RESERVED_COLLECTION_ID_PREFIX,
     arm_collection_next_fire,
@@ -522,11 +523,17 @@ def build_system_toolset(
         check_toolset_on_create(entity)
         if person is not None:
             await check_mcp_url_resolves_public(entity, person)  # a name that resolves internal, below admin (the REST route does the same)
+            # A credential field (an MCP header, a stdio env value, an OAuth client secret) may only
+            # name a secret the saver can use (spec 5.2); the REST create door runs the same check.
+            await check_secret_references(entity, person=person, provider=secret_provider)
 
     async def _toolset_pre_update(entity: Toolset, existing: Toolset, *, person: Any = None) -> None:
         check_toolset_on_update(entity, existing)
         if person is not None:
             await check_mcp_url_resolves_public(entity, person)
+            # The handler restored the served masks before this ran (the REST twin does the same), so
+            # the check judges the value that will be stored (spec 5.2).
+            await check_secret_references(entity, person=person, provider=secret_provider)
         if mcp_oauth is not None and oauth_settings_changed(entity, existing):
             await mcp_oauth.forget(entity.id)
 
@@ -541,10 +548,17 @@ def build_system_toolset(
 
     async def _channel_pre_create(entity: Channel, *, person: Any = None) -> None:
         await check_channel_on_create(entity, storage_provider=storage_provider, person=person)
+        # The spec 2 door the Channel row stands on too: a credential field may only name a secret the
+        # saver can use. The row carries no SecretStr field today (the credentials live on the
+        # ChannelProvider row), so this walks nothing - checked regardless, as the REST door is.
+        if person is not None:
+            await check_secret_references(entity, person=person, provider=secret_provider)
 
     async def _channel_pre_update(entity: Channel, existing: Channel, *, person: Any = None) -> None:
         # The new pair is what counts (the row is rewritten whole); the saver is asked only about a provider the update adds.
         await check_channel_on_update(entity, storage_provider=storage_provider, person=person, existing=existing)
+        if person is not None:
+            await check_secret_references(entity, person=person, provider=secret_provider)
 
     _channel_pre_create.takes_person = True  # type: ignore[attr-defined]
     _channel_pre_update.takes_person = True  # type: ignore[attr-defined]
@@ -559,13 +573,21 @@ def build_system_toolset(
         prepare_secret_write(entity, existing, box=secret_box)
         await check_secret_name(entity, storage_provider=storage_provider, ignore_id=entity.id)
 
-    async def _channel_provider_pre_create(entity: ChannelProvider) -> None:
+    async def _channel_provider_pre_create(entity: ChannelProvider, *, person: Any = None) -> None:
         check_channel_provider_secrets(entity)
+        if person is not None:
+            await check_secret_references(entity, person=person, provider=secret_provider)
 
-    async def _channel_provider_pre_update(entity: ChannelProvider, existing: ChannelProvider) -> None:
+    async def _channel_provider_pre_update(entity: ChannelProvider, existing: ChannelProvider, *, person: Any = None) -> None:
         # The update handler has already restored the served masks (preserve_masked_secrets); this judges the restored value (audit G2-01).
         del existing
         check_channel_provider_secrets(entity)
+        # On the restored value (spec 5.2): a token field may only name a secret the saver can use.
+        if person is not None:
+            await check_secret_references(entity, person=person, provider=secret_provider)
+
+    _channel_provider_pre_create.takes_person = True  # type: ignore[attr-defined]
+    _channel_provider_pre_update.takes_person = True  # type: ignore[attr-defined]
 
     async def _collection_pre_create(entity: Collection, *, person: Any = None) -> None:
         check_collection_id(entity)
@@ -601,17 +623,65 @@ def build_system_toolset(
     _graph_pre_create.takes_person = True  # type: ignore[attr-defined]
     _graph_pre_update.takes_person = True  # type: ignore[attr-defined]
 
-    async def _artifact_provider_pre_create(entity: ArtifactStorageProvider) -> None:
+    async def _artifact_provider_pre_create(entity: ArtifactStorageProvider, *, person: Any = None) -> None:
         # The reserved default must name a kind the factory can build, on a create (its row went missing) as on an update; the REST route
         # runs the same function (ticket 01a1226f). The location (a filesystem root and its marker) is prepared last, as the REST route does,
         # so a refused write prepares nothing.
         check_artifact_provider_write(entity)
+        if person is not None:
+            # An S3 access key or secret key may only name a secret the saver can use (spec 5.2), before
+            # the location is prepared, so a refused write prepares nothing.
+            await check_secret_references(entity, person=person, provider=secret_provider)
         await prepare_artifact_provider(entity)
 
-    async def _artifact_provider_pre_update(entity: ArtifactStorageProvider, existing: ArtifactStorageProvider) -> None:
+    async def _artifact_provider_pre_update(entity: ArtifactStorageProvider, existing: ArtifactStorageProvider, *, person: Any = None) -> None:
         check_artifact_provider_write(entity)
+        if person is not None:
+            # The handler restored the served masks before this ran (spec 5.2): on the value that will
+            # be stored, before the write moves any store holding artifacts.
+            await check_secret_references(entity, person=person, provider=secret_provider)
         await check_artifact_provider_update(storage_provider, entity, existing)
         await prepare_artifact_provider(entity, existing)
+
+    _artifact_provider_pre_create.takes_person = True  # type: ignore[attr-defined]
+    _artifact_provider_pre_update.takes_person = True  # type: ignore[attr-defined]
+
+    # The provider-config rows the REST routers guard the same way (spec 5.2): a credential field (an
+    # API key, a token) may only name a secret the saver can use. The update closures run after the
+    # handler restored the served masks, so they judge the value that will be stored.
+    async def _llm_provider_pre_create(entity: LLMProvider, *, person: Any = None) -> None:
+        if person is not None:
+            await check_secret_references(entity, person=person, provider=secret_provider)
+
+    async def _llm_provider_pre_update(entity: LLMProvider, existing: LLMProvider, *, person: Any = None) -> None:
+        del existing
+        if person is not None:
+            await check_secret_references(entity, person=person, provider=secret_provider)
+
+    async def _embedding_provider_pre_create(entity: EmbeddingProvider, *, person: Any = None) -> None:
+        if person is not None:
+            await check_secret_references(entity, person=person, provider=secret_provider)
+
+    async def _embedding_provider_pre_update(entity: EmbeddingProvider, existing: EmbeddingProvider, *, person: Any = None) -> None:
+        del existing
+        if person is not None:
+            await check_secret_references(entity, person=person, provider=secret_provider)
+
+    async def _cross_encoder_pre_create(entity: CrossEncoderProvider, *, person: Any = None) -> None:
+        if person is not None:
+            await check_secret_references(entity, person=person, provider=secret_provider)
+
+    async def _cross_encoder_pre_update(entity: CrossEncoderProvider, existing: CrossEncoderProvider, *, person: Any = None) -> None:
+        del existing
+        if person is not None:
+            await check_secret_references(entity, person=person, provider=secret_provider)
+
+    for _hook in (
+        _llm_provider_pre_create, _llm_provider_pre_update,
+        _embedding_provider_pre_create, _embedding_provider_pre_update,
+        _cross_encoder_pre_create, _cross_encoder_pre_update,
+    ):
+        _hook.takes_person = True  # type: ignore[attr-defined]
 
     pre_checks_by_label: dict[str, tuple[Any, Any]] = {
         "collection": (_collection_pre_create, _collection_pre_update),
@@ -623,6 +693,10 @@ def build_system_toolset(
         "tool_approval_policy": (_policy_pre_create, _policy_pre_update),
         "toolset": (_toolset_pre_create, _toolset_pre_update),
         "model_profile": (_profile_pre_create, _profile_pre_update),
+        # The provider-config rows (spec 5.2): a credential field may only name a secret the saver can use.
+        "llm_provider": (_llm_provider_pre_create, _llm_provider_pre_update),
+        "embedding_provider": (_embedding_provider_pre_create, _embedding_provider_pre_update),
+        "cross_encoder_provider": (_cross_encoder_pre_create, _cross_encoder_pre_update),
         "channel": (_channel_pre_create, _channel_pre_update),
         "channel_provider": (_channel_provider_pre_create, _channel_provider_pre_update),
         "artifact_storage_provider": (_artifact_provider_pre_create, _artifact_provider_pre_update),

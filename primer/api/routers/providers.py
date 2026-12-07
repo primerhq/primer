@@ -64,6 +64,7 @@ from primer.llm.gemini import _discover_gemini_models
 from primer.llm.openrouter import _discover_openrouter_models
 
 from primer.api.deps import (
+    check_secret_references_on_write,
     get_cross_encoder_provider_storage,
     get_embedding_provider_storage,
     get_llm_provider_storage,
@@ -178,6 +179,31 @@ def _make_reserved_delete_guard(reserved_ids: frozenset[str], kind: str):
             )
     _guard.__name__ = f"_reject_reserved_{kind}_delete"
     return _guard
+
+
+def _create_with_reference_check(reserved_ids: frozenset[str], kind: str):
+    """The provider-row create door (spec 5.2): the reserved-id refusal, then a credential field may
+    only name a secret the writer can use (422 ``secret_not_usable``)."""
+    guard = _make_reserved_create_guard(reserved_ids, kind)
+
+    async def _hook(entity, request: Request) -> None:
+        await guard(entity, request)
+        await check_secret_references_on_write(entity, request)
+
+    _hook.__name__ = f"_reject_reserved_{kind}_create_with_reference_check"
+    return _hook
+
+
+def _update_with_reference_check(kind: str):
+    """The provider-row update door (spec 5.2): restore the served masks, then a credential field may
+    only name a secret the writer can use. The check judges the restored value, so a full-replace PUT
+    that carries a served mask back is checked on the stored value it keeps (audit G2-01)."""
+    async def _hook(entity, existing, request: Request) -> None:
+        await preserve_masked_secrets_on_update(entity, existing, request)
+        await check_secret_references_on_write(entity, request)
+
+    _hook.__name__ = f"_preserve_masks_and_check_{kind}_update"
+    return _hook
 
 
 # ---- Discovery body shapes -------------------------------------------------
@@ -816,8 +842,8 @@ llm_provider_router = make_crud_router(
     tag="llm-providers",
     on_update=_invalidate_llm,
     on_delete=_invalidate_llm,
-    on_pre_create=_make_reserved_create_guard(RESERVED_LLM_IDS, "llm_provider"),
-    on_pre_update=preserve_masked_secrets_on_update,
+    on_pre_create=_create_with_reference_check(RESERVED_LLM_IDS, "llm_provider"),
+    on_pre_update=_update_with_reference_check("llm_provider"),
     on_pre_delete_id=_make_reserved_delete_guard(RESERVED_LLM_IDS, "llm_provider"),
 )
 
@@ -1346,8 +1372,8 @@ embedding_provider_router = make_crud_router(
     tag="embedding-providers",
     on_update=_invalidate_embedder,
     on_delete=_invalidate_embedder,
-    on_pre_create=_make_reserved_create_guard(RESERVED_EMBEDDER_IDS, "embedding_provider"),
-    on_pre_update=preserve_masked_secrets_on_update,
+    on_pre_create=_create_with_reference_check(RESERVED_EMBEDDER_IDS, "embedding_provider"),
+    on_pre_update=_update_with_reference_check("embedding_provider"),
     on_pre_delete_id=_make_reserved_delete_guard(RESERVED_EMBEDDER_IDS, "embedding_provider"),
 )
 
@@ -1619,8 +1645,8 @@ cross_encoder_provider_router = make_crud_router(
     tag="cross-encoder-providers",
     on_update=_invalidate_cross_encoder,
     on_delete=_invalidate_cross_encoder,
-    on_pre_create=_make_reserved_create_guard(RESERVED_CROSS_ENCODER_IDS, "cross_encoder_provider"),
-    on_pre_update=preserve_masked_secrets_on_update,
+    on_pre_create=_create_with_reference_check(RESERVED_CROSS_ENCODER_IDS, "cross_encoder_provider"),
+    on_pre_update=_update_with_reference_check("cross_encoder_provider"),
     on_pre_delete_id=_make_reserved_delete_guard(RESERVED_CROSS_ENCODER_IDS, "cross_encoder_provider"),
 )
 
@@ -2003,6 +2029,10 @@ async def _toolset_on_pre_create(entity: Toolset, request: Request) -> None:
         check_new_toolset_id(entity)
     except EntityCheckError as exc:
         raise RequestValidationError([{"type": "value_error", "loc": ("body", "id"), "msg": exc.message, "input": None}]) from exc
+    # A credential field (an MCP header, a stdio env value, an OAuth client secret) may only name a
+    # secret the writer can use (spec 5.2), on every toolset kind: before the probe bypasses, so a
+    # stdio or python toolset is checked too, and before the outbound probe, so a bad name fails fast.
+    await check_secret_references_on_write(entity, request)
     _refuse_a_resource_uri_elsewhere(entity)
     await _refuse_a_name_that_resolves_internal(entity, request)
     if _toolset_probe_bypassed(request):
@@ -2100,6 +2130,9 @@ async def _toolset_on_pre_update(
         service = getattr(request.app.state, "mcp_oauth", None)
         if service is not None:
             await service.forget(entity.id)
+    # Last, on the restored value (spec 5.2): preserve_masked_secrets put the stored credential back,
+    # so the check judges what will actually be stored, a carried-back mask included.
+    await check_secret_references_on_write(entity, request)
 
 
 async def _toolset_on_delete(toolset_id: str, request: Request) -> None:
