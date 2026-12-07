@@ -92,7 +92,7 @@ A `FireEvent` here is the logical fire identified by the deterministic `fire_id`
 
 `SubscriptionConfig` variants:
 
-- `AgentFreshSubConfig`: `workspace_id`, `agent_id`.
+- `AgentFreshSubConfig`: `workspace_id`, `agent_id`, and, since the harvest work (spec 7.9), `base_runbook` (a page under the system wiki's `runbooks/` tree, `None` by default) and `priority` (the fired session's rank, `None` by default). `base_runbook` is validated at save through the session create's own primitive (`resolve_base_runbook`, `primer/session/runbook_seed.py`: outside `runbooks/` is a 422, a missing page a 404), and re-resolved at every fire by the dispatcher's `start_workspace_session(base_runbook=...)`, so a page renamed or removed after save fails the fire with an error naming the page, recorded on the subscription's `last_fire_error` (the trigger is not disabled; `tests/trigger/test_fresh_session_runbook.py` pins it). The fired session is `autonomous` (one-shot: a clean turn ENDEDs it) and opens with the page's stored body as its `base_prompt` (the runbook seed, [sessions](sessions.md)). `priority` rides the fire as `fire_override` into `choose_creation_priority` (`primer/workspace/work_priority.py`): when set it overrides whatever the fire would otherwise pick, and an omitted one keeps that behaviour.
 - `GraphFreshSubConfig`: `workspace_id`, `graph_id`.
 - `ParkedSessionSubConfig`: `session_id`, `tool_call_id`, `parked_at`. Written by `subscribe_to_trigger` and `subscribe_to_channel_event`.
 - `SessionAppendSubConfig`: `session_id`. Steers an EXISTING session instead of creating one: the rendered payload becomes a user message on it (dispatcher in `primer/trigger/subscribers/session_append.py`).
@@ -232,7 +232,7 @@ and its `extra_context` overlay. Payload fields cannot set or override it. Direc
 dispatcher callers with no matching snapshot receive a configuration error when a fresh-session
 subscriber attempts creation. A scheduled, delayed or noninteractive webhook/channel fire uses
 the bound agent or graph's `default_priority` (zero on older definitions). An interactive webhook
-or channel fire selects zero. Fresh creation checks the selected value before
+or channel fire selects zero. The `agent_fresh_session` subscription's configured `priority` rides its fire as a `fire_override` and, when present, overrides both (the `graph_fresh_session` variant has no such field). Fresh creation checks the selected value before
 allocation, and the fresh session is armed with that priority. A binding edit during
 allocation invalidates the attempt. Fire classification grants no authorization, and delivery
 keeps its existing at-least-once semantics.
