@@ -47,7 +47,11 @@ window.primerApi = {
     return window.__next();
   },
   toastPush: function (t) { window.__toasts.push(t); },
+  // The edit form's "rows that reference it" list reads through useResource; the
+  // stub answers the test's table (REFS), so the section renders without a network.
+  useResource: function (key, fetcher) { return { data: window.__refs, error: null, loading: false, refetch: function () {} }; },
 };
+window.__refs = [];
 window.__calls = [];
 window.__toasts = [];
 window.__next = function () {
@@ -251,5 +255,26 @@ def test_the_share_button_opens_the_shared_dialog_over_secrets(code) -> None:
         dialogs = [e for e in _view(ctx) if e["testid"] == "share-dialog"]
         assert len(dialogs) == 1
         assert dialogs[0]["plural"] == "secrets" and dialogs[0]["shareId"] == _ROW["id"]
+    finally:
+        ctx.close()
+
+
+def test_the_edit_form_lists_the_rows_that_reference_the_secret(code) -> None:
+    """The references read (spec 5.6): a secret an update form draws names the rows that use it; an unused one says so."""
+    ctx = mini_react_context(code, _PRELUDE)
+    try:
+        _mount(ctx, json.dumps(_ROW))
+        texts = " ".join(e["text"] or "" for e in _view(ctx))
+        assert "Used by" in texts
+        assert "Nothing references this secret yet" in texts
+
+        ctx.eval(
+            "window.__refs = [{ kind: 'web_fetch_providers', id: 'wfp-1', field: 'config.api_key' }]; __draw();"
+        )
+        view = _view(ctx)
+        lines = [e for e in view if e["testid"] == "sec-ref-web_fetch_providers"]
+        assert len(lines) == 1
+        assert "web_fetch_providers" in lines[0]["text"] and "config.api_key" in lines[0]["text"]
+        assert "Nothing references this secret yet" not in " ".join(e["text"] or "" for e in view)
     finally:
         ctx.close()

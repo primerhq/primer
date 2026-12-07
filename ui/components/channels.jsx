@@ -235,7 +235,9 @@ function NewChannelProviderModal({ onClose, onCreated, pushToast, existing, fram
       const fs = CH_PROVIDER_FIELDS[existing?.provider] || [];
       for (const f of fs) {
         if (f.secret) {
-          seed[f.key] = "";
+          // A stored reference arrives unmasked as ${secret:NAME}: keep it, so it
+          // loads as the chip; a literal (the served mask) blanks as before.
+          if (!window.SR_refName(seed[f.key])) seed[f.key] = "";
         }
       }
       return seed;
@@ -425,14 +427,26 @@ function NewChannelProviderModal({ onClose, onCreated, pushToast, existing, fram
                   onChange={(e) => { const n = e.target.value === "" ? "" : Number(e.target.value); setValues((prev) => ({ ...prev, [f.key]: n })); }}
                   style={{ width: "100%" }}
                 />
+              ) : f.secret ? (
+                // A credential field: a literal value or a whole-value
+                // ${secret:NAME} (the chip), with the picker (secret references,
+                // Task 5). Blank on edit means "keep the stored value", as the
+                // plain input said.
+                <window.SR_SecretValue
+                  testid={"ch-field-" + f.key}
+                  ariaLabel={f.label}
+                  value={values[f.key] ?? ""}
+                  disabled={!!cleared[f.key]}
+                  placeholder={isEdit ? "Leave blank to keep the stored secret" : f.placeholder}
+                  onChange={(v) => setValues((prev) => ({ ...prev, [f.key]: v }))}
+                />
               ) : (
                 <input
                   className="input mono"
-                  type={f.secret ? "password" : "text"}
+                  type="text"
                   aria-required={f.required ? "true" : undefined}
-                  placeholder={isEdit && f.secret ? "Leave blank to keep the stored secret" : f.placeholder}
+                  placeholder={f.placeholder}
                   value={values[f.key] ?? ""}
-                  disabled={!!cleared[f.key]}
                   onChange={(e) => { const v = e.target.value; setValues((prev) => ({ ...prev, [f.key]: v })); }}
                   style={{ width: "100%" }}
                 />

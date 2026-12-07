@@ -38,11 +38,13 @@ def test_baseline_pins_the_complete_reviewed_operation_universe(
     # 390/264/459 after the self-repair routes (five operations, four paths, five tools),
     # 390/264/468 after the self-repair routes became curated and console-only
     # (the built-in catalogue gains fourteen diagnostics tools and drops the
-    # five generated self_repair tools; the operations and paths are unchanged).
-    assert path_count == inventory.EXPECTED_PATH_COUNT == 264
-    assert len(operations) == len(rows) == inventory.EXPECTED_OPERATION_COUNT == 390
-    assert len({row["operation_id"] for row in rows}) == 390
-    assert len({inventory._identity(row) for row in rows}) == 390
+    # five generated self_repair tools; the operations and paths are unchanged),
+    # 391/265/468 after the per-secret references read (GET /v1/secrets/{secret_id}/references),
+    # a console-only skip: one operation and one path, no tool (secret references, Task 5).
+    assert path_count == inventory.EXPECTED_PATH_COUNT == 265
+    assert len(operations) == len(rows) == inventory.EXPECTED_OPERATION_COUNT == 391
+    assert len({row["operation_id"] for row in rows}) == 391
+    assert len({inventory._identity(row) for row in rows}) == 391
     assert len(tools) == len({tool.scoped_id for tool in tools}) == 468
     assert {row["state"] for row in rows} == {"curated", "generated", "skip"}
     assert manifest["base_commit"] == inventory.BASE_COMMIT
@@ -62,7 +64,9 @@ def test_generated_and_skip_sets_are_exactly_reviewed(current_inventory) -> None
     # the self-repair routes became curated and console-only (the five
     # generated self_repair route tools left the catalogue).
     assert len(generated) == 235
-    assert len(skips) == 18
+    # 18: 19 after the per-secret references read became a console-only skip
+    # (secret references, Task 5).
+    assert len(skips) == 19
     assert inventory._digest_identities(gaps) == manifest["reviewed_gap_sha256"]
     assert inventory._digest_identities(skips) == manifest["reviewed_skip_sha256"]
     assert {

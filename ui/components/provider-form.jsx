@@ -110,7 +110,7 @@ function PC_ModelListField({ value, onChange }) {
   );
 }
 
-function PC_Field({ field, value, onChange, disabled }) {
+function PC_Field({ field, value, onChange, disabled, error }) {
   let input;
   if (field.type === "model_list") {
     input = <PC_ModelListField value={value} onChange={onChange} />;
@@ -122,6 +122,21 @@ function PC_Field({ field, value, onChange, disabled }) {
           <option key={opt} value={opt}>{opt}</option>
         ))}
       </select>
+    );
+  } else if (field.type === "password") {
+    // A credential field: a literal value or a whole-value ${secret:NAME}
+    // (drawn as the chip), with the picker of the secrets the person may
+    // use (secret references, Task 5).
+    input = (
+      <window.SR_SecretValue
+        testid={"pc-field:" + field.key}
+        ariaLabel={field.label}
+        value={value || ""}
+        onChange={onChange}
+        disabled={disabled}
+        placeholder={field.placeholder}
+        error={error}
+      />
     );
   } else {
     input = (
@@ -153,15 +168,27 @@ function PC_Field({ field, value, onChange, disabled }) {
   // secret renders as "**********xxxx"-shaped text with no extra code
   // here: the mask IS the value, displayed the same as any other field.
   const isSecret = field.type === "password";
-  return (
+  const labelBlock = (
+    <span className="pc-field-label">
+      <span className="pc-field-label-main">{field.label}</span>
+      {isSecret ? (
+        <span className="pc-field-label-annotation muted">secret: masked on read</span>
+      ) : null}
+      {field.required ? <em className="req"> *</em> : null}
+    </span>
+  );
+  // The secret field's control carries buttons of its own (the picker's), so
+  // it is not wrapped in the label that activates a bare input: clicking a
+  // button inside a label would also focus the input.
+  return isSecret ? (
+    <div className="field pc-field" data-field={field.key} data-locked={disabled ? "true" : "false"}>
+      {labelBlock}
+      {input}
+      {field.help ? <span className="field-help">{field.help}</span> : null}
+    </div>
+  ) : (
     <label className="field pc-field" data-field={field.key} data-locked={disabled ? "true" : "false"}>
-      <span className="pc-field-label">
-        <span className="pc-field-label-main">{field.label}</span>
-        {isSecret ? (
-          <span className="pc-field-label-annotation muted">secret: masked on read</span>
-        ) : null}
-        {field.required ? <em className="req"> *</em> : null}
-      </span>
+      {labelBlock}
       {input}
       {field.help ? <span className="field-help">{field.help}</span> : null}
     </label>
@@ -509,6 +536,10 @@ function PC_ProviderForm({
   const [testResult, setTestResult] = React.useState(null);
   const [saving, setSaving] = React.useState(false);
   const [saveError, setSaveError] = React.useState(null);
+  // The full refusal ({code, field, message}): the field (an RFC 7807 dotted
+  // path) is matched against each rendered field so a 422 that names a
+  // credential field (a refused secret reference) is also said under it.
+  const [saveRefusal, setSaveRefusal] = React.useState(null);
   const live = React.useRef(true);
   React.useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const savingRef = React.useRef(false);
@@ -601,11 +632,16 @@ function PC_ProviderForm({
     if (typeof onSubmit !== "function" || savingRef.current) return;
     savingRef.current = true;
     setSaveError(null);
+    setSaveRefusal(null);
     setSaving(true);
     try {
       await onSubmit(PC_submittable(draft, shape, selectedType));
     } catch (err) {
-      if (live.current) setSaveError(window.primerApi.readRefusal(err, String(err)).message);
+      if (live.current) {
+        const refusal = window.primerApi.readRefusal(err, String(err));
+        setSaveRefusal(refusal);
+        setSaveError(refusal.message);
+      }
     } finally {
       savingRef.current = false;
       if (live.current) setSaving(false);
@@ -642,6 +678,15 @@ function PC_ProviderForm({
     } finally {
       setBusy(false);
     }
+  };
+
+  // The refusal's dotted field, matched against a rendered field's wire path
+  // (a config field is `config.<key>`); what the form says under that field,
+  // or null when the refusal names something else.
+  const refusalFor = (scope, key) => {
+    if (!saveRefusal || !saveRefusal.field) return null;
+    const path = scope === "config" ? "config." + key : key;
+    return saveRefusal.field === path ? (saveRefusal.sentence || saveRefusal.message) : null;
   };
 
   // ---- the framed layout (the Register provider overlay) ----------------------------------------------------------------------------------------------
@@ -688,6 +733,16 @@ function PC_ProviderForm({
               <option key={opt} value={opt}>{(f.key === "flavor" && window.PC_FLAVOR_LABELS[opt]) || opt}</option>
             ))}
           </select>
+        );
+      } else if (f.type === "password") {
+        // A credential field: a literal value or a whole-value
+        // ${secret:NAME} (the chip), with the picker of the secrets the
+        // person may use (secret references, Task 5).
+        control = (
+          <window.SR_SecretValue testid={testid} ariaLabel={f.label}
+            value={v == null ? "" : String(v)} onChange={set}
+            placeholder={f.placeholder || undefined}
+            error={refusalFor(scope, f.key)} />
         );
       } else {
         control = (
@@ -869,6 +924,7 @@ function PC_ProviderForm({
           field={f}
           value={draft[f.key]}
           onChange={(next) => setField("row", f.key, next)}
+          error={refusalFor("row", f.key)}
         />
       ))}
 
@@ -878,6 +934,7 @@ function PC_ProviderForm({
           field={f}
           value={(draft.config || {})[f.key]}
           onChange={(next) => setField("config", f.key, next)}
+          error={refusalFor("config", f.key)}
         />
       ))}
 

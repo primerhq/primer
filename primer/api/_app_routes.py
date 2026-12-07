@@ -364,10 +364,16 @@ def _mount_routers(
     app.include_router(make_channel_router(), prefix=prefix, dependencies=user_dep)
     # Secrets (spec 2.1): user-owned rows with an access block; the value is
     # write-only, sealed by the pre-write hooks, and never served back.
-    from primer.api.routers.secrets import make_secret_access_router, make_secret_router
+    from primer.api.routers.secrets import (
+        make_secret_access_router,
+        make_secret_references_router,
+        make_secret_router,
+    )
 
     # The access sub-resource is mounted before the CRUD router (route-order rule in _crud.py).
     app.include_router(make_secret_access_router(), prefix=prefix, dependencies=user_dep)
+    # The per-secret references read is a console-only helper, also before the CRUD router.
+    app.include_router(make_secret_references_router(), prefix=prefix, dependencies=user_dep)
     app.include_router(make_secret_router(), prefix=prefix, dependencies=user_dep)
 
     from primer.api.routers.triggers import trigger_access_router, triggers_router

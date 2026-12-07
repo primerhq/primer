@@ -315,14 +315,15 @@ function SSO_ProviderFields({
         <label className="field-label" htmlFor="sso-client-secret">
           Client secret <span className="hint">{secretHint}</span>
         </label>
-        <input
+        {/* A credential field: a literal value or a whole-value ${secret:NAME}
+            (the chip), with the picker (secret references, Task 5). */}
+        <window.SR_SecretValue
           id="sso-client-secret"
-          className="input mono"
-          type="password"
+          testid="sso-client-secret"
+          ariaLabel="Client secret"
           value={clientSecret}
-          onChange={(e) => onClientSecret(e.target.value)}
           placeholder={secretHint}
-          style={{ width: "100%" }}
+          onChange={onClientSecret}
         />
         {onClearSecret && (
           <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, marginTop: 6 }}>

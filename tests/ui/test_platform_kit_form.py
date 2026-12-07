@@ -33,6 +33,12 @@ window.primerApi = {
   useEscape: function (h, a) { __layers.push({ handler: h, active: a === undefined ? true : !!a }); },
   useFocusTrap: function () {}, useViewport: function () { return { isMobile: MOBILE }; },
 };
+// The secret-or-value control (secret references, Task 5): the harness does
+// not load shared/secret-ref.jsx, so the stub keeps its contract (the cell
+// testid on a password input that reports changes).
+window.SR_SecretValue = function (p) {
+  return React.createElement("input", { "data-testid": p.testid || null, "type": "password", "autoComplete": "off", "value": p.value == null ? "" : p.value, "onChange": p.onChange });
+};
 var document = { addEventListener: function () {}, removeEventListener: function () {}, body: { style: {} } };
 var CALLS = [];
 function rec(n) { return function () { CALLS.push([n].concat([].slice.call(arguments))); }; }

@@ -606,7 +606,9 @@ async def test_the_builtin_catalogue_lists_every_wired_toolset_with_its_tools(cl
     # toolset and its four route tools), 55/240 with the self-repair routes
     # (the generated diagnostics toolset and its five route tools), back to
     # 54/235 once three became curated (the diagnostics toolset) and two
-    # console-only.
+    # console-only. The per-secret references read (secret references, Task 5)
+    # is a console-only skip, so it adds a route but no generated tool: 54/235
+    # is unchanged.
     assert len(generated_ids) == 54
     assert sum(map(len, reviewed_generated.values())) == 235
     assert ids == [*_FIXED_BUILTIN_IDS, *generated_ids]

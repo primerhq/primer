@@ -244,9 +244,12 @@ def test_help_sits_under_the_control_not_in_the_label(ctx) -> None:
     assert [r["type"] for r in url] == ["label", "input"], "a field the server gives no help has none"
     assert url[0]["text"] == "Base URL *"
     secret = js(ctx, "fieldRow('frame', 'pc-field:api_key')")
-    assert [r["type"] for r in secret] == ["label", "input", "div"]
+    # The credential field is the shared secret-or-value control (a component; the
+    # password input lives inside it), the help still under it (secret references, Task 5).
+    assert [r["type"] for r in secret] == ["label", "component", "div"]
     assert secret[0]["text"] == "API key (optional)", "the label is the served label and nothing else"
     assert ctx.eval("MR.find('pc-field:api_key').props.type") == "password"
+    assert ctx.eval("MR.find('pc-field:api_key-use-secret') !== null") is True, "the switch to a reference is offered"
     assert secret[2]["className"] == "field-help"
     assert secret[2]["text"] == key_help + " Stored secrets are shown masked; leave it as is to keep it."
 

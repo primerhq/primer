@@ -1,25 +1,31 @@
 """M5 frozen contract: the reviewed Tools Universal universe, digested.
 
-The self-repair restamp (plan Task 7) is this stamp's delta on the Task 6
-surface: the three agent-reachable self-repair operations (preference
-GET/PUT, patches/{patch_id}/revert POST) are curated onto the diagnostics
-toolset, the patches list and the status become console-only skips, the
-built-in catalogue gains the fourteen diagnostics tools and loses the five
-generated self_repair route tools. From the live production projection and
-the reviewed manifest:
+The secret-references read (the console-only ``GET
+/v1/secrets/{secret_id}/references`` operation, skipped with no tool because
+the console reads it for the Secrets page and there is no agent surface for
+it) is this stamp's delta on the self-repair surface: one operation and one
+console-only skip, no tools. The self-repair restamp (plan Task 7) is the
+stamp before it on the Task 6 surface: the three agent-reachable self-repair
+operations (preference GET/PUT, patches/{patch_id}/revert POST) are curated
+onto the diagnostics toolset, the patches list and the status become
+console-only skips, the built-in catalogue gains the fourteen diagnostics
+tools and loses the five generated self_repair route tools. From the live
+production projection and the reviewed manifest:
 
-* 390 operation identities (operationId, method, path)
+* 391 operation identities (operationId, method, path)
 * 468 scoped tool ids (exact set, from the reviewed tool catalogue)
 * 235 generated declared ids
 * the 137 curated pairs (operation -> canonically sorted ids)
-* the 18 skips (method, path, skip_code), cross-checked against the manifest's
+* the 19 skips (method, path, skip_code), cross-checked against the manifest's
   reviewed skip digest
 * the aggregation set == empty
 * the manifest baseline commit
 
-Re-adding the five generated self-repair tools (and dropping the diagnostics
-tools, the three curated pairs and the two console-only skips) reproduces the
-Task 6 surface. The secrets feature (the /v1/secrets routes and the four
+Removing the secret-references operation reproduces the self-repair surface,
+and re-adding the five generated self-repair tools (and dropping the
+diagnostics tools, the three curated pairs and the two console-only skips)
+reproduces the Task 6 surface. The secrets feature (the /v1/secrets routes
+and the four curated
 curated
 system__create_secret / system__update_secret / system__list_secrets /
 system__delete_secret tools plus the four generated secrets__* route tools)
@@ -262,17 +268,31 @@ DIAGNOSTICS_TOOL_IDS = frozenset(
         "diagnostics__traces",
     }
 )
+#: The secret-references delta: the one console-only read operation as
+#: (operationId, method, path).
+SECRET_REFERENCES_OP = (
+    "list_secret_references_v1_secrets__secret_id__references_get",
+    "GET",
+    "/v1/secrets/{secret_id}/references",
+)
+SECRET_REFERENCES_PATH = "/v1/secrets/{secret_id}/references"
 
-# This stamp (the Task 6 surface restamped: the three agent-reachable
-# self-repair operations curated onto the diagnostics toolset, the patches
-# list and the status console-only, fourteen diagnostics tools in, the five
-# generated self_repair tools out).
-IDENTITIES_390_SELF_REPAIR_SHA256 = "f72d0693a4c0e77cc8a7c0d097473f724554b53df4bcde261d933ed6120193a7"
+# This stamp (the self-repair surface plus the secret-references read): one
+# operation and one console-only skip, no tools.
+IDENTITIES_391_SECRET_REFERENCES_SHA256 = "813f926cf0f195a52579836906882b272165133b8d0f1a3842c83319af730670"
+# The delta adds no tools, so the stamp shares the self-repair stamp's tool,
+# generated and curated-pair digests.
 TOOLS_468_SHA256 = "14a90e1e7a9a111f7cabc98218cefe3a033e1e83c6da1d04864147a3e76786a6"
-# The self-repair tools all left the generated set, so the stamp shares the
-# secrets surface's generated digest.
 GENERATED_235_SHA256 = "d30677c2a7907940f47c79349f765e58ec60ea5304395b0eb9f8a9f68d3548c0"
 CURATED_PAIRS_137_SHA256 = "d4a8909ab38f6e53f7dbd621d594104abdb5acfdc57abf92773e639f9cc3a43f"
+SKIPS_19_SHA256 = "d0d0d1a4ff496f246325fa795a25483343b71b2f33fa666af0e091a5b573aaba"
+REVIEWED_SKIP_19_SHA256 = "a1c05e2310663c4617787ec078285da698a905637a86f44114d3389e8aeaa171"
+# The self-repair surface (the Task 6 surface restamped: the three
+# agent-reachable self-repair operations curated onto the diagnostics
+# toolset, the patches list and the status console-only, fourteen diagnostics
+# tools in, the five generated self_repair tools out): removing the
+# secret-references delta reproduces it.
+IDENTITIES_390_SELF_REPAIR_SHA256 = "f72d0693a4c0e77cc8a7c0d097473f724554b53df4bcde261d933ed6120193a7"
 SKIPS_18_SHA256 = "de8b4dad4f70714a1e4d1ca37cf1111c1d491bbbcd872317fd32070ff9b7b978"
 REVIEWED_SKIP_18_SHA256 = "0d4f653ff70f3f2481e4f3e3ec40eb034f784025a6f5855e83908a688a73fda8"
 # The Task 6 stamp (the secrets surface plus the five generated self-repair
@@ -351,12 +371,17 @@ def live_catalogue(built_app):
 
 def test_operation_identity_is_frozen(projection) -> None:
     rows = list(projection)
-    assert len(rows) == 390
-    assert len({(row.operation_id, row.method, row.path) for row in rows}) == 390
+    assert len(rows) == 391
+    assert len({(row.operation_id, row.method, row.path) for row in rows}) == 391
     identities = [[row.operation_id, row.method, row.path] for row in rows]
-    assert _digest(identities) == IDENTITIES_390_SELF_REPAIR_SHA256
+    assert _digest(identities) == IDENTITIES_391_SECRET_REFERENCES_SHA256
+    # Removing the secret-references delta reproduces the self-repair
+    # surface.
+    pre_secret_references = [item for item in identities if tuple(item) != SECRET_REFERENCES_OP]
+    assert len(pre_secret_references) == 390
+    assert _digest(pre_secret_references) == IDENTITIES_390_SELF_REPAIR_SHA256
     # Removing the self-repair delta reproduces the secrets surface.
-    pre_self_repair = [item for item in identities if tuple(item) not in SELF_REPAIR_OPS]
+    pre_self_repair = [item for item in pre_secret_references if tuple(item) not in SELF_REPAIR_OPS]
     assert len(pre_self_repair) == 385
     assert _digest(pre_self_repair) == IDENTITIES_385_SHA256
     # Removing the secrets delta reproduces the git-collections surface.
@@ -474,28 +499,38 @@ def test_the_curated_pairs_are_frozen(projection) -> None:
 
 def test_the_skip_set_and_its_reviewed_digest_are_frozen(projection, manifest) -> None:
     skips = [row for row in projection if row.state == "skip"]
-    assert len(skips) == 18
+    assert len(skips) == 19
     assert {row.skip_code for row in skips} == {"human_sign_in", "console_only"}
     human = [row for row in skips if row.skip_code == "human_sign_in"]
     console = [row for row in skips if row.skip_code == "console_only"]
-    assert len(human) == 8 and len(console) == 10
-    assert _digest([[row.method, row.path, row.skip_code] for row in skips]) == SKIPS_18_SHA256
+    assert len(human) == 8 and len(console) == 11
+    assert _digest([[row.method, row.path, row.skip_code] for row in skips]) == SKIPS_19_SHA256
+    # Removing the secret-references delta reproduces the self-repair
+    # surface's skip set.
+    pre_secret_references = [row for row in skips if row.path != SECRET_REFERENCES_PATH]
+    assert len(pre_secret_references) == 18
+    assert _digest([[row.method, row.path, row.skip_code] for row in pre_secret_references]) == SKIPS_18_SHA256
     # Removing the two self-repair restamp skips reproduces the Task 6
     # stamp's skip set.
-    pre_self_repair = [row for row in skips if row.path not in SELF_REPAIR_SKIP_PATHS]
+    pre_self_repair = [row for row in pre_secret_references if row.path not in SELF_REPAIR_SKIP_PATHS]
     assert len(pre_self_repair) == 16
     assert _digest([[row.method, row.path, row.skip_code] for row in pre_self_repair]) == SKIPS_16_SHA256
-    # The ten console-only routes (the eight workspace routes plus the two
-    # self-repair routes) carry the console-only skips; the human sign-in rows
-    # are byte-identical to the long-frozen skip set.
+    # The eleven console-only routes (the eight workspace routes, the two
+    # self-repair routes and the secret-references read) carry the console-only
+    # skips; the human sign-in rows are byte-identical to the long-frozen skip
+    # set.
     assert _digest([[row.method, row.path, row.skip_code] for row in human]) == SKIPS_8_SHA256
     # The manifest's reviewed digest is recomputed over the same identities.
     manifest_skips = [row for row in manifest["rows"] if row["state"] == "skip"]
-    assert inventory._digest_identities(manifest_skips) == REVIEWED_SKIP_18_SHA256
-    assert manifest["reviewed_skip_sha256"] == REVIEWED_SKIP_18_SHA256
-    # Removing the two self-repair rows reproduces the Task 6 stamp's
+    assert inventory._digest_identities(manifest_skips) == REVIEWED_SKIP_19_SHA256
+    assert manifest["reviewed_skip_sha256"] == REVIEWED_SKIP_19_SHA256
+    # Removing the secret-references row reproduces the self-repair surface's
     # reviewed skip digest.
-    manifest_pre_self_repair = [row for row in manifest_skips if row["path"] not in SELF_REPAIR_SKIP_PATHS]
+    manifest_pre_secret_references = [row for row in manifest_skips if row["path"] != SECRET_REFERENCES_PATH]
+    assert inventory._digest_identities(manifest_pre_secret_references) == REVIEWED_SKIP_18_SHA256
+    # Removing the two self-repair rows too reproduces the Task 6 stamp's
+    # reviewed skip digest.
+    manifest_pre_self_repair = [row for row in manifest_pre_secret_references if row["path"] not in SELF_REPAIR_SKIP_PATHS]
     assert inventory._digest_identities(manifest_pre_self_repair) == REVIEWED_SKIP_16_SHA256
     # The unchanged human rows still digest to the previously frozen reviewed value.
     manifest_human = [row for row in manifest_skips if row["skip_code"] == "human_sign_in"]
@@ -522,8 +557,8 @@ def test_the_manifest_baseline_is_frozen(manifest) -> None:
     # naming) and restamps it over the harness-free surface plus the two
     # git-collection routes and the secrets routes.
     assert manifest["reviewed_surface_revision"] == "agent-memory-removed-v1"
-    assert manifest["expected_operation_count"] == 390
-    assert manifest["expected_path_count"] == 264
+    assert manifest["expected_operation_count"] == 391
+    assert manifest["expected_path_count"] == 265
 
 
 def test_every_tool_has_exactly_one_reference_path(live_catalogue) -> None:

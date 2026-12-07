@@ -33,6 +33,7 @@ BASE_FILES = (
     COMPONENTS / "shared" / "form-field.jsx",
     COMPONENTS / "shared" / "platform-kit.jsx",
     COMPONENTS / "shared" / "share-dialog.jsx",
+    COMPONENTS / "shared" / "secret-ref.jsx",
     COMPONENTS / "provider-form.jsx",
     COMPONENTS / "providers" / "register-common.jsx",
 )
@@ -118,7 +119,22 @@ function fieldRow(rootTestid, testid) {
   ALL(rootTestid).forEach(function (n) {
     if (hit || n.type !== "div" || String(n.props.className || "").indexOf("pk-field") < 0) return;
     var kids = __flat(n.children);
-    if (!kids.some(function (c) { return c.props && c.props["data-testid"] === testid; })) return;
+    // A custom control (the shared secret-or-value one) is a component whose OWN
+    // host element carries the id: the testid is found in its rendered subtree,
+    // not among the field's direct children.
+    function hasTestid(c) {
+      if (c.props && c.props["data-testid"] === testid) return true;
+      var found = false;
+      (function walk(x) {
+        if (found || x == null || typeof x !== "object") return;
+        if (Array.isArray(x)) { x.forEach(walk); return; }
+        if (!x.__el) return;
+        if (x.props && x.props["data-testid"] === testid) { found = true; return; }
+        if (typeof x.type === "function" && x.type !== React.Fragment) walk(x.out); else walk(x.children);
+      })(c.out);
+      return found;
+    }
+    if (!kids.some(hasTestid)) return;
     hit = kids.map(function (c) {
       return { type: typeof c.type === "string" ? c.type : "component", className: c.props.className || "", testid: c.props["data-testid"] || null,
                role: c.props.role || null, text: textOf(c) };

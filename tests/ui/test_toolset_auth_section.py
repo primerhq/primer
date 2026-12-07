@@ -23,6 +23,9 @@ function PK_Grid(p) { return React.createElement("div", { "data-testid": "grid",
 function PK_Field(p) { return React.createElement("div", { "data-testid": p.testid || null }, p.label, p.help || null, p.error || null, p.children); }
 function PK_Fold(p) { return React.createElement("div", { "data-testid": p.testid }, p.label, p.children); }
 function TS_KvEditor(p) { return React.createElement("div", { "data-testid": p.testid || "kv" }, p.label); }
+window.SR_SecretValue = function (p) {
+  return React.createElement("input", { "data-testid": p.testid || null, "type": "password", "autoComplete": "off", "value": p.value == null ? "" : p.value, "onChange": p.onChange });
+};
 """
 
 

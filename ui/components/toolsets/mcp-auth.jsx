@@ -170,6 +170,7 @@ function TS_McpAuthSection({ form, onChange, errors, locked, isMobile }) {
               onChange={function (headers) { change({ headers: headers }); }}
               keyPlaceholder="Authorization"
               valuePlaceholder="Bearer ..."
+              secretValues
             />
           ) : null}
           {isOAuth ? (
@@ -196,15 +197,12 @@ function TS_McpAuthSection({ form, onChange, errors, locked, isMobile }) {
                 help={isClientCredentials ? null : "Only for a pre-registered confidential client"}
                 error={clientSecretError}
               >
-                <input
-                  className="input mono"
-                  type="password"
-                  data-testid="ts-oauth-client-secret"
+                <window.SR_SecretValue
+                  testid="ts-oauth-client-secret"
+                  ariaLabel="Client secret"
                   value={form.clientSecret}
                   disabled={!!locked}
-                  required={isClientCredentials}
-                  onChange={function (event) { change({ clientSecret: event.target.value }); }}
-                  style={{ width: "100%" }}
+                  onChange={function (next) { change({ clientSecret: next }); }}
                 />
               </PK_Field>
               <PK_Field
@@ -244,13 +242,14 @@ function TS_McpAuthSection({ form, onChange, errors, locked, isMobile }) {
                 </PK_Fold>
               )}
               <TS_KvEditor
-                testid="ts-auth-headers"
+                testid="ts-auth-extra-headers"
                 label="Extra headers"
                 hint="Sent on every request to the MCP server"
                 pairs={form.headers}
                 onChange={function (headers) { change({ headers: headers }); }}
                 keyPlaceholder="X-Tenant"
                 valuePlaceholder="value"
+                secretValues
               />
             </React.Fragment>
           ) : null}
