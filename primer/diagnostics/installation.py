@@ -116,7 +116,7 @@ def _install_shape(package_root: Path) -> str:
     return "pip"
 
 
-def _installed_version() -> str:
+def installed_version() -> str:
     try:
         return importlib.metadata.version("primer-ai")
     except importlib.metadata.PackageNotFoundError:
@@ -159,7 +159,7 @@ def _clone_ref(version: str, git_commit: str | None) -> str | None:
 def installation_facts(config: AppConfig) -> InstallationFacts:
     """Describe this install without secrets (spec 5.1)."""
     package_root = Path(os.path.dirname(primer.__file__))
-    version = _installed_version()
+    version = installed_version()
     git_commit, git_dirty = _git_facts(package_root)
     observability = config.observability
     return InstallationFacts(

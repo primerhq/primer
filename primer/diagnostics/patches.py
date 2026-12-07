@@ -12,7 +12,6 @@ two racing patches on the same files can never interleave.
 from __future__ import annotations
 
 import hashlib
-import importlib.metadata
 import json
 import logging
 import os
@@ -26,6 +25,8 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel
+
+from primer.diagnostics.installation import installed_version
 
 logger = logging.getLogger(__name__)
 
@@ -76,13 +77,6 @@ def _sha256(path: Path) -> str | None:
     if not path.is_file():
         return None
     return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def _installed_version() -> str:
-    try:
-        return importlib.metadata.version("primer-ai")
-    except importlib.metadata.PackageNotFoundError:
-        return "unknown"
 
 
 def _diff_paths(diff: str) -> list[str]:
@@ -292,7 +286,7 @@ class PatchStore:
                 record = PatchRecord(
                     id=patch_id,
                     created_at=datetime.now(UTC),
-                    version=_installed_version(),
+                    version=installed_version(),
                     files=files,
                     verification=verification,
                     session_id=session_id,
