@@ -268,16 +268,17 @@ async def test_an_editor_waits_for_the_recheck_transaction_then_its_edit_survive
 
     value = "edited while upgrading" if field == "description" else ["edited while upgrading"]
     store = provider.get_storage(AgentView)
-    # The editor reads the row AFTER the migration's upgrade write would commit, so it
-    # guards on the description the upgraded row carries: the removal reworded the primer
-    # description, so no previously shipped primer shape still carries it.
-    current_description = _current("primer").description
 
     async def edit(other, conn):
+        # Guard on the profile id, a JSON scalar the re-stamp does not write:
+        # the removal reworded the primer description, so a description guard
+        # cannot match both the stored v6 row (the Postgres row lock the test
+        # proves) and the post-upgrade row (the survival proof). The profile id
+        # rides the upgrade untouched, so the edit blocks on the lock and lands.
         editing.set()
         return await other.patch_if(
             "primer", {field: value},
-            where={"description": [current_description]}, conn=conn,
+            where={("model", "profile_id"): ["custom"]}, conn=conn,
         )
 
     # Close/release the editor connection only after both tasks have ended,
