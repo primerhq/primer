@@ -49,6 +49,7 @@ from primer.worker.identity import stable_worker_label
 from primer.worker._toolset_ids import _toolset_ids_from_scoped  # noqa: F401  re-export
 
 import primer.observability.metrics as _metrics
+from primer.observability.log_buffer import current_session
 from primer.session.dispatch import (
     SessionDispatchDeps,
     _end_cancelled_at_claim,
@@ -1460,7 +1461,8 @@ class WorkerPool:
                     await clear_interrupt_for_resume(session_storage, sid)
                     handler = self._select_resume_handler(session_row)
                     try:
-                        outcome = await handler(engine_lease, session_row)
+                        with current_session(sid):
+                            outcome = await handler(engine_lease, session_row)
                     except (WorkspaceRefusedError, ProfileUnusable, executor_builders.RunRefused):
                         # the typed arms below decide these
                         raise
@@ -1475,7 +1477,8 @@ class WorkerPool:
                         )
                         outcome = await self._end_resume_failed(session_row)
             else:
-                outcome = await run_one_session_turn(engine_lease, deps)
+                with current_session(sid):
+                    outcome = await run_one_session_turn(engine_lease, deps)
         except asyncio.CancelledError as cancel:
             # Three causes reach this arm. The row read below decides the first
             # two; the third (a cut this worker made itself) is recognised from
