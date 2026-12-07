@@ -97,15 +97,13 @@ def mark_self_repair_patches_stale(config: AppConfig) -> None:
     without a patch store (the common case) does nothing.
     """
     import os
-    from importlib.metadata import PackageNotFoundError, version
 
     import primer
     from primer.diagnostics import installation, patches
 
-    try:
-        running = version("primer-ai")
-    except PackageNotFoundError:
-        running = "unknown"  # the same fallback the patch record writes at apply time
+    # The same stamp the patch record writes at apply time: one helper, so the
+    # fallback cannot drift (spec 5.4, plan Task 7 ruling h).
+    running = installation.installed_version()
     store_dir = installation.data_dir(config) / "self-repair" / "patches"
     flipped = patches.PatchStore(Path(os.path.dirname(primer.__file__)), store_dir).mark_stale(running)
     if flipped:
