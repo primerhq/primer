@@ -57,6 +57,7 @@ SUBSYSTEM_DOCS = [
     "python-runner-toolset",
     "artifact-storage",
     "canvas",
+    "self-repair",
 ]
 
 ARCH_HEADINGS = [

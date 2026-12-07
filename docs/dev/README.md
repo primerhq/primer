@@ -41,7 +41,7 @@ flowchart TD
     wfetch[web_fetch]
     wsearch[web_search]
 
-    runtime["runtime component - 20 subpackages, one strongly connected<br/>import cycle: access, agent, artifact, bootstrap, bus, canvas,<br/>channel, claim, coordinator, events, graph, knowledge,<br/>model_profile, session, storage, tap, toolset,<br/>trigger, worker, workspace"]
+    runtime["runtime component - 21 subpackages, one strongly connected<br/>import cycle: access, agent, artifact, bootstrap, bus, canvas,<br/>channel, claim, coordinator, diagnostics, events, graph,<br/>knowledge, model_profile, session, storage, tap, toolset,<br/>trigger, worker, workspace"]
 
     sched[scheduler]
     vec[vector]
@@ -92,8 +92,11 @@ Three components, plus leaves:
   `scheduler`, `vector`, `secret`, `coordinator`, `embedder`, `cross_encoder`
   and `graph` - the dotted arrows - so a config change only touches them at
   startup, not at import.
-- **Runtime component: 20 subpackages in one strongly connected import
-  cycle**, including `storage` and `claim` (the "foundation" rows the old
+- **Runtime component: 21 subpackages in one strongly connected import
+  cycle** (the self-repair build added `diagnostics`, which joins the cycle
+  through the self-repair router's module-scope imports and
+  `diagnostics/installation`'s module-scope import of `primer.api.config`),
+  including `storage` and `claim` (the "foundation" rows the old
   version of this page drew below `worker` and `sessions`) and `bootstrap`.
   There is no layering inside it: because the cycle closes, importing *any*
   member pulls in the whole component (finding 7.6 measured importing
@@ -207,6 +210,10 @@ refactor plan - breaking the cycle is real work and is not recorded here):
   API caller attaches tool definitions to an invocation, the model calls them, the
   turn parks, and the caller resumes it with the result through the same
   invocation API.
+- [self-repair](subsystems/self-repair.md) - the loop that lets the primer agent
+  diagnose and repair its own installation: the in-memory log and span buffers,
+  the verified patch store with rollback, the graceful self restart, the upstream
+  pull request, issue and link paths, and the operator's remote-action preference.
 - [ui-foundation](subsystems/ui-foundation.md) - the shared browser substrate every
   console surface builds on: the HTTP client, the polled-read and optimistic-write
   hooks, the router shim over overlay state, and the shared primitives.
