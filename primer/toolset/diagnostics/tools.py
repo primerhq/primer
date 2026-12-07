@@ -36,8 +36,8 @@ from primer.model.chat import Tool, ToolCallResult
 from primer.model.except_ import PrimerError
 from primer.model.self_repair import SELF_REPAIR_PREFERENCE_ID, SelfRepairPreference
 from primer.model.yield_ import ToolContext
+from primer.observability import metrics
 from primer.observability.log_buffer import get_log_buffer
-from primer.observability.metrics import registry as _metrics_registry
 from primer.observability.span_buffer import get_span_buffer
 from primer.observability.span_redaction import redact_text
 from primer.toolset._describe import make_tool
@@ -421,7 +421,10 @@ def _metrics() -> ToolHandler:
             if limit is None:
                 return err("limit must be an integer of at least 1", error_type="validation-error")
             samples: list[dict[str, Any]] = []
-            for family in _metrics_registry.collect():
+            # The live registry at call time: reset_for_test rebinds
+            # metrics.registry, so an import-time capture would read a stale
+            # one once another test has reset the module (sweep, shard 2).
+            for family in metrics.registry.collect():
                 for sample in family.samples:
                     if sample.name.endswith("_created"):
                         continue  # the exposition timestamp, not a value
