@@ -54,7 +54,9 @@ async def test_admin_fields_match_projection_and_all_nine_curated_pairs(client, 
     # 247: 258 after the console-only skips, 247 after the services removal.
     # 235: 258 after the console-only skips, 247 after the services removal,
     # 241 after the memory removal, 231 after the harnesses removal, 235
-    # after the secrets addition (the four generated secrets route tools).
+    # after the secrets addition (the four generated secrets route tools), 240
+    # after the self-repair routes (five generated route tools), 235 after the
+    # self-repair routes became curated and console-only.
     assert len(generated) == 235
     for row in generated:
         assert items[row.tool_ids[0]]["operation"] == {
@@ -79,8 +81,9 @@ async def test_user_keeps_picker_ids_but_gets_no_admin_operation_or_exposure(cli
     manifest = json.loads(Path("scripts/data/tools_universal_m0_manifest.json").read_text())
     expected_hidden = {(r["method"], r["path"]) for r in manifest["rows"] if r["mount_auth"] == "admin"}
     # 137: 156 after the console-only skips, 147 after the services removal,
-    # 137 after the harnesses removal.
-    assert hidden == expected_hidden and len(hidden) == 137
+    # 137 after the harnesses removal, 142 after the self-repair routes (all
+    # five admin tier).
+    assert hidden == expected_hidden and len(hidden) == 142
     admin_items = {i["id"]: i for i in admin["items"]}
     redacted = 0
     for item in regular["items"]:
@@ -103,15 +106,21 @@ async def test_reviewed_skips_counts_and_shipped_approval(client, user):
     manifest = json.loads(Path("scripts/data/tools_universal_m0_manifest.json").read_text())
     expected = {(r["operation_id"], r["method"], r["path"], r["skip_code"])
                 for r in manifest["rows"] if r["state"] == "skip"}
-    assert len(body["skips"]) == 16
+    assert len(body["skips"]) == 18
     assert {(r["operation_id"], r["method"], r["path"], r["skip_code"])
             for r in body["skips"]} == expected
     assert all(row["reason"] == row["skip_code"].replace("_", " ") for row in body["skips"])
-    assert (await _catalogue(user))["skips"] == body["skips"]
+    # the two self-repair console-only skips sit on admin-tier mounts, so a
+    # non-admin picker never sees them (primer/api/routers/tools.py: 227)
+    user_skips = (await _catalogue(user))["skips"]
+    assert {(r["method"], r["path"]) for r in user_skips} == {
+        (r["method"], r["path"]) for r in body["skips"]
+    } - {("GET", "/v1/self_repair/patches"), ("GET", "/v1/self_repair/status")}
     # 375 operations / 128 curated after the harnesses removal, 377/130
     # after the git-collection sync and push routes, 385/134 (235 generated)
-    # after the secrets routes.
-    assert body["coverage_counts"] == {"operations": 385, "generated": 235, "curated": 134, "skip": 16}
+    # after the secrets routes, 390/137 (235 generated, 18 skips) after the
+    # self-repair routes became curated and console-only.
+    assert body["coverage_counts"] == {"operations": 390, "generated": 235, "curated": 137, "skip": 18}
     items = {i["id"]: i for i in body["items"]}
     assert items["internal_collections__put_config"]["default_approval"] == "required"
     assert items["internal_collections__get_config"]["default_approval"] is None
@@ -210,8 +219,10 @@ async def test_full_lifespan_catalogue_covers_the_reviewed_tool_inventory(tmp_pa
     # 446: 486 after the console-only skips, 473 after the services removal,
     # 463 after the memory removal, 444 after the harnesses removal, 446
     # after the two git-collection system tools, 454 after the eight secrets
-    # tools.
-    assert len(reviewed) == 454
+    # tools, 459 after the self-repair routes (five generated route tools),
+    # 468 after the self-repair restamp (the fourteen diagnostics tools join,
+    # the five generated self_repair tools leave).
+    assert len(reviewed) == 468
     async with app.router.lifespan_context(app):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
             body = await _catalogue(client)

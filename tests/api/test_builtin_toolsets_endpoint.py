@@ -7,8 +7,8 @@ import pytest
 from primer.api.registries.provider_registry import RESERVED_TOOLSET_IDS
 from primer.api.routers import providers
 
-# The built-in toolsets an agent can bind by default, in catalogue order (platform revamp, design section 11). The canvas toolset is on by default now that the canvas panel ships; it is the tenth, and an operator can switch it off via CanvasSettings.agent_tools_enabled.
-BUILTIN_IDS = ["system", "workspaces", "collections", "misc", "web", "trigger", "workspace_ext", "crud", "canvas"]
+# The built-in toolsets an agent can bind by default, in catalogue order (platform revamp, design section 11). The canvas toolset is on by default now that the canvas panel ships, and the diagnostics toolset (self-repair, spec 5.1 to 5.5) joins it; an operator can switch off the canvas tools via CanvasSettings.agent_tools_enabled.
+BUILTIN_IDS = ["system", "workspaces", "collections", "misc", "web", "trigger", "workspace_ext", "crud", "canvas", "diagnostics"]
 
 
 @pytest.mark.asyncio
@@ -122,7 +122,7 @@ async def test_builtin_toolsets_lists_every_toolset_an_agent_can_bind(client):
 
 def test_the_catalogue_is_exactly_the_reserved_toolset_ids():
     ids = [spec["id"] for spec in providers._BUILTIN_TOOLSETS]
-    assert len(ids) == len(set(ids)) == 9
+    assert len(ids) == len(set(ids)) == 10
     assert set(ids) < set(RESERVED_TOOLSET_IDS)
     assert {spec["id"] for spec in providers._all_builtin_toolsets()} == set(RESERVED_TOOLSET_IDS)
 

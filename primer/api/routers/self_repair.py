@@ -15,6 +15,8 @@ is its consumer):
 
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
@@ -99,12 +101,17 @@ def _refusal_problem(exc: PatchRefused) -> HTTPException:
     )
 
 
+# The route_tool mapping (Tools Universal): the three agent-reachable
+# operations are curated onto the diagnostics toolset (the console keeps
+# these routes for its Self-repair section); the patches list and the
+# status are console-only (their agent-facing answers are the
+# diagnostics__installation and diagnostics__github_status tools).
 @self_repair_router.get(
     "/self_repair/preference",
     responses=common_responses(503, 500),
     summary="Read the self-repair remote-action preference",
 )
-@route_tool(scoped_id="self_repair__get_preference")
+@route_tool(mapping_state="curated", curated_tool_ids=("diagnostics__remote_preference",))
 async def get_preference(request: Request) -> dict:
     row = await _preference_storage(request).get(SELF_REPAIR_PREFERENCE_ID)
     if row is None:
@@ -120,7 +127,7 @@ async def get_preference(request: Request) -> dict:
     responses=common_responses(500),
     summary="Replace the self-repair remote-action preference",
 )
-@route_tool(scoped_id="self_repair__put_preference")
+@route_tool(mapping_state="curated", curated_tool_ids=("diagnostics__set_remote_preference",))
 async def put_preference(request: Request, body: _PreferenceBody) -> dict:
     storage = _preference_storage(request)
     row = SelfRepairPreference(
@@ -138,7 +145,7 @@ async def put_preference(request: Request, body: _PreferenceBody) -> dict:
     responses=common_responses(503, 500),
     summary="List the patches applied to the installed code",
 )
-@route_tool(scoped_id="self_repair__list_patches")
+@route_tool(mapping_state="skip", skip_code="console_only")
 async def list_patches(request: Request) -> dict:
     return {"patches": [r.model_dump(mode="json") for r in _patch_store(request).list()]}
 
@@ -148,7 +155,7 @@ async def list_patches(request: Request) -> dict:
     responses=common_responses(404, 409, 422, 503, 500),
     summary="Revert an applied patch",
 )
-@route_tool(scoped_id="self_repair__revert_patch")
+@route_tool(mapping_state="curated", curated_tool_ids=("diagnostics__revert_patch",))
 async def revert_patch(request: Request, patch_id: str) -> dict:
     try:
         record = _patch_store(request).revert(patch_id)
@@ -162,12 +169,14 @@ async def revert_patch(request: Request, patch_id: str) -> dict:
     responses=common_responses(500),
     summary="The installation summary and the last requested restart",
 )
-@route_tool(scoped_id="self_repair__status")
+@route_tool(mapping_state="skip", skip_code="console_only")
 async def status(request: Request) -> dict:
     config = request.app.state.config
     ticket = last_restart()
+    # installation_facts shells out to git: keep the event loop free.
+    installation = await asyncio.to_thread(installation_facts, config)
     return {
-        "installation": installation_facts(config).model_dump(mode="json"),
+        "installation": installation.model_dump(mode="json"),
         "last_restart": (
             {
                 "requested_at": ticket.requested_at,

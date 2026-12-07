@@ -123,7 +123,7 @@ def test_projection_rows_are_immutable_and_cached_per_app(default_app, projectio
     with pytest.raises(FrozenInstanceError):
         projection[0].state = "gap"
     assert Counter(row.state for row in projection) == {
-        "generated": 240, "curated": 134, "skip": 16,
+        "generated": 235, "curated": 137, "skip": 18,
     }
 
 

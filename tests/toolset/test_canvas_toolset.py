@@ -685,7 +685,7 @@ async def test_the_mcp_catalogue_lists_the_canvas_and_skips_an_off_one_without_a
 
 
 @pytest.mark.asyncio
-async def test_the_catalogue_keeps_canvas_last_in_the_curated_prefix_and_opens_it_when_enabled(
+async def test_the_catalogue_keeps_the_curated_prefix_order_and_opens_canvas_when_enabled(
     client, fake_storage_provider,
 ):
     from primer.agent.agent_checks import missing_toolset_ids
@@ -696,7 +696,8 @@ async def test_the_catalogue_keeps_canvas_last_in_the_curated_prefix_and_opens_i
     ids = [it["id"] for it in (await client.get("/v1/toolsets/builtin")).json()["items"]]
     expected = [spec["id"] for spec in providers._all_builtin_toolsets()]
     assert ids == expected
-    assert ids[len(providers._BUILTIN_TOOLSETS) - 1] == "canvas"
+    assert ids[len(providers._BUILTIN_TOOLSETS) - 2] == "canvas"
+    assert ids[len(providers._BUILTIN_TOOLSETS) - 1] == "diagnostics"
     detail = (await client.get("/v1/toolsets/canvas")).json()
     assert detail["builtin"] is True and detail["description"] == "Show controls, media and HTML above the chat, and read the user's clicks"
     grouped = {it["id"]: it for it in (await client.get("/v1/tools")).json()["items"]}

@@ -34,13 +34,18 @@ async def test_seeds_one_policy_per_default_gated_tool(fake_storage_provider):
     # routes were skipped for the agent catalogue), 118 after the services
     # removal, 115 after the memory removal (the three memory mutators), 108
     # after the harnesses removal (the seven generated harness mutators), 109
-    # after the secrets addition (the generated secrets put_access mutator).
+    # after the secrets addition (the generated secrets put_access mutator),
+    # 111 after the self-repair routes (the put_preference and revert_patch
+    # mutators), 109 after the self-repair routes became curated (the two
+    # self_repair mutators, put_preference and revert_patch, left the
+    # generated set).
     assert len(generated_mutators - {parked_priority}) == 109
     assert {("auth", "acknowledge_welcome"), ("auth", "reopen_welcome")} <= generated_mutators
-    # 25: 29 after the console-only skips, 28 after the services removal (the
+    # 32: 29 after the console-only skips, 28 after the services removal (the
     # workspace-service admin gate went with the feature), 25 after the
-    # harnesses removal (the install, sync and uninstall harness gates).
-    assert len(curated_gates) == 25
+    # harnesses removal (the install, sync and uninstall harness gates), 32
+    # after the diagnostics write gates (the seven self-repair write tools).
+    assert len(curated_gates) == 32
     assert set(DEFAULT_GATED_TOOLS) == generated_mutators | curated_gates
     assert {crud_policy_id(n) for n in CRUD_GATED_TOOL_NAMES} <= set(created), "the crud rows keep their ids"
     store = fake_storage_provider.get_storage(ToolApprovalPolicy)
@@ -57,14 +62,18 @@ async def test_seeds_one_policy_per_default_gated_tool(fake_storage_provider):
     assert (twin.toolset_id, twin.tool_name, twin.enabled, twin.approval.type.value) == ("system", "update_agent", False, "required")
     assert len(CRUD_GATED_TOOL_NAMES) == 8
     assert len(CRUD_TWINS) == 9
-    # 8: 11 before the harnesses removal (the three harness lifecycle gates went with the feature).
-    assert len(ADMIN_GATES) == 8
+    # 15: 11 before the harnesses removal (the three harness lifecycle gates
+    # went with the feature), 15 after the diagnostics write gates.
+    assert len(ADMIN_GATES) == 15
     # 132: 151 after the console-only skips (155 before, minus the four skipped
     # mutators above), 144 after the services removal, 141 after the memory
     # removal, 131 after the harnesses removal (the seven generated harness
     # mutators and the three curated harness gates), 132 after the secrets
-    # addition.
-    assert len(DEFAULT_GATED_TOOLS) == len(set(created)) == 132
+    # 132 after the secrets addition, 134 after the self-repair routes (the
+    # two generated self_repair mutators), 139 after the self-repair routes
+    # became curated (the seven diagnostics write gates join the curated set
+    # and the two generated self_repair mutators leave it).
+    assert len(DEFAULT_GATED_TOOLS) == len(set(created)) == 139
     for (toolset_id, tool_name), shipped in ADMIN_GATES.items():
         row = await store.get(default_policy_id(toolset_id, tool_name))
         assert (row.toolset_id, row.tool_name, row.enabled, row.approval) == (toolset_id, tool_name, False, shipped)

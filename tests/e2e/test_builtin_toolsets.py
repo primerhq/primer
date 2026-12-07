@@ -28,6 +28,7 @@ _FIXED_BUILTIN_IDS = [
     "workspace_ext",
     "crud",
     "canvas",
+    "diagnostics",
 ]
 _TOOLS_UNIVERSAL_MANIFEST = Path("scripts/data/tools_universal_m0_manifest.json")
 
@@ -602,9 +603,10 @@ async def test_the_builtin_catalogue_lists_every_wired_toolset_with_its_tools(cl
     # 54/235: 57/258 after the console-only skips, 55/247 after the services
     # removal, 54/241 after the memory removal, 53/231 after the harnesses
     # removal, 54/235 after the secrets addition (the generated secrets
-    # toolset and its four route tools).
-    assert len(generated_ids) == 54
-    assert sum(map(len, reviewed_generated.values())) == 235
+    # toolset and its four route tools), 53/230 after the self-repair routes
+    # became curated (three diagnostics tools) and console-only (two).
+    assert len(generated_ids) == 53
+    assert sum(map(len, reviewed_generated.values())) == 230
     assert ids == [*_FIXED_BUILTIN_IDS, *generated_ids]
     # 63: 67 after the console-only skips, 65 after the services removal,
     # 64 after the memory removal, 62 after the harnesses removal (it drops both

@@ -32,7 +32,10 @@ HTTP_METHODS = frozenset({"delete", "get", "head", "options", "patch", "post", "
 # console-skips surface, plus the two git-collection routes
 # (POST /v1/collections/{collection_id}/sync and .../push) and the eight
 # secrets routes (four paths) and the five self-repair routes
-# (preference GET/PUT, patches GET, patches/{patch_id}/revert POST, status GET).
+# (preference GET/PUT, patches GET, patches/{patch_id}/revert POST, status GET),
+# whose three agent-reachable operations were curated onto the diagnostics
+# toolset and whose patches list and status became console-only skips
+# (plan Task 7).
 EXPECTED_OPERATION_COUNT = 390
 EXPECTED_PATH_COUNT = 264
 REVIEWED_SURFACE_REVISION = "agent-memory-removed-v1"
@@ -63,6 +66,8 @@ CONSOLE_ONLY_PATHS = frozenset(
         ("POST", "/v1/workspaces/{workspace_id}/files/move"),
         ("GET", "/v1/workspaces/{workspace_id}/log"),
         ("GET", "/v1/workspaces/{workspace_id}/commit/{sha}"),
+        ("GET", "/v1/self_repair/patches"),
+        ("GET", "/v1/self_repair/status"),
     }
 )
 
@@ -239,14 +244,20 @@ def build_openapi_inventory() -> tuple[list[dict[str, Any]], int]:
 
 async def _enumerate_builtin_catalogue(storage: Any) -> list[ToolRecord]:
     """Enumerate reserved built-ins through the production ProviderRegistry seam."""
+    import primer
+    import tempfile
+
+    from primer.api.config import AppConfig
     from primer.api.registries import ProviderRegistry, WorkspaceRegistry
     from primer.api.registries.provider_registry import RESERVED_TOOLSET_IDS
     from primer.api.route_tools import generated_route_toolset_providers
+    from primer.diagnostics.patches import PatchStore
     from primer.mcp.safety import is_exposable, tool_scoped_id
     from primer.model.canvas import CANVAS_SETTINGS_ID, CanvasSettings
     from primer.toolset.canvas import build_canvas_toolset
     from primer.toolset.collections import build_collections_toolset
     from primer.toolset.crud import build_crud_toolset
+    from primer.toolset.diagnostics import build_diagnostics_toolset
     from primer.toolset.misc import build_misc_toolset
     from primer.toolset.system import build_system_toolset
     from primer.toolset.trigger import build_trigger_toolset_provider
@@ -290,6 +301,14 @@ async def _enumerate_builtin_catalogue(storage: Any) -> list[ToolRecord]:
     )
     registry._crud_toolset_provider = build_crud_toolset(storage_provider=storage)  # noqa: SLF001
     registry._canvas_toolset_provider = build_canvas_toolset(storage_provider=storage)  # noqa: SLF001
+    registry._diagnostics_toolset_provider = build_diagnostics_toolset(  # noqa: SLF001
+        config=AppConfig(),
+        storage_provider=storage,
+        workspace_registry=workspace_registry,
+        # The enumeration lists descriptors only; no handler runs, so the
+        # throwaway patch store never touches the installed package.
+        patch_store=PatchStore(Path(primer.__file__).parent, Path(tempfile.gettempdir()) / "patches"),
+    )
     await storage.get_storage(CanvasSettings).create(
         CanvasSettings(id=CANVAS_SETTINGS_ID, agent_tools_enabled=True),
     )

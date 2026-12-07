@@ -3,7 +3,7 @@
   "expected_operation_count": 390,
   "expected_path_count": 264,
   "reviewed_gap_sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
-  "reviewed_skip_sha256": "776e519fee02ba5a8196f7eeb75dd8c26054a64acc701786d31b6f1ca8906d4c",
+  "reviewed_skip_sha256": "0d4f653ff70f3f2481e4f3e3ec40eb034f784025a6f5855e83908a688a73fda8",
   "reviewed_surface_revision": "agent-memory-removed-v1",
   "rows": [
     {
@@ -5180,23 +5180,23 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": "self_repair__get_preference",
+      "declared_generated_tool_id": null,
       "method": "GET",
       "mount_auth": "admin",
       "operation_id": "get_preference_v1_self_repair_preference_get",
       "path": "/v1/self_repair/preference",
       "rbac_class": "administrator",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
+      "reason": "diagnostics__remote_preference reads the same preference row and answers the same value",
       "resource": "self-repair",
       "route_source": "primer.api.routers.self_repair:get_preference",
       "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
+      "source": "builtin-catalogue:diagnostics__remote_preference",
+      "state": "curated",
       "tags": [
         "self-repair"
       ],
       "tool_ids": [
-        "self_repair__get_preference"
+        "diagnostics__remote_preference"
       ]
     },
     {
@@ -6037,24 +6037,22 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": "self_repair__list_patches",
+      "declared_generated_tool_id": null,
       "method": "GET",
       "mount_auth": "admin",
       "operation_id": "list_patches_v1_self_repair_patches_get",
       "path": "/v1/self_repair/patches",
       "rbac_class": "administrator",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
+      "reason": "console-only self-repair operation (the console's Self-repair section); the agent reads the applied patches from diagnostics__installation",
       "resource": "self-repair",
       "route_source": "primer.api.routers.self_repair:list_patches",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
+      "skip_code": "console_only",
+      "source": "DESIGN.md#approved-decisions-2",
+      "state": "skip",
       "tags": [
         "self-repair"
       ],
-      "tool_ids": [
-        "self_repair__list_patches"
-      ]
+      "tool_ids": []
     },
     {
       "aggregation_id": null,
@@ -6931,23 +6929,23 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": "self_repair__put_preference",
+      "declared_generated_tool_id": null,
       "method": "PUT",
       "mount_auth": "admin",
       "operation_id": "put_preference_v1_self_repair_preference_put",
       "path": "/v1/self_repair/preference",
       "rbac_class": "administrator",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
+      "reason": "diagnostics__set_remote_preference validates the same value and stores the same row",
       "resource": "self-repair",
       "route_source": "primer.api.routers.self_repair:put_preference",
       "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
+      "source": "builtin-catalogue:diagnostics__set_remote_preference",
+      "state": "curated",
       "tags": [
         "self-repair"
       ],
       "tool_ids": [
-        "self_repair__put_preference"
+        "diagnostics__set_remote_preference"
       ]
     },
     {
@@ -7245,23 +7243,23 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": "self_repair__revert_patch",
+      "declared_generated_tool_id": null,
       "method": "POST",
       "mount_auth": "admin",
       "operation_id": "revert_patch_v1_self_repair_patches__patch_id__revert_post",
       "path": "/v1/self_repair/patches/{patch_id}/revert",
       "rbac_class": "administrator",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
+      "reason": "diagnostics__revert_patch reverts the same patch through the shared patch store",
       "resource": "self-repair",
       "route_source": "primer.api.routers.self_repair:revert_patch",
       "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
+      "source": "builtin-catalogue:diagnostics__revert_patch",
+      "state": "curated",
       "tags": [
         "self-repair"
       ],
       "tool_ids": [
-        "self_repair__revert_patch"
+        "diagnostics__revert_patch"
       ]
     },
     {
@@ -7622,24 +7620,22 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": "self_repair__status",
+      "declared_generated_tool_id": null,
       "method": "GET",
       "mount_auth": "admin",
       "operation_id": "status_v1_self_repair_status_get",
       "path": "/v1/self_repair/status",
       "rbac_class": "administrator",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
+      "reason": "console-only self-repair operation (the console's Self-repair section); the agent reads the installation facts from diagnostics__installation",
       "resource": "self-repair",
       "route_source": "primer.api.routers.self_repair:status",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
+      "skip_code": "console_only",
+      "source": "DESIGN.md#approved-decisions-2",
+      "state": "skip",
       "tags": [
         "self-repair"
       ],
-      "tool_ids": [
-        "self_repair__status"
-      ]
+      "tool_ids": []
     },
     {
       "aggregation_id": null,
@@ -8789,6 +8785,118 @@
       "toolset_id": "crud"
     },
     {
+      "bare_id": "apply_patch",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "diagnostics__apply_patch",
+      "toolset_id": "diagnostics"
+    },
+    {
+      "bare_id": "copy_installation",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "diagnostics__copy_installation",
+      "toolset_id": "diagnostics"
+    },
+    {
+      "bare_id": "github_status",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "diagnostics__github_status",
+      "toolset_id": "diagnostics"
+    },
+    {
+      "bare_id": "installation",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "diagnostics__installation",
+      "toolset_id": "diagnostics"
+    },
+    {
+      "bare_id": "issue_link",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "diagnostics__issue_link",
+      "toolset_id": "diagnostics"
+    },
+    {
+      "bare_id": "logs",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "diagnostics__logs",
+      "toolset_id": "diagnostics"
+    },
+    {
+      "bare_id": "metrics",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "diagnostics__metrics",
+      "toolset_id": "diagnostics"
+    },
+    {
+      "bare_id": "open_issue",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "diagnostics__open_issue",
+      "toolset_id": "diagnostics"
+    },
+    {
+      "bare_id": "open_pull_request",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "diagnostics__open_pull_request",
+      "toolset_id": "diagnostics"
+    },
+    {
+      "bare_id": "remote_preference",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "diagnostics__remote_preference",
+      "toolset_id": "diagnostics"
+    },
+    {
+      "bare_id": "restart",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "diagnostics__restart",
+      "toolset_id": "diagnostics"
+    },
+    {
+      "bare_id": "revert_patch",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "diagnostics__revert_patch",
+      "toolset_id": "diagnostics"
+    },
+    {
+      "bare_id": "set_remote_preference",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "diagnostics__set_remote_preference",
+      "toolset_id": "diagnostics"
+    },
+    {
+      "bare_id": "traces",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "diagnostics__traces",
+      "toolset_id": "diagnostics"
+    },
+    {
       "bare_id": "find",
       "exposable": true,
       "exposure_reason": null,
@@ -9331,46 +9439,6 @@
       "required_role": "user",
       "scoped_id": "secrets__put_access",
       "toolset_id": "secrets"
-    },
-    {
-      "bare_id": "get_preference",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "admin",
-      "scoped_id": "self_repair__get_preference",
-      "toolset_id": "self_repair"
-    },
-    {
-      "bare_id": "list_patches",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "admin",
-      "scoped_id": "self_repair__list_patches",
-      "toolset_id": "self_repair"
-    },
-    {
-      "bare_id": "put_preference",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "admin",
-      "scoped_id": "self_repair__put_preference",
-      "toolset_id": "self_repair"
-    },
-    {
-      "bare_id": "revert_patch",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "admin",
-      "scoped_id": "self_repair__revert_patch",
-      "toolset_id": "self_repair"
-    },
-    {
-      "bare_id": "status",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "admin",
-      "scoped_id": "self_repair__status",
-      "toolset_id": "self_repair"
     },
     {
       "bare_id": "find",
