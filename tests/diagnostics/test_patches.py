@@ -271,6 +271,28 @@ def test_revert_unknown_id_is_refused(root: Path, tmp_path: Path) -> None:
         store.revert("nope")
 
 
+def test_refusals_carry_their_kind(root: Path, tmp_path: Path) -> None:
+    """The routes and the tools map their shapes on the kind, not the words (review A, Minor 3)."""
+    store = _store(root, tmp_path)
+    record = store.apply(DIFF, VERIFICATION, None)
+
+    with pytest.raises(PatchRefused) as known:
+        store.revert("nope")
+    assert known.value.kind == "not_found"
+
+    (root / "mod.py").write_text(PATCHED + "# touched\n", encoding="utf-8")
+    with pytest.raises(PatchRefused) as drifted:
+        store.revert(record.id)
+    assert drifted.value.kind == "conflict"
+    assert drifted.value.changed == ("mod.py",)
+
+    (root / "mod.py").write_text(PATCHED, encoding="utf-8")
+    assert store.revert(record.id).state == "reverted"
+    with pytest.raises(PatchRefused) as stale:
+        store.revert(record.id)
+    assert stale.value.kind == "not_live"
+
+
 def test_read_only_package_root_is_refused_and_changes_nothing(tmp_path: Path) -> None:
     root = tmp_path / "pkg"
     _write_pkg(root)

@@ -42,11 +42,27 @@ _SYMLINK_MODE_RE = re.compile(r"^(?:new file mode|old mode|new mode) 120000$")
 
 
 class PatchRefused(Exception):
-    """A patch could not be applied or reverted; nothing was left half-written."""
+    """A patch could not be applied or reverted; nothing was left half-written.
 
-    def __init__(self, reason: str) -> None:
+    ``kind`` is the structured reason the routes and the tools map their
+    error shapes on (``not_found``, ``conflict``, ``not_live``); the message
+    words are what the agent reads, the kind is what the shape follows
+    (review A, Minor 3). ``changed`` carries the drifted files of a
+    ``conflict`` so its response body is built from data, not parsed out of
+    the message.
+    """
+
+    def __init__(
+        self,
+        reason: str,
+        *,
+        kind: str = "refused",
+        changed: tuple[str, ...] = (),
+    ) -> None:
         super().__init__(reason)
         self.reason = reason
+        self.kind = kind
+        self.changed = changed
 
 
 class Verification(BaseModel):
@@ -302,7 +318,9 @@ class PatchStore:
         with _LOCK:
             record = self._load(patch_id)
             if record.state != "live":
-                raise PatchRefused(f"patch {patch_id} is {record.state}, not live")
+                raise PatchRefused(
+                    f"patch {patch_id} is {record.state}, not live", kind="not_live"
+                )
             changed = [
                 pf.path
                 for pf in record.files
@@ -310,7 +328,9 @@ class PatchStore:
             ]
             if changed:
                 raise PatchRefused(
-                    "file changed since the patch was applied: " + ", ".join(sorted(changed))
+                    "file changed since the patch was applied: " + ", ".join(sorted(changed)),
+                    kind="conflict",
+                    changed=tuple(sorted(changed)),
                 )
             for pf in record.files:
                 resolved = self._root / pf.path
@@ -385,7 +405,7 @@ class PatchStore:
     def _load(self, patch_id: str) -> PatchRecord:
         manifest = self._store / patch_id / "manifest.json"
         if not manifest.is_file():
-            raise PatchRefused(f"unknown patch id {patch_id!r}")
+            raise PatchRefused(f"unknown patch id {patch_id!r}", kind="not_found")
         try:
             return PatchRecord.model_validate(json.loads(manifest.read_text(encoding="utf-8")))
         except (OSError, ValueError) as exc:
