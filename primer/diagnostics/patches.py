@@ -78,11 +78,15 @@ def _installed_version() -> str:
 
 
 def _diff_paths(diff: str) -> list[str]:
-    """The raw target paths from the ``---`` and ``+++`` file headers."""
+    """The raw target paths from the ``---`` and ``+++`` file headers.
+
+    Like git, only the part before the first tab is the path; the rest of a
+    header line is a timestamp emitted by ``diff -u``.
+    """
     paths: list[str] = []
     for line in diff.splitlines():
         if line.startswith("--- ") or line.startswith("+++ "):
-            target = line[4:]
+            target = line[4:].split("\t", 1)[0].strip()
             if target not in ("", "/dev/null"):
                 paths.append(target)
     return paths
@@ -92,7 +96,7 @@ def _next_dest(lines: list[str], i: int) -> str | None:
     """The destination path of the ``+++`` header that follows ``lines[i]``."""
     for j in range(i + 1, len(lines)):
         if lines[j].startswith("+++ "):
-            dest = lines[j][4:].strip()
+            dest = lines[j][4:].split("\t", 1)[0].strip()
             return dest[2:] if dest.startswith("b/") else dest
         if lines[j].startswith("--- "):
             return None
@@ -119,7 +123,7 @@ def _normalize_diff(diff: str) -> str:
         elif line.startswith("new file mode"):
             section_has_mode = True
         elif line.startswith("--- "):
-            if line[4:].strip() == "/dev/null" and not section_has_mode:
+            if line[4:].split("\t", 1)[0].strip() == "/dev/null" and not section_has_mode:
                 dest = _next_dest(lines, i)
                 if dest is not None:
                     if git_header_pos >= 0:

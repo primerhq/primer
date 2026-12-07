@@ -49,6 +49,10 @@ BAD_HUNK_DIFF = """diff --git a/mod.py b/mod.py
 
 OUTSIDE = "o = 1\n"
 
+TIMESTAMPED_DIFF = "--- a/mod.py\t2026-12-07 10:00:00.000000000 +0000\n+++ b/mod.py\t2026-12-07 10:00:01.000000000 +0000\n@@ -1,3 +1,3 @@\n x = 1\n-y = 2\n+y = 22\n z = 3\n"
+
+TIMESTAMPED_NEW_FILE_DIFF = "--- /dev/null\t2026-12-07 10:00:00.000000000 +0000\n+++ b/extra.py\t2026-12-07 10:00:01.000000000 +0000\n@@ -0,0 +1,2 @@\n+n1 = 1\n+n2 = 2\n"
+
 DELETE_DIFF = """diff --git a/extra.py b/extra.py
 --- a/extra.py
 +++ /dev/null
@@ -113,6 +117,30 @@ def test_clean_diff_applies_and_records_files(root: Path, tmp_path: Path) -> Non
     assert len(listed) == 1
     assert listed[0].id == record.id
     assert listed[0].verification == record.verification
+
+
+def test_timestamped_headers_record_tab_free_path_and_revert(
+    root: Path, tmp_path: Path
+) -> None:
+    store = _store(root, tmp_path)
+    record = store.apply(TIMESTAMPED_DIFF, VERIFICATION, None)
+    assert len(record.files) == 1
+    assert record.files[0].path == "mod.py"
+    assert "\t" not in record.files[0].path
+    assert record.files[0].sha256_before == _hash(ORIGINAL)
+    assert record.files[0].sha256_after == _hash(PATCHED)
+    assert (tmp_path / "store" / record.id / "originals" / "mod.py").is_file()
+    assert (root / "mod.py").read_text(encoding="utf-8") == PATCHED
+    reverted = store.revert(record.id)
+    assert reverted.state == "reverted"
+    assert (root / "mod.py").read_text(encoding="utf-8") == ORIGINAL
+
+
+def test_timestamped_dev_null_new_file_applies(root: Path, tmp_path: Path) -> None:
+    store = _store(root, tmp_path)
+    record = store.apply(TIMESTAMPED_NEW_FILE_DIFF, VERIFICATION, None)
+    assert record.files[0].path == "extra.py"
+    assert (root / "extra.py").read_text(encoding="utf-8") == "n1 = 1\nn2 = 2\n"
 
 
 def test_dotdot_path_is_refused_and_changes_nothing(root: Path, tmp_path: Path) -> None:
