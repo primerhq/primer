@@ -603,16 +603,19 @@ async def test_the_builtin_catalogue_lists_every_wired_toolset_with_its_tools(cl
     # 54/235: 57/258 after the console-only skips, 55/247 after the services
     # removal, 54/241 after the memory removal, 53/231 after the harnesses
     # removal, 54/235 after the secrets addition (the generated secrets
-    # toolset and its four route tools), 53/230 after the self-repair routes
-    # became curated (three diagnostics tools) and console-only (two).
-    assert len(generated_ids) == 53
-    assert sum(map(len, reviewed_generated.values())) == 230
+    # toolset and its four route tools), 55/240 with the self-repair routes
+    # (the generated diagnostics toolset and its five route tools), back to
+    # 54/235 once three became curated (the diagnostics toolset) and two
+    # console-only.
+    assert len(generated_ids) == 54
+    assert sum(map(len, reviewed_generated.values())) == 235
     assert ids == [*_FIXED_BUILTIN_IDS, *generated_ids]
-    # 63: 67 after the console-only skips, 65 after the services removal,
+    # 64: 67 after the console-only skips, 65 after the services removal,
     # 64 after the memory removal, 62 after the harnesses removal (it drops both
     # the generated harnesses toolset and the curated one), 63 after the
-    # secrets addition (the generated secrets toolset).
-    assert len(ids) == len(set(ids)) == 63
+    # secrets addition (the generated secrets toolset), 64 with the curated
+    # diagnostics toolset (the fixed built-in ids are now ten).
+    assert len(ids) == len(set(ids)) == 64
     grouped = {it["id"]: it for it in (await client.get("/v1/tools")).json()["items"]}
     for tid in ids:
         assert grouped[tid]["builtin"] is True, grouped[tid]
