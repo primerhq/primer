@@ -1,0 +1,183 @@
+"""REST routes for the self-repair subsystem (spec 5.5 and 5.9, plan Task 6).
+
+One admin-only router mounted under /v1 (the console's Self-repair section
+is its consumer):
+
+* ``/self_repair/preference`` -- the remote-action singleton
+  (:class:`SelfRepairPreference`), the same GET / PUT shape as the
+  ``web_search_active_config`` singleton.
+* ``/self_repair/patches`` -- the patches applied to the installed code
+  (GET) and the per-patch revert (POST), driven by the :class:`PatchStore`
+  the lifespan constructs on ``app.state.self_repair_patch_store``.
+* ``/self_repair/status`` -- the installation summary without secrets and
+  the last requested restart.
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
+
+from primer.api.errors import common_responses
+from primer.api.route_tools import route_tool
+from primer.diagnostics.installation import installation_facts
+from primer.diagnostics.patches import PatchRefused, PatchStore
+from primer.diagnostics.restart import last_restart
+from primer.model.self_repair import (
+    RemoteAction,
+    SELF_REPAIR_PREFERENCE_ID,
+    SelfRepairPreference,
+)
+
+
+self_repair_router = APIRouter(tags=["self-repair"])
+
+
+def _preference_storage(request: Request):
+    return request.app.state.storage_provider.get_storage(SelfRepairPreference)
+
+
+def _patch_store(request: Request) -> PatchStore:
+    store = getattr(request.app.state, "self_repair_patch_store", None)
+    if store is None:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": "subsystem_not_bootstrapped",
+                "message": (
+                    "the self-repair patch store is missing; the lifespan "
+                    "constructs it at startup. Check server logs."
+                ),
+            },
+        )
+    return store
+
+
+class _PreferenceBody(BaseModel):
+    """Wire body for PUT; the enum field makes an unknown action a 422."""
+
+    remote_action: RemoteAction
+
+
+def _not_bootstrapped(message: str) -> HTTPException:
+    return HTTPException(
+        status_code=503,
+        detail={"error": "subsystem_not_bootstrapped", "message": message},
+    )
+
+
+def _refusal_problem(exc: PatchRefused) -> HTTPException:
+    """Map a store refusal onto its RFC7807 shape.
+
+    The words are the store's; the anchors match
+    :mod:`primer.diagnostics.patches` (unknown id, changed file, not live).
+    """
+    message = str(exc)
+    if "unknown patch id" in message:
+        return HTTPException(
+            status_code=404,
+            detail={"error": "unknown_patch_id", "message": message},
+        )
+    if message.startswith("file changed since the patch was applied: "):
+        changed = message.split(": ", 1)[1]
+        return HTTPException(
+            status_code=409,
+            detail={
+                "error": "patch_conflict",
+                "message": message,
+                "changed": changed.split(", "),
+            },
+        )
+    if message.endswith(", not live"):
+        return HTTPException(
+            status_code=409,
+            detail={"error": "patch_not_live", "message": message},
+        )
+    return HTTPException(
+        status_code=422,
+        detail={"error": "patch_refused", "message": message},
+    )
+
+
+@self_repair_router.get(
+    "/self_repair/preference",
+    responses=common_responses(503, 500),
+    summary="Read the self-repair remote-action preference",
+)
+@route_tool(scoped_id="self_repair__get_preference")
+async def get_preference(request: Request) -> dict:
+    row = await _preference_storage(request).get(SELF_REPAIR_PREFERENCE_ID)
+    if row is None:
+        raise _not_bootstrapped(
+            "the self-repair preference row is missing; bootstrap should have "
+            "created it at startup. Check server logs."
+        )
+    return {"remote_action": row.remote_action}
+
+
+@self_repair_router.put(
+    "/self_repair/preference",
+    responses=common_responses(500),
+    summary="Replace the self-repair remote-action preference",
+)
+@route_tool(scoped_id="self_repair__put_preference")
+async def put_preference(request: Request, body: _PreferenceBody) -> dict:
+    storage = _preference_storage(request)
+    row = SelfRepairPreference(
+        id=SELF_REPAIR_PREFERENCE_ID, remote_action=body.remote_action
+    )
+    if await storage.get(SELF_REPAIR_PREFERENCE_ID) is None:
+        row = await storage.create(row)
+    else:
+        row = await storage.update(row)
+    return {"remote_action": row.remote_action}
+
+
+@self_repair_router.get(
+    "/self_repair/patches",
+    responses=common_responses(503, 500),
+    summary="List the patches applied to the installed code",
+)
+@route_tool(scoped_id="self_repair__list_patches")
+async def list_patches(request: Request) -> dict:
+    return {"patches": [r.model_dump(mode="json") for r in _patch_store(request).list()]}
+
+
+@self_repair_router.post(
+    "/self_repair/patches/{patch_id}/revert",
+    responses=common_responses(404, 409, 422, 503, 500),
+    summary="Revert an applied patch",
+)
+@route_tool(scoped_id="self_repair__revert_patch")
+async def revert_patch(request: Request, patch_id: str) -> dict:
+    try:
+        record = _patch_store(request).revert(patch_id)
+    except PatchRefused as exc:
+        raise _refusal_problem(exc) from exc
+    return {"patch": record.model_dump(mode="json")}
+
+
+@self_repair_router.get(
+    "/self_repair/status",
+    responses=common_responses(500),
+    summary="The installation summary and the last requested restart",
+)
+@route_tool(scoped_id="self_repair__status")
+async def status(request: Request) -> dict:
+    config = request.app.state.config
+    ticket = last_restart()
+    return {
+        "installation": installation_facts(config).model_dump(mode="json"),
+        "last_restart": (
+            {
+                "requested_at": ticket.requested_at,
+                "reason": ticket.reason,
+                "pid": ticket.pid,
+            }
+            if ticket is not None
+            else None
+        ),
+    }
+
+
+__all__ = ["self_repair_router"]

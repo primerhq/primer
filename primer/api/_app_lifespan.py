@@ -18,6 +18,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from primer.api._app_bootstrap import (
+    _bootstrap_self_repair,
     _bootstrap_web_fetch,
     _bootstrap_web_search,
 )
@@ -366,6 +367,21 @@ def _make_lifespan(config: AppConfig):
         logger.info("lifespan: web-search registry + service constructed")
         await _bootstrap_web_fetch(storage_provider)
         logger.info("bootstrap: web-fetch rows materialised")
+        # Self-repair (spec 5.5/5.9): the remote-action preference singleton
+        # and the patch store that holds the patches applied to the
+        # installed code, under <data dir>/self-repair/patches.
+        await _bootstrap_self_repair(storage_provider)
+        logger.info("bootstrap: self-repair preference materialised")
+        from pathlib import Path as _Path
+
+        import primer as _primer
+        from primer.diagnostics.installation import data_dir
+        from primer.diagnostics.patches import PatchStore
+
+        app.state.self_repair_patch_store = PatchStore(
+            _Path(_primer.__file__).parent,
+            data_dir(config) / "self-repair" / "patches",
+        )
         from primer.api.registries.web_fetch_registry import (
             WebFetchRegistry, default_web_fetch_factory,
         )

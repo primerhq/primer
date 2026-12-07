@@ -201,12 +201,40 @@ SECRETS_TOOLS = frozenset(
         "secrets__put_access",
     }
 )
+#: The five self-repair operations (spec 5.5/5.9, plan Task 6): all
+#: generated, none curated.
+SELF_REPAIR_OPS = frozenset(
+    {
+        ("get_preference_v1_self_repair_preference_get", "GET", "/v1/self_repair/preference"),
+        ("list_patches_v1_self_repair_patches_get", "GET", "/v1/self_repair/patches"),
+        ("put_preference_v1_self_repair_preference_put", "PUT", "/v1/self_repair/preference"),
+        ("revert_patch_v1_self_repair_patches__patch_id__revert_post", "POST", "/v1/self_repair/patches/{patch_id}/revert"),
+        ("status_v1_self_repair_status_get", "GET", "/v1/self_repair/status"),
+    }
+)
+#: The five added generated route tools of the self-repair routes.
+SELF_REPAIR_TOOL_IDS = frozenset(
+    {
+        "self_repair__get_preference",
+        "self_repair__list_patches",
+        "self_repair__put_preference",
+        "self_repair__revert_patch",
+        "self_repair__status",
+    }
+)
 
-# This stamp (the git-collections surface plus the secrets routes).
+# This stamp (the secrets surface plus the self-repair routes).
+IDENTITIES_390_SELF_REPAIR_SHA256 = "f72d0693a4c0e77cc8a7c0d097473f724554b53df4bcde261d933ed6120193a7"
+TOOLS_459_SHA256 = "f33c34331c778471c5285818edfe3f6c8a75837b3ea01cb9e9699260c7a14bd4"
+GENERATED_240_SHA256 = "ca629633116cc699408aaec929c3b970514a68598591d8cc19edb9ac63742fe8"
+# The curated pairs: the self-repair routes add no curated pair, so the
+# secrets stamp's value still holds.
+CURATED_PAIRS_134_SHA256 = "9469a123a9feb0ba6f12656c7a3ba06d0716624989d56b2c0933913fa682b326"
+# The secrets surface (the git-collections surface plus the secrets routes):
+# removing the self-repair delta reproduces it.
 IDENTITIES_385_SHA256 = "5418dd06989800e72990a15543181c088cd3b88675763f6bab61418dc4863089"
 TOOLS_454_SHA256 = "ce1194ae88f012a0dab756133daddf2bfeb47de1d60eadf5972d719c570c162b"
 GENERATED_235_SHA256 = "d30677c2a7907940f47c79349f765e58ec60ea5304395b0eb9f8a9f68d3548c0"
-CURATED_PAIRS_134_SHA256 = "9469a123a9feb0ba6f12656c7a3ba06d0716624989d56b2c0933913fa682b326"
 # The git-collections surface (the agent-memory-removed surface plus the two
 # git-collection routes, each curated by its system tool): removing the
 # secrets delta reproduces it.
@@ -263,18 +291,22 @@ def projection(built_app) -> tuple:
 @pytest.fixture(scope="module")
 def live_catalogue(built_app):
     # Build first so inventory enumerates this app's generated providers.
-    assert len(built_app.state.generated_route_toolsets.operations) == 235
+    assert len(built_app.state.generated_route_toolsets.operations) == 240
     return asyncio.run(inventory.build_builtin_catalogue())
 
 
 def test_operation_identity_is_frozen(projection) -> None:
     rows = list(projection)
-    assert len(rows) == 385
-    assert len({(row.operation_id, row.method, row.path) for row in rows}) == 385
+    assert len(rows) == 390
+    assert len({(row.operation_id, row.method, row.path) for row in rows}) == 390
     identities = [[row.operation_id, row.method, row.path] for row in rows]
-    assert _digest(identities) == IDENTITIES_385_SHA256
+    assert _digest(identities) == IDENTITIES_390_SELF_REPAIR_SHA256
+    # Removing the self-repair delta reproduces the secrets surface.
+    pre_self_repair = [item for item in identities if tuple(item) not in SELF_REPAIR_OPS]
+    assert len(pre_self_repair) == 385
+    assert _digest(pre_self_repair) == IDENTITIES_385_SHA256
     # Removing the secrets delta reproduces the git-collections surface.
-    pre_secrets = [item for item in identities if tuple(item) not in SECRETS_OPS]
+    pre_secrets = [item for item in pre_self_repair if tuple(item) not in SECRETS_OPS]
     assert len(pre_secrets) == 377
     assert _digest(pre_secrets) == IDENTITIES_377_SHA256
     # Removing the two git-collection operations too reproduces the
@@ -291,14 +323,19 @@ def test_operation_identity_is_frozen(projection) -> None:
 
 def test_the_stable_tool_id_set_is_frozen(manifest, live_catalogue) -> None:
     ids = [tool.scoped_id for tool in live_catalogue]
-    assert len(ids) == len(set(ids)) == 454
+    assert len(ids) == len(set(ids)) == 459
     assert all(item.count("__") == 1 for item in ids)
-    assert _digest(ids) == TOOLS_454_SHA256
+    assert _digest(ids) == TOOLS_459_SHA256
     assert SECRETS_TOOLS <= set(ids)
+    assert SELF_REPAIR_TOOL_IDS <= set(ids)
     assert {PARKED_TOOL, MODEL_SETTINGS_TOOL, SEARCH_TOOL} <= set(ids)
     assert not (set(ids) & (CONSOLE_TOOL_IDS | {READ_DOC_TOOL} | MEMORY_TOOL_IDS | HARNESS_TOOL_IDS))
+    # Removing the self-repair delta reproduces the secrets catalogue.
+    pre_self_repair = [item for item in ids if item not in SELF_REPAIR_TOOL_IDS]
+    assert len(pre_self_repair) == 454
+    assert _digest(pre_self_repair) == TOOLS_454_SHA256
     # Removing the secrets delta reproduces the git-collections catalogue.
-    pre_secrets = [item for item in ids if item not in SECRETS_TOOLS]
+    pre_secrets = [item for item in pre_self_repair if item not in SECRETS_TOOLS]
     assert len(pre_secrets) == 446
     assert _digest(pre_secrets) == TOOLS_446_SHA256
     # Removing the two git-collection tools too reproduces the
@@ -316,13 +353,17 @@ def test_the_stable_tool_id_set_is_frozen(manifest, live_catalogue) -> None:
 
 def test_the_generated_declared_ids_are_frozen(projection, built_app) -> None:
     generated = [row for row in projection if row.state == "generated"]
-    assert len(generated) == 235
+    assert len(generated) == 240
     ids = [row.tool_ids[0] for row in generated]
-    assert len(set(ids)) == 235
-    assert _digest(ids) == GENERATED_235_SHA256
+    assert len(set(ids)) == 240
+    assert _digest(ids) == GENERATED_240_SHA256
+    # Removing the self-repair delta reproduces the secrets generated set.
+    pre_self_repair = sorted(set(ids) - SELF_REPAIR_TOOL_IDS)
+    assert len(pre_self_repair) == 235
+    assert _digest(pre_self_repair) == GENERATED_235_SHA256
     # Removing the secrets delta reproduces the git-collections generated set
     # (the git routes are curated, so it is also the harness-free set).
-    pre_secrets = sorted(set(ids) - SECRETS_TOOLS)
+    pre_secrets = sorted(set(pre_self_repair) - SECRETS_TOOLS)
     assert len(pre_secrets) == 231
     assert _digest(pre_secrets) == GENERATED_231_SHA256
     # Re-adding the removed harness route tools reproduces the memory-removed
@@ -403,16 +444,16 @@ def test_the_manifest_baseline_is_frozen(manifest) -> None:
     # naming) and restamps it over the harness-free surface plus the two
     # git-collection routes and the secrets routes.
     assert manifest["reviewed_surface_revision"] == "agent-memory-removed-v1"
-    assert manifest["expected_operation_count"] == 385
-    assert manifest["expected_path_count"] == 260
+    assert manifest["expected_operation_count"] == 390
+    assert manifest["expected_path_count"] == 264
 
 
 def test_every_tool_has_exactly_one_reference_path(live_catalogue) -> None:
-    """Reference-path freeze: unique reference/tools/<toolset>/<tool> for all 454."""
+    """Reference-path freeze: unique reference/tools/<toolset>/<tool> for all 459."""
     paths = []
     for tool in live_catalogue:
         path = reference_path(tool.toolset_id, tool.bare_id)
         assert re.fullmatch(r"reference/tools/[^/]+/[^/]+", path)
         assert tool.scoped_id == f"{tool.toolset_id}__{tool.bare_id}"
         paths.append(path)
-    assert len(set(paths)) == 454
+    assert len(set(paths)) == 459
