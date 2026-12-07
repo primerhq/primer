@@ -14,6 +14,7 @@ import logging.handlers
 import pytest
 
 from primer.common.log import configure_logging
+from primer.observability.log_buffer import LogBuffer, SessionIdFilter
 
 
 @pytest.fixture(autouse=True)
@@ -52,14 +53,23 @@ class TestConfigureLogging:
     def test_default_invocation(self):
         configure_logging()
         root = logging.getLogger()
-        assert len(root.handlers) == 1
+        # The stream handler and the diagnostics ring buffer: the buffer is
+        # the second root handler, installed once (the self-repair read).
+        assert len(root.handlers) == 2
+        assert isinstance(root.handlers[0], logging.StreamHandler)
+        assert isinstance(root.handlers[1], LogBuffer)
         assert root.level == logging.INFO
 
     def test_idempotent_does_not_stack_handlers(self):
         configure_logging()
         configure_logging()
         configure_logging()
-        assert len(logging.getLogger().handlers) == 1
+        root = logging.getLogger()
+        assert len(root.handlers) == 2, "the handlers stay the stream handler and the buffer"
+        # The buffer is the process-wide singleton: reconfiguring must not
+        # stack a fresh SessionIdFilter on it per call.
+        buffer = root.handlers[1]
+        assert sum(1 for f in buffer.filters if isinstance(f, SessionIdFilter)) == 1
 
     def test_level_kwarg(self):
         configure_logging(level=logging.DEBUG)

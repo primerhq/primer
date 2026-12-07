@@ -381,7 +381,11 @@ def configure_logging(
     from primer.observability.log_buffer import SessionIdFilter, get_log_buffer
 
     buffer = get_log_buffer(maxlen=log_buffer_records)
-    buffer.addFilter(SessionIdFilter())
+    # The buffer is the process-wide singleton: stamping it with a fresh
+    # SessionIdFilter on every call would stack one per reconfiguration, so
+    # the stamp is added only when the buffer carries none yet.
+    if not any(isinstance(f, SessionIdFilter) for f in buffer.filters):
+        buffer.addFilter(SessionIdFilter())
     root.addHandler(buffer)
     for name in _SELF_HANDLED_LOGGERS:
         logger_ = logging.getLogger(name)
