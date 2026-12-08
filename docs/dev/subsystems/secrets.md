@@ -187,13 +187,18 @@ above), and the row's `secret_referrer` records that writer: a new or
 changed reference records the writing user, an unchanged reference keeps
 the recorded person, and a reference-less write records nobody
 (`secret_referrer_after_write` diffs the incoming reference map against
-the stored one). A build resolves the row's references as that recorded
+the stored one). That stamp runs on every write surface, the REST pre-write
+hooks and the tool doors, exactly where the write-time check runs, so a
+reference saved through a tool is stamped as its writer the same way.
+A build resolves the row's references as that recorded
 person (`referrer_identity`): the live user row is loaded fresh so the
 current role counts (an admin's rights hold, a user's `read` is checked as
 of now), and a referrer who is deleted or disabled fails the build closed
 with a `ConfigError` naming the secret, never the value. A row with no
 recorded referrer (a pre-stamp row) or one that references nothing keeps
-today's behaviour and resolves as nobody. The read shape complements the
+today's behaviour: a grantable row or a toolset resolves as nobody, and a
+workspace template keeps resolving as its owner or the person creating the
+workspace. The read shape complements the
 mask: a field whose whole value is exactly one reference is served as that
 text, unmasked (the reference is the identity, not the value); a literal
 or a mixed field keeps the mask, and an update that sends the served
