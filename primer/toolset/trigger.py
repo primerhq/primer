@@ -61,7 +61,7 @@ from primer.model.trigger import (
     TriggerKind,
 )
 from primer.model.yield_ import ToolContext, Yielded
-from primer.secret.references import check_secret_references
+from primer.secret.references import check_secret_references, secret_referrer_after_write
 from primer.toolset._describe import make_tool
 from primer.toolset._helpers import err as _err, ok as _ok
 from primer.toolset.internal import InternalToolsetProvider, ToolHandler
@@ -430,6 +430,8 @@ def _make_create_handler(
                 enabled=args.enabled,
                 owner=_caller(ctx),
                 person=person_for_tool(ctx),
+                # The referrer stamp (spec 5.4), the same diff the REST door runs: a reference entering the row records the saver.
+                secret_referrer=secret_referrer_after_write(args, None, person_for_tool(ctx).user_id),
                 deps=deps,
             )
         except TriggerSlugConflict as exc:
@@ -471,6 +473,7 @@ def _make_update_handler(
         try:
             # The channel a re-pointed config fires from must be readable by the saver (access P3, decision 5); a None config re-checks nothing.
             await require_channel_trigger_access(storage_provider, person_for_tool(ctx), args.config)
+            existing = await storage_provider.get_storage(Trigger).get(args.id)
             trigger = await update_trigger(
                 trigger_id=args.id,
                 name=args.name,
@@ -479,6 +482,9 @@ def _make_update_handler(
                 config=args.config,
                 owner=_caller(ctx),
                 person=person_for_tool(ctx),
+                # The referrer stamp (spec 5.4), the same diff the REST door runs against the stored row: a new or
+                # changed reference records the saver, an unchanged one (a config=None update writes none) keeps the recorded person.
+                secret_referrer=secret_referrer_after_write(args, existing, person_for_tool(ctx).user_id),
                 # From a session outside prime: refused as an unknown trigger when a subscription of it reaches outside (review of #874, B1).
                 reach=caller_scope(ctx),
                 deps=deps,

@@ -199,11 +199,18 @@ key of its own.
   semantics. `redact_exception_message` also scrubs the
   `__cause__`/`__context__` chain (bounded, cycle-safe).
 - The workspace re-attach (`WorkspaceRegistry.get_workspace`) resolves the
-  template env secrets as the workspace's owner (the row's first
-  `access.owners`; a row without owners keeps the no-identity behaviour,
-  public and env secrets only). A non-public secret the owner no longer
-  holds read on fails the attach with a `ConfigError` that names the
-  secret, never the value (fix round 1, I-2).
+  two env halves separately, as the create path does: the template snapshot's
+  references as the template's recorded referrer (the LIVE user row of its
+  `secret_referrer`; a disabled or deleted referrer fails the attach closed,
+  naming the secret and the reason), and the row's own `overrides.env`
+  references as the workspace row's referrer (the person
+  `new_workspace_row` recorded when the overrides named a secret), each
+  falling back to the workspace's owner (the row's first `access.owners`; a
+  row without owners keeps the no-identity behaviour, public and env secrets
+  only). A non-public secret the person no longer holds read on fails the
+  attach with a `ConfigError` that names the secret, never the value (fix
+  round 1, I-2; the merged-copy resolution as the template's referrer was
+  review T2 finding 2).
 - The store provider answers `None` for a name it may not show and moves
   `last_used_at` on each successful store resolution.
 

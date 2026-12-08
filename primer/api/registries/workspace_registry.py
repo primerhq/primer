@@ -313,33 +313,41 @@ class WorkspaceRegistry(BusInvalidated):
         template = row.template_snapshot
         if template is None:
             template = await self._backfill_template_snapshot(row)
-        if template is not None and row.overrides is not None and row.overrides.env:
-            # A local re-attach rebuilds the env from the template it is given: carry the workspace's own env overrides, merged as create
-            # merged them (review W54), or they are gone after a restart and in every worker. A container or a pod keeps its env itself.
-            template = template.model_copy(update={"env": {**template.env, **row.overrides.env}})
-        # Spec 2.4: a template env value may be ${secret:NAME}; the snapshot
-        # holds the placeholder, so the re-attach resolves it again. It
-        # resolves as the template's recorded referrer (spec 5.3) when one is
-        # set - a disabled or deleted referrer fails closed above, naming the
-        # secret and the reason - else as the workspace's owner (the principal
-        # that created it, fix round 1 I-2): a non-public secret the owner no
-        # longer holds read on fails closed, naming the secret.
+        owner_id = row.access.owners[0] if row.access.owners else None
+        fallback = Person(owner_id, "user") if owner_id else None
         if template is not None:
-            owner_id = row.access.owners[0] if row.access.owners else None
-            referrer = await referrer_identity(template, self._sp, site="workspace env")
+            # Spec 2.4: a template or override env value may be ${secret:NAME}; the snapshot and the
+            # overrides keep the placeholder, so the re-attach resolves them again - the two halves
+            # separately, as create did (materialise): the template's references as the template's
+            # recorded referrer (spec 5.3, live - a disabled or deleted referrer fails closed here,
+            # naming the secret and the reason), else as the workspace's owner (the principal that
+            # created it, fix round 1 I-2); the overrides' references as the workspace row's own
+            # referrer (the person new_workspace_row recorded when the overrides named a secret),
+            # else the owner. A non-public secret the person no longer holds read on fails closed,
+            # naming the secret.
             try:
                 template = await resolve_row(
                     template,
                     self._secret_provider,
-                    identity=referrer or (Person(owner_id, "user") if owner_id else None),
-                    site="workspace env",
+                    identity=await referrer_identity(template, self._sp, site="workspace template") or fallback,
+                    site="workspace template",
                 )
+                if row.overrides is not None and row.overrides.env:
+                    overrides = await resolve_row(
+                        row.overrides,
+                        self._secret_provider,
+                        identity=await referrer_identity(row, self._sp, site="workspace overrides") or fallback,
+                        site="workspace overrides",
+                    )
+                    # Carry the workspace's own env overrides, merged as create merged them (review
+                    # W54), or they are gone after a restart and in every worker. A container or a
+                    # pod keeps its env itself.
+                    template = template.model_copy(update={"env": {**template.env, **overrides.env}})
             except ConfigError as exc:
-                # Fail closed with a status that names the secret (never the
-                # value): re-share the secret with the owner or edit the
-                # template. A legacy row with no recorded owner has no one to
-                # re-share with, so the status says so instead of presuming
-                # an owner (fix round 2, M-R2).
+                # Fail closed with a status that names the secret (never the value): re-share the
+                # secret with the owner or edit the template or the overrides. A legacy row with no
+                # recorded owner has no one to re-share with, so the status says so instead of
+                # presuming an owner (fix round 2, M-R2).
                 if owner_id is None:
                     detail = (
                         "workspace env: the workspace has no recorded owner, "
@@ -349,7 +357,7 @@ class WorkspaceRegistry(BusInvalidated):
                     detail = (
                         "workspace env: the workspace owner may no longer use a "
                         "secret its environment names; re-share it with the owner "
-                        f"or remove it from the template ({exc.message})"
+                        f"or remove it from the template or the overrides ({exc.message})"
                     )
                 raise ConfigError(detail) from exc
         ws = await backend.get(workspace_id, template=template)
