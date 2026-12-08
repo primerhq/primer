@@ -184,14 +184,15 @@ async def test_primer_conducts_through_runbook_sessions(
     # ----- The scripts. ONE model for every role; FIRST-MATCH-WINS ------
     # Primer is not directly granted create_workspace_session, so the
     # operator reaches it through the meta-tool, as it reaches everything.
+    # Post-tool answers key on the preceding tool call id alone (the
+    # soft-compaction note may sit as the last user message); first-call
+    # rules keep the steer match.
     registry.register(op_model, [
         # Operator, turn 3: both sessions were launched; conclude.
-        _AfterTool("c_run_create", when_last_user_contains=op_instr,
-                   emit_text=f"done {marker} - planned and run through sessions seeded with the runbooks"),
+        _AfterTool("c_run_create", emit_text=f"done {marker} - planned and run through sessions seeded with the runbooks"),
         # Operator, turn 2: the planning session was created; launch the
         # executing one.
-        _AfterTool("c_plan_create", when_last_user_contains=op_instr,
-                   emit_tool="system__call_tool",
+        _AfterTool("c_plan_create", emit_tool="system__call_tool",
                    emit_args={
                        "toolset_id": "workspaces",
                        "tool_name": "create_workspace_session",
@@ -223,7 +224,7 @@ async def test_primer_conducts_through_runbook_sessions(
              },
              emit_tool_call_id="c_plan_create"),
         # Planning child, turn 2: grounded; emit the plan as the final answer.
-        Rule(when_last_user_contains=plan_brief, when_tool_result=True, emit_text=plan_text),
+        _AfterTool("c_plan_ground", emit_text=plan_text),
         # Planning child, turn 1: ground in the system collection first,
         # through the unified search reached via the meta-tool.
         Rule(when_last_user_contains=plan_brief, when_tool_result=False,
@@ -232,7 +233,7 @@ async def test_primer_conducts_through_runbook_sessions(
                         "arguments": {"collection": "system", "query": "agents digest"}},
              emit_tool_call_id="c_plan_ground"),
         # Executing child, turn 2: its nested call returned; report.
-        Rule(when_last_user_contains=run_brief, when_tool_result=True, emit_text=ran_text),
+        _AfterTool("c_run_exec", emit_text=ran_text),
         # Executing child, turn 1: reach the capability through the
         # meta-tool (the seeded primer is not directly granted the unified
         # search), so the transcript must carry a mode_used from a call

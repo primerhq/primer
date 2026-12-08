@@ -209,10 +209,12 @@ async def test_primer_delegates_construction_and_invokes_the_result(
     # ----- The scripts. One model for the seeded primer's roles; -------
     # FIRST-MATCH-WINS. Primer is not directly granted create_workspace
     # _session or the unified search, so every leg runs through the
-    # meta-tool, as the core kit dictates.
+    # meta-tool, as the core kit dictates. Post-tool answers key on the
+    # preceding tool call id alone (the soft-compaction note may sit as
+    # the last user message); first-call rules keep the steer match.
     registry.register(op_model, [
         # Operator, steer 2 turn 2: the new agent has answered.
-        _AfterTool("c_invoke", when_last_user_contains=steer2, emit_text=f"done {marker}"),
+        _AfterTool("c_invoke", emit_text=f"done {marker}"),
         # Operator, steer 2 turn 1: invoke what the build made.
         Rule(when_last_user_contains=steer2,
              emit_tool="system__call_tool",
@@ -220,12 +222,10 @@ async def test_primer_delegates_construction_and_invokes_the_result(
                         "arguments": {"agent_id": new_agent_id, "prompt": "weather?"}},
              emit_tool_call_id="c_invoke"),
         # Operator, turn 3: the build session was created; close the turn.
-        _AfterTool("c_build_session", when_last_user_contains=op_instr,
-                   emit_text=f"build session launched for {built}"),
+        _AfterTool("c_build_session", emit_text=f"build session launched for {built}"),
         # Operator, turn 2: the index consult came back; delegate the
         # construction to the build-platform-objects runbook.
-        _AfterTool("c_grep", when_last_user_contains=op_instr,
-                   emit_tool="system__call_tool",
+        _AfterTool("c_grep", emit_tool="system__call_tool",
                    emit_args={
                        "toolset_id": "workspaces",
                        "tool_name": "create_workspace_session",
@@ -248,7 +248,7 @@ async def test_primer_delegates_construction_and_invokes_the_result(
              emit_tool_call_id="c_grep"),
         # Build child, turn 2: its create_agent was approved and ran;
         # report what was built.
-        Rule(when_last_user_contains=build_brief, when_tool_result=True, emit_text=built),
+        _AfterTool("c_build", emit_text=built),
         # Build child, turn 1: construct through the meta-tool. The inner
         # crud__create_agent carries the shipped approval policy, so this
         # call parks the BUILD session for approval.
