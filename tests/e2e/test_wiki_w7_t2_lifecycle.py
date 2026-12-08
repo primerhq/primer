@@ -56,26 +56,32 @@ class PromptAnswerRule(Rule):
 
 
 class ActionRule(Rule):
-    """Issue one operation; derive the final answer only from its real result."""
+    """Issue one operation; derive the final answer only from its real result.
+
+    The steer match covers the first leg only. The post-tool leg keys on the
+    preceding tool call id alone: near the soft-compaction trigger the
+    runtime's note sits as the last user message, and each operation runs in
+    its own session, so the call id is unique in the transcript.
+    """
 
     def __init__(self, label: str, scoped: str, arguments: dict):
         super().__init__(when_last_user_contains=label)
         self.label, self.scoped, self.arguments = label, scoped, arguments
 
     def matches(self, request: dict) -> bool:
-        if not super().matches(request):
-            return False
-        results = [m for m in request.get("messages", []) if m.get("role") == "tool" and m.get("tool_call_id") == self.label]
-        if results:
-            result = json.loads(results[-1]["content"])
+        last = next((m for m in reversed(request.get("messages", [])) if m.get("role") == "tool"), {})
+        if last.get("tool_call_id") == self.label:
+            result = json.loads(last["content"])
             assert isinstance(result, dict) and "error" not in result, result
             assert not ("type" in result and "message" in result), result
             self.emit_tool, self.emit_args = None, {}
             self.emit_text = "RESULT:" + json.dumps(result, ensure_ascii=False, sort_keys=True)
-        else:
-            self.emit_text, self.emit_tool = None, "system__call_tool"
-            self.emit_args = {"tool": self.scoped, "arguments": self.arguments}
-            self.emit_tool_call_id = self.label
+            return True
+        if not super().matches(request):
+            return False
+        self.emit_text, self.emit_tool = None, "system__call_tool"
+        self.emit_args = {"tool": self.scoped, "arguments": self.arguments}
+        self.emit_tool_call_id = self.label
         return True
 
 
