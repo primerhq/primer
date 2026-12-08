@@ -78,6 +78,11 @@ def _code() -> str:
     parts = [
         transpile(UI / "components" / "shared" / "form-field.jsx"),
         transpile(UI / "components" / "shared" / "platform-kit.jsx"),
+        # The real shared secret-or-value control: the OAuth client secret field is
+        # an SR_SecretValue (secret references, Task 5), and its value input keeps
+        # the field testid with an event-based onChange, so type_into drives it as
+        # before. The picker stays closed (the stubbed useResource never fetches).
+        transpile(UI / "components" / "shared" / "secret-ref.jsx"),
         transpile(UI / "components" / "toolsets" / "mcp-auth.jsx"),
         transpile(UI / "components" / "toolsets.jsx"),
     ]

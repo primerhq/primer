@@ -8,6 +8,8 @@ invalidation caller) it scans every row.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 import pytest
 from pydantic import SecretStr
 
@@ -24,7 +26,12 @@ from primer.model.provider import (
     ToolsetProviderType,
     TransportType,
 )
-from primer.model.workspace import WorkspaceTemplate
+from primer.model.workspace import (
+    Workspace,
+    WorkspaceRuntimeMeta,
+    WorkspaceTemplate,
+    WorkspaceTemplateOverrides,
+)
 from primer.secret.usage import rows_referencing
 
 
@@ -61,6 +68,31 @@ async def _add_template(sp, row_id: str, env: dict, access: Access) -> None:
             provider_id="wp-1",
             description="t",
             env={k: SecretStr(v) for k, v in env.items()},
+            access=access,
+        )
+    )
+
+
+async def _add_workspace(sp, row_id: str, env: dict, access: Access, snapshot_env: dict | None = None) -> None:
+    # The runtime token is a live credential on the row on purpose: the scan must
+    # not count it (it is a connection coordinate, not a spec section 2 field).
+    snapshot = None
+    if snapshot_env is not None:
+        snapshot = WorkspaceTemplate(
+            id="wt-1",
+            provider_id="wp-1",
+            description="t",
+            env={k: SecretStr(v) for k, v in snapshot_env.items()},
+        )
+    await sp.get_storage(Workspace).create(
+        Workspace(
+            id=row_id,
+            template_id="wt-1",
+            provider_id="wp-1",
+            template_snapshot=snapshot,
+            overrides=WorkspaceTemplateOverrides(env={k: SecretStr(v) for k, v in env.items()}),
+            created_at=datetime.now(timezone.utc),
+            runtime_meta=WorkspaceRuntimeMeta(url="ws://127.0.0.1:5959", token=SecretStr("${secret:RT_TOKEN}")),
             access=access,
         )
     )
@@ -141,3 +173,38 @@ async def test_a_restricted_person_sees_nothing(fake_storage_provider) -> None:
     restricted = Person(None, "restricted")
     usages = await rows_referencing("RESTRICTED_KEY", storage_provider=sp, person=restricted)
     assert usages == []
+
+
+@pytest.mark.asyncio
+async def test_a_workspace_override_env_reference_is_named_with_its_env_key(fake_storage_provider) -> None:
+    sp = fake_storage_provider
+    await _add_workspace(sp, "ws-1", {"API_KEY": "${secret:WS_KEY}"}, Access(owners=["u1"]))
+    usages = await rows_referencing("WS_KEY", storage_provider=sp, person=None)
+    assert [(u.kind, u.id, u.field) for u in usages] == [("workspaces", "ws-1", "env.API_KEY")]
+    # The runtime token carries a placeholder on purpose: it is not a spec section 2
+    # credential field, so it is never counted.
+    assert await rows_referencing("RT_TOKEN", storage_provider=sp, person=None) == []
+
+
+@pytest.mark.asyncio
+async def test_a_workspace_override_reference_is_scoped_by_workspace_visibility(fake_storage_provider) -> None:
+    sp = fake_storage_provider
+    await _add_workspace(sp, "ws-own", {"API_KEY": "${secret:WS_VIS}"}, Access(owners=["u1"]))
+    await _add_workspace(sp, "ws-other", {"API_KEY": "${secret:WS_VIS}"}, Access(owners=["u2"]))
+    usages = await rows_referencing("WS_VIS", storage_provider=sp, person=Person("u1", "user"))
+    assert [(u.kind, u.id) for u in usages] == [("workspaces", "ws-own")]
+    usages = await rows_referencing("WS_VIS", storage_provider=sp, person=Person("u2", "user"))
+    assert [(u.kind, u.id) for u in usages] == [("workspaces", "ws-other")]
+    # The invalidation caller (person=None) sees both.
+    usages = await rows_referencing("WS_VIS", storage_provider=sp, person=None)
+    assert sorted(u.id for u in usages) == ["ws-other", "ws-own"]
+
+
+@pytest.mark.asyncio
+async def test_a_workspace_template_snapshot_is_not_walked_by_the_workspaces_kind(fake_storage_provider) -> None:
+    sp = fake_storage_provider
+    # The reference lives only in the embedded template snapshot: the template half is
+    # the workspace_templates kind's (the template row), so the workspaces kind must not
+    # count the snapshot's copy.
+    await _add_workspace(sp, "ws-snap", {}, Access(owners=["u1"]), snapshot_env={"T": "${secret:SNAP_KEY}"})
+    assert await rows_referencing("SNAP_KEY", storage_provider=sp, person=None) == []
