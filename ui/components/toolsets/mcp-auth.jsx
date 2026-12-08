@@ -200,6 +200,7 @@ function TS_McpAuthSection({ form, onChange, errors, locked, isMobile }) {
                 <window.SR_SecretValue
                   testid="ts-oauth-client-secret"
                   ariaLabel="Client secret"
+                  required={isClientCredentials}
                   value={form.clientSecret}
                   disabled={!!locked}
                   onChange={function (next) { change({ clientSecret: next }); }}

@@ -131,6 +131,7 @@ function PC_Field({ field, value, onChange, disabled, error }) {
       <window.SR_SecretValue
         testid={"pc-field:" + field.key}
         ariaLabel={field.label}
+        required={field.required}
         value={value || ""}
         onChange={onChange}
         disabled={disabled}
@@ -740,6 +741,7 @@ function PC_ProviderForm({
         // person may use (secret references, Task 5).
         control = (
           <window.SR_SecretValue testid={testid} ariaLabel={f.label}
+            aria-required={f.required ? "true" : undefined}
             value={v == null ? "" : String(v)} onChange={set}
             placeholder={f.placeholder || undefined}
             error={refusalFor(scope, f.key)} />

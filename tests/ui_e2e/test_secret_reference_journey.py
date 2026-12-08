@@ -84,11 +84,15 @@ def test_the_picker_writes_the_reference_and_the_secrets_page_lists_the_row(
         expect(field.get_by_test_id("pc-field:api_key")).to_have_count(0)
 
         field.get_by_test_id("provider-form-save").click()
+        # Wait for the close: the form closes only once the save has landed
+        # (a refused save keeps it open with the refusal under the field), so
+        # this is the wait for the save, and the GET below must not race the
+        # POST (it 404s against the not-yet-committed id).
+        expect(field).to_be_hidden(timeout=10_000)
         with httpx.Client(base_url=base_url, timeout=30.0) as c:
             r = c.get(f"/v1/web_search_providers/{provider_id}")
             assert r.status_code == 200, r.text
             assert r.json()["config"]["api_key"] == f"${{secret:{name}}}"
-        expect(field).to_be_hidden(timeout=10_000)  # the register form closes once the save lands
         close = page.get_by_test_id("nv-overlay-close")
         expect(close).to_have_count(1, timeout=10_000)  # the catalog overlay under the form is still open
         close.click()

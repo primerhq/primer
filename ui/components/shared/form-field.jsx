@@ -8,13 +8,14 @@
 // The first native control among the row's direct children (input, select, textarea) gets an id (its own when it has one) that the label points at, and an error is tied to it
 // (aria-invalid, aria-describedby, role="alert"), and so is a `help` line (a muted sentence under the control: aria-describedby, before the error). `className`, `labelClassName`
 // and `hintClassName` let a surface with its own look (the console overlays' nv-field) keep it. A row whose control is a custom component or sits inside a wrapper cannot be labelled by id: the row becomes a group named by its
-// label instead (found is false).
+// label instead (found is false). The one exception is a credential field's SR_SecretValue (shared/secret-ref.jsx), which is wired like a native control: it forwards the id to its own input (so the label names that input and the
+// input keeps aria-required/aria-invalid/aria-describedby), and its chip state names its own group by the row's label (labelledBy).
 function FF_fieldControls(children, ids, hasErr, hasHelp) {
   var kids = React.Children.toArray(children);
   var firstIndex = -1;
   for (var i = 0; i < kids.length; i++) {
     var t = React.isValidElement(kids[i]) ? kids[i].type : null;
-    if (t === "input" || t === "select" || t === "textarea") { firstIndex = i; break; }
+    if (t === "input" || t === "select" || t === "textarea" || t === window.SR_SecretValue) { firstIndex = i; break; }
   }
   if (firstIndex < 0) return { children: kids, found: false, controlId: null };
   var control = kids[firstIndex];
@@ -23,6 +24,7 @@ function FF_fieldControls(children, ids, hasErr, hasHelp) {
   if (hasErr) extra["aria-invalid"] = "true";
   var describedBy = [control.props["aria-describedby"], hasHelp ? ids.help : null, hasErr ? ids.err : null].filter(Boolean).join(" ");
   if (describedBy) extra["aria-describedby"] = describedBy;
+  if (control.type === window.SR_SecretValue) extra["labelledBy"] = ids.label;
   kids[firstIndex] = React.cloneElement(control, extra);
   return { children: kids, found: true, controlId: controlId };
 }

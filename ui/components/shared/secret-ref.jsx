@@ -94,6 +94,20 @@ function SR_SecretValue(props) {
   var name = SR_refName(value);
   var [open, setOpen] = React.useState(false);
 
+  // The row's label names the input by id (FormField's wiring); the input's
+  // own aria-label would shadow that name (name computation prefers
+  // aria-label) and drop the label's wording - the amber "required" word
+  // included - from assistive tech. A standalone field (no id, no label to
+  // point at) keeps its aria-label. aria-* and required are the row's to
+  // give (FormField ties the error and help lines to the input) and pass
+  // through to the control, whatever state draws it.
+  var labelled = !!inputId;
+  var inputAria = {
+    "aria-required": props["aria-required"],
+    "aria-invalid": props["aria-invalid"],
+    "aria-describedby": props["aria-describedby"],
+  };
+
   var pick = function (picked) {
     onChange(SR_refText(picked));
     setOpen(false);
@@ -110,13 +124,14 @@ function SR_SecretValue(props) {
         className="input mono"
         id={inputId}
         data-testid={testid}
-        aria-label={ariaLabel}
+        aria-label={labelled ? undefined : ariaLabel}
         value={value == null ? "" : String(value)}
         disabled={disabled}
         rows={props.rows || 3}
         placeholder={props.placeholder}
         onChange={function (e) { onChange(e.target.value); }}
         style={{ width: "100%" }}
+        {...inputAria}
       />
     );
   } else {
@@ -125,14 +140,16 @@ function SR_SecretValue(props) {
         className="input mono"
         id={inputId}
         data-testid={testid}
-        aria-label={ariaLabel}
+        aria-label={labelled ? undefined : ariaLabel}
         type={props.type || "password"}
         value={value == null ? "" : String(value)}
         disabled={disabled}
         placeholder={props.placeholder}
         autoComplete="off"
+        required={props.required}
         onChange={function (e) { onChange(e.target.value); }}
         style={{ width: "100%" }}
+        {...inputAria}
       />
     );
   }
@@ -165,8 +182,16 @@ function SR_SecretValue(props) {
     );
   }
 
+  // While the chip is up the value input is unmounted, so the field's
+  // accessible name moves to the chip's own group, named by the row's
+  // label (FormField hands over its label id as labelledBy).
   return (
-    <div className="sr-secret-value" data-testid={testid + "-root"}>
+    <div
+      className="sr-secret-value"
+      data-testid={testid + "-root"}
+      role={name && props.labelledBy ? "group" : undefined}
+      aria-labelledby={name && props.labelledBy ? props.labelledBy : undefined}
+    >
       {body}
       {open ? (
         <SR_SecretPicker secrets={secrets} testid={testid} onPick={pick} onDone={function () { setOpen(false); }} />
