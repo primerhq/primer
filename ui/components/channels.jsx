@@ -435,6 +435,7 @@ function NewChannelProviderModal({ onClose, onCreated, pushToast, existing, fram
                 <window.SR_SecretValue
                   testid={"ch-field-" + f.key}
                   ariaLabel={f.label}
+                  aria-required={f.required ? "true" : undefined}
                   value={values[f.key] ?? ""}
                   disabled={!!cleared[f.key]}
                   placeholder={isEdit ? "Leave blank to keep the stored secret" : f.placeholder}
