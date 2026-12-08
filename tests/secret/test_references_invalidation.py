@@ -2,10 +2,12 @@
 
 On a secret update, delete, access change (and rename: the old and the new name) the cached builds of
 every row whose credential field names the secret are dropped, so the next build resolves again and
-fails closed when the secret is gone or no longer usable (Review Focus 1). A referrer user who is
+fails closed when the secret is gone or no longer usable (Review Focus 1). The channel-provider and
+artifact-storage kinds drop through their own registries the same way. A referrer user who is
 disabled, deleted or demoted drops the builds that recorded them as ``secret_referrer`` (spec 5.3's
-fail-closed must not wait for a cache to expire). A renamed secret leaves its references to the old
-name failing closed with the old name in the message (Review Focus 5).
+fail-closed must not wait for a cache to expire), including a user delete that fails after the
+disable write. A renamed secret leaves its references to the old name failing closed with the old
+name in the message (Review Focus 5).
 """
 
 from __future__ import annotations
@@ -20,17 +22,34 @@ from pydantic import SecretStr
 from primer.access.person import Person
 from primer.api.deps import require_admin
 from primer.api.errors import register_error_handlers
+from primer.api.registries.artifact_storage_registry import ArtifactStorageRegistry
+from primer.api.registries.channel_registry import ChannelRegistry
 from primer.api.registries.provider_registry import ProviderRegistry
 from primer.api.registries.web_fetch_registry import WebFetchRegistry
 from primer.api.registries.web_search_registry import WebSearchRegistry
 from primer.api.registries.workspace_registry import WorkspaceRegistry
 from primer.api.routers.admin_users import admin_users_router
 from primer.api.routers.secrets import make_secret_access_router, make_secret_router
+from primer.channel.factory import clear_factories_for_tests, register_adapter_factory
+from primer.channel.inbox import ChannelInbox
+from primer.channel.null_adapter import NullChannelAdapter
 from primer.common.secret_box import SecretBox
+from primer.int.coordinator import InvalidationTopic
 from primer.model.access import Access
+from primer.model.channel import (
+    Channel,
+    ChannelProvider,
+    ChannelProviderType,
+    SlackChannelProviderConfig,
+)
 from primer.model.except_ import ConfigError
 from primer.model.principal import Principal, PrincipalRef
 from primer.model.provider import Toolset
+from primer.model.providers.artifact import (
+    ArtifactStorageProvider,
+    ArtifactStorageProviderType,
+    S3ArtifactConfig,
+)
 from primer.model.providers.toolset import (
     HttpConfig,
     McpConfig,
@@ -118,6 +137,36 @@ async def _seed(sp) -> None:
              "secret_referrer": "u1", "access": Access(owners=["u1"])}
         )
     )
+    # The channel CREDENTIALS live on the provider row (the room row carries no secret fields):
+    # the signing secret is the one token field with no platform-shape rule, so a whole reference
+    # there passes the model and is judged only on its resolved value at build.
+    await sp.get_storage(ChannelProvider).create(
+        ChannelProvider(
+            id="cp1",
+            provider=ChannelProviderType.SLACK,
+            config=SlackChannelProviderConfig(
+                app_token=SecretStr("xapp-planted-dummy"),
+                bot_token=SecretStr("xoxb-planted-dummy"),
+                signing_secret=SecretStr(MINE_REF),
+            ),
+            secret_referrer="u1",
+            access=Access(owners=["u1"]),
+        )
+    )
+    await sp.get_storage(Channel).create(
+        Channel(
+            id="ch1", provider_id="cp1", provider=ChannelProviderType.SLACK,
+            external_id="C1", access=Access(owners=["u1"]),
+        )
+    )
+    await sp.get_storage(ArtifactStorageProvider).create(
+        ArtifactStorageProvider(
+            id="as1",
+            provider=ArtifactStorageProviderType.S3,
+            config=S3ArtifactConfig(bucket="planted-bucket", secret_key=SecretStr(MINE_REF)),
+            secret_referrer="u1",
+        )
+    )
 
 
 async def _secret_id(sp) -> str:
@@ -183,6 +232,25 @@ def _web_fetch_registry(sp, captured: list) -> WebFetchRegistry:
     )
 
 
+def _artifact_registry(sp, captured: list) -> ArtifactStorageRegistry:
+    class _StubStore:
+        def __init__(self, row) -> None:
+            self._row = row
+
+        async def initialize(self) -> None:
+            return None
+
+        async def aclose(self) -> None:
+            return None
+
+    return ArtifactStorageRegistry(
+        storage=sp.get_storage(ArtifactStorageProvider),
+        storage_provider=sp,
+        factory=lambda row, sp2: (captured.append(row), _StubStore(row))[1],
+        secret_provider=StoreSecretProvider(sp, BOX),
+    )
+
+
 @pytest.fixture
 async def client() -> httpx.AsyncClient:
     sp = _FakeStorageProvider()
@@ -191,10 +259,19 @@ async def client() -> httpx.AsyncClient:
     ws_captured: list = []
     wsp_captured: list = []
     wfp_captured: list = []
+    art_captured: list = []
     provider_registry = _toolset_registry(sp, ts_captured)
     workspace_registry = _ws_registry(sp, ws_captured)
     web_search_registry = _web_search_registry(sp, wsp_captured)
     web_fetch_registry = _web_fetch_registry(sp, wfp_captured)
+    channel_registry = ChannelRegistry(
+        channel_storage=sp.get_storage(Channel),
+        channel_provider_storage=sp.get_storage(ChannelProvider),
+        inbox=ChannelInbox(event_bus=None),
+        storage_provider=sp,
+        secret_provider=StoreSecretProvider(sp, BOX),
+    )
+    artifact_storage_registry = _artifact_registry(sp, art_captured)
 
     app = FastAPI()
     register_error_handlers(app)
@@ -203,6 +280,8 @@ async def client() -> httpx.AsyncClient:
     app.state.workspace_registry = workspace_registry
     app.state.web_search_registry = web_search_registry
     app.state.web_fetch_registry = web_fetch_registry
+    app.state.channel_registry = channel_registry
+    app.state.artifact_storage_registry = artifact_storage_registry
     app.state.secret_box = BOX
     app.state.secret_provider = StoreSecretProvider(sp, BOX)
 
@@ -232,6 +311,9 @@ async def client() -> httpx.AsyncClient:
         c.workspace_registry = workspace_registry
         c.web_search_registry = web_search_registry
         c.web_fetch_registry = web_fetch_registry
+        c.channel_registry = channel_registry
+        c.artifact_storage_registry = artifact_storage_registry
+        c.art_captured = art_captured
         yield c
 
 
@@ -350,6 +432,81 @@ class TestASecretChangeDropsTheCachedBuilds:
 
 
 # ===========================================================================
+# The channel and artifact-storage kinds drop through their own registries
+# ===========================================================================
+
+
+class TestTheChannelAndArtifactKindsDropToo:
+    @pytest.mark.asyncio
+    async def test_a_channel_provider_rotation_refreshes_its_adapter(self, client) -> None:
+        # The room row carries no secret fields, so the reference lives on the provider row's
+        # signing secret; the drop branch for the channel PROVIDER kind must fire. (The branch for
+        # the channel kind itself is defensive: a Channel row has no SecretStr field the scan
+        # could match, so no row of that kind can ever reference a secret.)
+        built: list = []
+
+        async def _factory(provider_row, channel_row, inbox, **_kw):
+            built.append(provider_row)
+            adapter = NullChannelAdapter()
+            await adapter.initialize()
+            return adapter
+
+        # The import chain of this test has already registered the real slack adapter (the
+        # extras install), and the registry refuses to overwrite a different factory, so clear
+        # first and register the recording one, the way the channel registry tests do.
+        clear_factories_for_tests()
+        register_adapter_factory(ChannelProviderType.SLACK, _factory)
+        calls: list = []
+        original_changed = client.channel_registry.changed
+
+        async def _recording_changed(topic, key):
+            calls.append((topic, key))
+            await original_changed(topic, key)
+
+        client.channel_registry.changed = _recording_changed  # instance shadow, like a spy
+        try:
+            sid = await _secret_id(client.sp)
+            adapter1 = await client.channel_registry.get_adapter("ch1")
+            assert built[0].config.signing_secret.get_secret_value() == V1
+            assert adapter1 is await client.channel_registry.get_adapter("ch1")  # cached
+
+            resp = await client.put(f"/v1/secrets/{sid}", headers=_as("u1"), json=_secret_body(sid))
+            assert resp.status_code == 200, resp.text
+
+            # The drop must notify through the same call the channel write cascade makes; the
+            # bus-bound install's wake handler then reconciles, and the stored placeholder row
+            # differs from the cached resolved one, so the stale adapter is evicted. The inline
+            # reconcile below is that handler's own work, run where the test can observe it.
+            assert (InvalidationTopic.CHANNEL_PROVIDER, "cp1") in calls
+            await client.channel_registry.reconcile()
+
+            adapter2 = await client.channel_registry.get_adapter("ch1")
+            assert adapter2 is not adapter1
+            assert built[-1].config.signing_secret.get_secret_value() == V2
+        finally:
+            clear_factories_for_tests()
+
+    @pytest.mark.asyncio
+    async def test_an_artifact_storage_rotation_refreshes_its_store(self, client) -> None:
+        sid = await _secret_id(client.sp)
+        store1 = await client.artifact_storage_registry.get_provider("as1")
+        try:
+            assert client.art_captured[0].config.secret_key.get_secret_value() == V1
+        finally:
+            await client.artifact_storage_registry.release_provider(store1)
+
+        resp = await client.put(f"/v1/secrets/{sid}", headers=_as("u1"), json=_secret_body(sid))
+        assert resp.status_code == 200, resp.text
+
+        store2 = await client.artifact_storage_registry.get_provider("as1")
+        try:
+            # The drop evicted the cached store, so this access rebuilt against the rotated value.
+            assert client.art_captured[-1].config.secret_key.get_secret_value() == V2
+        finally:
+            await client.artifact_storage_registry.release_provider(store2)
+
+
+# ===========================================================================
 # A referrer change drops the builds that recorded them (spec 5.3, live lookup)
 # ===========================================================================
 
@@ -395,6 +552,32 @@ class TestAReferrerChangeDropsTheCachedBuilds:
         with pytest.raises(ConfigError) as exc:
             await client.provider_registry.get_toolset("ts1")
         assert "MINE_KEY" in str(exc.value)
+
+    @pytest.mark.asyncio
+    async def test_a_delete_that_fails_after_the_disable_write_still_fails_closed(
+        self, client, monkeypatch,
+    ) -> None:
+        # A partial delete leaves the account disabled with the row still present (the route's
+        # documented mid-sequence failure). The disable itself is a rights change, so the builds
+        # that recorded the user must fail closed then, not wait for the retry or a cache expiry.
+        await client.provider_registry.get_toolset("ts1")
+        assert client.ts_captured[0].config.config.headers["Authorization"].get_secret_value() == V1
+
+        async def _planted_failure(*_args, **_kwargs):
+            raise RuntimeError("planted hand_over failure")
+
+        # The route imports hand_over at call time, so the module attribute is the seam. The
+        # ASGI test transport has no server-error middleware, so the planted failure surfaces
+        # to the client as the exception itself (the real server answers it with a 500).
+        monkeypatch.setattr("primer.access.lifecycle.hand_over", _planted_failure)
+        with pytest.raises(RuntimeError, match="planted hand_over failure"):
+            await client.delete("/v1/admin/users/u1", headers=_as("a1"))
+        assert (await client.sp.get_storage(User).get("u1")).disabled is True
+
+        with pytest.raises(ConfigError) as exc:
+            await client.provider_registry.get_toolset("ts1")
+        assert "MINE_KEY" in str(exc.value)
+        assert "disabled" in str(exc.value)
 
 
 # ===========================================================================
