@@ -106,7 +106,7 @@ async def test_reviewed_skips_counts_and_shipped_approval(client, user):
     manifest = json.loads(Path("scripts/data/tools_universal_m0_manifest.json").read_text())
     expected = {(r["operation_id"], r["method"], r["path"], r["skip_code"])
                 for r in manifest["rows"] if r["state"] == "skip"}
-    assert len(body["skips"]) == 18
+    assert len(body["skips"]) == 19
     assert {(r["operation_id"], r["method"], r["path"], r["skip_code"])
             for r in body["skips"]} == expected
     assert all(row["reason"] == row["skip_code"].replace("_", " ") for row in body["skips"])
@@ -119,8 +119,9 @@ async def test_reviewed_skips_counts_and_shipped_approval(client, user):
     # 375 operations / 128 curated after the harnesses removal, 377/130
     # after the git-collection sync and push routes, 385/134 (235 generated)
     # after the secrets routes, 390/137 (235 generated, 18 skips) after the
-    # self-repair routes became curated and console-only.
-    assert body["coverage_counts"] == {"operations": 390, "generated": 235, "curated": 137, "skip": 18}
+    # self-repair routes became curated and console-only, 391/137 (235
+    # generated, 19 skips) after the secrets references read route.
+    assert body["coverage_counts"] == {"operations": 391, "generated": 235, "curated": 137, "skip": 19}
     items = {i["id"]: i for i in body["items"]}
     assert items["internal_collections__put_config"]["default_approval"] == "required"
     assert items["internal_collections__get_config"]["default_approval"] is None

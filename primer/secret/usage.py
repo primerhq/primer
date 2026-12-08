@@ -99,7 +99,9 @@ async def rows_referencing(
     visibility the row's own list serves: an admin sees everything, a user sees their
     own, the shared and the public); with ``None`` (the invalidation caller) it scans
     every row. A match is any ``${secret:NAME}`` occurrence in a ``SecretStr`` field,
-    whole-value or mixed.
+    whole-value or mixed. The Workspace row kind is an exception to the whole-row walk:
+    only its ``overrides.env`` values are checked (the template half is the
+    ``workspace_templates`` kind's, the runtime token is a connection coordinate).
     """
     predicate = None if person is None else visible_predicate(person)
     usages: list[SecretUsage] = []
@@ -119,6 +121,26 @@ async def rows_referencing(
             if len(page.items) < _PAGE_SIZE:
                 break
             offset += _PAGE_SIZE
+    # The Workspace row kind carries its references only in the override env,
+    # so it is scanned by hand instead of by the whole-row walk: a whole-row
+    # walk would double-count the template_snapshot (the workspace_templates
+    # kind already covers it) and drag in the runtime token, which is a
+    # connection coordinate, not a spec section 2 credential field.
+    from primer.model.workspace import Workspace
+
+    storage = storage_provider.get_storage(Workspace)
+    offset = 0
+    while True:
+        page = await storage.find(predicate, OffsetPage(offset=offset, length=_PAGE_SIZE, want_total=False))
+        for row in page.items:
+            if row.overrides is None:
+                continue
+            for key, value in row.overrides.env.items():
+                if name in find_placeholders(value.get_secret_value()):
+                    usages.append(SecretUsage(kind="workspaces", id=row.id, field=f"env.{key}"))
+        if len(page.items) < _PAGE_SIZE:
+            break
+        offset += _PAGE_SIZE
     return usages
 
 

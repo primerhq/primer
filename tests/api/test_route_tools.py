@@ -664,14 +664,16 @@ def test_independent_app_factories_compile_one_route_contract_without_sharing(
     assert openapi_calls == 1
     assert blueprint_compiles == 1
     assert openapi_calls * 3 <= factory_count
-    assert cold_route_parts == 390
-    # 390: 410 after the console-only skips, 399 after the services removal,
+    assert cold_route_parts == 391
+    # 391: 410 after the console-only skips, 399 after the services removal,
     # 390 after the memory removal, 375 after the harnesses removal, 377
     # after the git-collection sync and push routes, 385 after the secrets
-    # routes, 390 after the self-repair routes (five more structural parts).
-    # The 363 module-level declarations hit the identity cache. Only the 32
-    # fresh CRUD/access closure routes derive their structural parts again.
-    assert test_factory_route_parts == second_factory_route_parts == 32
+    # routes, 390 after the self-repair routes (five more structural parts),
+    # 391 after the secrets references read route.
+    # The 363 module-level declarations hit the identity cache. Only the 33
+    # fresh closure routes (the 32 CRUD/access routes plus the secrets
+    # references read) derive their structural parts again.
+    assert test_factory_route_parts == second_factory_route_parts == 33
     assert first_snapshot.operations == second_snapshot.operations
     assert first_snapshot.operations == third_snapshot.operations
     assert first_snapshot.providers[provider_id] is not second_snapshot.providers[provider_id]
@@ -705,7 +707,7 @@ def test_independent_app_factories_compile_one_route_contract_without_sharing(
     assert "cache_mutation_probe" not in fourth_operation.tool.args_schema
     assert openapi_calls == 1
     assert blueprint_compiles == 1
-    assert route_part_compiles == cold_route_parts + 3 * 32
+    assert route_part_compiles == cold_route_parts + 3 * 33
     assert openapi_calls * 4 <= factory_count + 1
 
 
