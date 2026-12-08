@@ -133,8 +133,14 @@ async def _wait_for(client: httpx.AsyncClient, session_id: str, needle: str, tim
             assert resp.status_code == 202, resp.text
             approvals += 1
         log = await client.get(f"/v1/sessions/{session_id}/messages", params={"limit": 500})
-        if log.status_code == 200 and needle in json.dumps(log.json()):
-            return {"log": log.json(), "approvals": approvals}
+        if log.status_code == 200:
+            # The needle must appear in the session's own generated records: the build
+            # report's needle (the BUILT-<suffix> word) is also inside the session's
+            # initial instruction, so a user_input match returned before turn 1's tool
+            # call had been logged and the shape assertions raced the run (primer#1124).
+            generated = [item for item in log.json()["items"] if item.get("kind") != "user_input"]
+            if needle in json.dumps(generated):
+                return {"log": log.json(), "approvals": approvals}
         await asyncio.sleep(0.5)
     pytest.fail(f"{needle!r} never reached the transcript of {session_id} (approvals: {approvals})")
 
