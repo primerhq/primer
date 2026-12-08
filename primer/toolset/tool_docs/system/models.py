@@ -43,7 +43,11 @@ DOCS: dict[str, ToolDoc] = {
             "Not for overwriting a stored row (use update_llm_provider). A new "
             "row is private; the config must match the provider kind, and a "
             "body that carries a secret mask a get served (a row copied under "
-            "a new id) is refused and nothing is stored. Admin role."
+            "a new id) is refused and nothing is stored. A config credential "
+            "field (an api_key) may hold a ``${secret:NAME}`` reference "
+            "(stored as-is, served as itself on reads, resolved at build "
+            "time as the row's recorded referrer); a reference the writer "
+            "may not use is refused and nothing is stored. Admin role."
         ),
         returns=(
             "the stored row: id, provider (openresponses, openchat, gemini, "
@@ -57,8 +61,9 @@ DOCS: dict[str, ToolDoc] = {
                 type="validation-error",
                 meaning=(
                     "the body does not validate: a config that does not match "
-                    "the provider kind, a secret mask a get served, or a "
-                    "field over its text cap; nothing is stored then"
+                    "the provider kind, a secret mask a get served, a field "
+                    "over its text cap, or a credential field naming a "
+                    "secret the writer may not use; nothing is stored then"
                 ),
             ),
             ToolErrorDoc(type="conflict", meaning="the id already names a stored row"),
@@ -221,7 +226,11 @@ DOCS: dict[str, ToolDoc] = {
             "the id argument. " + _MASK_REFUSAL + ". A successful write drops "
             "the cached LLM adapter, so the next call to the provider rebuilds "
             "it from the new row. Not for adding a row (use "
-            "create_llm_provider). Admin role."
+            "create_llm_provider). A config credential field (an api_key) "
+            "may hold a ``${secret:NAME}`` reference (stored as-is, served "
+            "as itself on reads, resolved at build time as the row's "
+            "recorded referrer); a reference the writer may not use is "
+            "refused and nothing is stored. Admin role."
         ),
         returns="the updated row, secrets masked.",
         errors=(
@@ -235,7 +244,8 @@ DOCS: dict[str, ToolDoc] = {
                 type="validation-error",
                 meaning=(
                     "the body does not validate, or a served mask cannot be "
-                    "restored to the stored secret"
+                    "restored to the stored secret, or a credential field "
+                    "names a secret the writer may not use"
                 ),
             ),
             ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
@@ -252,6 +262,21 @@ DOCS: dict[str, ToolDoc] = {
                     },
                 },
                 returns="the updated row",
+            ),
+            ToolExample(
+                args={
+                    "id": "anthropic-1",
+                    "entity": {
+                        "id": "anthropic-1",
+                        "provider": "anthropic",
+                        "config": {"api_key": "${secret:ANTHROPIC_KEY}"},
+                        "limits": {"max_concurrency": 8},
+                    },
+                },
+                returns=(
+                    "the updated row, api_key served as the reference "
+                    "${secret:ANTHROPIC_KEY} (not masked, not the value)"
+                ),
             ),
             ToolExample(
                 args={"id": "anthropic-1"},

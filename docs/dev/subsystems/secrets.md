@@ -52,6 +52,18 @@ scrubbed before it is reported.
   system tool pre-checks alike, with the row being replaced passed as
   `existing` (`None` on a create). A rule that the two surfaces could
   phrase differently is a rule that will be different.
+- **The write-time reference check.** Every write surface of every row kind
+  that can carry a reference runs `check_secret_references`
+  (`primer/secret/references.py`) before it stores: the REST pre-write
+  hooks (through `check_secret_references_on_write`, `primer/api/deps.py`)
+  and the tool doors (the system CRUD pairs' pre-checks, the trigger and
+  workspaces tool doors on their own args). A credential field naming a
+  secret the writer may not use is an `EntityCheckError` (kind
+  `validation`, code `secret_not_usable`) naming the dotted field path and
+  the name, never a value, and both surfaces answer it with the same text
+  (a 422 `/errors/secret-not-usable` at REST, `type=validation-error` from
+  the tools). A `None` provider (an unwired install) no-ops: a row that
+  could resolve no placeholder there has nothing to check.
 - **Redaction at the seams, not at the source.** The value is substituted
   and then the text it travels in is scrubbed at the two places a value can
   escape into reported text: the direct tool path
@@ -72,7 +84,11 @@ scrubbed before it is reported.
   `fingerprint_of`, and `prepare_secret_write`, the shared write-surface rule.
 - `primer/secret/` - the subsystem: `checks.py` (the name-uniqueness check),
   `placeholders.py` (the placeholder grammar, resolution, and the redaction
-  helpers), `registry.py` (the process-wide registry of resolved values),
+  helpers), `references.py` (the write-time reference check
+  `check_secret_references`, the `secret_referrer` stamp diff
+  `secret_referrer_after_write`, and the identity a build resolves the
+  row's references as, `referrer_identity`), `registry.py` (the
+  process-wide registry of resolved values),
   `usage.py` (`rows_referencing`, the shared scan of every row kind's
   `SecretStr` credential fields for the placeholder, and
   `rows_with_referrer`, the stored `secret_referrer` stamp's exact scan;
@@ -139,6 +155,10 @@ first, so the Secrets page and `system__create_secret` work with no
 configuration, and env vars still resolve through the store's
 `PRIMER_SECRET_` fallback.
 
+Every row kind that can carry a reference carries a `secret_referrer`
+field (a user id): the person the row's references resolve as, stamped by
+the write that adds or changes the reference (see 6).
+
 ## 6. Lifecycle
 
 A write (REST or tool) validates the entity, then runs the shared rule: a
@@ -158,6 +178,27 @@ through to the env, so an operator variable of the same name cannot paper
 over a store refusal. Only a name with no row at all resolves from the
 env. A name that resolves nowhere is a `SecretNotAvailableError` raised
 before any substitution happens.
+
+A credential field of any row kind that can carry a reference may hold a
+`${secret:NAME}` placeholder as its stored value (a whole-value reference;
+a literal or a mixed value is not a reference). A write may add or change
+a reference only when the writer may use the secret (the write-time check
+above), and the row's `secret_referrer` records that writer: a new or
+changed reference records the writing user, an unchanged reference keeps
+the recorded person, and a reference-less write records nobody
+(`secret_referrer_after_write` diffs the incoming reference map against
+the stored one). A build resolves the row's references as that recorded
+person (`referrer_identity`): the live user row is loaded fresh so the
+current role counts (an admin's rights hold, a user's `read` is checked as
+of now), and a referrer who is deleted or disabled fails the build closed
+with a `ConfigError` naming the secret, never the value. A row with no
+recorded referrer (a pre-stamp row) or one that references nothing keeps
+today's behaviour and resolves as nobody. The read shape complements the
+mask: a field whose whole value is exactly one reference is served as that
+text, unmasked (the reference is the identity, not the value); a literal
+or a mixed field keeps the mask, and an update that sends the served
+reference back keeps the reference, exactly like a mask keeps a stored
+literal.
 
 A delete removes the row; runs that still name it get the refusal until the
 row is recreated.
@@ -224,7 +265,9 @@ key of its own.
 - **The placeholder**: `${secret:NAME}` in any field the resolution seam
   resolves (`resolve_row` for the row-backed fields the REST surfaces
   carry, `resolve_arguments` for tool arguments on the direct tool path and
-  the inner dispatch).
+  the inner dispatch). A credential field that stores a reference resolves
+  it through the same seam at build time (as the row's `secret_referrer`),
+  and the read serves the reference as itself (6).
 
 ## 9. Internal contracts
 
@@ -275,6 +318,22 @@ key of its own.
   exception-message scrub including the `__cause__`/`__context__ chain),
   `test_registry.py` (the registry itself), `test_checks.py` (name
   uniqueness, the two-row fetch), and the provider tests.
+- `tests/secret/test_references_check.py`,
+  `tests/secret/test_references_resolution.py` and
+  `tests/secret/test_references_read_shape.py` - a reference in a
+  credential field: the write-time check's refusals and passes (an unknown
+  name, another user's private secret, the environment fall-through, the
+  admin pass), the `secret_referrer` stamp and the resolution as the
+  recorded person (a deleted or disabled referrer fails the build closed),
+  and the read shape (a whole-value reference served as itself, a literal
+  and a mixed field masked, the round trip keeps both).
+- `tests/api/test_secret_reference_write_surfaces.py` - the REST
+  write-time check across the row kinds on a real storage: the 422
+  `secret_not_usable` names the dotted field path and the secret, never a
+  value, on the create and the update doors alike.
+- `tests/toolset/test_system_secret_references.py` - the tool doors: the
+  same refusal as `type=validation-error` from the system CRUD tools
+  (`create_toolset` and `update_toolset`), nothing stored.
 - `tests/api/test_secrets_router.py` - the REST contract on a real SQLite
   storage: seal at rest, mask and fingerprint on read, the 409/422 shapes,
   the mask-aware update, visibility (owner/granted/admin), the access
@@ -299,6 +358,11 @@ key of its own.
 - `tests/ui/test_platform_secrets_page.py` - the console wiring and the
   form itself, run in V8 on the mini_react harness: no pre-fill, the
   mask-aware update body, the local name refusal, and the share dialog.
+- `tests/e2e/test_secret_reference_toolset.py` - the spec 6 E2E line on a
+  live server: a toolset whose `Authorization` header names a user's
+  private secret sends the resolved value to the in-repo test MCP server,
+  the read serves the reference as itself, and a second user's save is
+  refused 422 naming the field and the name, never the value.
 
 ## 11. Historical decisions
 
