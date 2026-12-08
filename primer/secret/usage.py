@@ -144,4 +144,31 @@ async def rows_referencing(
     return usages
 
 
-__all__ = ["SecretUsage", "rows_referencing"]
+async def rows_with_referrer(user_id: str, *, storage_provider: Any) -> dict[str, set[str]]:
+    """``kind -> {row id}`` of every section-2 row that recorded ``user_id`` as its ``secret_referrer``.
+
+    The invalidation caller's twin of :func:`rows_referencing` (spec 5.3): a referrer who is disabled,
+    deleted or demoted must drop the builds that resolved as them, and the scan is the stored stamp
+    itself, so it is exact and needs no walk of the credential fields.
+    """
+    from primer.model.storage import Op
+    from primer.storage.q import Q
+
+    out: dict[str, set[str]] = {}
+    for kind, model in _row_kinds():
+        storage = storage_provider.get_storage(model)
+        offset = 0
+        while True:
+            page = await storage.find(
+                Q(model).where_op("secret_referrer", Op.EQ, user_id).build(),
+                OffsetPage(offset=offset, length=_PAGE_SIZE, want_total=False),
+            )
+            if page.items:
+                out.setdefault(kind, set()).update(row.id for row in page.items)
+            if len(page.items) < _PAGE_SIZE:
+                break
+            offset += _PAGE_SIZE
+    return out
+
+
+__all__ = ["SecretUsage", "rows_referencing", "rows_with_referrer"]

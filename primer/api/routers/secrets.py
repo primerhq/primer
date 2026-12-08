@@ -27,6 +27,7 @@ from primer.model.access import AccessLevel
 from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.secret import Secret, prepare_secret_write
 from primer.secret.checks import check_secret_name
+from primer.secret.invalidation import invalidate_referrer_builds, invalidate_secret_builds
 from primer.secret.usage import rows_referencing
 
 
@@ -57,7 +58,48 @@ async def _on_pre_update(entity: Secret, existing: Secret, request: Request) -> 
         raise _as_rest_error(exc) from exc
 
 
+async def _invalidate_referencing(names: set[str], request: Request) -> None:
+    """Spec 5.7: a secret write drops the cached builds of every row that references it (the app's registries; ``None`` on an unwired app is a no-op)."""
+    state = request.app.state
+    await invalidate_secret_builds(
+        names,
+        storage_provider=get_storage_provider(request),
+        provider_registry=getattr(state, "provider_registry", None),
+        channel_registry=getattr(state, "channel_registry", None),
+        web_search_registry=getattr(state, "web_search_registry", None),
+        web_fetch_registry=getattr(state, "web_fetch_registry", None),
+        artifact_storage_registry=getattr(state, "artifact_storage_registry", None),
+        workspace_registry=getattr(state, "workspace_registry", None),
+    )
+
+
 def make_secret_router() -> APIRouter:
+    # Spec 5.7: the pre-write hooks capture the name(s) the write will store or lose (a rename keeps
+    # both, so the references to the old name drop too), and the post-write hooks drop the cached
+    # builds once the row has landed. A write that refuses after the capture leaves an entry behind;
+    # the next write of the same id overwrites it, and the fallback read below covers a miss.
+    pending: dict[str, set[str]] = {}
+
+    async def _on_pre_update_capturing(entity: Secret, existing: Secret, request: Request) -> None:
+        await _on_pre_update(entity, existing, request)
+        pending[entity.id] = {existing.name, entity.name}
+
+    async def _on_pre_delete(existing: Secret, request: Request) -> None:
+        pending[existing.id] = {existing.name}
+
+    async def _on_update(entity_id: str, request: Request) -> None:
+        names = pending.pop(entity_id, None)
+        if names is None:  # a pre-hook that never ran (a hook-less caller); the stored name is the only one the rows can reference
+            row = await get_storage_provider(request).get_storage(Secret).get(entity_id)
+            names = {row.name} if row is not None else None
+        if names:
+            await _invalidate_referencing(names, request)
+
+    async def _on_delete(entity_id: str, request: Request) -> None:
+        names = pending.pop(entity_id, None)
+        if names:
+            await _invalidate_referencing(names, request)
+
     # The system toolset curates list/create/update/delete (the value is never a read
     # payload, so there is no get_ or find_ tool of the row's own); the get and find
     # operations are the factory's generated route tools, which serve the masked row.
@@ -77,19 +119,30 @@ def make_secret_router() -> APIRouter:
         ),
         tag="secrets",
         on_pre_create=_on_pre_create,
-        on_pre_update=_on_pre_update,
+        on_pre_update=_on_pre_update_capturing,
+        on_pre_delete=_on_pre_delete,
+        on_update=_on_update,
+        on_delete=_on_delete,
         owned=True,
     )
 
 
 def make_secret_access_router() -> APIRouter:
     # GET/PUT /secrets/{id}/access: mounted BEFORE the secrets CRUD router.
+    async def _on_access_change(entity_id: str, request: Request) -> None:
+        # Spec 5.7: an access change makes the secret (un)usable for its readers, so the cached
+        # builds of the rows that reference it resolve again on next use (and fail closed when no one holds read).
+        row = await get_storage_provider(request).get_storage(Secret).get(entity_id)
+        if row is not None:
+            await _invalidate_referencing({row.name}, request)
+
     return make_access_router(
         model_cls=Secret,
         plural="secrets",
         storage_dep=get_secret_storage,
         tag="secrets",
         tool_resource_id="secrets",
+        on_change=_on_access_change,
     )
 
 

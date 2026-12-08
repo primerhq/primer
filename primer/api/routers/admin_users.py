@@ -60,7 +60,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, status
 from pydantic import BaseModel, Field
 
-from primer.api.deps import get_user_storage
+from primer.api.deps import get_storage_provider, get_user_storage
 from primer.auth.passwords import hash_password
 from primer.auth.user_writes import write_user_fields
 from primer.model.except_ import ConflictError
@@ -71,6 +71,23 @@ from primer.model.user import User
 logger = logging.getLogger(__name__)
 
 admin_users_router = APIRouter(prefix="/admin/users", tags=["admin-users"])
+
+
+async def _invalidate_referrer_builds(user_id: str, request: Request) -> None:
+    """Spec 5.7/5.3: a role change or the disabled flag changes what the builds that resolve AS this user may use, and a delete removes them - drop the cached builds that recorded them as ``secret_referrer`` so the next build fails closed instead of serving the old value."""
+    from primer.secret.invalidation import invalidate_referrer_builds
+
+    state = request.app.state
+    await invalidate_referrer_builds(
+        user_id,
+        storage_provider=get_storage_provider(request),
+        provider_registry=getattr(state, "provider_registry", None),
+        channel_registry=getattr(state, "channel_registry", None),
+        web_search_registry=getattr(state, "web_search_registry", None),
+        web_fetch_registry=getattr(state, "web_fetch_registry", None),
+        artifact_storage_registry=getattr(state, "artifact_storage_registry", None),
+        workspace_registry=getattr(state, "workspace_registry", None),
+    )
 
 # Mirrors primer/api/routers/auth.py's RegisterBody rules — an
 # operator-provisioned account is held to the same username shape /
@@ -436,6 +453,10 @@ async def update_admin_user(
         if getattr(updated, name) != getattr(existing, name)
     }
     saved = await write_user_fields(storage, user_id, fields, bump_epoch=password_reset)
+    # Spec 5.7: a role or disabled change moves the referrer's rights (spec 5.3's live lookup); a
+    # password-only write moves nothing, so it invalidates nothing.
+    if "role" in fields or "disabled" in fields:
+        await _invalidate_referrer_builds(user_id, request)
     if _is_protected_admin(existing) and not _is_protected_admin(saved) and await _count_protected_admins(storage) == 0:
         # A concurrent change took the other admin while this one was written (GS-19): put this edit back.
         await write_user_fields(storage, user_id, {name: getattr(existing, name) for name in fields}, bump_epoch=False)
@@ -483,6 +504,9 @@ async def delete_admin_user(
     await forget_user_sign_ins(sp, user_id)
     await _forget_identities(sp, user_id)
     await storage.delete(user_id)
+    # Spec 5.7: the referrer is gone (or disabled above); the builds that resolved as them fail
+    # closed on the next build instead of sending what they resolved before.
+    await _invalidate_referrer_builds(user_id, request)
     logger.info("admin_users.delete id=%s heir=%s handed_over=%s", user_id, heir, summary)
 
 

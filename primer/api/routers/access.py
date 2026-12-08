@@ -42,6 +42,7 @@ def make_access_router(
     allow_public_tools: bool = False,
     use_only: bool = False,
     tool_resource_id: str,
+    on_change: Callable[[str, "Request"], Awaitable[None]] | None = None,
 ) -> APIRouter:
     """``GET`` / ``PUT /{plural}/{entity_id}/access`` for an owned model. Include it BEFORE the model's CRUD router.
 
@@ -83,7 +84,7 @@ def make_access_router(
         storage=Depends(storage_dep),
         users=Depends(_users),
     ) -> AccessView:
-        return await set_access(
+        view = await set_access(
             storage,
             users,
             entity_id,
@@ -93,6 +94,9 @@ def make_access_router(
             allow_public_tools=allow_public_tools,
             use_only=use_only,
         )
+        if on_change is not None:
+            await on_change(entity_id, request)  # after the write landed (spec 5.7): a refusal never invalidates
+        return view
 
     return router
 
