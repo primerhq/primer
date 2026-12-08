@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Annotated, Any, Literal, get_args
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, SecretStr, ValidationInfo, field_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, SecretStr, ValidationInfo, field_validator, model_serializer
 
 from primer.model.access import Owned
 from primer.model.common import Identifiable, reading_a_stored_row
@@ -224,7 +224,6 @@ class AgentFreshSubConfig(BaseModel):
                     "value keeps the agent's default.",
     )
 
-
 class GraphFreshSubConfig(BaseModel):
     kind: Literal["graph_fresh_session"] = "graph_fresh_session"
     workspace_id: str
@@ -382,6 +381,26 @@ class Subscription(Identifiable):
         if reading_a_stored_row(info):
             return value
         return refuse_retired_reply_target(value)
+
+    @model_serializer(mode="wrap", when_used="json")
+    def _seed_keys_only_when_set(self, handler):
+        # A subscription that never sets the seed must dump - and store - the
+        # pre-seed shape on every JSON path (the API read view, the storage
+        # JSONB and the events): base_runbook and priority are absent, not null
+        # (primer#1124 e2e: the served config equals what was sent). The
+        # serializer sits on the row, not on AgentFreshSubConfig: a serializer
+        # on the nested config marks every config.* path as secret-holding for
+        # the storage query guard (secret_fields._is_masked), refusing the
+        # config.agent_id predicates the agent-reference scans run. Python-mode
+        # dumps keep the fields (None is the absent sentinel there).
+        data = handler(self)
+        config = data.get("config") if isinstance(data, dict) else None
+        if isinstance(config, dict) and config.get("kind") == "agent_fresh_session":
+            data["config"] = {
+                k: v for k, v in config.items()
+                if v is not None or k not in ("base_runbook", "priority")
+            }
+        return data
 
 
 __all__ = [
