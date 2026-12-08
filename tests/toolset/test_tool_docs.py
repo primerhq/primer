@@ -73,12 +73,16 @@ KNOWN_ERROR_TYPES = frozenset({
 # so the cap bends rather than the facts: they render longer than the 2000
 # default. The three workspace-creation tools carry their provider notes
 # (admin-only fields, placement, caps, env-name rule, docker 503 rule); the
-# pinned facts are what an agent needs to call them correctly, so the cap
-# bends rather than the facts.
+# toolset create/update tools carry the ``${secret:NAME}`` reference facts
+# (stored as-is, served as itself on reads, resolved as the row's recorded
+# referrer, the unusable-reference refusal); the pinned facts are what an
+# agent needs to call them correctly, so the cap bends rather than the facts.
 _LONG_DOC_CAPS = {
     "workspaces__create_workspace": 3000,
     "workspaces__create_workspace_template": 3000,
     "workspaces__update_workspace_template": 3000,
+    "system__create_toolset": 3000,
+    "system__update_toolset": 3000,
 }
 
 # The MCP meta tools answer with fixed in-band codes instead; those join the

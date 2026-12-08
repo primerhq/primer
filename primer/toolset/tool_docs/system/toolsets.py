@@ -45,9 +45,15 @@ DOCS: dict[str, ToolDoc] = {
             "type=conflict (a reserved id too, naming the reserved set), a "
             "bad body type=validation-error, and a body carrying a mask a "
             "get served (copying a row under a new id) type=validation-error: "
-            "send the real secrets. The write does not check that an http or "
-            "sse MCP server is reachable before saving (only the REST "
-            "create route does)."
+            "send the real secrets. A credential field (an MCP header, a "
+            "stdio env value, an OAuth client secret) may hold a "
+            "``${secret:NAME}`` reference: stored as-is and served as "
+            "itself on reads, resolved at build time as the row's recorded "
+            "referrer; a reference to a secret the writer may not use is "
+            "type=validation-error (code secret_not_usable) naming the field "
+            "and the secret, and nothing is stored. The write does not check "
+            "that an http or sse MCP server is reachable before saving (only "
+            "the REST create route does)."
         ),
         returns="the stored Toolset row.",
         errors=(
@@ -56,8 +62,9 @@ DOCS: dict[str, ToolDoc] = {
                 meaning=(
                     "a field the schema refuses, an OAuth resource indicator "
                     "that does not sit on the server's origin, a python "
-                    "source that does not register, or a served mask re-sent "
-                    "as a secret"
+                    "source that does not register, a served mask re-sent as "
+                    "a secret, or a credential field naming a secret the "
+                    "writer may not use"
                 ),
             ),
             ToolErrorDoc(
@@ -101,6 +108,26 @@ DOCS: dict[str, ToolDoc] = {
                 returns=(
                     "error conflict: id 'system' is reserved and cannot be "
                     "created via the API"
+                ),
+            ),
+            ToolExample(
+                args={
+                    "entity": {
+                        "id": "github-mcp-sref",
+                        "provider": "mcp",
+                        "config": {
+                            "transport": "http",
+                            "config": {
+                                "url": "https://mcp.example.com",
+                                "headers": {"Authorization": "${secret:GITHUB_TOKEN}"},
+                            },
+                        },
+                    }
+                },
+                returns=(
+                    "the stored toolset row (the header served as the "
+                    "reference ${secret:GITHUB_TOKEN}, not masked and not the "
+                    "value)"
                 ),
             ),
         ),
@@ -221,8 +248,15 @@ DOCS: dict[str, ToolDoc] = {
             "accepted OAuth re-point signs it out until an admin "
             "connects it again. A served mask is refused (re-enter the "
             "secret); a python source is re-registered before the write. "
-            "The write does not check that an http or sse MCP server is "
-            "reachable before saving (only the REST create route does)."
+            "A credential field may hold a ``${secret:NAME}`` reference "
+            "(stored as-is, served as itself on reads, resolved at build "
+            "time as the row's recorded referrer, which this write records "
+            "as the writer when it adds or changes the reference); a "
+            "reference to a secret the writer may not use is "
+            "type=validation-error (code secret_not_usable) naming the "
+            "field and the secret, and nothing is stored. The write does "
+            "not check that an http or sse MCP server is reachable before "
+            "saving (only the REST create route does)."
         ),
         returns="the updated Toolset row (stored secrets masked).",
         errors=(
@@ -242,7 +276,9 @@ DOCS: dict[str, ToolDoc] = {
                 type="validation-error",
                 meaning=(
                     "a field the schema refuses, a python source that does "
-                    "not register, or a served mask re-sent as a secret"
+                    "not register, a served mask re-sent as a secret, or a "
+                    "credential field naming a secret the writer may not "
+                    "use"
                 ),
             ),
             ToolErrorDoc(type="storage-error", meaning="a storage failure while writing the row"),
@@ -275,6 +311,27 @@ DOCS: dict[str, ToolDoc] = {
                     },
                 },
                 returns="error conflict: path id 'github-mcp' does not match body id 'other'",
+            ),
+            ToolExample(
+                args={
+                    "id": "github-mcp-sref",
+                    "entity": {
+                        "id": "github-mcp-sref",
+                        "provider": "mcp",
+                        "config": {
+                            "transport": "http",
+                            "config": {
+                                "url": "https://mcp.example.com",
+                                "headers": {"Authorization": "${secret:GITHUB_TOKEN}"},
+                            },
+                        },
+                    },
+                },
+                returns=(
+                    "the updated toolset row (the header served as the "
+                    "reference ${secret:GITHUB_TOKEN}, not masked and not "
+                    "the value)"
+                ),
             ),
         ),
     ),
