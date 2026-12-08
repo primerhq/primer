@@ -59,6 +59,7 @@ from primer.toolset.trigger import (
 
 if TYPE_CHECKING:
     from primer.api.registries.provider_registry import ProviderRegistry
+    from primer.int.secret_provider import SecretProvider
     from primer.int.storage_provider import StorageProvider
 
 
@@ -230,6 +231,7 @@ def build_crud_toolset(
     event_bus: Any = None,
     toolset_id: str = CRUD_TOOLSET_ID,
     provider_registry: "ProviderRegistry | None" = None,
+    secret_provider: "SecretProvider | None" = None,
 ) -> InternalToolsetProvider:
     """Construct the immutable ``crud`` toolset.
 
@@ -287,13 +289,13 @@ def build_crud_toolset(
         _TRIGGER_CREATE.model_copy(
             update={"id": "create_trigger", "toolset_id": toolset_id},
         ),
-        _make_trigger_create_handler(storage_provider, claim_engine, event_bus),
+        _make_trigger_create_handler(storage_provider, claim_engine, event_bus, secret_provider),
     )
     registry["update_trigger"] = (
         _TRIGGER_UPDATE.model_copy(
             update={"id": "update_trigger", "toolset_id": toolset_id},
         ),
-        _make_trigger_update_handler(storage_provider, claim_engine, event_bus),
+        _make_trigger_update_handler(storage_provider, claim_engine, event_bus, secret_provider),
     )
 
     registry.update(

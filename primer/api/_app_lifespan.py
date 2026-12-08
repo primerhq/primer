@@ -1024,6 +1024,7 @@ def _make_lifespan(config: AppConfig):
             event_bus=event_bus,
             scheduler=scheduler,
             workspace_registry=workspace_registry,
+            secret_provider=secret_provider,
         )
         provider_registry._trigger_toolset_provider = trigger_toolset  # noqa: SLF001
         app.state.trigger_toolset = trigger_toolset
@@ -1050,6 +1051,7 @@ def _make_lifespan(config: AppConfig):
             event_bus=event_bus,
             # update_python_toolset_source evicts the registry's cached adapter, as the toolset router does.
             provider_registry=provider_registry,
+            secret_provider=secret_provider,
         )
         provider_registry._crud_toolset_provider = crud_toolset  # noqa: SLF001
         app.state.crud_toolset = crud_toolset

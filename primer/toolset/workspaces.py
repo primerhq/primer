@@ -1876,6 +1876,12 @@ def build_workspaces_toolset(
                     f"Workspace with id {args.id!r} already exists",
                     error_type="conflict",
                 )
+        # An overrides env value may only name a secret the creator can use (spec 5.2), on the args so the refusal
+        # names overrides.env.<key> exactly as the REST door does (routers/workspaces.py).
+        try:
+            await check_secret_references(args, person=person_for_tool(ctx), provider=secret_provider)
+        except EntityCheckError as exc:
+            return _err(exc.tool_message(), error_type=exc.tool_error_type)
         try:
             # The one create path of this tool and POST /v1/workspaces (ticket 01a16d72): the live instance, then the row with the first phase
             # every create door writes (pending until the probe's first good ping), and the instance rolled back if the row write fails or

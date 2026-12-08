@@ -230,8 +230,9 @@ async def create_trigger_endpoint(
         # The channel the trigger fires from must be readable by its saver (access P3, decision 5).
         await require_channel_trigger_access(sp, person_from_request(request), body.config)
         # A webhook hmac_secret may only name a secret the saver can use (spec 5.2), walked on the
-        # whole body so the refusal names config.hmac_secret as written; the tool doors dispatch
-        # here, so this check covers both surfaces.
+        # whole body so the refusal names config.hmac_secret as written. The trigger tool doors
+        # (primer/toolset/trigger.py, and the crud twins that re-export the same handlers) run the
+        # same check on their own args; this route does not dispatch them.
         await check_secret_references_on_write(body, request)
         trigger = await create_trigger(
             slug=body.slug,
