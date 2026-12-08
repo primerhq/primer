@@ -495,6 +495,10 @@ async def delete_admin_user(
     sp = get_storage_provider(request)
     if not existing.disabled:
         await write_user_fields(storage, user_id, {"disabled": True}, bump_epoch=True)
+        # Spec 5.7: the disable itself moves the referrer's rights (the live lookup of spec 5.3), so a
+        # partial delete that fails between here and the row delete must not leave their cached builds
+        # serving. The post-delete drop below stays for the row-gone case.
+        await _invalidate_referrer_builds(user_id, request)
         if _is_protected_admin(existing) and await _count_protected_admins(storage) == 0:
             # A concurrent change took the other admin while this one was disabled (GS-19): enable it again.
             await write_user_fields(storage, user_id, {"disabled": False}, bump_epoch=False)
