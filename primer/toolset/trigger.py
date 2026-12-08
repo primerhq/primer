@@ -41,6 +41,7 @@ from uuid import uuid4
 from pydantic import BaseModel, Field, ValidationError
 
 from primer.access.person import person_for_tool
+from primer.common.entity_checks import EntityCheckError
 from primer.common.validation_errors import without_input
 from primer.model.chat import Tool, ToolCallResult, ToolExample
 from primer.model.except_ import AccessDeniedError, NotFoundError
@@ -60,6 +61,7 @@ from primer.model.trigger import (
     TriggerKind,
 )
 from primer.model.yield_ import ToolContext, Yielded
+from primer.secret.references import check_secret_references
 from primer.toolset._describe import make_tool
 from primer.toolset._helpers import err as _err, ok as _ok
 from primer.toolset.internal import InternalToolsetProvider, ToolHandler
@@ -92,6 +94,7 @@ from primer.trigger.service import (
 
 
 if TYPE_CHECKING:
+    from primer.int.secret_provider import SecretProvider
     from primer.int.storage_provider import StorageProvider
     from primer.model.principal import PrincipalRef
 
@@ -399,6 +402,7 @@ def _make_create_handler(
     storage_provider: "StorageProvider",
     claim_engine: Any,
     event_bus: Any,
+    secret_provider: "SecretProvider | None" = None,
 ) -> ToolHandler:
     async def _handler(
         arguments: dict[str, Any], *, ctx: ToolContext | None = None,
@@ -407,6 +411,13 @@ def _make_create_handler(
             args = _CreateArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_validation(exc)
+        # A webhook hmac_secret may only name a secret the saver can use (spec 5.2), on the args so the refusal
+        # names config.hmac_secret exactly as the REST door does (routers/triggers.py); the crud twins call
+        # this handler, so they inherit the check.
+        try:
+            await check_secret_references(args, person=person_for_tool(ctx), provider=secret_provider)
+        except EntityCheckError as exc:
+            return _err(exc.tool_message(), error_type=exc.tool_error_type)
         deps = _make_deps(storage_provider, claim_engine, event_bus)
         try:
             # The channel the trigger fires from must be readable by its saver (access P3, decision 5).
@@ -440,6 +451,7 @@ def _make_update_handler(
     storage_provider: "StorageProvider",
     claim_engine: Any,
     event_bus: Any,
+    secret_provider: "SecretProvider | None" = None,
 ) -> ToolHandler:
     async def _handler(
         arguments: dict[str, Any], *, ctx: ToolContext | None = None,
@@ -448,6 +460,12 @@ def _make_update_handler(
             args = _UpdateArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_validation(exc)
+        # A re-written webhook hmac_secret may only name a secret the saver can use (spec 5.2); a None config
+        # carries no credential field and re-checks nothing, as the REST door does.
+        try:
+            await check_secret_references(args, person=person_for_tool(ctx), provider=secret_provider)
+        except EntityCheckError as exc:
+            return _err(exc.tool_message(), error_type=exc.tool_error_type)
         deps = _make_deps(storage_provider, claim_engine, event_bus)
         # Full on the trigger (P3 Decision 3), asked in the service; the saver becomes its run-as owner.
         try:
@@ -999,6 +1017,7 @@ def build_trigger_toolset_provider(
     scheduler: Any = None,
     workspace_registry: Any = None,
     toolset_id: str = TRIGGER_TOOLSET_ID,
+    secret_provider: "SecretProvider | None" = None,
 ) -> InternalToolsetProvider:
     """Construct the ``trigger`` internal toolset.
 
@@ -1017,11 +1036,11 @@ def build_trigger_toolset_provider(
         ),
         "create": (
             TOOL_CREATE,
-            _make_create_handler(storage_provider, claim_engine, event_bus),
+            _make_create_handler(storage_provider, claim_engine, event_bus, secret_provider),
         ),
         "update": (
             TOOL_UPDATE,
-            _make_update_handler(storage_provider, claim_engine, event_bus),
+            _make_update_handler(storage_provider, claim_engine, event_bus, secret_provider),
         ),
         "delete": (
             TOOL_DELETE,

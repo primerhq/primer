@@ -1156,7 +1156,8 @@ async def create_workspace(
     refuse_served_masks(body.overrides or WorkspaceTemplateOverrides())
     # An overrides env value may only name a secret the writer can use (spec 5.2), walked on the whole
     # body so the refusal names the path as written (overrides.env.<key>): before anything is
-    # materialised, the tool door included - the route tool dispatches here.
+    # materialised. The create_workspace tool runs the same check on its own args (primer/toolset/workspaces.py);
+    # this route does not dispatch it.
     await check_secret_references_on_write(body, request)
     # The one create path of this route and the create_workspace tool (ticket 01a16d72): the live instance, pinned to the caller-supplied id
     # (the id the row is keyed by, so re-attach after cache eviction resolves the SAME backend object), then the row, written last with the
