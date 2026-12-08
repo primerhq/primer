@@ -35,8 +35,8 @@ async def invalidate_secret_builds(
 
     ``names`` are the secret's name as stored (a rename passes the old and the new). A registry of
     ``None`` (an unwired install or a test that mounted only some of them) drops nothing for its
-    kinds, and a kind whose builds are not cached (a template, an OIDC provider, a trigger) resolves
-    per use and has nothing to drop.
+    kinds, and a kind whose builds are not cached (a template, an OIDC provider, a trigger,
+    a workspace) resolves per use and has nothing to drop.
     """
     usages = []
     for name in dict.fromkeys(names):
@@ -102,4 +102,8 @@ async def _drop(
                 await artifact_storage_registry.invalidate(eid)
             elif kind == "workspace_providers" and workspace_registry is not None:
                 await workspace_registry.invalidate(eid)
-            # workspace_templates, oidc_providers and triggers cache nothing: they resolve per use.
+            # workspace_templates, oidc_providers, triggers and workspaces cache nothing a drop
+            # could reach. The first three resolve per use. A workspace's resolved env lives only
+            # in the live instance it was created with (a container or a pod keeps its own env),
+            # and the re-attach (get_workspace) re-resolves it on every call, so the next attach
+            # picks up the change and a drop has nothing to evict.
