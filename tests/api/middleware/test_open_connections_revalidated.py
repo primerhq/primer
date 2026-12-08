@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import gc
 import logging
 import time
 from datetime import datetime, timedelta, timezone
@@ -45,6 +46,17 @@ from tests.api.test_workspace_tap_sse import (  # noqa: F401  (fixtures are used
 
 INTERVAL = 0.1
 WITHIN = 5.0          # an open connection must be gone within this many seconds of the account changing
+
+
+@pytest.fixture(autouse=True)
+def _settled_heap_for_the_first_byte_windows():
+    """Every test in this module asserts the first byte within WITHIN of the request, and every test
+    builds a full app whose dead graph (about 74,000 unreachable objects) sits in the process heap
+    until the next generation-2 collection: a stop-the-world pause of that size runs to seconds on a
+    loaded CI runner, and a pause inside a window reads as the app being slow. Collect before each
+    test so the window measures the app, not the module's own garbage. WITHIN is untouched: the app
+    still has to serve the first byte within five seconds."""
+    gc.collect()
 
 
 async def _probe_stream():
