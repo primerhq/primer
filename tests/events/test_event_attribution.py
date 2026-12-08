@@ -28,7 +28,7 @@ from primer.model.api_token import ApiToken
 from primer.model.chat import Tool, ToolCallPart, ToolCallResult
 from primer.model.common import Identifiable
 from primer.model.principal import Principal, PrincipalRef
-from primer.model.provider import SqliteConfig
+from primer.model.provider import SqliteConfig, Toolset
 from primer.model.storage import OffsetPage
 from primer.model.user import User
 from primer.storage.sqlite import SqliteStorageProvider
@@ -45,7 +45,12 @@ def _ref(user_id: str) -> PrincipalRef:
 
 @pytest_asyncio.fixture
 async def sp(tmp_path: Path) -> AsyncIterator[SqliteStorageProvider]:
+    # Registered per-test (idempotent) rather than at module import so another
+    # suite's registry _reset_for_test() between import and execution cannot
+    # unregister the kind: the toolset kind is otherwise only registered when
+    # the providers router module is imported.
     register_event_kind("evattr", EvAttrRow)
+    register_event_kind("toolset", Toolset)
     provider = SqliteStorageProvider(SqliteConfig(path=str(tmp_path / "attr.sqlite")))
     await provider.initialize()
     await provider.get_event_store().ensure_schema()
