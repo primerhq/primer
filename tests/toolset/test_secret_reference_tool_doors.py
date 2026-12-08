@@ -130,6 +130,74 @@ async def test_the_trigger_create_tool_lets_an_admin_reference_any_secret() -> N
     assert row.config.hmac_secret.get_secret_value() == BOB_REF
 
 
+# ---- the trigger tool doors stamp the referrer (review T2, finding 1) ----------
+
+
+@pytest.mark.asyncio
+async def test_a_trigger_saved_by_the_tool_with_a_reference_records_the_tools_person() -> None:
+    sp = _FakeStorageProvider()
+    await _seed_secret(sp)
+    toolset = _trigger_toolset(sp)
+    created = await toolset.call(
+        tool_name="create",
+        arguments={"slug": "wh-stamp", "name": "Webhook", "config": {"kind": "webhook", "hmac_secret": MINE_REF}},
+        ctx=caller("user"),
+    )
+    assert not created.is_error, created.output
+    row = await sp.get_storage(Trigger).get(json.loads(created.output)["id"])
+    # The same stamp the REST door computes (routers/triggers.py): the reference entering the row records the saver.
+    assert row.secret_referrer == "user-1"
+
+
+@pytest.mark.asyncio
+async def test_a_trigger_update_that_keeps_the_reference_keeps_the_recorded_person() -> None:
+    sp = _FakeStorageProvider()
+    await _seed_secret(sp)
+    toolset = _trigger_toolset(sp)
+    created = await toolset.call(
+        tool_name="create",
+        arguments={"slug": "wh-keep", "name": "Webhook", "config": {"kind": "webhook", "hmac_secret": MINE_REF}},
+        ctx=caller("user"),
+    )
+    trigger_id = json.loads(created.output)["id"]
+
+    # A field-only update writes no reference (a None config re-checks nothing): the recorded person stays.
+    updated = await toolset.call(
+        tool_name="update",
+        arguments={"id": trigger_id, "name": "Renamed webhook"},
+        ctx=caller("user"),
+    )
+    assert not updated.is_error, updated.output
+    row = await sp.get_storage(Trigger).get(trigger_id)
+    assert row.name == "Renamed webhook"
+    assert row.secret_referrer == "user-1"
+
+
+@pytest.mark.asyncio
+async def test_a_trigger_update_that_changes_the_reference_records_the_new_writer() -> None:
+    sp = _FakeStorageProvider()
+    await _seed_secret(sp)
+    toolset = _trigger_toolset(sp)
+    created = await toolset.call(
+        tool_name="create",
+        arguments={"slug": "wh-repoint", "name": "Webhook", "config": {"kind": "webhook"}},
+        ctx=caller("user"),
+    )
+    trigger_id = json.loads(created.output)["id"]
+    assert (await sp.get_storage(Trigger).get(trigger_id)).secret_referrer is None, "a create with no reference records nobody"
+
+    # The re-point adds a reference the writer may use (MINE_KEY is user-1's own): the new reference records the writer.
+    updated = await toolset.call(
+        tool_name="update",
+        arguments={"id": trigger_id, "config": {"kind": "webhook", "hmac_secret": MINE_REF}},
+        ctx=caller("user"),
+    )
+    assert not updated.is_error, updated.output
+    row = await sp.get_storage(Trigger).get(trigger_id)
+    assert row.config.hmac_secret.get_secret_value() == MINE_REF
+    assert row.secret_referrer == "user-1"
+
+
 # ---- the create_workspace tool door (finding 2) -----------------------------
 
 

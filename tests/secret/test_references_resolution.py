@@ -47,6 +47,7 @@ from primer.model.providers.toolset import (
 from primer.model.secret import Secret
 from primer.model.user import User
 from primer.model.workspace import (
+    Workspace,
     WorkspaceProvider,
     WorkspaceRuntimeMeta,
     WorkspaceTemplate,
@@ -444,6 +445,113 @@ class TestTheBuildSites:
             person=Person(user_id="u1", role="user"),
         )
         assert row.secret_referrer is None
+
+
+# ===========================================================================
+# The re-attach resolves the two env halves as their own referrers (review T2, finding 2)
+# ===========================================================================
+
+
+TPL_KEY_REF = "${secret:TPL_KEY}"
+
+
+def _re_attach_row(sp) -> None:
+    """The seed of the re-attach tests: the template's references belong to u2 (the template's
+    recorded referrer), the overrides' to u1 (the person new_workspace_row records on the row),
+    and neither user may read the other's secret - so a single identity cannot resolve both halves."""
+    template = WorkspaceTemplate.model_validate(
+        {"id": "tpl1", "description": "t", "provider_id": "wp1",
+         "backend": {"kind": "local"}, "env": {"TPL_VAR": TPL_KEY_REF},
+         "access": Access(owners=["u2"]), "secret_referrer": "u2"}
+    )
+    overrides = WorkspaceTemplateOverrides(env={"OVR_VAR": SecretStr(MINE_REF)})
+    row = new_workspace_row(
+        workspace_id="ws1", template=template, overrides=overrides,
+        live=SimpleNamespace(runtime_meta=_runtime_meta()),
+        person=Person(user_id="u1", role="user"),
+        access=Access(owners=["u2"]),
+    )
+    sp.get_storage(Workspace)._data["ws1"] = row
+
+
+def _re_attach_registry(sp, captured: list) -> WorkspaceRegistry:
+    class _StubBackend:
+        def __init__(self, _provider) -> None:
+            pass
+
+        async def initialize(self) -> None:
+            return None
+
+        async def aclose(self) -> None:
+            return None
+
+        async def get(self, workspace_id, *, template=None):
+            captured.append(template)
+            return object()
+
+    return WorkspaceRegistry(sp, factory=lambda row: _StubBackend(row), secret_provider=StoreSecretProvider(sp, BOX))
+
+
+class TestTheReAttachResolvesEachHalfAsItsOwnReferrer:
+    @pytest.mark.asyncio
+    async def test_the_re_attach_resolves_the_overrides_as_the_workspaces_referrer(
+        self, fake_storage_provider
+    ) -> None:
+        sp = fake_storage_provider
+        await _seed_users(sp)
+        await _seed_secret(sp, "MINE_KEY", "u1")
+        await _seed_secret(sp, "TPL_KEY", "u2")
+        sp.get_storage(WorkspaceProvider)._data["wp1"] = WorkspaceProvider.model_validate(
+            {"id": "wp1", "provider": "local", "config": {"kind": "local"}, "access": Access(public=True)}
+        )
+        _re_attach_row(sp)
+        captured: list = []
+
+        await _re_attach_registry(sp, captured).get_workspace("ws1")
+
+        # The template half resolved as the template's referrer (u2) and the overrides half as the
+        # row's referrer (u1): one identity (the merged copy used to resolve as) cannot read both.
+        env = captured[0].env
+        assert env["TPL_VAR"].get_secret_value() == VALUE
+        assert env["OVR_VAR"].get_secret_value() == VALUE
+
+    @pytest.mark.asyncio
+    async def test_a_disabled_workspace_referrer_fails_the_re_attach_closed_naming_the_secret(
+        self, fake_storage_provider
+    ) -> None:
+        sp = fake_storage_provider
+        await _seed_users(sp, disabled={"u1": True})
+        await _seed_secret(sp, "MINE_KEY", "u1")
+        await _seed_secret(sp, "TPL_KEY", "u2")
+        sp.get_storage(WorkspaceProvider)._data["wp1"] = WorkspaceProvider.model_validate(
+            {"id": "wp1", "provider": "local", "config": {"kind": "local"}, "access": Access(public=True)}
+        )
+        _re_attach_row(sp)
+        captured: list = []
+
+        with pytest.raises(ConfigError) as exc:
+            await _re_attach_registry(sp, captured).get_workspace("ws1")
+        assert "MINE_KEY" in str(exc.value)
+        assert "disabled" in str(exc.value)
+        assert not captured, "nothing reached the backend"
+
+    @pytest.mark.asyncio
+    async def test_a_deleted_workspace_referrer_fails_the_re_attach_closed_naming_the_secret(
+        self, fake_storage_provider
+    ) -> None:
+        sp = fake_storage_provider
+        await _seed_users(sp)
+        await sp.get_storage(User).delete("u1")
+        await _seed_secret(sp, "MINE_KEY", "u1")
+        await _seed_secret(sp, "TPL_KEY", "u2")
+        sp.get_storage(WorkspaceProvider)._data["wp1"] = WorkspaceProvider.model_validate(
+            {"id": "wp1", "provider": "local", "config": {"kind": "local"}, "access": Access(public=True)}
+        )
+        _re_attach_row(sp)
+        captured: list = []
+
+        with pytest.raises(ConfigError, match="MINE_KEY"):
+            await _re_attach_registry(sp, captured).get_workspace("ws1")
 
 
 # ===========================================================================
