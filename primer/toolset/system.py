@@ -90,6 +90,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -181,6 +182,7 @@ from primer.artifact.checks import (
 from primer.channel.checks import channel_for_binding, check_channel_on_create, check_channel_on_update, check_channel_provider_secrets
 from primer.model_profile.checks import check_profile_on_create, check_profile_on_update
 from primer.secret.checks import check_secret_name
+from primer.secret.invalidation import invalidate_secret_builds
 from primer.secret.references import check_secret_references, secret_referrer_after_write
 from primer.knowledge.checks import (
     RESERVED_COLLECTION_ID_PREFIX,
@@ -363,6 +365,7 @@ def build_system_toolset(
     approval_resolver: "ApprovalResolver | None" = None,
     artifact_storage_registry: "ArtifactStorageRegistry | None" = None,
     channel_registry: "ChannelRegistry | None" = None,
+    web_registries: "Callable[[], tuple[Any | None, Any | None]] | None" = None,
     mcp_oauth: "ToolsetOAuthService | None" = None,
     secret_provider: "SecretProvider | None" = None,
     secret_box: "SecretBox | None" = None,
@@ -382,6 +385,10 @@ def build_system_toolset(
     ``artifact_storage_registry`` is the process's :class:`ArtifactStorageRegistry`. An update or a delete of an artifact-storage provider calls
     its ``invalidate``, which publishes on the invalidation bus the lifespan bound it to, so the cached store is dropped in every process (a tool runs
     in whichever process executes the session). ``None`` (standalone/test builders) leaves the cache alone.
+
+    ``web_registries`` lazily returns the process's ``(web search, web fetch)`` provider registries. The lifespan constructs them after this
+    toolset, and the secret-write hooks run at tool-call time, so a getter is the shape: it is evaluated only when a secret write drops caches.
+    ``None`` (standalone/test builders) drops nothing for the web kinds.
 
     ``mcp_oauth`` is the process-wide shared sign-in service. An accepted URL or OAuth settings change through ``update_toolset``, and every
     ``delete_toolset``, forget that toolset's sign-in, matching the REST update and delete paths. ``None`` leaves standalone builders without OAuth
@@ -580,6 +587,50 @@ def build_system_toolset(
         prepare_secret_write(entity, existing, box=secret_box)
         await check_secret_name(entity, storage_provider=storage_provider, ignore_id=entity.id)
 
+    # Spec 5.7: a secret write drops the cached build of every row that references it (the same
+    # registries the REST router drops). The pre-write checks capture the name(s) the write stores or
+    # loses (a rename keeps both; on a delete the row is gone before the post-write hook runs), and
+    # the post-write hooks run the drop through the shared invalidation, the tool surface's twin of
+    # the router's.
+    _pending_secret_names: dict[str, set[str]] = {}
+
+    async def _secret_pre_update_capturing(entity: Secret, existing: Secret) -> None:
+        await _secret_pre_update(entity, existing)
+        _pending_secret_names[entity.id] = {existing.name, entity.name}
+
+    async def _secret_pre_delete_capturing(existing: Secret) -> None:
+        _pending_secret_names[existing.id] = {existing.name}
+
+    def _secret_registries() -> tuple:
+        web = web_registries() if web_registries is not None else (None, None)
+        return (provider_registry, channel_registry, web[0], web[1], artifact_storage_registry, workspace_registry)
+
+    async def _secret_drop(names: set[str]) -> None:
+        pr, ch, ws, wf, art, wsp = _secret_registries()
+        await invalidate_secret_builds(
+            names,
+            storage_provider=storage_provider,
+            provider_registry=pr,
+            channel_registry=ch,
+            web_search_registry=ws,
+            web_fetch_registry=wf,
+            artifact_storage_registry=art,
+            workspace_registry=wsp,
+        )
+
+    async def _secret_updated(eid: str) -> None:
+        names = _pending_secret_names.pop(eid, None)
+        if names is None:  # no pre-update ran; the stored name is the only one a row can reference
+            row = await storage_provider.get_storage(Secret).get(eid)
+            names = {row.name} if row is not None else set()
+        if names:
+            await _secret_drop(names)
+
+    async def _secret_deleted(eid: str) -> None:
+        names = _pending_secret_names.pop(eid, set())
+        if names:
+            await _secret_drop(names)
+
     async def _channel_provider_pre_create(entity: ChannelProvider, *, person: Any = None) -> None:
         check_channel_provider_secrets(entity)
         if person is not None:
@@ -717,7 +768,7 @@ def build_system_toolset(
         "channel": (_channel_pre_create, _channel_pre_update),
         "channel_provider": (_channel_provider_pre_create, _channel_provider_pre_update),
         "artifact_storage_provider": (_artifact_provider_pre_create, _artifact_provider_pre_update),
-        "secret": (_secret_pre_create, _secret_pre_update),
+        "secret": (_secret_pre_create, _secret_pre_update_capturing),
     }
 
     # ---- CRUD sets ----------------------------------------------------
@@ -758,7 +809,7 @@ def build_system_toolset(
         # checks seal it and no read returns it), so the surface is list/create/update/
         # delete only: get and find are the REST router's generated route tools, which
         # serve the masked row (task 1.3).
-        ("secret", "secrets", Secret, None, None, None, "user", True),
+        ("secret", "secrets", Secret, None, _secret_updated, _secret_deleted, "user", True),
     ]
     channel_refresh_note = (
         "The API process that owns inbound reconciles listeners from the saved channel and provider configuration. "
@@ -848,6 +899,7 @@ def build_system_toolset(
     pre_deletes_by_label: dict[str, Any] = {
         "artifact_storage_provider": _artifact_provider_pre_delete,
         "collection": _collection_pre_delete,
+        "secret": _secret_pre_delete_capturing,
         "toolset": _toolset_pre_delete,
     }
     # A document inherits its collection's access (P3 Decision 6): get needs read on its collection, a write full, and the

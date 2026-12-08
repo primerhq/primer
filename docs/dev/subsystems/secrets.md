@@ -74,17 +74,26 @@ scrubbed before it is reported.
   `placeholders.py` (the placeholder grammar, resolution, and the redaction
   helpers), `registry.py` (the process-wide registry of resolved values),
   `usage.py` (`rows_referencing`, the shared scan of every row kind's
-  `SecretStr` credential fields for the placeholder; the per-secret
-  "rows that reference it" read and the invalidation caller both call it),
+  `SecretStr` credential fields for the placeholder, and
+  `rows_with_referrer`, the stored `secret_referrer` stamp's exact scan;
+  the per-secret "rows that reference it" read and the invalidation
+  caller both call them),
   `provider.py`-level pieces via `store.py` and `env.py` (the two
   `SecretProvider` backends), `factory.py` (the discriminated-config
-  factory), `__init__.py` (exports).
+  factory), `invalidation.py` (`invalidate_secret_builds` and
+  `invalidate_referrer_builds`, the spec 5.7 drop: scan the referencing or
+  referrer rows and evict their cached builds through each registry),
+  `__init__.py` (exports).
 - `primer/common/secret_box.py` - `SecretBox`: the Fernet box the app owns
   (`SecretBox.from_key_material`), `encrypt`, and `is_sealed`, the marker
   that a value is already ciphertext.
 - `primer/api/routers/secrets.py` - `make_secret_router` (the six CRUD
-  routes with the pre-write hooks and the curated tool declarations),
-  `make_secret_access_router` (the stock access sub-resource) and
+  routes with the pre-write hooks, the post-write invalidation hooks
+  (spec 5.7: the pre hooks capture the name(s), the post hooks drop the
+  cached builds once the write landed), and the curated tool
+  declarations),
+  `make_secret_access_router` (the stock access sub-resource, with the
+  spec 5.7 `on_change` drop of the referencing builds) and
   `make_secret_references_router` (the per-secret "rows that reference it"
   read, a console-only skip in the route-tool inventory), mounted in
   `primer/api/_app_routes.py` with both sub-resource routers before the
@@ -95,7 +104,11 @@ scrubbed before it is reported.
 - `primer/toolset/system.py` - the four curated secret tools (see 8), with
   their pre-checks wired through `pre_checks_by_label["secret"]` and the
   secret row in `crud_specs` (appended last so the `get`/`find` generated
-  for the route surface are popped out of the toolset output).
+  for the route surface are popped out of the toolset output); the
+  `update`/`delete` cascades of that row capture the secret's name(s) in
+  the pre-write checks and drop the referencing builds on the way through
+  `primer/secret/invalidation.py` (spec 5.7, the tool surface's twin of the
+  router's).
 - `ui/components/secrets.jsx` - the console form (the Platform page's
   `window.SEC_SecretModal`): a password field that is never pre-filled, the
   mask-aware update, and the share dialog over the access sub-resource.
@@ -148,6 +161,26 @@ before any substitution happens.
 
 A delete removes the row; runs that still name it get the refusal until the
 row is recreated.
+
+A secret change drops the cached builds that reference it (spec 5.7), so the
+next build resolves again instead of sending a value the write just moved:
+on an update (a rename names the old and the new), a delete, and an access
+change, every cached build of every row whose credential field carries the
+secret's name is evicted, through each registry's own invalidation (the
+bus-publishing one when the lifespan bound the bus, so the drop reaches
+every process). The REST router captures the name(s) in its pre-write hooks
+and drops the builds in its post-write hooks; the access sub-resource's
+`on_change` hook drops them once the sharing landed; the system tools run
+the same capture-and-drop around their writes (a delete captures before the
+row goes, since the post-write hook cannot read a name that is gone). A
+referrer user who is disabled, demoted or deleted drops the builds that
+recorded them as `secret_referrer` (spec 5.3's fail-closed must not wait for
+a cache to expire); the admin user routes run that drop on a role or
+`disabled` change and on a delete. The scan is the shared
+`primer/secret/invalidation.py` (`invalidate_secret_builds` over
+`rows_referencing`, `invalidate_referrer_builds` over `rows_with_referrer`),
+and a kind whose builds are not cached (a template, an OIDC provider, a
+trigger) has nothing to drop.
 
 ## 7. Persistence
 

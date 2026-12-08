@@ -311,6 +311,13 @@ def _make_lifespan(config: AppConfig):
             provider_registry=provider_registry,
             semantic_search_registry=semantic_search_registry,
             channel_registry=channel_registry,
+            # A secret write through a tool drops the web kinds' cached builds too. The web
+            # registries are constructed further down this lifespan, so the getter reads
+            # app.state at hook time, not at toolset build.
+            web_registries=lambda: (
+                getattr(app.state, "web_search_registry", None),
+                getattr(app.state, "web_fetch_registry", None),
+            ),
             workspace_registry=workspace_registry,
             # Share the app-level resolver (01a06610): the
             # /tool_approval_policies/invalidate endpoint clears THIS
