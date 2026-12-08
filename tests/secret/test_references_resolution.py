@@ -550,8 +550,13 @@ class TestTheReAttachResolvesEachHalfAsItsOwnReferrer:
         _re_attach_row(sp)
         captured: list = []
 
-        with pytest.raises(ConfigError, match="MINE_KEY"):
+        with pytest.raises(ConfigError) as exc:
             await _re_attach_registry(sp, captured).get_workspace("ws1")
+        assert "MINE_KEY" in str(exc.value)
+        # The reason is the deleted row, not a read refusal: the pre-fix re-attach resolved the merged
+        # copy as the template's referrer and failed on the read, so it never names the deletion.
+        assert "no longer exists" in str(exc.value)
+        assert not captured, "nothing reached the backend"
 
 
 # ===========================================================================
