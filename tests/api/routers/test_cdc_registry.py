@@ -32,10 +32,19 @@ class OtherModel(BaseModel):
 
 @pytest.fixture(autouse=True)
 def _clean_registry() -> None:  # type: ignore[return]
-    """Ensure each test starts with an empty registry."""
+    """Each test starts with an empty registry, and the import-time kind registrations are restored after the teardown reset so a wipe does not leak into other suites running later on the same worker."""
+    # Snapshot + restore the global registry so the reset does not
+    # unregister the import-time kinds (same shape as the
+    # registry fixture in tests/toolset/test_yield_protocol.py).
+    from primer.events import registry as _registry
+
+    kinds = dict(_registry._EVENT_KINDS)
+    by_model = dict(_registry._KIND_BY_MODEL)
     _reset_for_test()
     yield
     _reset_for_test()
+    _registry._EVENT_KINDS.update(kinds)
+    _registry._KIND_BY_MODEL.update(by_model)
 
 
 # ---------------------------------------------------------------------------
