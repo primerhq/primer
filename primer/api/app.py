@@ -242,11 +242,16 @@ def create_test_app(
     app.state.channel_inbox = _test_channel_inbox
     app.state.channel_registry = _test_channel_registry
     app.state.channel_dispatcher = _test_channel_dispatcher
+    from primer.knowledge.indexing_jobs import IndexingJobs
+
+    # One registry shared by the enable routes and the system toolset (parity with the lifespan).
+    _test_indexing_jobs = IndexingJobs()
     if system_toolset is None:
         system_toolset = build_system_toolset(
             storage_provider=storage_provider,
             provider_registry=provider_registry,
             semantic_search_registry=_test_ssp_registry,
+            indexing_jobs=_test_indexing_jobs,
             workspace_registry=workspace_registry,
             # Same sharing invariant as the real lifespan (01a06610).
             approval_resolver=_test_approval_resolver,
@@ -442,10 +447,8 @@ def create_test_app(
     app.state.crud_toolset = crud_toolset
     app.state.canvas_toolset = canvas_toolset
     app.state.semantic_search_registry = _test_ssp_registry
-    # Parity with the lifespan; the enable routes hand their backfills to this.
-    from primer.knowledge.indexing_jobs import IndexingJobs
-
-    app.state.indexing_jobs = IndexingJobs()
+    # Parity with the lifespan; the enable routes and the system toolset share this registry.
+    app.state.indexing_jobs = _test_indexing_jobs
     # Artifact storage registry + reserved default (parity with the lifespan); the registry was built above, before the system toolset.
     app.state.artifact_storage_registry = _test_artifact_registry
 

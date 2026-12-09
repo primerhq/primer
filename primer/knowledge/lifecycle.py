@@ -370,7 +370,8 @@ async def _has_documents(storage_provider, collection_id: str) -> bool:
     return bool(page.items)
 
 
-async def purge_collection(storage_provider, ssr, *, collection: Collection) -> int:
+async def purge_collection(storage_provider, ssr, *, collection: Collection,
+                           indexing_jobs: IndexingJobs | None = None) -> int:
     """Remove everything a collection owns except its own row; returns how many documents were removed.
 
     Called BEFORE the collection row is deleted (the REST ``on_pre_delete`` hook and the system tool's ``pre_delete``), so the row is
@@ -393,7 +394,20 @@ async def purge_collection(storage_provider, ssr, *, collection: Collection) -> 
 
     Synchronous on purpose: collections are text-only and bounded (a document body is capped at 1 MiB), the vector side is one call, and
     the caller learns the outcome from the response, as the search backfill (``enable_search``) already does.
+
+    With an ``indexing_jobs`` a backfill in flight is stopped under the same per-collection lock enable and disable hold, and its
+    terminal write is awaited, BEFORE the vectors are dropped: a drop while the backfill creates its table races that create and the
+    collection delete answers a 502 (the delete-during-backfill fix).
     """
+    if indexing_jobs is None:
+        return await _purge_collection(storage_provider, ssr, collection)
+    async with indexing_jobs.lock(collection.id):
+        await indexing_jobs.cancel(collection.id)
+        return await _purge_collection(storage_provider, ssr, collection)
+
+
+async def _purge_collection(storage_provider, ssr, collection: Collection) -> int:
+    """The purge body, so :func:`purge_collection` can hold the per-collection lock around the cancel and the drop."""
     await _drop_vector_namespace(ssr, collection)
     removed = 0
     for _ in range(_PURGE_ROUNDS):

@@ -316,6 +316,7 @@ def _make_lifespan(config: AppConfig):
             storage_provider=storage_provider,
             provider_registry=provider_registry,
             semantic_search_registry=semantic_search_registry,
+            indexing_jobs=app.state.indexing_jobs,
             channel_registry=channel_registry,
             # A secret write through a tool drops the web kinds' cached builds too. The web
             # registries are constructed further down this lifespan, so the getter reads
