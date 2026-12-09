@@ -281,7 +281,13 @@ echo "[bringup] launching primer on port $PORT..." >&2
 # journey's stored file:// collection then killed the restarted server's boot). Persist ONLY
 # these launch values - never `env`, which would write PRIMER_SECRET_* values and tokens such
 # as PRIMER_E2E_LMSTUDIO_TOKEN to tests/.e2e/server.env in plain text on a developer machine.
-SERVER_ENV=("PRIMER_WIKI_DIR=$PRIMER_WIKI_DIR" "PRIMER_GIT_ALLOW_LOCAL_URLS=1")
+# The app's file root (workspace files, vector data, seeded-provider
+# paths) must never land in the machine owner's real home: pin it under
+# tests/.e2e (git-ignored). The e2e DB is dropped and recreated on each
+# run, so the reserved local provider row is re-seeded with this root
+# each run and no run inherits another's files.
+mkdir -p "$E2E_DIR/home"
+SERVER_ENV=("PRIMER_WIKI_DIR=$PRIMER_WIKI_DIR" "PRIMER_GIT_ALLOW_LOCAL_URLS=1" "PRIMER_HOME_DIR=$E2E_DIR/home")
 printf '%s\n' "${SERVER_ENV[@]}" > "$E2E_DIR/server.env"
 (
     # The git-collection journey points its source at a local bare repo; the model only

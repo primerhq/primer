@@ -65,8 +65,8 @@ def data_dir(config: AppConfig) -> Path:
 
     The directory of the SQLite file when storage is SQLite (a config
     without a db block defaults to the bootstrap's embedded SQLite), else
-    the image's data volume when it exists and is writable, else
-    ``~/.primer``.
+    the image's data volume when it exists and is writable, else the
+    config's home (``home_dir``, default ``~/.primer``).
     """
     db = config.db
     if db is None or db.provider == StorageProviderType.SQLITE:
@@ -74,7 +74,7 @@ def data_dir(config: AppConfig) -> Path:
         return path.expanduser().parent
     if _APP_DATA_DIR.is_dir() and os.access(_APP_DATA_DIR, os.W_OK):
         return _APP_DATA_DIR
-    return Path.home() / ".primer"
+    return Path(config.home_dir).expanduser()
 
 
 def copy_installation(*, package_root: Path, dest: Path) -> int:

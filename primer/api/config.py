@@ -223,6 +223,20 @@ class AppConfig(BaseSettings):
         extra="ignore",
     )
 
+    # --- Home ------------------------------------------------------------
+    home_dir: str = Field(
+        default="~/.primer",
+        description=(
+            "The primer home: where the bootstrap file root lives "
+            "(workspaces, vector data, seeded-provider paths). "
+            "Resolved through this field by the API and CLI bootstrap "
+            "roots and by the diagnostics data_dir fallback. Default "
+            "~/.primer keeps the long-standing operator behavior; "
+            "point e2e/browser servers elsewhere (PRIMER_HOME_DIR) so "
+            "they never write into the machine owner's real home."
+        ),
+    )
+
     # --- Storage ---------------------------------------------------------
     db: StorageProviderConfig | None = Field(
         default=None,

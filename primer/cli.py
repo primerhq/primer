@@ -303,7 +303,7 @@ def run_init(
         try:
             # Baseline (or migrate) exactly as the API's first boot does, so that boot has nothing to replay (GR-8).
             await prepare_storage(storage_provider)
-            root_dir = Path("~/.primer").expanduser()
+            root_dir = Path(cfg.home_dir).expanduser()
             runner = BootstrapRunner(
                 storage=storage_provider,
                 embedder_storage=storage_provider.get_storage(EmbeddingProvider),
