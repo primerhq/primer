@@ -316,16 +316,40 @@ addresses are tried in order, each with an even share of the time left (no
 racing), so a blackholed first address cannot use up the whole timeout. The
 refusal is
 `EgressRefused` (an `httpx.RequestError`), and the tool returns
-`refused: <host> resolves to a private address (<ip>); an operator can allow it
-with PRIMER_EGRESS_ALLOW` as an `is_error` result. The module also carries an
+`refused: <host> resolves to a private address (<ip>); an admin can allow it in
+Settings, Web, Allowed internal addresses (or with system__set_egress_policy)`
+as an `is_error` result. The module also carries an
 aiohttp `GuardedResolver` and `vet_ip_literal` for the workspace `url` file
 mounts, which are not switched over yet (they are guarded separately for now).
-Operators opt internal
-targets in with `AppConfig.egress_allow` (`PRIMER_EGRESS_ALLOW`, a JSON list of
-CIDRs, IPs or exact host names, validated at boot, empty by default); the
-lifespan installs it process-wide with `configure_egress_allow`, because the
-guarded clients are built inside factories that never see the config. Because
-the client has an explicit transport, httpx no longer reads `HTTP(S)_PROXY`
+
+Two lists allow internal targets, unioned by the guard: the env baseline,
+`AppConfig.egress_allow` (`PRIMER_EGRESS_ALLOW`, a JSON list of CIDRs, IPs or
+exact host names, validated at boot, empty by default), which the lifespan
+installs process-wide with `configure_egress_allow` because the guarded
+clients are built inside factories that never see the config; and the stored
+setting, an `EgressPolicy` row (`EGRESS_POLICY_ID = "_egress_policy"`,
+`allow: list[str]`, `primer/model/egress.py`). The stored list is the half an
+admin changes without a restart: `GET /v1/egress_policy` answers `{allow,
+baseline}` (the stored list beside the env baseline, which is read-only on the
+wire), and `PUT /v1/egress_policy` takes `{allow}` as a whole-list replace
+(`[]` clears), stores it and applies it to its own process at once; every
+process re-reads the row on a 5 s lifespan task, so a PUT applies in every
+process within 5 s. Both routes are admin-only (403 `forbidden_role`), and the
+PUT answers 422 `validation-error` naming the refused entry when the check
+refuses one, storing nothing. The check (`check_allow_entries`,
+`primer/common/egress_policy.py`) runs on the write path, on the row's own
+validator, and at install: it refuses an entry that parses to nothing, and the
+stored list alone sits under a floor the env baseline is not: an entry
+covering the link-local / metadata range 169.254.0.0/16 (the IPv4-mapped
+`::ffff:169.254.0.0/112` form included) or fe80::/10, or the host names
+`metadata.google.internal` / `metadata` (a wider CIDR is refused whole);
+loopback is not under the floor, so an admin may allow 127.0.0.1. A stored
+list the check refuses at install is logged and the stored half stays empty
+(baseline only): no crash, no partial apply. The same check and lists run
+through the `system__get_egress_policy` / `system__set_egress_policy` tools
+(`required_role="admin"`), and the console's web settings page ("Allowed
+internal addresses") is the REST route's own UI. Because the client has an
+explicit transport, httpx no longer reads `HTTP(S)_PROXY`
 for these tools. The remote web-search and web-fetch providers (Jina,
 Firecrawl, Exa, Tavily, DuckDuckGo) call fixed vendor endpoints configured by
 an admin and fetch the user's URL from the vendor's network, so they are not
