@@ -103,11 +103,13 @@ async def enable_search(storage_provider, provider_registry, ssr, *,
     (the route answers with the ``indexing`` state; a second enable while the
     run goes starts nothing, and a different config answers
     :class:`ConflictError`). The registry's per-collection lock is held from
-    the running check through start, so two overlapping enables with
-    different configs cannot both drop the old namespace: the second sees the
-    first run and answers before it drops or rewrites anything. Without an
-    ``indexing_jobs`` the backfill runs inline and this returns its outcome,
-    the shape every direct caller already had.
+    the running check through start, and the row is re-read inside it, so two
+    overlapping enables cannot both drop the old namespace and the second
+    answers against the CURRENT row: a same-config double-click answers the
+    current state, a re-enable of the original config during a different-
+    config run answers the conflict. Without an ``indexing_jobs`` the
+    backfill runs inline and this returns its outcome, the shape every direct
+    caller already had.
     """
     colls = storage_provider.get_storage(Collection)
     collection = await colls.get(collection_id)
@@ -125,18 +127,26 @@ async def enable_search(storage_provider, provider_registry, ssr, *,
     # double-click) sees the first run before it drops a namespace or
     # rewrites the row, so nothing destructive runs on the losing path.
     async with indexing_jobs.lock(collection_id):
+        # Re-read inside the lock: the row read above may predate the run
+        # this call overlaps with, and comparing that stale config answers
+        # the wrong way (a same-config double-click a 409, a real conflict
+        # a 200). The fresh row feeds the comparison, the drop and the
+        # write below.
+        fresh = await colls.get(collection_id)
+        if fresh is None:
+            raise NotFoundError(f"Collection {collection_id!r} does not exist")
         if indexing_jobs.running(collection_id):
-            if not _same_search_config(collection.search, cfg):
+            if not _same_search_config(fresh.search, cfg):
                 raise ConflictError(_BACKFILL_RUNNING_CONFLICT)
-            return collection
-        await _drop_replaced_namespace(ssr, collection, cfg)
-        collection = await _write_search(
-            storage_provider, collection,
+            return fresh
+        await _drop_replaced_namespace(ssr, fresh, cfg)
+        fresh = await _write_search(
+            storage_provider, fresh,
             cfg.model_copy(update={"state": "indexing", "error": None}),
         )
         if not indexing_jobs.start(
             collection_id,
-            lambda: _backfill(storage_provider, provider_registry, ssr, collection, cfg, indexing_jobs),
+            lambda: _backfill(storage_provider, provider_registry, ssr, fresh, cfg, indexing_jobs),
         ):
             # Lost the race to a task started between the check and the
             # start (only reachable without the lock); answer the run that
@@ -144,8 +154,8 @@ async def enable_search(storage_provider, provider_registry, ssr, *,
             current = await colls.get(collection_id)
             if current is not None and current.search is not None and not _same_search_config(current.search, cfg):
                 raise ConflictError(_BACKFILL_RUNNING_CONFLICT)
-            return current if current is not None else collection
-    return collection
+            return current if current is not None else fresh
+        return fresh
 
 
 async def _backfill(storage_provider, provider_registry, ssr,
@@ -250,19 +260,36 @@ async def disable_search(storage_provider, ssr, *, collection_id: str,
     collection = await colls.get(collection_id)
     if collection is None:
         raise NotFoundError(f"Collection {collection_id!r} does not exist")
-    if indexing_jobs is not None:
+    if indexing_jobs is None:
+        return await _disable_row(storage_provider, ssr, collection)
+    # The SAME per-collection lock as enable, held from the cancel through
+    # the write below: an enable mid-flight (between its row write and its
+    # start, or earlier) cannot start a backfill this cancel misses, so the
+    # disable is always the last word.
+    async with indexing_jobs.lock(collection_id):
+        # Re-read inside the lock: an enable that just finished in it
+        # replaced the row, and the drop below must use the row's CURRENT
+        # vector store, not one read before the wait.
+        collection = await colls.get(collection_id)
+        if collection is None:
+            raise NotFoundError(f"Collection {collection_id!r} does not exist")
         # Stop the backfill first and let its terminal write land, so the
         # disable below is the last word and the state ends disabled (not a
         # late error from the run being stopped).
         await indexing_jobs.cancel(collection_id)
+        return await _disable_row(storage_provider, ssr, collection)
+
+
+async def _disable_row(storage_provider, ssr, collection: Collection) -> Collection:
+    """Drop the collection's vectors (best effort, as disable always works) and write the disabled state."""
     if collection.search is not None:
         try:
             store = await ssr.get_store(collection.search.vector_store_provider_id)
-            await store.drop_collection(collection_id)
+            await store.drop_collection(collection.id)
         except PrimerError:
             pass  # provider gone or namespace absent: disable always works
         except Exception:  # noqa: BLE001
-            logger.exception("dropping vectors for %s failed", collection_id)
+            logger.exception("dropping vectors for %s failed", collection.id)
     return await _write_search(storage_provider, collection, None)
 
 
