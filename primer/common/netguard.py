@@ -17,12 +17,15 @@ the local ``web_fetch`` adapter does):
   rebinding) cannot swap in an internal one. The Host header and the TLS
   SNI / certificate check still use the original name.
 
-An operator opts internal targets back in with ``egress_allow`` in
-:class:`~primer.api.config.AppConfig` (env ``PRIMER_EGRESS_ALLOW``, a JSON
-list of CIDRs, IPs or exact host names). It is empty by default. The
-lifespan hands it to :func:`configure_egress_allow` once at boot; the
-policy is process-wide because the guarded clients are built deep inside
-factories that never see the config.
+The operator opts internal targets back in on two halves. The env baseline
+(``egress_allow`` in :class:`~primer.api.config.AppConfig`, env
+``PRIMER_EGRESS_ALLOW``, a JSON list of CIDRs, IPs or exact host names, empty
+by default) is handed to :func:`configure_egress_allow` once at boot; the stored
+setting (the ``EgressPolicy`` row an admin changes without a restart) is handed
+to :func:`install_stored_allow` by the PUT route in its own process and by the
+lifespan's 5 second refresh task in every process. The effective allowlist is
+the union of both. The policy is process-wide because the guarded clients are
+built deep inside factories that never see the config.
 
 Public surface:
 
@@ -44,6 +47,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import logging
 import re
 import socket
 import ssl
@@ -59,6 +63,8 @@ from primer.common import addrules
 
 
 ALLOW_CONFIG_KEY = "PRIMER_EGRESS_ALLOW"
+
+logger = logging.getLogger(__name__)
 
 _IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 _IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
@@ -82,6 +88,10 @@ class EgressRefused(httpx.RequestError):
 
 _allow_networks: tuple[_IPNetwork, ...] = ()
 _allow_hosts: frozenset[str] = frozenset()
+#: The stored half (the ``EgressPolicy`` row): the env baseline above is
+#: separate and keeps its own behaviour; the guard unions both.
+_stored_networks: tuple[_IPNetwork, ...] = ()
+_stored_hosts: frozenset[str] = frozenset()
 
 
 def _norm_host(host: str) -> str:
@@ -119,9 +129,30 @@ def parse_egress_allow(
 
 
 def configure_egress_allow(entries: Iterable[str]) -> None:
-    """Install the process-wide allowlist (called once by the lifespan)."""
+    """Install the process-wide env baseline (called once by the lifespan)."""
     global _allow_networks, _allow_hosts
     _allow_networks, _allow_hosts = parse_egress_allow(entries)
+
+
+def install_stored_allow(entries: list[str]) -> None:
+    """Install the stored setting's half of the allowlist (the PUT route and the lifespan refresh task).
+
+    The env baseline is untouched: the guard unions both. An entry that fails
+    its check (unparseable, or under the metadata floor of
+    :mod:`primer.common.egress_policy`) is a condition of the stored data, not
+    of this process, so it is logged and the stored half stays empty (the
+    baseline only) rather than crashing the guard or partly applying.
+    """
+    global _stored_networks, _stored_hosts
+    from primer.common.egress_policy import check_allow_entries
+
+    try:
+        check_allow_entries(entries)
+    except ValueError as exc:
+        logger.warning("egress: the stored allowlist is refused, the env baseline only applies: %s", exc)
+        _stored_networks, _stored_hosts = (), frozenset()
+        return
+    _stored_networks, _stored_hosts = parse_egress_allow(entries)
 
 
 # ---- the address rule --------------------------------------------------------
@@ -137,13 +168,19 @@ def _is_allowed(ip: _IPAddress) -> bool:
         return True
     # An allowlisted v4 range also admits the IPv6 forms that carry such an address (mapped, NAT64, 6to4, compatible, SIIT).
     candidates = [ip, addrules.unwrap(ip)]
-    return any(c in net for c in candidates for net in _allow_networks if c.version == net.version)
+    networks = _allow_networks + _stored_networks
+    return any(c in net for c in candidates for net in networks if c.version == net.version)
+
+
+def _host_allowed(name: str) -> bool:
+    return name in _allow_hosts or name in _stored_hosts
 
 
 def _refusal(host: str, ip: str) -> EgressRefused:
     return EgressRefused(
-        f"refused: {host} resolves to a private address ({ip}); an operator "
-        f"can allow it with {ALLOW_CONFIG_KEY}"
+        f"refused: {host} resolves to a private address ({ip}); an admin can "
+        f"allow it in Settings, Web, Allowed internal addresses (or with "
+        f"system__set_egress_policy)"
     )
 
 
@@ -190,7 +227,7 @@ def url_targets_internal_literal(url: str) -> bool:
     if ip is not None:
         return not _is_allowed(ip)
     name = _norm_host(host)
-    return (name == "localhost" or name.endswith(".localhost")) and name not in _allow_hosts
+    return (name == "localhost" or name.endswith(".localhost")) and not _host_allowed(name)
 
 
 #: How long a save-time resolution (:func:`url_resolves_internal`) may take before it gives up and says nothing.
@@ -213,7 +250,7 @@ async def url_resolves_internal(url: str) -> bool:
         host, port = parts.hostname, parts.port
     except ValueError:
         return False
-    if not host or _parse_ip(host) is not None or _norm_host(host) in _allow_hosts:
+    if not host or _parse_ip(host) is not None or _host_allowed(_norm_host(host)):
         return False
     port = port or (443 if parts.scheme == "https" else 80)
     try:
@@ -245,7 +282,7 @@ async def vet_host(host: str, port: int) -> list[str]:
         raise httpx.ConnectError(f"cannot resolve {host}: {exc}") from exc
     if not addrs:
         raise httpx.ConnectError(f"cannot resolve {host}: no addresses")
-    if _norm_host(host) in _allow_hosts:
+    if _host_allowed(_norm_host(host)):
         return addrs
     for addr in addrs:
         ip = _parse_ip(addr)
@@ -430,6 +467,7 @@ __all__ = [
     "configure_egress_allow",
     "guarded_async_client",
     "guarded_transport",
+    "install_stored_allow",
     "url_resolves_internal",
     "url_targets_internal_literal",
     "parse_egress_allow",

@@ -4,8 +4,9 @@ Three admin feature pages. ``semantic-search`` is the vector-store family
 (the ``invalidate_`` tool is a live tool, not a conditional one).
 ``artifact-storage`` lists the probe and the active-store pair as
 conditional: they are shown when live. ``web-search-and-fetch`` has no
-unconditional tools: the four active-config tools are conditional, and the
-page documents them when they are live.
+unconditional tools: the four active-config tools and the two egress
+allowlist tools are conditional, and the page documents them when they are
+live.
 """
 
 from tests.docs._wiki_specs import PageSpec, scoped
@@ -28,6 +29,7 @@ SPECS = (
              "Admin: which provider answers web searches and which fetcher reads pages. Agents use the web tools.",
              "feature", 7,
              audience="admin",
-             tools_if_present=scoped("system", "get_web_search_active_config set_web_search_active_config get_web_fetch_active_config set_web_fetch_active_config"),
-             related=("web/search-and-fetch", "not-agent-callable")),
+             tools_if_present=scoped("system", "get_web_search_active_config set_web_search_active_config get_web_fetch_active_config set_web_fetch_active_config get_egress_policy set_egress_policy"),
+             related=("web/search-and-fetch", "not-agent-callable"),
+             max_chars=12000),
 )

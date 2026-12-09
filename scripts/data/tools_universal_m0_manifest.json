@@ -1,7 +1,7 @@
 {
   "base_commit": "fb18c24b92bec57131bc5e49959344a4d7d97960",
-  "expected_operation_count": 392,
-  "expected_path_count": 266,
+  "expected_operation_count": 394,
+  "expected_path_count": 267,
   "reviewed_gap_sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
   "reviewed_skip_sha256": "a1c05e2310663c4617787ec078285da698a905637a86f44114d3389e8aeaa171",
   "reviewed_surface_revision": "agent-memory-removed-v1",
@@ -4968,6 +4968,27 @@
     },
     {
       "aggregation_id": null,
+      "declared_generated_tool_id": "egress__get_policy",
+      "method": "GET",
+      "mount_auth": "admin",
+      "operation_id": "get_egress_policy_v1_egress_policy_get",
+      "path": "/v1/egress_policy",
+      "rbac_class": "administrator",
+      "reason": "generated from immutable route metadata and dispatched through the REST operation",
+      "resource": "egress",
+      "route_source": "primer.api.routers.egress:get_egress_policy",
+      "skip_code": null,
+      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
+      "state": "generated",
+      "tags": [
+        "egress"
+      ],
+      "tool_ids": [
+        "egress__get_policy"
+      ]
+    },
+    {
+      "aggregation_id": null,
       "declared_generated_tool_id": "embedding_providers__get_embedding_provider_models",
       "method": "GET",
       "mount_auth": "admin",
@@ -6969,6 +6990,27 @@
     },
     {
       "aggregation_id": null,
+      "declared_generated_tool_id": "egress__put_policy",
+      "method": "PUT",
+      "mount_auth": "admin",
+      "operation_id": "put_egress_policy_v1_egress_policy_put",
+      "path": "/v1/egress_policy",
+      "rbac_class": "administrator",
+      "reason": "generated from immutable route metadata and dispatched through the REST operation",
+      "resource": "egress",
+      "route_source": "primer.api.routers.egress:put_egress_policy",
+      "skip_code": null,
+      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
+      "state": "generated",
+      "tags": [
+        "egress"
+      ],
+      "tool_ids": [
+        "egress__put_policy"
+      ]
+    },
+    {
+      "aggregation_id": null,
       "declared_generated_tool_id": null,
       "method": "PUT",
       "mount_auth": "admin",
@@ -8961,6 +9003,22 @@
       "toolset_id": "documents"
     },
     {
+      "bare_id": "get_policy",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "egress__get_policy",
+      "toolset_id": "egress"
+    },
+    {
+      "bare_id": "put_policy",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "egress__put_policy",
+      "toolset_id": "egress"
+    },
+    {
       "bare_id": "discover_embedding_models",
       "exposable": true,
       "exposure_reason": null,
@@ -10281,6 +10339,14 @@
       "toolset_id": "system"
     },
     {
+      "bare_id": "get_egress_policy",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "system__get_egress_policy",
+      "toolset_id": "system"
+    },
+    {
       "bare_id": "get_embedding_provider",
       "exposable": true,
       "exposure_reason": null,
@@ -10622,6 +10688,14 @@
       "exposure_reason": null,
       "required_role": "admin",
       "scoped_id": "system__set_active_artifact_store",
+      "toolset_id": "system"
+    },
+    {
+      "bare_id": "set_egress_policy",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "system__set_egress_policy",
       "toolset_id": "system"
     },
     {

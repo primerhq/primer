@@ -23,6 +23,7 @@ from primer.api.routers import (
     yields as yields_router,
 )
 from primer.api.routers.auth import auth_router
+from primer.api.routers.egress import egress_policy_router
 from primer.api.routers.hf_hub import hf_hub_router
 from primer.api.routers.semantic_search import (
     semantic_search_provider_helpers_router,
@@ -238,6 +239,9 @@ def _mount_routers(
     app.include_router(web_fetch_providers_helpers_write_router, prefix=prefix, dependencies=admin_dep)
     app.include_router(web_fetch_providers_write_router, prefix=prefix, dependencies=admin_dep)
     app.include_router(web_fetch_active_config_write_router, prefix=prefix, dependencies=admin_dep)
+    # The egress allowlist setting (the stored half of the guard's allowlist, beside the
+    # env baseline): the read and the write are both admin-only, so one router.
+    app.include_router(egress_policy_router, prefix=prefix, dependencies=admin_dep)
     # Speech providers (ASR / TTS) - global settings, same split as above:
     # helpers BEFORE CRUD so /_test and /_types beat /{id}.
     from primer.api.routers.speech import (

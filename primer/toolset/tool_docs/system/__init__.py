@@ -1,7 +1,7 @@
 """The docs for the ``system`` toolset: one module per area, merged here.
 
 The system toolset spans every content batch, so its docs live in
-``tool_docs/system/<area>.py`` (``access``, ``web``, ``models``, ``agents``,
+``tool_docs/system/<area>.py`` (``access``, ``egress``, ``web``, ``models``, ``agents``,
 ``knowledge``, ``toolsets``, ``automation``, ``sessions``, ``prime``,
 ``secrets``), one per batch
 area. This package imports the area modules and merges their ``DOCS`` into

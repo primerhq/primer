@@ -65,7 +65,8 @@ def _assert_refusal(text: str, address: str) -> None:
     assert "refused:" in text, text
     assert "private address" in text, text
     assert address in text, text
-    assert "PRIMER_EGRESS_ALLOW" in text, text
+    assert "Settings, Web, Allowed internal addresses" in text, text
+    assert "system__set_egress_policy" in text, text
 
 
 async def test_http_request_refuses_loopback():
