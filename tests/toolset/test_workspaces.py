@@ -21,6 +21,7 @@ from primer.mcp.server import current_actor
 from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.storage import CursorPageResponse, OffsetPage, OffsetPageResponse
 from tests._support.reconcile_guard import reconcile_query_must_not_fail  # noqa: F401  (autouse: see the module)
+from primer.session.title import TITLE_MAX_CHARS
 from primer.model.workspace import (
     LocalWorkspaceConfig,
     WorkspaceProvider,
@@ -1250,6 +1251,90 @@ class TestCreateWorkspaceSession:
                 break
         assert tool is not None
         assert "base_prompt" in tool.args_schema["properties"]
+
+    @pytest.mark.asyncio
+    async def test_create_session_with_name_reaches_the_row(
+        self, session_toolset, seeded, sp
+    ) -> None:
+        """The optional name arg lands on the row, exactly as the REST body's
+        name does."""
+        from primer.model.workspace_session import WorkspaceSession
+
+        _seed_agent(sp)
+        result = await session_toolset.call(
+            tool_name="create_workspace_session",
+            arguments={
+                "workspace_id": seeded,
+                "binding": {"kind": "agent", "agent_id": "code-reviewer"},
+                "initial_instructions": "go",
+                "name": "Summarise the README",
+                "auto_start": True,
+            },
+        )
+        assert not result.is_error, result.output
+        body = json.loads(result.output)
+        assert body["name"] == "Summarise the README"
+        row = await sp.get_storage(WorkspaceSession).get(body["id"])
+        assert row.name == "Summarise the README"
+
+    @pytest.mark.asyncio
+    async def test_create_session_with_a_blank_name_stays_none(
+        self, session_toolset, seeded, sp
+    ) -> None:
+        """A blank name strips to nothing and stays None, so the row gets the
+        title fallback instead of a blank name."""
+        from primer.model.workspace_session import WorkspaceSession
+
+        _seed_agent(sp)
+        result = await session_toolset.call(
+            tool_name="create_workspace_session",
+            arguments={
+                "workspace_id": seeded,
+                "binding": {"kind": "agent", "agent_id": "code-reviewer"},
+                "initial_instructions": "go",
+                "name": "   ",
+                "auto_start": True,
+            },
+        )
+        assert not result.is_error, result.output
+        row = await sp.get_storage(WorkspaceSession).get(
+            json.loads(result.output)["id"]
+        )
+        assert row.name is None
+
+    @pytest.mark.asyncio
+    async def test_create_session_with_an_over_long_name_is_a_validation_error(
+        self, session_toolset, seeded, sp
+    ) -> None:
+        _seed_agent(sp)
+        result = await session_toolset.call(
+            tool_name="create_workspace_session",
+            arguments={
+                "workspace_id": seeded,
+                "binding": {"kind": "agent", "agent_id": "code-reviewer"},
+                "name": "n" * (TITLE_MAX_CHARS + 1),
+                "auto_start": True,
+            },
+        )
+        assert result.is_error
+        assert json.loads(result.output)["type"] == "validation-error"
+
+    @pytest.mark.asyncio
+    async def test_create_session_args_schema_advertises_the_name(
+        self, session_toolset
+    ) -> None:
+        tool = None
+        async for t in session_toolset.list_tools():
+            if t.id == "create_workspace_session":
+                tool = t
+                break
+        assert tool is not None
+        assert "name" in tool.args_schema["properties"]
+        name_schema = tool.args_schema["properties"]["name"]
+        string_branch = next(
+            branch for branch in name_schema["anyOf"] if branch.get("type") == "string"
+        )
+        assert string_branch["maxLength"] == TITLE_MAX_CHARS
 
     @pytest.mark.asyncio
     async def test_create_missing_agent_is_validation_error(

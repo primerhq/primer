@@ -53,7 +53,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from primer.access.person import person_for_tool
 from primer.access.policy import readable_parent_filter, require, visible_predicate
@@ -120,6 +120,7 @@ from primer.session.peer_messages import (
     list_workspace_session_summaries,
     send_peer_message,
 )
+from primer.session.title import TITLE_MAX_CHARS
 from primer.tap.cursor import TapCursor
 from primer.tap.reader import read_batch
 from primer.tap.selector import TapSelector, TapSelectorError, TapSelectorTimeout, check_selector
@@ -419,6 +420,16 @@ class _CreateWorkspaceArgs(BaseModel):
 class _CreateSessionArgs(SessionPriorityRequest):
     workspace_id: str = Field(..., min_length=1)
     binding: SessionBinding
+    name: str | None = Field(
+        default=None,
+        max_length=TITLE_MAX_CHARS,
+        description=(
+            "Optional short name for the session: a few words that say the "
+            "task, never an id or a paste of the instructions. Given, the "
+            "session is titled with it instead of deriving a title from "
+            "the first instruction."
+        ),
+    )
     initial_instructions: str | None = None
     base_prompt: str | None = Field(
         default=None,
@@ -447,6 +458,16 @@ class _CreateSessionArgs(SessionPriorityRequest):
     graph_input: Any | None = None
     parent_session_id: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, value: str | None) -> str | None:
+        # A blank name is no name: stripped, empty becomes None so the row
+        # falls back to the title derivation instead of a blank.
+        if value is None:
+            return None
+        stripped = value.strip()
+        return stripped or None
 
 
 class _WorkspaceSessionArgs(BaseModel):
@@ -2062,6 +2083,7 @@ def build_workspaces_toolset(
                 priority=args.requested_priority,
                 workspace_id=args.workspace_id,
                 binding=args.binding,
+                name=args.name,
                 initial_instructions=args.initial_instructions,
                 base_prompt=args.base_prompt,
                 base_runbook=args.base_runbook,
@@ -2099,7 +2121,8 @@ def build_workspaces_toolset(
             "Use when you need to execute an agent or graph headlessly; "
             "poll it with ``get_workspace_session`` and read outputs with "
             "``read_workspace_file``; stop it with "
-            "``cancel_workspace_session``. " + ACCESS_NOTE
+            "``cancel_workspace_session``. Give the session a short "
+            "``name`` that says its task, a few words, never an id. " + ACCESS_NOTE
         ),
         _CreateSessionArgs,
         _create_session,
@@ -2108,6 +2131,7 @@ def build_workspaces_toolset(
                 args={
                     "workspace_id": "ws-1",
                     "binding": {"kind": "agent", "agent_id": "code-reviewer"},
+                    "name": "Summarise the README",
                     "initial_instructions": "Summarise README.md",
                     "auto_start": True,
                 },
@@ -2117,6 +2141,7 @@ def build_workspaces_toolset(
                 args={
                     "workspace_id": "ws-1",
                     "binding": {"kind": "graph", "graph_id": "incident-pipeline"},
+                    "name": "Work incident INC-1",
                     "graph_input": {"ticket": "INC-1"},
                 },
                 returns="a graph session bound to incident-pipeline",
