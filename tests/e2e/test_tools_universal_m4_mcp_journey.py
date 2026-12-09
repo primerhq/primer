@@ -16,6 +16,7 @@ flow it rides the body's exception as its note, so the original failure stays th
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 import httpx2
@@ -64,6 +65,20 @@ def _call_output(result) -> dict:
     return json.loads(output) if isinstance(output, str) else output
 
 
+async def _wait_search_ready(client, path, timeout_s: float = 120.0) -> dict:
+    """Poll the collection's search status until the background run settles (not ``indexing``)."""
+    deadline = asyncio.get_running_loop().time() + timeout_s
+    while True:
+        s = await client.get(f"{path}/search")
+        assert s.status_code == 200, f"search status returned {s.status_code}: {s.text}"
+        status = s.json()
+        if status["state"] != "indexing":
+            return status
+        if asyncio.get_running_loop().time() >= deadline:
+            raise AssertionError(f"the search run never settled: {status}")
+        await asyncio.sleep(0.5)
+
+
 @pytest_asyncio.fixture
 async def warmup_collection(client, unique_suffix):
     collection_id = f"m4-warmup-{unique_suffix}"
@@ -94,7 +109,11 @@ async def _prepare_reserved_embedder(client, path):
             "vector_store_provider_id": _IC_CONFIG["search_provider_id"],
         },
     )
-    assert enabled.status_code == 200 and enabled.json()["search"]["state"] == "ready", enabled.text
+    assert enabled.status_code == 200, enabled.text
+    # Enabling answers at once with the run started; the empty collection's backfill settles
+    # to ready right after, so poll the status the way a client does instead of reading it once.
+    status = await _wait_search_ready(client, path)
+    assert status["state"] == "ready", status
     query = await client.post(
         f"{path}/search", json={"query": "embedder readiness", "top_k": 1}, timeout=120.0,
     )
@@ -198,8 +217,10 @@ async def test_m4_internal_collections_flow_over_the_mcp_meta_tools(
                         arguments={"scoped_id": "internal_collections__bootstrap", "arguments": {}},
                     )
                     outcome = _call_output(boot)
-                    assert outcome["status"] == "succeeded", outcome
-                    assert outcome["state"] == "ready", outcome
+                    # The bootstrap hands the backfill to the app-owned registry and answers at once
+                    # with the run started; the status below polls it to ready.
+                    assert outcome["status"] == "running", outcome
+                    assert outcome["state"] == "indexing", outcome
 
                     # Durable rereads over the same door: the config row and the bootstrap status row.
                     reread = _call_output(await session.call_tool(
@@ -212,10 +233,19 @@ async def test_m4_internal_collections_flow_over_the_mcp_meta_tools(
                     assert reread["embedding_model"] == _EMBEDDING_MODEL, reread
                     assert reread["search_provider_id"] == "lance", reread
 
-                    status = _call_output(await session.call_tool(
-                        "call_tool",
-                        arguments={"scoped_id": "internal_collections__bootstrap_status", "arguments": {}},
-                    ))
+                    # The backfill runs in the background; poll the status until it lands ready,
+                    # the way an agent polls, instead of reading it once while it still indexes.
+                    deadline = asyncio.get_running_loop().time() + 180.0
+                    while True:
+                        status = _call_output(await session.call_tool(
+                            "call_tool",
+                            arguments={"scoped_id": "internal_collections__bootstrap_status", "arguments": {}},
+                        ))
+                        if status["state"] != "indexing":
+                            break
+                        if asyncio.get_running_loop().time() >= deadline:
+                            raise AssertionError(f"the bootstrap never settled: {status}")
+                        await asyncio.sleep(0.5)
                     assert status["state"] == "ready", status
                     assert status["documents_indexed"] == status["documents_total"] > 0, status
 
