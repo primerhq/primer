@@ -463,7 +463,7 @@ def test_create_session_sheet_stages_workspace_then_bind_then_details() -> None:
     BottomSheet stages, not nv-overlays.jsx's own inline dropdown-style
     bind picker."""
     m = re.search(
-        r"function NV_MobileCreateSessionSheet\(props\)[\s\S]{0,9000}", MOBILE
+        r"function NV_MobileCreateSessionSheet\(props\)[\s\S]{0,11000}", MOBILE
     )
     assert m
     body = m.group(0)
@@ -493,7 +493,9 @@ def test_create_session_submit_body_matches_the_shared_new_session_contract() ->
     NV_CreateSessionOverlay submits, deliberately WITHOUT that overlay's
     advanced/graph-input-schema section, which the brief does not ask
     for."""
-    m = re.search(r"function submit\(\)[\s\S]{0,900}", MOBILE)
+    # The window widened with the model-override block (session model
+    # override plan, Task 2) inside submit; the assertions are unchanged.
+    m = re.search(r"function submit\(\)[\s\S]{0,1400}", MOBILE)
     assert m
     body = m.group(0)
     assert "auto_start: instr.trim().length > 0" in body
@@ -506,7 +508,9 @@ def test_create_session_stamps_meta_from_the_form_not_the_response() -> None:
     NV_CreateSessionOverlay uses (F1/F10, 2026-08-29 UI review) - the new
     tab's label/glyph do not wait on the response echoing name/binding
     back in the same shape."""
-    m = re.search(r"function submit\(\)[\s\S]{0,1300}", MOBILE)
+    # The window widened with the model-override block inside submit
+    # (session model override plan, Task 2); the assertions are unchanged.
+    m = re.search(r"function submit\(\)[\s\S]{0,1800}", MOBILE)
     assert m
     assert "props.onCreated(row || {}, wid, trimmedName, binding)" in m.group(0)
     m2 = re.search(r"onCreated=\{function \(row, wid, name, binding\)[\s\S]{0,700}", MOBILE)

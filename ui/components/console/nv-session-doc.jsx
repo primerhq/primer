@@ -671,6 +671,30 @@ function NV_bindingRoleRank(role, type) {
 }
 
 // null when the viewer may switch this session's binding, else the reason the chip is disabled.
+// The name a profile id renders as: the description the choices list still
+// serves for it, or the raw id when it does not. A profile deleted after the
+// session was created (review focus 4) must not blank the header or the
+// dialog: the id is what the row still carries, so it is what renders.
+function NV_profileName(choices, profileId) {
+  if (!profileId) return null;
+  var items = (choices && choices.items) || [];
+  for (var i = 0; i < items.length; i++) {
+    if (items[i].id === profileId && items[i].description) return items[i].description;
+  }
+  return profileId;
+}
+
+// The model profiles the signed-in person may use, one shared read for the
+// session header, the desktop create form and the mobile sheet (the cache
+// key keeps them on one fetch). The route is access-filtered server-side.
+function NV_useModelChoices() {
+  return window.primerApi.useResource(
+    "nv-model-choices",
+    function (signal) { return SH_api.modelProfileChoices(signal); },
+    { pollMs: 0 }
+  );
+}
+
 function NV_bindingBlockedReason(session, principal) {
   if (!principal || !principal.role || !principal.id) return null;
   var creator = session && session.initiated_by;
@@ -878,6 +902,64 @@ function NV_SessionHeader(props) {
   var canvasView = (typeof window.NV_canvasViewFor === "function")
     ? window.NV_canvasViewFor(sid)
     : { shown: false, count: 0 };
+  // The model override (session model override plan, Task 2). The effective
+  // model is the binding's override when there is one, else the bound agent's
+  // own default; the label survives a profile deleted after the create
+  // (NV_profileName falls back to the raw id). Graph sessions carry no single
+  // model and show nothing here.
+  var binding0 = session && session.binding;
+  var isAgentSession = !!binding0 && binding0.kind === "agent";
+  var overridePid = isAgentSession ? binding0.profile_id : null;
+  var auth = window.primerApi.useResource(
+    "nv-shell:auth-status",
+    function (signal) { return window.primerApi.apiFetch("GET", "/auth/status", null, { signal: signal }); },
+    { retryMs: 2000 }
+  );
+  var principal = auth.data && auth.data.principal;
+  // The same rank rule the binding chip applies: a viewer below the
+  // creator's rank gets the row disabled with the reason, never a dead click.
+  var modelBlocked = NV_bindingBlockedReason(session, principal);
+  var choices = NV_useModelChoices();
+  var agents = window.primerApi.useResource(
+    "nv-bind-agents",
+    function (signal) { return SH_api.agents(signal); },
+    { pollMs: 0 }
+  );
+  var agentDefaultPid = null;
+  if (isAgentSession) {
+    ((agents.data && agents.data.items) || []).forEach(function (a) {
+      if (a.id === binding0.agent_id && a.model) agentDefaultPid = a.model.profile_id || null;
+    });
+  }
+  var agentDefaultName = agentDefaultPid ? NV_profileName(choices.data, agentDefaultPid) : null;
+  var effectivePid = overridePid || agentDefaultPid;
+  var modelName = effectivePid ? NV_profileName(choices.data, effectivePid) : null;
+  var busyNow = !!session && (session.turn_status === "claimable"
+    || session.turn_status === "running" || session.status === "running");
+  var modelState = React.useState(false);
+  var modelOpen = modelState[0];
+  var setModelOpen = modelState[1];
+  var modelSelState = React.useState("");
+  var modelSel = modelSelState[0];
+  var setModelSel = modelSelState[1];
+  var choiceItems = (choices.data && choices.data.items) || [];
+
+  function applyModel() {
+    var chosen = modelSel || null;
+    setModelOpen(false);
+    // The switch body requires the target agent, and the plan pins the
+    // session's own: this changes the model, not the binding's target.
+    SH_api.switchBinding(con.wid, sid, {
+      kind: "agent", agent_id: binding0.agent_id, profile_id: chosen || null,
+    }).then(function () {
+      con.toast(chosen
+        ? "Model changed: applies at the turn boundary"
+        : "Model reset to the agent default");
+      props.onChanged();
+    }, function (err) {
+      con.toast("Model change failed: " + (err.detail || err.message));
+    });
+  }
 
   function saveTitle() {
     var name = draft;
@@ -916,6 +998,15 @@ function NV_SessionHeader(props) {
         </div>
       )}
       {session && session.priority > 0 ? <span className="sub muted">Priority {session.priority}</span> : null}
+      {isAgentSession && modelName ? (
+        <span className="sub muted" data-testid="nv-session-model"
+          data-override={overridePid ? "true" : undefined}
+          title={overridePid
+            ? "Model override for this session"
+            : "The agent's default model"}>
+          Model: {modelName}
+        </span>
+      ) : null}
       {usage.label ? (
         <div className="nv-usage" title="context used" role="img"
           aria-label={"Context used: " + usage.label}
@@ -1015,6 +1106,17 @@ function NV_SessionHeader(props) {
                 setOvf(false);
                 props.onExport();
               }}>Export transcript</button>
+            {isAgentSession ? (
+              <button type="button" className="nv-menu-row"
+                data-testid="nv-session-change-model"
+                disabled={!!modelBlocked}
+                title={modelBlocked || "Run this session on another model"}
+                onClick={function () {
+                  setOvf(false);
+                  setModelSel((binding0 && binding0.profile_id) || "");
+                  setModelOpen(true);
+                }}>Change model…</button>
+            ) : null}
             <div className="nv-menu-sep" />
             {/* The session's canvas (pivot P5, Task 20): the pointer affordances of the
                 canvas.show / canvas.hide / canvas.clear verbs. Desktop only (the phone
@@ -1091,6 +1193,40 @@ function NV_SessionHeader(props) {
                 setOvf(false);
                 NV_doDelete(con.wid, sid, (session && session.name) || sid, props.onDeleted, con.toast);
               }}>Delete session</button>
+          </div>
+        ) : null}
+        {modelOpen ? (
+          <div className="nv-menu nv-menu-right" data-testid="nv-session-model-dialog"
+            onClick={function (ev) { ev.stopPropagation(); }}>
+            <div className="nv-menu-row" style={{ cursor: "default" }}>
+              Change model
+            </div>
+            <div className="nv-bind-search">
+              <select className="select" autoFocus
+                aria-label="Session model"
+                data-testid="nv-session-model-select"
+                value={modelSel}
+                onChange={function (ev) { setModelSel(ev.target.value); }}>
+                <option value="">
+                  Agent default{agentDefaultName ? " (" + agentDefaultName + ")" : ""}
+                </option>
+                {choiceItems.map(function (p) {
+                  return (
+                    <option key={p.id} value={p.id}>
+                      {p.description || p.id}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+            {busyNow ? (
+              <div className="nv-bind-note" data-testid="nv-session-model-busy">
+                Applies from the next turn
+              </div>
+            ) : null}
+            <div className="nv-menu-row" style={{ cursor: "pointer" }}
+              data-testid="nv-session-model-apply"
+              onClick={applyModel}>Apply</div>
           </div>
         ) : null}
       </div>
@@ -4715,6 +4851,10 @@ window.NV_doInterrupt = NV_doInterrupt;
 window.NV_doRename = NV_doRename;
 window.NV_canPark = NV_canPark;
 window.NV_doPark = NV_doPark;
+// The model-override helpers the create forms share (session model override
+// plan, Task 2).
+window.NV_profileName = NV_profileName;
+window.NV_useModelChoices = NV_useModelChoices;
 window.NV_doEnd = NV_doEnd;
 window.NV_doDelete = NV_doDelete;
 // The focused session tab's latest row, or null when the focused doc is not a session. The palette hands it to
