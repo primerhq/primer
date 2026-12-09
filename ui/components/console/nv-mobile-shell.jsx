@@ -843,6 +843,11 @@ function NV_MobileCreateSessionSheet(props) {
   var baseState = React.useState("");
   var basePrompt = baseState[0];
   var setBasePrompt = baseState[1];
+  // The model override (session model override plan, Task 2): the empty
+  // value is the agent default, the select's first option.
+  var profileState = React.useState("");
+  var profileId = profileState[0];
+  var setProfileId = profileState[1];
   var busyState = React.useState(false);
   var busy = busyState[0];
   var setBusy = busyState[1];
@@ -862,10 +867,18 @@ function NV_MobileCreateSessionSheet(props) {
     function (signal) { return SH_api.graphs(signal); },
     { pollMs: 0 }
   );
+  // The same shared read as the desktop overlay and the session header
+  // (session model override plan, Task 2).
+  var choices = window.primerApi.useResource(
+    "nv-model-choices",
+    function (signal) { return SH_api.modelProfileChoices(signal); },
+    { pollMs: 0 }
+  );
 
   function reset() {
     setStage("workspace"); setWid(null); setBind(null); setQ("");
     setName(""); setInstr(""); setBasePrompt(""); setBusy(false); setErr(null);
+    setProfileId(null);
   }
   function close() { reset(); if (props.onClose) props.onClose(); }
 
@@ -881,6 +894,10 @@ function NV_MobileCreateSessionSheet(props) {
     var trimmedName = name.trim() || null;
     var body = { auto_start: instr.trim().length > 0 };
     if (binding) body.binding = binding;
+    // Mirrors the desktop overlay: the override rides the agent binding.
+    if (binding && binding.kind === "agent" && profileId) {
+      binding.profile_id = profileId;
+    }
     if (trimmedName) body.name = trimmedName;
     // Byte-preservation (Wiki First W4): trim decides omission only; the row
     // stores the value exactly as typed, so launch->row->prompt is byte-identical.
@@ -915,6 +932,15 @@ function NV_MobileCreateSessionSheet(props) {
   var visible = !ql ? rows : rows.filter(function (r) {
     return (r.id + " " + r.desc).toLowerCase().indexOf(ql) >= 0;
   });
+  // The bound agent's own default profile, named for the "Agent default"
+  // option (session model override plan, Task 2).
+  var bindAgent = bind && bind.kind === "agent"
+    ? agentItems.find(function (a) { return a.id === bind.id; }) || null
+    : null;
+  var bindAgentDefaultName = (bindAgent && bindAgent.model
+      && bindAgent.model.profile_id && typeof window.NV_profileName === "function")
+    ? window.NV_profileName(choices.data, bindAgent.model.profile_id)
+    : null;
 
   var title = stage === "workspace" ? "New session in…"
     : stage === "bind" ? "Bind to an agent or graph"
@@ -1017,6 +1043,24 @@ function NV_MobileCreateSessionSheet(props) {
             data-testid="nv-mob-ns-name"
             placeholder="Name (optional)"
             onChange={function (ev) { setName(ev.target.value); }} />
+          {bind && bind.kind === "agent" ? (
+            <select className="select" aria-label="Model"
+              data-testid="nv-mob-ns-model"
+              style={{ marginTop: 10, width: "100%" }}
+              value={profileId || ""}
+              onChange={function (ev) { setProfileId(ev.target.value); }}>
+              <option value="">
+                Agent default{bindAgentDefaultName ? " (" + bindAgentDefaultName + ")" : ""}
+              </option>
+              {((choices.data && choices.data.items) || []).map(function (p) {
+                return (
+                  <option key={p.id} value={p.id}>
+                    {p.description || p.id}
+                  </option>
+                );
+              })}
+            </select>
+          ) : null}
           <textarea className="nv-textarea" data-testid="nv-mob-ns-instr"
             style={{ minHeight: 96, marginTop: 10 }}
             placeholder="What should it do first? (optional)"

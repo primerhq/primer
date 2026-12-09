@@ -121,6 +121,13 @@ function NV_CreateSessionOverlay() {
     function (signal) { return SH_api.graphs(signal); },
     { pollMs: 0 }
   );
+  // The model profiles the person may use, the same shared read as the
+  // session header's model indicator (session model override plan, Task 2).
+  var choices = window.primerApi.useResource(
+    "nv-model-choices",
+    function (signal) { return SH_api.modelProfileChoices(signal); },
+    { pollMs: 0 }
+  );
   var bindState = React.useState(null); // null = default agent
   var bind = bindState[0];
   var setBind = bindState[1];
@@ -157,6 +164,12 @@ function NV_CreateSessionOverlay() {
   var baseState = React.useState("");
   var basePrompt = baseState[0];
   var setBasePrompt = baseState[1];
+  // The model override (session model override plan, Task 2): the empty
+  // value is the agent default, the select's first option. The overlay
+  // unmounts on close, so the choice never outlives the form.
+  var profileState = React.useState("");
+  var profileId = profileState[0];
+  var setProfileId = profileState[1];
 
   // Typing instructions implies intent to run (the create-session rule
   // since the first form): the toggle follows along until the operator touches it.
@@ -180,6 +193,15 @@ function NV_CreateSessionOverlay() {
 
   var agentItems = (agents.data && agents.data.items) || [];
   var graphItems = (graphs.data && graphs.data.items) || [];
+  // The bound agent's own default profile, named for the "Agent default"
+  // option; a deleted profile falls back to its raw id, never blank.
+  var bindAgent = bind && bind.kind === "agent"
+    ? agentItems.find(function (a) { return a.id === bind.id; }) || null
+    : null;
+  var bindAgentDefaultName = (bindAgent && bindAgent.model
+      && bindAgent.model.profile_id && typeof window.NV_profileName === "function")
+    ? window.NV_profileName(choices.data, bindAgent.model.profile_id)
+    : null;
   var rows = [];
   agentItems.forEach(function (a) {
     rows.push({
@@ -225,6 +247,12 @@ function NV_CreateSessionOverlay() {
         : { kind: "agent", agent_id: bind.id })
       : null;
     if (binding) body.binding = binding;
+    // The model override rides the agent binding (session model override
+    // plan, Task 2): a chosen profile names it, the default omits the key
+    // and the session runs the agent's own model.
+    if (binding && binding.kind === "agent" && profileId) {
+      binding.profile_id = profileId;
+    }
     var trimmedName = name.trim() || null;
     if (trimmedName) body.name = trimmedName;
     // Byte-preservation (Wiki First W4): trim decides omission only; the row
@@ -366,6 +394,26 @@ function NV_CreateSessionOverlay() {
           ) : null}
         </div>
       </NV_Field>
+      {bind && bind.kind === "agent" ? (
+        <NV_Field label="Model"
+          hint="the agent's default, or one of the profiles you can use">
+          <select className="select" aria-label="Model"
+            data-testid="nv-ns-model"
+            value={profileId}
+            onChange={function (ev) { setProfileId(ev.target.value); }}>
+            <option value="">
+              Agent default{bindAgentDefaultName ? " (" + bindAgentDefaultName + ")" : ""}
+            </option>
+            {((choices.data && choices.data.items) || []).map(function (p) {
+              return (
+                <option key={p.id} value={p.id}>
+                  {p.description || p.id}
+                </option>
+              );
+            })}
+          </select>
+        </NV_Field>
+      ) : null}
       <NV_Field label="Name" hint="optional">
         <input className="nv-input" data-testid="nv-ns-name" value={name}
           placeholder="e.g. Wire the payments webhook"

@@ -467,6 +467,14 @@ var SH_api = {
         + encodeURIComponent(sid) + "/binding", binding);
   },
 
+  // The model profiles the signed-in person may use, as the choices route
+  // serves them ({id, description, kind, context_length}, access-filtered
+  // server-side): the new-session form's Model select and the session
+  // header's model indicator read this one list.
+  modelProfileChoices: function (signal) {
+    return PR_fetchAllPages("/model_profiles/choices", { signal: signal });
+  },
+
   // S1 port of the chat rewind (primer/api/routers/chats.py:1072-1110,
   // body {seq} at :1047-1058). Conversation-only: workspace files are
   // git-committed already and scoped restore is a programme follow-up.
