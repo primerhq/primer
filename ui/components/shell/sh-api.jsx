@@ -602,6 +602,18 @@ var SH_api = {
       "PUT", "/" + plural + "/" + encodeURIComponent(id) + "/access", body);
   },
 
+  // Egress allowlist (2026-12-09 egress-allowlist-setting): the web settings
+  // page's stored list, admin only (the route enforces it). The GET answer
+  // carries the read-only env baseline beside the stored list; the PUT takes
+  // the stored list only.
+  egressPolicy: function (signal) {
+    return window.primerApi.apiFetch(
+      "GET", "/egress_policy", null, { signal: signal });
+  },
+  setEgressPolicy: function (allow) {
+    return window.primerApi.apiFetch("PUT", "/egress_policy", { allow: allow });
+  },
+
   // ---- cache keys ---------------------------------------------------------
   keys: {
     workspace: function (wid) { return "shell-workspace:" + wid; },
