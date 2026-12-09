@@ -1031,38 +1031,48 @@ class ToolExecutionManager:
         than the routing table, and the provider's role floor for this
         run's principal - so the hint never names a tool the agent may not
         call; workspace tools bypass both gates at dispatch and stay
-        candidates. A table key without the separator carries no bare name
-        and is skipped. Empty when nothing matches, keeping the existing
-        message as is for the callers and tests that match its text."""
-        candidates: list[str] = []
-        for scoped, (toolset_id, bare) in self._tool_to_toolset.items():
-            if _SCOPE_SEPARATOR not in scoped:
-                continue
-            if (
-                self._tools_allowlist is not None
-                and toolset_id not in _GRANT_TOOLSET_IDS
-                and scoped not in self._tools_allowlist
-            ):
-                continue
-            provider = self._toolsets.get(toolset_id)
-            if provider is not None and not _role_allows(
-                self._initiated_by, provider.required_role(bare)
-            ):
-                continue
-            candidates.append(scoped)
-        for scoped in self._workspace_scoped:
-            if _SCOPE_SEPARATOR not in scoped:
-                continue
-            candidates.append(scoped)
-        parts = name.split(_SCOPE_SEPARATOR, 1)
-        if len(parts) == 2 and parts[1]:
-            matches = [s for s in candidates if s.split(_SCOPE_SEPARATOR, 1)[1] == parts[1]]
-            if matches:
-                return "; did you mean " + ", ".join(f"'{m}'" for m in matches[:3]) + "?"
-        close = difflib.get_close_matches(name, candidates, n=1, cutoff=0.8)
-        if close:
-            return f"; did you mean '{close[0]}'?"
-        return ""
+        candidates. A provider without a readable role floor is skipped -
+        fail closed, never suggest a tool whose role cannot be read - and
+        the whole computation fails closed to empty: the hint decorates the
+        error and must never replace it. A table key without the separator
+        carries no bare name and is skipped. Empty when nothing matches,
+        keeping the existing message as is for the callers and tests that
+        match its text."""
+        try:
+            candidates: list[str] = []
+            for scoped, (toolset_id, bare) in self._tool_to_toolset.items():
+                if _SCOPE_SEPARATOR not in scoped:
+                    continue
+                if (
+                    self._tools_allowlist is not None
+                    and toolset_id not in _GRANT_TOOLSET_IDS
+                    and scoped not in self._tools_allowlist
+                ):
+                    continue
+                provider = self._toolsets.get(toolset_id)
+                if provider is not None:
+                    required_role = getattr(provider, "required_role", None)
+                    if required_role is None or not _role_allows(
+                        self._initiated_by, required_role(bare)
+                    ):
+                        continue
+                candidates.append(scoped)
+            for scoped in self._workspace_scoped:
+                if _SCOPE_SEPARATOR not in scoped:
+                    continue
+                candidates.append(scoped)
+            parts = name.split(_SCOPE_SEPARATOR, 1)
+            if len(parts) == 2 and parts[1]:
+                matches = [s for s in candidates if s.split(_SCOPE_SEPARATOR, 1)[1] == parts[1]]
+                if matches:
+                    return "; did you mean " + ", ".join(f"'{m}'" for m in matches[:3]) + "?"
+            close = difflib.get_close_matches(name, candidates, n=1, cutoff=0.8)
+            if close:
+                return f"; did you mean '{close[0]}'?"
+            return ""
+        except Exception:
+            logger.debug("unknown-tool hint failed; keeping the plain error", exc_info=True)
+            return ""
 
     async def _execute_inner(
         self,
