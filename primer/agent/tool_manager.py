@@ -34,6 +34,7 @@ Errors:
 from __future__ import annotations
 
 import asyncio
+import difflib
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import nullcontext
@@ -1020,6 +1021,26 @@ class ToolExecutionManager:
             payload={"tool": call.name, "ok": ok},
         )
 
+    def _unknown_tool_hint(self, name: str) -> str:
+        """The closing hint the unknown-tool error appends, never a dispatch:
+        the tools on this turn's surface (the routing-table keys plus the
+        workspace scoped names) whose bare name (the part after the first
+        scope separator) equals the called bare name, up to three when
+        several share it; with none, one close full-name match (difflib,
+        cutoff 0.8). Empty when nothing matches, keeping the existing
+        message as is for the callers and tests that match its text."""
+        surface = (*self._tool_to_toolset, *self._workspace_scoped)
+        parts = name.split(_SCOPE_SEPARATOR, 1)
+        if len(parts) == 2 and parts[1]:
+            bare = parts[1]
+            matches = [s for s in surface if s.split(_SCOPE_SEPARATOR, 1)[1] == bare]
+            if matches:
+                return " ; did you mean " + ", ".join(f"'{m}'" for m in matches[:3]) + "?"
+        close = difflib.get_close_matches(name, list(surface), n=1, cutoff=0.8)
+        if close:
+            return f" ; did you mean '{close[0]}'?"
+        return ""
+
     async def _execute_inner(
         self,
         call: ToolCallPart,
@@ -1054,7 +1075,7 @@ class ToolExecutionManager:
                     )
                 raise UnsupportedContentError(
                     f"unknown tool {call.name!r}; not registered with any toolset "
-                    "or workspace"
+                    f"or workspace{self._unknown_tool_hint(call.name)}"
                 )
             toolset_id, bare_name = entry
             # Enforce the agent's scoped-tool surface: a model trying
