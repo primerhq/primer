@@ -1320,6 +1320,50 @@ class TestCreateWorkspaceSession:
         assert json.loads(result.output)["type"] == "validation-error"
 
     @pytest.mark.asyncio
+    async def test_create_session_with_padding_around_a_cap_length_name_stores_the_stripped_name(
+        self, session_toolset, seeded, sp
+    ) -> None:
+        """The 80 cap counts the stripped name, not the raw input: five
+        leading spaces around an 80-char name is 85 raw but fits, and the
+        row stores the stripped value."""
+        from primer.model.workspace_session import WorkspaceSession
+
+        _seed_agent(sp)
+        result = await session_toolset.call(
+            tool_name="create_workspace_session",
+            arguments={
+                "workspace_id": seeded,
+                "binding": {"kind": "agent", "agent_id": "code-reviewer"},
+                "name": " " * 5 + "n" * TITLE_MAX_CHARS,
+                "auto_start": True,
+            },
+        )
+        assert not result.is_error, result.output
+        body = json.loads(result.output)
+        assert body["name"] == "n" * TITLE_MAX_CHARS
+        row = await sp.get_storage(WorkspaceSession).get(body["id"])
+        assert row.name == "n" * TITLE_MAX_CHARS
+
+    @pytest.mark.asyncio
+    async def test_create_session_with_an_over_long_name_after_stripping_is_a_validation_error(
+        self, session_toolset, seeded, sp
+    ) -> None:
+        """The cap still fires after the strip: a name that strips to 81
+        chars is refused, so moving the strip earlier does not un-cap it."""
+        _seed_agent(sp)
+        result = await session_toolset.call(
+            tool_name="create_workspace_session",
+            arguments={
+                "workspace_id": seeded,
+                "binding": {"kind": "agent", "agent_id": "code-reviewer"},
+                "name": " " + "n" * (TITLE_MAX_CHARS + 1),
+                "auto_start": True,
+            },
+        )
+        assert result.is_error
+        assert json.loads(result.output)["type"] == "validation-error"
+
+    @pytest.mark.asyncio
     async def test_create_session_args_schema_advertises_the_name(
         self, session_toolset
     ) -> None:
