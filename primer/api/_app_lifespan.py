@@ -98,6 +98,13 @@ def _make_lifespan(config: AppConfig):
         from primer.common.netguard import configure_egress_allow
         configure_egress_allow(config.egress_allow)
 
+        # The git-collection cache root follows the configured home, so an e2e or
+        # browser run (PRIMER_HOME_DIR) never clones into the owner's ~/.primer.
+        # Installed process-wide here: the knowledge/toolset/worker callers read it
+        # through default_cache_root() without a config in hand.
+        from primer.knowledge.git_source import configure_git_cache_root
+        configure_git_cache_root(config.home_dir)
+
         # When scheduler is unset, default to an in-memory scheduler
         # so the zero-config path boots. Operators running worker mode
         # in production should explicitly set a Postgres scheduler.

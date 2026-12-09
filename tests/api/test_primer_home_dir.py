@@ -146,6 +146,34 @@ def test_data_dir_falls_back_to_home_dir(tmp_path: Path) -> None:
     assert data_dir(AppConfig(db=pg)) == Path.home() / ".primer"
 
 
+def test_the_git_collection_cache_root_follows_home_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The lifespan installs the git-collection cache root from home_dir
+    (configure_git_cache_root at boot), so the sync engine's clone cache and the
+    system-collection clone land under the configured home, never the owner's
+    ~/.primer."""
+    import primer.knowledge.git_source as git_source
+    import primer.knowledge.system_collection as sc
+
+    # Order-independent: start from the unconfigured default, restore after.
+    monkeypatch.setattr(git_source, "_git_cache_root", None, raising=False)
+
+    # Unconfigured: the long-standing default.
+    assert git_source.default_cache_root() == Path.home() / ".primer" / "git-collections"
+
+    home = tmp_path / "e2e-home"
+    home.mkdir()
+    git_source.configure_git_cache_root(str(home))
+    root = git_source.default_cache_root()
+    assert root == home / "git-collections", root
+    assert not root.is_relative_to(Path.home() / ".primer")
+    # The system-collection clone path (system_collection._fetched_wiki_source's
+    # default_cache_root() / SYSTEM_COLLECTION_ID) follows the same root.
+    repo_dir = sc.default_cache_root() / sc.SYSTEM_COLLECTION_ID
+    assert repo_dir.is_relative_to(home), repo_dir
+
+
 def test_the_bringup_scripts_point_primer_home_under_the_e2e_dir() -> None:
     """Both e2e bringup scripts pin PRIMER_HOME_DIR under tests/.e2e so
     the server's file writes never land in the owner's home."""
@@ -161,3 +189,10 @@ def test_the_bringup_scripts_point_primer_home_under_the_e2e_dir() -> None:
         "ui-bringup.sh does not point at tests/.e2e/home"
     assert "PRIMER_HOME_DIR: /app/tests/.e2e/home" in ui_bringup, \
         "ui-bringup.sh does not set the container's PRIMER_HOME_DIR"
+    # The container's file root is bind-mounted from the git-ignored e2e dir,
+    # so writes (including the git-collection cache) never leak to the owner.
+    assert "./tests/.e2e/home:/app/tests/.e2e/home" in ui_bringup, \
+        "ui-bringup.sh does not bind-mount the e2e home into the container"
+    # One of the opt-in conditional knobs the compose override carries.
+    assert "PRIMER_E2E_AUTH_DISABLED" in ui_bringup, \
+        "ui-bringup.sh lost its PRIMER_E2E_AUTH_DISABLED knob"

@@ -19,7 +19,7 @@ Usage example (from the lifespan)::
         cross_encoder_storage=storage_provider.get_storage(CrossEncoderProvider),
         workspace_provider_storage=storage_provider.get_storage(WorkspaceProvider),
         workspace_template_storage=storage_provider.get_storage(WorkspaceTemplate),
-        root_dir=Path("~/.primer").expanduser(),
+        root_dir=Path(config.home_dir).expanduser(),
     )
     if await runner.needs_bootstrap():
         result = await runner.run()

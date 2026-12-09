@@ -121,9 +121,35 @@ class PushReport:
         }
 
 
+#: The git-collection cache sits under the configured home. The lifespan installs
+#: the root at boot (configure_git_cache_root) so it follows PRIMER_HOME_DIR; a
+#: process that never installs it keeps the long-standing ~/.primer default.
+_GIT_CACHE_SUBDIR = "git-collections"
+_git_cache_root: Path | None = None
+
+
 def default_cache_root() -> Path:
-    """The per-collection git cache under the server's data dir (spec 3.2): one directory per collection id."""
-    return Path("~/.primer").expanduser() / "git-collections"
+    """The per-collection git cache under the server's data dir (spec 3.2): one directory per collection id.
+
+    The root is installed process-wide at boot from the lifespan (configure_git_cache_root)
+    so it follows the configured home (PRIMER_HOME_DIR); until then (or for a process that
+    never installs it) it is the long-standing ~/.primer/git-collections default.
+    """
+    if _git_cache_root is not None:
+        return _git_cache_root
+    return Path("~/.primer").expanduser() / _GIT_CACHE_SUBDIR
+
+
+def configure_git_cache_root(home_dir: str | Path) -> None:
+    """Install the git-collection cache root process-wide from the configured home.
+
+    The lifespan calls this at boot (configure_git_cache_root(config.home_dir)) so the sync
+    engine's clone cache and the system-collection clone land under the home, never the
+    machine owner's ~/.primer. The sub-directory is fixed (git-collections); only the home
+    moves, so the default home reproduces the long-standing path exactly.
+    """
+    global _git_cache_root
+    _git_cache_root = Path(home_dir).expanduser() / _GIT_CACHE_SUBDIR
 
 
 # Per-collection in-process sync lock (brief ruling 2): a manual sync (POST /sync) and a scheduled
@@ -1093,5 +1119,6 @@ class GitCollectionSyncer:
 
 __all__ = [
     "GitCollectionSyncer", "PushReport", "SyncReport",
-    "default_cache_root", "get_sync_lock", "materialize_commit_files",
+    "default_cache_root", "configure_git_cache_root", "get_sync_lock",
+    "materialize_commit_files",
 ]
