@@ -73,12 +73,18 @@ def test_set_doc_null_closes_the_active_tab_instead_of_crashing() -> None:
     nv-session-doc.jsx's onDeleted calls con.setDoc(null) on session
     delete - the latter fires in the DEFAULT (tgEnabled) path too.
     TG_openTab(m, null, ...) would throw reading null.kind."""
-    m = re.search(r"setDoc: function \(d\) \{([\s\S]{0,800}?)\n      \},", SHELL)
+    # setDoc was lifted to a named callback (session-audit task 2): the
+    # shell's own doc opens (openAuditDoc) go through the same primitive.
+    # The null-close rule lives in the lifted body.
+    m = re.search(
+        r"setDoc = React\.useCallback\(function \(d\) \{([\s\S]{0,800}?)\n  \}, \[markPush, setTgModel\]", SHELL,
+    )
     assert m
     body = m.group(1)
     assert "if (!d)" in body
     assert "TG_activeDoc(m)" in body
     assert "TG_closeTab(m, active.id)" in body
+    assert "setDoc: setDoc," in SHELL, "the context still exposes the lifted setDoc"
 
 
 def test_ctx_exposes_the_tg_surface_with_preserved_setdoc_signature() -> None:
@@ -94,8 +100,10 @@ def test_ctx_exposes_the_tg_surface_with_preserved_setdoc_signature() -> None:
         assert needle in SHELL, needle
     # setDoc keeps its old (d) => void shape - every out-of-scope caller
     # (nv-overlays.jsx, nv-files-sidebar.jsx, nv-file-docs.jsx) calls it
-    # unchanged.
-    assert re.search(r"setDoc: function \(d\) \{", SHELL)
+    # unchanged. It is a lifted callback now (session-audit task 2); the
+    # context entry exposes it under the same name.
+    assert re.search(r"setDoc = React\.useCallback\(function \(d\) \{", SHELL)
+    assert "setDoc: setDoc," in SHELL
 
 
 def test_on_tg_model_change_only_pushes_for_open() -> None:
@@ -191,8 +199,11 @@ def test_render_doc_dispatch_and_empty_state_survive_with_their_testids() -> Non
 def test_files_sidebar_is_always_visible() -> None:
     # US-011a (notes 2.5): Files is its own always-visible right-side
     # panel now, not a Sessions|Files rail-toggle tab.
+    # session-audit Task 4: the studio mounts the right PANEL now (the
+    # Files|Audit tab bar); Files keeps its whole body behind its tab -
+    # the sidebar itself is unchanged, hosted by the panel.
     assert "nv-rail-tab-files" not in STUDIO
-    assert "window.NV_FilesSidebar" in STUDIO
+    assert "window.NV_RightPanel" in STUDIO
 
 
 def test_old_files_are_gone_not_just_unscripted() -> None:

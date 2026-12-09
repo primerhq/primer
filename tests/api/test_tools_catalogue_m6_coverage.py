@@ -56,8 +56,9 @@ async def test_admin_fields_match_projection_and_all_nine_curated_pairs(client, 
     # 241 after the memory removal, 231 after the harnesses removal, 235
     # after the secrets addition (the four generated secrets route tools), 240
     # after the self-repair routes (five generated route tools), 235 after the
-    # self-repair routes became curated and console-only.
-    assert len(generated) == 235
+    # self-repair routes became curated and console-only, 236 after the graph
+    # node thread read (session audit view, Task 1).
+    assert len(generated) == 236
     for row in generated:
         assert items[row.tool_ids[0]]["operation"] == {
             "operation_id": row.operation_id, "method": row.method, "path": row.path,
@@ -120,8 +121,9 @@ async def test_reviewed_skips_counts_and_shipped_approval(client, user):
     # after the git-collection sync and push routes, 385/134 (235 generated)
     # after the secrets routes, 390/137 (235 generated, 18 skips) after the
     # self-repair routes became curated and console-only, 391/137 (235
-    # generated, 19 skips) after the secrets references read route.
-    assert body["coverage_counts"] == {"operations": 391, "generated": 235, "curated": 137, "skip": 19}
+    # generated, 19 skips) after the secrets references read route, 392/137
+    # (236 generated, 19 skips) after the graph node thread read route.
+    assert body["coverage_counts"] == {"operations": 392, "generated": 236, "curated": 137, "skip": 19}
     items = {i["id"]: i for i in body["items"]}
     assert items["internal_collections__put_config"]["default_approval"] == "required"
     assert items["internal_collections__get_config"]["default_approval"] is None
@@ -222,8 +224,9 @@ async def test_full_lifespan_catalogue_covers_the_reviewed_tool_inventory(tmp_pa
     # after the two git-collection system tools, 454 after the eight secrets
     # tools, 459 after the self-repair routes (five generated route tools),
     # 468 after the self-repair restamp (the fourteen diagnostics tools join,
-    # the five generated self_repair tools leave).
-    assert len(reviewed) == 468
+    # the five generated self_repair tools leave), 469 after the graph node
+    # thread read (session audit view, Task 1).
+    assert len(reviewed) == 469
     async with app.router.lifespan_context(app):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
             body = await _catalogue(client)

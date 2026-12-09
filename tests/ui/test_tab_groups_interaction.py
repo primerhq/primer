@@ -170,10 +170,21 @@ def test_session_tab_resolves_meta_once_for_glyph_pulse_and_label() -> None:
         "the /* global */ directive must declare NV_identity"
     )
     m = re.search(
-        r"var meta = \(tab\.kind === \"session\" \|\| tab\.kind === \"canvas\"\)[\s\S]{0,200}", SRC,
+        r"var meta = \(tab\.kind === \"session\" \|\| tab\.kind === \"canvas\" \|\| tab\.kind === \"audit\"\)[\s\S]{0,200}", SRC,
     )
     assert m
-    assert "props.resolveSessionMeta(tab.ref)" in m.group(0)
+    # The audit tab's ref starts with the sid (feat/session-audit; a node
+    # thread adds the node id after the "/"), so the seam reads the sid,
+    # not the whole ref. A ref the splitter refuses (a persisted state from
+    # before the grammar check) reads as the plain ref.
+    m2 = re.search(
+        r"var auditSid = tab\.kind === \"audit\"\s*\?\s*\("
+        r"window\.SH_parseAuditRef\(tab\.ref\) \|\| \{ sid: tab\.ref \}\)\.sid"
+        r"\s*:\s*tab\.ref;",
+        SRC,
+    )
+    assert m2
+    assert "props.resolveSessionMeta(auditSid)" in m.group(0)
     assert (
         '<NV_TG_KindGlyph kind={tab.kind} binding={meta && meta.binding} />'
         in SRC

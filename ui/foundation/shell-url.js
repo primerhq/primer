@@ -23,7 +23,7 @@
 // trace is a split inside the session doc and attention lives in the
 // Inbox (cross-workspace feed in the rail, beside the workspace tree) +
 // the system dashboard, so neither is a document kind.
-var SH_DOC_KINDS = ["session", "file", "diff", "wiki", "canvas"];
+var SH_DOC_KINDS = ["session", "file", "diff", "wiki", "canvas", "audit"];
 
 // The canvas state of the session doc (pivot P5 Task 18): "open" or "closed",
 // kept for OLD LINKS: a session doc's canvas=open opens the session doc and its
@@ -107,7 +107,30 @@ function SH_parseDoc(raw) {
   if (SH_indexOfIn(SH_DOC_KINDS, kind) < 0) return null;
   var ref = SH_decode(raw.slice(colon + 1));
   if (!ref) return null;
+  // The audit ref's grammar is stricter than the other kinds' (feat/
+  // session-audit): "<sid>" or "<sid>/<node id>", and a node id admits no
+  // "/". A hand-crafted address (an empty sid, extra slashes) is not a doc
+  // at all, not a doc the renderer has to special-case.
+  if (kind === "audit" && SH_parseAuditRef(ref) == null) return null;
   return { kind: kind, ref: ref };
+}
+
+// The audit doc's ref (feat/session-audit) splits into the doc's two props:
+// the session id, and the node id when the ref names one graph node's thread
+// (the session id plus "/" plus the node id). A ref with an empty sid, an
+// empty node part, or a node part that carries another "/" is not an audit
+// ref (null): nothing the console writes can produce one (openAuditDoc
+// requires a non-empty sid and joins with one "/"), so only a hand-crafted
+// or truncated address, or a persisted state from before the grammar,
+// reaches it.
+function SH_parseAuditRef(ref) {
+  var r = String(ref == null ? "" : ref);
+  var i = r.indexOf("/");
+  if (i < 0) return r ? { sid: r, node: null } : null;
+  var sid = r.slice(0, i);
+  var node = r.slice(i + 1);
+  if (!sid || !node || node.indexOf("/") >= 0) return null;
+  return { sid: sid, node: node };
 }
 
 // The three-view console (wiring plan P0 T3). Absent view = studio,
@@ -312,6 +335,7 @@ window.SH_CANVAS_STATES = SH_CANVAS_STATES;
 window.SH_OVERLAYS = SH_OVERLAYS;
 window.SH_encodeRef = SH_encodeRef;
 window.SH_parseUrl = SH_parseUrl;
+window.SH_parseAuditRef = SH_parseAuditRef;
 window.SH_buildUrl = SH_buildUrl;
 window.SH_parseAnchor = SH_parseAnchor;
 window.SH_VIEWS = SH_VIEWS;

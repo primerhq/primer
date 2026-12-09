@@ -608,9 +608,10 @@ async def test_the_builtin_catalogue_lists_every_wired_toolset_with_its_tools(cl
     # 54/235 once three became curated (the diagnostics toolset) and two
     # console-only. The per-secret references read (secret references, Task 5)
     # is a console-only skip, so it adds a route but no generated tool: 54/235
-    # is unchanged.
+    # is unchanged. The graph node thread read (session audit view, Task 1)
+    # adds one generated tool to the graphs toolset: 54/236.
     assert len(generated_ids) == 54
-    assert sum(map(len, reviewed_generated.values())) == 235
+    assert sum(map(len, reviewed_generated.values())) == 236
     assert ids == [*_FIXED_BUILTIN_IDS, *generated_ids]
     # 64: 67 after the console-only skips, 65 after the services removal,
     # 64 after the memory removal, 62 after the harnesses removal (it drops both

@@ -1,7 +1,7 @@
 {
   "base_commit": "fb18c24b92bec57131bc5e49959344a4d7d97960",
-  "expected_operation_count": 391,
-  "expected_path_count": 265,
+  "expected_operation_count": 392,
+  "expected_path_count": 266,
   "reviewed_gap_sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
   "reviewed_skip_sha256": "a1c05e2310663c4617787ec078285da698a905637a86f44114d3389e8aeaa171",
   "reviewed_surface_revision": "agent-memory-removed-v1",
@@ -5010,6 +5010,27 @@
     },
     {
       "aggregation_id": null,
+      "declared_generated_tool_id": "graphs__get_graph_node_messages",
+      "method": "GET",
+      "mount_auth": "user",
+      "operation_id": "get_graph_node_messages_v1_graphs__graph_id__runs__run_id__nodes__node_id__messages_get",
+      "path": "/v1/graphs/{graph_id}/runs/{run_id}/nodes/{node_id}/messages",
+      "rbac_class": "user",
+      "reason": "generated from immutable route metadata and dispatched through the REST operation",
+      "resource": "graphs",
+      "route_source": "primer.api.routers.compute:get_graph_node_messages",
+      "skip_code": null,
+      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
+      "state": "generated",
+      "tags": [
+        "graphs"
+      ],
+      "tool_ids": [
+        "graphs__get_graph_node_messages"
+      ]
+    },
+    {
+      "aggregation_id": null,
       "declared_generated_tool_id": "graphs__get_graph_node_turn_log",
       "method": "GET",
       "mount_auth": "user",
@@ -9081,6 +9102,14 @@
       "exposure_reason": null,
       "required_role": "user",
       "scoped_id": "graphs__get_access",
+      "toolset_id": "graphs"
+    },
+    {
+      "bare_id": "get_graph_node_messages",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "user",
+      "scoped_id": "graphs__get_graph_node_messages",
       "toolset_id": "graphs"
     },
     {

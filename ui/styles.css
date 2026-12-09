@@ -3415,6 +3415,81 @@ input, textarea, select { font: inherit; color: inherit; }
   background: var(--bg-1);
   border-left: 1px solid var(--border);
 }
+/* session-audit Task 4 fold-in (CSS): the Files|Audit wrapper takes the
+   shape .nv-files-panel used to carry as the studio row's own flex item
+   (the row bounded its height, the body scrolled inside). Unstyled, the
+   panel is content-height, so a long tree overflows it instead of
+   scrolling, its width follows its content, and the tab bar sits on no
+   background. The pane wrappers flex the panel's height down to each
+   body's existing .nv-rail-body scroll. */
+.nv-right-panel {
+  width: 248px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg-1);
+  border-left: 1px solid var(--border);
+}
+.nv-right-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* The audit list's root is block: its own .nv-rail-body scroll needs the
+   constrained-height flex column the pane gives the files panel. A block
+   parent (the phone's Files sheet) ignores the flex shorthand, so this
+   only takes hold inside the pane. */
+.nv-audit-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* The pane's display declaration overrides the hidden attribute's UA rule,
+   so the inactive pane is hidden explicitly. */
+.nv-right-pane[hidden] { display: none; }
+/* Inside the panel the files panel drops its own width and border (the
+   wrapper carries them, so the panel is not double-bordered) and flexes
+   the pane's height down to its scroll body. */
+.nv-right-panel .nv-files-panel { flex: 1; width: auto; border-left: none; }
+/* Task 4 polish (review of the Audit screenshot): the tab bar is the
+   studio's own segmented-control idiom, not default boxed buttons. */
+.nv-right-tabbar {
+  display: flex;
+  justify-content: center;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+/* The filter reuses the house input (width 100%) at the panel's padding. */
+.nv-audit-filter-row { padding: 8px 10px; }
+/* The session row is two lines: the name owns its line (it wraps, it
+   never crunches to one letter) and the meta is its own muted line that
+   wraps only between values. */
+.nv-audit-session-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 10px;
+  background: transparent;
+  border: none;
+  box-sizing: border-box;
+  cursor: pointer;
+  text-align: left;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.nv-audit-session-row:hover { background: var(--bg-hover); }
+.nv-audit-session-lines {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.nv-audit-session-name { color: var(--text); overflow-wrap: anywhere; }
+.nv-audit-session-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 4px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+.nv-audit-session-meta > span { white-space: nowrap; }
+.nv-audit-session-sep { color: var(--text-4); }
 .nv-rail-iconbtn {
   /* US-011b touch-target guard: was a raw 24px, under the floor. The
      30px section-head row leaves no room for a full var(--hit), so
@@ -4028,6 +4103,42 @@ input, textarea, select { font: inherit; color: inherit; }
    phone). Shown while the canvas has elements or its tab is open. */
 .nv-canvas-chip { flex: 0 0 auto; border: 1px solid var(--border); background: var(--bg-2); color: var(--text); border-radius: 999px; padding: 4px 10px; font-size: 12px; line-height: 1.4; cursor: pointer; }
 .nv-canvas-chip:hover { background: var(--bg-3, var(--bg-2)); border-color: var(--accent); }
+/* The session audit document (feat/session-audit, task 3): the record's
+   rows, the search bar and the states. Its tokens are nv-auditdoc-* -
+   the decisions records sheet's nv-audit-* (nv-platform.jsx) is another
+   surface and keeps its own. */
+.nv-auditdoc { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; background: var(--bg-1); }
+.nv-auditdoc-headline { flex: 0 0 auto; padding: 8px 16px 0; font-weight: 600; font-size: 13px; color: var(--text-2); }
+.nv-auditdoc-bar { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--border); }
+.nv-auditdoc-search { flex: 1 1 160px; min-width: 120px; }
+.nv-auditdoc-hitcount { flex: 0 0 auto; font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.nv-auditdoc-nav { display: inline-flex; gap: 6px; }
+.nv-auditdoc-nav button { font-size: 12px; padding: 3px 10px; }
+.nv-auditdoc-types { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.nv-auditdoc-toggle { font-size: 11px; padding: 2px 8px; border: 1px solid var(--border); border-radius: var(--r-8); background: none; color: var(--text-3); cursor: pointer; }
+.nv-auditdoc-toggle[aria-pressed="true"] { background: var(--bg-2); color: var(--text); border-color: var(--text-3); }
+.nv-auditdoc-refresh { font-size: 12px; padding: 3px 10px; }
+.nv-auditdoc-progress,
+.nv-auditdoc-error,
+.nv-auditdoc-empty { flex: 1 1 auto; padding: 24px 16px; font-size: 13px; color: var(--text-3); }
+.nv-auditdoc-error { color: var(--danger, #d96441); }
+.nv-auditdoc-error-title { display: block; font-weight: 600; margin-bottom: 4px; }
+.nv-auditdoc-body-wrap { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.nv-auditdoc-summary { flex: 0 0 auto; padding: 6px 16px 0; font-size: 11px; color: var(--text-4); }
+.nv-auditdoc-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px 16px 16px; display: flex; flex-direction: column; gap: 8px; }
+.nv-auditdoc-row { border: 1px solid var(--border); border-radius: var(--r-8); padding: 8px 10px; background: var(--bg-1); }
+.nv-auditdoc-meta { font-family: var(--font-mono); font-size: 11px; color: var(--text-4); margin-bottom: 2px; }
+.nv-auditdoc-head { display: flex; align-items: center; gap: 6px; }
+.nv-auditdoc-title { font-weight: 600; font-size: 12.5px; color: var(--text); }
+.nv-auditdoc-badge { font-size: 10px; padding: 0 6px; border-radius: 4px; background: var(--bg-2); color: var(--text-3); }
+.nv-auditdoc-body { font-size: 12.5px; line-height: 1.45; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.nv-auditdoc-body.nv-auditdoc-long { max-height: 88px; overflow: hidden; }
+/* A rewound row stays listed (the audit never drops a record): dimmed and
+   dashed so its place in the record is still visible. */
+.nv-auditdoc-row.nv-auditdoc-rewound { opacity: 0.55; border-style: dashed; }
+.nv-auditdoc-row.nv-auditdoc-delegated { border-left: 3px solid var(--accent); }
+.nv-auditdoc-row.nv-auditdoc-hit { outline: 2px solid var(--accent); }
+.nv-auditdoc-reasoning summary { cursor: pointer; color: var(--text-3); font-size: 12px; }
 .nv-canvas-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* The rail's (and the phone list's) row canvas button: an absolutely
    positioned sibling of the row on the row's wrapper. Hidden until the row is

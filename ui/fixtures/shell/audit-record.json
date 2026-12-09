@@ -1,0 +1,14 @@
+{
+  "session_id": "sess-4f1a2b3c",
+  "note": "The audit doc's one read (feat/session-audit) is the session's raw message log, the two line shapes side by side. Event records carry seq, kind, payload, created_at and node_id. Model history lines carry role and parts and no seq, so the shared reader's after_seq paging drops them and the audit loader pages by offset. A node thread answers the same shapes over the graph node's own messages.",
+  "items": [
+    { "role": "user", "parts": [{ "type": "text", "text": "List the files in the workspace" }] },
+    { "seq": 1, "kind": "user_input", "payload": { "text": "List the files in the workspace" }, "created_at": "2026-12-09T08:00:00.000000Z", "node_id": null },
+    { "seq": 2, "kind": "assistant_token", "payload": { "text": "I will read" }, "created_at": "2026-12-09T08:00:01.000000Z", "node_id": null },
+    { "seq": 3, "kind": "assistant_token", "payload": { "text": " the workspace root." }, "created_at": "2026-12-09T08:00:01.200000Z", "node_id": null },
+    { "seq": 4, "kind": "tool_call", "payload": { "id": "call_9", "name": "glob", "arguments": { "pattern": "**/*" } }, "created_at": "2026-12-09T08:00:02.000000Z", "node_id": null },
+    { "seq": 5, "kind": "tool_result", "payload": { "call_id": "call_9", "output": "42 files", "error": null }, "created_at": "2026-12-09T08:00:03.000000Z", "node_id": null },
+    { "seq": 6, "kind": "assistant_token", "payload": { "text": "The workspace holds 42 files." }, "created_at": "2026-12-09T08:00:04.000000Z", "node_id": null },
+    { "seq": 7, "kind": "done", "payload": { "status": "ok" }, "created_at": "2026-12-09T08:00:04.100000Z", "node_id": null }
+  ]
+}

@@ -675,6 +675,53 @@ function NV_Shell() {
     });
   }, [resolveSessionMeta, markPush, setWid, setOverlay, setView, setTgModel]);
 
+  // con.setDoc lifted to a named callback (session-audit task 2): the shell's
+  // own doc opens (openAuditDoc below) go through the same primitive, so one
+  // definition owns the rule. Opening a document/overlay is a real navigation
+  // (palette entity rows, sidebar clicks, verb runs all funnel through this
+  // one setter) so it earns a history entry, not a silent replace.
+  // Preview/reactivate (never promote:true here) - callers that want
+  // promoted-on-open call con.promoteDoc right after, same two-step every
+  // existing caller (nv-overlays.jsx, nv-files-sidebar.jsx, nv-file-docs.jsx)
+  // already uses.
+  var setDoc = React.useCallback(function (d) {
+    markPush();
+    setTgModel(function (m) {
+      // con.setDoc(null) is a real, live call shape - nv-doc-host.jsx
+      // closing its last tab, nv-session-doc.jsx's onDeleted - both
+      // meaning "nothing is open here anymore." Map it onto closing
+      // whichever tab is currently active rather than crashing
+      // TG_openTab on a null doc.
+      if (!d) {
+        var active = window.TG_activeDoc(m);
+        return active ? window.TG_closeTab(m, active.id) : m;
+      }
+      return window.TG_openTab(m, d, {});
+    });
+  }, [markPush, setTgModel]);
+
+  // The audit doc's one programmatic open (the session-audit plan's
+  // "audit.open" verb) and the opener the plan's reachability guard looks
+  // for. {sid, node} with node null is the session's own log; a node id is
+  // one graph node's thread (the ref's one "/" is the separator, the node
+  // id's grammar admits no "/"). One history entry, the overlay dropped and
+  // the studio selected (the doc is a studio document), the tab opened or
+  // focused - TG_openTab's existing-tab rule keeps two opens of one ref at
+  // one tab - and promoted at once (a person asked for the record; the
+  // single-click preview slot is for files).
+  var openAuditDoc = React.useCallback(function (args) {
+    var sid = args && args.sid;
+    if (!sid) return;
+    var node = args.node || null;
+    var ref = node ? sid + "/" + node : sid;
+    setOverlay(null);
+    setView({ name: "studio", nav: null, sub: null });
+    setDoc({ kind: "audit", ref: ref });
+    setTgModel(function (m) {
+      return window.TG_promoteTab(m, window.TG_tabId("audit", ref));
+    });
+  }, [setOverlay, setView, setDoc, setTgModel]);
+
   // --- Core verbs (chrome-level; view bodies add their own) --------------
   React.useEffect(function () {
     function reg(v) { if (!registry.get(v.id)) registry.register(v); }
@@ -756,6 +803,22 @@ function NV_Shell() {
       run: function () {
         markPush();
         setOverlay({ name: "new-session", section: null, id: null });
+      },
+    });
+    // The audit record of the active session (session-audit Task 4): opens
+    // the audit document through the shell's own opener (openAuditDoc, the
+    // plan's audit.open seam), node null for the session's own log. The
+    // session doc's overflow menu carries the pointer affordance, the
+    // canvas verbs' own home. The active doc is read through the ref so the
+    // verb never closes over a stale one; a session or canvas doc's ref is
+    // its session's id, any other doc names no active session.
+    reg({
+      id: "audit.session", label: "Audit Session",
+      contexts: ["session"], surfaces: ["palette", "tab-menu"],
+      run: function () {
+        var d = activeDocRef.current;
+        var sid = d && (d.kind === "session" || d.kind === "canvas") ? d.ref : null;
+        if (sid && typeof openAuditDoc === "function") openAuditDoc({ sid: sid, node: null });
       },
     });
     reg({
@@ -934,6 +997,7 @@ function NV_Shell() {
       clearView: clearView,
       closeOverlayTo: closeOverlayTo,
       openSessionInStudio: openSessionInStudio,
+      openAuditDoc: openAuditDoc,
       tgModel: tgModel,
       resolveSessionMeta: resolveSessionMeta,
       stampSessionMeta: stampSessionMeta,
@@ -962,28 +1026,8 @@ function NV_Shell() {
         if (owid) setWid(owid);
         setOverlay({ name: "new-session", section: null, id: null });
       },
-      // Opening a document/overlay is a real navigation (palette entity
-      // rows, sidebar clicks, verb runs all funnel through this one
-      // setter) so it earns a history entry, not a silent replace.
-      // Preview/reactivate (never promote:true here) - callers that want
-      // promoted-on-open call con.promoteDoc right after, same two-step
-      // every existing caller (nv-overlays.jsx, nv-files-sidebar.jsx,
-      // nv-file-docs.jsx) already uses.
-      setDoc: function (d) {
-        markPush();
-        setTgModel(function (m) {
-          // con.setDoc(null) is a real, live call shape - nv-doc-host.jsx
-          // closing its last tab, nv-session-doc.jsx's onDeleted - both
-          // meaning "nothing is open here anymore." Map it onto closing
-          // whichever tab is currently active rather than crashing
-          // TG_openTab on a null doc.
-          if (!d) {
-            var active = window.TG_activeDoc(m);
-            return active ? window.TG_closeTab(m, active.id) : m;
-          }
-          return window.TG_openTab(m, d, {});
-        });
-      },
+      // The lifted callback (session-audit task 2); openAuditDoc shares it.
+      setDoc: setDoc,
       // Replaces nv-doc-host.jsx's old hack of stuffing this onto `con`
       // imperatively during render. Never touches the URL - preview vs.
       // promoted isn't URL-visible.
@@ -1036,7 +1080,7 @@ function NV_Shell() {
     };
   }, [wid, view, doc, overlay, anchor, canvas, panels, openMenu, registry,
     frecency, wsItems, workspaces.data, status, wsAccess, caps, voiceRef, paletteRef, goView, replaceView, clearView,
-    closeOverlayTo, openSessionInStudio,
+    closeOverlayTo, openSessionInStudio, setDoc, openAuditDoc,
     tgModel, setTgModel, resolveSessionMeta, stampSessionMeta, setOpenMenu,
     setOverlay, setTick, markPush, setWid]);
 

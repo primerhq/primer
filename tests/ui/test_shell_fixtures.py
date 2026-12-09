@@ -16,7 +16,8 @@ MANIFEST = FIXTURES / "manifest.json"
 
 # trace and inbox died on the three-view flag day (split + bands own them).
 # canvas is its own doc kind now (feat/canvas-tab): the session canvas opens in its own tab.
-DOC_KINDS = ["session", "file", "diff", "wiki", "canvas"]
+# audit is its own doc kind now (feat/session-audit): a session's full, unfolded record opens in its own tab.
+DOC_KINDS = ["session", "file", "diff", "wiki", "canvas", "audit"]
 # "admin" died on the flag day: its sections are the System view's navs.
 OVERLAYS = [
     "providers", "collections", "agents", "graphs", "triggers",
@@ -134,6 +135,9 @@ def test_every_doc_kind_has_at_least_one_fixture() -> None:
         "wiki": "wiki-document",
         # The canvas doc (feat/canvas-tab) reads the session's canvas snapshot.
         "canvas": "canvas-snapshot",
+        # The audit doc (feat/session-audit) reads the session's raw message
+        # log, the two line shapes side by side.
+        "audit": "audit-record",
         # The trace doc renders S7's timeline, whose fixture Task 4 already
         # shipped for the attention surfaces.
         "trace": "turn-timeline",

@@ -102,6 +102,20 @@ function NV_renderStudioDoc(con, tab) {
   if (tab.kind === "canvas" && typeof window.NV_CanvasDoc === "function") {
     return <window.NV_CanvasDoc key={tab.ref} sid={tab.ref} />;
   }
+  // The audit doc's one home (feat/session-audit): kind "audit", ref the
+  // session id (the session's own log) or "<sid>/<node id>" (one graph node's
+  // thread). The ref splits into the doc's two props. Until the doc ships
+  // (session-audit task 3) an audit tab keeps the empty state every
+  // unrendered doc kind gets (the dispatcher's null).
+  if (tab.kind === "audit" && typeof window.NV_AuditDoc === "function") {
+    var auditDoc = window.SH_parseAuditRef(tab.ref);
+    // A ref the splitter refuses (a persisted state from before the grammar
+    // check) falls through to the dispatcher's null, the empty state every
+    // unrendered doc kind gets.
+    if (auditDoc) {
+      return <window.NV_AuditDoc key={tab.ref} sid={auditDoc.sid} node={auditDoc.node} />;
+    }
+  }
   return null;
 }
 
@@ -217,8 +231,10 @@ function NV_Studio() {
       {/* Always-visible only WITH a workspace: the panel's tree/log polls
           key off con.wid, and mounting it wid-less fires literal
           /workspaces/null/... fetches (404 noise on every bare route). */}
-      {con.wid && !wsGone && typeof window.NV_FilesSidebar === "function"
-        ? <window.NV_FilesSidebar />
+      {/* session-audit Task 4: the panel is the Files|Audit tab bar now;
+          Files keeps its whole body behind its tab (the sidebar is unchanged). */}
+      {con.wid && !wsGone && typeof window.NV_RightPanel === "function"
+        ? <window.NV_RightPanel />
         : null}
     </div>
   );

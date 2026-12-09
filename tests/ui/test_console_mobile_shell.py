@@ -602,8 +602,11 @@ def test_mobile_files_subtree_is_a_local_copy_not_a_cross_file_hook() -> None:
 def test_files_workspace_picker_is_implicit_with_one_workspace() -> None:
     """Task brief: "workspace picker sheet (only if >1 workspace, else
     implicit)" - a real <button> (opens the sheet) only when there is an
-    actual choice; otherwise a plain, non-interactive label."""
-    m = re.search(r"function NV_MobileFiles\(\)[\s\S]{0,5000}", MOBILE)
+    actual choice; otherwise a plain, non-interactive label.
+    session-audit Task 4: the window widened because the Files surface's
+    head gained the Files|Audit tab bar ahead of the picker; the picker's
+    own contract (the ternary + the two testids) is unchanged."""
+    m = re.search(r"function NV_MobileFiles\(\)[\s\S]{0,6500}", MOBILE)
     assert m
     body = m.group(0)
     assert "workspaces.length > 1 ?" in body

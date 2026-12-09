@@ -9,7 +9,7 @@ returns; nothing in the shell may need a field that is absent here.
 
 ## Docs (center tabs)
 
-Five doc kinds, addressed by wire id:
+Six doc kinds, addressed by wire id:
 
 - `session` : transcript + composer + binding chip + Trace tab + inline
   gates + voice affordances. Fixtures: `session-detail.json`,
@@ -23,6 +23,10 @@ Five doc kinds, addressed by wire id:
 - `canvas` : the session's canvas in its own tab (its ref is the session's
   id): the element tree, values, events and the frame's settings, read from
   the snapshot. Fixture: `canvas-snapshot.json`.
+- `audit` : a session's full, unfolded record in its own tab (its ref is the
+  session's id, or the id plus the node id for one graph node's thread). It
+  reads the raw message log, event records and history lines side by side.
+  Fixture: `audit-record.json`.
 
 An old session link still carries the canvas state in the URL
 (`?doc=session:<id>&canvas=open|closed`, `canvas_states` in the manifest):
