@@ -10,6 +10,14 @@ template before anything worked. The `BootstrapRunner` (`primer/bootstrap/runner
 closes that gap by idempotently creating a fixed set of reserved-id rows that are
 on-disk, zero-cost, and zero-credential.
 
+The file root for everything on-disk is `AppConfig.home_dir`
+(`primer/api/config.py`, env `PRIMER_HOME_DIR`, default `~/.primer`): it holds the
+workspaces, the vector data, the git-collection cache (the lifespan installs that
+root process-wide via `configure_git_cache_root` in `primer/knowledge/git_source.py`)
+and the diagnostics data-directory fallback. The e2e and browser bringup scripts pin
+`PRIMER_HOME_DIR` to `tests/.e2e/home`, so those server runs never write into the
+machine owner's real home.
+
 This doc covers the MARKER-GOVERNED half of startup seeding. There is a second,
 independent mechanism beside it: the S5 ensure pass
 (`primer/bootstrap/seed.py::run_ensure_pass`), which is marker-INDEPENDENT, runs at
@@ -247,7 +255,7 @@ later in the same lifespan, before the `web` toolset is built.
 
 `primer init` (`primer/cli.py`, `run_init`) is the offline escape hatch. It reuses
 `_load_config` + `_build_storage_provider`, constructs `BootstrapRunner` with the
-same five storage handles and `root_dir=Path("~/.primer").expanduser()`, calls
+same five storage handles and `root_dir=Path(cfg.home_dir).expanduser()`, calls
 `runner.run(force=force)`, prints the `Created` / `Skipped` / `Error` lines, exits
 with code 1 if any errors were recorded, and closes the storage provider in a
 `finally` block. The `--force` flag ignores the completion marker so a
@@ -287,7 +295,8 @@ end to end, and the web-search bootstrap is covered by
 The key isolation pattern is the `root_dir` indirection: `_resolve_path` treats
 `~/.primer/...` as a template against the runner's `root_dir` constructor argument,
 not the actual `$HOME`. The lifespan and CLI both pass
-`Path("~/.primer").expanduser()`, but tests pass a `tmp_path`-based root, so a
+`Path(config.home_dir).expanduser()` (the configured home, default `~/.primer`),
+but tests pass a `tmp_path`-based root, so a
 bootstrap run during tests never touches the operator's home directory.
 
 Idempotency tests rely on the get-then-create contract: a second `run()` against a
