@@ -19,9 +19,11 @@ within seconds, which was exactly the worker's job. Entity material is
 reachable through the system collection instead, and it refreshes at
 startup rather than per write.
 
-Bootstrap is SYNCHRONOUS as of S2: POST /bootstrap runs the pipeline
-inline and returns 200 carrying the terminal outcome, so there is
-nothing to poll and no in-flight state to race on. S2 also froze the
+Bootstrap indexes in the background. POST /bootstrap answers 200 at once
+carrying status running and state indexing (the backfill runs in the
+app-owned registry), and the status route carries the outcome as the run
+lands; a second call while a run goes starts nothing (the same config) or
+answers 409 (a different config). S2 froze the
 vector-space fields (embedding provider, embedding model, search
 provider) once the subsystem is active, so re-configuring means
 DELETE-ing the config first.
@@ -95,21 +97,28 @@ async def _wait_bootstrap(
     timeout_seconds: float = 180.0,
     poll_interval: float = 0.5,
 ) -> dict:
-    """Read the terminal bootstrap status row back.
+    """Poll the bootstrap status row until the run settles.
 
-    Bootstrap is synchronous now, so once POST /bootstrap has returned
-    there is nothing left to wait for. This reads the row and skips when
-    the run failed (typically the embedder model being unavailable on
-    the runner), which is what every caller relied on the old polling
-    loop to do.
+    POST /bootstrap answers at once with the run started (the backfill
+    runs in the app-owned registry), so the outcome is read here. Skips
+    when the run failed (typically the embedder model being unavailable
+    on the runner), which is what every caller relied on the old
+    polling loop to do.
     """
-    del timeout_seconds, poll_interval  # kept so call sites need no edit
-    r = await client.get(
-        "/v1/internal_collections/bootstrap/status",
-        timeout=httpx.Timeout(30.0, connect=10.0),
-    )
-    assert r.status_code == 200, f"bootstrap/status returned {r.status_code}: {r.text}"
-    row = r.json()
+    deadline = asyncio.get_running_loop().time() + timeout_seconds
+    row: dict = {}
+    while True:
+        r = await client.get(
+            "/v1/internal_collections/bootstrap/status",
+            timeout=httpx.Timeout(30.0, connect=10.0),
+        )
+        assert r.status_code == 200, f"bootstrap/status returned {r.status_code}: {r.text}"
+        row = r.json()
+        if row.get("status") != "running":
+            break
+        if asyncio.get_running_loop().time() >= deadline:
+            raise AssertionError(f"bootstrap never settled: {row}")
+        await asyncio.sleep(poll_interval)
     if row.get("status") == "failed":
         pytest.skip(
             f"bootstrap failed (embedder model may be unavailable). "
@@ -177,10 +186,10 @@ async def _make_public(client: httpx.AsyncClient, plural: str, entity_id: str) -
 async def _drain_inflight_bootstrap(client: httpx.AsyncClient):
     """Ensure no internal-collections bootstrap is in-flight before each test.
 
-    Bootstrap is synchronous now, so a run cannot outlive the request
-    that started it and there is normally nothing to drain. Kept as a
-    cheap guard: a row left ``running`` by an older build, or by a
-    process killed mid-run, would otherwise strand every test behind it.
+    A backfill outlives the request that started it (the run is in the
+    app-owned registry), so a test that leaves a run going would strand
+    the next test behind it; this waits the run out. A row left
+    ``running`` by a process killed mid-run is waited out the same way.
     """
     deadline = asyncio.get_event_loop().time() + 180.0
     while asyncio.get_event_loop().time() < deadline:
@@ -225,13 +234,14 @@ async def test_t0053_config_delete_deactivates_subsystem(
         assert put.status_code == 200, put.text
         config_created = True
 
-        # 4. Bootstrap (synchronous: 200 carries the outcome).
+        # 4. Bootstrap (answers at once with the run started; the outcome
+        # is read from the status route below).
         boot = await client.post(
             "/v1/internal_collections/bootstrap",
             timeout=_BOOTSTRAP_TIMEOUT,
         )
         assert boot.status_code == 200, (
-            f"bootstrap should return 200 with its outcome; got "
+            f"bootstrap should return 200 with the run started; got "
             f"{boot.status_code}: {boot.text}"
         )
         await _wait_bootstrap(client)
@@ -637,7 +647,7 @@ async def test_t0203_bootstrap_on_empty_db_returns_sane_envelope(
             timeout=_BOOTSTRAP_TIMEOUT,
         )
         assert boot.status_code == 200, (
-            f"bootstrap on empty DB should return 200 with its outcome, got "
+            f"bootstrap on empty DB should return 200 with the run started, got "
             f"{boot.status_code}: {boot.text}"
         )
         status_row = await _wait_bootstrap(client)
@@ -994,9 +1004,10 @@ async def test_t0277_concurrent_bootstraps_during_fresh_put_clean_envelope(
         assert put.status_code == 200, put.text
         config_created = True
 
-        # Fire two parallel bootstraps. Bootstrap runs inline, so both
-        # return 200 with their own outcome. The invariant that matters
-        # is that neither returns /errors/internal.
+        # Fire two parallel bootstraps. Single flight means one run goes;
+        # the same-config call during a run answers the current state, so
+        # both still answer 200. The invariant that matters is that
+        # neither returns /errors/internal.
         r1, r2 = await asyncio.gather(
             client.post(
                 "/v1/internal_collections/bootstrap",
@@ -1012,7 +1023,7 @@ async def test_t0277_concurrent_bootstraps_during_fresh_put_clean_envelope(
             assert envelope.get("type") != "/errors/internal", (
                 f"{label} returned /errors/internal: {r.text}"
             )
-            # bootstrap runs inline, so 200 is the only valid outcome
+            # a same-config call during a run answers 200, so 200 is the only valid outcome
             assert r.status_code == 200, (
                 f"{label} unexpected status: {r.status_code}: {r.text}"
             )

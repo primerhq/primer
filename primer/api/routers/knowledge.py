@@ -766,16 +766,20 @@ async def enable_collection_search(
 ) -> dict:
     """Turn semantic search on and index what is already there.
 
-    The backfill runs inline: collections are text-only and bounded, so a
-    caller learns the outcome from this response rather than polling. A
-    failure leaves the partial index intact and the state in ``error``;
-    re-issuing the same PUT retries.
+    The call answers at once with the collection in ``indexing``: the
+    backfill runs in the app-owned registry, so read the collection (or
+    its search state) until it says ``ready`` or ``error`` rather than
+    expecting the outcome here. A failure leaves the partial index intact
+    and the state in ``error``; re-issuing the same PUT retries. A second
+    enable while a run goes starts nothing (the same config) or answers
+    409 (a different config).
     """
     await _require_collection(request, collections, collection_id, AccessLevel.OWNER)
     cfg = CollectionSearchConfig(**body.model_dump())
     updated = await enable_search(
         request.app.state.storage_provider, registry, ssr,
         collection_id=collection_id, cfg=cfg, person=person_from_request(request),
+        indexing_jobs=request.app.state.indexing_jobs,
     )
     return updated.model_dump(mode="json")
 
@@ -793,10 +797,11 @@ async def disable_collection_search(
     ssr=Depends(get_semantic_search_registry),
     request: Request = None,  # noqa: RUF013 - FastAPI fills this
 ) -> None:
-    """Always succeeds: a missing provider or namespace still disables."""
+    """Always succeeds: a missing provider or namespace still disables. A running backfill is stopped, and the state ends disabled."""
     await _require_collection(request, collections, collection_id, AccessLevel.OWNER)
     await disable_search(
         request.app.state.storage_provider, ssr, collection_id=collection_id,
+        indexing_jobs=request.app.state.indexing_jobs,
     )
 
 

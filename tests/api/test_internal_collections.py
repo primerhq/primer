@@ -25,16 +25,22 @@ async def _bootstrap_and_wait(
     *,
     timeout_s: float = 30.0,
 ) -> dict:
-    """POST /bootstrap and return the resulting status.
+    """POST /bootstrap, then poll the status route until the run settles.
 
-    S2: "bootstrap" is now "enable semantic search on the system
-    collection", which runs inline, so there is nothing to poll. The
-    signature keeps its name and timeout kwarg so call sites read the
-    same.
+    The enable answers at once with ``indexing`` (the backfill runs in the
+    app-owned registry), so the terminal outcome is read from
+    /bootstrap/status, the way the console reads it.
     """
     resp = await client.post("/v1/internal_collections/bootstrap")
     assert resp.status_code == 200, resp.text
-    return resp.json()
+    deadline = asyncio.get_running_loop().time() + timeout_s
+    while True:
+        body = (await client.get("/v1/internal_collections/bootstrap/status")).json()
+        if body["state"] in ("ready", "error"):
+            return body
+        if asyncio.get_running_loop().time() >= deadline:
+            raise AssertionError(f"bootstrap never settled: {body}")
+        await asyncio.sleep(0.05)
 
 
 from pydantic import SecretStr
@@ -589,25 +595,31 @@ class TestBootstrap:
         await sp.get_storage(Agent).create(_agent("agt-2"))
         await client.put("/v1/internal_collections/config", json=_config_body())
 
-        # S2: enabling runs inline and reports the outcome directly.
+        # The enable answers at once with the run started; the outcome is
+        # read from the status route as the backfill lands.
         resp = await client.post("/v1/internal_collections/bootstrap")
         assert resp.status_code == 200, resp.text
-        final = resp.json()
+        started = resp.json()
+        assert started["status"] == "running"
+        assert started["state"] == "indexing"
+        assert started["collection_id"] == "system"
+        final = await _bootstrap_and_wait(client)
         assert final["status"] == "succeeded"
         assert final["state"] == "ready"
-        assert final["collection_id"] == "system"
-        assert final["search"]["vector_store_provider_id"] == "ssp-test"
+        assert started["search"]["vector_store_provider_id"] == "ssp-test"
 
     @pytest.mark.asyncio
     async def test_bootstrap_is_idempotent(self, client) -> None:
-        """Enabling twice is a no-op re-index, not a conflict: there is no
-        in-flight row to race on now that the work is inline."""
+        """Enabling twice is a no-op re-index, not a conflict: a call during
+        a run answers the current state and starts nothing."""
         await client.put("/v1/internal_collections/config", json=_config_body())
         first = await client.post("/v1/internal_collections/bootstrap")
         assert first.status_code == 200, first.text
         second = await client.post("/v1/internal_collections/bootstrap")
         assert second.status_code == 200, second.text
-        assert second.json()["state"] == "ready"
+        assert second.json()["state"] == "indexing"
+        final = await _bootstrap_and_wait(client)
+        assert final["state"] == "ready"
 
     @pytest.mark.asyncio
     async def test_status_returns_idle_before_any_bootstrap(

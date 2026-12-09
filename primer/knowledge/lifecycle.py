@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from primer.access.person import Person
 from primer.knowledge.indexing import forget_dimensions, index_documents
+from primer.knowledge.indexing_jobs import IndexingJobs
 from primer.knowledge.row_writes import write_collection_fields
 from primer.model.collection import Collection, CollectionSearchConfig, Document
 from primer.model.except_ import ConflictError, NotFoundError, PrimerError, ProviderError
@@ -19,6 +20,11 @@ from primer.model.storage import OffsetPage
 from primer.storage.q import Q
 
 logger = logging.getLogger(__name__)
+
+_BACKFILL_RUNNING_CONFLICT = (
+    "a search backfill is already running for this collection; "
+    "disable search first to stop it, then enable with the new config"
+)
 
 
 class SearchStatus(BaseModel):
@@ -89,25 +95,60 @@ async def _write_search(storage_provider, collection: Collection,
 async def enable_search(storage_provider, provider_registry, ssr, *,
                         collection_id: str,
                         cfg: CollectionSearchConfig,
-                        person: Person | None = None) -> Collection:
+                        person: Person | None = None,
+                        indexing_jobs: IndexingJobs | None = None) -> Collection:
+    """Validate, write ``state: "indexing"`` synchronously, and start the backfill.
+
+    With an ``indexing_jobs`` the backfill runs there and this returns at once
+    (the route answers with the ``indexing`` state; a second enable while the
+    run goes starts nothing, and a different config answers
+    :class:`ConflictError`). Without one the backfill runs inline and this
+    returns its outcome, the shape every direct caller already had.
+    """
     colls = storage_provider.get_storage(Collection)
     collection = await colls.get(collection_id)
     if collection is None:
         raise NotFoundError(f"Collection {collection_id!r} does not exist")
     await validate_search_config(storage_provider, cfg, person)
+    if indexing_jobs is not None:
+        if indexing_jobs.running(collection_id):
+            if not _same_search_config(collection.search, cfg):
+                raise ConflictError(_BACKFILL_RUNNING_CONFLICT)
+            return collection
     await _drop_replaced_namespace(ssr, collection, cfg)
     collection = await _write_search(
         storage_provider, collection,
         cfg.model_copy(update={"state": "indexing", "error": None}),
     )
+    if indexing_jobs is None:
+        return await _backfill(storage_provider, provider_registry, ssr, collection, cfg)
+    if not indexing_jobs.start(
+        collection_id,
+        lambda: _backfill(storage_provider, provider_registry, ssr, collection, cfg, indexing_jobs),
+    ):
+        # Lost a same-instant race to another enable; answer the run that won
+        # instead of starting a second one.
+        current = await colls.get(collection_id)
+        if current is not None and current.search is not None and not _same_search_config(current.search, cfg):
+            raise ConflictError(_BACKFILL_RUNNING_CONFLICT)
+        return current if current is not None else collection
+    return collection
+
+
+async def _backfill(storage_provider, provider_registry, ssr,
+                    collection: Collection, cfg: CollectionSearchConfig,
+                    indexing_jobs: IndexingJobs | None = None) -> Collection:
+    """The embedding pass and the terminal ``ready`` or ``error`` write.
+
+    Batched across documents, not one call per document. Every document here
+    shares the collection's embedder, so the per-document form spent one
+    probe and one embed round-trip each: on a collection the size of the
+    system map that ran to several hundred calls, enough to put a bootstrap
+    past the e2e lane's per-test ceiling.
+    """
+    collection_id = collection.id
     content_store = storage_provider.get_content_store()
     try:
-        # Batched across documents, not one call per document. Every
-        # document here shares the collection's embedder, so the
-        # per-document form spent one probe and one embed round-trip
-        # each: on a collection the size of the system map that ran to
-        # several hundred calls, enough to put a bootstrap past the e2e
-        # lane's per-test ceiling.
         await index_documents(
             documents=await _collection_documents(
                 storage_provider, collection_id,
@@ -118,21 +159,35 @@ async def enable_search(storage_provider, provider_registry, ssr, *,
             content_store=content_store,
             storage_provider=storage_provider,
         )
-    except BaseException as exc:  # noqa: BLE001 - a cancel (a client disconnect, a shutdown) leaves the state as stuck as an error does
+    except BaseException as exc:  # noqa: BLE001 - a cancel (a client disconnect, a shutdown, a disable) leaves the state as stuck as an error does
         interrupted = not isinstance(exc, Exception)
         if not interrupted:
             logger.exception("backfill failed for collection %s", collection_id)
         message = "indexing was interrupted; re-enable search to resume" if interrupted else str(exc)
         # Shielded: the write must land even though this task was cancelled, or the collection reads "indexing" for ever (KN-13).
-        written = await asyncio.shield(_write_search(
+        write = asyncio.shield(_write_search(
             storage_provider, collection, cfg.model_copy(update={"state": "error", "error": message}),
         ))
         if interrupted:
+            # The task is going down; whoever stops or restarts the app waits
+            # for the registered write instead (IndexingJobs.cancel/aclose).
+            if indexing_jobs is not None:
+                indexing_jobs.note_terminal_write(collection_id, write)
             raise
-        return written
+        return await write
     return await _write_search(
         storage_provider, collection,
         cfg.model_copy(update={"state": "ready", "error": None}),
+    )
+
+
+def _same_search_config(previous: CollectionSearchConfig | None, cfg: CollectionSearchConfig) -> bool:
+    """True when a re-enable keeps the same vector space (embedder provider, model, vector store), so the stored vectors stay valid and nothing is dropped."""
+    return (
+        previous is not None
+        and previous.embedder.provider_id == cfg.embedder.provider_id
+        and previous.embedder.model == cfg.embedder.model
+        and previous.vector_store_provider_id == cfg.vector_store_provider_id
     )
 
 
@@ -142,12 +197,7 @@ async def _drop_replaced_namespace(ssr, collection: Collection, cfg: CollectionS
     previous = collection.search
     if previous is None:
         return
-    same = (
-        previous.embedder.provider_id == cfg.embedder.provider_id
-        and previous.embedder.model == cfg.embedder.model
-        and previous.vector_store_provider_id == cfg.vector_store_provider_id
-    )
-    if same:
+    if _same_search_config(previous, cfg):
         return
     forget_dimensions(collection.id)
     try:
@@ -181,11 +231,17 @@ async def reset_interrupted_indexing(storage_provider) -> list[str]:
         offset += 200
 
 
-async def disable_search(storage_provider, ssr, *, collection_id: str) -> Collection:
+async def disable_search(storage_provider, ssr, *, collection_id: str,
+                         indexing_jobs: IndexingJobs | None = None) -> Collection:
     colls = storage_provider.get_storage(Collection)
     collection = await colls.get(collection_id)
     if collection is None:
         raise NotFoundError(f"Collection {collection_id!r} does not exist")
+    if indexing_jobs is not None:
+        # Stop the backfill first and let its terminal write land, so the
+        # disable below is the last word and the state ends disabled (not a
+        # late error from the run being stopped).
+        await indexing_jobs.cancel(collection_id)
     if collection.search is not None:
         try:
             store = await ssr.get_store(collection.search.vector_store_provider_id)

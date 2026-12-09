@@ -23,6 +23,8 @@ gated on an embedder + pgvector, so the subsystem is bootstrapped first
 from __future__ import annotations
 
 
+import asyncio
+
 import httpx
 import pytest
 
@@ -57,19 +59,27 @@ _EMBED = {
 
 
 async def _read_bootstrap(client: httpx.AsyncClient) -> None:
-    """Read the terminal bootstrap status row back.
+    """Poll the bootstrap status row until the run settles.
 
-    S2 deleted the asynchronous pipeline: POST /bootstrap runs inline and
-    returns its outcome, so there is nothing left to poll for once it has
-    answered. Skipping on a failed run is what the old loop was really
-    for (the embedder model is often unavailable on the runner).
+    POST /bootstrap answers at once with the run started (the backfill
+    runs in the app-owned registry), so the outcome is read here.
+    Skipping on a failed run is what the old loop was really for (the
+    embedder model is often unavailable on the runner).
     """
-    r = await client.get(
-        "/v1/internal_collections/bootstrap/status",
-        timeout=httpx.Timeout(30.0, connect=10.0),
-    )
-    assert r.status_code == 200, r.text
-    row = r.json()
+    deadline = asyncio.get_running_loop().time() + 180.0
+    row: dict = {}
+    while True:
+        r = await client.get(
+            "/v1/internal_collections/bootstrap/status",
+            timeout=httpx.Timeout(30.0, connect=10.0),
+        )
+        assert r.status_code == 200, r.text
+        row = r.json()
+        if row.get("status") != "running":
+            break
+        if asyncio.get_running_loop().time() >= deadline:
+            raise AssertionError(f"bootstrap never settled: {row}")
+        await asyncio.sleep(0.5)
     if row.get("status") == "failed":
         pytest.skip(f"internal-collections bootstrap failed: {row.get('error')!r}")
     assert row.get("status") == "succeeded", row

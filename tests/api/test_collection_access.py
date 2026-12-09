@@ -71,6 +71,9 @@ async def env(tmp_path: Path) -> AsyncIterator[_Env]:
         app.state.storage_provider = sp
         app.state.provider_registry = object()  # nothing on these paths resolves a provider (no search configured)
         app.state.semantic_search_registry = object()  # same: search is off on every seeded collection
+        from primer.knowledge.indexing_jobs import IndexingJobs
+
+        app.state.indexing_jobs = IndexingJobs()  # parity with the lifespan and the test factory
 
         @app.middleware("http")
         async def _actor(request: Request, call_next):

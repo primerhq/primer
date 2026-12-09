@@ -442,6 +442,10 @@ def create_test_app(
     app.state.crud_toolset = crud_toolset
     app.state.canvas_toolset = canvas_toolset
     app.state.semantic_search_registry = _test_ssp_registry
+    # Parity with the lifespan; the enable routes hand their backfills to this.
+    from primer.knowledge.indexing_jobs import IndexingJobs
+
+    app.state.indexing_jobs = IndexingJobs()
     # Artifact storage registry + reserved default (parity with the lifespan); the registry was built above, before the system toolset.
     app.state.artifact_storage_registry = _test_artifact_registry
 
