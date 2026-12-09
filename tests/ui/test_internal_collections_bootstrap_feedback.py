@@ -1,22 +1,21 @@
-"""internal-collections.jsx's bootstrap mutation must report the REAL
-terminal outcome, not an interim "started" state the backend no longer
-has.
+"""internal-collections.jsx's bootstrap mutation must read the response body
+of POST /internal_collections/bootstrap and act on it.
 
-01a08c05: POST /internal_collections/bootstrap (primer/api/routers/
-internal_collections.py) is fully synchronous - its handler `await`s
-enable_search(...) inline, no background task, and returns the real
-terminal {status, state, error} as its response body. But both
-ConfiguredCard's and ActiveCard's `bootstrap` mutations had an
-`onSuccess: () => {...}` that never read the `data` argument it was
-handed, pushing a fixed "Bootstrap started - running in the background,
-leave this page if you like" toast instead - actively false once the
-route stopped being asynchronous, and describing a process model the
-backend doesn't have. Success/failure feedback instead depended on a
-poll-observed `prevStatusRef.current === "running" && curr ===
-"succeeded"` transition, which synchronicity makes very unlikely to
-ever fire for a bootstrap the client itself triggered (the response
-already carries the answer before any poll of the status row can
-observe an interim "running" tick).
+The route's shape changed under this file's original premise (01a08c05): it
+is no longer fully synchronous. Enabling search now writes the indexing
+state synchronously and runs the backfill in the background, so the answer
+carries {status: "running", state: "indexing"} while the run goes (background
+search indexing plan, Task 2). The mutation's onSuccess must therefore:
+
+* on the immediate running answer, say the run started, keep the own-run
+  settle window closed (ownRunUntil = 0) so the status poll's
+  running-to-terminal transition becomes this client's terminal signal, and
+  never toast a failure for a run that is going;
+* on a terminal answer (succeeded / failed), keep reporting it from the
+  body, as 01a08c05 fixed.
+
+The poll-transition effect remains the cross-client path (a run started from
+another tab, or the 409-already-running case).
 
 Static-source checks, matching the rest of this file's suite
 (test_internal_collections_mobile.py) - no jsdom in this toolchain.
@@ -43,10 +42,40 @@ def _fn_body(name: str) -> str:
     return src[start:end]
 
 
-def test_stale_started_in_background_copy_is_gone() -> None:
-    src = _src()
-    assert "Bootstrap started" not in src
-    assert "Running in the background" not in src
+def _on_success(body: str) -> str:
+    start = body.index("onSuccess: (data) => {")
+    end = body.index("},\n      onError:", start)
+    return body[start:end]
+
+
+def test_the_started_copy_is_tied_to_the_running_answer() -> None:
+    """The copy the 01a08c05 fix removed (the route was synchronous then, so
+    a "started" toast described a process model the backend did not have) is
+    back for the background run - and only inside the onSuccess branch that
+    checked the response says running, never as a fixed toast independent of
+    the answer."""
+    for name, title in (
+        ("ConfiguredCard", "Bootstrap started"),
+        ("ActiveCard", "Re-bootstrap started"),
+    ):
+        on_success = _on_success(_fn_body(name))
+        assert 'data?.status === "running"' in on_success, name
+        assert title in on_success, name
+        assert on_success.index('data?.status === "running"') < on_success.index(title), name
+
+
+def test_the_running_branch_returns_before_the_terminal_handling() -> None:
+    """A background run is not a failure: the running branch answers and
+    returns before the succeeded/failed handling, and it reopens the
+    own-run window (ownRunUntil = 0) so the poll's running-to-terminal
+    transition toasts this client's outcome."""
+    for name in ("ConfiguredCard", "ActiveCard"):
+        on_success = _on_success(_fn_body(name))
+        running_at = on_success.index('data?.status === "running"')
+        settled_at = on_success.index("ownRunUntil.current = 0", running_at)
+        returned_at = on_success.index("return", settled_at)
+        succeeded_at = on_success.index('data?.status === "succeeded"')
+        assert settled_at < returned_at < succeeded_at, name
 
 
 def test_configured_card_on_success_reads_the_response_body() -> None:
