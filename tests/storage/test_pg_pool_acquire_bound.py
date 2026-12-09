@@ -31,6 +31,15 @@ class _Conn:
     async def execute(self, *args, **kwargs):
         return "OK"
 
+    def transaction(self):
+        """The pgvector init wraps its catalogue DDL in one transaction
+        (under the per-schema advisory lock); the fake just accepts it."""
+
+        @asynccontextmanager
+        async def _tx():
+            yield
+        return _tx()
+
 
 class _RecordingPool:
     """Stands in for the asyncpg pool: records the timeout kwarg of every
