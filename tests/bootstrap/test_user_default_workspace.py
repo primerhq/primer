@@ -52,13 +52,14 @@ class _Registry:
         return _Live(workspace_id)
 
 
-async def _setup(sp) -> _Registry:
+async def _setup(sp, seed_agent: bool = True) -> _Registry:
     await sp.get_storage(WorkspaceTemplate).create(
         WorkspaceTemplate(**RESERVED_WORKSPACE_TEMPLATES[RESERVED_LOCAL_WORKSPACE_TEMPLATE])
     )
-    await sp.get_storage(Agent).create(
-        Agent(id=RESERVED_PRIMER_AGENT, description="op", model=AgentModel(profile_id="p--m"), tools=[], system_prompt=[])
-    )
+    if seed_agent:
+        await sp.get_storage(Agent).create(
+            Agent(id=RESERVED_PRIMER_AGENT, description="op", model=AgentModel(profile_id="p--m"), tools=[], system_prompt=[])
+        )
     return _Registry()
 
 
@@ -83,6 +84,52 @@ async def test_first_full_sign_in_creates_one_private_default_with_one_operator_
     assert wid == "ws-user-ada"
     row = await sp.get_storage(Workspace).get(wid)
     assert row.access.owners == ["user-ada"] and not row.access.public and not row.access.grants
+    assert (await sp.get_storage(User).get("user-ada")).default_workspace_id == wid
+    sessions = await _sessions(sp, wid)
+    assert len(sessions) == 1 and sessions[0].initiated_by.id == "user-ada"
+
+
+async def test_before_the_primer_agent_is_seeded_no_default_workspace_is_created(fake_storage_provider):
+    """A fresh install defers agent seeding until the setup wizard adds a model profile; until then the ensure
+    answers None and creates nothing, so the next probe after seeding builds the workspace and its session."""
+    sp = fake_storage_provider
+    reg = await _setup(sp, seed_agent=False)
+    user = await _user(sp, "user-ada")
+
+    assert await ensure_user_default_workspace(sp, reg, user) is None
+
+    assert await sp.get_storage(Workspace).get("ws-user-ada") is None
+    assert (await sp.get_storage(User).get("user-ada")).default_workspace_id is None
+    assert reg.calls == 0
+    assert await _sessions(sp, "ws-user-ada") == []
+
+
+async def test_the_session_call_raises_a_not_found_while_the_agent_is_unseeded(fake_storage_provider):
+    from primer.model.except_ import AgentNotSeededError, NotFoundError
+
+    sp = fake_storage_provider
+    await _setup(sp, seed_agent=False)
+
+    with pytest.raises(NotFoundError) as excinfo:
+        await ensure_main_primer_session(
+            sp, workspace_id="ws-user-ada",
+            initiated_by=PrincipalRef(type="user", id="user-ada", display="ada", role="user", source="local", user_id="user-ada"),
+        )
+    assert isinstance(excinfo.value, AgentNotSeededError)
+
+
+async def test_the_ensure_after_seeding_creates_the_workspace_and_the_session(fake_storage_provider):
+    sp = fake_storage_provider
+    reg = await _setup(sp, seed_agent=False)
+    user = await _user(sp, "user-ada")
+    assert await ensure_user_default_workspace(sp, reg, user) is None
+
+    await sp.get_storage(Agent).create(
+        Agent(id=RESERVED_PRIMER_AGENT, description="op", model=AgentModel(profile_id="p--m"), tools=[], system_prompt=[])
+    )
+    wid = await ensure_user_default_workspace(sp, reg, user)
+
+    assert wid == "ws-user-ada"
     assert (await sp.get_storage(User).get("user-ada")).default_workspace_id == wid
     sessions = await _sessions(sp, wid)
     assert len(sessions) == 1 and sessions[0].initiated_by.id == "user-ada"

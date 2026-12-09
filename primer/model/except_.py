@@ -289,6 +289,18 @@ class NotFoundError(PrimerError):
     """
 
 
+class AgentNotSeededError(NotFoundError):
+    """The reserved primer agent's row does not exist yet.
+
+    A fresh install defers agent seeding until the setup wizard adds a
+    model profile (:func:`primer.bootstrap.seed.ensure_seeded_agents`), so
+    this is an expected state while the wizard runs, not a fault. A caller
+    that polls for readiness answers it with one info line and no backoff;
+    the REST surface still answers 404 like its :class:`NotFoundError`
+    parent.
+    """
+
+
 class AccessDeniedError(PrimerError):
     """The caller holds a level on the row, but not enough for the operation (access-control spec 9).
 
