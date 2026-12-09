@@ -459,15 +459,17 @@ class _CreateSessionArgs(SessionPriorityRequest):
     parent_session_id: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
-    @field_validator("name")
+    @field_validator("name", mode="before")
     @classmethod
     def _strip_name(cls, value: str | None) -> str | None:
-        # A blank name is no name: stripped, empty becomes None so the row
-        # falls back to the title derivation instead of a blank.
-        if value is None:
-            return None
-        stripped = value.strip()
-        return stripped or None
+        # mode="before": the strip lands before the max_length check, so the
+        # cap counts the stripped name (padding around a near-limit name is
+        # not part of it); a blank name becomes None so the row falls back
+        # to the title derivation instead of a blank.
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
 
 
 class _WorkspaceSessionArgs(BaseModel):
