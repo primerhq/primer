@@ -329,7 +329,8 @@ DOCS: dict[str, ToolDoc] = {
         when=(
             "Use when you need to execute an agent or graph headlessly; poll it with "
             "``get_workspace_session`` and read outputs with ``read_workspace_file``; "
-            "stop it with ``cancel_workspace_session``. Needs full access on the "
+            "stop it with ``cancel_workspace_session``. Give the session a short "
+            "``name`` that says its task, a few words, never an id. Needs full access on the "
             "workspace." + _ACCESS
         ),
         returns=(
@@ -350,6 +351,7 @@ DOCS: dict[str, ToolDoc] = {
                 args={
                     "workspace_id": "ws-1",
                     "binding": {"kind": "agent", "agent_id": "code-reviewer"},
+                    "name": "Summarise the README",
                     "initial_instructions": "Summarise README.md",
                     "auto_start": True,
                 },
@@ -360,6 +362,7 @@ DOCS: dict[str, ToolDoc] = {
                     "workspace_id": "ws-1",
                     "binding": {"kind": "agent", "agent_id": "primer"},
                     "base_runbook": "runbooks/plan-a-large-task",
+                    "name": "Plan the release cut",
                     "initial_instructions": "Plan the release cut.",
                     "auto_start": True,
                 },
