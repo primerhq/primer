@@ -256,18 +256,23 @@ DOCS: dict[str, ToolDoc] = {
     "enable_collection_search": ToolDoc(
         purpose=(
             "Turn semantic search on on a collection and backfill its "
-            "existing documents, inline."
+            "existing documents in the background."
         ),
         when=(
             "Use when starting the vector index with a named embedder and "
-            "vector store provider; the backfill runs inside the call, so "
-            "the answer carries the state. A failure leaves the partial "
-            "index and the state in error; re-issuing retries."
+            "vector store provider. The call answers at once with the "
+            "collection whose search state is indexing; poll the "
+            "collection's search block (or get_collection_search_status) "
+            "until the state is ready or error, and do not call this again "
+            "while a run goes (the same config starts nothing, a different "
+            "config answers a conflict). A failure leaves the partial "
+            "index and the state in error; re-issuing the same PUT retries."
         ),
         returns=(
             "the updated collection row, with its search block "
-            "(`{state, error}` plus the providers it names); state is "
-            "ready, indexing or error."
+            "(`{state, error}` plus the providers it names); the answer "
+            "carries indexing, and the state turns ready or error as the "
+            "backfill lands."
         ),
         errors=(
             ToolErrorDoc(
@@ -283,7 +288,9 @@ DOCS: dict[str, ToolDoc] = {
                 meaning=(
                     "an embedder, vector store or cross-encoder provider "
                     "the body names is not registered, or the caller may "
-                    "not use it"
+                    "not use it; or a backfill is already running for the "
+                    "collection with a different config (disable search "
+                    "first to stop it)"
                 ),
             ),
             ToolErrorDoc(
@@ -304,7 +311,7 @@ DOCS: dict[str, ToolDoc] = {
                     },
                 },
                 returns=(
-                    '{"id":"collection-a1b2c3d4","search":{"state":"ready",'
+                    '{"id":"collection-a1b2c3d4","search":{"state":"indexing",'
                     '"error":null}}'
                 ),
             ),

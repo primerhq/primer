@@ -189,6 +189,12 @@ def _make_lifespan(config: AppConfig):
         )
         app.state.semantic_search_registry = semantic_search_registry
 
+        # The search-backfill registry the enable routes hand their backfills
+        # to (one task per collection); closed first on shutdown.
+        from primer.knowledge.indexing_jobs import IndexingJobs
+
+        app.state.indexing_jobs = IndexingJobs()
+
         # Artifact storage (chat media bytes). Build the registry and seed the
         # reserved default DB-backed provider so media works with zero operator
         # config. Idempotent: a concurrent boot may race the create.
@@ -1205,6 +1211,13 @@ def _make_lifespan(config: AppConfig):
         try:
             yield
         finally:
+            # Stop the search backfills first, so their shielded terminal
+            # writes land while storage is still open, and the boot reset
+            # is only the backstop for a process that dies first.
+            try:
+                await app.state.indexing_jobs.aclose()
+            except Exception:
+                logger.exception("indexing jobs close failed")
             # Drain the MCP session manager early — its anyio task
             # group depends on the asyncio loop being alive.
             try:

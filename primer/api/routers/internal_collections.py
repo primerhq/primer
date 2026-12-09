@@ -274,6 +274,7 @@ async def delete_config(
             request.app.state.storage_provider,
             request.app.state.semantic_search_registry,
             collection_id=SYSTEM_COLLECTION_ID,
+            indexing_jobs=request.app.state.indexing_jobs,
         )
     except NotFoundError:
         pass  # nothing to disable
@@ -367,11 +368,13 @@ async def bootstrap(
 ) -> dict:
     """Enable semantic search on the system collection and index it.
 
-    S2: the old asynchronous bootstrap pipeline is gone. Enabling runs
-    inline and returns the outcome, so there is nothing to poll and no
-    in-flight row to race on. The system collection itself is regenerated
-    unconditionally at startup and is readable without any of this; this
-    toggle governs vectorisation only.
+    S2: the old asynchronous bootstrap pipeline is gone. Enabling writes
+    ``indexing`` and starts the embedding pass in the app-owned registry,
+    so this answers at once and bootstrap_status carries the outcome as
+    the run lands. A second call while the run goes starts nothing (the
+    same config) or answers 409 (a different config). The system
+    collection itself is regenerated unconditionally at startup and is
+    readable without any of this; this toggle governs vectorisation only.
     """
     cfg = await config_storage.get(INTERNAL_COLLECTIONS_CONFIG_ID)
     if cfg is None:
@@ -406,10 +409,13 @@ async def bootstrap(
         request.app.state.semantic_search_registry,
         collection_id=SYSTEM_COLLECTION_ID,
         cfg=search_cfg,
+        indexing_jobs=request.app.state.indexing_jobs,
     )
     state = updated.search.state if updated.search else "disabled"
     return {
-        "status": "succeeded" if state == "ready" else "failed",
+        # The backfill runs in the app-owned registry, so the answer says the
+        # run started; bootstrap_status carries the outcome as it lands.
+        "status": {"ready": "succeeded", "indexing": "running"}.get(state, "failed"),
         "state": state,
         "collection_id": SYSTEM_COLLECTION_ID,
         "error": updated.search.error if updated.search else None,

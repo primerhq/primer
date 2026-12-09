@@ -161,20 +161,22 @@ DOCS: dict[str, ToolDoc] = {
     ),
     "bootstrap": ToolDoc(
         purpose=(
-            "Enable semantic search on the system collection and run the "
-            "embedding pass over its documents, inline."
+            "Enable semantic search on the system collection and index its "
+            "documents in the background."
         ),
         when=(
             "Use when you have written the subsystem config and want to "
-            "index the system collection; it is idempotent and answers "
-            "the durable outcome. If the generated dispatch times out, "
-            "read bootstrap_status to check what happened."
+            "index the system collection. The call answers at once with "
+            "status running and state indexing; poll bootstrap_status "
+            "until the state is ready or error, and do not call this again "
+            "while a run goes (the same config starts nothing, a different "
+            "config answers a conflict)."
         ),
         returns=(
-            "`{status, state, collection_id, error, search}`: succeeded "
-            "or failed, the collection's search state, the system "
-            "collection's id, an error hint when failed, and the search "
-            "block."
+            "`{status, state, collection_id, error, search}`: status is "
+            "running while the backfill goes (state indexing), succeeded "
+            "once ready, failed on error; plus the system collection's id, "
+            "an error hint when failed, and the search block."
         ),
         errors=(
             ToolErrorDoc(
@@ -185,15 +187,16 @@ DOCS: dict[str, ToolDoc] = {
                 type="conflict",
                 meaning=(
                     "an embedder or search provider the config names is "
-                    "not registered, or the caller may not use it"
+                    "not registered, or the caller may not use it; or a "
+                    "backfill is already running with a different config "
+                    "(delete the config to stop it, then re-configure)"
                 ),
             ),
             ToolErrorDoc(
                 type="route-tool-timeout",
                 meaning=(
-                    "the inline embedding pass outlived the dispatch "
-                    "budget; read bootstrap_status for the durable "
-                    "outcome"
+                    "the call outlived the dispatch budget; read "
+                    "bootstrap_status for the outcome"
                 ),
             ),
             ToolErrorDoc(
@@ -205,9 +208,9 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={},
                 returns=(
-                    '{"status":"succeeded","state":"ready",'
+                    '{"status":"running","state":"indexing",'
                     '"collection_id":"system","error":null,'
-                    '"search":{"state":"ready","error":null}}'
+                    '"search":{"state":"indexing","error":null}}'
                 ),
             ),
             ToolExample(
