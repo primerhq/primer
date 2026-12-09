@@ -100,8 +100,23 @@ async def test_enabling_search_answers_indexing_at_once_and_polls_to_ready(
         await asyncio.sleep(0.5)
 
     if status["state"] == "error":
-        pytest.skip(
-            f"backfill failed (embedder model may be unavailable on the runner): {status.get('error')}"
+        err = status.get("error") or ""
+        # Skip only the environmental case, the embedder model being
+        # unavailable on the runner, matched on the text the embedder
+        # failure writes (the model it names or the HuggingFace hub it
+        # pulls from). A dimension mismatch or a store failure names
+        # neither - and a dimension mismatch even opens with the word
+        # "Embedder" - so matching those bare words would hide a real
+        # regression. Anything else must fail, not skip.
+        low = err.lower()
+        if "minilm" in low or "huggingface" in low:
+            pytest.skip(
+                f"backfill failed, the embedder model is unavailable on the "
+                f"runner: {err}"
+            )
+        raise AssertionError(
+            f"the backfill landed a terminal error that is not the "
+            f"embedder-unavailable case, so it must fail: {status}"
         )
     assert status["state"] == "ready", f"the backfill must land ready: {status}"
     assert status["documents_indexed"] >= 1, f"the seeded document must be indexed: {status}"

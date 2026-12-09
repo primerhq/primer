@@ -1860,8 +1860,9 @@ async def test_t0502_three_consecutive_bootstraps_identical_shape(
         assert put.status_code == 200, put.text
         config_created = True
 
-        # Three consecutive bootstraps (each runs inline).
-        # Status rows come from GET /bootstrap/status after each settles.
+        # Three consecutive bootstraps. Each writes the indexing state
+        # synchronously and runs the backfill in the background; the status
+        # rows come from GET /bootstrap/status after each settles.
         status_rows: list[dict] = []
         for i in range(3):
             r = await client.post(
