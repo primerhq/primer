@@ -740,3 +740,80 @@ class TestUserRoleFloorRealSurfaces:
         assert denied.error is True
         assert "admin" in denied.output
         assert system.calls == []
+
+
+# ---- The unknown-tool suggestion ---------------------------------------------------
+
+
+class TestUnknownToolSuggestion:
+    """The unknown-tool error (``_execute_inner``) names the tool on this
+    turn's surface whose bare name (the part after the first ``__``) equals
+    the called bare name, so a model that guessed the toolset wrong
+    (``system__inform_user``) is pointed at the real tool
+    (``misc__inform_user``). The suggestion shapes the error text only and
+    never dispatches the guessed tool."""
+
+    @pytest.mark.asyncio
+    async def test_an_unknown_tool_names_the_same_bare_name_on_the_surface(self) -> None:
+        misc = _FakeToolsetProvider(toolset_id="misc", tools=[_tool("inform_user", toolset_id="misc")])
+        mgr = ToolExecutionManager(toolset_providers={"misc": misc}, initiated_by=PrincipalRef.system())  # type: ignore[arg-type]
+        await mgr.list_tools()
+        with pytest.raises(UnsupportedContentError) as exc:
+            await mgr.execute(ToolCallPart(id="c", name="system__inform_user", arguments={}))
+        message = str(exc.value)
+        # The existing text stays the message's start so callers and tests
+        # that match it still pass.
+        assert message.startswith(
+            "unknown tool 'system__inform_user'; not registered with any toolset or workspace"
+        )
+        assert message.endswith("; did you mean 'misc__inform_user'?")
+        assert misc.calls == []
+
+    @pytest.mark.asyncio
+    async def test_an_unknown_tool_outside_the_surface_draws_no_suggestion(self) -> None:
+        a = _FakeToolsetProvider(toolset_id="a", tools=[_tool("foo", toolset_id="a")])
+        mgr = ToolExecutionManager(toolset_providers={"a": a}, initiated_by=PrincipalRef.system())  # type: ignore[arg-type]
+        await mgr.list_tools()
+        with pytest.raises(UnsupportedContentError) as exc:
+            await mgr.execute(ToolCallPart(id="c", name="b__bar", arguments={}))
+        assert "did you mean" not in str(exc.value)
+        assert a.calls == []
+
+    @pytest.mark.asyncio
+    async def test_an_unknown_tool_lists_up_to_three_candidates(self) -> None:
+        providers = {
+            tid: _FakeToolsetProvider(toolset_id=tid, tools=[_tool("inform_user", toolset_id=tid)])
+            for tid in ("a", "b", "c", "d")
+        }
+        mgr = ToolExecutionManager(toolset_providers=providers, initiated_by=PrincipalRef.system())  # type: ignore[arg-type]
+        await mgr.list_tools()
+        with pytest.raises(UnsupportedContentError) as exc:
+            await mgr.execute(ToolCallPart(id="c", name="e__inform_user", arguments={}))
+        message = str(exc.value)
+        assert "; did you mean 'a__inform_user', 'b__inform_user', 'c__inform_user'?" in message
+        assert "d__inform_user" not in message
+
+    @pytest.mark.asyncio
+    async def test_an_unknown_tool_with_no_candidate_keeps_the_existing_message(self) -> None:
+        a = _FakeToolsetProvider(toolset_id="a", tools=[_tool("foo", toolset_id="a")])
+        mgr = ToolExecutionManager(toolset_providers={"a": a}, initiated_by=PrincipalRef.system())  # type: ignore[arg-type]
+        await mgr.list_tools()
+        with pytest.raises(UnsupportedContentError) as exc:
+            await mgr.execute(ToolCallPart(id="c", name="zz__totally_different", arguments={}))
+        assert str(exc.value) == (
+            "unknown tool 'zz__totally_different'; not registered with any toolset or workspace"
+        )
+
+    @pytest.mark.asyncio
+    async def test_an_unknown_tool_close_to_a_surface_tool_is_suggested_once(self) -> None:
+        misc = _FakeToolsetProvider(toolset_id="misc", tools=[_tool("inform_user", toolset_id="misc")])
+        mgr = ToolExecutionManager(toolset_providers={"misc": misc}, initiated_by=PrincipalRef.system())  # type: ignore[arg-type]
+        await mgr.list_tools()
+        with pytest.raises(UnsupportedContentError) as exc:
+            await mgr.execute(ToolCallPart(id="c", name="misc__inform_usr", arguments={}))
+        message = str(exc.value)
+        # No bare-name match (inform_usr is not on the surface): the close
+        # full-name match carries the hint, at most once, and is not dispatched.
+        assert message.count("did you mean") == 1
+        assert message.endswith("; did you mean 'misc__inform_user'?")
+        assert misc.calls == []
