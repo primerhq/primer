@@ -589,6 +589,153 @@ function WEB_emptyText(q, total) {
   return "No fetchers yet";
 }
 
+var WEB_EGRESS = {
+  title: "Allowed internal addresses",
+  testid: "web-egress",
+  help: "Web tools refuse internal addresses. Add a range (100.64.0.0/10), an address or a host name to allow it. Cloud metadata addresses stay blocked.",
+  baselineLabel: "Set by the server config",
+  loading: "Loading allowed internal addresses\u2026",
+  loadError: "Allowed internal addresses did not load",
+  saved: "Allowed internal addresses updated",
+  notSaved: "Allowed internal addresses not saved",
+};
+
+// The textarea's lines as the PUT's entries: trimmed, blanks dropped.
+function WEB_egressEntries(text) {
+  var out = [];
+  var lines = String(text == null ? "" : text).split("\n");
+  for (var i = 0; i < lines.length; i++) {
+    var t = lines[i].trim();
+    if (t !== "") out.push(t);
+  }
+  return out;
+}
+
+// Egress allowlist (2026-12-09 egress-allowlist-setting): the stored list the
+// admin edits one entry per line, the env baseline beside it read-only.
+// Admin only (the page renders it for admins alone); the route is
+// admin-only too.
+function WEB_EgressSection() {
+  var res = window.primerApi.useResource("web:egress:policy", function (signal) {
+    return window.SH_api.egressPolicy(signal);
+  }, { pollMs: 0 });
+
+  var [draft, setDraft] = React.useState(null);
+  var [saving, setSaving] = React.useState(false);
+  var [fieldError, setFieldError] = React.useState(null);
+  var savingRef = React.useRef(false);
+
+  var policy = (res && res.data) ? res.data : null;
+  var allow = (policy && Array.isArray(policy.allow)) ? policy.allow : [];
+  var baseline = (policy && Array.isArray(policy.baseline)) ? policy.baseline : [];
+
+  React.useEffect(function () {
+    if (policy) setDraft(allow.join("\n"));
+  }, [policy]);
+
+  var isLoading = !res || (!res.data && !res.error);
+  if (isLoading) {
+    return (
+      <div className="muted" data-testid="web-egress-loading">
+        {WEB_EGRESS.loading}
+      </div>
+    );
+  }
+
+  if (res.error && !res.data) {
+    var detailMsg = "";
+    if (window.primerApi && typeof window.primerApi.readRefusal === "function") {
+      detailMsg = window.primerApi.readRefusal(res.error, "Load failed").message;
+    } else if (res.error && res.error.message) {
+      detailMsg = res.error.message;
+    }
+    return (
+      <div data-testid="web-egress-error">
+        <Banner
+          kind="error"
+          title={WEB_EGRESS.loadError}
+          detail={detailMsg}
+          actions={
+            <Btn
+              data-testid="web-egress-retry"
+              busy={!!res.loading}
+              onClick={function () {
+                if (typeof res.refetch === "function") res.refetch();
+              }}
+            >
+              Retry
+            </Btn>
+          }
+        />
+      </div>
+    );
+  }
+
+  var entriesText = draft === null ? "" : String(draft);
+
+  function doSave(entries) {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    setFieldError(null);
+
+    window.SH_api.setEgressPolicy(entries).then(function () {
+      savingRef.current = false;
+      setSaving(false);
+      if (window.primerApi && typeof window.primerApi.toastPush === "function") {
+        window.primerApi.toastPush({ kind: "success", title: WEB_EGRESS.saved });
+      }
+      if (typeof res.refetch === "function") res.refetch();
+    }).catch(function (err) {
+      savingRef.current = false;
+      setSaving(false);
+      var text = WEB_refusalText(err, WEB_EGRESS.notSaved);
+      setFieldError(text);
+      if (window.primerApi && typeof window.primerApi.toastPush === "function") {
+        window.primerApi.toastPush({
+          kind: "error",
+          title: WEB_EGRESS.notSaved,
+          detail: text,
+          requestId: (err && err.requestId) || null,
+        });
+      }
+      if (typeof res.refetch === "function") res.refetch();
+    });
+  }
+
+  return (
+    <PK_Section title={WEB_EGRESS.title} testid={WEB_EGRESS.testid}>
+      <PK_Grid cols={2}>
+        <PK_Field label="Allowed" help={WEB_EGRESS.help} error={fieldError}>
+          <textarea
+            data-testid="web-egress-entries"
+            aria-label={WEB_EGRESS.title}
+            value={entriesText}
+            onChange={function (e) { setDraft(e.target.value); }}
+            aria-busy={saving ? "true" : "false"}
+          />
+        </PK_Field>
+        <PK_Field label={WEB_EGRESS.baselineLabel}>
+          <div className="muted" data-testid="web-egress-baseline">
+            {baseline.length === 0 ? "None" : baseline.join("\n")}
+          </div>
+        </PK_Field>
+      </PK_Grid>
+      <div style={{ marginTop: 8 }}>
+        <Btn
+          kind="primary"
+          size="sm"
+          data-testid="web-egress-save"
+          busy={saving}
+          onClick={function () { doSave(WEB_egressEntries(entriesText)); }}
+        >
+          Save
+        </Btn>
+      </div>
+    </PK_Section>
+  );
+}
+
 function WEB_SettingsPage() {
   var con = (typeof NV_useConsole === "function") ? NV_useConsole() : { role: "admin", goView: function () {} };
   var isAdmin = con && con.role === "admin";
@@ -718,6 +865,10 @@ function WEB_SettingsPage() {
           </PK_CardGrid>
         </div>
       </WEB_ActiveConfigSection>
+      {/* Egress allowlist: stored entries an admin edits without a restart;
+          the env baseline shows beside them read-only. Non-admins see no
+          section (the route is admin-only, so there is nothing to read). */}
+      {isAdmin ? <WEB_EgressSection /> : null}
       {overlayOpen && hasOverlay ? (
         <RegisterOverlay
           initialClass="web_fetch"
