@@ -89,19 +89,23 @@ async def test_first_full_sign_in_creates_one_private_default_with_one_operator_
     assert len(sessions) == 1 and sessions[0].initiated_by.id == "user-ada"
 
 
-async def test_before_the_primer_agent_is_seeded_no_default_workspace_is_created(fake_storage_provider):
+async def test_before_the_primer_agent_is_seeded_the_workspace_is_recorded_without_its_session(fake_storage_provider):
     """A fresh install defers agent seeding until the setup wizard adds a model profile; until then the ensure
-    answers None and creates nothing, so the next probe after seeding builds the workspace and its session."""
+    still creates and records the workspace (the e2e sign-in shape: users sign in before the roster exists) and
+    skips only the session step. The console creates the main session on demand (POST
+    /v1/workspaces/{id}/main_session), so the recorded workspace is not a dead end."""
     sp = fake_storage_provider
     reg = await _setup(sp, seed_agent=False)
     user = await _user(sp, "user-ada")
 
-    assert await ensure_user_default_workspace(sp, reg, user) is None
+    wid = await ensure_user_default_workspace(sp, reg, user)
 
-    assert await sp.get_storage(Workspace).get("ws-user-ada") is None
-    assert (await sp.get_storage(User).get("user-ada")).default_workspace_id is None
-    assert reg.calls == 0
-    assert await _sessions(sp, "ws-user-ada") == []
+    assert wid == "ws-user-ada"
+    row = await sp.get_storage(Workspace).get(wid)
+    assert row.access.owners == ["user-ada"] and not row.access.public and not row.access.grants
+    assert (await sp.get_storage(User).get("user-ada")).default_workspace_id == wid
+    assert reg.calls == 1, "the workspace is materialised exactly as the seeded path does"
+    assert await _sessions(sp, wid) == []
 
 
 async def test_the_session_call_raises_a_not_found_while_the_agent_is_unseeded(fake_storage_provider):
@@ -118,19 +122,22 @@ async def test_the_session_call_raises_a_not_found_while_the_agent_is_unseeded(f
     assert isinstance(excinfo.value, AgentNotSeededError)
 
 
-async def test_the_ensure_after_seeding_creates_the_workspace_and_the_session(fake_storage_provider):
+async def test_the_ensure_after_seeding_creates_the_session_on_the_recorded_workspace(fake_storage_provider):
     sp = fake_storage_provider
     reg = await _setup(sp, seed_agent=False)
     user = await _user(sp, "user-ada")
-    assert await ensure_user_default_workspace(sp, reg, user) is None
+    wid = await ensure_user_default_workspace(sp, reg, user)
+    assert wid == "ws-user-ada"
+    assert await _sessions(sp, wid) == []
 
     await sp.get_storage(Agent).create(
         Agent(id=RESERVED_PRIMER_AGENT, description="op", model=AgentModel(profile_id="p--m"), tools=[], system_prompt=[])
     )
-    wid = await ensure_user_default_workspace(sp, reg, user)
+    again = await ensure_user_default_workspace(sp, reg, user)
 
-    assert wid == "ws-user-ada"
+    assert again == wid
     assert (await sp.get_storage(User).get("user-ada")).default_workspace_id == wid
+    assert reg.calls == 1, "the workspace is not recreated"
     sessions = await _sessions(sp, wid)
     assert len(sessions) == 1 and sessions[0].initiated_by.id == "user-ada"
 
