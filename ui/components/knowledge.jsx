@@ -678,6 +678,14 @@ function KN_SearchLadder({ activeRung }) {
 // The enablement form (a real, must-not-drop capability per the delta)
 // folds into the strip's own disabled-state branch rather than living
 // as a separate section.
+// Background search indexing: the search-status fetch polls at this cadence
+// (ms, or null for no polling) driven by the FETCHED search state - 1 s
+// while a backfill runs, silent at every other state, so a screen opened
+// mid-run shows live progress without anyone enabling anything.
+function KN_searchPollMs(state) {
+  return state === "indexing" ? 1000 : null;
+}
+
 function KN_IndexingStrip({ collection, status, embedProviders, sspProviders, pushToast, onChanged, ro, ownerOnly }) {
   const { apiFetch, useCapabilities, capabilityHint } = window.primerApi;
   const caps = useCapabilities();
@@ -694,7 +702,11 @@ function KN_IndexingStrip({ collection, status, embedProviders, sspProviders, pu
         embedder: { provider_id: embedder, model },
         vector_store_provider_id: ssp,
       });
-      pushToast && pushToast({ kind: "success", title: "Search enabled" });
+      pushToast && pushToast({
+        kind: "success",
+        title: "Search enabled",
+        detail: "Indexing runs in the background; the strip follows its progress.",
+      });
       onChanged && onChanged();
     } catch (err) {
       pushToast && pushToast({
@@ -764,7 +776,7 @@ function KN_IndexingStrip({ collection, status, embedProviders, sspProviders, pu
           <span className="muted text-sm" style={{ fontSize: 11}}>
             Semantic indexing
           </span>
-          {st ? <StatusPill status={ready ? "ok" : st.state === "error" ? "error" : "paused"} /> : null}
+          {st ? <StatusPill status={ready ? "ok" : st.state === "error" ? "error" : st.state === "indexing" ? "running" : "paused"} /> : null}
           <span className="mono text-sm">
             {st ? st.state : "…"}
             {st && st.state !== "disabled" ? `, ${st.documents_indexed}/${st.documents_total} docs` : ""}
@@ -1011,12 +1023,20 @@ function KN_CollectionDetail({ collection, embedProviders, sspProviders, cerProv
   // facts row needs the same search-status fetch the indexing strip
   // does, so it is fetched once here and threaded to both rather than
   // each fetching its own copy.
+  // Background search indexing: the enable PUT answers at once with the
+  // indexing state, so this fetch polls fast while a run goes and stops at
+  // ready or error (KN_searchPollMs near the strip).
+  const [searchPollMs, setSearchPollMs] = React.useState(null);
   const status = useResource(
     `kn:search-status:${cid}:${reloadKey}`,
     (signal) => apiFetch("GET", `/collections/${encodeURIComponent(cid)}/search`, null, { signal }),
-    { pollMs: null },
+    { pollMs: searchPollMs },
   );
   const st = status.data;
+  React.useEffect(() => {
+    const next = KN_searchPollMs(st?.state);
+    if (next !== searchPollMs) setSearchPollMs(next);
+  }, [st?.state, searchPollMs]);
 
   const toggle = (path) =>
     setExpanded((cur) => ({ ...cur, [path]: !cur[path] }));

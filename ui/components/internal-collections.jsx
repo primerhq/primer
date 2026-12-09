@@ -186,32 +186,30 @@ function ConfiguredCard({ config, onRefresh, pushToast }) {
   const [updateOpen, setUpdateOpen] = React.useState(false);
   const bootstrapStatus = _useBootstrapStatus();
 
-  // UI-L7: the status poll sees "running" while THIS client's synchronous POST is in flight, so its transition effect used to toast and refresh a
+  // UI-L7: the status poll sees "running" while a bootstrap goes, so its transition effect used to toast and refresh a
   // second time for a run whose onSuccess already did. A run this client started owns its outcome until the poll has had time to settle.
   const ownRunUntil = React.useRef(0);
   const bootstrap = useMutation(
     () => { ownRunUntil.current = Infinity; return apiFetch("POST", "/internal_collections/bootstrap"); },
     {
       invalidates: [IC_CACHE_CONFIG, IC_CACHE_BOOTSTRAP],
-      // 01a08c05: the route is fully synchronous (the backend handler
-      // awaits enable_search(...) inline, no background task - see
-      // primer/api/routers/internal_collections.py's own bootstrap
-      // docstring: "the old asynchronous bootstrap pipeline is gone").
-      // Its response body already carries the real terminal {status,
-      // state, error} - by the time onSuccess fires, the operation is
-      // DONE, not "started". Read that body directly instead of
-      // announcing an interim state that no longer exists (telling an
-      // operator they may leave the page during a synchronous call is
-      // worse than saying nothing) and waiting on the poll-transition
-      // effect below, whose own `prev === "running"` condition
-      // synchronicity makes very unlikely to ever fire for a bootstrap
-      // THIS client triggered: bootstrapStatus's own refetch (kicked
-      // off by `invalidates` above, before onSuccess runs) resolves
-      // straight to the already-terminal status - there is no
-      // "running" tick for this client's own poll to observe.
+      // Background search indexing: the bootstrap PUT answers at once with
+      // {status: "running"} while the backfill goes (the route used to be
+      // fully synchronous, 01a08c05). The running answer says the run
+      // started - the terminal outcome then arrives on the status poll's
+      // running-to-terminal transition, so ownRunUntil goes back to 0 and
+      // the effect below (the cross-client path, also used here) becomes
+      // this client's terminal signal. A terminal answer (an immediate
+      // completion or failure) is still read from the body, as 01a08c05
+      // fixed.
       onSuccess: (data) => {
-        ownRunUntil.current = Date.now() + IC_OWN_RUN_SETTLE_MS;
         bootstrapStatus.refetch();
+        if (data?.status === "running") {
+          pushToast({ kind: "info", title: "Bootstrap started", detail: "Indexing runs in the background; progress shows below." });
+          ownRunUntil.current = 0;
+          return;
+        }
+        ownRunUntil.current = Date.now() + IC_OWN_RUN_SETTLE_MS;
         if (data?.status === "succeeded") {
           pushToast({ kind: "success", title: "Bootstrap complete", detail: "Subsystem is now active." });
           onRefresh();
@@ -331,21 +329,25 @@ function ActiveCard({ config, onRefresh, pushToast }) {
   const [updateOpen, setUpdateOpen] = React.useState(false);
   const bootstrapStatus = _useBootstrapStatus();
 
-  // UI-L7: the status poll sees "running" while THIS client's synchronous POST is in flight, so its transition effect used to toast and refresh a
+  // UI-L7: the status poll sees "running" while a bootstrap goes, so its transition effect used to toast and refresh a
   // second time for a run whose onSuccess already did. A run this client started owns its outcome until the poll has had time to settle.
   const ownRunUntil = React.useRef(0);
   const bootstrap = useMutation(
     () => { ownRunUntil.current = Infinity; return apiFetch("POST", "/internal_collections/bootstrap"); },
     {
       invalidates: [IC_CACHE_CONFIG, IC_CACHE_BOOTSTRAP],
-      // 01a08c05: same fix as ConfiguredCard's own bootstrap mutation
-      // above (this route is fully synchronous; its response body
-      // already carries the real terminal {status, state, error}) -
-      // read it directly instead of announcing a "started... running in
-      // the background" state that no longer exists.
+      // Background search indexing: same shape as ConfiguredCard's own
+      // bootstrap mutation above - the running answer says the run started
+      // and the poll's running-to-terminal transition (ownRunUntil back to
+      // 0) carries the outcome; a terminal answer is read from the body.
       onSuccess: (data) => {
-        ownRunUntil.current = Date.now() + IC_OWN_RUN_SETTLE_MS;
         bootstrapStatus.refetch();
+        if (data?.status === "running") {
+          pushToast({ kind: "info", title: "Re-bootstrap started", detail: "Indexing runs in the background; progress shows below." });
+          ownRunUntil.current = 0;
+          return;
+        }
+        ownRunUntil.current = Date.now() + IC_OWN_RUN_SETTLE_MS;
         if (data?.status === "succeeded") {
           pushToast({ kind: "success", title: "Re-bootstrap complete" });
           onRefresh();
