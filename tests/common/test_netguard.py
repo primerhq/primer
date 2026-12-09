@@ -128,7 +128,8 @@ async def test_blocked_ranges_are_refused_by_name(monkeypatch, ip, label):
     msg = str(ei.value)
     assert msg.startswith("refused: evil.example resolves to a private address")
     assert ip in msg
-    assert "PRIMER_EGRESS_ALLOW" in msg
+    assert "Settings, Web, Allowed internal addresses" in msg
+    assert "system__set_egress_policy" in msg
 
 
 @pytest.mark.parametrize(("ip", "label"), BLOCKED, ids=[b[1] for b in BLOCKED])

@@ -37,9 +37,14 @@ HTTP_METHODS = frozenset({"delete", "get", "head", "options", "patch", "post", "
 # toolset and whose patches list and status became console-only skips
 # (plan Task 7), plus the per-secret references read
 # (GET /v1/secrets/{secret_id}/references), a console-only skip
-# (secret references, Task 5).
-EXPECTED_OPERATION_COUNT = 392
-EXPECTED_PATH_COUNT = 266
+# (secret references, Task 5), plus the graph node thread read
+# (GET /v1/graphs/{graph_id}/runs/{run_id}/nodes/{node_id}/messages, a
+# generated route tool; session audit view, Task 1), plus the two egress
+# policy routes (GET /v1/egress_policy, PUT /v1/egress_policy), a stored
+# setting with an admin-only read and write (egress allowlist setting,
+# Task 1).
+EXPECTED_OPERATION_COUNT = 394
+EXPECTED_PATH_COUNT = 267
 REVIEWED_SURFACE_REVISION = "agent-memory-removed-v1"
 MANIFEST_SCHEMA_VERSION = 1
 BASE_COMMIT = "fb18c24b92bec57131bc5e49959344a4d7d97960"

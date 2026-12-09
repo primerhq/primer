@@ -145,6 +145,29 @@ def _make_lifespan(config: AppConfig):
         # repair never reapplies it as if it were current.
         mark_self_repair_patches_stale(config)
 
+        # The stored half of the egress allowlist (the ``EgressPolicy`` row, beside the env
+        # baseline configured above): every process re-reads it every 5 seconds, so an admin's
+        # PUT applies in every process within 5 s without a restart; a PUT applies to its own
+        # process at once. A row that cannot be read or parsed keeps the last installed list
+        # (the guard's own check logs and falls back to the baseline inside
+        # ``install_stored_allow``).
+        from primer.common import netguard as _netguard
+        from primer.model.egress import EGRESS_POLICY_ID, EgressPolicy as _EgressPolicy
+
+        async def _refresh_stored_egress_allow() -> None:
+            while True:
+                try:
+                    row = await storage_provider.get_storage(_EgressPolicy).get(EGRESS_POLICY_ID)
+                    _netguard.install_stored_allow(row.allow if row is not None else [])
+                except Exception:
+                    logger.warning(
+                        "egress: the stored allowlist could not be read; the guard keeps the last installed list",
+                        exc_info=True,
+                    )
+                await asyncio.sleep(5.0)
+
+        egress_refresh_task = asyncio.create_task(_refresh_stored_egress_allow(), name="egress-allowlist-refresh")
+
         _size_span_buffer(config)
 
         _tracing.setup(config.observability)
@@ -1257,6 +1280,8 @@ def _make_lifespan(config: AppConfig):
                     logger.exception("worker_pool.drain_and_stop failed")
             channel_cache_task.cancel()
             await asyncio.gather(channel_cache_task, return_exceptions=True)
+            egress_refresh_task.cancel()
+            await asyncio.gather(egress_refresh_task, return_exceptions=True)
             if listener_owner is not None:
                 await listener_owner.stop()
             try:

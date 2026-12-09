@@ -48,8 +48,10 @@ def test_admin_tools_show_mapping_reference_default_policy_and_reviewed_skips(pa
     # after the git-collection sync and push routes, 385 after the secrets
     # routes, 390 after the self-repair routes, 391 after the per-secret
     # references read (GET /v1/secrets/{secret_id}/references), 392 after the
-    # graph node thread read (GET /v1/graphs/{graph_id}/runs/{run_id}/nodes/{node_id}/messages).
-    expect(page.get_by_test_id("nv-plat-coverage-counts")).to_contain_text("392 operations")
+    # graph node thread read (GET /v1/graphs/{graph_id}/runs/{run_id}/nodes/{node_id}/messages),
+    # 394 after the egress policy routes (GET /v1/egress_policy, PUT
+    # /v1/egress_policy; egress allowlist setting, Task 1).
+    expect(page.get_by_test_id("nv-plat-coverage-counts")).to_contain_text("394 operations")
     for action in ("acknowledge", "reopen"):
         card = _find(page, f"auth__{action}_welcome")
         expect(card).to_contain_text("generated")

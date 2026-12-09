@@ -1,11 +1,16 @@
 """M5 frozen contract: the reviewed Tools Universal universe, digested.
 
-The graph node thread read (the generated
+The egress allowlist setting (the ``GET /v1/egress_policy`` and
+``PUT /v1/egress_policy`` operations, each generated onto the ``egress``
+toolset, plus the two curated ``system`` tools that run the same check and
+write) is this stamp's delta on the node-thread surface: two operations,
+one path, and four tools. Removing it reproduces the node-thread stamp. The
+graph node thread read (the generated
 ``GET /v1/graphs/{graph_id}/runs/{run_id}/nodes/{node_id}/messages``
-operation, the audit view's node-thread route) is this stamp's delta on the
-secret-references surface: one generated operation and one generated tool.
-Removing it reproduces the secret-references stamp. The secret-references
-read (the console-only ``GET /v1/secrets/{secret_id}/references`` operation,
+operation, the audit view's node-thread route) is the stamp before it on
+the secret-references surface: one generated operation and one generated
+tool. Removing it reproduces the secret-references stamp. The
+secret-references read (the console-only ``GET /v1/secrets/{secret_id}/references`` operation,
 skipped with no tool because the console reads it for the Secrets page and
 there is no agent surface for it) is the stamp before it on the self-repair
 surface: one operation and one console-only skip, no tools. The self-repair
@@ -16,17 +21,18 @@ console-only skips, the built-in catalogue gains the fourteen diagnostics
 tools and loses the five generated self_repair route tools. From the live
 production projection and the reviewed manifest:
 
-* 392 operation identities (operationId, method, path)
-* 469 scoped tool ids (exact set, from the reviewed tool catalogue)
-* 236 generated declared ids
+* 394 operation identities (operationId, method, path)
+* 473 scoped tool ids (exact set, from the reviewed tool catalogue)
+* 238 generated declared ids
 * the 137 curated pairs (operation -> canonically sorted ids)
 * the 19 skips (method, path, skip_code), cross-checked against the manifest's
   reviewed skip digest
 * the aggregation set == empty
 * the manifest baseline commit
 
-Removing the node-thread operation and tool reproduces the secret-references
-stamp, removing the secret-references operation reproduces the self-repair
+Removing the egress delta reproduces the node-thread surface, removing the
+node-thread operation and tool reproduces the secret-references stamp,
+removing the secret-references operation reproduces the self-repair
 surface, and re-adding the five generated self-repair tools (and dropping the
 diagnostics tools, the three curated pairs and the two console-only skips)
 reproduces the Task 6 surface. The secrets feature (the /v1/secrets routes
@@ -289,10 +295,37 @@ NODE_THREAD_OP = (
     "/v1/graphs/{graph_id}/runs/{run_id}/nodes/{node_id}/messages",
 )
 NODE_THREAD_TOOL = "graphs__get_graph_node_messages"
+#: The egress allowlist delta: the two /v1/egress_policy route operations as
+#: (operationId, method, path).
+EGRESS_OPS = frozenset(
+    {
+        ("get_egress_policy_v1_egress_policy_get", "GET", "/v1/egress_policy"),
+        ("put_egress_policy_v1_egress_policy_put", "PUT", "/v1/egress_policy"),
+    }
+)
+#: The four added tool ids: the two generated egress route tools plus the two
+#: curated system tools that run the PUT route's check and write.
+EGRESS_TOOL_IDS = frozenset(
+    {
+        "egress__get_policy",
+        "egress__put_policy",
+        "system__get_egress_policy",
+        "system__set_egress_policy",
+    }
+)
+EGRESS_GENERATED_IDS = frozenset(item for item in EGRESS_TOOL_IDS if item.startswith("egress__"))
 
-# This stamp (the secret-references surface plus the graph node thread read):
-# one generated operation and one generated tool; removing the node-thread
-# delta reproduces the secret-references stamp.
+# This stamp (the node-thread surface plus the egress allowlist setting):
+# two operations, one path, two generated egress route tools and two
+# curated system tools.
+IDENTITIES_394_EGRESS_SHA256 = "786de929dc93a3cf7e4073ef3a8e7efcbe341132a86b6d6b0cfa8838cb682b72"
+TOOLS_473_EGRESS_SHA256 = "a113a1765d344beb07c6939cfb38fc0ab762cf7343dbfad4998e88b0a34a3d5e"
+GENERATED_238_SHA256 = "b548b60a6f8b7669cf14b4e18c691480a0d0dc594d8132e53c9d32d447f869e5"
+# The egress delta touches no curated pair and no skip, so the stamp
+# shares the node-thread stamp's curated-pair and skip digests.
+# The stamp before this one (the secret-references surface plus the graph
+# node thread read): one generated operation and one generated tool;
+# removing the node-thread delta reproduces the secret-references stamp.
 IDENTITIES_392_NODE_THREAD_SHA256 = "3864f20b5961568e729acad4f7d6cfd2be4df7e1e2d0ce9870c860ce5772cdfe"
 TOOLS_469_SHA256 = "d0e92b1bda7c6943fe55124aad88e08358b520c988103a6d00b91ac389467e26"
 GENERATED_236_SHA256 = "bf126411bc7f48347bccc40e097ea6dc001f33957f7df12560f8db3c0d337898"
@@ -387,18 +420,22 @@ def projection(built_app) -> tuple:
 @pytest.fixture(scope="module")
 def live_catalogue(built_app):
     # Build first so inventory enumerates this app's generated providers.
-    assert len(built_app.state.generated_route_toolsets.operations) == 236
+    assert len(built_app.state.generated_route_toolsets.operations) == 238
     return asyncio.run(inventory.build_builtin_catalogue())
 
 
 def test_operation_identity_is_frozen(projection) -> None:
     rows = list(projection)
-    assert len(rows) == 392
-    assert len({(row.operation_id, row.method, row.path) for row in rows}) == 392
+    assert len(rows) == 394
+    assert len({(row.operation_id, row.method, row.path) for row in rows}) == 394
     identities = [[row.operation_id, row.method, row.path] for row in rows]
-    assert _digest(identities) == IDENTITIES_392_NODE_THREAD_SHA256
+    assert _digest(identities) == IDENTITIES_394_EGRESS_SHA256
+    # Removing the egress delta reproduces the node-thread stamp.
+    pre_egress = [item for item in identities if tuple(item) not in EGRESS_OPS]
+    assert len(pre_egress) == 392
+    assert _digest(pre_egress) == IDENTITIES_392_NODE_THREAD_SHA256
     # Removing the node-thread delta reproduces the secret-references stamp.
-    pre_node_thread = [item for item in identities if tuple(item) != NODE_THREAD_OP]
+    pre_node_thread = [item for item in pre_egress if tuple(item) != NODE_THREAD_OP]
     assert len(pre_node_thread) == 391
     assert _digest(pre_node_thread) == IDENTITIES_391_SECRET_REFERENCES_SHA256
     # Removing the secret-references delta reproduces the self-repair
@@ -428,25 +465,30 @@ def test_operation_identity_is_frozen(projection) -> None:
 
 def test_the_stable_tool_id_set_is_frozen(manifest, live_catalogue) -> None:
     ids = [tool.scoped_id for tool in live_catalogue]
-    assert len(ids) == len(set(ids)) == 469
+    assert len(ids) == len(set(ids)) == 473
     assert all(item.count("__") == 1 for item in ids)
-    assert _digest(ids) == TOOLS_469_SHA256
+    assert _digest(ids) == TOOLS_473_EGRESS_SHA256
     assert SECRETS_TOOLS <= set(ids)
     assert DIAGNOSTICS_TOOL_IDS <= set(ids)
     assert {PARKED_TOOL, MODEL_SETTINGS_TOOL, SEARCH_TOOL} <= set(ids)
     assert not (set(ids) & (CONSOLE_TOOL_IDS | {READ_DOC_TOOL} | MEMORY_TOOL_IDS | HARNESS_TOOL_IDS | SELF_REPAIR_TOOL_IDS))
     assert NODE_THREAD_TOOL in set(ids)
+    assert EGRESS_TOOL_IDS <= set(ids)
+    # Removing the egress delta reproduces the node-thread catalogue.
+    pre_egress = [item for item in ids if item not in EGRESS_TOOL_IDS]
+    assert len(pre_egress) == 469
+    assert _digest(pre_egress) == TOOLS_469_SHA256
     # Removing the node-thread tool, the diagnostics delta and re-adding the
     # five self-repair tools reproduces the Task 6 stamp (secrets surface
     # plus the generated self-repair tools).
     task6 = sorted(
-        [item for item in ids if item not in DIAGNOSTICS_TOOL_IDS and item != NODE_THREAD_TOOL]
+        [item for item in pre_egress if item not in DIAGNOSTICS_TOOL_IDS and item != NODE_THREAD_TOOL]
         + sorted(SELF_REPAIR_TOOL_IDS)
     )
     assert len(task6) == 459
     assert _digest(task6) == TOOLS_459_SHA256
     # Removing the diagnostics delta reproduces the secrets catalogue.
-    pre_self_repair = [item for item in ids if item not in DIAGNOSTICS_TOOL_IDS and item != NODE_THREAD_TOOL]
+    pre_self_repair = [item for item in pre_egress if item not in DIAGNOSTICS_TOOL_IDS and item != NODE_THREAD_TOOL]
     assert len(pre_self_repair) == 454
     assert _digest(pre_self_repair) == TOOLS_454_SHA256
     # Removing the secrets delta reproduces the git-collections catalogue.
@@ -468,14 +510,20 @@ def test_the_stable_tool_id_set_is_frozen(manifest, live_catalogue) -> None:
 
 def test_the_generated_declared_ids_are_frozen(projection, built_app) -> None:
     generated = [row for row in projection if row.state == "generated"]
-    assert len(generated) == 236
+    assert len(generated) == 238
     ids = [row.tool_ids[0] for row in generated]
-    assert len(set(ids)) == 236
+    assert len(set(ids)) == 238
     assert NODE_THREAD_TOOL in set(ids)
-    assert _digest(ids) == GENERATED_236_SHA256
+    assert EGRESS_GENERATED_IDS <= set(ids)
+    assert _digest(ids) == GENERATED_238_SHA256
+    # Removing the egress delta reproduces the node-thread stamp's
+    # generated set.
+    pre_egress = sorted(set(ids) - EGRESS_GENERATED_IDS)
+    assert len(pre_egress) == 236
+    assert _digest(pre_egress) == GENERATED_236_SHA256
     # Removing the node-thread tool reproduces the secret-references stamp's
     # generated set.
-    pre_node_thread = sorted(set(ids) - {NODE_THREAD_TOOL})
+    pre_node_thread = sorted(set(pre_egress) - {NODE_THREAD_TOOL})
     assert len(pre_node_thread) == 235
     assert _digest(pre_node_thread) == GENERATED_235_SHA256
     # Re-adding the five self-repair tools reproduces the Task 6 stamp.
@@ -591,16 +639,16 @@ def test_the_manifest_baseline_is_frozen(manifest) -> None:
     # naming) and restamps it over the harness-free surface plus the two
     # git-collection routes and the secrets routes.
     assert manifest["reviewed_surface_revision"] == "agent-memory-removed-v1"
-    assert manifest["expected_operation_count"] == 392
-    assert manifest["expected_path_count"] == 266
+    assert manifest["expected_operation_count"] == 394
+    assert manifest["expected_path_count"] == 267
 
 
 def test_every_tool_has_exactly_one_reference_path(live_catalogue) -> None:
-    """Reference-path freeze: unique reference/tools/<toolset>/<tool> for all 469."""
+    """Reference-path freeze: unique reference/tools/<toolset>/<tool> for all 473."""
     paths = []
     for tool in live_catalogue:
         path = reference_path(tool.toolset_id, tool.bare_id)
         assert re.fullmatch(r"reference/tools/[^/]+/[^/]+", path)
         assert tool.scoped_id == f"{tool.toolset_id}__{tool.bare_id}"
         paths.append(path)
-    assert len(set(paths)) == 469
+    assert len(set(paths)) == 473

@@ -75,6 +75,8 @@ This module is a thin facade over the decomposed implementation:
   tool (model, resume hook, handler).
 * :mod:`primer.toolset._system_web` - the four web search / web fetch
   active-config tools (they run the PUT routes' check and write).
+* :mod:`primer.toolset._system_egress` - the two egress allowlist tools
+  (the set runs the PUT route's check and write).
 * :mod:`primer.toolset._system_probes` - the tools that probe a provider
   before it is registered and store nothing (the Hugging Face Hub check and
   the draft tests of embedding and cross-encoder providers).
@@ -264,6 +266,7 @@ from primer.toolset._system_tools import (
     _ask_user_handler,
     ask_user_resume,
 )
+from primer.toolset._system_egress import egress_policy_tools
 from primer.toolset._system_model_profile_choices import model_profile_choices_tools
 from primer.toolset._system_web import web_active_config_tools
 from primer.toolset._system_wiki import (
@@ -1452,6 +1455,10 @@ def build_system_toolset(
     # The deployment's web search and web fetch choice: the tool twins of GET / PUT /v1/web_search_active_config and
     # /v1/web_fetch_active_config. A set runs the PUT route's check and write; it leaves the services' cache to its 5 s TTL.
     registry.update(web_active_config_tools(storage_provider=storage_provider))
+    # The egress allowlist setting (the stored half of the guard's allowlist, beside the env
+    # baseline): the tool twins of GET / PUT /v1/egress_policy. A set runs the PUT route's check
+    # and write; it leaves the guard's process-wide state to every process's 5 s refresh.
+    registry.update(egress_policy_tools(storage_provider=storage_provider))
     # The profiles an agent may name, for a caller below admin: the tool twin of GET /v1/model_profiles/choices (audit G3-02). The
     # generic model_profile CRUD tools above stay admin-only.
     registry.update(model_profile_choices_tools(storage_provider=storage_provider))
