@@ -522,6 +522,38 @@ function NV_MobileCanvasScreen(props) {
   );
 }
 
+// The phone's audit screen (feat/session-audit): like the canvas, the audit
+// doc has no tab groups on a phone, so it opens as its own full-screen doc
+// (doc.kind === "audit", ref the session id or "<sid>/<node id>"). It renders
+// the SAME doc the desktop tab hosts (NV_AuditDoc - the rows, the search and
+// the states); until it ships the screen is its title over the empty body.
+// Back returns to the session's own doc (the canvas screen's rule).
+function NV_MobileAuditScreen(props) {
+  var con = NV_useConsole();
+  var doc = props.doc;
+  // A ref the splitter refuses (a persisted state from before the grammar
+  // check) reads as the plain sid.
+  var audit = window.SH_parseAuditRef(doc.ref) || { sid: doc.ref, node: null };
+  var meta = con.resolveSessionMeta && con.resolveSessionMeta(audit.sid);
+  var title = "Audit · " + ((meta && meta.name) || audit.sid);
+  if (audit.node) title += " · " + audit.node;
+  return (
+    <div className="nv-mob-screen" data-testid="nv-mob-audit-screen">
+      <div className="nv-mob-screen-head">
+        <button type="button" className="nv-mob-back touch-target"
+          data-testid="nv-mob-screen-back"
+          onClick={function () { con.setDoc({ kind: "session", ref: audit.sid }); }}>&lsaquo; Back</button>
+        <span className="nv-mob-screen-title">{title}</span>
+      </div>
+      <div className="nv-mob-screen-body">
+        {typeof window.NV_AuditDoc === "function" ? (
+          <window.NV_AuditDoc sid={audit.sid} node={audit.node} />
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 // One hook call per mounted pulse dot (React's rules of hooks) - a LOCAL
 // copy of nv-rail.jsx's NV_Rail_SessionPulse (and nv-tab-groups.jsx's own
 // NV_TG_SessionPulse), same reasoning both of those give: a hook-bearing
@@ -1149,6 +1181,21 @@ function NV_MobileFiles() {
   var historyState = React.useState(false);
   var history = historyState[0];
   var setHistory = historyState[1];
+  // Files|Audit (session-audit Task 4): the same remembered choice as the
+  // desktop right panel - the same sessionStorage key, through the panel's
+  // own helpers - Files staying the default.
+  var mobTabState = React.useState(function () {
+    return typeof window.NV_readRightPanelTab === "function"
+      ? window.NV_readRightPanelTab() : "files";
+  });
+  var mobTab = mobTabState[0];
+  var setMobTab = mobTabState[1];
+  function chooseMobTab(next) {
+    setMobTab(next);
+    if (typeof window.NV_writeRightPanelTab === "function") {
+      window.NV_writeRightPanelTab(next);
+    }
+  }
 
   var items = (tree.data && tree.data.items) || [];
   var commitRows = SH_api.commitRows(commits.data);
@@ -1205,6 +1252,18 @@ function NV_MobileFiles() {
   return (
     <div className="nv-mob-files" data-testid="nv-mobile-panel:files">
       <div className="nv-mob-files-head">
+        {/* Files|Audit tabs (session-audit Task 4): the audit tab hosts the
+            same session list the desktop panel's Audit tab hosts. */}
+        <button type="button" className="nv-rail-tab touch-target"
+          data-testid="nv-mob-files-tab-files"
+          data-active={mobTab === "files" ? "true" : "false"}
+          aria-pressed={mobTab === "files"}
+          onClick={function () { chooseMobTab("files"); }}>Files</button>
+        <button type="button" className="nv-rail-tab touch-target"
+          data-testid="nv-mob-files-tab-audit"
+          data-active={mobTab === "audit" ? "true" : "false"}
+          aria-pressed={mobTab === "audit"}
+          onClick={function () { chooseMobTab("audit"); }}>Audit</button>
         {/* Only worth a picker when there is a real choice - one
             workspace (or none loaded yet) makes con.wid implicit, same
             "distinct mobile UX, not squeezed desktop" call as the rest of
@@ -1222,7 +1281,7 @@ function NV_MobileFiles() {
           </span>
         )}
         <div style={{ flex: 1 }} />
-        {wid ? (
+        {wid && mobTab !== "audit" ? (
           <button type="button" className="nv-rail-iconbtn touch-target"
             title="History" data-testid="nv-mob-files-history"
             data-active={history ? "true" : "false"}
@@ -1237,6 +1296,10 @@ function NV_MobileFiles() {
       </div>
       {!wid ? (
         <div className="card-list-empty">Pick a workspace to browse its files</div>
+      ) : mobTab === "audit" ? (
+        typeof window.NV_AuditList === "function"
+          ? <window.NV_AuditList />
+          : null
       ) : history ? (
         <div className="card-list" data-testid="nv-mob-files-history-list">
           {commits.error && !commits.data ? (
@@ -1918,14 +1981,17 @@ function NV_MobileShell() {
   // Session (M3) and file/diff (M4) docs all push full-screen the same
   // way - one shell-level takeover point, dispatching on con.doc.kind,
   // rather than independent "hide the tabs" mechanisms per doc kind.
-  // The canvas (feat/canvas-tab) joins the dispatch with its own screen;
-  // its Back returns to the session doc it belongs to.
+  // The canvas (feat/canvas-tab) and the audit (feat/session-audit) join
+  // the dispatch with their own screens; each Back returns to the
+  // session doc it belongs to.
   return (
     <div className="nv-mobile-shell" data-testid="nv-mobile-shell" role="main">
       {con.doc && con.doc.kind === "session" ? (
         <NV_MobileChatScreen doc={con.doc} />
       ) : con.doc && con.doc.kind === "canvas" ? (
         <NV_MobileCanvasScreen doc={con.doc} />
+      ) : con.doc && con.doc.kind === "audit" ? (
+        <NV_MobileAuditScreen doc={con.doc} />
       ) : con.doc && (con.doc.kind === "file" || con.doc.kind === "diff") ? (
         <NV_MobileFileScreen doc={con.doc} />
       ) : con.view && con.view.name === "system" ? (

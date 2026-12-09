@@ -232,8 +232,13 @@
      nv-tab-groups.jsx are the only shell for Studio now. -->
 <script type="text/babel" src="components/console/nv-rail.jsx"></script>
 <script type="text/babel" src="components/console/nv-files-sidebar.jsx"></script>
+<!-- The right panel's Files|Audit tab bar and the Audit tab's session list (session-audit Task 4): the panel hosts the Files sidebar unchanged and the audit list; the studio mounts the panel. -->
+<script type="text/babel" src="components/console/nv-audit-list.jsx"></script>
+<script type="text/babel" src="components/console/nv-right-panel.jsx"></script>
 <!-- The desktop canvas panel (pivot P5, Task 20): the session's live canvas, a split above the chat. Loaded before nv-session-doc.jsx so the panel the session doc mounts is defined. -->
 <script type="text/babel" src="components/console/nv-canvas.jsx"></script>
+<!-- The session audit document (feat/session-audit, task 3): the audit tab's doc, its own file like the canvas's. -->
+<script type="text/babel" src="components/console/nv-audit-doc.jsx"></script>
 <!-- The Stop waiting bar (stop-waiting design, Task 3): the session doc's composer mounts it, so it loads before nv-session-doc.jsx, like the canvas panel. -->
 <script type="text/babel" src="components/console/nv-wait-bar.jsx"></script>
 <script type="text/babel" src="components/console/nv-session-doc.jsx"></script>

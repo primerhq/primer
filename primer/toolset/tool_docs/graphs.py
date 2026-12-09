@@ -1,8 +1,9 @@
 """The docs for the ``graphs`` toolset's REST-backed tools: ``graph_status``
-and the three run-inspection routes (``get_graph_run_turn_log``,
-``get_graph_node_turn_log``, ``get_graph_run_node_states``), ``find`` (the
-only generated CRUD operation of the graphs router) and the ``get_access``
-/ ``put_access`` pair of the access sub-resource.
+and the four run-inspection routes (``get_graph_run_turn_log``,
+``get_graph_node_turn_log``, ``get_graph_node_messages``,
+``get_graph_run_node_states``), ``find`` (the only generated CRUD operation
+of the graphs router) and the ``get_access`` / ``put_access`` pair of the
+access sub-resource.
 
 Each doc is written from the route (``primer/api/routers/compute.py``,
 ``primer/api/routers/access.py``): a success result is the route's JSON
@@ -164,6 +165,81 @@ DOCS: dict[str, ToolDoc] = {
                     "limit": 50,
                 },
                 returns="error not-found: Graph run 'gt-deadbeef0000' does not exist",
+            ),
+        ),
+    ),
+    "get_graph_node_messages": ToolDoc(
+        purpose=(
+            "Read one agent node's model-facing thread within one graph "
+            "run, as a page, with the node's soft-compaction edits."
+        ),
+        when=(
+            "Use when auditing what one agent node of a workspace run was "
+            "shown and what it answered; for the node's turn events use "
+            "get_graph_node_turn_log. The run id is a workspace session id "
+            "(only workspace runs are served; a storage-backed graph run "
+            "answers not-found) and the caller needs read access to the "
+            "graph and to the run's workspace. The node id may carry a "
+            "fan-out instance suffix (worker[2]). Window with limit (1 to "
+            "1000, default 200) and offset."
+        ),
+        returns=(
+            "{items, total, offset, limit, context_edits}: items are the "
+            "thread's messages in order, each {index, message}; index is "
+            "the message's position (the thread file carries no seq or "
+            "time), message is the Message JSON. Lines that do not parse "
+            "are skipped. context_edits is the node's soft-compaction edit "
+            "list, empty when the node has no edits."
+        ),
+        errors=(
+            ToolErrorDoc(
+                type="not-found",
+                meaning=(
+                    "the graph id is unknown or unreadable; the run id "
+                    "names no run of this graph, is not a workspace run "
+                    "(only workspace runs are served), or the caller cannot "
+                    "read the run's workspace (answered like a missing run); "
+                    "or the node id is outside the node-id grammar"
+                ),
+            ),
+            ToolErrorDoc(
+                type="workspace-unreachable",
+                meaning="the run's workspace runtime cannot be read; retry once it is reachable",
+            ),
+            ToolErrorDoc(
+                type="internal",
+                meaning="an internal failure while reading the thread (a corrupt edits file surfaces here)",
+            ),
+            ToolErrorDoc(
+                type="route-tool-response-too-large",
+                meaning="the page of messages exceeds the response size bound; narrow the window (limit, offset)",
+            ),
+        ),
+        examples=(
+            ToolExample(
+                args={
+                    "graph_id": "incident-pipeline",
+                    "run_id": "sess-9f3a1c2b",
+                    "node_id": "writer",
+                    "limit": 50,
+                    "offset": 0,
+                },
+                returns=(
+                    '{"items":[{"index":0,"message":{"role":"user",'
+                    '"parts":[{"type":"text","text":"write the report"}]}}],'
+                    '"total":1,"offset":0,"limit":50,"context_edits":[]}'
+                ),
+            ),
+            ToolExample(
+                args={
+                    "graph_id": "incident-pipeline",
+                    "run_id": "gt-deadbeef0000",
+                    "node_id": "writer",
+                },
+                returns=(
+                    "error not-found: Graph run 'gt-deadbeef0000' is not a "
+                    "workspace run; only workspace runs are served"
+                ),
             ),
         ),
     ),

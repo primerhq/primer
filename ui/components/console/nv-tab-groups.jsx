@@ -108,6 +108,17 @@ function NV_TG_KindGlyph(props) {
       </svg>
     );
   }
+  if (kind === "audit") {
+    // The audit tab's own glyph (feat/session-audit): a magnifying glass,
+    // distinct from the canvas (framed picture) and file (dog-eared page)
+    // marks.
+    return (
+      <svg width="10" height="10" viewBox="0 0 12 12" className="nv-tg-tab-glyph nv-tg-glyph-audit" style={{ flexShrink: 0, color: "var(--text-3)" }}>
+        <circle cx="5" cy="5" r="3" fill="none" stroke="currentColor" strokeWidth="1.1" />
+        <path d="M7.4 7.4L10.5 10.5" fill="none" stroke="currentColor" strokeWidth="1.1" />
+      </svg>
+    );
+  }
   // file, and any future kind: a bare document glyph.
   return (
     <svg width="10" height="10" viewBox="0 0 12 12" className="nv-tg-tab-glyph" style={{ flexShrink: 0, color: "var(--text-4)" }}>
@@ -129,6 +140,18 @@ function NV_TG_tabLabel(tab, meta) {
     var base = name || tab.ref;
     if (!name && base.length > 8) base = base.slice(0, 8) + "\u2026";
     return base + " canvas";
+  }
+  // The audit tab (feat/session-audit) names its session (meta or the id the
+  // ref carries) and, for a node thread, the node id:
+  // "Audit · <title> [· <node>]".
+  if (tab.kind === "audit") {
+    // A ref the splitter refuses (a persisted state from before the grammar
+    // check) labels the raw ref, not a crash.
+    var audit = window.SH_parseAuditRef(tab.ref) || { sid: tab.ref, node: null };
+    var auditBase = (meta && meta.name) || audit.sid;
+    var auditLabel = "Audit · " + auditBase;
+    if (audit.node) auditLabel += " · " + audit.node;
+    return auditLabel;
   }
   if (tab.kind === "diff") return String(tab.ref).slice(0, 7);
   return String(tab.ref).split("/").pop();
@@ -264,10 +287,16 @@ function NV_TabGroups(props) {
                 // seam separately (resolveSessionMeta replaces the old
                 // wid-only resolveSessionWid). The canvas tab's ref is its
                 // session's id (feat/canvas-tab): it resolves the same meta
-                // so its label can name the session.
-                var meta = (tab.kind === "session" || tab.kind === "canvas")
+                // so its label can name the session. The audit tab's ref
+                // starts with the sid (feat/session-audit; a node thread
+                // adds the node id after the "/"), so the seam reads the
+                // sid, not the whole ref.
+                var auditSid = tab.kind === "audit"
+                  ? (window.SH_parseAuditRef(tab.ref) || { sid: tab.ref }).sid
+                  : tab.ref;
+                var meta = (tab.kind === "session" || tab.kind === "canvas" || tab.kind === "audit")
                   && typeof props.resolveSessionMeta === "function"
-                  ? props.resolveSessionMeta(tab.ref)
+                  ? props.resolveSessionMeta(auditSid)
                   : null;
                 return (
                   <div key={tab.id} className="nv-tg-tab"

@@ -1,28 +1,33 @@
 """M5 frozen contract: the reviewed Tools Universal universe, digested.
 
-The secret-references read (the console-only ``GET
-/v1/secrets/{secret_id}/references`` operation, skipped with no tool because
-the console reads it for the Secrets page and there is no agent surface for
-it) is this stamp's delta on the self-repair surface: one operation and one
-console-only skip, no tools. The self-repair restamp (plan Task 7) is the
-stamp before it on the Task 6 surface: the three agent-reachable self-repair
-operations (preference GET/PUT, patches/{patch_id}/revert POST) are curated
+The graph node thread read (the generated
+``GET /v1/graphs/{graph_id}/runs/{run_id}/nodes/{node_id}/messages``
+operation, the audit view's node-thread route) is this stamp's delta on the
+secret-references surface: one generated operation and one generated tool.
+Removing it reproduces the secret-references stamp. The secret-references
+read (the console-only ``GET /v1/secrets/{secret_id}/references`` operation,
+skipped with no tool because the console reads it for the Secrets page and
+there is no agent surface for it) is the stamp before it on the self-repair
+surface: one operation and one console-only skip, no tools. The self-repair
+restamp (plan Task 7) is the stamp before it on the Task 6 surface: the three
+agent-reachable self-repair operations (preference GET/PUT, patches/{patch_id}/revert POST) are curated
 onto the diagnostics toolset, the patches list and the status become
 console-only skips, the built-in catalogue gains the fourteen diagnostics
 tools and loses the five generated self_repair route tools. From the live
 production projection and the reviewed manifest:
 
-* 391 operation identities (operationId, method, path)
-* 468 scoped tool ids (exact set, from the reviewed tool catalogue)
-* 235 generated declared ids
+* 392 operation identities (operationId, method, path)
+* 469 scoped tool ids (exact set, from the reviewed tool catalogue)
+* 236 generated declared ids
 * the 137 curated pairs (operation -> canonically sorted ids)
 * the 19 skips (method, path, skip_code), cross-checked against the manifest's
   reviewed skip digest
 * the aggregation set == empty
 * the manifest baseline commit
 
-Removing the secret-references operation reproduces the self-repair surface,
-and re-adding the five generated self-repair tools (and dropping the
+Removing the node-thread operation and tool reproduces the secret-references
+stamp, removing the secret-references operation reproduces the self-repair
+surface, and re-adding the five generated self-repair tools (and dropping the
 diagnostics tools, the three curated pairs and the two console-only skips)
 reproduces the Task 6 surface. The secrets feature (the /v1/secrets routes
 and the four curated
@@ -276,17 +281,34 @@ SECRET_REFERENCES_OP = (
     "/v1/secrets/{secret_id}/references",
 )
 SECRET_REFERENCES_PATH = "/v1/secrets/{secret_id}/references"
+#: The node-thread delta: the one generated graph node thread read operation
+#: and its generated tool.
+NODE_THREAD_OP = (
+    "get_graph_node_messages_v1_graphs__graph_id__runs__run_id__nodes__node_id__messages_get",
+    "GET",
+    "/v1/graphs/{graph_id}/runs/{run_id}/nodes/{node_id}/messages",
+)
+NODE_THREAD_TOOL = "graphs__get_graph_node_messages"
 
-# This stamp (the self-repair surface plus the secret-references read): one
-# operation and one console-only skip, no tools.
-IDENTITIES_391_SECRET_REFERENCES_SHA256 = "813f926cf0f195a52579836906882b272165133b8d0f1a3842c83319af730670"
-# The delta adds no tools, so the stamp shares the self-repair stamp's tool,
-# generated and curated-pair digests.
-TOOLS_468_SHA256 = "14a90e1e7a9a111f7cabc98218cefe3a033e1e83c6da1d04864147a3e76786a6"
-GENERATED_235_SHA256 = "d30677c2a7907940f47c79349f765e58ec60ea5304395b0eb9f8a9f68d3548c0"
+# This stamp (the secret-references surface plus the graph node thread read):
+# one generated operation and one generated tool; removing the node-thread
+# delta reproduces the secret-references stamp.
+IDENTITIES_392_NODE_THREAD_SHA256 = "3864f20b5961568e729acad4f7d6cfd2be4df7e1e2d0ce9870c860ce5772cdfe"
+TOOLS_469_SHA256 = "d0e92b1bda7c6943fe55124aad88e08358b520c988103a6d00b91ac389467e26"
+GENERATED_236_SHA256 = "bf126411bc7f48347bccc40e097ea6dc001f33957f7df12560f8db3c0d337898"
+# The node-thread delta adds no curated pairs and no skips, so the stamp
+# shares the secret-references stamp's curated-pair and skip digests.
 CURATED_PAIRS_137_SHA256 = "d4a8909ab38f6e53f7dbd621d594104abdb5acfdc57abf92773e639f9cc3a43f"
 SKIPS_19_SHA256 = "d0d0d1a4ff496f246325fa795a25483343b71b2f33fa666af0e091a5b573aaba"
 REVIEWED_SKIP_19_SHA256 = "a1c05e2310663c4617787ec078285da698a905637a86f44114d3389e8aeaa171"
+# The secret-references surface (the self-repair surface plus the
+# secret-references read): one operation and one console-only skip, no
+# tools; removing the node-thread delta reproduces it.
+IDENTITIES_391_SECRET_REFERENCES_SHA256 = "813f926cf0f195a52579836906882b272165133b8d0f1a3842c83319af730670"
+# The secret-references delta adds no tools, so the stamp shares the
+# self-repair stamp's tool, generated and curated-pair digests.
+TOOLS_468_SHA256 = "14a90e1e7a9a111f7cabc98218cefe3a033e1e83c6da1d04864147a3e76786a6"
+GENERATED_235_SHA256 = "d30677c2a7907940f47c79349f765e58ec60ea5304395b0eb9f8a9f68d3548c0"
 # The self-repair surface (the Task 6 surface restamped: the three
 # agent-reachable self-repair operations curated onto the diagnostics
 # toolset, the patches list and the status console-only, fourteen diagnostics
@@ -365,19 +387,23 @@ def projection(built_app) -> tuple:
 @pytest.fixture(scope="module")
 def live_catalogue(built_app):
     # Build first so inventory enumerates this app's generated providers.
-    assert len(built_app.state.generated_route_toolsets.operations) == 235
+    assert len(built_app.state.generated_route_toolsets.operations) == 236
     return asyncio.run(inventory.build_builtin_catalogue())
 
 
 def test_operation_identity_is_frozen(projection) -> None:
     rows = list(projection)
-    assert len(rows) == 391
-    assert len({(row.operation_id, row.method, row.path) for row in rows}) == 391
+    assert len(rows) == 392
+    assert len({(row.operation_id, row.method, row.path) for row in rows}) == 392
     identities = [[row.operation_id, row.method, row.path] for row in rows]
-    assert _digest(identities) == IDENTITIES_391_SECRET_REFERENCES_SHA256
+    assert _digest(identities) == IDENTITIES_392_NODE_THREAD_SHA256
+    # Removing the node-thread delta reproduces the secret-references stamp.
+    pre_node_thread = [item for item in identities if tuple(item) != NODE_THREAD_OP]
+    assert len(pre_node_thread) == 391
+    assert _digest(pre_node_thread) == IDENTITIES_391_SECRET_REFERENCES_SHA256
     # Removing the secret-references delta reproduces the self-repair
     # surface.
-    pre_secret_references = [item for item in identities if tuple(item) != SECRET_REFERENCES_OP]
+    pre_secret_references = [item for item in pre_node_thread if tuple(item) != SECRET_REFERENCES_OP]
     assert len(pre_secret_references) == 390
     assert _digest(pre_secret_references) == IDENTITIES_390_SELF_REPAIR_SHA256
     # Removing the self-repair delta reproduces the secrets surface.
@@ -402,21 +428,25 @@ def test_operation_identity_is_frozen(projection) -> None:
 
 def test_the_stable_tool_id_set_is_frozen(manifest, live_catalogue) -> None:
     ids = [tool.scoped_id for tool in live_catalogue]
-    assert len(ids) == len(set(ids)) == 468
+    assert len(ids) == len(set(ids)) == 469
     assert all(item.count("__") == 1 for item in ids)
-    assert _digest(ids) == TOOLS_468_SHA256
+    assert _digest(ids) == TOOLS_469_SHA256
     assert SECRETS_TOOLS <= set(ids)
     assert DIAGNOSTICS_TOOL_IDS <= set(ids)
     assert {PARKED_TOOL, MODEL_SETTINGS_TOOL, SEARCH_TOOL} <= set(ids)
     assert not (set(ids) & (CONSOLE_TOOL_IDS | {READ_DOC_TOOL} | MEMORY_TOOL_IDS | HARNESS_TOOL_IDS | SELF_REPAIR_TOOL_IDS))
-    # Removing the diagnostics delta and re-adding the five self-repair tools
-    # reproduces the Task 6 stamp (secrets surface plus the generated
-    # self-repair tools).
-    task6 = sorted([item for item in ids if item not in DIAGNOSTICS_TOOL_IDS] + sorted(SELF_REPAIR_TOOL_IDS))
+    assert NODE_THREAD_TOOL in set(ids)
+    # Removing the node-thread tool, the diagnostics delta and re-adding the
+    # five self-repair tools reproduces the Task 6 stamp (secrets surface
+    # plus the generated self-repair tools).
+    task6 = sorted(
+        [item for item in ids if item not in DIAGNOSTICS_TOOL_IDS and item != NODE_THREAD_TOOL]
+        + sorted(SELF_REPAIR_TOOL_IDS)
+    )
     assert len(task6) == 459
     assert _digest(task6) == TOOLS_459_SHA256
     # Removing the diagnostics delta reproduces the secrets catalogue.
-    pre_self_repair = [item for item in ids if item not in DIAGNOSTICS_TOOL_IDS]
+    pre_self_repair = [item for item in ids if item not in DIAGNOSTICS_TOOL_IDS and item != NODE_THREAD_TOOL]
     assert len(pre_self_repair) == 454
     assert _digest(pre_self_repair) == TOOLS_454_SHA256
     # Removing the secrets delta reproduces the git-collections catalogue.
@@ -438,19 +468,23 @@ def test_the_stable_tool_id_set_is_frozen(manifest, live_catalogue) -> None:
 
 def test_the_generated_declared_ids_are_frozen(projection, built_app) -> None:
     generated = [row for row in projection if row.state == "generated"]
-    assert len(generated) == 235
+    assert len(generated) == 236
     ids = [row.tool_ids[0] for row in generated]
-    assert len(set(ids)) == 235
-    # The self-repair tools all left the generated set, so the stamp shares
-    # the secrets surface's generated digest.
-    assert _digest(ids) == GENERATED_235_SHA256
+    assert len(set(ids)) == 236
+    assert NODE_THREAD_TOOL in set(ids)
+    assert _digest(ids) == GENERATED_236_SHA256
+    # Removing the node-thread tool reproduces the secret-references stamp's
+    # generated set.
+    pre_node_thread = sorted(set(ids) - {NODE_THREAD_TOOL})
+    assert len(pre_node_thread) == 235
+    assert _digest(pre_node_thread) == GENERATED_235_SHA256
     # Re-adding the five self-repair tools reproduces the Task 6 stamp.
-    with_self_repair = sorted(set(ids) | SELF_REPAIR_TOOL_IDS)
+    with_self_repair = sorted(set(pre_node_thread) | SELF_REPAIR_TOOL_IDS)
     assert len(with_self_repair) == 240
     assert _digest(with_self_repair) == GENERATED_240_SHA256
     # Removing the secrets delta reproduces the git-collections generated set
     # (the git routes are curated, so it is also the harness-free set).
-    pre_secrets = sorted(set(ids) - SECRETS_TOOLS)
+    pre_secrets = sorted(set(pre_node_thread) - SECRETS_TOOLS)
     assert len(pre_secrets) == 231
     assert _digest(pre_secrets) == GENERATED_231_SHA256
     # Re-adding the removed harness route tools reproduces the memory-removed
@@ -557,16 +591,16 @@ def test_the_manifest_baseline_is_frozen(manifest) -> None:
     # naming) and restamps it over the harness-free surface plus the two
     # git-collection routes and the secrets routes.
     assert manifest["reviewed_surface_revision"] == "agent-memory-removed-v1"
-    assert manifest["expected_operation_count"] == 391
-    assert manifest["expected_path_count"] == 265
+    assert manifest["expected_operation_count"] == 392
+    assert manifest["expected_path_count"] == 266
 
 
 def test_every_tool_has_exactly_one_reference_path(live_catalogue) -> None:
-    """Reference-path freeze: unique reference/tools/<toolset>/<tool> for all 468."""
+    """Reference-path freeze: unique reference/tools/<toolset>/<tool> for all 469."""
     paths = []
     for tool in live_catalogue:
         path = reference_path(tool.toolset_id, tool.bare_id)
         assert re.fullmatch(r"reference/tools/[^/]+/[^/]+", path)
         assert tool.scoped_id == f"{tool.toolset_id}__{tool.bare_id}"
         paths.append(path)
-    assert len(set(paths)) == 468
+    assert len(set(paths)) == 469

@@ -1150,6 +1150,17 @@ function NV_SessionHeader(props) {
                   if (verb) verb.run();
                 }}>Clear canvas…</button>
             ) : null}
+            {/* The session's audit record (session-audit Task 4): the pointer
+                affordance of the audit.session verb. The doc the menu lives
+                in IS the active session, so the verb's own active-doc read
+                lands on this session. */}
+            <button type="button" className="nv-menu-row"
+              data-testid="nv-audit-menu-open" data-verb="audit.session"
+              onClick={function () {
+                setOvf(false);
+                var verb = con.registry.get("audit.session");
+                if (verb) verb.run();
+              }}>Audit session</button>
             {con.role === "admin" ? (
               <button type="button" className="nv-menu-row"
                 data-testid="nv-canvas-menu-settings"

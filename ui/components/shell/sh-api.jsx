@@ -62,6 +62,19 @@ var SH_api = {
     });
   },
 
+  // The audit list's per-node read (session-audit Task 4): the graph run's
+  // node states, one row per graph-definition node plus one per live
+  // fan-out instance ("worker[0]" etc.), each carrying its declared kind.
+  // The route resolves run_id as a WorkspaceSession bound to a graph (the
+  // session id) or a GraphThread.
+  graphNodeStates: function (graphId, runId, signal) {
+    return window.primerApi.apiFetch(
+      "GET",
+      "/graphs/" + encodeURIComponent(graphId) + "/runs/" + encodeURIComponent(runId)
+        + "/node_states",
+      null, { signal: signal });
+  },
+
   // uiv2 Wave 1 (studio-command-palette): the approved recents endpoint
   // (Dev-Backend, concurrent with this wave, may land after it) - rows
   // carry {session_id, name, workspace_id, workspace_name, agent
@@ -103,6 +116,34 @@ var SH_api = {
     if (tailOffset > 0) q += "&offset=" + encodeURIComponent(tailOffset);
     return window.primerApi.apiFetch(
       "GET", "/sessions/" + encodeURIComponent(sid) + "/messages" + q,
+      null, { signal: signal });
+  },
+
+  // The audit's raw read (feat/session-audit): the session's message log,
+  // every page from the FIRST record by offset - no tail (the audit starts
+  // where the record starts), no after_seq (it pages on seq and drops the
+  // log's role/parts history lines), no visible (the replay fold is the
+  // transcript's job; the audit lists every record, rewound spans
+  // included).
+  rawMessages: function (sid, offset, limit, signal) {
+    var q = "?limit=" + encodeURIComponent(limit || 1000)
+      + "&offset=" + encodeURIComponent(offset || 0);
+    return window.primerApi.apiFetch(
+      "GET", "/sessions/" + encodeURIComponent(sid) + "/messages" + q,
+      null, { signal: signal });
+  },
+
+  // One graph node's thread (feat/session-audit, the node-thread route):
+  // {items: [{index, message}], total, offset, limit, context_edits}. A
+  // workspace run's run id is its session id (the route serves workspace
+  // runs only; any other id answers 404).
+  nodeMessages: function (graphId, runId, nodeId, offset, limit, signal) {
+    var q = "?limit=" + encodeURIComponent(limit || 200)
+      + "&offset=" + encodeURIComponent(offset || 0);
+    return window.primerApi.apiFetch(
+      "GET", "/graphs/" + encodeURIComponent(graphId)
+        + "/runs/" + encodeURIComponent(runId)
+        + "/nodes/" + encodeURIComponent(nodeId) + "/messages" + q,
       null, { signal: signal });
   },
 
@@ -565,6 +606,11 @@ var SH_api = {
   keys: {
     workspace: function (wid) { return "shell-workspace:" + wid; },
     allSessions: function () { return "shell-all-sessions"; },
+    // The audit list's own reads (session-audit Task 4): the workspace's
+    // session list (a wid-filtered read, so its own key) and one graph
+    // run's node states.
+    auditSessions: function (wid) { return "nv-audit-sessions:" + wid; },
+    nodeStates: function (graphId, runId) { return "nv-audit-nodes:" + graphId + ":" + runId; },
     session: function (sid) { return "shell-session:" + sid; },
     pending: function (wid) { return "shell-pending:" + wid; },
     pendingAttention: function () { return "shell-pending-attention"; },

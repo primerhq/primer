@@ -46,6 +46,11 @@
       "describes": "Canvas doc: the session canvas (elements, values, events, settings, frame)"
     },
     {
+      "id": "audit-record",
+      "file": "audit-record.json",
+      "describes": "Audit doc: the session's raw message log (event records and history lines side by side)"
+    },
+    {
       "id": "pending-yields",
       "file": "pending-yields.json",
       "describes": "Attention: parked gates and questions"
@@ -81,7 +86,8 @@
     "file",
     "diff",
     "wiki",
-    "canvas"
+    "canvas",
+    "audit"
   ],
   "canvas_states": [
     "open",

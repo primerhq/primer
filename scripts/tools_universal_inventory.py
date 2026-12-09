@@ -38,8 +38,8 @@ HTTP_METHODS = frozenset({"delete", "get", "head", "options", "patch", "post", "
 # (plan Task 7), plus the per-secret references read
 # (GET /v1/secrets/{secret_id}/references), a console-only skip
 # (secret references, Task 5).
-EXPECTED_OPERATION_COUNT = 391
-EXPECTED_PATH_COUNT = 265
+EXPECTED_OPERATION_COUNT = 392
+EXPECTED_PATH_COUNT = 266
 REVIEWED_SURFACE_REVISION = "agent-memory-removed-v1"
 MANIFEST_SCHEMA_VERSION = 1
 BASE_COMMIT = "fb18c24b92bec57131bc5e49959344a4d7d97960"

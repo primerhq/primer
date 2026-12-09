@@ -22,6 +22,7 @@ from __future__ import annotations
 from primer.api.route_tools import CrudToolDeclaration, route_tool
 from primer.toolset._system_guards import AGENT_GUARDS, GRAPH_GUARDS
 
+import json
 import logging
 
 import re
@@ -29,7 +30,7 @@ from collections import defaultdict
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.exceptions import RequestValidationError
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ValidationError, field_validator
 
 from primer.model.storage import MAX_OFFSET
 from primer.access.person import Person, person_from_request
@@ -62,6 +63,7 @@ from primer.common.entity_checks import EntityCheckError
 from primer.common.log import redact_credentials
 from primer.model.access import AccessLevel
 from primer.model.agent import Agent
+from primer.model.chat import Message
 from primer.model.except_ import ConflictError, NotFoundError, PrimerError
 from primer.model.graph import Graph
 from primer.model.problem_details import record_without_traceback
@@ -484,6 +486,134 @@ async def get_graph_node_turn_log(
         storage_provider=storage_provider,
         person=person_from_request(request),
     )
+
+
+# The node id reaches a file path under the run's state, so anything outside
+# the node-id grammar is refused before a path is built (Review Focus 2).
+# The grammar is a base of word characters, dots and dashes (1 to 200) plus
+# at most one fan-out instance suffix (e.g. "worker[2]", the format
+# _FanoutInstance.synthesized_id uses); "." and ".." are refused on top of
+# it because a dot-only id would escape the nodes/ directory. The graph model
+# puts no character rule on node ids, so this grammar is the route's own
+# bound: the real ids (begin, end, agent node ids, worker[i]) all fit.
+_NODE_THREAD_ID_RE = re.compile(r"^[A-Za-z0-9_.\-]{1,200}(\[\d{1,6}\])?$")
+
+
+@graph_router.get(
+    "/graphs/{graph_id}/runs/{run_id}/nodes/{node_id}/messages",
+    summary="Read one graph node's model-facing thread within a graph run",
+    responses=common_responses(404, 500, 503),
+)
+@route_tool(scoped_id="graphs__get_graph_node_messages")
+async def get_graph_node_messages(
+    request: Request,
+    graph_id: str = Path(..., description="Graph id"),
+    run_id: str = Path(..., description="Run id (a workspace session id)"),
+    node_id: str = Path(..., description="Node id; a fan-out instance suffix (worker[2]) is allowed"),
+    limit: int = Query(default=200, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0, le=MAX_OFFSET),
+    graphs=Depends(get_graph_storage),
+    sessions=Depends(get_session_storage),
+    workspace_registry=Depends(get_workspace_registry),
+    storage_provider=Depends(get_storage_provider),
+) -> dict:
+    """Read one agent node's model-facing thread and its soft-compaction
+    edits. Workspace runs only (spec decision 10). The thread lives in the
+    run workspace's state at
+    ``<state_path>/graphs/<run_id>/nodes/<node_id>/messages.jsonl`` with the
+    edits beside it in ``context_edits.json``, and a storage-backed
+    GraphThread run has no such file, so it answers the missing-run 404.
+    The access is the node turn-log route's own, read on the graph plus read
+    on the run session's workspace. Lines that do not parse are skipped; the
+    thread rows carry no seq or time (the file has none), so each comes back
+    with its position as ``index``."""
+    # The node log reveals the graph's execution: reading it needs read on
+    # the graph, and an out-of-access id answers the missing-row 404.
+    graph: Graph | None = await graphs.get(graph_id)
+    if graph is None:
+        raise NotFoundError(f"Graph {graph_id!r} does not exist")
+    require(person_from_request(request), graph.access, AccessLevel.READ, what=f"Graph {graph_id!r}")
+    # fullmatch, not match, so the $ cannot be satisfied by a trailing
+    # newline ("worker[2]\n" is not a node id).
+    if node_id in (".", "..") or not _NODE_THREAD_ID_RE.fullmatch(node_id):
+        raise NotFoundError(f"Node {node_id!r} does not exist")
+    sess: WorkspaceSession | None = await sessions.get(run_id)
+    if sess is not None:
+        # Only a run of THIS graph: like the turn-log route, a run of another
+        # graph answers like a missing one.
+        if not isinstance(sess.binding, GraphSessionBinding) or sess.binding.graph_id != graph_id:
+            raise NotFoundError(f"Graph run {run_id!r} does not exist")
+    else:
+        # A storage-backed run keeps its node messages in storage, not in a
+        # state file; this route serves workspace runs only (spec decision 10).
+        from primer.model.graph import GraphThread
+
+        thread: GraphThread | None = await storage_provider.get_storage(GraphThread).get(run_id)
+        if thread is not None and thread.graph_id == graph_id:
+            raise NotFoundError(
+                f"Graph run {run_id!r} is not a workspace run; only workspace runs are served"
+            )
+        raise NotFoundError(f"Graph run {run_id!r} does not exist")
+    # The run id is a session id here and the thread is that session's
+    # workspace state: a stranger answers the missing run's text, exactly as
+    # the turn-log route does.
+    await _require_run_session(storage_provider, person_from_request(request), run_id)
+    workspace = await workspace_registry.get_workspace(sess.workspace_id)
+    if workspace is None:
+        return {"items": [], "total": 0, "offset": offset, "limit": limit, "context_edits": []}
+    state_path = getattr(workspace, "state_path", ".state")
+    base_rel = f"{state_path}/graphs/{run_id}/nodes/{node_id}"
+    # Lazy import to defer the sessions-router dependency, as _serve_graph_turn_log does.
+    from primer.api.routers.sessions import _read_log_bytes
+
+    raw = await _read_log_bytes(
+        workspace=workspace,
+        relative_path=f"{base_rel}/messages.jsonl",
+        workspace_id=sess.workspace_id,
+        session_id=run_id,
+    )
+    items: list[dict] = []
+    for line in raw.decode("utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            msg = Message.model_validate_json(line)
+        except ValidationError:
+            # A line that is not a Message is skipped, like the turn-log
+            # reader skips bogus lines.
+            continue
+        items.append({"index": len(items), "message": msg.model_dump(mode="json")})
+    edits_raw = await _read_log_bytes(
+        workspace=workspace,
+        relative_path=f"{base_rel}/context_edits.json",
+        workspace_id=sess.workspace_id,
+        session_id=run_id,
+    )
+    context_edits: list = []
+    if edits_raw:
+        try:
+            loaded = json.loads(edits_raw.decode("utf-8"))
+        except json.JSONDecodeError as exc:
+            # A corrupt edits file must not look like an absent one, because
+            # the audit hides nothing. The same holds for a file that parses
+            # to something that is not the edits' list (the writer writes
+            # only a list), so it answers the same 500.
+            raise PrimerError(
+                f"Node thread edits for graph run {run_id!r} are corrupt", cause=exc,
+            ) from exc
+        if not isinstance(loaded, list):
+            raise PrimerError(
+                f"Node thread edits for graph run {run_id!r} are corrupt",
+            )
+        context_edits = list(loaded)
+    return {
+        "items": items[offset:offset + limit],
+        "total": len(items),
+        "offset": offset,
+        "limit": limit,
+        "context_edits": context_edits,
+    }
 
 
 # _FanoutInstance.synthesized_id's broadcast/map format (primer/graph/

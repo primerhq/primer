@@ -25,6 +25,10 @@ REFS = {
     "wiki": "col-1/guides/getting started",
     # The canvas doc's ref is its session's id (feat/canvas-tab).
     "canvas": "sess-4f1a2b3c",
+    # The audit doc's ref is its session's id, or the id plus the node id for
+    # one graph node's thread (feat/session-audit). The node-thread shape is
+    # the hostile one here.
+    "audit": "sess-4f1a2b3c/worker[2]",
     # trace and inbox died on the three-view flag day (the trace is a
     # split inside the session doc; attention lives in the bands).
 }
