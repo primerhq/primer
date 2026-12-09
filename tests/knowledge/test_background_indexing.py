@@ -13,7 +13,7 @@ import time
 import pytest
 
 from primer.knowledge.indexing_jobs import IndexingJobs
-from primer.knowledge.lifecycle import disable_search, enable_search, search_status
+from primer.knowledge.lifecycle import _write_search, disable_search, enable_search, search_status
 from primer.model.collection import Collection
 from primer.model.except_ import ConflictError
 from tests.knowledge.test_index_lifecycle import (
@@ -200,4 +200,63 @@ async def test_registry_is_single_flight_and_reports_running():
     await jobs.aclose()
     assert jobs.running("c1") is False
     assert jobs.start("c1", quick) is True
+    await jobs.aclose()
+
+
+async def test_a_failing_content_store_ends_in_error_and_is_logged(sp, caplog):
+    """A failure out of the content store is a backfill failure like any other:
+    logged at ERROR and written as the error state, not lost in the task."""
+    await _docs(sp, "alpha")
+    store = _Store()
+    emb = _Emb()
+    reg, ssr = _regs(emb, store)
+    jobs = IndexingJobs()
+
+    def _down():
+        raise RuntimeError("content store down")
+
+    sp.get_content_store = _down
+    caplog.set_level(logging.ERROR, logger="primer.knowledge.lifecycle")
+    await enable_search(sp, reg, ssr, collection_id="kb", cfg=_coll("m1").search, indexing_jobs=jobs)
+    status = await _wait_state(sp, ssr, "kb", "error")
+    assert "content store down" in (status.error or "")
+    assert not jobs.running("kb")
+    assert any("backfill failed for collection kb" in r.getMessage() for r in caplog.records), [
+        r.getMessage() for r in caplog.records
+    ]
+
+
+async def test_overlapping_enables_with_different_configs_drop_only_once(sp):
+    """Two overlapping enables with different configs (a double-click): the
+    per-collection lock makes the second see the first before it drops a
+    namespace or rewrites the row. Exactly one ConflictError, the old
+    namespace is dropped exactly once, the row keeps the winner's config,
+    and the run ends ready with it."""
+    await _docs(sp, "alpha")
+    store = _Store()
+    gate = asyncio.Event()
+    emb = _Emb(gate=gate)
+    reg, ssr = _regs(emb, store)
+    # The collection already carries a search config (another vector store),
+    # so each re-enable has an old namespace it could drop.
+    row = await sp.get_storage(Collection).get("kb")
+    await _write_search(
+        sp, row,
+        _coll("m1", ssp="s2").search.model_copy(update={"state": "ready", "error": None}),
+    )
+    jobs = IndexingJobs()
+    first = asyncio.ensure_future(enable_search(sp, reg, ssr, collection_id="kb", cfg=_coll("m1").search, indexing_jobs=jobs))
+    second = asyncio.ensure_future(enable_search(sp, reg, ssr, collection_id="kb", cfg=_coll("m2").search, indexing_jobs=jobs))
+    results = await asyncio.gather(first, second, return_exceptions=True)
+    conflicts = [r for r in results if isinstance(r, ConflictError)]
+    assert len(conflicts) == 1, "exactly one ConflictError"
+    assert store.dropped == ["kb"], "only the winner drops the old namespace"
+    row = await sp.get_storage(Collection).get("kb")
+    assert row.search is not None and row.search.state == "indexing"
+    assert row.search.embedder.model == "m1", "the loser answered the conflict before it rewrote the row"
+    gate.set()
+    status = await _wait_state(sp, ssr, "kb", "ready")
+    assert status.documents_indexed == 1
+    final = await sp.get_storage(Collection).get("kb")
+    assert final.search is not None and final.search.embedder.model == "m1"
     await jobs.aclose()
