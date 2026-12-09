@@ -1,6 +1,7 @@
 {
  "primer/agent/base.py": 1,
  "primer/agent/workspace_executor.py": 4,
+ "primer/api/routers/compute.py": 1,
  "primer/api/routers/workspaces.py": 1,
  "primer/graph/workspace_executor.py": 3,
  "primer/model/scheduler.py": 2,

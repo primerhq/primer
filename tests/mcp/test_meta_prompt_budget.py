@@ -112,8 +112,9 @@ def test_generated_route_tools_never_enter_the_core_kit(kit_entries) -> None:
     # left the agent catalogue as tool-surface skips), 247 after the
     # services removal, 241 after the memory removal, 231 after the
     # harnesses removal, 235 after the secrets addition (the four generated
-    # secrets route tools are in).
-    assert len(generated_ids) == 235
+    # secrets route tools are in), 236 after the graph node thread read
+    # (graphs__get_graph_node_messages).
+    assert len(generated_ids) == 236
     assert set(CORE_KIT_TOOLS).isdisjoint(generated_ids)
     for factory in SEEDED_AGENT_FACTORIES.values():
         assert set(factory("p").tools).isdisjoint(generated_ids)
