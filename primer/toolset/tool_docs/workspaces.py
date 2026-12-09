@@ -329,9 +329,9 @@ DOCS: dict[str, ToolDoc] = {
         when=(
             "Use when you need to execute an agent or graph headlessly; poll it with "
             "``get_workspace_session`` and read outputs with ``read_workspace_file``; "
-            "stop it with ``cancel_workspace_session``. Give the session a short "
-            "``name`` that says its task, a few words, never an id. An agent binding may name a "
-            "``profile_id`` to run on another model. Needs full access on the "
+            "stop it with ``cancel_workspace_session``. Give the session a ``name`` that "
+            "says its task in a few words, never an id. An agent binding's ``profile_id`` "
+            "runs it on another model. Needs full access on the "
             "workspace." + _ACCESS
         ),
         returns=(
@@ -357,22 +357,12 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={
                     "workspace_id": "ws-1",
-                    "binding": {"kind": "agent", "agent_id": "code-reviewer"},
+                    "binding": {"kind": "agent", "agent_id": "code-reviewer", "profile_id": "prof-fast"},
                     "name": "Summarise the README",
                     "initial_instructions": "Summarise README.md",
                     "auto_start": True,
                 },
-                returns="the created session, e.g. {id, status: \"running\"}",
-            ),
-            ToolExample(
-                args={
-                    "workspace_id": "ws-1",
-                    "binding": {
-                        "kind": "agent", "agent_id": "code-reviewer",
-                        "profile_id": "prof-fast",
-                    },
-                },
-                returns="the created session, on the prof-fast model",
+                returns="the session, on prof-fast, e.g. {id, status: \"running\"}",
             ),
             ToolExample(
                 args={
