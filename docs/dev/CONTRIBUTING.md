@@ -116,6 +116,9 @@ a one-line reason; it may not simply be omitted.
   callback failures with a blanket `ignoreErrors` cleanup. Waiting is opt-in
   because other journeys intentionally leave intercepted requests pending.
 - End-to-end tests for user-visible flows under `tests/ui_e2e/` or `tests/e2e/`.
+  The e2e and browser bringup scripts (`scripts/e2e/bringup.sh`,
+  `scripts/e2e/ui-bringup.sh`) pin `PRIMER_HOME_DIR` to `tests/.e2e/home`, so local
+  e2e and browser runs never touch the owner's `~/.primer`.
 - The narrowed sweep stays green:
 
   ```bash

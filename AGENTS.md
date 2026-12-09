@@ -222,7 +222,9 @@ reason rather than skipping it silently.
 
   Never run two e2e runs at once. Bring the environment up with
   `scripts/e2e/bringup.sh` (it reuses the shared dev Postgres on a separate
-  `primer_e2e` database). The default `scripts/e2e/teardown.sh` is
+  `primer_e2e` database). Both bringup scripts pin `PRIMER_HOME_DIR` to
+  `tests/.e2e/home`, so the e2e and browser server runs never write into the
+  owner's `~/.primer`. The default `scripts/e2e/teardown.sh` is
   NON-DESTRUCTIVE: it stops only the e2e host server and leaves the shared
   Postgres container, compose network and the `primer-pgdata` volume running.
   The separately named destructive path (`scripts/e2e/teardown.sh --destructive`
