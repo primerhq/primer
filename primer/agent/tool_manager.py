@@ -1023,22 +1023,45 @@ class ToolExecutionManager:
 
     def _unknown_tool_hint(self, name: str) -> str:
         """The closing hint the unknown-tool error appends, never a dispatch:
-        the tools on this turn's surface (the routing-table keys plus the
-        workspace scoped names) whose bare name (the part after the first
-        scope separator) equals the called bare name, up to three when
+        the tools on this turn's surface whose bare name (the part after the
+        first scope separator) equals the called bare name, up to three when
         several share it; with none, one close full-name match (difflib,
-        cutoff 0.8). Empty when nothing matches, keeping the existing
+        cutoff 0.8). The pool is filtered by exactly the rules the dispatch
+        gate applies - the agent's registered tool list when it is narrower
+        than the routing table, and the provider's role floor for this
+        run's principal - so the hint never names a tool the agent may not
+        call; workspace tools bypass both gates at dispatch and stay
+        candidates. A table key without the separator carries no bare name
+        and is skipped. Empty when nothing matches, keeping the existing
         message as is for the callers and tests that match its text."""
-        surface = (*self._tool_to_toolset, *self._workspace_scoped)
+        candidates: list[str] = []
+        for scoped, (toolset_id, bare) in self._tool_to_toolset.items():
+            if _SCOPE_SEPARATOR not in scoped:
+                continue
+            if (
+                self._tools_allowlist is not None
+                and toolset_id not in _GRANT_TOOLSET_IDS
+                and scoped not in self._tools_allowlist
+            ):
+                continue
+            provider = self._toolsets.get(toolset_id)
+            if provider is not None and not _role_allows(
+                self._initiated_by, provider.required_role(bare)
+            ):
+                continue
+            candidates.append(scoped)
+        for scoped in self._workspace_scoped:
+            if _SCOPE_SEPARATOR not in scoped:
+                continue
+            candidates.append(scoped)
         parts = name.split(_SCOPE_SEPARATOR, 1)
         if len(parts) == 2 and parts[1]:
-            bare = parts[1]
-            matches = [s for s in surface if s.split(_SCOPE_SEPARATOR, 1)[1] == bare]
+            matches = [s for s in candidates if s.split(_SCOPE_SEPARATOR, 1)[1] == parts[1]]
             if matches:
-                return " ; did you mean " + ", ".join(f"'{m}'" for m in matches[:3]) + "?"
-        close = difflib.get_close_matches(name, list(surface), n=1, cutoff=0.8)
+                return "; did you mean " + ", ".join(f"'{m}'" for m in matches[:3]) + "?"
+        close = difflib.get_close_matches(name, candidates, n=1, cutoff=0.8)
         if close:
-            return f" ; did you mean '{close[0]}'?"
+            return f"; did you mean '{close[0]}'?"
         return ""
 
     async def _execute_inner(
