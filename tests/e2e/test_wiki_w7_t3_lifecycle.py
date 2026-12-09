@@ -74,7 +74,9 @@ def check_result(name: str, value) -> None:
     elif name == "disable":
         assert value is None  # generated 204 has a JSON null tool result
     elif name == "enable":
-        assert isinstance(value, dict) and value["search"]["state"] == "ready"
+        # The enable answers at once with the background run started (state indexing); the
+        # status poll after this stage waits for it to land ready, so the run started is checked here.
+        assert isinstance(value, dict) and value["search"]["state"] in ("indexing", "ready")
         assert value["search"]["error"] is None
     elif name == "import":
         assert isinstance(value, dict) and value["created"] == ["guides", "guides/oncall", "policies", "policies/handbook"]
@@ -364,7 +366,16 @@ async def test_user_ingests_and_searches_collection_with_real_gates_and_access(m
                     assert enabled["access"]["owners"] == [trace["identities"]["owner"]]
                     assert enabled["search"]["embedder"] == actions["enable"]["body"]["embedder"]
                     assert enabled["search"]["vector_store_provider_id"] == ssp
-                    status = await call("collections_api__get_collection_search_status", {"collection_id": collection})
+                    # The backfill runs in the background; poll the status the way the tool doc says
+                    # until it lands ready, instead of reading it once while it still indexes.
+                    settle_deadline = asyncio.get_running_loop().time() + 120
+                    while True:
+                        status = await call("collections_api__get_collection_search_status", {"collection_id": collection})
+                        if status["state"] != "indexing":
+                            break
+                        if asyncio.get_running_loop().time() >= settle_deadline:
+                            pytest.fail(f"the search backfill never settled: {status}")
+                        await asyncio.sleep(0.5)
                     assert status["state"] == "ready" and status["documents_indexed"] == 3, status
                     first = await call("collections__search", {"collection": collection, "query": "Cedar", "mode": "semantic", "limit": 5})
                     assert first["mode_used"] == "semantic" and any(h["path"] == "overview" and "Cedar" in h["excerpt"] for h in first["hits"]), first
@@ -459,7 +470,13 @@ def require_evidence(trace: dict, source_sha: str, runbook_hashes: dict) -> None
         if name in {"reject_enable", "peer_enable", "reader_import"}:
             assert stage["before"] == stage["after"]
         elif name == "enable":
-            assert stage["after"]["search"] == result["search"]
+            # The enable answers at once with the backfill started, so the snapshot can catch the
+            # collection mid-run (indexing) or already settled (ready); compare the search config it
+            # set and require an enabled state, not the volatile one the at-once answer carried.
+            reported, settled = result["search"], stage["after"]["search"]
+            stable = ("embedder", "vector_store_provider_id", "cross_encoder", "chunking")
+            assert {k: settled[k] for k in stable} == {k: reported[k] for k in stable}
+            assert settled["state"] in ("indexing", "ready") and settled["error"] is None
         elif name == "disable":
             assert stage["after"]["search"] is None
         elif name == "import":
