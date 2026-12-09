@@ -208,7 +208,7 @@ async def ensure_user_default_workspace(
     *,
     template_id: str | None = None,
     session_deps: "SessionFactoryDeps | None" = None,
-) -> str | None:
+) -> str:
     """The user's private default workspace id, created (with the primer session on it) when they have none (access-control spec 6.7).
 
     Only a full user (role ``user`` or ``admin``, not disabled) has one: any other raises ``ValueError``, so a restricted user
@@ -220,9 +220,10 @@ async def ensure_user_default_workspace(
     Idempotent, and one workspace under concurrent sign-ins: the id is fixed, the work runs under a per-user lock, and a lost create race
     (another process) reads as success. Returns the id; the primer session is ensured on every call.
 
-    Returns ``None``, creating nothing, while the reserved primer agent is not seeded yet: a fresh install defers agent seeding until the
-    setup wizard adds a model profile, and the workspace's main entry point is the caller's primer session, so a workspace made before the
-    agent would sit without it. The next sign-in or probe after the seeding tries again and creates both.
+    While the reserved primer agent is not seeded yet, the workspace is still created and recorded; only the main-session step is
+    deferred (one info line, no raise): a fresh install defers agent seeding until the setup wizard adds a model profile, and the
+    console creates the workspace's main session on demand when it opens (POST /v1/workspaces/{id}/main_session), so a recorded
+    workspace without its session is not a dead end. The next sign-in or probe after the seeding ensures the session.
     """
     from primer.access.person import Person
     from primer.auth.user_writes import write_user_fields
@@ -231,12 +232,6 @@ async def ensure_user_default_workspace(
 
     if user.role not in ("user", "admin") or user.disabled:
         raise ValueError(f"user {user.id!r} is not a full user and has no default workspace")
-    if await storage_provider.get_storage(Agent).get(RESERVED_PRIMER_AGENT) is None:
-        logger.info(
-            "prime: the primer agent is not seeded yet; the default workspace of user %s is created at a later sign-in or probe",
-            user.id,
-        )
-        return None
     users = storage_provider.get_storage(User)
     async with _USER_DEFAULT_LOCKS.setdefault(user.id, asyncio.Lock()):
         stored = await users.get(user.id)
@@ -247,6 +242,16 @@ async def ensure_user_default_workspace(
             workspace_id = await _create_user_default(storage_provider, workspace_registry, user, workspace_id, template_id)
         if stored is not None and stored.default_workspace_id != workspace_id:
             await write_user_fields(users, user.id, {"default_workspace_id": workspace_id}, bump_epoch=False)
+        # The main session is the one step deferred until the roster is seeded: the console creates it on demand when the
+        # workspace opens (POST /v1/workspaces/{id}/main_session), so recording the workspace without it is safe. The
+        # ensure itself still raises AgentNotSeededError if the agent is removed between this check and the create.
+        if await storage_provider.get_storage(Agent).get(RESERVED_PRIMER_AGENT) is None:
+            logger.info(
+                "prime: the primer agent is not seeded yet; user %s's default workspace is recorded without its main session, "
+                "which the console creates on demand",
+                user.id,
+            )
+            return workspace_id
         await ensure_main_primer_session(
             storage_provider,
             workspace_id=workspace_id,

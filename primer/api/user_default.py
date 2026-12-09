@@ -25,8 +25,9 @@ async def ensure_default_for_request(request: Request, user: User, *, fast: bool
     Never raises: a sign-in must not fail because a workspace backend is down or the install is not set up yet (no default template,
     no primer agent); the next sign-in or ``/auth/status`` tries again. ``fast`` returns a recorded id without touching storage
     again, for the status probe that runs on every page load; after a failure the probe waits 60 s before retrying (a sign-in always retries).
-    The unseeded primer agent of a fresh install is an expected state, not a failure: the call answers with one info line and no
-    backoff, and the first probe after the seeding creates the workspace and its main session.
+    The unseeded primer agent of a fresh install is an expected state, not a failure: the workspace is created and recorded even
+    before the seeding (only its main session is deferred, one info line, no backoff), and the first probe after the seeding ensures
+    the session. The ``AgentNotSeededError`` catch is the race guard for an agent removed mid-ensure.
     """
     if user.role not in ("user", "admin") or user.disabled:
         return None
@@ -51,7 +52,7 @@ async def ensure_default_for_request(request: Request, user: User, *, fast: bool
         )
     except AgentNotSeededError:
         logger.info(
-            "the primer agent is not seeded yet; the default workspace of user %s is created at a later sign-in or probe",
+            "the primer agent is not seeded yet; the main session of user %s's default workspace is created at a later sign-in or probe",
             user.id,
         )
         return user.default_workspace_id
