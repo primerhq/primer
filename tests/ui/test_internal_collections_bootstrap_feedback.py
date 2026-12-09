@@ -66,9 +66,9 @@ def test_the_started_copy_is_tied_to_the_running_answer() -> None:
 
 def test_the_running_branch_returns_before_the_terminal_handling() -> None:
     """A background run is not a failure: the running branch answers and
-    returns before the succeeded/failed handling, and it reopens the
-    own-run window (ownRunUntil = 0) so the poll's running-to-terminal
-    transition toasts this client's outcome."""
+    returns before the succeeded/failed handling, and it keeps the
+    own-run settle window closed (ownRunUntil = 0) so the poll's
+    running-to-terminal transition toasts this client's outcome."""
     for name in ("ConfiguredCard", "ActiveCard"):
         on_success = _on_success(_fn_body(name))
         running_at = on_success.index('data?.status === "running"')
