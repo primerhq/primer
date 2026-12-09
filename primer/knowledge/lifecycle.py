@@ -102,36 +102,49 @@ async def enable_search(storage_provider, provider_registry, ssr, *,
     With an ``indexing_jobs`` the backfill runs there and this returns at once
     (the route answers with the ``indexing`` state; a second enable while the
     run goes starts nothing, and a different config answers
-    :class:`ConflictError`). Without one the backfill runs inline and this
-    returns its outcome, the shape every direct caller already had.
+    :class:`ConflictError`). The registry's per-collection lock is held from
+    the running check through start, so two overlapping enables with
+    different configs cannot both drop the old namespace: the second sees the
+    first run and answers before it drops or rewrites anything. Without an
+    ``indexing_jobs`` the backfill runs inline and this returns its outcome,
+    the shape every direct caller already had.
     """
     colls = storage_provider.get_storage(Collection)
     collection = await colls.get(collection_id)
     if collection is None:
         raise NotFoundError(f"Collection {collection_id!r} does not exist")
     await validate_search_config(storage_provider, cfg, person)
-    if indexing_jobs is not None:
+    if indexing_jobs is None:
+        await _drop_replaced_namespace(ssr, collection, cfg)
+        collection = await _write_search(
+            storage_provider, collection,
+            cfg.model_copy(update={"state": "indexing", "error": None}),
+        )
+        return await _backfill(storage_provider, provider_registry, ssr, collection, cfg)
+    # Held from the running check through start: a second enable (a
+    # double-click) sees the first run before it drops a namespace or
+    # rewrites the row, so nothing destructive runs on the losing path.
+    async with indexing_jobs.lock(collection_id):
         if indexing_jobs.running(collection_id):
             if not _same_search_config(collection.search, cfg):
                 raise ConflictError(_BACKFILL_RUNNING_CONFLICT)
             return collection
-    await _drop_replaced_namespace(ssr, collection, cfg)
-    collection = await _write_search(
-        storage_provider, collection,
-        cfg.model_copy(update={"state": "indexing", "error": None}),
-    )
-    if indexing_jobs is None:
-        return await _backfill(storage_provider, provider_registry, ssr, collection, cfg)
-    if not indexing_jobs.start(
-        collection_id,
-        lambda: _backfill(storage_provider, provider_registry, ssr, collection, cfg, indexing_jobs),
-    ):
-        # Lost a same-instant race to another enable; answer the run that won
-        # instead of starting a second one.
-        current = await colls.get(collection_id)
-        if current is not None and current.search is not None and not _same_search_config(current.search, cfg):
-            raise ConflictError(_BACKFILL_RUNNING_CONFLICT)
-        return current if current is not None else collection
+        await _drop_replaced_namespace(ssr, collection, cfg)
+        collection = await _write_search(
+            storage_provider, collection,
+            cfg.model_copy(update={"state": "indexing", "error": None}),
+        )
+        if not indexing_jobs.start(
+            collection_id,
+            lambda: _backfill(storage_provider, provider_registry, ssr, collection, cfg, indexing_jobs),
+        ):
+            # Lost the race to a task started between the check and the
+            # start (only reachable without the lock); answer the run that
+            # won instead of starting a second one.
+            current = await colls.get(collection_id)
+            if current is not None and current.search is not None and not _same_search_config(current.search, cfg):
+                raise ConflictError(_BACKFILL_RUNNING_CONFLICT)
+            return current if current is not None else collection
     return collection
 
 
@@ -147,8 +160,8 @@ async def _backfill(storage_provider, provider_registry, ssr,
     past the e2e lane's per-test ceiling.
     """
     collection_id = collection.id
-    content_store = storage_provider.get_content_store()
     try:
+        content_store = storage_provider.get_content_store()
         await index_documents(
             documents=await _collection_documents(
                 storage_provider, collection_id,

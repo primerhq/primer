@@ -18,11 +18,17 @@ logger = logging.getLogger(__name__)
 
 
 class IndexingJobs:
-    """Backfill tasks keyed by collection id, owned by the app for its lifetime."""
+    """Backfill tasks keyed by collection id, owned by the app for its lifetime, plus one enable lock per collection (see :meth:`lock`)."""
 
     def __init__(self) -> None:
         self._tasks: dict[str, asyncio.Task] = {}
         self._writes: dict[str, asyncio.Future] = {}
+        self._locks: dict[str, asyncio.Lock] = {}
+
+    def lock(self, collection_id: str) -> asyncio.Lock:
+        """This collection's enable lock: held from the running check through start, so a second
+        enable sees the first run before it drops a namespace or rewrites the row (review fold-in)."""
+        return self._locks.setdefault(collection_id, asyncio.Lock())
 
     def start(self, collection_id: str, coro_factory: Callable[[], Coroutine]) -> bool:
         """Run ``coro_factory()`` as this collection's backfill; False when one already runs (single flight)."""
