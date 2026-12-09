@@ -111,7 +111,8 @@ def test_runbooks_distinguish_owner_full_partial_import_and_semantic_proof():
     assert "Full access alone does not permit" in search
     assert "A non-owner with full may import" in ingest
     assert "state=error" in search and "HTTP 200" in search
-    assert "inline backfill" in search and "do not retry" in search
+    assert "runs in the background" in search and "do not retry" in search
+    assert "Poll status" in search and "answers at once" in search
     assert "extensions.report" in ingest and "earlier writes can remain" in ingest
     assert "metadata alone" in ingest and "content store" in ingest
     assert "mode_used=semantic" in search and "mode_used=semantic" in ingest
