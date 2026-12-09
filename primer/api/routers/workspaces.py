@@ -2037,6 +2037,7 @@ async def switch_session_binding(
     """
     from primer.model.agent import Agent
     from primer.model.graph import Graph
+    from primer.model_profile.resolver import require_named_profile
     from primer.session.abandon import abandon_session_gate
     from primer.worker.io_shim import _WorkspaceIOShim
 
@@ -2065,6 +2066,11 @@ async def switch_session_binding(
         target = await storage_provider.get_storage(Agent).get(body.agent_id)
         if target is None or level_of(switcher, target.access) is None:
             raise NotFoundError(f"Agent {body.agent_id!r} does not exist")
+    # The model override names a profile the switcher may use (session
+    # model override plan, Task 1): unknown and unreadable answer the
+    # same missing-row 404 as the target check, before anything is written.
+    if body.profile_id is not None:
+        await require_named_profile(storage_provider, switcher, body.profile_id)
 
     request = {
         "kind": body.kind,

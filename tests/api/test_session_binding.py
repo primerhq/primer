@@ -122,8 +122,18 @@ async def test_busy_session_queues_the_switch(client, app):
 
 @pytest.mark.asyncio
 async def test_profile_only_change_still_bumps_and_marks(client, app):
-    """Same agent, new model, is still a binding change."""
+    """Same agent, new model, is still a binding change.
+
+    The switch now checks the named profile (session model override plan,
+    Task 1), so the row it names has to exist.
+    """
     await _seed(app, "b-prof")
+    from primer.model.model_profile import ModelProfile
+
+    await app.state.storage_provider.get_storage(ModelProfile).create(
+        ModelProfile(id="p-2", description="p-2", provider_id="prov-x",
+                     model_name="m", context_length=1000),
+    )
     r = await client.post(
         "/v1/workspaces/ws-1/sessions/b-prof/binding",
         json={"kind": "agent", "agent_id": "agent-a", "profile_id": "p-2"},

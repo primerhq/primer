@@ -230,6 +230,16 @@ async def create_session(
     binding = await resolve_initial_binding(
         requested=body.binding, storage_provider=storage_provider,
     )
+    # The override names a profile the person may use (session model
+    # override plan, Task 1): unknown and unreadable answer the same
+    # missing-row 404, before anything is written.
+    profile_id = getattr(binding, "profile_id", None)
+    if profile_id is not None:
+        from primer.model_profile.resolver import require_named_profile
+
+        await require_named_profile(
+            storage_provider, person_from_request(request), profile_id,
+        )
     from primer.api.route_tools import calling_session_id, calling_turn_no
 
     return await start_workspace_session(

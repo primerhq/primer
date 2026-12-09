@@ -330,7 +330,8 @@ DOCS: dict[str, ToolDoc] = {
             "Use when you need to execute an agent or graph headlessly; poll it with "
             "``get_workspace_session`` and read outputs with ``read_workspace_file``; "
             "stop it with ``cancel_workspace_session``. Give the session a short "
-            "``name`` that says its task, a few words, never an id. Needs full access on the "
+            "``name`` that says its task, a few words, never an id. An agent binding may name a "
+            "``profile_id`` to run on another model. Needs full access on the "
             "workspace." + _ACCESS
         ),
         returns=(
@@ -342,7 +343,13 @@ DOCS: dict[str, ToolDoc] = {
             ToolErrorDoc(type="validation-error", meaning="bad arguments, or the binding/inputs are invalid for the backend"),
             ToolErrorDoc(type="unavailable", meaning="the session engine is not wired in this deployment"),
             ToolErrorDoc(type="forbidden", meaning="you hold below full access on the workspace"),
-            ToolErrorDoc(type="not-found", meaning="no such workspace, or the named agent or graph is missing"),
+            ToolErrorDoc(
+                type="not-found",
+                meaning=(
+                    "no such workspace, the named agent or graph is missing, or the "
+                    "profile is missing or unusable by you"
+                ),
+            ),
             ToolErrorDoc(type="conflict", meaning="the session could not be created in the current state"),
             ToolErrorDoc(type="backend-error", meaning="the workspace backend failed to start the session"),
         ),
@@ -356,6 +363,16 @@ DOCS: dict[str, ToolDoc] = {
                     "auto_start": True,
                 },
                 returns="the created session, e.g. {id, status: \"running\"}",
+            ),
+            ToolExample(
+                args={
+                    "workspace_id": "ws-1",
+                    "binding": {
+                        "kind": "agent", "agent_id": "code-reviewer",
+                        "profile_id": "prof-fast",
+                    },
+                },
+                returns="the created session, on the prof-fast model",
             ),
             ToolExample(
                 args={
