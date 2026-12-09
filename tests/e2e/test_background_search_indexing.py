@@ -7,8 +7,10 @@ app-owned registry instead of inline), and the search-status GET walks to
 ``ready`` as the run lands - an agent's tool call never waits on the
 indexing. The run ends in ``error`` when the embedder cannot embed (model
 unavailable on the runner); that is the environment, not the contract, so
-the test skips there, matching test_internal_collections_lifecycle's
-_wait_bootstrap.
+the test skips there. It is stricter than
+test_internal_collections_lifecycle's _wait_bootstrap, which skips on any
+terminal failure. Here only an embedder that cannot load skips, and every
+other error fails.
 
 These tests need the live server scripts/e2e/bringup.sh starts, with the
 huggingface extra and the all-MiniLM-L6-v2 model reachable (cached or
