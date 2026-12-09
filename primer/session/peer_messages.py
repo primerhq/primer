@@ -33,6 +33,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import re
 import weakref
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -314,6 +315,21 @@ def peer_prefix(sender: WorkspaceSession) -> str:
     if isinstance(binding, GraphSessionBinding):
         return PEER_PREFIX_GRAPH.format(session_id=sender.id, graph_id=binding.graph_id)
     return PEER_PREFIX_AGENT.format(session_id=sender.id, agent_id=binding.agent_id)
+
+
+_PEER_PREFIX_LINE_RE = re.compile(r"^\[from session .+ \((?:agent|graph) .+\)\]$")
+
+
+def strip_peer_prefix(text: str) -> str:
+    """The text without its leading peer prefix line (the inverse of the first
+    line of :func:`peer_prefix`), so the title a session takes from its
+    opening peer message is the task, not the sender's id. A message that
+    is only the prefix line reduces to the empty string (the title fallback
+    answers), and text without the prefix line is kept as is."""
+    line, _sep, rest = text.partition("\n")
+    if _PEER_PREFIX_LINE_RE.match(line):
+        return rest
+    return text
 
 
 def session_summary(row: WorkspaceSession, *, caller_session_id: str) -> dict[str, Any]:
@@ -739,6 +755,7 @@ __all__ = [
     "PEER_PREFIX_AGENT",
     "PEER_LEDGER_TTL",
     "PEER_PREFIX_GRAPH",
+    "strip_peer_prefix",
     "PEER_RATE_LIMIT",
     "PEER_RATE_WINDOW",
     "NOTE_GRAPH",

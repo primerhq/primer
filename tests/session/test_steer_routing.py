@@ -13,8 +13,13 @@ from primer.model.workspace_session import (
     SessionStatus,
     WorkspaceSession,
 )
+from primer.session.peer_messages import (
+    PEER_PREFIX_AGENT,
+    PEER_PREFIX_GRAPH,
+    strip_peer_prefix,
+)
 from primer.session.steer_routing import ROUTE_PENDING, ROUTE_WAKE, route_steer
-from primer.session.title import derive_session_title
+from primer.session.title import derive_session_title, derive_title_from_text
 
 
 def _row(**overrides) -> WorkspaceSession:
@@ -106,3 +111,37 @@ class TestDeriveSessionTitle:
     def test_binary_only_turn_falls_back(self):
         assert derive_session_title([self._Part(None)]) == "[attachment]"
         assert derive_session_title([]) == "[attachment]"
+
+
+class TestPeerPrefixedFallbackTitle:
+    """The fallback title (the session named from its opening instruction)
+    drops the peer prefix line, so an agent-started session is titled by its
+    task, not the sender's id."""
+
+    def test_fallback_title_drops_the_agent_peer_prefix(self) -> None:
+        instruction = (
+            PEER_PREFIX_AGENT.format(session_id="sess-1", agent_id="alpha")
+            + "\nFix the flaky login test"
+        )
+        assert (
+            derive_title_from_text(strip_peer_prefix(instruction))
+            == "Fix the flaky login test"
+        )
+
+    def test_fallback_title_drops_the_graph_peer_prefix(self) -> None:
+        instruction = (
+            PEER_PREFIX_GRAPH.format(session_id="sess-1", graph_id="pipeline")
+            + "\nRun the incident pipeline"
+        )
+        assert (
+            derive_title_from_text(strip_peer_prefix(instruction))
+            == "Run the incident pipeline"
+        )
+
+    def test_fallback_title_keeps_an_ordinary_instruction(self) -> None:
+        assert strip_peer_prefix("Fix the flaky login test") == "Fix the flaky login test"
+        assert derive_title_from_text(strip_peer_prefix("go")) == "go"
+
+    def test_fallback_title_for_a_prefix_only_message_carries_no_id(self) -> None:
+        instruction = PEER_PREFIX_AGENT.format(session_id="sess-1", agent_id="alpha")
+        assert derive_title_from_text(strip_peer_prefix(instruction)) == "[attachment]"

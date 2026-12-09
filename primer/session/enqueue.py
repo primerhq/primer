@@ -1111,9 +1111,15 @@ async def _write_the_wake(
         # are the only conversational surface now, so the session list
         # needs the same readable titles the chat list had; a later
         # rename by the user must never be overwritten, hence the
-        # None check rather than a blanket restamp.
+        # None check rather than a blanket restamp. A peer message's
+        # prefix line (the sender's id) is dropped first, so an
+        # agent-started session is titled by its task, not the id.
+        # Lazy import: peer_messages reaches this module mid-import, so a
+        # top-level one would cycle.
+        from primer.session.peer_messages import strip_peer_prefix
+
         if instruction and row.name is None:
-            fields["name"] = derive_title_from_text(instruction)
+            fields["name"] = derive_title_from_text(strip_peer_prefix(instruction))
         now = datetime.now(timezone.utc)
         if row.status in _RESUMABLE:
             fields["status"] = SessionStatus.RUNNING
