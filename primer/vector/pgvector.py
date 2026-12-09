@@ -27,6 +27,7 @@ run non-blocking to readers and writers.
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
 import logging
 import re
@@ -121,6 +122,18 @@ def _sanitize_schema(name: str) -> str:
             f"schema {name!r} must match {_IDENT_RE.pattern}"
         )
     return name
+
+
+def _catalogue_lock_key(schema: str) -> int:
+    """A stable bigint for the per-schema advisory lock that serialises the
+    pool-open DDL: the identity of what is being created (the catalogue
+    namespace and the schema) folded into one signed 64-bit int, the shape
+    ``pg_advisory_xact_lock`` takes. Stable across processes and restarts,
+    so every store on a given schema takes the same lock."""
+    digest = hashlib.sha256(
+        f"primer.pgvector.catalogue:{schema}".encode()
+    ).digest()
+    return int.from_bytes(digest[:8], "big", signed=True)
 
 
 def _table_name_for_collection(collection_id: str) -> str:
@@ -280,31 +293,43 @@ class PgVectorStoreProvider(VectorStoreProvider):
             ) from exc
 
         async with self._pool.acquire() as conn:
-            await conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{self._schema}"')
-            for ext in self._required_extensions:
-                await conn.execute(f'CREATE EXTENSION IF NOT EXISTS "{ext}"')
-            # Re-register the vector codec on the pooled connection
-            # (the extension may not have existed when init ran).
-            await register_vector(conn)
-            await conn.execute(
-                f'CREATE TABLE IF NOT EXISTS "{self._schema}".primer_collections ('
-                'collection_id text PRIMARY KEY, '
-                'table_name text NOT NULL, '
-                'index_name text NOT NULL, '
-                'index_kind text NOT NULL, '
-                'dimensions integer NOT NULL, '
-                'distance text NOT NULL, '
-                "vector_type text NOT NULL DEFAULT 'vector', "
-                'created_at timestamptz NOT NULL DEFAULT now()'
-                ')'
-            )
-            # Idempotent migration for catalogues created before the
-            # halfvec feature: backfill the vector_type column.
-            await conn.execute(
-                f'ALTER TABLE "{self._schema}".primer_collections '
-                "ADD COLUMN IF NOT EXISTS vector_type text NOT NULL "
-                "DEFAULT 'vector'"
-            )
+            # One transaction under a per-schema advisory lock. CREATE ...
+            # IF NOT EXISTS is not concurrency-safe: two stores on the same
+            # database initialising at once (two background backfills, or
+            # two providers on one schema) would otherwise race in the
+            # catalogue and one dies with a duplicate pg_type entry for
+            # primer_collections. The lock serialises the DDL per schema
+            # and releases at commit.
+            async with conn.transaction():
+                await conn.execute(
+                    "SELECT pg_advisory_xact_lock($1)",
+                    _catalogue_lock_key(self._schema),
+                )
+                await conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{self._schema}"')
+                for ext in self._required_extensions:
+                    await conn.execute(f'CREATE EXTENSION IF NOT EXISTS "{ext}"')
+                # Re-register the vector codec on the pooled connection
+                # (the extension may not have existed when init ran).
+                await register_vector(conn)
+                await conn.execute(
+                    f'CREATE TABLE IF NOT EXISTS "{self._schema}".primer_collections ('
+                    'collection_id text PRIMARY KEY, '
+                    'table_name text NOT NULL, '
+                    'index_name text NOT NULL, '
+                    'index_kind text NOT NULL, '
+                    'dimensions integer NOT NULL, '
+                    'distance text NOT NULL, '
+                    "vector_type text NOT NULL DEFAULT 'vector', "
+                    'created_at timestamptz NOT NULL DEFAULT now()'
+                    ')'
+                )
+                # Idempotent migration for catalogues created before the
+                # halfvec feature: backfill the vector_type column.
+                await conn.execute(
+                    f'ALTER TABLE "{self._schema}".primer_collections '
+                    "ADD COLUMN IF NOT EXISTS vector_type text NOT NULL "
+                    "DEFAULT 'vector'"
+                )
 
         # The connections the pool opened before the extension existed could not register the codec: recycle them.
         expire = getattr(self._pool, "expire_connections", None)
