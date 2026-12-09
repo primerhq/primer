@@ -192,7 +192,8 @@ DOCS: dict[str, ToolDoc] = {
                 type="not-found",
                 meaning=(
                     "no such session on that workspace, or the target agent or "
-                    "graph does not exist or is not readable by you"
+                    "graph does not exist or is not readable by you, or the "
+                    "profile does not exist or you cannot use it"
                 ),
             ),
             ToolErrorDoc(type="forbidden", meaning="you hold below full access on the session's workspace"),
@@ -220,6 +221,17 @@ DOCS: dict[str, ToolDoc] = {
                     "body": {"kind": "agent", "agent_id": "agent-review"},
                 },
                 returns="the updated session row, running agent-review from its next turn",
+            ),
+            ToolExample(
+                args={
+                    "workspace_id": "ws-1",
+                    "session_id": "sess-3f9a1c8d2b7e",
+                    "body": {
+                        "kind": "agent", "agent_id": "agent-review",
+                        "profile_id": "prof-fast",
+                    },
+                },
+                returns="the updated session row, on the prof-fast model from its next turn",
             ),
             ToolExample(
                 args={

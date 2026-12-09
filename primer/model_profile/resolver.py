@@ -164,6 +164,26 @@ async def require_profile_use(storage_provider: StorageProvider, person: Person,
             raise ProfileUnusable(row.id)
 
 
+async def require_named_profile(
+    storage_provider: StorageProvider, person: Person, profile_id: str,
+) -> None:
+    """The session create/switch gate: ``profile_id`` must name a stored ModelProfile ``person`` may use.
+
+    An unreadable profile answers the same missing-row 404 as a missing one, so the answer never leaks that the row
+    exists. Mirrors the agent and graph checks (access-control P4 Task 4).
+    """
+    from primer.authz import ProfileUnusable
+
+    row = await storage_provider.get_storage(ModelProfile).get(profile_id)
+    if row is not None:
+        try:
+            await require_profile_use(storage_provider, person, row)
+        except ProfileUnusable:
+            row = None
+    if row is None:
+        raise NotFoundError(f"ModelProfile {profile_id!r} does not exist")
+
+
 async def resolve_llm(
     storage_provider: StorageProvider,
     provider_registry: "ProviderRegistry",
@@ -219,4 +239,4 @@ async def resolve_llm(
     return llm, resolved
 
 
-__all__ = ["ResolvedModel", "require_profile_use", "resolve_llm", "resolve_model"]
+__all__ = ["ResolvedModel", "require_named_profile", "require_profile_use", "resolve_llm", "resolve_model"]
