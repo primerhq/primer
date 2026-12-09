@@ -26,8 +26,10 @@ class IndexingJobs:
         self._locks: dict[str, asyncio.Lock] = {}
 
     def lock(self, collection_id: str) -> asyncio.Lock:
-        """This collection's enable lock: held from the running check through start, so a second
-        enable sees the first run before it drops a namespace or rewrites the row (review fold-in)."""
+        """This collection's lifecycle lock: enable holds it from the running check through start
+        (a second enable sees the first run before it drops a namespace or rewrites the row) and
+        disable from its cancel through its write (a mid-flight enable cannot start a backfill the
+        cancel misses) (review fold-in, round 3)."""
         return self._locks.setdefault(collection_id, asyncio.Lock())
 
     def start(self, collection_id: str, coro_factory: Callable[[], Coroutine]) -> bool:

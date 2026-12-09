@@ -260,3 +260,122 @@ async def test_overlapping_enables_with_different_configs_drop_only_once(sp):
     final = await sp.get_storage(Collection).get("kb")
     assert final.search is not None and final.search.embedder.model == "m1"
     await jobs.aclose()
+
+
+async def _gated_ssr(emb, store, drop_gate: asyncio.Event, at_drop: asyncio.Event):
+    """The registry/ssr pair with ``get_store`` stalling at ``drop_gate``:
+    the winner's namespace drop suspends INSIDE the enable lock, so the
+    loser's row read and lock wait happen against the pre-write row, and
+    ``at_drop`` fires once the winner is provably inside the lock."""
+    reg, ssr = _regs(emb, store)
+
+    async def _gated_get_store(pid):
+        at_drop.set()
+        await drop_gate.wait()
+        return store
+
+    ssr.get_store = _gated_get_store
+    return reg, ssr
+
+
+async def test_a_same_config_double_click_gives_one_backfill_and_two_200s(sp):
+    """Round 3: two same-config enables in flight before either's comparison
+    completes. The loser re-reads the row inside the lock and answers the
+    winner's current state (200); comparing the row it read BEFORE the lock
+    (pre-write, search None) would answer 409 on a double-click."""
+    await _docs(sp, "alpha")
+    store = _Store()
+    drop_gate = asyncio.Event()
+    at_drop = asyncio.Event()
+    emb_gate = asyncio.Event()
+    emb = _Emb(gate=emb_gate)
+    reg, ssr = await _gated_ssr(emb, store, drop_gate, at_drop)
+    row = await sp.get_storage(Collection).get("kb")
+    await _write_search(
+        sp, row,
+        _coll("m1", ssp="s2").search.model_copy(update={"state": "ready", "error": None}),
+    )
+    jobs = IndexingJobs()
+    cfg = _coll("m1").search
+    first = asyncio.ensure_future(enable_search(sp, reg, ssr, collection_id="kb", cfg=cfg, indexing_jobs=jobs))
+    await asyncio.wait_for(at_drop.wait(), timeout=5.0)
+    second = asyncio.ensure_future(enable_search(sp, reg, ssr, collection_id="kb", cfg=cfg, indexing_jobs=jobs))
+    await asyncio.sleep(0.05)  # the loser has read the pre-write row and waits on the lock
+    drop_gate.set()
+    results = await asyncio.gather(first, second, return_exceptions=True)
+    assert not any(isinstance(r, ConflictError) for r in results), "same-config overlap is not a conflict"
+    for r in results:
+        assert not isinstance(r, BaseException), r
+        assert r.search is not None and r.search.state == "indexing"
+    emb_gate.set()
+    status = await _wait_state(sp, ssr, "kb", "ready")
+    assert status.documents_indexed == 1
+    assert sorted(emb.embedded) == ["alpha"], "exactly one backfill ran"
+    await jobs.aclose()
+
+
+async def test_an_original_config_re_enable_during_a_different_config_run_conflicts(sp):
+    """Round 3: the collection carried cfg1; cfg2 is enabled and runs; a
+    re-enable with the ORIGINAL cfg1 lands while that run goes. The loser
+    compares the row inside the lock (cfg2) and answers the conflict; the
+    pre-lock read (cfg1) would wrongly answer 200."""
+    await _docs(sp, "alpha")
+    store = _Store()
+    drop_gate = asyncio.Event()
+    at_drop = asyncio.Event()
+    emb_gate = asyncio.Event()
+    emb = _Emb(gate=emb_gate)
+    reg, ssr = await _gated_ssr(emb, store, drop_gate, at_drop)
+    row = await sp.get_storage(Collection).get("kb")
+    await _write_search(
+        sp, row,
+        _coll("m1").search.model_copy(update={"state": "ready", "error": None}),
+    )
+    jobs = IndexingJobs()
+    first = asyncio.ensure_future(enable_search(sp, reg, ssr, collection_id="kb", cfg=_coll("m2").search, indexing_jobs=jobs))
+    await asyncio.wait_for(at_drop.wait(), timeout=5.0)
+    second = asyncio.ensure_future(enable_search(sp, reg, ssr, collection_id="kb", cfg=_coll("m1").search, indexing_jobs=jobs))
+    await asyncio.sleep(0.05)
+    drop_gate.set()
+    results = await asyncio.gather(first, second, return_exceptions=True)
+    assert not isinstance(results[0], BaseException), results[0]
+    assert isinstance(results[1], ConflictError), "re-enabling the original config during a different run is a conflict"
+    emb_gate.set()
+    status = await _wait_state(sp, ssr, "kb", "ready")
+    assert status.documents_indexed == 1
+    final = await sp.get_storage(Collection).get("kb")
+    assert final.search is not None and final.search.embedder.model == "m2"
+    await jobs.aclose()
+
+
+async def test_a_disable_landing_while_an_enable_holds_the_lock_ends_disabled(sp):
+    """Round 3: the disable takes the same lock around its cancel and its
+    write, so an enable mid-flight cannot start a backfill the disable's
+    cancel misses. The disable that lands while the winner holds the lock
+    ends disabled, with no backfill left running."""
+    await _docs(sp, "alpha")
+    store = _Store()
+    drop_gate = asyncio.Event()
+    at_drop = asyncio.Event()
+    emb_gate = asyncio.Event()
+    emb = _Emb(gate=emb_gate)
+    reg, ssr = await _gated_ssr(emb, store, drop_gate, at_drop)
+    row = await sp.get_storage(Collection).get("kb")
+    await _write_search(
+        sp, row,
+        _coll("m1", ssp="s2").search.model_copy(update={"state": "ready", "error": None}),
+    )
+    jobs = IndexingJobs()
+    winner = asyncio.ensure_future(enable_search(sp, reg, ssr, collection_id="kb", cfg=_coll("m1").search, indexing_jobs=jobs))
+    await asyncio.wait_for(at_drop.wait(), timeout=5.0)
+    disabled = asyncio.ensure_future(disable_search(sp, ssr, collection_id="kb", indexing_jobs=jobs))
+    await asyncio.sleep(0.05)  # the disable is in flight against the held lock
+    drop_gate.set()
+    await asyncio.gather(winner, disabled)
+    emb_gate.set()
+    await asyncio.sleep(0.1)
+    fresh = await sp.get_storage(Collection).get("kb")
+    assert fresh.search is None, "a backfill outlived the disable"
+    assert not jobs.running("kb"), "a backfill is still running after the disable"
+    assert emb.embedded == [], "the cancelled backfill never embedded"
+    await jobs.aclose()
