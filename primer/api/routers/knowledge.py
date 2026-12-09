@@ -289,6 +289,7 @@ async def _collection_on_pre_delete(existing: Collection, request: Request) -> N
         request.app.state.storage_provider,
         getattr(request.app.state, "semantic_search_registry", None),
         collection=existing,
+        indexing_jobs=getattr(request.app.state, "indexing_jobs", None),
     )
 
 

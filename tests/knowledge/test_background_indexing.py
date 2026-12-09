@@ -13,7 +13,7 @@ import time
 import pytest
 
 from primer.knowledge.indexing_jobs import IndexingJobs
-from primer.knowledge.lifecycle import _write_search, disable_search, enable_search, search_status
+from primer.knowledge.lifecycle import _write_search, disable_search, enable_search, purge_collection, search_status
 from primer.model.collection import Collection
 from primer.model.except_ import ConflictError
 from tests.knowledge.test_index_lifecycle import (
@@ -180,6 +180,30 @@ async def test_disable_during_a_backfill_ends_disabled(sp):
     await asyncio.sleep(0.1)
     fresh = await sp.get_storage(Collection).get("kb")
     assert fresh.search is None, "a settled write landed after the disable"
+
+
+async def test_delete_during_a_backfill_stops_the_run_before_dropping(sp):
+    """The collection delete takes the same per-collection lock, cancels the
+    backfill and awaits its terminal write BEFORE it drops the vectors, so a
+    delete that lands mid-run answers success and leaves nothing running: the
+    cancelled run never embeds, and its table-create no longer races the drop
+    into the 502 it did (the delete-during-backfill fix)."""
+    await _docs(sp, "alpha", "beta")
+    store = _Store()
+    gate = asyncio.Event()
+    emb = _Emb(gate=gate)
+    reg, ssr = _regs(emb, store)
+    jobs = IndexingJobs()
+    await enable_search(sp, reg, ssr, collection_id="kb", cfg=_coll("m1").search, indexing_jobs=jobs)
+    assert jobs.running("kb")
+    removed = await purge_collection(sp, ssr, collection=_coll(), indexing_jobs=jobs)
+    assert removed == 2
+    assert not jobs.running("kb"), "the backfill outlived the delete"
+    assert "kb" in store.dropped, "the namespace was not dropped"
+    gate.set()
+    await asyncio.sleep(0.1)
+    assert emb.embedded == [], "the cancelled backfill embedded after the delete"
+    await jobs.aclose()
 
 
 async def test_registry_is_single_flight_and_reports_running():

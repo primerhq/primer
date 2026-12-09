@@ -294,6 +294,7 @@ if TYPE_CHECKING:
     from primer.api.registries.workspace_registry import WorkspaceRegistry
     from primer.int.secret_provider import SecretProvider
     from primer.int.storage_provider import StorageProvider
+    from primer.knowledge.indexing_jobs import IndexingJobs
     from primer.toolset.oauth.service import ToolsetOAuthService
 
 
@@ -360,6 +361,7 @@ def build_system_toolset(
     storage_provider: "StorageProvider",
     provider_registry: "ProviderRegistry",
     semantic_search_registry: "SemanticSearchRegistry | None" = None,
+    indexing_jobs: "IndexingJobs | None" = None,
     workspace_registry: "WorkspaceRegistry | None" = None,
     toolset_id: str = SYSTEM_TOOLSET_ID,
     approval_resolver: "ApprovalResolver | None" = None,
@@ -881,8 +883,8 @@ def build_system_toolset(
     }
 
     # What REST does in the collection router's on_pre_delete (ticket 01a1131f "F"): the documents, their content rows and the vector
-    # namespace go before the row, through the same function. With no semantic-search registry in this toolset (search off) there is no
-    # vector side to drop.
+    # namespace go before the row, through the same function, which also stops an in-flight backfill under the per-collection lock before
+    # it drops. With no semantic-search registry in this toolset (search off) there is no vector side to drop.
     async def _collection_pre_delete(existing: Collection) -> Any:
         if existing.system:
             # Read-only through every path (REST's 403, the document tools' forbidden); it is regenerated from platform state, and the
@@ -890,7 +892,9 @@ def build_system_toolset(
             return _err(
                 f"collection {existing.id!r} is system-owned and read-only; it is regenerated from platform state", error_type="forbidden",
             )
-        await purge_collection(storage_provider, semantic_search_registry, collection=existing)
+        await purge_collection(
+            storage_provider, semantic_search_registry, collection=existing, indexing_jobs=indexing_jobs,
+        )
         return None
 
     async def _artifact_provider_pre_delete(existing: ArtifactStorageProvider) -> None:
