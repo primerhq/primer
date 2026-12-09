@@ -1416,6 +1416,153 @@ class TestCreateWorkspaceSession:
         assert json.loads(result.output)["type"] == "unavailable"
 
 
+async def _seed_model_profiles(sp):
+    """One profile every full user may use and one private one. The
+    provider behind them is deliberately absent: ``require_profile_use``
+    skips a provider it cannot fetch, so the profile's own access decides,
+    which is the axis under test."""
+    from primer.model.model_profile import ModelProfile
+
+    await sp.get_storage(ModelProfile).create(
+        ModelProfile(id="prof-pub", description="public profile",
+                     provider_id="prov-absent", model_name="m",
+                     context_length=1000, access=Access(public=True)),
+    )
+    await sp.get_storage(ModelProfile).create(
+        ModelProfile(id="prof-priv", description="private profile",
+                     provider_id="prov-absent", model_name="m",
+                     context_length=1000, access=Access()),
+    )
+
+
+async def _grant_workspace_full(sp, workspace_id, user_id):
+    """Give ``user_id`` full access to the workspace row so a non-admin
+    caller passes the create tool's workspace access guard (the ``seeded``
+    workspace is owned by the admin actor)."""
+    from primer.model.workspace import Workspace
+
+    row = await sp.get_storage(Workspace).get(workspace_id)
+    row.access.grants[user_id] = "full"
+    await sp.get_storage(Workspace).update(row)
+
+
+def _user_ctx():
+    """A non-admin full user: reads public rows, holds nothing on a
+    private profile (``level_of`` grants an admin everything, which would
+    make the unusable case pass)."""
+    from primer.model.principal import PrincipalRef
+    from primer.model.yield_ import ToolContext
+
+    return ToolContext(
+        tool_call_id="tc1", session_id=None, workspace_id="ws-stub",
+        initiated_by=PrincipalRef(
+            type="user", id="user-1", display="user", role="user",
+            source="local", user_id="user-1",
+        ),
+    )
+
+
+class TestCreateProfileGuard:
+    """The create tool checks ``binding.profile_id`` before it starts the
+    session, the same gate the REST create route runs: an unknown and an
+    unusable profile answer the same missing-row not-found, and nothing is
+    created."""
+
+    @pytest.fixture
+    def sp(self, fake_storage_provider):
+        return fake_storage_provider
+
+    @pytest.mark.asyncio
+    async def test_unknown_profile_is_not_found_and_no_session_created(
+        self, session_toolset, seeded, sp
+    ) -> None:
+        from primer.model.storage import FieldRef, OffsetPage, Op, Predicate, Value
+        from primer.model.workspace_session import WorkspaceSession
+
+        _seed_agent(sp)
+        await _seed_model_profiles(sp)
+        await _grant_workspace_full(sp, seeded, "user-1")
+
+        result = await session_toolset.call(
+            tool_name="create_workspace_session",
+            arguments={
+                "workspace_id": seeded,
+                "binding": {"kind": "agent", "agent_id": "code-reviewer",
+                            "profile_id": "prof-nope"},
+                "initial_instructions": "go",
+            },
+            ctx=_user_ctx(),
+        )
+        assert result.is_error is True
+        body = json.loads(result.output)
+        assert body["type"] == "not-found"
+        assert "prof-nope" in body["message"]
+        # Nothing was written: the refusal lands before the session starts.
+        page = await sp.get_storage(WorkspaceSession).find(
+            Predicate(left=FieldRef(name="workspace_id"), op=Op.EQ,
+                      right=Value(value=seeded)),
+            OffsetPage(offset=0, length=10),
+        )
+        assert page.items == []
+
+    @pytest.mark.asyncio
+    async def test_unusable_profile_is_the_same_not_found(
+        self, session_toolset, seeded, sp
+    ) -> None:
+        from primer.model.storage import FieldRef, OffsetPage, Op, Predicate, Value
+        from primer.model.workspace_session import WorkspaceSession
+
+        _seed_agent(sp)
+        await _seed_model_profiles(sp)
+        await _grant_workspace_full(sp, seeded, "user-1")
+
+        result = await session_toolset.call(
+            tool_name="create_workspace_session",
+            arguments={
+                "workspace_id": seeded,
+                "binding": {"kind": "agent", "agent_id": "code-reviewer",
+                            "profile_id": "prof-priv"},
+                "initial_instructions": "go",
+            },
+            ctx=_user_ctx(),
+        )
+        assert result.is_error is True
+        body = json.loads(result.output)
+        assert body["type"] == "not-found"
+        # The same missing-row text as an unknown profile: existence is never
+        # leaked by a different message.
+        assert "does not exist" in body["message"]
+        page = await sp.get_storage(WorkspaceSession).find(
+            Predicate(left=FieldRef(name="workspace_id"), op=Op.EQ,
+                      right=Value(value=seeded)),
+            OffsetPage(offset=0, length=10),
+        )
+        assert page.items == []
+
+    @pytest.mark.asyncio
+    async def test_usable_profile_starts_the_session(
+        self, session_toolset, seeded, sp
+    ) -> None:
+        _seed_agent(sp)
+        await _seed_model_profiles(sp)
+        await _grant_workspace_full(sp, seeded, "user-1")
+
+        result = await session_toolset.call(
+            tool_name="create_workspace_session",
+            arguments={
+                "workspace_id": seeded,
+                "binding": {"kind": "agent", "agent_id": "code-reviewer",
+                            "profile_id": "prof-pub"},
+                "initial_instructions": "go",
+                "auto_start": True,
+            },
+            ctx=_user_ctx(),
+        )
+        assert not result.is_error, result.output
+        body = json.loads(result.output)
+        assert body["binding"]["profile_id"] == "prof-pub"
+
+
 # ===========================================================================
 # cancel_workspace_session tool
 # ===========================================================================

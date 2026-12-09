@@ -80,10 +80,13 @@ def test_the_session_header_shows_the_effective_model_and_marks_an_override():
     assert "data-override=" in SRC
     # The label resolves through the helper that survives a deleted profile.
     assert "NV_profileName(" in SRC
-    # Graph sessions carry no single model: the indicator is agent-only.
+    # Graph sessions carry no single model: the indicator renders only for an
+    # agent session that resolved a model name, so that rendered guard - not a
+    # stray isGraph reference - is what keeps it off a graph. Pin the actual
+    # condition so deleting it fails here.
     header = SRC[SRC.index("function NV_SessionHeader("):]
     header = header[: header.index("\nfunction ")]
-    assert "isGraph" in header
+    assert "isAgentSession && modelName" in header
 
 
 def test_the_change_model_row_is_hidden_for_graphs_and_gated_like_the_chip():

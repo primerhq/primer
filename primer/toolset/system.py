@@ -1658,6 +1658,19 @@ def build_system_toolset(
                 return _err(f"agent {args.agent_id!r} does not exist",
                             error_type="not-found")
 
+        # The profile the switch would apply is checked here too, before the
+        # request is stored: a queued switch to a profile the person cannot
+        # use would fail at the checkpoint, long after the agent that asked
+        # for it could react. The REST switch route runs this same gate, and
+        # an unknown and an unusable profile answer the same missing-row
+        # not-found, so existence is never leaked.
+        if args.profile_id is not None:
+            from primer.model_profile.resolver import require_named_profile
+            try:
+                await require_named_profile(storage_provider, switcher, args.profile_id)
+            except NotFoundError as exc:
+                return _err_from_primer(exc, error_type="not-found")
+
         sessions = storage_provider.get_storage(WorkspaceSession)
         # As the REST twin (AG-M13): the queued switch ALONE, under the lifecycle lock, fenced on the turn_status and last_seq
         # read inside it. A whole-row write from this mid-turn read erased a Stop, a Cancel or a seq a steer reserved in between.

@@ -2065,6 +2065,22 @@ def build_workspaces_toolset(
         refusal = await _access_guard(ctx, args.workspace_id, AccessLevel.FULL)
         if refusal is not None:
             return refusal
+        # The profile the session would run on is checked here too, before
+        # anything is written: a session started on a profile the person
+        # cannot use would fail at its first turn, long after the agent that
+        # asked for it could react. The REST create route runs this same
+        # gate, and an unknown and an unusable profile answer the same
+        # missing-row not-found, so existence is never leaked.
+        profile_id = getattr(args.binding, "profile_id", None)
+        if profile_id is not None:
+            from primer.model_profile.resolver import require_named_profile
+
+            try:
+                await require_named_profile(
+                    storage_provider, person_for_tool(ctx), profile_id,
+                )
+            except NotFoundError as exc:
+                return _err_from_primer(exc, error_type="not-found")
         from primer.model.principal import PrincipalRef
         from primer.workspace.session_factory import (
             SessionFactoryDeps,

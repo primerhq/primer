@@ -9,12 +9,15 @@ resume-coordinator branch and no park.
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 
 import pytest
 
 from primer.model.access import Access
 from primer.model.agent import Agent, AgentModel
+from primer.model.model_profile import ModelProfile
+from primer.model.principal import PrincipalRef
 from primer.model.workspace_session import (
     AgentSessionBinding,
     SessionStatus,
@@ -182,3 +185,88 @@ class TestSwitchToAgentAlias:
         result = await handler({"agent_id": "nope", "prompt": "go"}, ctx=ctx)
         assert result.is_error is True
         assert "does not exist" in result.output
+
+
+async def _seed_profiles(sp):
+    """One profile every full user may use and one private one. The
+    provider behind them is deliberately absent: ``require_profile_use``
+    skips a provider it cannot fetch, so the profile's own access is what
+    decides, which is exactly the axis under test."""
+    await sp.get_storage(ModelProfile).create(
+        ModelProfile(id="prof-pub", description="public profile",
+                     provider_id="prov-absent", model_name="m",
+                     context_length=1000, access=Access(public=True)),
+    )
+    await sp.get_storage(ModelProfile).create(
+        ModelProfile(id="prof-priv", description="private profile",
+                     provider_id="prov-absent", model_name="m",
+                     context_length=1000, access=Access()),
+    )
+
+
+def _user_ctx(session_id="sess-1"):
+    """A non-admin full user: reads public rows, holds nothing on a
+    private profile (``level_of`` grants an admin everything, which would
+    make the unusable case pass)."""
+    return ToolContext(
+        tool_call_id="tc1", session_id=session_id, workspace_id="w1",
+        initiated_by=PrincipalRef(
+            type="user", id="user-1", display="user", role="user",
+            source="local", user_id="user-1",
+        ),
+    )
+
+
+class TestProfileGuard:
+    """The queued profile is checked before the switch is written, the same
+    gate the REST switch route runs: an unknown and an unusable profile
+    answer the same missing-row not-found, and nothing is queued."""
+
+    async def test_unknown_profile_is_not_found_and_nothing_queued(
+        self, toolset, sp,
+    ):
+        await _seed(sp)
+        await _seed_profiles(sp)
+        _, handler = _handler(toolset)
+
+        result = await handler(
+            {"kind": "agent", "agent_id": "agent-b", "profile_id": "prof-nope"},
+            ctx=_user_ctx(),
+        )
+        assert result.is_error is True
+        body = json.loads(result.output)
+        assert body["type"] == "not-found"
+        assert "prof-nope" in body["message"]
+        row = await sp.get_storage(WorkspaceSession).get("sess-1")
+        assert row.pending_binding_switch is None
+
+    async def test_unusable_profile_is_the_same_not_found(self, toolset, sp):
+        await _seed(sp)
+        await _seed_profiles(sp)
+        _, handler = _handler(toolset)
+
+        result = await handler(
+            {"kind": "agent", "agent_id": "agent-b", "profile_id": "prof-priv"},
+            ctx=_user_ctx(),
+        )
+        assert result.is_error is True
+        body = json.loads(result.output)
+        assert body["type"] == "not-found"
+        # The same missing-row text as an unknown profile: existence is never
+        # leaked by a different message.
+        assert "does not exist" in body["message"]
+        row = await sp.get_storage(WorkspaceSession).get("sess-1")
+        assert row.pending_binding_switch is None
+
+    async def test_usable_profile_queues(self, toolset, sp):
+        await _seed(sp)
+        await _seed_profiles(sp)
+        _, handler = _handler(toolset)
+
+        result = await handler(
+            {"kind": "agent", "agent_id": "agent-b", "profile_id": "prof-pub"},
+            ctx=_user_ctx(),
+        )
+        assert result.is_error is False, result.output
+        row = await sp.get_storage(WorkspaceSession).get("sess-1")
+        assert row.pending_binding_switch["profile_id"] == "prof-pub"
