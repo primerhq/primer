@@ -47,7 +47,7 @@ def stage_items(name):
         "reject_enable": {"rejected": True, "tool_name": "enable_collection_search"},
         "peer_enable": {"status": 403, "detail": "owner access required"},
         "reader_import": {"status": 403, "detail": "full access required"},
-        "enable": {"search": {"state": "ready", "error": None, "embedder": {"provider_id": "emb", "model": "w7-embedding"}, "vector_store_provider_id": "ssp"}},
+        "enable": {"search": {"state": "ready", "error": None, "embedder": {"provider_id": "emb", "model": "w7-embedding"}, "vector_store_provider_id": "ssp", "cross_encoder": None, "chunking": {"max_chars": 1500, "overlap": 200}}},
         "import": {"created": ["guides", "guides/oncall", "policies", "policies/handbook"], "skipped": [], "overwritten": [], "rejected": []},
         "disable": None,
     }

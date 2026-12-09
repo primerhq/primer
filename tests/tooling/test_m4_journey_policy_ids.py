@@ -50,6 +50,9 @@ async def test_m4_preparation_requires_a_successful_semantic_query_before_bootst
                 "vector_store_provider_id": "lance",
             }
             return httpx.Response(200, json={"search": {"state": "ready"}})
+        if request.method == "GET":
+            # The preparation polls the search status until the background run settles.
+            return httpx.Response(200, json={"state": "ready"})
         assert json.loads(request.content)["query"].strip()
         return httpx.Response(embed_status, json={"hits": []} if embed_status == 200 else {"detail": "embedder unavailable"})
 
@@ -59,7 +62,7 @@ async def test_m4_preparation_requires_a_successful_semantic_query_before_bootst
         else:
             with pytest.raises(AssertionError, match="embedder unavailable"):
                 await m4_journey._prepare_reserved_embedder(client, path)
-    assert calls == [("PUT", f"{path}/search"), ("POST", f"{path}/search")]
+    assert calls == [("PUT", f"{path}/search"), ("GET", f"{path}/search"), ("POST", f"{path}/search")]
 
 
 def test_m4_journey_never_awaits_the_sync_call_output_helper() -> None:
