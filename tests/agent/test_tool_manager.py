@@ -762,11 +762,11 @@ class TestUnknownToolSuggestion:
             await mgr.execute(ToolCallPart(id="c", name="system__inform_user", arguments={}))
         message = str(exc.value)
         # The existing text stays the message's start so callers and tests
-        # that match it still pass.
-        assert message.startswith(
+        # that match it still pass, and the hint joins on the semicolon.
+        assert message == (
             "unknown tool 'system__inform_user'; not registered with any toolset or workspace"
+            "; did you mean 'misc__inform_user'?"
         )
-        assert message.endswith("; did you mean 'misc__inform_user'?")
         assert misc.calls == []
 
     @pytest.mark.asyncio
@@ -805,6 +805,70 @@ class TestUnknownToolSuggestion:
         )
 
     @pytest.mark.asyncio
+    async def test_a_tool_outside_the_agents_tools_list_is_never_suggested(self) -> None:
+        # a__bar sits in the routing table but not in the agent's tools
+        # list (the dispatch gate refuses it after the raise): the hint
+        # must not name it, by bare-name match or by difflib.
+        a = _FakeToolsetProvider(
+            toolset_id="a", tools=[_tool("foo", toolset_id="a"), _tool("bar", toolset_id="a")],
+        )
+        mgr = ToolExecutionManager(
+            toolset_providers={"a": a}, tools=["a__foo"],
+            initiated_by=PrincipalRef.system(),
+        )  # type: ignore[arg-type]
+        await mgr.list_tools()
+        with pytest.raises(UnsupportedContentError) as exc:
+            await mgr.execute(ToolCallPart(id="c", name="z__bar", arguments={}))
+        assert "did you mean" not in str(exc.value)
+        with pytest.raises(UnsupportedContentError) as exc:
+            await mgr.execute(ToolCallPart(id="c2", name="a__ba", arguments={}))
+        assert "did you mean" not in str(exc.value)
+        assert a.calls == []
+        # The registered sibling stays a candidate.
+        with pytest.raises(UnsupportedContentError) as exc:
+            await mgr.execute(ToolCallPart(id="c3", name="z__foo", arguments={}))
+        assert str(exc.value).endswith("; did you mean 'a__foo'?")
+
+    @pytest.mark.asyncio
+    async def test_a_tool_the_run_role_cannot_reach_is_never_suggested(self) -> None:
+        # An admin-only tool on a user-role run: the dispatch role floor
+        # would deny it, so the hint must not name it; the user-floor
+        # sibling does.
+        a = _FakeToolsetProvider(
+            toolset_id="a",
+            tools=[_tool("inform_user", toolset_id="a"), _tool("secret", toolset_id="a")],
+            roles={"inform_user": "user", "secret": "admin"},
+        )
+        mgr = ToolExecutionManager(
+            toolset_providers={"a": a},
+            initiated_by=PrincipalRef(type="user", id="u1", display="u1", role="user", source="local"),
+        )  # type: ignore[arg-type]
+        await mgr.list_tools()
+        with pytest.raises(UnsupportedContentError) as exc:
+            await mgr.execute(ToolCallPart(id="c", name="z__secret", arguments={}))
+        assert "did you mean" not in str(exc.value)
+        assert a.calls == []
+        with pytest.raises(UnsupportedContentError) as exc:
+            await mgr.execute(ToolCallPart(id="c2", name="z__inform_user", arguments={}))
+        assert str(exc.value).endswith("; did you mean 'a__inform_user'?")
+
+    @pytest.mark.asyncio
+    async def test_a_routing_key_without_the_separator_is_skipped_not_crashed(self) -> None:
+        # A table key without the scope separator carries no bare name: the
+        # hint skips it (an IndexError here would turn the error path into a
+        # crash) and the real sibling is still named.
+        misc = _FakeToolsetProvider(toolset_id="misc", tools=[_tool("inform_user", toolset_id="misc")])
+        mgr = ToolExecutionManager(toolset_providers={"misc": misc}, initiated_by=PrincipalRef.system())  # type: ignore[arg-type]
+        await mgr.list_tools()
+        mgr._tool_to_toolset["inform_user"] = ("misc", "inform_user")
+        with pytest.raises(UnsupportedContentError) as exc:
+            await mgr.execute(ToolCallPart(id="c", name="system__inform_user", arguments={}))
+        assert str(exc.value) == (
+            "unknown tool 'system__inform_user'; not registered with any toolset or workspace"
+            "; did you mean 'misc__inform_user'?"
+        )
+
+    @pytest.mark.asyncio
     async def test_an_unknown_tool_close_to_a_surface_tool_is_suggested_once(self) -> None:
         misc = _FakeToolsetProvider(toolset_id="misc", tools=[_tool("inform_user", toolset_id="misc")])
         mgr = ToolExecutionManager(toolset_providers={"misc": misc}, initiated_by=PrincipalRef.system())  # type: ignore[arg-type]
@@ -814,6 +878,8 @@ class TestUnknownToolSuggestion:
         message = str(exc.value)
         # No bare-name match (inform_usr is not on the surface): the close
         # full-name match carries the hint, at most once, and is not dispatched.
-        assert message.count("did you mean") == 1
-        assert message.endswith("; did you mean 'misc__inform_user'?")
+        assert message == (
+            "unknown tool 'misc__inform_usr'; not registered with any toolset or workspace"
+            "; did you mean 'misc__inform_user'?"
+        )
         assert misc.calls == []
