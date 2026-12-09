@@ -9,6 +9,7 @@ from fastapi import Request
 
 from primer.api.deps import get_claim_engine, get_storage_provider, get_workspace_registry
 from primer.bootstrap.prime import ensure_user_default_workspace
+from primer.model.except_ import AgentNotSeededError
 from primer.model.user import User
 
 logger = logging.getLogger(__name__)
@@ -24,6 +25,8 @@ async def ensure_default_for_request(request: Request, user: User, *, fast: bool
     Never raises: a sign-in must not fail because a workspace backend is down or the install is not set up yet (no default template,
     no primer agent); the next sign-in or ``/auth/status`` tries again. ``fast`` returns a recorded id without touching storage
     again, for the status probe that runs on every page load; after a failure the probe waits 60 s before retrying (a sign-in always retries).
+    The unseeded primer agent of a fresh install is an expected state, not a failure: the call answers with one info line and no
+    backoff, and the first probe after the seeding creates the workspace and its main session.
     """
     if user.role not in ("user", "admin") or user.disabled:
         return None
@@ -46,6 +49,12 @@ async def ensure_default_for_request(request: Request, user: User, *, fast: bool
                 scheduler=getattr(request.app.state, "scheduler", None), workspace_registry=registry,
             ),
         )
+    except AgentNotSeededError:
+        logger.info(
+            "the primer agent is not seeded yet; the default workspace of user %s is created at a later sign-in or probe",
+            user.id,
+        )
+        return user.default_workspace_id
     except Exception:  # noqa: BLE001
         logger.exception("could not ensure the default workspace of user %s", user.id)
         _FAILED_UNTIL[user.id] = time.monotonic() + _BACKOFF_S

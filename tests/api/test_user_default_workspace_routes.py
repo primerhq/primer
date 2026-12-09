@@ -71,6 +71,62 @@ async def test_password_login_creates_the_default_and_status_exposes_it(app, stu
     assert flagged == ["ws-user-ada"]
 
 
+async def test_status_probe_before_the_agent_is_seeded_defers_quietly_and_recovers_after_seeding(app, monkeypatch, caplog):
+    """The unseeded primer agent is an expected state on a fresh install: the probe answers None with one INFO line
+    (no ERROR, no traceback, no 60 s backoff), and the first probe after seeding ensures the workspace and its
+    main session without waiting."""
+    import logging
+
+    from primer.api import user_default
+    from primer.bootstrap.defaults import (
+        RESERVED_LOCAL_WORKSPACE_TEMPLATE,
+        RESERVED_PRIMER_AGENT,
+        RESERVED_WORKSPACE_TEMPLATES,
+    )
+    from primer.model.agent import Agent, AgentModel
+    from primer.model.storage import OffsetPage
+    from primer.model.workspace import Workspace, WorkspaceTemplate
+    from primer.model.workspace_session import WorkspaceSession
+
+    sp = app.state.storage_provider
+    if await sp.get_storage(WorkspaceTemplate).get(RESERVED_LOCAL_WORKSPACE_TEMPLATE) is None:
+        await sp.get_storage(WorkspaceTemplate).create(
+            WorkspaceTemplate(**RESERVED_WORKSPACE_TEMPLATES[RESERVED_LOCAL_WORKSPACE_TEMPLATE])
+        )
+    calls: list[str] = []
+
+    async def materialise(*, template, overrides=None, workspace_id=None, person=None):
+        calls.append(workspace_id)
+        return _Live(workspace_id)
+
+    monkeypatch.setattr(app.state.workspace_registry, "materialise", materialise)
+    user_default._FAILED_UNTIL.clear()
+    # the app fixture seeded the roster (a model profile exists); a fresh install has not, so remove the agent
+    await sp.get_storage(Agent).delete(RESERVED_PRIMER_AGENT)
+    c, pw = await _user_client(app, "user-ada", "user")
+    async with c:
+        with caplog.at_level(logging.INFO):
+            assert (await c.post("/v1/auth/login", json={"username": "user-ada", "password": pw})).status_code == 200
+            status = (await c.get("/v1/auth/status")).json()
+            assert status["default_workspace_id"] is None
+            assert calls == []
+            assert await sp.get_storage(Workspace).get("ws-user-ada") is None
+            assert not user_default._FAILED_UNTIL
+            assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+            assert any(r.levelno == logging.INFO and "not seeded" in r.getMessage() for r in caplog.records)
+            # the setup wizard's completion step seeds the roster; the next probe builds everything
+            await sp.get_storage(Agent).create(
+                Agent(id=RESERVED_PRIMER_AGENT, description="op", model=AgentModel(profile_id="p--m"), tools=[], system_prompt=[])
+            )
+            status = (await c.get("/v1/auth/status")).json()
+    assert status["default_workspace_id"] == "ws-user-ada"
+    assert calls == ["ws-user-ada"]
+    page = await sp.get_storage(WorkspaceSession).list(OffsetPage(offset=0, length=50))
+    mains = [s for s in page.items if s.workspace_id == "ws-user-ada"]
+    assert len(mains) == 1 and mains[0].binding.agent_id == RESERVED_PRIMER_AGENT
+    user_default._FAILED_UNTIL.clear()
+
+
 async def test_a_restricted_user_has_none_until_promoted_and_status_creates_it(app, stub_materialise):
     sp = app.state.storage_provider
     c, pw = await _user_client(app, "user-rex", "restricted")
@@ -94,7 +150,9 @@ async def test_a_users_default_workspace_cannot_be_deleted(app, stub_materialise
     assert await app.state.storage_provider.get_storage(Workspace).get("ws-user-ada") is not None
 
 
-async def test_a_failing_ensure_is_not_retried_by_status_within_the_backoff(app, stub_materialise, monkeypatch):
+async def test_a_failing_ensure_is_not_retried_by_status_within_the_backoff(app, stub_materialise, monkeypatch, caplog):
+    import logging
+
     from primer.api import user_default
 
     calls = []
@@ -107,8 +165,11 @@ async def test_a_failing_ensure_is_not_retried_by_status_within_the_backoff(app,
     user_default._FAILED_UNTIL.clear()
     c, pw = await _user_client(app, "user-ada", "user")
     async with c:
-        await c.post("/v1/auth/login", json={"username": "user-ada", "password": pw})  # a sign-in always tries
+        with caplog.at_level(logging.ERROR):
+            await c.post("/v1/auth/login", json={"username": "user-ada", "password": pw})  # a sign-in always tries
         assert len(calls) == 1
+        # a genuine failure still logs at ERROR (with its traceback) and keeps the backoff
+        assert [r for r in caplog.records if r.levelno >= logging.ERROR]
         for _ in range(2):
             assert (await c.get("/v1/auth/status")).json()["default_workspace_id"] is None
         assert len(calls) == 1  # status inside the 60 s window did not retry

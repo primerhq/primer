@@ -55,7 +55,7 @@ from primer.bootstrap.defaults import (
     PRIME_WORKSPACE_NAME,
     RESERVED_PRIMER_AGENT,
 )
-from primer.model.except_ import NotFoundError, PrimerError, WorkspaceUnreachableError
+from primer.model.except_ import AgentNotSeededError, NotFoundError, PrimerError, WorkspaceUnreachableError
 from primer.model.user import User
 from primer.model.workspace import Workspace
 from primer.storage import raw_generation
@@ -208,7 +208,7 @@ async def ensure_user_default_workspace(
     *,
     template_id: str | None = None,
     session_deps: "SessionFactoryDeps | None" = None,
-) -> str:
+) -> str | None:
     """The user's private default workspace id, created (with the primer session on it) when they have none (access-control spec 6.7).
 
     Only a full user (role ``user`` or ``admin``, not disabled) has one: any other raises ``ValueError``, so a restricted user
@@ -219,13 +219,24 @@ async def ensure_user_default_workspace(
 
     Idempotent, and one workspace under concurrent sign-ins: the id is fixed, the work runs under a per-user lock, and a lost create race
     (another process) reads as success. Returns the id; the primer session is ensured on every call.
+
+    Returns ``None``, creating nothing, while the reserved primer agent is not seeded yet: a fresh install defers agent seeding until the
+    setup wizard adds a model profile, and the workspace's main entry point is the caller's primer session, so a workspace made before the
+    agent would sit without it. The next sign-in or probe after the seeding tries again and creates both.
     """
     from primer.access.person import Person
     from primer.auth.user_writes import write_user_fields
+    from primer.model.agent import Agent
     from primer.model.principal import PrincipalRef
 
     if user.role not in ("user", "admin") or user.disabled:
         raise ValueError(f"user {user.id!r} is not a full user and has no default workspace")
+    if await storage_provider.get_storage(Agent).get(RESERVED_PRIMER_AGENT) is None:
+        logger.info(
+            "prime: the primer agent is not seeded yet; the default workspace of user %s is created at a later sign-in or probe",
+            user.id,
+        )
+        return None
     users = storage_provider.get_storage(User)
     async with _USER_DEFAULT_LOCKS.setdefault(user.id, asyncio.Lock()):
         stored = await users.get(user.id)
@@ -342,7 +353,9 @@ async def ensure_main_primer_session(
 ) -> tuple["WorkspaceSession", bool]:
     """The caller's own main primer session on the workspace, created as the caller when they have none.
 
-    Returns ``(row, created)``; ``created`` is True only when THIS call made the row.
+    Returns ``(row, created)``; ``created`` is True only when THIS call made the row. Raises
+    :class:`AgentNotSeededError` (a :class:`NotFoundError`, so the REST surface answers 404) while the reserved
+    primer agent is not seeded yet.
 
     * **The lookup is the caller's own.** The caller's open (status not ``ended``) sessions on the workspace bound to
       the ``primer`` agent; when more than one is open, the most recently active wins, so a person lands in the
@@ -407,7 +420,7 @@ async def ensure_main_primer_session(
         return newest, False
 
     if await storage_provider.get_storage(Agent).get(RESERVED_PRIMER_AGENT) is None:
-        raise NotFoundError(f"Agent {RESERVED_PRIMER_AGENT!r} does not exist")
+        raise AgentNotSeededError(f"Agent {RESERVED_PRIMER_AGENT!r} does not exist")
 
     deps = session_deps or SessionFactoryDeps(
         storage_provider=storage_provider, claim_engine=None, scheduler=None, workspace_registry=None,
