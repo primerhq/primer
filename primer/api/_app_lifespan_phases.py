@@ -54,7 +54,7 @@ async def run_first_boot_bootstrap(
             workspace_template_storage=storage_provider.get_storage(
                 WorkspaceTemplate
             ),
-            root_dir=Path("~/.primer").expanduser(),
+            root_dir=Path(config.home_dir).expanduser(),
             db_config=config.db,
             legacy_vector_store=config.legacy_vector_store,
         )

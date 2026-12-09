@@ -60,6 +60,11 @@ fi
 
 # Optional container-env knobs, injected via a compose override file rather
 # than editing docker-compose.yml (which must keep production defaults).
+# - PRIMER_HOME_DIR is always set: the container's file root (workspace
+#   files, vector data) is pinned under tests/.e2e (git-ignored), the same
+#   place bringup.sh points the host server at, so a ui-loop run never
+#   leaves files anywhere the owner's machine sees. The directory is
+#   bind-mounted into the container at the same path.
 # - PRIMER_E2E_AUTH_DISABLED=1 mirrors the opt-in knob in scripts/e2e/
 #   bringup.sh: some suites (tests/ui_e2e) seed fixtures over plain httpx
 #   with no login and 401 when auth is on.
@@ -67,7 +72,8 @@ fi
 #   flag into the container (bringup.sh's host-process server inherits it
 #   from the caller's environment; the container needs this passthrough).
 COMPOSE_UP=(up -d)
-OVERRIDE_ENV=""
+mkdir -p "$ROOT/tests/.e2e/home"
+OVERRIDE_ENV=$'      PRIMER_HOME_DIR: /app/tests/.e2e/home\n'
 if [[ "${PRIMER_E2E_AUTH_DISABLED:-0}" == "1" ]]; then
     OVERRIDE_ENV+=$'      PRIMER_AUTH__ENABLED: "false"\n'
     echo "[ui-bringup] auth disabled (PRIMER_E2E_AUTH_DISABLED=1)" >&2
@@ -76,12 +82,10 @@ if [[ "${PRIMER_ENABLE_TEST_ENDPOINTS:-0}" == "1" ]]; then
     OVERRIDE_ENV+=$'      PRIMER_ENABLE_TEST_ENDPOINTS: "1"\n'
     echo "[ui-bringup] test endpoints enabled (PRIMER_ENABLE_TEST_ENDPOINTS=1)" >&2
 fi
-if [[ -n "$OVERRIDE_ENV" ]]; then
-    ENV_OVERRIDE="$(mktemp)"
-    trap 'rm -f "$ENV_OVERRIDE"' EXIT
-    printf 'services:\n  primer:\n    environment:\n%s' "$OVERRIDE_ENV" > "$ENV_OVERRIDE"
-    COMPOSE_UP=(-f docker-compose.yml -f "$ENV_OVERRIDE" up -d)
-fi
+ENV_OVERRIDE="$(mktemp)"
+trap 'rm -f "$ENV_OVERRIDE"' EXIT
+printf 'services:\n  primer:\n    environment:\n%s    volumes:\n      - ./tests/.e2e/home:/app/tests/.e2e/home\n' "$OVERRIDE_ENV" > "$ENV_OVERRIDE"
+COMPOSE_UP=(-f docker-compose.yml -f "$ENV_OVERRIDE" up -d)
 
 echo "[ui-bringup] ensuring primer-app + postgres are up..." >&2
 "${COMPOSE[@]}" "${COMPOSE_UP[@]}" >&2
