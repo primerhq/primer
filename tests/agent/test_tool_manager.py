@@ -883,3 +883,54 @@ class TestUnknownToolSuggestion:
             "; did you mean 'misc__inform_user'?"
         )
         assert misc.calls == []
+
+    @pytest.mark.asyncio
+    async def test_a_provider_without_a_role_floor_keeps_the_plain_error(self) -> None:
+        # A structural provider that predates required_role (as in the
+        # chat-suppression fakes): the hint skips its tools - fail closed,
+        # never suggest a tool whose role cannot be read - and the unknown-
+        # tool error stays the original text instead of becoming an
+        # AttributeError.
+        class _NoRoleProvider:
+            def __init__(self, *, toolset_id: str, tools: list[Tool]) -> None:
+                self._toolset_id = toolset_id
+                self._tools = tools
+
+            async def list_tools(
+                self, *, principal: str | None = None
+            ) -> AsyncIterator[Tool]:
+                for t in self._tools:
+                    yield t
+
+            async def call(self, *, tool_name: str, arguments: dict[str, Any],
+                           principal: str | None = None, ctx=None) -> ToolCallResult:
+                return ToolCallResult(output="{}", is_error=False)
+
+        provider = _NoRoleProvider(toolset_id="misc", tools=[_tool("inform_user", toolset_id="misc")])
+        mgr = ToolExecutionManager(toolset_providers={"misc": provider}, initiated_by=PrincipalRef.system())  # type: ignore[arg-type]
+        await mgr.list_tools()
+        with pytest.raises(UnsupportedContentError) as exc:
+            await mgr.execute(ToolCallPart(id="c", name="system__inform_user", arguments={}))
+        assert str(exc.value) == (
+            "unknown tool 'system__inform_user'; not registered with any toolset or workspace"
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_hint_failure_keeps_the_plain_error(self) -> None:
+        # The hint decorates the error: whatever raises inside its computation
+        # (here the role floor) fails closed to no hint and the original
+        # UnsupportedContentError is raised unchanged.
+        a = _FakeToolsetProvider(toolset_id="a", tools=[_tool("inform_user", toolset_id="a")])
+
+        def _boom(bare: str) -> str:
+            raise RuntimeError("the floor blew up")
+
+        a.required_role = _boom  # type: ignore[method-assign]
+        mgr = ToolExecutionManager(toolset_providers={"a": a}, initiated_by=PrincipalRef.system())  # type: ignore[arg-type]
+        await mgr.list_tools()
+        with pytest.raises(UnsupportedContentError) as exc:
+            await mgr.execute(ToolCallPart(id="c", name="z__inform_user", arguments={}))
+        assert str(exc.value) == (
+            "unknown tool 'z__inform_user'; not registered with any toolset or workspace"
+        )
+        assert a.calls == []
