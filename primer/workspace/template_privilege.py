@@ -8,6 +8,8 @@ Templates are user-tier, but a few fields reach the host or the cluster, or read
 * Kubernetes ``service_account_name`` (the account's token and permissions reach the workspace pod) and ``tolerations``
   (the pod may run on nodes the cluster keeps for its own workloads), added with the platform revamp of 2026-10 (design
   14.2);
+* the local ``privileged`` flag (spec 2026-12-09-sandboxed-workspace-exec, 5.3): a template that holds it runs its exec,
+  init and terminal commands unwrapped, off the platform sandbox, which is a host privilege;
 * a Kubernetes ``gpu.resource_name`` other than the default ``nvidia.com/gpu`` (lead ruling 15 of plan 08, from the review of
   #782). The name is an extended resource of the cluster's device plugins, so a user who could write any ``<domain>/<name>``
   could ask for a KVM or FUSE device (``devices.kubevirt.io/kvm``, ``squat.ai/fuse``) instead of a GPU. The user-tier GPU is
@@ -43,6 +45,7 @@ from primer.model.workspace import (
     ContainerTemplateConfig,
     FileMount,
     KubernetesTemplateConfig,
+    LocalTemplateConfig,
     WorkspaceTemplate,
     WorkspaceTemplateOverrides,
 )
@@ -69,7 +72,7 @@ def _secret_sources(files: list[FileMount]) -> list[tuple[str, str, str | None]]
 
 def _gated_values(template: WorkspaceTemplate | None) -> dict[str, Any]:
     """The admin-only fields of ``template``, each normalised so an absent or empty value compares equal to ``None``."""
-    out: dict[str, Any] = {"backend.extra_mounts": None, "files.secret": None}
+    out: dict[str, Any] = {"backend.extra_mounts": None, "backend.privileged": None, "files.secret": None}
     out.update({f"backend.{f}": None for f in _K8S_FIELDS})
     out[_GPU_RESOURCE_NAME_FIELD] = None
     if template is None:
@@ -77,6 +80,8 @@ def _gated_values(template: WorkspaceTemplate | None) -> dict[str, Any]:
     backend = template.backend
     if isinstance(backend, ContainerTemplateConfig):
         out["backend.extra_mounts"] = [m.model_dump(mode="json") for m in backend.extra_mounts] or None
+    elif isinstance(backend, LocalTemplateConfig):
+        out["backend.privileged"] = backend.privileged or None
     elif isinstance(backend, KubernetesTemplateConfig):
         for f in _K8S_FIELDS:
             value = getattr(backend, f)
@@ -118,9 +123,9 @@ def admin_only_override_fields(overrides: WorkspaceTemplateOverrides | None) -> 
 
 def refusal_message(fields: list[str]) -> str:
     return (
-        f"only an admin may set or change {', '.join(fields)} (host mounts, Kubernetes overlays, service accounts, "
-        "tolerations, GPU resource names other than the default and secret file sources reach the host, the cluster or "
-        "operator secrets)"
+        f"only an admin may set or change {', '.join(fields)} (a privileged local template, host mounts, Kubernetes "
+        "overlays, service accounts, tolerations, GPU resource names other than the default and secret file sources "
+        "reach the host, the cluster or operator secrets)"
     )
 
 

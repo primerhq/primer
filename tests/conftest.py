@@ -814,6 +814,25 @@ def _secret_registry_isolation():
     _secret_registry.reset()
 
 
+@pytest.fixture(autouse=True)
+def _confine_policy_isolation():
+    """The boot-time sandbox policy is a process-wide singleton: the real
+    lifespan installs it once at boot and nothing tears it down, so a test
+    that runs the lifespan (or calls configure_confine_policy directly)
+    would leave it set, and a later local-exec test on the same xdist
+    worker runs confined against a policy it never set up (an interpreter
+    under the user home dies in the sandbox's home deny). Snapshot and
+    restore the singleton around every test, as the secret registry
+    fixture does for its singleton."""
+    import primer.workspace.local.confine as _confine
+
+    saved = _confine._POLICY
+    try:
+        yield
+    finally:
+        _confine._POLICY = saved
+
+
 @pytest.fixture
 def fake_storage_provider() -> _FakeStorageProvider:
     return _FakeStorageProvider()

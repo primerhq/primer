@@ -142,6 +142,11 @@ async def _default_resolve_pty(
             cols=cols,
             rows=rows,
             env=getattr(workspace, "_env", None),
+            # The flag is read from the workspace's stored template at
+            # spawn time (spec 2026-12-09-sandboxed-workspace-exec 5.3):
+            # a non-privileged template's shell runs in the platform
+            # sandbox, a privileged one unwrapped.
+            template=getattr(workspace, "template", None),
         )
 
     sandbox = getattr(workspace, "sandbox", None)

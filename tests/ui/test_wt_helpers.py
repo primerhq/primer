@@ -219,6 +219,7 @@ HELD_ROWS = [
      "files": [{"path": "s", "source": {"kind": "secret", "name": "X"}}]},
     {"id": "h6", "description": "held", "provider_id": "k3s", "backend": {"kind": "kubernetes", "image": "i", "gpu": {"count": 1}, "pod_overrides": {},
                                                    "container_security_context_overrides": {}, "service_account_name": None}},
+    {"id": "h7", "description": "held", "provider_id": "loc", "backend": {"kind": "local", "privileged": True}},
 ]
 
 
@@ -232,8 +233,8 @@ def test_held_rows_cover_every_admin_only_field():
     held = set()
     for row in HELD_ROWS:
         held.update(admin_only_settings_held(WorkspaceTemplate.model_validate(row)))
-    assert held == {"backend.extra_mounts", "files.secret", "backend.gpu.resource_name"} | {f"backend.{f}" for f in template_privilege._K8S_FIELDS} - {
-        "backend.container_security_context_overrides"}
+    assert held == {"backend.extra_mounts", "files.secret", "backend.gpu.resource_name", "backend.privileged"} | {
+        f"backend.{f}" for f in template_privilege._K8S_FIELDS} - {"backend.container_security_context_overrides"}
 
 
 def test_k8s_admin_fields_match_the_server():
@@ -286,6 +287,8 @@ def test_the_form_reads_every_shown_field_from_the_row():
     assert form["envRows"] == [{"key": "TOKEN", "value": MASK}, {"key": "OTHER", "value": MASK}]
     assert form["init"] == "uv sync\ngit config --global user.name primer"
     assert (form["statePath"], form["tmpPath"], form["strict"]) == (".st", ".tp", "on")
+    assert _call("WT_formFromTemplate", {**LOCAL_ROW, "backend": {"kind": "local", "privileged": True}})["privileged"] == "on"
+    assert _call("WT_formFromTemplate", LOCAL_ROW)["privileged"] == "off", "off is the stored default"
     docker = _call("WT_formFromTemplate", FULL_DOCKER)
     assert (docker["cpu"], docker["memoryGiB"], docker["user"]) == ("1.5", "2", "1000:1000")
     assert docker["extraMountRows"] == [{"host": "/srv/data", "container": "/data", "readonly": "yes"}]
@@ -353,6 +356,7 @@ WRITES = [
     (LOCAL_ROW, "statePath", "", ["state_path"], ".state"),
     (LOCAL_ROW, "tmpPath", "t", ["tmp_path"], "t"),
     (LOCAL_ROW, "strict", "on", ["strict_write_locking"], True),
+    (LOCAL_ROW, "privileged", "on", ["backend", "privileged"], True),
     (LOCAL_ROW, "description", "  spaced  ", ["description"], "spaced"),
 ]
 
@@ -372,6 +376,7 @@ def test_a_cleared_disk_leaves_the_servers_default():
 
 def test_a_key_of_another_kind_is_never_written():
     assert _edit(LOCAL_ROW, "cpu", "3") == LOCAL_ROW
+    assert _edit(FULL_DOCKER, "privileged", "on") == FULL_DOCKER
     assert _edit(FULL_DOCKER, "diskGiB", "50") == FULL_DOCKER
 
 

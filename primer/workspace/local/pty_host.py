@@ -32,6 +32,14 @@ import termios
 from collections.abc import AsyncIterator
 from pathlib import Path
 
+from primer.model.workspace import WorkspaceTemplate
+from primer.workspace.local.confine import (
+    confine,
+    confinement_applies,
+    confined_env,
+    current_policy,
+)
+
 logger = logging.getLogger(__name__)
 
 _READ_CHUNK = 65536
@@ -139,12 +147,17 @@ class LocalPtySession:
         rows: int = 24,
         env: dict[str, str] | None = None,
         cmd: list[str] | None = None,
+        template: WorkspaceTemplate | None = None,
     ) -> None:
         self._root = Path(root)
         self._cols = cols
         self._rows = rows
         self._env = env or {}
         self._cmd = cmd or _default_shell()
+        # The workspace's stored template. Its admin-only ``privileged``
+        # flag decides at spawn time whether the shell runs in the platform
+        # sandbox (spec 2026-12-09-sandboxed-workspace-exec 5.2-5.4).
+        self._template = template
 
         self._master_fd: int | None = None
         self._proc: asyncio.subprocess.Process | None = None
@@ -169,6 +182,28 @@ class LocalPtySession:
         self._started = True
 
         proc_env = _shell_env(self._env)
+        # The sandbox (spec 2026-12-09-sandboxed-workspace-exec 5.2-5.4): a
+        # non-privileged template's shell runs wrapped against the boot-time
+        # policy, the flag read from the stored template at spawn time, and
+        # HOME moved to the per-workspace home. An UNAVAILABLE host raises
+        # ExecUnavailable here, before anything spawns.
+        cmd = self._cmd
+        if confinement_applies(self._template):
+            cmd = confine(
+                cmd,
+                workspace_root=self._root,
+                policy=current_policy(),
+                shell=False,
+            )
+            # The per-workspace HOME must exist before the shell runs
+            # (confined_env is pure by design; a tool that writes to
+            # $HOME otherwise fails with ENOENT).
+            await asyncio.to_thread(
+                (self._root / ".tmp" / "home").mkdir,
+                parents=True,
+                exist_ok=True,
+            )
+            proc_env = confined_env(proc_env, workspace_root=self._root)
 
         master_fd, slave_fd = pty.openpty()
         os.set_blocking(master_fd, False)  # a write the pty cannot take must never block the API loop (P3-N1)
@@ -184,7 +219,7 @@ class LocalPtySession:
         try:
             _set_winsize(master_fd, self._cols, self._rows)
             self._proc = await asyncio.create_subprocess_exec(
-                *self._cmd,
+                *cmd,
                 stdin=slave_fd,
                 stdout=slave_fd,
                 stderr=slave_fd,

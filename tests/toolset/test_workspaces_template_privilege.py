@@ -85,6 +85,11 @@ _PRIVILEGED = {
         "id": "tpl-k", "provider_id": "p-1", "description": "d",
         "backend": {"kind": "kubernetes", "image": "alpine:3", "gpu": {"count": 1, "resource_name": "amd.com/gpu"}},
     },
+    # Sandboxed workspace exec (spec 2026-12-09, 5.3): a privileged local template runs its commands unwrapped.
+    "privileged": {
+        "id": "tpl-l", "provider_id": "p-1", "description": "d",
+        "backend": {"kind": "local", "privileged": True},
+    },
     "files.secret": {
         "id": "tpl-s", "provider_id": "p-1", "description": "d",
         "files": [{"path": "creds", "source": {"kind": "secret", "name": "OPENAI_API_KEY"}}],
@@ -208,6 +213,21 @@ async def test_a_user_run_cannot_update_or_delete_a_template_that_holds_a_placem
     is_error, answer = await _call(toolset, "delete_workspace_template", ctx=_ctx("user"), id="tpl-k")
     assert is_error and answer["type"] == "forbidden" and "admin-only settings" in answer["message"], answer
     assert (await sp.get_storage(WorkspaceTemplate).get("tpl-k")).description == "d"
+
+
+@pytest.mark.asyncio
+async def test_a_user_run_cannot_update_or_delete_a_template_that_holds_privileged(world) -> None:
+    """Spec 2026-12-09 sandboxed workspace exec, 5.3: a privileged local template is admin-held like any gated field."""
+    sp, toolset = world
+    body = _PRIVILEGED["privileged"]
+    assert not (await _call(toolset, "create_workspace_template", ctx=_ctx("admin"), entity=body))[0]
+
+    edited = {**body, "description": "edited by a user"}
+    is_error, answer = await _call(toolset, "update_workspace_template", ctx=_ctx("user"), id="tpl-l", entity=edited)
+    assert is_error and answer["type"] == "forbidden" and "admin-only settings" in answer["message"], answer
+    is_error, answer = await _call(toolset, "delete_workspace_template", ctx=_ctx("user"), id="tpl-l")
+    assert is_error and answer["type"] == "forbidden" and "admin-only settings" in answer["message"], answer
+    assert (await sp.get_storage(WorkspaceTemplate).get("tpl-l")).description == "d"
 
 
 @pytest.mark.asyncio

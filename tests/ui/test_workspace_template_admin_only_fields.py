@@ -48,6 +48,9 @@ function sourceLabels(testid) { return MR.findProp("testid", testid).props.optio
 HELD = {"id": "gpu-held", "description": "Tolerates the GPU nodes", "provider_id": "k3s",
         "backend": {"kind": "kubernetes", "image": "rt:1.4", "tolerations": [{"key": "gpu", "operator": "Exists"}]}}
 
+HELD_LOCAL = {"id": "priv-held", "description": "Unwrapped commands", "provider_id": "loc",
+              "backend": {"kind": "local", "privileged": True}}
+
 
 @pytest.fixture(scope="module")
 def code() -> str:
@@ -175,6 +178,33 @@ def test_a_user_opens_a_held_template_read_only_with_the_reason(ctx) -> None:
         "This template holds admin-only settings (backend.tolerations). Only an admin can change or delete it."
     )
     assert ctx.eval("MR.find('wt-save') === null")
+
+
+def test_the_local_privileged_control_is_shown_to_admins_only(ctx) -> None:
+    """Spec 2026-12-09 sandboxed workspace exec, 5.3: the flag is admin-only, so the control exists for an admin only;
+    a non-admin gets no control to set, and a held template opens read-only (the overlay's held rule, by WT_heldAdminFields)."""
+    _create(ctx, "loc", "admin")
+    assert ctx.eval("MR.find('ws-template-privileged') !== null"), "the admin sees the control"
+    assert js(ctx, "labelOf('ws-template-privileged')") == "Privileged: commands run on the host with your account's full access"
+    _create(ctx, "loc", "user")
+    assert ctx.eval("MR.find('ws-template-privileged') === null"), "a non-admin sees no control at all"
+
+
+def test_a_user_opens_a_privileged_local_template_read_only_with_the_reason(ctx) -> None:
+    ctx.eval("ROLE = 'user'; MR.mount(window.WT_TemplateOverlay, { row: " + json.dumps(HELD_LOCAL) + ", onClose: onClose, onSaved: onSaved });")
+    assert ctx.eval("textOf(MR.find('wt-readonly-note'))") == (
+        "This template holds admin-only settings (backend.privileged). Only an admin can change or delete it."
+    )
+    assert ctx.eval("MR.find('wt-save') === null")
+    assert ctx.eval("MR.find('ws-template-privileged') === null")
+
+
+def test_an_admin_saves_a_privileged_local_template(ctx) -> None:
+    _create(ctx, "loc", "admin")
+    ctx.eval("MR.click('ws-template-privileged'); setValue('ws-template-description', 'unwrapped'); press('wt-save');")
+    settle(ctx)
+    post = [c for c in js(ctx, "CALLS") if c["method"] == "POST"]
+    assert post and post[0]["body"]["backend"] == {"kind": "local", "privileged": True}
 
 
 def test_bundle_transpiles_with_the_notes() -> None:

@@ -1793,10 +1793,20 @@ def build_workspaces_toolset(
         return await resolve_default_workspace_id(storage_provider, person_for_tool(ctx))
 
     def _with_is_default(row: WorkspaceRow, default_id: str | None) -> dict[str, Any]:
-        """A served workspace row: the stored row plus ``is_default`` and ``env_uses_secret``, the response-only flags the REST rows carry (G7-09,
-        lead ruling 5; fix round 1, item 2): an agent finds the default workspace (prime) by the first, never by its name, which is a label anyone
-        may give any workspace; the second says the env names a ``${secret:NAME}`` placeholder, the boundary note the console's share dialog reads."""
-        return {**row.model_dump(mode="json"), "is_default": row.id == default_id, "env_uses_secret": env_uses_secret(row)}
+        """A served workspace row: the stored row plus ``is_default``, ``env_uses_secret`` and ``exec_isolation``, the
+        response-only flags the REST rows carry (G7-09, lead ruling 5; fix round 1, item 2): an agent finds the default
+        workspace (prime) by the first, never by its name, which is a label anyone may give any workspace; the second says
+        the env names a ``${secret:NAME}`` placeholder, the boundary note the console's share dialog reads; the third is the
+        same value the REST detail computes (``_workspace_exec_isolation``), so the tool answer and the route's body agree
+        (M5 parity)."""
+        from primer.api.routers.workspaces import _workspace_exec_isolation
+
+        return {
+            **row.model_dump(mode="json"),
+            "is_default": row.id == default_id,
+            "env_uses_secret": env_uses_secret(row),
+            "exec_isolation": _workspace_exec_isolation(row),
+        }
 
     async def _workspace_page_served(page: Any, ctx: ToolContext | None) -> dict[str, Any]:
         default_id = await _default_workspace_id(ctx)

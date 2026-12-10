@@ -33,6 +33,7 @@ ARCHITECTURE_DOCS = [
     "python-tool-isolation",
     "access-control",
     "tool-descriptions",
+    "workspace-exec-isolation",
 ]
 
 SUBSYSTEM_DOCS = [
