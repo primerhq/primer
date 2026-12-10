@@ -62,6 +62,7 @@ def test_a_session_at_rest_with_a_live_tap_is_calm(ctx) -> None:
 @pytest.mark.parametrize("over", [
     {"tapLive": False},                                        # nothing delivers changes but the poll
     {"live": True},                                            # the tap is showing a running status
+    {"liveStatus": {"verb": "workspace__edit"}},               # the store's status channel is showing a status
     {"optimistic": True},                                      # a send is in flight
     {"stopPending": True},                                     # a Stop is waiting for the served flag
     {"row": None},                                             # not loaded yet
@@ -105,6 +106,11 @@ def test_the_session_row_and_the_pending_yields_follow_the_calm_state() -> None:
     assert "pollMs: pollStopped ? 0 : (calm ? NV_CALM_POLL_MS : 2000)" in head, "the session row"
     assert "pollMs: calm ? NV_CALM_POLL_MS : 5000" in head, "the pending yields"
     assert "ignoreIdle: true" in head
+    # A status the store's channel is showing is "running" by this function's own
+    # contract (its docstring says "no live status is showing"): the doc must feed it
+    # in, or a status seeded from the REST history (no tap frame behind it) slows the
+    # row poll to 15 s while the footer still says running.
+    assert "liveStatus: !!statusSnap" in head, "the shown store status keeps the fast cadence"
 
 
 def test_the_slow_cadence_starts_only_after_the_session_has_been_at_rest_for_a_while() -> None:

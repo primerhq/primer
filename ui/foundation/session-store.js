@@ -484,7 +484,12 @@ function SS_apply(store, frame) {
 // settles it, and only a record newer than every one already seen moves the status: an older record would walk it back.
 function SS_applyRecordStatus(store, frame) {
   var recordKind = frame["class"] || frame.kind;
-  if (recordKind === "user_input" && store.optimisticSendPending != null
+  // A mid-turn steer is delivered into the running turn as a STEER record and its queued row is deleted only when the
+  // turn's messages commit (settle): it NEVER becomes a USER_INPUT, so a STEER newer than the send settles it just as
+  // well. Without this leg a mid-turn steer left `optimisticSendPending` set for the session's life, and that blocked
+  // SS_expireStatus: the stale "running: {tool}" status of a lost terminal frame never expired (live finding
+  // 2026-12-11), and the footer and the composer's steer mode stayed on an idle session.
+  if ((recordKind === "user_input" || recordKind === "steer") && store.optimisticSendPending != null
       && frame.seq > store.optimisticAfterSeq) {
     SS_reconcileOptimistic(store);
   }
@@ -494,9 +499,9 @@ function SS_applyRecordStatus(store, frame) {
   }
 }
 
-// Reconcile a pending optimistic send with the server's user_input record:
-// the optimistic row is removed; the durable record (now in recordsBySeq)
-// stands in its place. The badge drops.
+// Reconcile a pending optimistic send with the server's record of it (a user_input,
+// or a mid-turn STEER - see SS_applyRecordStatus): the optimistic row is removed;
+// the durable record (now in recordsBySeq) stands in its place. The badge drops.
 function SS_reconcileOptimistic(store) {
   if (store.optimisticSendPending != null) {
     var clientId = store.optimisticSendPending;

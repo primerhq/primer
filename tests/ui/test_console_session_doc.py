@@ -1775,6 +1775,28 @@ def test_the_session_doc_expires_a_status_its_polled_row_keeps_contradicting():
     assert "history.refetch()" in expiry[:900], "expiring a status re-reads the durable tail, the catch-up that already exists"
 
 
+def test_an_idle_row_leaves_no_running_status_and_the_composer_leaves_steer_mode():
+    """Live finding (2026-12-11): the footer kept "running: {tool}" with a
+    growing timer and the composer stayed in steer mode long after the row said
+    idle (the header pill read Ready). The footer and the composer mode read the
+    SAME derived status (``shown``, from the store's status channel), and the only
+    thing that clears a stale status against an idle row is the expiry path -
+    which the store blocked while an optimistic send was unsettled (pinned in
+    tests/ui/test_session_store.py: a mid-turn STEER record settles it). This
+    pins the read side of the chain: one derived status feeds BOTH the composer's
+    running leg and the footer, so an expired status leaves both at once."""
+    # The composer's steer mode and the footer read one status: `running={!!shown}`.
+    assert "running={!!shown}" in DOC
+    # `shown` IS the store's status channel (plus the optimistic/replayed legs):
+    # no second, private status feeds the footer or the composer.
+    shown = DOC[DOC.index("var shown = statusSnap ||"):]
+    shown = shown[:shown.index("var degraded")]
+    assert "statusSnap" in shown
+    assert "NV_rowContradictsStatus(session, statusSnap)" in DOC, (
+        "the row's verdict is the one that expires the status"
+    )
+
+
 def test_a_session_that_merely_rests_is_not_labelled_parked():
     """C-009 (console review 2026-10-08): the served ``session_state`` is coarse on purpose, "parked" for any WAITING or PAUSED row
     that has completed a turn, so the header chip read amber "Parked" on every session that had simply answered. "Parked" elsewhere

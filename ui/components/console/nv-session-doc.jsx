@@ -330,7 +330,10 @@ var NV_CALM_AFTER_MS = 5000;
 // operator (the row's park, or the count the gates poll last served), and the row itself says it is at rest. A row that does not say so
 // (no turn_status, not loaded yet) says nothing, so the answer is no.
 function NV_sessionIsCalm(o) {
-  if (!o.tapLive || o.live || o.optimistic || o.stopPending) return false;
+  // `live` is the tap's own buffer; `liveStatus` is the store's status channel, which a REST-seeded history can fill with
+  // no frame behind it. A status the channel is showing is a running session by this function's own contract: it keeps the
+  // fast cadence, so a stale one is never left un-reconciled behind a 15 s row poll (live finding 2026-12-11).
+  if (!o.tapLive || o.live || o.liveStatus || o.optimistic || o.stopPending) return false;
   var row = o.row;
   if (!row || row.turn_status !== "idle") return false;
   if (row.status === "running") return false;
@@ -3561,8 +3564,8 @@ function NV_SessionDoc(props) {
   terminalRef.current = !!(detail.data && NV_sessionIsOver(detail.data));
   goneRef.current = NV_isSessionGone(detail.error);
   var atRest = NV_sessionIsCalm({
-    tapLive: !!(gatesSnap && gatesSnap.connState === "live"), live: !!live, optimistic: !!optimistic,
-    stopPending: stopPending, row: detail.data, pendingGates: pendingGatesCount,
+    tapLive: !!(gatesSnap && gatesSnap.connState === "live"), live: !!live, liveStatus: !!statusSnap,
+    optimistic: !!optimistic, stopPending: stopPending, row: detail.data, pendingGates: pendingGatesCount,
   });
   React.useEffect(function () {
     if (!atRest) { setCalm(false); return undefined; }

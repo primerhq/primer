@@ -710,6 +710,61 @@ def test_expire_status_never_drops_the_sending_leg_of_a_send_in_flight() -> None
     assert out == {"changed": False, "verb": "sending"}
 
 
+def test_a_mid_turn_steer_record_settles_an_optimistic_send_and_unblocks_expiry() -> None:
+    """Live finding (session view, 2026-12-11): a steer sent mid-turn is queued,
+    delivered into the running turn as a STEER record, and its queued row is
+    deleted only when the turn's messages commit (settle) - it NEVER becomes a
+    USER_INPUT. The optimistic send settled only on a user_input, so
+    ``optimisticSendPending`` stayed set forever, and that blocked
+    ``SS_expireStatus``: after the turn ended and the row went idle, the stale
+    "running: {tool}" status of a lost terminal frame never expired, and the
+    footer and the composer's steer mode stayed on screen. A STEER record
+    settles the send exactly like the user_input does."""
+    ctx = _ctx()
+    out = json.loads(ctx.eval(
+        """
+        (function () {
+          window.primerApi = { apiFetch: function () { return Promise.resolve({}); } };
+          var s = SS_getStore("w12", "s12");
+          SS_apply(s, {"class": "tool_call", session_id: "s12", seq: 1, payload: {name: "workspace__edit", id: "t1"}});
+          SS_sendUserMessage(s, "go", "c1");
+          SS_apply(s, {seq: 2, "class": "steer", session_id: "s12",
+                       payload: {text: "go", pending_id: "p1"}});
+          var settled = {pending: s.optimisticSendPending,
+                         optimistic: Object.keys(s.optimistic).length};
+          var changed = SS_expireStatus(s, s.status);
+          return JSON.stringify({settled: settled, expired: changed, status: s.status});
+        })()
+        """
+    ))
+    assert out["settled"]["pending"] is None, "the STEER record must settle the optimistic send"
+    assert out["settled"]["optimistic"] == 0, "the optimistic row leaves the transcript"
+    assert out["expired"] is True and out["status"] is None, (
+        "with the send settled, the stale-status expiry is no longer blocked"
+    )
+
+
+def test_a_steer_record_does_not_settle_a_send_of_a_later_seq() -> None:
+    """The same fencing as the user_input settle: only a record NEWER than the
+    send's own high-water settles it, so an older record replayed after a send
+    is history, not this send's delivery."""
+    ctx = _ctx()
+    out = json.loads(ctx.eval(
+        """
+        (function () {
+          window.primerApi = { apiFetch: function () { return Promise.resolve({}); } };
+          var s = SS_getStore("w13", "s13");
+          SS_apply(s, {"class": "tool_call", session_id: "s13", seq: 9, payload: {name: "grep_src", id: "t"}});
+          SS_sendUserMessage(s, "go", "c1");
+          SS_apply(s, {seq: 3, "class": "steer", session_id: "s13",
+                       payload: {text: "old", pending_id: "p0"}});
+          return JSON.stringify({pending: s.optimisticSendPending});
+        })()
+        """
+    ))
+    assert out["pending"] is not None, "an older steer record is history, not this send's"
+
+
 # --- The canvas channel (pivot P5, Task 19) ---------------------------------
 
 def test_a_canvas_frame_updates_the_canvas_channel_only() -> None:
