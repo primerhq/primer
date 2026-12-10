@@ -385,3 +385,37 @@ async def test_aiohttp_resolver_refuses_private_and_pins_public(monkeypatch):
     with pytest.raises(EgressRefused):
         await resolver.resolve("internal.example", 443)
     await resolver.close()
+
+
+def test_transport_ssl_context_is_cached_per_exact_input_set(monkeypatch):
+    """The TLS context a guarded transport carries is built once per distinct
+    input set (verify mode, trust_env, SSL_CERT_FILE, SSL_CERT_DIR): an
+    explicit SSLContext passes through untouched, verify=False skips the CA
+    parse, and the deprecated str-verify path is never cached (its warning
+    stays per call)."""
+    import certifi
+    import ssl
+
+    monkeypatch.delenv("SSL_CERT_FILE", raising=False)
+    monkeypatch.delenv("SSL_CERT_DIR", raising=False)
+    first = netguard._transport_ssl_context(True, True)
+    assert netguard._transport_ssl_context(True, True) is first
+
+    # a different env input is a different key: a fresh context builds
+    monkeypatch.setenv("SSL_CERT_FILE", certifi.where())
+    assert netguard._transport_ssl_context(True, True) is not first
+
+    # an explicit SSLContext passes through as-is (httpx returns it; nothing built)
+    ctx = ssl.create_default_context()
+    assert netguard._transport_ssl_context(ctx, True) is ctx
+
+    # verify=False: no CA loading, cached per (False, trust_env)
+    insecure = netguard._transport_ssl_context(False, True)
+    assert insecure.verify_mode == ssl.CERT_NONE
+    assert netguard._transport_ssl_context(False, True) is insecure
+
+    # the deprecated str-verify path bypasses the cache: a fresh context per call
+    with pytest.warns(DeprecationWarning):
+        str_a = netguard._transport_ssl_context(certifi.where(), True)
+        str_b = netguard._transport_ssl_context(certifi.where(), True)
+    assert str_a is not str_b
