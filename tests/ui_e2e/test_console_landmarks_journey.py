@@ -33,7 +33,28 @@ def _first_workspace_and_session(base_url: str) -> tuple[str, str]:
         agent_id = c.get("/v1/agents", params={"limit": 1}).json()["items"][0]["id"]
         r = c.post(f"/v1/workspaces/{wid}/sessions", json={"binding": {"kind": "agent", "agent_id": agent_id}, "auto_start": False})
         assert r.status_code == 201, r.text
+        _CREATED_SESSIONS.append((wid, r.json()["id"]))
         return wid, r.json()["id"]
+
+
+# The sessions this file's tests create in the default workspace, for the
+# autouse cleanup below to delete: on an auth-disabled server every journey is
+# the one synthetic user, and POST /v1/workspaces/{id}/main_session answers the
+# caller's newest open primer session, so a leaked session here would be
+# answered as the main session by a later journey's console load.
+_CREATED_SESSIONS: list[tuple[str, str]] = []
+
+
+@pytest.fixture(autouse=True)
+def _delete_created_sessions(base_url: str) -> None:
+    yield
+    with httpx.Client(base_url=base_url, timeout=30.0) as c:
+        for wid, sid in _CREATED_SESSIONS:
+            try:
+                c.delete(f"/v1/workspaces/{wid}/sessions/{sid}")
+            except Exception:  # noqa: BLE001 - best-effort, like every journey's cleanup
+                pass
+    _CREATED_SESSIONS.clear()
 
 
 @pytest.mark.ui_e2e
