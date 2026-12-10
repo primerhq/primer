@@ -60,6 +60,21 @@ function NV_auditTypeOfKind(kind) {
   return AUDIT_KIND_TYPE[kind] || "other";
 }
 
+// The Type column's human label, one per row type (the plan's list, spec 5.3):
+// a label a person reads, independent of the record's payload (a tool row is
+// always "Tool call", a turn end always "Turn end"). The AUDIT_TYPES ids stay
+// the internal values (the filters, the row classes, the testids).
+var AUDIT_TYPE_LABEL = {
+  request: "Request", reply: "Agent reply", reasoning: "Reasoning",
+  tool: "Tool call", model_call: "Model call", agent_switch: "Agent switch",
+  compaction: "Compaction", compaction_note: "Compaction note",
+  history_edit: "History edit", rewind: "Rewind", turn_end: "Turn end",
+  invocation: "Invocation", history: "History", other: "Other",
+};
+function NV_auditTypeLabel(type) {
+  return AUDIT_TYPE_LABEL[type] || "Other";
+}
+
 // The text of one part of a Message (a history line's part, a node
 // thread's message part): a text part speaks for itself, a tool-result
 // part its output, everything else nothing (the audit never invents
@@ -148,9 +163,11 @@ function NV_auditRecordBody(type, kind, p) {
   }
   if (type === "rewind") return p.to_seq != null ? "to seq " + p.to_seq : "";
   if (type === "turn_end") {
-    if (kind === "done") return p.stop_reason != null ? String(p.stop_reason) : "";
-    if (kind === "error") return typeof p.message === "string" ? p.message : typeof p.title === "string" ? p.title : "";
-    return typeof p.detail === "string" ? p.detail : "";
+    // The Message cell says how the turn ended, not a bare "Done / reason":
+    // the outcome word plus the stop reason (or the failure's reason).
+    if (kind === "done") return p.stop_reason != null ? "ended: " + String(p.stop_reason) : "ended";
+    if (kind === "cancelled") return "cancelled";
+    return "failed: " + (typeof p.message === "string" ? p.message : typeof p.title === "string" ? p.title : "the turn ended in an error");
   }
   if (type === "invocation") return "";
   // `other` shows its payload whole (the kind is the row's title): the
@@ -396,12 +413,13 @@ function NV_auditSearch(rows, opts) {
 window.NV_auditRowsFromLog = NV_auditRowsFromLog;
 window.NV_auditRowsFromThread = NV_auditRowsFromThread;
 window.NV_auditSearch = NV_auditSearch;
+window.NV_auditTypeLabel = NV_auditTypeLabel;
 
 // --- the doc: the loader and the view ---------------------------------------
 
 var AUDIT_PAGE = 1000;
-// A body past this many characters is collapsed (its full text stays in
-// the row's tooltip); reasoning rows are always collapsed, by the table.
+// A body past this many characters is collapsed (behind a Show more that
+// expands it in place); reasoning rows are always collapsed, by the table.
 var AUDIT_LONG = 400;
 
 // Every page of one conversation, by offset (the two readers answer the
@@ -422,49 +440,125 @@ function NV_auditLoadAll(fetchPage) {
   return page(0);
 }
 
-// One audit row. Kept a memo of its own so a keystroke in the search box
-// (which re-renders the doc and its bar) never re-renders the list's
-// rows (Review Focus 5).
+// The Message cell of a tool row: the tool's name, then its arguments and its
+// result as clearly separated blocks (monospace for the JSON and the output).
+// A call still running shows its arguments only (the result block stays out).
+function NV_auditToolMessage(row) {
+  var call = row.payload && row.payload.call;
+  var result = row.payload && row.payload.result;
+  var name = call && call.name != null ? String(call.name) : (row.title || "Tool");
+  var args = call && call.arguments != null ? JSON.stringify(call.arguments) : null;
+  var out = result && result.output != null
+    ? (typeof result.output === "string" ? result.output : JSON.stringify(result.output))
+    : null;
+  var err = result && result.error
+    ? (typeof result.error === "string" ? result.error : JSON.stringify(result.error))
+    : null;
+  return (
+    <div className="nv-auditdoc-toolmsg">
+      <span className="nv-auditdoc-toolname" data-testid="nv-auditdoc-toolname">{name}</span>
+      {args != null ? (
+        <div className="nv-auditdoc-block" data-testid="nv-auditdoc-args">
+          <span className="nv-auditdoc-block-label">Arguments</span>
+          <pre className="nv-auditdoc-mono">{args}</pre>
+        </div>
+      ) : null}
+      {out != null || err != null ? (
+        <div className="nv-auditdoc-block" data-testid="nv-auditdoc-result">
+          <span className="nv-auditdoc-block-label">Result</span>
+          <pre className="nv-auditdoc-mono">
+            {(out != null ? out : "") + (err != null ? "\nerror: " + err : "")}
+          </pre>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+// One audit row: a table row (the Type cell, then the Message cell). Kept a
+// memo of its own so a keystroke in the search box (which re-renders the doc
+// and its bar) never re-renders the list's rows (Review Focus 5). The Type
+// cell shows the human label and the seq/time/turn/line as one small muted
+// line; the Message cell shows the body - a tool call its name, arguments and
+// result as separate blocks; reasoning collapsed; a long body clamped behind
+// a Show more that expands in place (keyboard reachable, it is a button).
 var NV_AuditDocRow = React.memo(function (props) {
   var row = props.row;
-  var long = row.body.length > AUDIT_LONG;
+  var expanded = React.useState(false);
+  var isExpanded = expanded[0];
+  var setExpanded = expanded[1];
+  var isTool = row.type === "tool";
+  var isReasoning = row.type === "reasoning";
+  // A session log's tool row carries {call, result} in its payload; a node
+  // thread's tool row is a {role, parts} message (no call), so it reads its
+  // body like any other row.
+  var hasToolCall = isTool && row.payload && row.payload.call != null;
+  var long = !hasToolCall && !isReasoning && row.body.length > AUDIT_LONG;
+  var clamped = long && !isExpanded;
   var meta = NV_auditRowMeta(row);
   var cls = "nv-auditdoc-row nv-auditdoc-row-" + row.type;
   if (row.rewound) cls += " nv-auditdoc-rewound";
   if (row.delegated) cls += " nv-auditdoc-delegated";
   if (props.hit) cls += " nv-auditdoc-hit";
   return (
-    <div className={cls} data-testid={"nv-auditdoc-row-" + row.type}
-      title={long ? row.body : undefined}
+    <tr className={cls} data-testid={"nv-auditdoc-row-" + row.type}
       ref={props.hit && typeof document !== "undefined"
         ? function (el) { if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest" }); }
         : undefined}>
-      {meta.length ? <div className="nv-auditdoc-meta">{meta.join(" · ")}</div> : null}
-      <div className="nv-auditdoc-head">
-        <span className="nv-auditdoc-title">{row.title}</span>
+      <td className="nv-auditdoc-typecell" data-testid="nv-auditdoc-typecell">
+        <span className="nv-auditdoc-typelabel">{NV_auditTypeLabel(row.type)}</span>
         {row.rewound ? <span className="nv-auditdoc-badge">rewound</span> : null}
         {row.delegated ? <span className="nv-auditdoc-badge">delegated</span> : null}
-      </div>
-      {row.body
-        ? (row.type === "reasoning"
-          ? <details className="nv-auditdoc-reasoning"><summary>collapsed reasoning</summary><div className="nv-auditdoc-body">{row.body}</div></details>
-          : <div className={long ? "nv-auditdoc-body nv-auditdoc-long" : "nv-auditdoc-body"}>{row.body}</div>)
-        : null}
-    </div>
+        {meta.length ? <span className="nv-auditdoc-type-meta">{meta.join(" · ")}</span> : null}
+      </td>
+      <td className="nv-auditdoc-msgcell" data-testid="nv-auditdoc-msgcell">
+        {isReasoning ? (
+          <details className="nv-auditdoc-reasoning">
+            <summary>collapsed reasoning</summary>
+            <div className="nv-auditdoc-body">{row.body}</div>
+          </details>
+        ) : hasToolCall ? (
+          NV_auditToolMessage(row)
+        ) : !row.body ? (
+          <span className="nv-auditdoc-fallback">{row.title}</span>
+        ) : (
+          <div className="nv-auditdoc-msg">
+            <div className={clamped ? "nv-auditdoc-body nv-auditdoc-clamped" : "nv-auditdoc-body"}>{row.body}</div>
+            {long ? (
+              <button type="button" className="nv-auditdoc-showmore"
+                data-testid="nv-auditdoc-showmore"
+                onClick={function () { setExpanded(function (v) { return !v; }); }}>
+                {isExpanded ? "Show less" : "Show more"}
+              </button>
+            ) : null}
+          </div>
+        )}
+      </td>
+    </tr>
   );
 });
 
-// The list, memoed on the rows it draws and the active hit: search
-// keystrokes (and the hit count they update) re-render the bar, not the
-// rows (Review Focus 5).
+// The list, a real table (the record's rows as two columns): a sticky
+// header row (Type, Message), then one row per record, row separators
+// instead of a card per row. Memoed on the rows it draws and the active
+// hit: a search keystroke (and the hit count it updates) re-renders the
+// bar, not the rows (Review Focus 5).
 var NV_AuditDocList = React.memo(function (props) {
   return (
-    <div className="nv-auditdoc-list">
-      {props.rows.map(function (row, i) {
-        return <NV_AuditDocRow key={row.seq != null ? "s" + row.seq : "i" + row.index + ":" + i}
-          row={row} hit={i === props.activeHit} />;
-      })}
-    </div>
+    <table className="nv-auditdoc-table" data-testid="nv-auditdoc-table">
+      <thead>
+        <tr>
+          <th className="nv-auditdoc-headcell" scope="col" data-testid="nv-auditdoc-type-header">Type</th>
+          <th className="nv-auditdoc-headcell" scope="col" data-testid="nv-auditdoc-message-header">Message</th>
+        </tr>
+      </thead>
+      <tbody>
+        {props.rows.map(function (row, i) {
+          return <NV_AuditDocRow key={row.seq != null ? "s" + row.seq : "i" + row.index + ":" + i}
+            row={row} hit={i === props.activeHit} />;
+        })}
+      </tbody>
+    </table>
   );
 });
 
@@ -600,7 +694,7 @@ function NV_AuditDoc(props) {
   var title = "Audit" + (node ? " \u00b7 " + node : "");
   var bar = (
     <div className="nv-auditdoc-bar">
-      <input className="nv-auditdoc-search" type="search" placeholder="Search the record"
+      <input className="nv-auditdoc-search nv-input" type="search" placeholder="Search the record"
         data-testid="nv-auditdoc-search" value={queryState[0]} onChange={onSearch} />
       <span className="nv-auditdoc-hitcount" data-testid="nv-auditdoc-hitcount">
         {queryState[0] ? hits.length + (hits.length ? " match" + (hits.length === 1 ? "" : "es") : "") : ""}
@@ -617,10 +711,10 @@ function NV_AuditDoc(props) {
         {AUDIT_TYPES.map(function (t) {
           return <button key={t} type="button" className="nv-auditdoc-toggle"
             data-testid={"nv-auditdoc-toggle-" + t} aria-pressed={!off[t]}
-            onClick={function () { toggleType(t); }}>{t}</button>;
+            onClick={function () { toggleType(t); }}>{NV_auditTypeLabel(t)}</button>;
         })}
       </span>
-      <button type="button" className="nv-auditdoc-refresh" data-testid="nv-auditdoc-refresh"
+      <button type="button" className="nv-auditdoc-refresh nv-btn-secondary" data-testid="nv-auditdoc-refresh"
         onClick={function () { tickSet(function (t) { return t + 1; }); }}>Refresh</button>
     </div>
   );
@@ -643,7 +737,7 @@ function NV_AuditDoc(props) {
         </span>
         <div>{errorState[0].message}</div>
         {status !== 404 ? (
-          <button type="button" data-testid="nv-auditdoc-retry"
+          <button type="button" className="nv-btn-secondary" data-testid="nv-auditdoc-retry"
             onClick={function () { tickSet(function (t) { return t + 1; }); }}>Retry</button>
         ) : null}
       </div>
