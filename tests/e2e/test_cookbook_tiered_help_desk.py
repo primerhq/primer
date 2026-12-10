@@ -102,8 +102,14 @@ async def test_front_line_hands_off_to_the_specialist(
             suffix=f"fl{sfx}", scenario=f"scripted:desk-fl-{sfx}",
             rules=[
                 # Billing is not the front line's job: hand it over.
+                # when_tool_result=False scopes it to before the tool result:
+                # the last user message never changes during the turn, so an
+                # unscoped rule matches on every call and the turn loops until
+                # the context budget fails it (the old max_tool_turns=50 default
+                # masked this; the unbounded default does not).
                 Rule(
                     when_last_user_contains="charged twice",
+                    when_tool_result=False,
                     emit_tool="system__switch_to_agent",
                     emit_args={
                         "agent_id": spec["agent_id"],
@@ -182,8 +188,12 @@ async def test_handoff_to_an_unknown_specialist_is_refused(
             authed_client, registry, base_url,
             suffix=f"bad{sfx}", scenario=f"scripted:desk-bad-{sfx}",
             rules=[
+                # Same scoping as the front-line rule above: without the
+                # tool-result guard this matches on every call and loops the
+                # turn (the unbounded max_tool_turns default no longer stops it).
                 Rule(
                     when_last_user_contains="charged twice",
+                    when_tool_result=False,
                     emit_tool="system__switch_to_agent",
                     emit_args={
                         "agent_id": f"no-such-agent-{sfx}",
