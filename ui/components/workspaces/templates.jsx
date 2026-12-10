@@ -1102,6 +1102,7 @@ function WT_TemplateOverlay(props) {
               role="switch"
               aria-checked={form.privileged === "on"}
               disabled={view}
+              aria-label="Privileged: commands run on the host with your account's full access"
               data-testid="ws-template-privileged"
               onClick={function () { set("privileged", form.privileged === "on" ? "off" : "on"); }}
               style={{

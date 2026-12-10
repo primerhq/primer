@@ -87,6 +87,11 @@ def test_the_privileged_switch_carries_the_spec_label(ctx) -> None:
     assert node is not None, "the admin sees the privileged control"
     assert ctx.eval("MR.find('ws-template-privileged').props.role") == "switch"
     assert js(ctx, "labelOf('ws-template-privileged')") == LABEL
+    # The switch sits in a PK_Field, whose label is a separate element the
+    # control is not labelled by: it carries the same sentence as its
+    # aria-label, so the sweep's accessible-name check sees it
+    # (tests/ui_e2e/test_console_controls_have_names_sweep.py).
+    assert ctx.eval("MR.find('ws-template-privileged').props['aria-label']") == LABEL
 
 
 def test_the_public_warning_is_shown_exactly_when_on_for_a_public_template(ctx) -> None:
