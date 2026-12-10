@@ -506,8 +506,12 @@ async def test_the_tool_says_what_a_steer_does_for_each_state_and_what_it_return
         "Send a user instruction to a session.",
         "Use when you want to redirect a session; not to pause or resume it (use ``pause_workspace_session`` / "
         "``resume_workspace_session``) and not to answer its ask_user (a queued instruction is never an answer).",
-        "An idle or ended session starts its next turn with the instruction; a busy, parked or paused one reads it "
-        "at its next turn boundary.",
+        # Mid-turn steering moved the busy case to the current tool call; parked
+        # and paused keep the turn boundary (the delivery sentence re-pinned with
+        # the registry doc change, 2026-12-09 steering plan task 5).
+        "An idle or ended session starts its next turn with the instruction; a busy one "
+        "reads it after its current tool call, not after the turn; a parked or paused "
+        "one reads it at its next turn boundary.",
         "Returns the session row plus delivery: woken or queued.",
     ):
         assert " ".join(sentence.split()) in " ".join(tool.description.split()), sentence

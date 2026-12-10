@@ -94,6 +94,24 @@ def test_record_to_tap_event_maps_each_kind(kind: SessionMessageKind) -> None:
     assert event.cursor == "cursor-abc"
 
 
+def test_tap_mirrors_steer() -> None:
+    """record_to_tap_event maps a STEER record to TapEventClass.STEER rather
+    than raising on the unmirrored kind (mid-turn steering, plan Task 1,
+    spec 5.4). Every tap stream that reads a steer row depends on this."""
+    record = _make_record(SessionMessageKind.STEER, seq=4)
+    event = record_to_tap_event(
+        record,
+        workspace_id="ws-1",
+        session_id="sess-1",
+        agent_id="agent-1",
+        graph_id=None,
+        cursor="cur-steer",
+    )
+    assert event.class_ is TapEventClass.STEER
+    assert event.class_.value == "steer"
+    assert event.seq == 4
+
+
 def test_record_to_tap_event_tolerates_compaction_marker() -> None:
     """record_to_tap_event must MAP the new COMPACTION_MARKER kind rather than
     crash on it (the enum stays 1:1 with SessionMessageKind). The tap reader

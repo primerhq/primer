@@ -637,8 +637,9 @@ DOCS: dict[str, ToolDoc] = {
             "Use when you want to redirect a session; not to pause or resume it (use "
             "``pause_workspace_session`` / ``resume_workspace_session``) and not to "
             "answer its ask_user (a queued instruction is never an answer). An idle or "
-            "ended session starts its next turn with the instruction; a busy, parked "
-            "or paused one reads it at its next turn boundary. Returns the session row "
+            "ended session starts its next turn with the instruction; a busy one "
+            "reads it after its current tool call, not after the turn; a parked or "
+            "paused one reads it at its next turn boundary. Returns the session row "
             "plus delivery: woken or queued. From inside a workspace session it is a "
             "message from that session: the target sees a user message that starts "
             "with [from session <your session id> (agent <your agent id>)], and the "
@@ -751,7 +752,7 @@ DOCS: dict[str, ToolDoc] = {
         ),
     ),
     "message_session": ToolDoc(
-        purpose="Send a message to another session: an idle session starts its next turn with it, a busy one reads it at its next turn boundary.",
+        purpose="Send a message to another session: an idle session starts its next turn with it, a busy one reads it after its current tool call, not after the turn.",
         when=(
             "Use when another session's agent should act on something or learn a "
             "result; not for large outputs (write a file and send its path) and not to "

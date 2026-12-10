@@ -27,6 +27,10 @@ class TapEventClass(StrEnum):
 
     # -- mirrored from SessionMessageKind (values must match exactly) --------
     USER_INPUT = "user_input"
+    # Mirrors SessionMessageKind.STEER so record_to_tap_event maps it 1:1
+    # rather than crashing on the new kind (keeps the enum invariant the
+    # tap tests assert). A message delivered inside the running turn.
+    STEER = "steer"
     ASSISTANT_TOKEN = "assistant_token"
     # Model reasoning text, streamed alongside the answer by providers
     # that expose it. Display only, like its SessionMessageKind twin.

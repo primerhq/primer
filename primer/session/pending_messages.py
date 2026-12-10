@@ -140,6 +140,17 @@ def _text_of(row: PendingSessionMessage) -> str:
     )
 
 
+def text_of_pending(row: PendingSessionMessage) -> str:
+    """The text a queued row carries, its text parts joined with newlines, as the wake would deliver it.
+
+    Public for the mid-turn steer source (:mod:`primer.session.mid_turn_steer`), which delivers queued rows
+    into a running turn and must send the model exactly what the wake would have sent (a peer message keeps
+    its peer prefix, added at send time). The drain (:func:`realize_next_pending`) reads the same text
+    through :func:`_text_of`.
+    """
+    return _text_of(row)
+
+
 async def has_queued_messages(storage_provider: Any, session_id: str) -> bool:
     """Whether ``session_id`` has a message waiting in its pending queue: a new message then goes behind it (``route_steer``'s ``queued``).
 
@@ -700,4 +711,4 @@ async def _delete_queued(storage: Any, pending_id: str) -> None:
         logger.debug("pending_messages: queued row %s was already gone", pending_id)
 
 
-__all__ = ["PendingQueueFull", "drop_queue_of_missing_session", "has_queued_messages", "realize_next_pending", "store_pending_steer"]
+__all__ = ["PendingQueueFull", "drop_queue_of_missing_session", "has_queued_messages", "realize_next_pending", "store_pending_steer", "text_of_pending"]

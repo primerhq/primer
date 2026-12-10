@@ -341,11 +341,20 @@ class TestSessionEntity:
 class TestSessionMessageKind:
     """Verify SessionMessageKind enum variants (Task 3)."""
 
+    def test_steer_kind_value(self):
+        from primer.model.workspace_session import SessionMessageKind
+
+        assert SessionMessageKind("steer") is SessionMessageKind.STEER
+
     def test_session_message_kind_variants(self):
         from primer.model.workspace_session import SessionMessageKind
 
         expected = {
             "user_input",
+            # A message delivered inside the running turn (mid-turn
+            # steering): neither a USER_INPUT nor a terminal, so the turn
+            # pairing is unchanged (spec 5.4).
+            "steer",
             "assistant_token",
             # Model reasoning text (S1 v2 transcript parity with chats).
             # Display only: skipped when rebuilding the prompt, because

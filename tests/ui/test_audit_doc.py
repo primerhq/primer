@@ -69,6 +69,7 @@ def test_every_kind_maps_to_a_row() -> None:
         "user_input": {"text": "hello"},
         "assistant_token": {"text": "hi"},
         "reasoning": {"text": "thinking"},
+        "steer": {"text": "mid-turn note", "pending_id": "p1"},
         "tool_call": {"id": "call_9", "name": "glob", "arguments": {"pattern": "**/*"}},
         "tool_result": {"call_id": "call_9", "output": "42 files", "error": None},
         "done": {"stop_reason": "end_turn"},
@@ -98,6 +99,7 @@ def test_every_kind_maps_to_a_row() -> None:
         idx = i - 1 if i - 1 < tr_pos else i - 2
         expected = {
             "user_input": "request",
+            "steer": "request",
             "assistant_token": "reply",
             "reasoning": "reasoning",
             "tool_call": "tool",
@@ -129,6 +131,28 @@ def test_every_kind_maps_to_a_row() -> None:
         ctx.close()
     assert unknown[0]["type"] == "other"
     assert unknown[0]["payload"] == {"x": 1}
+
+
+def test_steer_row_is_a_request_row() -> None:
+    """Spec 5.7 / decision 10: the audit view maps STEER as a request row,
+    so a mid-turn steer reads like the user message it rode in as: the type
+    ``request``, its text as the body, the row's title the request word."""
+    lines = [
+        rec(1, "user_input", {"text": "start"}),
+        rec(2, "tool_call", {"id": "c1", "name": "exec", "arguments": {"command": "sleep 8"}}),
+        rec(3, "tool_result", {"call_id": "c1", "output": "done", "error": None}),
+        rec(4, "steer", {"text": "change course", "attribution": {"by": "u1"}, "pending_id": "p1"}),
+        rec(5, "assistant_token", {"text": "on it"}),
+    ]
+    ctx = _audit_ctx()
+    try:
+        rows = js(ctx, "NV_auditRowsFromLog(" + json.dumps(lines) + ")")
+    finally:
+        ctx.close()
+    steer_rows = [r for r in rows if r["type"] == "request" and r["seq"] == 4]
+    assert len(steer_rows) == 1, f"the steer must be a request row: {rows}"
+    assert steer_rows[0]["body"] == "change course"
+    assert steer_rows[0]["title"] == "Request"
 
 
 def test_reply_tokens_join() -> None:

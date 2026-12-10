@@ -2184,3 +2184,34 @@ def test_the_error_and_card_time_styles_are_muted_and_single_line():
     assert "white-space: nowrap" in STYLES
     m = re.search(r"\.nv-card-time \{[^}]*\}", STYLES)
     assert m and "white-space: nowrap" in m.group(0)
+
+
+def test_a_steer_record_renders_as_a_user_bubble_marked_sent_during_the_turn():
+    """Mid-turn steering: the STEER record is a user message at its place
+    between the rounds (SA_toTranscript maps it to the plain user-message
+    row and flags it); the session doc's user bubble carries the mark that
+    says it reached the agent while the turn was still running, so a
+    reader of the transcript sees where the agent saw it."""
+    src = (ROOT / "ui" / "components" / "session-adapter.jsx").read_text(encoding="utf-8")
+    row = src[src.index("var row = {"):src.index("out.push(row);")]
+    assert 'rec.kind === "steer"' in row, "the row carries the steer flag"
+
+    user_branch = DOC[DOC.index('if (row.kind === "user_message")'):
+                     DOC.index('if (row.kind === "canvas_chip")')]
+    assert "row.steered" in user_branch
+    assert 'data-testid={"nv-steer-mark:" + row.seq}' in user_branch
+    assert "sent during the turn" in user_branch
+
+
+def test_a_delivered_queued_message_no_longer_shows_in_the_queued_list():
+    """The queued chips are the served pending_messages (S1 M14): the
+    server drops a queued message the moment it is delivered (it becomes
+    a STEER record), so a refetched row simply does not carry it. The
+    console adds no local rows of its own to that list - an optimistic or
+    echoed row would keep a delivered message visible."""
+    m = re.search(r"var pending = \(session && session\.pending_messages\) \|\| \[\];", DOC)
+    assert m, "the queued list is the served pending_messages"
+    chip = DOC[DOC.index("{pending.map(function (row) {"):]
+    chip = chip[: chip.index("{/* The gate cards")]
+    assert 'data-testid={"nv-queued:" + row.id}' in chip
+    assert "optimistic" not in chip, "no local rows join the server's queue"

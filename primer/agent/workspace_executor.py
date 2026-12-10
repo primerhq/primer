@@ -308,6 +308,12 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
             await self._commit_messages(summary=subject, op="message", new_messages=new_messages)
             if newest_assistant is not None:
                 self._persisted_assistant = newest_assistant
+        # The commit succeeded. The turn's messages are durable, so the queued
+        # rows this turn delivered leave the queue now (at-least-once, see
+        # primer.session.mid_turn_steer.MidTurnSteers.settle). A turn that
+        # never gets here leaves them queued, and a later turn delivers them
+        # again.
+        await self.settle_steers()
         self._soft_turn = None
 
     async def _soft_interleaved(

@@ -269,6 +269,24 @@ class PromptGuard(Protocol):
     def after_call(self, usage: "Usage | None") -> None: ...
 
 
+class SteerSource(Protocol):
+    """The seam through which a caller hands the turn loop queued messages.
+
+    ``run_agent_turn`` calls :meth:`take` at the top of every round (the first
+    one included), after the Stop and wall-clock checks and before the prompt
+    is hydrated and guarded, and appends what it returns to the prompt and to
+    ``messages_out``. A caller that binds no source (``take_steers=None``)
+    never calls it, and the loop's behaviour is byte-identical to a loop with
+    no such seam. :meth:`settle` is the caller's own hook (the source's rows
+    leave the queue once the turn persists its messages); the loop does not
+    call it.
+    """
+
+    async def take(self) -> list[Message]: ...
+
+    async def settle(self) -> None: ...
+
+
 # The most an anchor the model is still echoing can span (``[#<n>]`` plus
 # whitespace): the stripper never holds back more of a text part than this.
 _ANCHOR_SPAN_MAX = 16
@@ -441,6 +459,7 @@ async def run_agent_turn(
     await_dispatch_barrier: "Callable[[], Awaitable[None]] | None" = None,
     tools: "list[Tool] | None" = None,
     budget: "PromptGuard | None" = None,
+    take_steers: "Callable[[], Awaitable[list[Message]]] | None" = None,
     initial_tool_round: int = 0,
     interrupt: "asyncio.Event | None" = None,
     interrupted_out: "list[bool] | None" = None,
@@ -579,6 +598,15 @@ async def run_agent_turn(
     budget
         Optional :class:`PromptGuard`; see its docstring. ``None`` (the default)
         sends every prompt exactly as the loop built it.
+    take_steers
+        Optional callable returning the messages to deliver now (empty when
+        there are none); see :class:`SteerSource`. The loop takes them at the
+        top of every round, after the Stop and wall-clock checks and before
+        the prompt is hydrated and guarded, and appends them to ``prompt`` and
+        ``messages_out``. ``None`` (the default) keeps today's behaviour
+        exactly; the callable is never called and no path changes. Only the
+        top-level workspace session turn passes one; nested subagent runs
+        never do.
     initial_tool_round
         Tool rounds this turn has already spent in earlier attempts (default 0).
         A replay after a context overflow starts with the rounds the rejected attempt
@@ -761,6 +789,19 @@ async def run_agent_turn(
                 getattr(agent, "id", None), agent.max_turn_seconds, tool_round,
             )
             return
+        if take_steers is not None:
+            # A message queued while the turn runs reaches the model at the next
+            # round boundary, after the Stop and wall-clock checks (a Stop wins,
+            # the message stays queued) and before hydration and the guard, so
+            # the guard sees and numbers it like any other message. The loop
+            # only APPENDS, so the delivered message keeps its identity across
+            # calls and an anchor an edit planned before the delivery named
+            # still resolves to the same message.
+            delivered = await take_steers()
+            if delivered:
+                prompt = prompt + delivered
+                if messages_out is not None:
+                    messages_out.extend(delivered)
         if artifact_storage is not None:
             prompt = await hydrate_prompt_parts(artifact_storage, prompt)
         if budget is not None:

@@ -38,6 +38,9 @@ var AUDIT_TYPES = [
 // and payload intact.
 var AUDIT_KIND_TYPE = {
   user_input: "request",
+  // A mid-turn steer is the user message it rode in as (spec 5.7 / decision
+  // 10). Its own row, of the request type, its text as the body.
+  steer: "request",
   assistant_token: "reply",
   reasoning: "reasoning",
   tool_call: "tool",

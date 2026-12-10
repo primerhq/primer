@@ -1427,6 +1427,10 @@ class SessionMessageKind(StrEnum):
     """
 
     USER_INPUT = "user_input"
+    # A message delivered inside the running turn (mid-turn steering): the
+    # text a queued message carried, recorded where the model saw it.
+    # Neither a USER_INPUT nor a terminal, so the turn pairing is unchanged.
+    STEER = "steer"
     ASSISTANT_TOKEN = "assistant_token"
     # Model reasoning / thinking text, streamed alongside the answer by
     # providers that expose it. Persisted for DISPLAY only: it is skipped
