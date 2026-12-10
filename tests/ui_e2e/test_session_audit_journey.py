@@ -78,12 +78,17 @@ def test_the_audit_doc_opens_by_url_shows_its_rows_and_survives_a_reload(
         # The deep link opens the audit doc's tab.
         open_doc(page, console_url, seeded.wid, "audit", seeded.sid)
 
-        # The tool's row carries the tool's name, and its result rides
-        # along in the row's body.
+        # The doc reads as a table: the two column headers, and the tool
+        # row's Type cell the human label (not the raw type id).
+        expect(page.get_by_test_id("nv-auditdoc-type-header")).to_have_text("Type")
+        expect(page.get_by_test_id("nv-auditdoc-message-header")).to_have_text("Message")
+        # The tool's row carries the tool's name in its Message cell, and
+        # its result in the result block.
         tool_row = page.get_by_test_id("nv-auditdoc-row-tool")
         expect(tool_row).to_be_visible(timeout=30_000)
-        expect(tool_row.locator(".nv-auditdoc-title")).to_contain_text(TOOL)
-        expect(tool_row.locator(".nv-auditdoc-body")).to_contain_text(
+        expect(tool_row.locator(".nv-auditdoc-typecell")).to_contain_text("Tool call")
+        expect(tool_row.locator(".nv-auditdoc-toolname")).to_contain_text(TOOL)
+        expect(tool_row.locator(".nv-auditdoc-result")).to_contain_text(
             "probe says ok")
         # The compaction marker's row carries its summary.
         compaction_row = page.get_by_test_id("nv-auditdoc-row-compaction")
@@ -164,7 +169,7 @@ def test_the_audit_tab_lists_the_session_and_single_click_opens_its_doc(
             f"nv-tg-tab:audit:{seeded.sid}")).to_be_visible(timeout=45_000)
         tool_row = page.get_by_test_id("nv-auditdoc-row-tool")
         expect(tool_row).to_be_visible(timeout=30_000)
-        expect(tool_row.locator(".nv-auditdoc-title")).to_contain_text(TOOL)
+        expect(tool_row.locator(".nv-auditdoc-toolname")).to_contain_text(TOOL)
         compaction_row = page.get_by_test_id("nv-auditdoc-row-compaction")
         expect(compaction_row.locator(".nv-auditdoc-body")).to_contain_text(
             SUMMARY)

@@ -4131,9 +4131,12 @@ input, textarea, select { font: inherit; color: inherit; }
 .nv-canvas-chip { flex: 0 0 auto; border: 1px solid var(--border); background: var(--bg-2); color: var(--text); border-radius: 999px; padding: 4px 10px; font-size: 12px; line-height: 1.4; cursor: pointer; }
 .nv-canvas-chip:hover { background: var(--bg-3, var(--bg-2)); border-color: var(--accent); }
 /* The session audit document (feat/session-audit, task 3): the record's
-   rows, the search bar and the states. Its tokens are nv-auditdoc-* -
-   the decisions records sheet's nv-audit-* (nv-platform.jsx) is another
-   surface and keeps its own. */
+   rows as a two-column table (Type, Message) under the search bar, and
+   the states. Its tokens are nv-auditdoc-* - the decisions records sheet's
+   nv-audit-* (nv-platform.jsx) is another surface and keeps its own. The
+   search box and the Refresh button use the console's house input and
+   secondary button styles, and the filter chips read the Type column's
+   human labels. */
 .nv-auditdoc { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; background: var(--bg-1); }
 .nv-auditdoc-headline { flex: 0 0 auto; padding: 8px 16px 0; font-weight: 600; font-size: 13px; color: var(--text-2); }
 .nv-auditdoc-bar { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--border); }
@@ -4144,7 +4147,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .nv-auditdoc-types { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .nv-auditdoc-toggle { font-size: 11px; padding: 2px 8px; border: 1px solid var(--border); border-radius: var(--r-8); background: none; color: var(--text-3); cursor: pointer; }
 .nv-auditdoc-toggle[aria-pressed="true"] { background: var(--bg-2); color: var(--text); border-color: var(--text-3); }
-.nv-auditdoc-refresh { font-size: 12px; padding: 3px 10px; }
+.nv-auditdoc-refresh, .nv-auditdoc-retry { flex: 0 0 auto; }
 .nv-auditdoc-progress,
 .nv-auditdoc-error,
 .nv-auditdoc-empty { flex: 1 1 auto; padding: 24px 16px; font-size: 13px; color: var(--text-3); }
@@ -4152,19 +4155,37 @@ input, textarea, select { font: inherit; color: inherit; }
 .nv-auditdoc-error-title { display: block; font-weight: 600; margin-bottom: 4px; }
 .nv-auditdoc-body-wrap { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .nv-auditdoc-summary { flex: 0 0 auto; padding: 6px 16px 0; font-size: 11px; color: var(--text-4); }
-.nv-auditdoc-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px 16px 16px; display: flex; flex-direction: column; gap: 8px; }
-.nv-auditdoc-row { border: 1px solid var(--border); border-radius: var(--r-8); padding: 8px 10px; background: var(--bg-1); }
-.nv-auditdoc-meta { font-family: var(--font-mono); font-size: 11px; color: var(--text-4); margin-bottom: 2px; }
-.nv-auditdoc-head { display: flex; align-items: center; gap: 6px; }
-.nv-auditdoc-title { font-weight: 600; font-size: 12.5px; color: var(--text); }
-.nv-auditdoc-badge { font-size: 10px; padding: 0 6px; border-radius: 4px; background: var(--bg-2); color: var(--text-3); }
+/* The record's rows, a real table: a sticky header, a fixed-width Type
+   column, one row separator per record (no card per row). The table is the
+   scroll box, so the header sticks to its top. */
+.nv-auditdoc-table { flex: 1 1 auto; min-height: 0; overflow-y: auto; width: 100%; border-collapse: separate; border-spacing: 0; }
+.nv-auditdoc-headcell { position: sticky; top: 0; z-index: 1; text-align: left; padding: 8px 10px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-3); background: var(--bg-1); border-bottom: 1px solid var(--border); }
+.nv-auditdoc-typecell { width: 170px; min-width: 140px; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.nv-auditdoc-msgcell { vertical-align: top; padding: 8px 16px 8px 10px; border-bottom: 1px solid var(--border); }
+.nv-auditdoc-row { background: none; }
+.nv-auditdoc-row:hover { background: var(--bg-hover); }
+.nv-auditdoc-typelabel { font-weight: 600; font-size: 12px; color: var(--text); }
+.nv-auditdoc-type-meta { display: block; margin-top: 2px; font-family: var(--font-mono); font-size: 10.5px; line-height: 1.4; color: var(--text-4); }
+.nv-auditdoc-badge { display: inline-block; margin-left: 6px; font-size: 10px; padding: 0 6px; border-radius: 4px; background: var(--bg-2); color: var(--text-3); }
 .nv-auditdoc-body { font-size: 12.5px; line-height: 1.45; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
-.nv-auditdoc-body.nv-auditdoc-long { max-height: 88px; overflow: hidden; }
-/* A rewound row stays listed (the audit never drops a record): dimmed and
-   dashed so its place in the record is still visible. */
-.nv-auditdoc-row.nv-auditdoc-rewound { opacity: 0.55; border-style: dashed; }
-.nv-auditdoc-row.nv-auditdoc-delegated { border-left: 3px solid var(--accent); }
-.nv-auditdoc-row.nv-auditdoc-hit { outline: 2px solid var(--accent); }
+.nv-auditdoc-body.nv-auditdoc-clamped { max-height: 96px; overflow: hidden; }
+.nv-auditdoc-showmore { margin-top: 4px; padding: 0; border: none; background: none; font-family: inherit; font-size: 11px; color: var(--accent); cursor: pointer; }
+.nv-auditdoc-showmore:hover { text-decoration: underline; }
+.nv-auditdoc-showmore:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.nv-auditdoc-fallback { font-size: 12.5px; font-style: italic; color: var(--text-3); }
+/* A tool row's message: the tool's name, then its arguments and its result
+   as separated blocks (monospace for the JSON and the output). */
+.nv-auditdoc-toolmsg { display: flex; flex-direction: column; gap: 6px; }
+.nv-auditdoc-toolname { font-family: var(--font-mono); font-weight: 600; font-size: 12px; color: var(--text); }
+.nv-auditdoc-block { border: 1px solid var(--border); border-radius: var(--r-6); background: var(--bg-2); padding: 6px 8px; }
+.nv-auditdoc-block-label { display: block; margin-bottom: 4px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-4); }
+.nv-auditdoc-mono { margin: 0; font-family: var(--font-mono); font-size: 11.5px; line-height: 1.45; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A rewound row stays listed (the audit never drops a record): dimmed so
+   its place in the record is still visible; a delegated row carries the
+   accent edge its card used to, and a search hit the accent fill. */
+.nv-auditdoc-row.nv-auditdoc-rewound { opacity: 0.55; }
+.nv-auditdoc-row.nv-auditdoc-delegated .nv-auditdoc-typecell { border-left: 3px solid var(--accent); }
+.nv-auditdoc-row.nv-auditdoc-hit { background: var(--accent-dim); }
 .nv-auditdoc-reasoning summary { cursor: pointer; color: var(--text-3); font-size: 12px; }
 .nv-canvas-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* The rail's (and the phone list's) row canvas button: an absolutely

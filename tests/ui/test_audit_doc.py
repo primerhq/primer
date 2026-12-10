@@ -13,7 +13,14 @@ row before the span is not), a delegated ``done`` never ends the parent's
 turn (the scanner's existing rule, reused), thread items become rows with
 ``index`` and no seq and a context edit's row sits at its anchor, and search
 matches row text and payload JSON case-insensitively with ``history`` off in
-the default type set, over 5,000 rows in under 100 ms (Review Focus 5).
+the default type set, over 5,000 rows in under 100 ms (Review Focus 5). The
+view is a two-column table (Type, Message) under a sticky header: the Type
+cell the row's human label (the ``NV_auditTypeLabel`` list) with the
+seq/time/turn line under it, the Message cell the body (a tool call its
+name, arguments and result as separated blocks; a long body clamped behind
+a Show more that expands in place; reasoning folded), the filter chips the
+human labels (the ``AUDIT_TYPES`` ids stay the internal values), and the bar
+the console's house input and secondary button styles.
 """
 
 from __future__ import annotations
@@ -585,5 +592,152 @@ def test_history_row_is_a_search_hit_when_its_type_is_on() -> None:
         assert "nv-auditdoc-hit" in classes[2], "the history row at its rendered index"
         assert "nv-auditdoc-hit" not in classes[0]
         assert js(ctx, "MR.find('nv-auditdoc-hitcount').children") == ["1 match"]
+    finally:
+        ctx.close()
+
+
+# ---------------------------------------------------------------------------
+# The table view: the headers, the human labels, the tool cell, Show more
+# ---------------------------------------------------------------------------
+
+
+def _subtree_text(ctx, testid: str) -> str:
+    """The text of the subtree at `testid`: the harness has no per-subtree
+    text helper, so this collects the element's own children the way
+    MR.texts collects the root's."""
+    return js(
+        ctx,
+        "(function () {"
+        " function txt(n, out) {"
+        "   if (n == null || typeof n === 'boolean') return;"
+        "   if (typeof n === 'string' || typeof n === 'number') { out.push(String(n)); return; }"
+        "   if (Array.isArray(n)) { n.forEach(function (c) { txt(c, out); }); return; }"
+        "   if (n.__el) txt((typeof n.type === 'function' || (n.type && n.type.$$memo)) ? n.out : n.children, out);"
+        " }"
+        " var el = MR.find(" + json.dumps(testid) + ");"
+        " if (!el) return '';"
+        " var out = [];"
+        " txt(el.children, out);"
+        " return out.join(' ');"
+        "})()",
+    )
+
+
+def test_type_labels_are_human_words() -> None:
+    # The Type column's label for every AUDIT_TYPES value (the plan's
+    # list, spec 5.3): the chip and the cell read a word a person reads,
+    # and the ids stay the internal values.
+    ctx = _audit_ctx()
+    try:
+        assert js(ctx, "AUDIT_TYPES.map(function (t) { return NV_auditTypeLabel(t); })") == [
+            "Request", "Agent reply", "Reasoning", "Tool call", "Model call",
+            "Agent switch", "Compaction", "Compaction note", "History edit",
+            "Rewind", "Turn end", "Invocation", "History", "Other",
+        ]
+    finally:
+        ctx.close()
+
+
+def test_turn_end_says_how_it_ended() -> None:
+    # The Message cell says how the turn ended ("ended: tool_use"), not a
+    # bare "Done / tool_use" (the old card's shape).
+    ctx = _audit_ctx()
+    try:
+        rows = js(ctx, "NV_auditRowsFromLog(" + json.dumps([
+            rec(1, "user_input", {"text": "go"}),
+            rec(2, "assistant_token", {"text": "ok"}),
+            rec(3, "done", {"stop_reason": "tool_use"}),
+            rec(4, "user_input", {"text": "again"}),
+            rec(5, "error", {"message": "boom"}),
+            rec(6, "user_input", {"text": "once more"}),
+            rec(7, "cancelled", {}),
+        ]) + ")")
+    finally:
+        ctx.close()
+    by_seq = {r["seq"]: r for r in rows}
+    assert by_seq[3]["body"] == "ended: tool_use"
+    assert by_seq[5]["body"] == "failed: boom"
+    assert by_seq[7]["body"] == "cancelled"
+
+
+def test_the_doc_draws_a_table_with_type_and_message_headers() -> None:
+    # A real table: a header row with the two column names, the rows under
+    # it, and the Type cell reading the human label (not the raw type id).
+    ctx = _doc_ctx([
+        rec(1, "user_input", {"text": "run the probe"}),
+        rec(2, "assistant_token", {"text": "ok"}),
+    ])
+    try:
+        shape = [e["type"] for e in js(ctx, "MR.subtree('nv-auditdoc-table')")]
+        assert shape[:6] == ["table", "thead", "tr", "th", "th", "tbody"]
+        assert js(ctx, "MR.find('nv-auditdoc-type-header').children") == ["Type"]
+        assert js(ctx, "MR.find('nv-auditdoc-message-header').children") == ["Message"]
+        # The first row (the request) has a Type cell: the label, then the
+        # seq/time/turn line under it (the badge slots are null, so reach
+        # the meta by its class).
+        assert js(ctx, "MR.find('nv-auditdoc-typecell').children[0].children") == ["Request"]
+        assert js(
+            ctx,
+            "MR.find('nv-auditdoc-typecell').children"
+            ".filter(function (c) { return c && c.props && c.props.className === 'nv-auditdoc-type-meta'; })"
+            "[0].children[0]",
+        ).startswith("seq 1")
+        # The Message cell carries the body.
+        assert _subtree_text(ctx, "nv-auditdoc-msgcell") == "run the probe"
+    finally:
+        ctx.close()
+
+
+def test_tool_row_cell_shows_name_arguments_and_result() -> None:
+    # The tool row's Message cell: the tool's name, then its arguments and
+    # its result as separated blocks. A call still running (no result in
+    # the log) shows its arguments only.
+    ctx = _doc_ctx([
+        rec(1, "tool_call", {"id": "call_9", "name": "glob", "arguments": {"pattern": "**/*"}}),
+        rec(2, "tool_result", {"call_id": "call_9", "output": "42 files", "error": None}),
+        rec(3, "tool_call", {"id": "call_10", "name": "exec", "arguments": {"command": "ls"}}),
+    ])
+    try:
+        assert js(ctx, "MR.findAll('nv-auditdoc-row-tool').length") == 2
+        # The first row is the tool row: its Type cell reads the label.
+        assert js(ctx, "MR.find('nv-auditdoc-typecell').children[0].children") == ["Tool call"]
+        assert js(ctx, "MR.find('nv-auditdoc-toolname').children") == ["glob"]
+        assert "pattern" in _subtree_text(ctx, "nv-auditdoc-args")
+        assert "42 files" in _subtree_text(ctx, "nv-auditdoc-result")
+        # Both rows show their arguments; only the answered one its result.
+        assert js(ctx, "MR.findAll('nv-auditdoc-args').length") == 2
+        assert js(ctx, "MR.findAll('nv-auditdoc-result').length") == 1
+    finally:
+        ctx.close()
+
+
+def test_show_more_expands_a_clamped_body_in_place() -> None:
+    # A body past the clamp stays folded behind a keyboard-reachable Show
+    # more (it is a button); the click expands it in place.
+    ctx = _doc_ctx([rec(1, "assistant_token", {"text": "x" * 500})])
+    try:
+        # The body div has no testid; the harness reaches it by its exact
+        # className (findProp).
+        assert js(ctx, "MR.findProp('className', 'nv-auditdoc-body nv-auditdoc-clamped') !== null")
+        assert js(ctx, "MR.find('nv-auditdoc-showmore').children") == ["Show more"]
+        ctx.eval("MR.click('nv-auditdoc-showmore');")
+        assert js(ctx, "MR.findProp('className', 'nv-auditdoc-body') !== null")
+        assert js(ctx, "MR.findProp('className', 'nv-auditdoc-body nv-auditdoc-clamped')") is None
+        assert js(ctx, "MR.find('nv-auditdoc-showmore').children") == ["Show less"]
+    finally:
+        ctx.close()
+
+
+def test_the_bar_uses_the_house_controls_and_chip_labels() -> None:
+    # The search box and the Refresh button carry the console's house input
+    # and secondary button classes (no default browser controls), and the
+    # filter chips read the human labels (the testids keep the ids).
+    ctx = _doc_ctx([rec(1, "user_input", {"text": "hi"})])
+    try:
+        assert "nv-input" in js(ctx, "MR.find('nv-auditdoc-search').props.className")
+        assert "nv-btn-secondary" in js(ctx, "MR.find('nv-auditdoc-refresh').props.className")
+        assert js(ctx, "MR.find('nv-auditdoc-toggle-tool').children") == ["Tool call"]
+        assert js(ctx, "MR.find('nv-auditdoc-toggle-model_call').children") == ["Model call"]
+        assert js(ctx, "MR.find('nv-auditdoc-toggle-history').children") == ["History"]
     finally:
         ctx.close()
