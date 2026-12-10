@@ -3,6 +3,7 @@
   "components/api_tokens.jsx": 2,
   "components/approvals.jsx": 7,
   "components/internal-collections.jsx": 2,
+  "components/secrets.jsx": 1,
   "components/semantic-search.jsx": 1,
   "components/workspaces.jsx": 9
 }

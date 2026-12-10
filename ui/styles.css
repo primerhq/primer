@@ -5370,6 +5370,10 @@ button.nv-trace-line { cursor: pointer; }
   color: var(--text-3);
 }
 .pk-card-gap { flex: 1; }
+/* The card with no tile (unslop task 4): the name shares the header row with the badge, the status and the menu, so no row stands
+   empty over the name. The title keeps its ellipsis as the row's stretch, and the row sits on the card's own gap to the type line. */
+.pk-card-top-head { margin-bottom: 0; }
+.pk-card-top-head .pk-card-title { flex: 1; min-width: 0; }
 .pk-card-badge {
   font-family: var(--font-mono);
   font-size: 11px;

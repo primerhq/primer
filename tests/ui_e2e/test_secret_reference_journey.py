@@ -108,6 +108,14 @@ def test_the_picker_writes_the_reference_and_the_secrets_page_lists_the_row(
         card = page.get_by_test_id(f"pk-card:{secret_id}")
         expect(card).to_be_visible(timeout=20_000)
         page.get_by_test_id(f"pk-card-open:{secret_id}").click()
+        # The edit form's inputs ride the console's full-width form language: each fills the dialog
+        # body's content width (the shrink-wrapped ~320px column of the screenshot is gone).
+        dialog = page.locator(".modal")
+        expect(dialog).to_have_count(1, timeout=10_000)
+        body_box = dialog.locator(".modal-b").bounding_box()
+        for selector in ("#sec-description", "#sec-value"):
+            box = dialog.locator(selector).bounding_box()
+            assert box["width"] == pytest.approx(body_box["width"] - 32, abs=2), f"{selector} fills the body's content width"
         refs = page.get_by_test_id("sec-refs-list")
         expect(refs).to_be_visible(timeout=10_000)
         expect(page.get_by_test_id("sec-ref-web_search_providers")).to_contain_text("config.api_key")

@@ -26,6 +26,7 @@ SECRETS = (ROOT / "ui" / "components" / "secrets.jsx").resolve()
 PLAT = (ROOT / "ui" / "components" / "console" / "nv-platform.jsx").read_text(encoding="utf-8")
 URLJS = (ROOT / "ui" / "foundation" / "shell-url.js").read_text(encoding="utf-8")
 HTML = (ROOT / "ui" / "index.html").read_text(encoding="utf-8")
+CSS = (ROOT / "ui" / "styles.css").read_text(encoding="utf-8")
 
 _ROW = {
     "id": "secret-abcd1234",
@@ -59,7 +60,9 @@ window.__next = function () {
 };
 
 window.Modal = function (props) {
-  return React.createElement("div", { role: "dialog", className: "modal" }, props.children);
+  return React.createElement("div", { role: "dialog", className: "modal" },
+    props.children,
+    props.footer ? React.createElement("div", { className: "modal-f", "data-testid": "stub-modal-f" }, props.footer) : null);
 };
 window.Btn = function (props) {
   var p = { type: "button", className: props.kind || "btn", disabled: props.disabled };
@@ -276,5 +279,87 @@ def test_the_edit_form_lists_the_rows_that_reference_the_secret(code) -> None:
         assert len(lines) == 1
         assert "web_fetch_providers" in lines[0]["text"] and "config.api_key" in lines[0]["text"]
         assert "Nothing references this secret yet" not in " ".join(e["text"] or "" for e in view)
+    finally:
+        ctx.close()
+
+
+def _form_views(ctx) -> tuple[dict, list[dict]]:
+    """The mounted form, by class (the wrapper the fields ride) and the full flat view."""
+    view = _view(ctx)
+    by_class = {}
+    for e in view:
+        for c in (e.get("className") or "").split():
+            by_class.setdefault(c, []).append(e)
+    return by_class, view
+
+
+def test_the_form_fields_ride_the_full_width_form_language(code) -> None:
+    """The dialog's inputs used to be shrink-wrapped to their placeholder: the form is not mounted inside
+    the console overlay's wrapper, so it carried the nv-legacy-host class on its own body - the same
+    .field/.input rules every other legacy form gets (label above, control stretched, help under)."""
+    rule = re.search(r"\.nv-legacy-host \.field[^{]*\.input\s*\{([^}]*)\}", CSS)
+    assert rule and "width: 100%" in rule.group(1), "the wrapper's input rule is the one that stretches the control"
+    for row in (json.dumps(_ROW), "null"):
+        ctx = mini_react_context(code, _PRELUDE)
+        try:
+            _mount(ctx, row)
+            by_class, view = _form_views(ctx)
+            assert "nv-legacy-host" in by_class, "the dialog body carries the wrapper class"
+            body = by_class["nv-legacy-host"][0]
+            assert "col" in body["className"].split(), "the body's own layout is kept"
+            inputs = [e for e in view if e["type"] == "input"]
+            assert [e["id"] for e in inputs] == (
+                ["sec-name", "sec-description", "sec-value"] if row == "null" else ["sec-description", "sec-value"]
+            )
+            assert all("input" in (e.get("className") or "").split() for e in inputs)
+            fields = by_class["field"]
+            # three .field sections either way: the create form's Name, Description and Value;
+            # the edit form's Description, Value and the Used by section.
+            assert len(fields) == 3, "one .field per section, the create form's Name included"
+        finally:
+            ctx.close()
+
+
+def test_the_used_by_section_sits_like_the_other_form_sections(code) -> None:
+    """The heading and its content used to float under a loose section title: the section now uses the
+    same .field/.field-label structure as the Name, Description and Value sections above it."""
+    ctx = mini_react_context(code, _PRELUDE)
+    try:
+        _mount(ctx, json.dumps(_ROW))
+        by_class, view = _form_views(ctx)
+        assert "sec-refs" in by_class, "the section is one of the form's fields"
+        assert "pk-section-title" not in by_class, "no loose section title of its own"
+        heading = [e for e in view if e["text"] == "Used by"]
+        assert len(heading) == 1 and "field-label" in heading[0]["className"].split()
+        content = [e for e in view if e["testid"] == "sec-refs-empty"]
+        assert len(content) == 1 and "field-help" in content[0]["className"].split()
+    finally:
+        ctx.close()
+
+
+def test_the_footer_is_the_modals_own_with_share_on_the_left(code) -> None:
+    """The buttons sat inside the scrollable body (Share far left, the row space-between): the other
+    platform form dialogs hand their footer to the Modal, which draws it as the bordered .modal-f
+    with the verbs on the left and the actions on the right."""
+    ctx = mini_react_context(code, _PRELUDE)
+    try:
+        _mount(ctx, json.dumps(_ROW))
+        by_class, view = _form_views(ctx)
+        assert "modal-f" in by_class, "the footer is the Modal's own, not a row in the body"
+        assert [e["text"] for e in by_class.get("row", [])] == [], "no leftover footer row in the body"
+        for c in ("pk-foot", "pk-foot-left", "pk-foot-right"):
+            assert c in by_class, "the kit's footer groups"
+        buttons = {e["text"]: e for e in view if e["type"] == "button"}
+        assert set(buttons) >= {"Share", "Cancel", "Save"}
+        assert buttons["Share"]["className"] == "ghost"
+        # The create form carries no Share: its footer is the actions only.
+        ctx2 = mini_react_context(code, _PRELUDE)
+        try:
+            _mount(ctx2, "null")
+            view2 = _view(ctx2)
+            assert "modal-f" in [e.get("className") for e in view2]
+            assert "Share" not in [e["text"] for e in view2 if e["type"] == "button"], "no verbs on the create form's left"
+        finally:
+            ctx2.close()
     finally:
         ctx.close()
