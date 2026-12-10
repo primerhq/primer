@@ -465,3 +465,24 @@ async def test_both_notices_share_one_round_and_neither_is_persisted() -> None:
     assert [d.stop_reason for d in done] == ["stop", "tool_use", "tool_turn_cap"]
     assert capped == [True]
     assert continuations == []
+
+
+async def test_the_finish_check_asks_in_a_trailing_user_message() -> None:
+    # A provider that replays a CLI conversation (claude_code, codex, antigravity)
+    # refuses a history that does not end with a user or tool message, and a chat
+    # API reads a trailing assistant message as a prefill to continue. So the
+    # check round's outgoing prompt ends with a user message carrying the notice,
+    # right after the model's own final answer, and the system message does not
+    # carry the notice. A chat that ran a tool round, as on the owner's install.
+    llm = _RecordingLLM(_tool_round(1), _answer_round("done"), _answer_round("confirmed"))
+    _events, messages_out, _continuations, _capped = await _drive(llm, steps=1, autonomous=False)
+
+    assert llm.calls == 3
+    check = llm.prompts[2]
+    assert check[-1].role == "user"
+    assert _texts([check[-1]]) == TURN_CONTINUATION_NOTICE
+    assert check[-2].role == "assistant"
+    assert "done" in _texts([check[-2]])
+    assert all(TURN_CONTINUATION_NOTICE not in _texts([m]) for m in check if m.role == "system")
+    # Outgoing-only: the persisted history never carries the notice.
+    assert TURN_CONTINUATION_NOTICE not in _texts(messages_out)
