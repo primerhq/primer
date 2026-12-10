@@ -3,18 +3,32 @@ name: E2E
 # Live-server e2e + Playwright UI journeys -- the suites ci.yml's fast unit
 # gate excludes (they need a running server, Postgres, and a browser).
 #
+# The e2e suite (tests/e2e) is the long pole: ~31 min of serial live-server
+# tests on a single runner for every PR. It now runs as THREE parallel shard
+# jobs, each on its own runner with its own server and Postgres, balanced by
+# measured per-file time (scripts/tests/e2e_module_timings.json, refreshed the
+# same way as ci_module_timings). The ci_shards plugin partitions the collected
+# nodeids into three whole-file shards; the W7 lifecycle files are pinned to
+# shard 0 so their evidence steps run in the same shard as the tests they gate.
+# Every collected file lands in exactly one shard, so a new journey file can
+# never be silently skipped.
+#
+# The `e2e (live server)` aggregate job preserves the required check name: it
+# needs all three shards and fails if any failed or is missing, and it proves
+# the three shard reports form a disjoint, complete union of the collection.
+#
 # ADVISORY / NON-BLOCKING: this workflow is intentionally NOT a required
 # status check. Browser + live-server tests are flakier than unit tests, so
 # a red run here surfaces a regression without blocking an unrelated merge.
 # Once it has proven stable, promote the `e2e` / `ui-e2e` jobs to required
 # checks in the branch-protection settings.
 #
-# Both jobs reuse the proven bring-up scripts (scripts/e2e/*.sh):
-# `docker compose up -d postgres` (just the DB -- no app image build), then a
-# host `uv run primer api`. The server serves /console too, so ui-e2e needs
-# no separate app container. Real LLMs are never required -- tests/e2e uses a
-# mock-LLM fixture and tests/ui_e2e seeds a provider pointing at an
-# unreachable URL (it exercises the UI, never the model).
+# The e2e shards and ui-e2e all reuse the proven bring-up scripts
+# (scripts/e2e/*.sh): `docker compose up -d postgres` (just the DB -- no app
+# image build), then a host `uv run primer api`. The server serves /console
+# too, so ui-e2e needs no separate app container. Real LLMs are never required
+# -- tests/e2e uses a mock-LLM fixture and tests/ui_e2e seeds a provider
+# pointing at an unreachable URL (it exercises the UI, never the model).
 on:
   pull_request:
     branches: [main]
@@ -39,9 +53,17 @@ env:
   PRIMER_E2E_CONTAINER_RUNTIME: docker
 
 jobs:
-  e2e:
-    name: e2e (live server)
+  e2e-shard:
+    name: e2e shard ${{ matrix.shard }} (live server)
     runs-on: ubuntu-latest
+    # Each shard brings up its own server + DB and runs its whole-file shard
+    # serially (-n0); --timeout=180 still fails any genuinely-hung test, so a
+    # job-level timeout here only bounds total wall-clock.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
     env:
       # Live-map-only invariant (ruling 2026-10-20 11:15Z on #817, re-armed
       # by the 2026-10-21 #835 capacity recurrence): the full platform wiki
@@ -68,11 +90,6 @@ jobs:
       FAKE_CODEX_RECORD: ${{ github.workspace }}/tests/.e2e/codex/record.jsonl
       FAKE_AGY_FIXTURE_SEQ: ${{ github.workspace }}/tests/.e2e/antigravity/step1.jsonl,${{ github.workspace }}/tests/.e2e/antigravity/step2.jsonl
       FAKE_AGY_RECORD: ${{ github.workspace }}/tests/.e2e/antigravity/record.jsonl
-    # The e2e suite runs serially (-n0, shared live server + DB) and has grown
-    # past the old 30-min budget (already borderline on main); --timeout=300
-    # (pyproject addopts) still fails any genuinely-hung test, so a job-level
-    # timeout here only bounds total wall-clock.
-    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       # The W7 evidence gates compare the executed journeys against the sha256
@@ -136,13 +153,18 @@ jobs:
         # the release workflow publishes ghcr.io/primerhq/primer-runtime:<version>
         # under a different name.
         run: docker build -t primer/workspace-runtime:1.1 runtime/
-      - name: Run tests/e2e
-        # -n0: the e2e suite shares one live server + DB and must run serially
-        # (AGENTS.md -- "saturates all cores and must run EXCLUSIVELY"); the
-        # default `-n auto` addopts would make it flaky. The marker expr keeps
-        # the addopts' `not distributed` AND deselects the markers needing real
-        # external systems (a live LLM, a Kubernetes cluster, live channels) --
-        # a CLI `-m` replaces the addopts `-m`, so `not distributed` is repeated.
+      - name: Run tests/e2e shard
+        # -n0: the e2e suite shares one live server + DB per shard and must run
+        # serially (AGENTS.md -- "saturates all cores and must run EXCLUSIVELY");
+        # the default `-n auto` addopts would make it flaky. The ci_shards
+        # plugin partitions the collected nodeids into three whole-file shards
+        # by measured cost (W7 lifecycle files pinned to shard 0 so their
+        # evidence steps colocate with the tests); every collected file lands
+        # in exactly one shard, so a new journey file can never be skipped.
+        # The marker expr keeps the addopts' `not distributed` AND deselects
+        # the markers needing real external systems (a live LLM, a Kubernetes
+        # cluster, live channels) -- a CLI `-m` replaces the addopts `-m`, so
+        # `not distributed` is repeated.
         run: |
           set -o pipefail
           mkdir -p tests/.e2e
@@ -150,6 +172,9 @@ jobs:
           PYTHONUNBUFFERED=1 PRIMER_RUN_E2E=1 PRIMER_E2E_PORT=8765 uv run pytest tests/e2e \
             -q --tb=short -n0 --timeout=180 --timeout-method=thread \
             --junitxml=tests/.e2e/w7-t2/junit.xml \
+            -p scripts.tests.ci_shards --ci-shard=${{ matrix.shard }} --ci-shards=3 \
+            --ci-shard-weights=e2e_module_timings.json --ci-shard-pin=tests/e2e/test_wiki_w7_t \
+            --ci-shard-report=tests/.e2e/shard-report.json \
             -m "not distributed and not requires_llm and not requires_cluster and not requires_channel" \
             2>&1 | tee tests/.e2e/pytest-output.txt
           pytest_status=${PIPESTATUS[0]}
@@ -161,7 +186,11 @@ jobs:
           python3 scripts/e2e/capture_failure_state.py
           --pytest-output tests/.e2e/pytest-output.txt
           --output tests/.e2e/failure-state.json
+      # The W7 lifecycle journeys are pinned to shard 0 by --ci-shard-pin, so
+      # their evidence gates (each reads its journey's trace plus the junit the
+      # W7 tests ran under) run only in that shard.
       - name: Require executed W7 workspace lifecycle evidence
+        if: ${{ matrix.shard == 0 }}
         run: |
           python3 - <<'PY'
           import hashlib, json, os
@@ -174,7 +203,7 @@ jobs:
           assert trace["deleted"]["deleted"] and trace["default_preserved"]
           PY
       - name: Upload W7 workspace lifecycle transcript
-        if: always()
+        if: ${{ always() && matrix.shard == 0 }}
         uses: actions/upload-artifact@v7
         with:
           name: w7-t1-workspace-lifecycle-${{ github.run_attempt }}
@@ -182,6 +211,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
       - name: Require executed W7 agent and graph evidence
+        if: ${{ matrix.shard == 0 }}
         run: |
           uv run --no-sync python - <<'PY'
           import hashlib, json, os
@@ -197,7 +227,7 @@ jobs:
           assert all(cases[0].find(tag) is None for tag in ("failure", "error", "skipped"))
           PY
       - name: Upload W7 agent and graph transcript
-        if: always()
+        if: ${{ always() && matrix.shard == 0 }}
         uses: actions/upload-artifact@v7
         with:
           name: w7-t2-agent-graph-${{ github.run_attempt }}
@@ -205,12 +235,13 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
       - name: Copy live JUnit for W7 collection evidence
-        if: always()
+        if: ${{ always() && matrix.shard == 0 }}
         run: |
           mkdir -p tests/.e2e/w7-t3
           rm -f tests/.e2e/w7-t3/junit.xml
           cp tests/.e2e/w7-t2/junit.xml tests/.e2e/w7-t3/junit.xml
       - name: Require executed W7 collection ingestion and search evidence
+        if: ${{ matrix.shard == 0 }}
         run: |
           uv run --no-sync python - <<'PY'
           import hashlib, json, os
@@ -226,7 +257,7 @@ jobs:
           assert all(cases[0].find(tag) is None for tag in ("failure", "error", "skipped"))
           PY
       - name: Upload W7 collection ingestion and search transcript
-        if: always()
+        if: ${{ always() && matrix.shard == 0 }}
         uses: actions/upload-artifact@v7
         with:
           name: w7-t3-collection-search-${{ github.run_attempt }}
@@ -234,12 +265,13 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
       - name: Copy live JUnit for W7 channel evidence
-        if: always()
+        if: ${{ always() && matrix.shard == 0 }}
         run: |
           mkdir -p tests/.e2e/w7-t4
           rm -f tests/.e2e/w7-t4/junit.xml
           cp tests/.e2e/w7-t2/junit.xml tests/.e2e/w7-t4/junit.xml
       - name: Require executed W7 channel onboarding evidence
+        if: ${{ matrix.shard == 0 }}
         run: |
           uv run --no-sync python - <<'PYGATE'
           import hashlib, json, os
@@ -255,7 +287,7 @@ jobs:
           assert all(cases[0].find(tag) is None for tag in ("failure", "error", "skipped"))
           PYGATE
       - name: Upload W7 channel onboarding transcript
-        if: always()
+        if: ${{ always() && matrix.shard == 0 }}
         uses: actions/upload-artifact@v7
         with:
           name: w7-t4-channel-onboarding-${{ github.run_attempt }}
@@ -263,12 +295,13 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
       - name: Copy live JUnit for W7 trigger evidence
-        if: always()
+        if: ${{ always() && matrix.shard == 0 }}
         run: |
           mkdir -p tests/.e2e/w7-t5
           rm -f tests/.e2e/w7-t5/junit.xml
           cp tests/.e2e/w7-t2/junit.xml tests/.e2e/w7-t5/junit.xml
       - name: Require executed W7 trigger and subscription evidence
+        if: ${{ matrix.shard == 0 }}
         run: |
           uv run --no-sync python - <<'PY'
           import hashlib, json, os
@@ -283,12 +316,23 @@ jobs:
           assert all(cases[0].find(tag) is None for tag in ("failure", "error", "skipped"))
           PY
       - name: Upload W7 trigger and subscription transcript
-        if: always()
+        if: ${{ always() && matrix.shard == 0 }}
         uses: actions/upload-artifact@v7
         with:
           name: w7-t5-trigger-subscription-${{ github.run_attempt }}
           path: tests/.e2e/w7-t5/
           if-no-files-found: warn
+          retention-days: 7
+      - name: Upload shard report
+        # Written by the ci_shards plugin at session finish (one per shard); the
+        # `e2e (live server)` aggregate gate requires all three to form a
+        # disjoint, complete union.
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-shard-report-${{ matrix.shard }}
+          path: tests/.e2e/shard-report.json
+          if-no-files-found: error
           retention-days: 7
       - name: Tear down
         if: always()
@@ -303,10 +347,12 @@ jobs:
           tail -n 200 tests/.e2e/logs/primer.log 2>/dev/null || true
           echo "::endgroup::"
       - name: Upload live-server failure diagnostics
+        # Unique per shard (the matrix value) so the three shards' diagnostics
+        # never collide on the same artifact name.
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-live-server-failure-${{ github.run_attempt }}
+          name: e2e-live-server-failure-${{ matrix.shard }}-${{ github.run_attempt }}
           path: |
             tests/.e2e/server.stdout
             tests/.e2e/logs/primer.log
@@ -314,6 +360,50 @@ jobs:
             tests/.e2e/failure-state.json
           if-no-files-found: warn
           retention-days: 7
+
+  e2e:
+    name: e2e (live server)
+    # Preserve the required check name. A failed, cancelled or missing shard
+    # must fail this job; GitHub's default dependency skip would not suffice.
+    # It also proves the three shard reports form a disjoint, complete union
+    # of the collected e2e selection, so a newly added journey file can never
+    # be silently skipped.
+    if: always()
+    needs: [e2e-shard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "latest"
+          enable-cache: true
+      - name: Sync
+        run: uv sync --dev
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: e2e-shard-report-*
+          path: e2e-shard-artifacts
+      - name: Verify all shards succeeded and the union is complete
+        env:
+          CI_NEEDS: ${{ toJSON(needs) }}
+        run: |
+          uv run --no-sync python - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          from scripts.tests.ci_shards import validate_reports
+          needs = json.loads(os.environ["CI_NEEDS"])
+          if set(needs) != {"e2e-shard"} or needs["e2e-shard"]["result"] != "success":
+              raise SystemExit(f"every e2e shard job must succeed: {needs!r}")
+          root = Path("e2e-shard-artifacts")
+          reports = []
+          for i in range(3):
+              folder = next(p for p in root.iterdir() if p.name.startswith(f"e2e-shard-report-{i}"))
+              reports.append(json.loads((folder / "shard-report.json").read_text()))
+          weights = Path("scripts/tests/e2e_module_timings.json")
+          validate_reports(reports, count=3, source_sha=os.environ["GITHUB_SHA"],
+                           weights_sha=hashlib.sha256(weights.read_bytes()).hexdigest())
+          PY
 
   ui-e2e:
     name: ui-e2e (Playwright)

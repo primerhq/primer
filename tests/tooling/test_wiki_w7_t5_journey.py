@@ -163,7 +163,7 @@ def test_private_config_has_auth_worker_sqlite_complete_wiki_and_scrubbed_enviro
 
 def workflow_steps():
     import yaml
-    return yaml.safe_load((journey.REPO / ".github/workflows/e2e.yml").read_text())["jobs"]["e2e"]["steps"]
+    return yaml.safe_load((journey.REPO / ".github/workflows/e2e.yml").read_text())["jobs"]["e2e-shard"]["steps"]
 
 
 def test_trigger_evidence_gate_is_required_after_the_one_original_live_producer():
@@ -174,7 +174,7 @@ def test_trigger_evidence_gate_is_required_after_the_one_original_live_producer(
     gate = next(s for s in steps if s.get("name") == "Require executed W7 trigger and subscription evidence")
     upload = next(s for s in steps if s.get("name") == "Upload W7 trigger and subscription transcript")
     assert steps.index(producers[0]) < steps.index(copy) < steps.index(gate) < steps.index(upload)
-    assert copy["if"] == upload["if"] == "always()" and "if" not in gate and "continue-on-error" not in gate
+    assert copy["if"] == upload["if"] == "${{ always() && matrix.shard == 0 }}" and gate["if"] == "${{ matrix.shard == 0 }}" and "continue-on-error" not in gate
     assert "uv run --no-sync python -" in gate["run"]
     assert upload["with"]["path"] == "tests/.e2e/w7-t5/"
     assert "w7-t5-trigger-subscription" in upload["with"]["name"]

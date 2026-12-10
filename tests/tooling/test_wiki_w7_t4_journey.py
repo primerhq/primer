@@ -288,7 +288,7 @@ def workflow_steps():
     import yaml
     from tests.e2e.test_wiki_w7_t4_lifecycle import REPO
 
-    return yaml.safe_load((REPO / ".github/workflows/e2e.yml").read_text())["jobs"]["e2e"]["steps"]
+    return yaml.safe_load((REPO / ".github/workflows/e2e.yml").read_text())["jobs"]["e2e-shard"]["steps"]
 
 
 def test_channel_evidence_gate_is_required_after_the_one_original_live_producer():
@@ -299,7 +299,7 @@ def test_channel_evidence_gate_is_required_after_the_one_original_live_producer(
     gate = next(s for s in steps if s.get("name") == "Require executed W7 channel onboarding evidence")
     upload = next(s for s in steps if s.get("name") == "Upload W7 channel onboarding transcript")
     assert steps.index(producers[0]) < steps.index(copy) < steps.index(gate) < steps.index(upload)
-    assert copy["if"] == upload["if"] == "always()" and "if" not in gate and "continue-on-error" not in gate
+    assert copy["if"] == upload["if"] == "${{ always() && matrix.shard == 0 }}" and gate["if"] == "${{ matrix.shard == 0 }}" and "continue-on-error" not in gate
     assert "uv run --no-sync python -" in gate["run"]
     assert upload["with"]["path"] == "tests/.e2e/w7-t4/"
     assert "w7-t4-channel-onboarding" in upload["with"]["name"]

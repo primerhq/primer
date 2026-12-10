@@ -131,7 +131,12 @@ a one-line reason; it may not simply be omitted.
   narrowed sweep. CI runs docs once alongside four independent unit shards,
   then combines all five raw coverage databases before enforcing the same
   80% gate in the required `test` job. `postgres` and `core-install` remain
-  separate, as do both live/browser jobs.
+  separate. The e2e live-server lane is now three parallel whole-file shards
+  on the same shard plugin (its own `e2e_module_timings.json` baseline; the
+  W7 lifecycle files are pinned to shard 0 so their evidence steps colocate
+  with the tests), gated by an `e2e (live server)` aggregate that needs all
+  three and proves their union, preserving the required check name.
+  `ui-e2e` stays a single job.
 
   [The shard plugin](../../scripts/tests/ci_shards.py) runs after normal
   pytest marker/keyword selection. Each worker collects the same narrowed

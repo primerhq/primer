@@ -24,31 +24,69 @@ def digest(values) -> str:
     return hashlib.sha256(json.dumps(sorted(values), separators=(",", ":")).encode()).hexdigest()
 
 
-def partition(nodeids: list[str], timings: dict, count: int) -> tuple[dict[str, int], list[float]]:
+def module_cost(path, item_count, timings) -> float:
+    """Estimated seconds for one whole module at a collected item count.
+
+    New modules participate at an estimated minimum of ten seconds. Growing
+    modules scale their measured cost by collected item count. A missing timing
+    entry is never omitted.
+    """
+    known = timings.get(path)
+    cost = (float(known["seconds"]) * max(1, item_count / known["tests"])) if known else max(10.0, item_count * 0.05)
+    if not math.isfinite(cost) or cost < 0:
+        raise ValueError(f"invalid module timing: {path}")
+    return max(cost, 0.001)
+
+
+def partition(
+    nodeids: list[str], timings: dict, count: int, initial_loads: list[float] | None = None,
+) -> tuple[dict[str, int], list[float]]:
     """Longest estimated module first; stable path/index tie breaks.
 
     New modules always participate, at an estimated minimum of ten seconds.
     Growing modules scale their previous measured cost by collected item count.
     Neither zero-duration skipped modules nor a missing timing entry is omitted.
+
+    ``initial_loads`` pre-loads a shard before the LPT pass: a caller that pins
+    modules to a shard outside this function (the e2e lane pins its W7
+    lifecycle files to one shard) passes those pinned modules' costs so the
+    remaining assignment stays balanced around them.
     """
     if count < 1 or len(nodeids) != len(set(nodeids)):
         raise ValueError("invalid shard count or duplicate collected node IDs")
+    if initial_loads is not None and (len(initial_loads) != count or any(l < 0 for l in initial_loads)):
+        raise ValueError("initial_loads must have one non-negative load per shard")
     modules = defaultdict(list)
     for nodeid in nodeids:
         modules[nodeid.split("::", 1)[0]].append(nodeid)
-    costs = {}
-    for path, items in modules.items():
-        known = timings.get(path)
-        cost = (float(known["seconds"]) * max(1, len(items) / known["tests"])) if known else max(10.0, len(items) * 0.05)
-        if not math.isfinite(cost) or cost < 0:
-            raise ValueError(f"invalid module timing: {path}")
-        costs[path] = max(cost, 0.001)
-    loads = [0.0] * count
+    costs = {path: module_cost(path, len(items), timings) for path, items in modules.items()}
+    loads = list(initial_loads) if initial_loads is not None else [0.0] * count
     assigned = {}
     for path in sorted(modules, key=lambda p: (-costs[p], p)):
         index = min(range(count), key=lambda i: (loads[i], i))
         assigned[path] = index
         loads[index] += costs[path]
+    return assigned, loads
+
+
+def shard_partition(nodeids, timings, count, pin_prefix=None):
+    """Whole-collection partition the e2e lane uses: LPT over the measured
+    costs, with any module whose path starts with ``pin_prefix`` forced to
+    shard 0 (and its cost pre-loaded there so the rest stays balanced).
+
+    Every collected module lands in exactly one shard, so a newly added file
+    can never be silently dropped. Returns ``{module: shard}`` and the loads.
+    """
+    if not pin_prefix:
+        return partition(nodeids, timings, count)
+    by_module = defaultdict(list)
+    for nodeid in nodeids:
+        by_module[nodeid.split("::", 1)[0]].append(nodeid)
+    pinned = {m for m in by_module if m.startswith(pin_prefix)}
+    rest_ids = [n for n in nodeids if n.split("::", 1)[0] not in pinned]
+    pinned_load = sum(module_cost(m, len(by_module[m]), timings) for m in pinned)
+    assigned, loads = partition(rest_ids, timings, count, initial_loads=[pinned_load] + [0.0] * (count - 1))
+    assigned.update({m: 0 for m in pinned})
     return assigned, loads
 
 
@@ -83,6 +121,12 @@ def pytest_addoption(parser):
     group.addoption("--ci-shard", type=int, default=None)
     group.addoption("--ci-shards", type=int, default=SHARDS)
     group.addoption("--ci-shard-report", default="ci-results/unit/report.json")
+    # A timing baseline other than the unit one (filename next to this script):
+    # the e2e lane passes its own measured e2e_module_timings.json.
+    group.addoption("--ci-shard-weights", default=None)
+    # A module path prefix to pin to shard 0 before the LPT pass. The e2e lane
+    # pins its W7 lifecycle files so their evidence steps run in one shard.
+    group.addoption("--ci-shard-pin", default=None)
 
 
 def pytest_configure(config):
@@ -103,17 +147,20 @@ class ShardPlugin:
     @pytest.hookimpl(wrapper=True, tryfirst=True)
     def pytest_collection_modifyitems(self, config, items):
         result = yield  # Includes built-in -m/-k and any repository selection.
-        baseline = json.loads(WEIGHTS.read_text())
+        weights_arg = config.getoption("ci_shard_weights")
+        weights_path = Path(__file__).with_name(weights_arg) if weights_arg else WEIGHTS
+        timings = json.loads(weights_path.read_text())["modules"]
         ids = [item.nodeid for item in items]
         index, count = config.getoption("ci_shard"), config.getoption("ci_shards")
-        assigned, loads = partition(ids, baseline["modules"], count)
+        pin_prefix = config.getoption("ci_shard_pin")
+        assigned, loads = shard_partition(ids, timings, count, pin_prefix)
         kept, removed = [], []
         for item in items:
             (kept if assigned[item.nodeid.split("::", 1)[0]] == index else removed).append(item)
         self.info = {
             "shard": index, "shards": count,
             "source_sha": os.environ.get("GITHUB_SHA", "local"),
-            "weights_sha256": hashlib.sha256(WEIGHTS.read_bytes()).hexdigest(),
+            "weights_sha256": hashlib.sha256(weights_path.read_bytes()).hexdigest(),
             "inventory_count": len(ids), "inventory_sha256": digest(ids),
             "selected": sorted(item.nodeid for item in kept),
             "estimated_worker_seconds": loads[index],
