@@ -1275,17 +1275,26 @@ def _dedupe_legacy_user_input(
     shape this function reconciles regardless - that scoping is a
     standalone choice, not a workaround for a missing write.
 
-    For each role="user" legacy line: if a modern USER_INPUT record
-    ANYWHERE in this file already carries the exact same text, drop the
-    legacy line (redundant - the write-side fix means this is now the
-    common case for every NEW instruction). Otherwise synthesize a
-    USER_INPUT-shaped item so the message is never lost. Synthesized
-    items count DOWN from seq 0 (0, -1, -2, ...) in file order: never
-    collides with a real record (those start at seq 1), sorts before
-    all real content (correct - this is always older, backfilled
-    history), and is naturally excluded from any since_seq-filtered
-    poll (any since_seq >= 0 already excludes seq <= 0) - exactly the
-    "not new" status this content actually has.
+    For each role="user" legacy line: if a modern record ANYWHERE in this
+    file already carries the exact same text, drop the legacy line
+    (redundant - the write-side fix means this is now the common case
+    for every NEW instruction). The coverage set is USER_INPUT and
+    STEER: a mid-turn steer writes its delivered text BOTH as a steer
+    record and as the user Message line _persist_turn commits at turn
+    end, so counting USER_INPUT alone re-synthesized every fresh steer
+    as a duplicate user_input - at the END of the log (the route serves
+    file order unsorted, so the synthesized seq landed after the turn's
+    records, out of order) and shown twice in the transcript.
+    Otherwise synthesize a USER_INPUT-shaped item so the message is
+    never lost. Synthesized items count DOWN from seq 0 (0, -1, -2,
+    ...) at the legacy line's file position: never collides with a real
+    record (those start at seq 1), and is naturally excluded from any
+    since_seq-filtered poll (any since_seq >= 0 already excludes
+    seq <= 0) - exactly the "not new" status this content actually
+    has. Only a genuine legacy line reaches synthesis now (a session
+    created before the write-side fix, whose opening instruction exists
+    ONLY as a legacy line at the head of the log), so a synthesized
+    item still precedes all real content in practice.
 
     Known simplification: matching is by exact text equality anywhere
     in the file, not file-position proximity to a specific candidate
@@ -1299,7 +1308,7 @@ def _dedupe_legacy_user_input(
     covered_texts = {
         obj["payload"]["text"]
         for obj in items
-        if obj.get("kind") == "user_input"
+        if obj.get("kind") in ("user_input", "steer")
         and isinstance(obj.get("payload"), dict)
         and isinstance(obj["payload"].get("text"), str)
     }
