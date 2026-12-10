@@ -48,7 +48,7 @@ import primer.observability.metrics as _metrics
 from primer.agent.context_edits import _ANCHOR_LEADING, _ANCHOR_TRAILING, strip_anchor
 from primer.agent.interrupt import Interrupted, interruptible
 from primer.agent.stoppable_call import run_stoppable
-from primer.agent.tool_listing import unavailable_toolsets_notice, with_system_notice
+from primer.agent.tool_listing import unavailable_toolsets_notice, with_system_notice, with_trailing_notice
 from primer.agent.tool_manager import ToolExecutionManager
 from primer.common.context_overflow import is_context_overflow_error
 from primer.common.log import redact_credentials
@@ -841,11 +841,15 @@ async def run_agent_turn(
         # The turn-continuation notice: the previous round ended on the model's final message and
         # the gate spent a step to continue (below), so this round's outgoing prompt asks the model
         # for the completion condition and the in-conversation evidence before the turn may end.
-        # Outgoing copy only, exactly like the two notices above: the prompt the turn keeps and the
+        # It rides as a trailing USER message, not in the system message: the prompt otherwise ends
+        # on the model's own final assistant message, which the agent-runtime providers refuse
+        # ("history must end with a user or tool message") and which a chat API would read as a
+        # prefill to continue rather than a question to answer. Outgoing copy only, exactly like
+        # the two notices above and the soft-compaction note: the prompt the turn keeps and the
         # messages it persist never carry it, and a reasoning-only retry of this round re-sends the
         # same prompt with it.
         if continuation_round_pending:
-            send_prompt = with_system_notice(send_prompt, TURN_CONTINUATION_NOTICE)
+            send_prompt = with_trailing_notice(send_prompt, TURN_CONTINUATION_NOTICE)
             continuation_round_pending = False
         # A reasoning-only or empty round (the stream ended cleanly with no
         # convertible content) is re-invoked on the SAME round - same

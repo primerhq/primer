@@ -46,3 +46,32 @@ def test_claude_replay_planner_leaves_terminal_validation_to_the_adapter():
     assert (system_only.system_text, system_only.tail) == ("instructions", [])
     assistant_last = plan_replay([system, assistant], name_of=str)
     assert (assistant_last.system_text, assistant_last.tail) == ("instructions", [assistant])
+
+
+def test_the_finish_check_round_replays_on_the_cli_runtimes():
+    # The turn-continuation round re-sends the turn with the model's final answer
+    # last; the loop appends the check as a trailing user message (outgoing only),
+    # so the CLI runtimes, which refuse a history that ends on an assistant
+    # message, accept the call. The same holds when the soft-compaction note was
+    # appended first: two trailing user messages, the check last.
+    from primer.agent.loop import TURN_CONTINUATION_NOTICE
+    from primer.agent.tool_listing import with_trailing_notice
+
+    system = _msg("system", TextPart(text="instructions"))
+    u1 = _msg("user", TextPart(text="U1"))
+    a1 = _msg("assistant", ToolCallPart(id="c1", name="read", arguments={}))
+    t1 = _msg("tool", ToolResultPart(id="c1", output="contents"))
+    final = _msg("assistant", TextPart(text="done"))
+    turn = [system, u1, a1, t1, final]
+
+    for prompt in (
+        with_trailing_notice(turn, TURN_CONTINUATION_NOTICE),
+        with_trailing_notice(with_trailing_notice(turn, "soft note"), TURN_CONTINUATION_NOTICE),
+    ):
+        older, tail = split_tail(prompt)
+        assert tail[-1].role == "user"
+        assert tail[-1].parts[0].text == TURN_CONTINUATION_NOTICE
+        assert final in older
+        plan = plan_replay(prompt, name_of=str)
+        assert plan.tail[-1].role == "user"
+        assert plan.tail[-1].parts[0].text == TURN_CONTINUATION_NOTICE
