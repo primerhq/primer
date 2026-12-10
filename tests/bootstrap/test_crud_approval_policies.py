@@ -29,7 +29,7 @@ async def test_seeds_one_policy_per_default_gated_tool(fake_storage_provider):
     assert set(created) == {default_policy_id(t, n) for t, n in DEFAULT_GATED_TOOLS}
     parked_priority = ("sessions", "set_parked_session_priority")
     assert parked_priority in generated_mutators
-    # 109: 124 after the console-only skips (the four console-only mutators,
+    # 110: 124 after the console-only skips (the four console-only mutators,
     # files dir/move, session attach/detach, left the generated set when their
     # routes were skipped for the agent catalogue), 118 after the services
     # removal, 115 after the memory removal (the three memory mutators), 108
@@ -38,8 +38,9 @@ async def test_seeds_one_policy_per_default_gated_tool(fake_storage_provider):
     # 111 after the self-repair routes (the put_preference and revert_patch
     # mutators), 109 after the self-repair routes became curated (the two
     # self_repair mutators, put_preference and revert_patch, left the
-    # generated set).
-    assert len(generated_mutators - {parked_priority}) == 109
+    # generated set), 110 after the egress allowlist setting (the generated
+    # egress put_policy mutator).
+    assert len(generated_mutators - {parked_priority}) == 110
     assert {("auth", "acknowledge_welcome"), ("auth", "reopen_welcome")} <= generated_mutators
     # 32: 29 after the console-only skips, 28 after the services removal (the
     # workspace-service admin gate went with the feature), 25 after the
@@ -65,15 +66,16 @@ async def test_seeds_one_policy_per_default_gated_tool(fake_storage_provider):
     # 15: 11 before the harnesses removal (the three harness lifecycle gates
     # went with the feature), 15 after the diagnostics write gates.
     assert len(ADMIN_GATES) == 15
-    # 132: 151 after the console-only skips (155 before, minus the four skipped
+    # 140: 151 after the console-only skips (155 before, minus the four skipped
     # mutators above), 144 after the services removal, 141 after the memory
     # removal, 131 after the harnesses removal (the seven generated harness
     # mutators and the three curated harness gates), 132 after the secrets
     # 132 after the secrets addition, 134 after the self-repair routes (the
     # two generated self_repair mutators), 139 after the self-repair routes
     # became curated (the seven diagnostics write gates join the curated set
-    # and the two generated self_repair mutators leave it).
-    assert len(DEFAULT_GATED_TOOLS) == len(set(created)) == 139
+    # and the two generated self_repair mutators leave it), 140 after the
+    # egress allowlist setting (the generated egress put_policy mutator).
+    assert len(DEFAULT_GATED_TOOLS) == len(set(created)) == 140
     for (toolset_id, tool_name), shipped in ADMIN_GATES.items():
         row = await store.get(default_policy_id(toolset_id, tool_name))
         assert (row.toolset_id, row.tool_name, row.enabled, row.approval) == (toolset_id, tool_name, False, shipped)
