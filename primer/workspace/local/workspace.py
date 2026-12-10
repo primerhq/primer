@@ -167,7 +167,7 @@ class LocalWorkspace(Workspace):
             Edit(root, locks=locks, strict=strict, git_dir=git_dir),
             Glob(root),
             Grep(root),
-            Exec(root, env=env if env else None, locks=locks, strict=strict),
+            Exec(root, env=env if env else None, locks=locks, strict=strict, template=template),
         ]
         workspace = cls(
             workspace_id=workspace_id,

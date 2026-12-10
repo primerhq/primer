@@ -1125,7 +1125,7 @@ class TestWorkspaceRouter:
     async def test_get_workspace_body_is_unchanged_apart_from_is_default(
         self, client, sp
     ) -> None:
-        """Wrapping the row for the response must not drop, rename or unmask a field: the body equals the stored row's own JSON plus ``is_default``."""
+        """Wrapping the row for the response must not drop, rename or unmask a field. The body equals the stored row's own JSON plus the response-only fields."""
         import json
 
         await self._make_workspaces(client, "ws-prime")
@@ -1137,6 +1137,9 @@ class TestWorkspaceRouter:
 
         assert body.pop("is_default") is True
         assert body.pop("env_uses_secret") is False, "the fixture template carries no secret"
+        # Response-only like the two above. Computed from the stored
+        # snapshot and the boot-time policy, never stored.
+        body.pop("exec_isolation")
         assert body == json.loads(stored.model_dump_json())
         assert "tok-ws-prime" not in json.dumps(body), "the runtime token must stay masked"
 
@@ -1178,6 +1181,7 @@ class TestWorkspaceRouter:
         assert body["overrides"]["init_commands"] == ["echo ready"]
         body.pop("is_default")
         assert body.pop("env_uses_secret") is False, "a literal env value is not a secret placeholder"
+        body.pop("exec_isolation")
         assert body == json.loads(stored.model_dump_json())
         row = next(r for r in listed.json()["items"] if r["id"] == "ws-prime")
         assert row["overrides"]["env"] == {"API_TOKEN": "**********"}

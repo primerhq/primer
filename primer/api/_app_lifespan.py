@@ -105,6 +105,19 @@ def _make_lifespan(config: AppConfig):
         from primer.knowledge.git_source import configure_git_cache_root
         configure_git_cache_root(config.home_dir)
 
+        # The workspace-command sandbox policy (spec
+        # 2026-12-09-sandboxed-workspace-exec, 5.2/5.4): computed once at boot
+        # from the config and the platform, installed process-wide; the local
+        # spawn points (exec, init commands, terminal) confine against it. A
+        # host that cannot sandbox reports UNAVAILABLE, and the workspace
+        # create refuses a non-privileged template with init commands up
+        # front.
+        from primer.workspace.local.confine import build_policy, configure_confine_policy
+
+        confine_policy = build_policy(config)
+        configure_confine_policy(confine_policy)
+        logger.info("workspace exec isolation: %s", confine_policy.level.value)
+
         # When scheduler is unset, default to an in-memory scheduler
         # so the zero-config path boots. Operators running worker mode
         # in production should explicitly set a Postgres scheduler.

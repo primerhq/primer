@@ -41,6 +41,14 @@ from primer.model.workspace import (
 )
 from primer.workspace.base_backend import BaseWorkspaceBackend
 from primer.workspace.files import FileResolvers, ResolvedFile
+from primer.workspace.local.confine import (
+    EXEC_UNAVAILABLE_FIX,
+    ExecIsolation,
+    confine,
+    confinement_applies,
+    confined_env,
+    current_policy,
+)
 from primer.workspace.local.workspace import LocalWorkspace
 
 
@@ -172,6 +180,19 @@ class LocalWorkspaceBackend(BaseWorkspaceBackend):
         merged = self.merge_overrides(template, overrides)
         env_str = merged.env_unwrapped()
 
+        # The up-front refusal (spec 2026-12-09-sandboxed-workspace-exec
+        # 5.4): on a host that cannot sandbox, a non-privileged template's
+        # init commands would be refused at materialisation anyway, so the
+        # create fails BEFORE anything is materialised, in the words naming
+        # the fix. A template without init commands creates normally (its
+        # exec and terminal are refused later, with the same message).
+        if (
+            merged.init_commands
+            and confinement_applies(template)
+            and current_policy().level is ExecIsolation.UNAVAILABLE
+        ):
+            raise BadRequestError(EXEC_UNAVAILABLE_FIX)
+
         # Pin the live instance to the caller-supplied id when given so the
         # durable row id and the on-disk workspace dir agree -- otherwise
         # re-attach after cache eviction looks up the wrong id and 404s.
@@ -194,7 +215,7 @@ class LocalWorkspaceBackend(BaseWorkspaceBackend):
                 resolvers=resolvers,
             )
             for cmd in merged.init_commands:
-                await self._run_init_command(ws_root, cmd, env_str)
+                await self._run_init_command(ws_root, cmd, env_str, template=template)
             ws = await LocalWorkspace.materialise(
                 workspace_id=workspace_id,
                 root=ws_root,
@@ -352,6 +373,7 @@ class LocalWorkspaceBackend(BaseWorkspaceBackend):
         ws_root: Path,
         command: str,
         env: dict[str, str],
+        template: WorkspaceTemplate | None = None,
     ) -> None:
         # Same curation rule as the Exec tool: only safelisted parent
         # variables, plus the workspace template's own env. Do NOT
@@ -361,14 +383,44 @@ class LocalWorkspaceBackend(BaseWorkspaceBackend):
         proc_env = _curated_subprocess_env()
         if env:
             proc_env.update(env)
-        proc = await asyncio.create_subprocess_shell(
-            command,
-            cwd=str(ws_root),
-            env=proc_env,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            start_new_session=True,
-        )
+        # The sandbox (spec 2026-12-09-sandboxed-workspace-exec 5.2): a
+        # non-privileged template's init command runs wrapped against the
+        # boot-time policy, the flag read from the stored template at
+        # spawn time. The up-front refusal in create() guarantees this
+        # never meets an UNAVAILABLE host.
+        if confinement_applies(template):
+            argv = confine(
+                command,
+                workspace_root=ws_root,
+                policy=current_policy(),
+                shell=True,
+            )
+            # The per-workspace HOME must exist before the command runs
+            # (confined_env is pure by design; a tool that writes to
+            # $HOME otherwise fails with ENOENT).
+            await asyncio.to_thread(
+                (ws_root / ".tmp" / "home").mkdir,
+                parents=True,
+                exist_ok=True,
+            )
+            proc_env = confined_env(proc_env, workspace_root=ws_root)
+            proc = await asyncio.create_subprocess_exec(
+                *argv,
+                cwd=str(ws_root),
+                env=proc_env,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                start_new_session=True,
+            )
+        else:
+            proc = await asyncio.create_subprocess_shell(
+                command,
+                cwd=str(ws_root),
+                env=proc_env,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                start_new_session=True,
+            )
         try:
             stdout, stderr = await asyncio.wait_for(
                 proc.communicate(),

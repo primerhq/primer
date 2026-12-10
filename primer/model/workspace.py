@@ -510,9 +510,18 @@ class CommitInfo(BaseModel):
 
 
 class LocalTemplateConfig(BaseModel):
-    """Local-backend template config (no backend-specific fields today)."""
+    """Local-backend template config."""
 
     kind: Literal["local"] = "local"
+    privileged: bool = Field(
+        default=False,
+        description=(
+            "Admin-only (spec 2026-12-09-sandboxed-workspace-exec, 5.3): when true the workspace's exec, init and "
+            "terminal commands run unwrapped, exactly as before the sandbox; when false (default) they run under the "
+            "platform sandbox (spec section 5.2). A non-admin cannot set it, and a template that holds it is "
+            "admin-only to update and delete (primer.workspace.template_privilege)."
+        ),
+    )
 
 
 class ContainerMount(BaseModel):

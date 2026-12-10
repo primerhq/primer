@@ -1596,7 +1596,17 @@ function WS_ConfigTab({ wid, ws, pushToast }) {
         <dt>template_id</dt><dd className="mono">{data.template_id || ""}</dd>
         <dt>provider_id</dt><dd className="mono">{data.provider_id || ""}</dd>
         <dt>created_at</dt><dd className="mono">{data.created_at ? fmtDate(new Date(data.created_at)) : ""}</dd>
+        <dt>exec_isolation</dt><dd data-testid="ws-config-exec-isolation" className="mono">{data.exec_isolation || ""}</dd>
       </dl>
+      {data.exec_isolation === "unavailable" && (
+        <div className="mt-3" data-testid="ws-exec-unavailable">
+          <Banner
+            kind="error"
+            title="Sandbox unavailable"
+            detail="this host cannot sandbox local workspace commands; install bubblewrap (with user namespaces enabled), or have an admin mark the workspace template privileged"
+          />
+        </div>
+      )}
       <WS_TerminalAccessToggle wid={wid} ws={ws} />
       {renaming && (
         <WS_RenameWorkspaceModal

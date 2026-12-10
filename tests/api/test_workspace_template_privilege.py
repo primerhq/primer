@@ -6,6 +6,8 @@ could:
 * grant themselves the admin-only integrated terminal (``PUT /workspaces/{id}/terminal_access``);
 * write a template whose container ``extra_mounts`` bind a host path, or whose Kubernetes ``extra_volumes``,
   ``extra_volume_mounts``, ``pod_overrides`` or ``container_security_context_overrides`` reach the node or the cluster;
+* mark a local template ``privileged`` so its commands run unwrapped, off the platform sandbox (spec 2026-12-09
+  sandboxed workspace exec, 5.3);
 * mount any ``PRIMER_SECRET_*`` secret into a workspace through a ``kind=secret`` file source, on a template or in the
   per-workspace overrides.
 
@@ -70,6 +72,10 @@ def _k8s(**backend) -> dict:
     return {"id": "tpl-k", "provider_id": "p-1", "description": "d", "backend": {"kind": "kubernetes", "image": "alpine:3", **backend}}
 
 
+def _local(**backend) -> dict:
+    return {"id": "tpl-l", "provider_id": "p-1", "description": "d", "backend": {"kind": "local", **backend}}
+
+
 _SECRET_FILE = {"path": "creds", "source": {"kind": "secret", "name": "OPENAI_API_KEY"}}
 
 # One body per admin-only field, each with a value the k8s allowlist accepts (so the admin control is a 201).
@@ -82,6 +88,8 @@ _GATED_BODIES = {
     "tolerations": _k8s(tolerations=[{"key": "gpu", "operator": "Exists", "effect": "NoSchedule"}]),
     # Lead ruling 15: only the default GPU resource name (nvidia.com/gpu) is user-tier.
     "gpu.resource_name": _k8s(gpu={"count": 1, "resource_name": "amd.com/gpu"}),
+    # Sandboxed workspace exec (spec 2026-12-09, 5.3): a privileged local template runs its commands unwrapped.
+    "privileged": _local(privileged=True),
     "files.secret": {"id": "tpl-s", "provider_id": "p-1", "description": "d", "files": [_SECRET_FILE]},
 }
 # ``container_security_context_overrides`` is admin-only, and the user's 403 lands before the allowlist runs (the value is a valid v1
@@ -208,6 +216,26 @@ async def test_a_user_may_name_the_default_gpu_resource_explicitly(app, user) ->
 
     assert r.status_code == 201, r.text
     assert (await app.state.storage_provider.get_storage(WorkspaceTemplate).get("tpl-k")).backend.gpu.count == 2
+
+
+@pytest.mark.asyncio
+async def test_a_user_may_create_a_plain_local_template(app, user) -> None:  # noqa: F811
+    """privileged defaults to false (sandboxed by default), so a plain local template stays fully user-tier."""
+    r = await user.post("/v1/workspace_templates", json=_local())
+
+    assert r.status_code == 201, r.text
+    stored = await app.state.storage_provider.get_storage(WorkspaceTemplate).get("tpl-l")
+    assert stored.backend.privileged is False
+
+
+@pytest.mark.asyncio
+async def test_an_admin_can_switch_a_template_off_privileged(app, admin) -> None:  # noqa: F811
+    assert (await admin.post("/v1/workspace_templates", json=_GATED_BODIES["privileged"])).status_code == 201
+
+    r = await admin.put("/v1/workspace_templates/tpl-l", json=_local())
+
+    assert r.status_code == 200, r.text
+    assert (await app.state.storage_provider.get_storage(WorkspaceTemplate).get("tpl-l")).backend.privileged is False
 
 
 @pytest.mark.asyncio

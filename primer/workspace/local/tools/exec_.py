@@ -16,7 +16,15 @@ from pydantic import BaseModel, Field
 
 from primer.common.process_group import NEW_SESSION, kill_process_group
 from primer.model.except_ import BadRequestError, NotFoundError
+from primer.model.workspace import WorkspaceTemplate
 from primer.workspace._locks import WorkspaceLockTable
+from primer.workspace.local.confine import (
+    ExecUnavailable,
+    confine,
+    confinement_applies,
+    confined_env,
+    current_policy,
+)
 from primer.workspace.tool import ToolCallContext, ToolResult, WorkspaceTool
 from primer.workspace.local.tools._common import (
     TOOL_RESULT_CAP_BYTES,
@@ -113,6 +121,7 @@ class Exec(WorkspaceTool):
         env: dict[str, str] | None = None,
         locks: WorkspaceLockTable | None = None,
         strict: bool = False,
+        template: WorkspaceTemplate | None = None,
     ) -> None:
         """Construct.
 
@@ -128,11 +137,18 @@ class Exec(WorkspaceTool):
         ``access="read"`` exec takes nothing so read-only commands stay
         fully parallel. ``strict`` collapses the workdir scope key to the
         workspace root instead of the per-workdir subtree.
+
+        ``template`` -- the workspace's stored template. Its admin-only
+        ``privileged`` flag decides at spawn time whether the command
+        runs in the platform sandbox (spec 2026-12-09-sandboxed-workspace-exec
+        5.2-5.4); a template that cannot be named is confined once a
+        boot-time policy is installed.
         """
         self._root = Path(workspace_root)
         self._env = env
         self._locks = locks
         self._strict = strict
+        self._template = template
 
     def parameters(self) -> type[BaseModel]:
         return ExecArgs
@@ -179,6 +195,33 @@ class Exec(WorkspaceTool):
         proc_env: dict[str, str] = _curated_subprocess_env()
         if self._env is not None:
             proc_env.update(self._env)
+        # The sandbox (spec 2026-12-09-sandboxed-workspace-exec 5.2-5.4):
+        # a non-privileged template's command runs wrapped against the
+        # boot-time policy, with HOME moved to the per-workspace home.
+        # The flag is read from the stored template at spawn time.
+        confined = confinement_applies(self._template)
+        argv: list[str] | None = None
+        if confined:
+            try:
+                argv = confine(
+                    args.command,
+                    workspace_root=self._root,
+                    policy=current_policy(),
+                    shell=True,
+                )
+            except ExecUnavailable as exc:
+                # A host that cannot sandbox never runs the command
+                # unconfined. The refusal names the fix (spec 5.4).
+                raise BadRequestError(str(exc)) from exc
+            # The per-workspace HOME must exist before the command runs:
+            # confined_env is pure by design, and a tool that writes to
+            # $HOME otherwise fails with ENOENT.
+            await asyncio.to_thread(
+                (self._root / ".tmp" / "home").mkdir,
+                parents=True,
+                exist_ok=True,
+            )
+            proc_env = confined_env(proc_env, workspace_root=self._root)
         # Tier-B: hold the write lock for the whole subprocess lifetime so a
         # writing command serializes against same-scope tool writes / execs.
         async with self._exec_lock_ctx(args, cwd):
@@ -186,14 +229,24 @@ class Exec(WorkspaceTool):
             # primer.common.process_group): the shell forks, and killing only the shell left its children running
             # (and the timeout waiting for them, since they hold the pipes). The lock is released only after the
             # kill, so a stopped command no longer runs on without it.
-            proc = await asyncio.create_subprocess_shell(
-                args.command,
-                cwd=str(cwd),
-                env=proc_env,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                **NEW_SESSION,
-            )
+            if confined:
+                proc = await asyncio.create_subprocess_exec(
+                    *argv,
+                    cwd=str(cwd),
+                    env=proc_env,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                    **NEW_SESSION,
+                )
+            else:
+                proc = await asyncio.create_subprocess_shell(
+                    args.command,
+                    cwd=str(cwd),
+                    env=proc_env,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                    **NEW_SESSION,
+                )
             finished = False
             try:
                 stdout, stderr, dropped = await asyncio.wait_for(

@@ -122,6 +122,7 @@ from primer.model.workspace import (
     WORKSPACE_ID_PATTERN,
     WorkspaceEventsConfig,
     FileEntry,
+    LocalTemplateConfig,
     Workspace as WorkspaceRow,
     WorkspaceChannelLink,
     WorkspaceDiagnosticResult,
@@ -131,6 +132,7 @@ from primer.model.workspace import (
     WorkspaceTemplateOverrides,
     env_uses_secret,
 )
+from primer.workspace.local.confine import ExecIsolation, current_policy
 from primer.workspace.provider_choices import list_provider_choices
 from primer.workspace.state_helpers import has_unsafe_commit_chars
 from primer.workspace.reserved import reserved_tree, reserved_tree_for, reserved_tree_for_resolved, reserved_trees
@@ -898,6 +900,21 @@ class WorkspaceRowOut(WorkspaceRow):
         ),
     )
 
+    exec_isolation: ExecIsolation | None = Field(
+        default=None,
+        description=(
+            "The isolation level a command in this workspace achieves: "
+            "'privileged' (the template runs unwrapped on the host), "
+            "'sandbox-exec' or 'bwrap' (the platform sandbox), or "
+            "'unavailable' (the host cannot sandbox; commands are refused "
+            "with the named fix). None when the platform sandbox does not "
+            "apply to this workspace (a container or k8s workspace, or a "
+            "legacy row with no template snapshot). Response-only; never "
+            "stored -- computed from the stored template and the "
+            "boot-time policy on every response."
+        ),
+    )
+
 
 class WorkspaceRowWithUsage(WorkspaceRowOut):
     """Response-only shape: a Workspace plus its live session count (and ``is_default``, from :class:`WorkspaceRowOut`).
@@ -941,6 +958,11 @@ async def _enrich_with_session_counts(
             session_count=counts.get(item.id, 0),
             is_default=item.id == default_id,
             env_uses_secret=env_uses_secret(item),
+            # The list rows carry the field like the detail (WorkspaceRowWithUsage
+            # inherits it): compute it with the same helper, or every list item
+            # answers the inherited default (None) instead of the level its
+            # commands achieve.
+            exec_isolation=_workspace_exec_isolation(item),
         )
         for item in resp.items
     ]
@@ -1038,6 +1060,27 @@ async def find_workspaces(
     return await storage.find(predicate, body.page, order_by=body.order_by)
 
 
+def _workspace_exec_isolation(row: WorkspaceRow) -> ExecIsolation | None:
+    """The sandbox level a command in this workspace achieves (spec 5.4).
+
+    Read from the workspace's stored template snapshot: a privileged
+    template runs unwrapped; any other local template reports the level
+    the host achieves. ``None`` when the platform sandbox does not apply
+    (a container or k8s workspace -- the container is the boundary -- or
+    a legacy row with no snapshot), and when this process has no policy
+    installed.
+    """
+    template = row.template_snapshot
+    if template is None or not isinstance(template.backend, LocalTemplateConfig):
+        return None
+    if template.backend.privileged:
+        return ExecIsolation.PRIVILEGED
+    try:
+        return current_policy().level
+    except RuntimeError:
+        return None
+
+
 @workspace_router.get(
     "/workspaces/{workspace_id}",
     response_model=WorkspaceRowOut,
@@ -1054,7 +1097,10 @@ async def get_workspace(
     default_id = await resolve_default_workspace_id(storage_provider, person_from_request(request))
     # The stored field values, not a dump: a dump would re-validate the stored snapshot (see _enrich_with_session_counts).
     return WorkspaceRowOut(
-        **dict(row), is_default=row.id == default_id, env_uses_secret=env_uses_secret(row)
+        **dict(row),
+        is_default=row.id == default_id,
+        env_uses_secret=env_uses_secret(row),
+        exec_isolation=_workspace_exec_isolation(row),
     )
 
 

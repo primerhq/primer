@@ -58,20 +58,21 @@ _ENV_NAME_RULE = (
 #: template tools. The numbers and names are f-stringed from the constants the
 #: server enforces, so a limit that moves moves the text with it.
 _PROVIDER_NOTES = (
-    "``backend.kind`` must match the provider's kind (``list_workspace_provider_choices`` lists them); Local: no image, no size. "
-    "Docker (``backend.kind=container``): ``backend.image`` runs; ``backend.cpu_cores`` and ``backend.memory_bytes`` size it; "
-    f"no disk setting. A custom image must contain the runtime (FROM ``{DOCKER_RUNTIME_IMAGE}``); a runtime silent for "
-    "30 seconds fails the create (REST 503, ``type=backend-error``) with a message that names the image. "
-    "Kubernetes (``backend.kind=kubernetes``): ``backend.image`` required; ``backend.entrypoint`` optional: with none the pod starts "
-    '``["python", "-m", "primer_runtime.server"]``; an explicit entrypoint wins, ``backend.args`` is appended. '
+    "``backend.kind`` must match the provider's kind (``list_workspace_provider_choices``); Local: no image, no size. "
+    "``backend.privileged`` (local, admin-only) runs exec, init and terminal unwrapped; off (default) under the platform sandbox. "
+    "Docker: ``backend.image`` runs; ``backend.cpu_cores`` and ``backend.memory_bytes`` size it; no disk setting. "
+    f"A custom image must contain the runtime (FROM ``{DOCKER_RUNTIME_IMAGE}``); a runtime silent for 30 seconds fails the create "
+    "(REST 503, ``type=backend-error``); the message names the image. "
+    "Kubernetes: ``backend.image`` required; ``backend.entrypoint`` optional: with none the pod starts "
+    '``["python", "-m", "primer_runtime.server"]``; explicit entrypoint wins, ``backend.args`` is appended. '
     "``resources.cpu_cores`` and ``resources.memory_bytes`` are the pod's requests and limits (old ``cpu_request`` ignored); "
     "``backend.pvc_size`` is the disk. "
     f"The ``gpu`` shape is ``{{count, resource_name}}`` (count 1 to {MAX_GPU_COUNT}). "
-    f"The admin-only fields (a non-admin setting one gets ``type=forbidden``; same for updating or deleting a template that holds one) "
-    f"are ``tolerations``, ``service_account_name``, a ``gpu.resource_name`` other than ``{DEFAULT_GPU_RESOURCE_NAME}``, "
+    f"The admin-only fields (a non-admin gets ``type=forbidden``; same for updating or deleting a template that holds one) "
+    f"are ``backend.privileged``, ``tolerations``, ``service_account_name``, a ``gpu.resource_name`` other than ``{DEFAULT_GPU_RESOURCE_NAME}``, "
     "``extra_mounts``, ``extra_volumes``, ``extra_volume_mounts``, ``pod_overrides``, ``container_security_context_overrides``, a "
     "``secret`` file source. "
-    "Kubernetes volume name ``ws`` is platform-owned for the workspace PVC and cannot appear in ``backend.extra_volumes`` or "
+    "Kubernetes volume name ``ws`` is platform-owned (the workspace PVC) and cannot appear in ``backend.extra_volumes`` or "
     "``backend.extra_volume_mounts``. "
     "``node_selector``, a ``gpu`` count with the default resource name and ``image_pull_policy`` are open to every user. "
 )
@@ -268,7 +269,8 @@ DOCS: dict[str, ToolDoc] = {
         returns=(
             "``items``, ``length``, ``total`` (offset mode) or ``next_cursor`` "
             "(cursor mode); each row carries ``is_default``: true for the default "
-            "workspace (prime)."
+            "workspace (prime), and ``exec_isolation``: the level a command in it "
+            "achieves (null where the platform sandbox does not apply)."
         ),
         errors=(
             ToolErrorDoc(type="validation-error", meaning="bad arguments, a secret field in order_by, or a bad cursor"),
@@ -286,7 +288,7 @@ DOCS: dict[str, ToolDoc] = {
             "Use when you have a workspace id and want its persisted record; not "
             "for listing all of them (use ``list_workspaces``)." + _ACCESS
         ),
-        returns="the Workspace row, with ``is_default``: true for the default workspace (prime).",
+        returns="the Workspace row, with ``is_default``: true for the default workspace (prime), and ``exec_isolation``: the level a command in it achieves (``privileged``, ``sandbox-exec``, ``bwrap``, ``unavailable``; null where the platform sandbox does not apply).",
         errors=(
             ToolErrorDoc(type="validation-error", meaning="the id argument is missing or empty"),
             ToolErrorDoc(type="not-found", meaning="no such workspace, or you hold no access to it"),
@@ -1074,12 +1076,12 @@ DOCS: dict[str, ToolDoc] = {
     "update_workspace_template": ToolDoc(
         purpose="Replace a WorkspaceTemplate row in full: the body is the new recipe.",
         when=(
-            "Use when editing a recipe in place; only future creates see the new recipe. Secrets are returned masked: send the body you "
-            "read back; an unrestorable mask answers ``type=validation-error``. " + _PROVIDER_NOTES
+            "Use when editing a recipe in place; only future creates see it. Secrets are returned masked: send the body you "
+            "read back. " + _PROVIDER_NOTES
         ),
-        returns="the updated template row (``id`` must match the path; sharing kept)",
+        returns="the updated row (``id`` must match the path; sharing kept)",
         errors=(
-            ToolErrorDoc(type="validation-error", meaning=_TEMPLATE_VALIDATION + ", or a masked value that cannot be restored"),
+            ToolErrorDoc(type="validation-error", meaning=_TEMPLATE_VALIDATION + ", or an unrestorable masked value"),
             ToolErrorDoc(type="conflict", meaning="the body ``id`` differs from the path ``id``, or the sharing changed"),
             ToolErrorDoc(
                 type="forbidden", meaning="a reserved id, a non-admin on an admin-only field, below full access"

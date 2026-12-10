@@ -177,6 +177,7 @@ function WT_heldAdminFields(t) {
   var kind = WT_kindOf(t);
   var b = (t && t.backend) || {};
   if (kind === "container" && WT_holds(b.extra_mounts)) out.push("backend.extra_mounts");
+  if (kind === "local" && b.privileged === true) out.push("backend.privileged");
   var files = (t && t.files) || [];
   if (files.some(function (f) { return f && f.source && f.source.kind === "secret"; })) out.push("files.secret");
   if (kind === "kubernetes") {
@@ -196,7 +197,7 @@ function WT_blankForm() {
     serviceAccount: "", pullPolicy: "", command: "", args: "", workdir: "/workspace", extraVolumesJson: "", extraVolumeMountsJson: "",
     podSharePid: "", podDns: "", podRestart: "", podGrace: "",
     user: "", extraMountRows: [],
-    files: [], envRows: [], init: "", statePath: ".state", tmpPath: ".tmp", strict: "off",
+    files: [], envRows: [], init: "", statePath: ".state", tmpPath: ".tmp", strict: "off", privileged: "off",
   };
 }
 
@@ -269,6 +270,7 @@ function WT_formFromTemplate(t) {
   form.description = t.description || "";
   form.provider_id = t.provider_id || "";
   form.kind = kind;
+  form.privileged = b.privileged ? "on" : "off";
   if (kind !== "local") {
     form.image = b.image || "";
     form.cpu = size.cpu != null ? String(size.cpu) : "";
@@ -317,7 +319,7 @@ function WT_formFromTemplate(t) {
 // The form keys each kind shows (and so may write): the shared recipe, then the backend's own.
 var WT_SHARED_KEYS = ["description", "files", "envRows", "init", "statePath", "tmpPath", "strict"];
 var WT_KIND_KEYS = {
-  local: [],
+  local: ["privileged"],
   container: ["image", "cpu", "memoryGiB", "user", "workdir", "extraMountRows"],
   kubernetes: [
     "image", "cpu", "memoryGiB", "diskGiB", "storageClass", "diskAccess", "nodeSelectorRows", "tolerationRows", "gpuCount", "gpuResource",
@@ -424,6 +426,7 @@ function WT_writeKey(body, form, key, done) {
     case "command": b.entrypoint = WT_lines(form.command).length ? WT_lines(form.command) : null; return;
     case "args": b.args = WT_lines(form.args).length ? WT_lines(form.args) : null; return;
     case "workdir": b.workdir = WT_trim(form.workdir) || "/workspace"; return;
+    case "privileged": b.privileged = form.privileged === "on"; return;
     case "extraVolumesJson": b.extra_volumes = WT_jsonList(form.extraVolumesJson) || []; return;
     case "extraVolumeMountsJson": b.extra_volume_mounts = WT_jsonList(form.extraVolumeMountsJson) || []; return;
     case "user": b.user = WT_orNull(form.user); return;
@@ -1088,8 +1091,41 @@ function WT_TemplateOverlay(props) {
     );
   } else {
     section = (
-      <div className="field-help" data-testid="wt-local" style={WT_NOTE_STYLE}>
-        Runs on the server itself, in the provider's root folder. Local workspaces have no size settings.
+      <div className="col" style={{ gap: 12 }}>
+        <div className="field-help" data-testid="wt-local" style={WT_NOTE_STYLE}>
+          Runs on the server itself, in the provider's root folder. Local workspaces have no size settings.
+        </div>
+        {isAdmin ? (
+          <PK_Field label="Privileged: commands run on the host with your account's full access" error={fieldError("privileged")}>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={form.privileged === "on"}
+              disabled={view}
+              data-testid="ws-template-privileged"
+              onClick={function () { set("privileged", form.privileged === "on" ? "off" : "on"); }}
+              style={{
+                flex: "0 0 auto", width: 34, height: 20, borderRadius: 999,
+                border: "1px solid var(--border)", padding: 0, position: "relative",
+                cursor: view ? "default" : "pointer",
+                background: form.privileged === "on" ? "var(--accent)" : "var(--bg-2)",
+              }}
+            >
+              <span
+                style={{
+                  position: "absolute", top: 1, left: form.privileged === "on" ? 15 : 1,
+                  width: 16, height: 16, borderRadius: "50%",
+                  background: form.privileged === "on" ? "var(--accent-fg)" : "var(--text-3)",
+                }}
+              />
+            </button>
+          </PK_Field>
+        ) : null}
+        {isAdmin && form.privileged === "on" && row && row.access && row.access.public ? (
+          <div className="field-help" role="alert" data-testid="ws-template-privileged-public-warning">
+            Everyone who can use this template gets host access.
+          </div>
+        ) : null}
       </div>
     );
   }
