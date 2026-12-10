@@ -13,7 +13,14 @@ from tests.docs._wiki import repo_wiki, runner_audience, tool_entries
 AGENT_TOOLS = tuple("system__" + name for name in (
     "create_agent", "update_agent", "delete_agent", "get_agent", "find_agents", "list_agents",
     "invoke_agent", "list_model_profile_choices", "describe_tool",
-)) + ("crud__create_agent", "crud__update_agent")
+)) + (
+    # The runbook's evaluation phase (rewrite spec 4.4 item 4) reaches the
+    # benchmarks through the web tool, builds the evaluation set with the
+    # workspace file tool and runs the agent on it through sessions; the
+    # frontmatter lists them in this order and the pin below is order-exact.
+    "crud__create_agent", "crud__update_agent",
+    "web__web_search", "workspaces__write_workspace_file", "workspaces__create_workspace_session",
+)
 GRAPH_TOOLS = tuple("system__" + name for name in (
     "create_graph", "update_graph", "delete_graph", "get_graph", "find_graphs", "list_graphs",
     "create_graph_thread", "get_graph_thread", "get_agent", "describe_tool",
