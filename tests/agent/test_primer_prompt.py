@@ -1,5 +1,5 @@
-"""The Primer prompt (spec 5): the ten parts render, the manager part only in the prime
-workspace, and the wiki entry point by role.
+"""The Primer prompt (spec 2026-12-11, six parts): the parts render in order, the manager
+part only in the prime workspace, and the wiki entry point by role.
 
 The prompt is rendered per run by the existing mechanism (``render_system_prompt_or_raw``
 against the ``ExecutionContext``). The renderer is StrictUndefined and falls back to the RAW
@@ -12,10 +12,11 @@ raw template text. The branches are pinned here:
 * the subagent prompt builder (the delegated-run site) computes the flag the same
   way, so a delegated run in the prime workspace renders the manager part and one
   in another workspace does not;
-* the wiki entry point is ``start-here/admin`` for an admin identity and ``start-here/user``
-  for every other identity (a normal user, a non-person initiator, no identity);
+* the wiki entry point is ``start-here/admin`` (after ``start-here/user``) for an admin
+  identity; every other identity (a normal user, a non-person initiator, no identity)
+  is pointed at ``start-here/user`` and never at the admin page;
 * neither branch leaves Jinja markers in the output (a degraded raw fallback would);
-* the ten parts appear in spec 5's order.
+* the six parts appear in spec order.
 """
 
 from __future__ import annotations
@@ -47,7 +48,7 @@ def _render(*, identity: PrincipalRef | None = None, prime: bool = False) -> str
 
 def test_the_identity_part_states_what_primer_is():
     rendered = _render(identity=PrincipalRef(type="user", id="p-1", display="Ada", role="admin", source="local"))
-    assert "You are Primer, the default agent of this install and its main entry point" in rendered
+    assert "You are Primer, the main agent of this platform" in rendered
 
 
 def test_the_primer_prompt_never_says_stop():
@@ -67,8 +68,8 @@ def test_the_primer_prompt_never_says_stop():
 
 def test_the_primer_prompt_carries_the_long_horizon_character():
     rendered = _render(identity=PrincipalRef(type="user", id="p-1", display="Ada", role="admin", source="local"))
-    assert "You are an obsessive long-horizon worker" in rendered
-    assert "report the result plainly, with the evidence that it is done" in rendered
+    assert "You are an obsessive long-horizon planner and executor" in rendered
+    assert "report the result plainly with the evidence that proves it" in rendered
 
 
 def test_primer_runs_with_one_finish_check_and_no_cap():
@@ -78,22 +79,19 @@ def test_primer_runs_with_one_finish_check_and_no_cap():
     assert agent.max_tool_turns is None
 
 
-def test_the_ten_parts_render_in_order():
+def test_the_six_parts_render_in_order():
     rendered = _render(
         identity=PrincipalRef(type="user", id="p-1", display="Ada", role="admin", source="local"),
         prime=True,
     )
     markers = [
-        "You are Primer, the default agent of this install",  # 1 identity
+        "You are Primer, the main agent of this platform",  # 1 character and method
         "Ada (person id p-1), role admin",  # 2 the person
-        "Do the task yourself when it is small",  # 3 working pattern
-        "you manage the other workspaces and sessions",  # 4 manager (prime)
-        "search_tools finds a tool from a few words",  # 5 finding and calling tools
-        "wiki_search and wiki_read for the platform wiki",  # 6 knowledge
-        "the workspace file and exec tools",  # 7 workspaces
-        "web__web_search and web__web_fetch for information outside the install",  # 8 web
-        "start-here/admin",  # 9 wiki entry point (admin)
-        "Secrets are referenced only as ${secret:NAME}",  # 10 rules
+        "You can reach every tool on this platform",  # 3 tools
+        "Knowledge. The platform wiki documents every feature",  # 4 knowledge and web
+        "Workspaces and sessions. A workspace is a filesystem",  # 5 workspaces and sessions
+        "You are in prime",  # 5's prime-only block
+        "Rules: a gated call parks until a person decides it",  # 6 runbooks and rules
     ]
     positions = [rendered.index(m) for m in markers]
     assert positions == sorted(positions)
@@ -153,8 +151,7 @@ async def test_the_subagent_prompt_hides_the_manager_part_outside_the_prime_work
 def test_the_wiki_entry_point_is_the_admin_page_for_an_admin():
     identity = PrincipalRef(type="user", id="p-1", display="Ada", role="admin", source="local")
     rendered = _render(identity=identity)
-    assert "start-here/admin" in rendered
-    assert "start-here/user" not in rendered
+    assert "Read start-here/admin after start-here/user" in rendered
 
 
 def test_the_wiki_entry_point_is_the_user_page_for_a_user():

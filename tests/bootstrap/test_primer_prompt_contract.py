@@ -1,20 +1,20 @@
-"""The seeded prompt satisfies the core-kit contract clause by clause.
+"""The seeded prompt satisfies the owner's requirements of the rewrite, phrase by phrase.
 
-Prompt WORDING is expected to iterate. What may not drift is the contract:
-the primer agent states its identity (the default agent and main entry
-point), carries the guarded identity block (the person prompting, by role),
-states its working pattern (do it yourself when small, delegate when
-large), names the delegation: a session of itself seeded with the runbook
-for the job (``base_runbook``, the four runbooks) or a graph, carries the
-manager part guarded on the prime workspace, walks the discovery loop
-(search_tools, describe_tool, call_tool by scoped id), grounds itself in
-the wiki, names the workspace file and exec tools and when to use which,
-the web tools, the role-rendered wiki entry point and the rules (gates
-park for a person, secrets are referenced only as ``${secret:NAME}`` and
-never asked for, and when the task is done the result is reported plainly,
-with the evidence that it is done);
-every grant the roster carries resolves to a real tool of the built-in
-toolsets.
+Prompt WORDING iterates; what may not drift is the contract between the
+prompt and the owner's requirements (spec 2026-12-11-primer-prompt-rewrite,
+section 4.2): the character part opens the prompt with the long-horizon
+method, the ask-only-for-their-own-decisions rule, the three validation
+patterns, the reach-every-tool part, the knowledge and web parts, the
+workspace and session part with its prime guard, the thirteen runbook
+links, no form of the word "stop", and the rules ending the prompt with
+the gated-call and secret rules. The structural contracts ride along: the
+guarded identity block at index 1, the prime-only manager block, the wiki
+pages the prompt names existing, the grant lists, and the seeded row
+carrying the prompt and grants.
+
+Every phrase asserted here is spec 4.2's text as it ships (the hard line
+breaks of the spec are for reading; the shipped strings wrap at paragraph
+and list breaks), checked on the lowered joined text.
 """
 from __future__ import annotations
 
@@ -32,92 +32,124 @@ from primer.bootstrap.primer_defaults import (
 )
 from tests.docs._live_toolsets import built_in_tools
 
+#: The runbook and reference links of spec 4.2 part 6 (the owner's
+#: thirteen links; the "Write a Python tool" line names two paths).
+RUNBOOK_LINKS = (
+    "runbooks/plan-a-large-task",
+    "runbooks/research-a-topic",
+    "runbooks/adversarial-verification",
+    "collaboration",
+    "runbooks/create-an-agent",
+    "runbooks/create-and-run-a-graph",
+    "toolsets/python-toolsets",
+    "runbooks/build-platform-objects",
+    "runbooks/author-a-runbook",
+    "runbooks/ingest-a-knowledge-base",
+    "runbooks/harvest-knowledge",
+    "runbooks/harvest-memories",
+    "runbooks/diagnose-and-repair",
+    "runbooks/find-what-exists",
+)
+
 
 def _primer_text() -> str:
     return "\n".join(PRIMER_PROMPT).lower()
 
 
-def test_primer_states_its_identity() -> None:
-    assert "you are primer, the default agent of this install and its main entry point" in _primer_text()
+def test_primer_prompt_has_six_parts() -> None:
+    assert len(PRIMER_PROMPT) == 6
 
 
-def test_primer_grounds_itself_in_the_wiki_first() -> None:
-    text = _primer_text()
-    assert all(w in text for w in ("wiki_read", "wiki_search", "call_tool"))
-
-
-def test_primer_does_small_itself_and_delegates_large() -> None:
-    text = _primer_text()
-    assert "do the task yourself when it is small" in text
-    assert "delegate when it is large" in text
-    # follow-up through the session messaging tools
-    assert "list_my_sessions" in text and "message_session" in text
-
-
-def test_primer_delegates_through_runbook_seeded_sessions_or_a_graph() -> None:
-    """Removal spec 5.3: the delegation sentence is a session of primer seeded
-    with the runbook for the job (``base_runbook``, naming the four runbooks)
-    or a graph; the four retired specialist agents are no longer named."""
-    text = _primer_text()
-    assert "start a session of yourself" in text
-    assert "base_runbook" in text
-    for runbook in (
-        "runbooks/build-platform-objects",
-        "runbooks/plan-a-large-task",
-        "runbooks/find-what-exists",
-        "runbooks/run-a-tool-for-a-request",
+def test_character_part_comes_first() -> None:
+    first = PRIMER_PROMPT[0].lower()
+    for phrase in (
+        "obsessive long-horizon planner and executor",
+        "brainstorm",
+        "spec",
+        "plan",
+        "validate",
+        "keep iterating until the desired result is fully achieved",
     ):
-        assert runbook in text, runbook
-    assert "or run a graph" in text
-    for retired in ("builder", "planner", "explorer", "tool-runner"):
-        assert retired not in PRIMER_DESCRIPTION, retired
-        assert f" {retired} " not in text and f"{retired} " not in text, retired
+        assert phrase in first, phrase
 
 
-def test_primer_names_the_discovery_loop() -> None:
+def test_ask_only_for_decisions_that_are_theirs() -> None:
+    assert "ask the person only for a decision that is truly theirs" in _primer_text()
+
+
+def test_validation_patterns() -> None:
     text = _primer_text()
-    assert all(w in text for w in ("search_tools", "describe_tool", "call_tool", "scoped id"))
+    for phrase in ("behavior", "benchmarks and evaluations", "backtests", "verify each claim"):
+        assert phrase in text, phrase
 
 
-def test_primer_names_the_workspace_file_and_exec_tools() -> None:
-    """The session file tools and the cross-workspace file tools, and when to use which."""
+def test_tools_part_reaches_every_tool() -> None:
     text = _primer_text()
-    for tool in (
-        "workspace__ls", "workspace__read", "workspace__write", "workspace__edit",
-        "workspace__glob", "workspace__grep", "workspace__exec",
+    for phrase in (
+        "every tool on this platform",
+        "system__search_tools",
+        "system__describe_tool",
+        "system__call_tool",
+        "mcp toolsets",
+        "python toolsets",
+        "yielding tools",
     ):
-        assert tool in text, tool
-    assert "workspaces__read_workspace_file" in text
+        assert phrase in text, phrase
 
 
-def test_primer_names_the_web_tools() -> None:
+def test_knowledge_part() -> None:
     text = _primer_text()
-    assert "web__web_search" in text and "web__web_fetch" in text
+    for phrase in (
+        "system__wiki_read",
+        "system__wiki_search",
+        "purpose-map",
+        "reference/tools",
+        "this-install",
+        "start-here/user",
+        "admin only",
+        "system__search_collection",
+    ):
+        assert phrase in text, phrase
 
 
-def test_primer_treats_gates_as_person_decisions() -> None:
+def test_web_part() -> None:
     text = _primer_text()
-    assert "a gated call parks until a person decides it" in text
-    assert "never retry a gated call" in text
+    for phrase in ("web__web_search", "web__web_fetch", "research needs the web"):
+        assert phrase in text, phrase
 
 
-def test_primer_never_asks_for_a_secret_value() -> None:
+def test_workspace_part() -> None:
     text = _primer_text()
-    assert "secrets are referenced only as ${secret:name}" in text
-    assert "never ask for a secret's value" in text
+    for phrase in (
+        "a workspace is a filesystem",
+        "a session is one agent or graph",
+        "workspaces__create_workspace_session",
+        "base_runbook",
+    ):
+        assert phrase in text, phrase
 
 
-def test_primer_reports_the_evidence_when_done() -> None:
-    """Long-horizon spec v1.1: the rules part no longer tells primer to end
-    the work on its own; when the task is done, the result is reported
-    plainly, with the evidence that it is done."""
-    assert "when the task is done, report the result plainly, with the evidence that it is done" in _primer_text()
+def test_runbook_links() -> None:
+    text = _primer_text()
+    for path in RUNBOOK_LINKS:
+        assert path in text, path
+
+
+def test_no_stop_wording() -> None:
+    """The prompt describes the work, not a stop condition (m043's rule, kept)."""
+    assert re.search(r"(?i)\bstop", _primer_text()) is None
+
+
+def test_rules_end_the_prompt() -> None:
+    rules = PRIMER_PROMPT[-1].lower()
+    assert "never retry a gated call" in rules
+    assert "${secret:name}" in rules
 
 
 def test_the_identity_block_is_a_guarded_section() -> None:
     """The renderer is StrictUndefined with a raw fallback: an unguarded ctx.identity
     reference would degrade the whole prompt on a run with no identity."""
-    assert PRIMER_IDENTITY_PROMPT_PART in PRIMER_PROMPT
+    assert PRIMER_PROMPT[1] == PRIMER_IDENTITY_PROMPT_PART
     assert "{% if ctx.identity %}" in PRIMER_IDENTITY_PROMPT_PART
     assert "{% endif %}" in PRIMER_IDENTITY_PROMPT_PART
 
@@ -137,7 +169,7 @@ def test_the_wiki_entry_point_is_rendered_from_the_role() -> None:
 
 
 def test_the_wiki_pages_the_prompt_names_exist() -> None:
-    """Part 9 points runs at wiki pages: every page it names must exist in the checked-in wiki."""
+    """Every start-here page the prompt names must exist in the checked-in wiki."""
     from tests.docs._wiki import repo_wiki
 
     named = set(re.findall(r"start-here/[a-z0-9-]+", " ".join(PRIMER_PROMPT)))
@@ -165,20 +197,86 @@ def test_the_seeded_row_carries_the_prompt_and_grants() -> None:
 
 
 def test_the_description_is_an_advertisement() -> None:
-    """Does X. Use when Y. Returns Z. - the searchable surface."""
+    """Does X. Use when Y. Returns Z. - the searchable surface (unchanged by the rewrite)."""
     assert "Use when" in PRIMER_DESCRIPTION
     assert "Returns" in PRIMER_DESCRIPTION
 
 
-# ---- the self-repair sentence (spec 5.7) -----------------------------------
+def test_primer_treats_gates_as_person_decisions() -> None:
+    text = _primer_text()
+    assert "a gated call parks until a person decides it" in text
+    assert "never retry a gated call" in text
 
 
-def test_primer_carries_the_diagnose_and_repair_sentence() -> None:
-    """On an unexpected platform error in its own work, primer follows the
-    diagnose-and-repair wiki runbook before it retries or gives up."""
-    sentence = (
-        "On an unexpected platform error in your own work, follow the "
-        "runbooks/diagnose-and-repair wiki page before you retry or give up."
-    )
-    assert sentence in PRIMER_IDENTITY_PROMPT_PART
-    assert sentence in "\n".join(PRIMER_PROMPT)
+def test_primer_never_asks_for_a_secret_value() -> None:
+    text = _primer_text()
+    assert "secrets are referenced only as ${secret:name}" in text
+    assert "never ask for a secret's value" in text
+
+
+def test_primer_reports_the_evidence_when_done() -> None:
+    """The rules part: the work is finished only when the evidence exists."""
+    text = _primer_text()
+    assert "report the result plainly with the evidence that proves it" in text
+    assert "the work is finished only when that evidence exists" in text
+
+
+def test_primer_names_the_workspace_file_and_exec_tools() -> None:
+    """The session file tools and the cross-workspace file tools, and when to use which."""
+    text = _primer_text()
+    for tool in (
+        "workspace__ls", "workspace__read", "workspace__write", "workspace__edit",
+        "workspace__glob", "workspace__grep", "workspace__exec",
+    ):
+        assert tool in text, tool
+    assert "workspaces__read_workspace_file" in text
+
+
+def test_primer_prompt_within_budget() -> None:
+    """The largest rendered branch (the admin identity in prime) is 2207 tokens
+    by the code's char-fallback estimate; the budget pins it plus ten percent
+    (rewrite spec 4.3: the implementer measures and pins the largest).
+
+    Measured with, from the repo root:
+      uv run python -c "
+      from primer.bootstrap.primer_defaults import PRIMER_PROMPT
+      from primer.agent.prompt_render import render_system_prompt
+      from primer.model.graph import build_execution_context
+      from primer.model.principal import PrincipalRef
+      from primer.llm._tokenizer.char_fallback import count_tokens_char_fallback
+      from primer.model.chat import Message, TextPart
+      ids = [PrincipalRef(type='user', id='p-1', display='Ada', role='admin', source='local'),
+             PrincipalRef(type='user', id='p-2', display='Bo', role='user', source='local'),
+             PrincipalRef(type='trigger', id='t-9', display='n', role=None, source='internal'), None]
+      print(max(count_tokens_char_fallback(messages=[Message(role='system', parts=[TextPart(
+          text=render_system_prompt(list(PRIMER_PROMPT), build_execution_context(
+              surface='workspace', session_id='s', workspace_id='ws-1', identity=i,
+              workspace_is_prime=p)))]) for i in ids for p in (False, True)]))
+      "
+    """
+    from primer.agent.prompt_render import render_system_prompt
+    from primer.llm._tokenizer.char_fallback import count_tokens_char_fallback
+    from primer.model.chat import Message, TextPart
+    from primer.model.graph import build_execution_context
+    from primer.model.principal import PrincipalRef
+
+    ids = [
+        PrincipalRef(type="user", id="p-1", display="Ada", role="admin", source="local"),
+        PrincipalRef(type="user", id="p-2", display="Bo", role="user", source="local"),
+        PrincipalRef(type="trigger", id="t-9", display="n", role=None, source="internal"),
+        None,
+    ]
+    counts = []
+    for i in ids:
+        for p in (False, True):
+            rendered = render_system_prompt(
+                list(PRIMER_PROMPT),
+                build_execution_context(
+                    surface="workspace", session_id="s", workspace_id="ws-1",
+                    identity=i, workspace_is_prime=p,
+                ),
+            )
+            counts.append(count_tokens_char_fallback(
+                messages=[Message(role="system", parts=[TextPart(text=rendered)])],
+            ))
+    assert max(counts) <= 2428, f"the largest rendered branch grew past the budget: {counts}"
