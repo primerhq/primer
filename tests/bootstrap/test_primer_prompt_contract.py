@@ -11,7 +11,8 @@ manager part guarded on the prime workspace, walks the discovery loop
 the wiki, names the workspace file and exec tools and when to use which,
 the web tools, the role-rendered wiki entry point and the rules (gates
 park for a person, secrets are referenced only as ``${secret:NAME}`` and
-never asked for, stop when done);
+never asked for, and when the task is done the result is reported plainly,
+with the evidence that it is done);
 every grant the roster carries resolves to a real tool of the built-in
 toolsets.
 """
@@ -106,8 +107,11 @@ def test_primer_never_asks_for_a_secret_value() -> None:
     assert "never ask for a secret's value" in text
 
 
-def test_primer_stops_when_done() -> None:
-    assert "stop when the task is done and report the result plainly" in _primer_text()
+def test_primer_reports_the_evidence_when_done() -> None:
+    """Long-horizon spec v1.1: the rules part no longer tells primer to end
+    the work on its own; when the task is done, the result is reported
+    plainly, with the evidence that it is done."""
+    assert "when the task is done, report the result plainly, with the evidence that it is done" in _primer_text()
 
 
 def test_the_identity_block_is_a_guarded_section() -> None:

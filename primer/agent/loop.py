@@ -751,12 +751,18 @@ async def run_agent_turn(
     _soft = getattr(agent, "soft_compaction", None) is not None
 
     tool_round = initial_tool_round
-    # The turn-continuation gate's budget (Agent.turn_continuation_steps): on an autonomous turn
-    # (``autonomous``) the model's final message may be asked to justify the completion condition
-    # this many times before the turn may end. Measured once per run of the turn, like
-    # ``turn_deadline``: a park/resume re-entry starts a fresh run with a fresh budget.
+    # The turn-continuation gate's budget (Agent.turn_continuation_steps): on an
+    # autonomous turn, and on a chat that has run a tool round
+    # (``autonomous or tool_round > 0``), the model's final message may be
+    # asked to justify the completion condition this many times before the
+    # turn may end. Measured once per run of the turn, like ``turn_deadline``:
+    # a park/resume re-entry starts a fresh run with a fresh budget.
     turn_continuation_steps = max(0, int(getattr(agent, "turn_continuation_steps", 0)))
     continuations_fired = 0
+    # The tool-round count the last fired check saw: the exhausted mark
+    # (``continuation_exhausted``) needs tool work AFTER the last check, so
+    # a plain reply to it ends the turn on the model's own stop reason.
+    tool_round_at_last_check = 0
     # Set when the gate just spent a step: the next model call's outgoing prompt carries
     # TURN_CONTINUATION_NOTICE (outgoing copy only, like the two notices below).
     continuation_round_pending = False
@@ -1045,13 +1051,17 @@ async def run_agent_turn(
 
             # The turn-continuation gate, decided BEFORE the round's ``Done`` is delivered, the
             # same way as the cap above (a durable ``done`` record cannot be rewritten afterwards):
-            # on an autonomous turn, a round that ends the turn with a final message (no tool
+            # on a turn the check runs on - an autonomous turn, or a chat that has run a tool
+            # round - a round that ends the turn with a final message (no tool
             # calls) either CONTINUES the turn with one more model call (a step of
             # ``Agent.turn_continuation_steps`` remains, no Stop landed, the wall-clock deadline
             # was not crossed - the same rule as the reasoning-only retry above) or, once the
-            # steps are spent, ends it with the terminal record saying the gate ran.
+            # steps are spent, ends it with the terminal record saying the gate ran. The mark
+            # needs tool work after the last check (``tool_round >
+            # tool_round_at_last_check``): a plain reply to the last check ends the turn on the
+            # model's own stop reason.
             will_continue_turn = (
-                autonomous
+                (autonomous or tool_round > 0)
                 and turn_continuation_steps > 0
                 and no_content is None
                 and assistant_msg is not None
@@ -1072,6 +1082,7 @@ async def run_agent_turn(
                 and continuations_fired >= turn_continuation_steps
                 and not (interrupt is not None and interrupt.is_set())
                 and isinstance(held_done, Done)
+                and tool_round > tool_round_at_last_check
             ):
                 # The gate spent its whole budget and the model still ends the turn: the record
                 # says the gate ran (the model's own reason stays in ``raw_reason``); a Stop that
@@ -1194,7 +1205,8 @@ async def run_agent_turn(
             p for p in assistant_msg.parts if isinstance(p, ToolCallPart)
         ]
         if not tool_calls:
-            # The turn-continuation gate: on an autonomous turn whose
+            # The turn-continuation gate: on a turn the check runs on (an
+            # autonomous turn, or a chat that has run a tool round) whose
             # ``turn_continuation_steps`` budget has a step left, the model's final message
             # is NOT allowed to end the turn yet - the loop makes one more model call in this
             # SAME turn (the notice above rides its outgoing prompt, never the persisted
@@ -1205,6 +1217,7 @@ async def run_agent_turn(
             if will_continue_turn:
                 continuations_fired += 1
                 continuation_round_pending = True
+                tool_round_at_last_check = tool_round
                 prompt = prompt + [assistant_msg]
                 logger.warning(
                     "agent loop: turn-continuation gate fired (agent_id=%s, step=%d/%d, "

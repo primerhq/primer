@@ -170,13 +170,13 @@ class Agent(Owned, Describeable):
         ),
     )
     max_tool_turns: PositiveInt | None = Field(
-        default=50,
+        default=None,
         description=(
             "Cap on tool-call rounds in a single turn. The turn is "
             "force-stopped when the model asks for its Nth round: that "
             "round is answered with 'not executed' results instead of "
             "being run, so a value of N runs at most N-1 tool rounds. "
-            "None means unbounded."
+            "None (the default) means unbounded."
         ),
     )
     reasoning_only_retries: NonNegativeInt = Field(
@@ -209,17 +209,20 @@ class Agent(Owned, Describeable):
     turn_continuation_steps: NonNegativeInt = Field(
         default=0,
         description=(
-            "Budget of turn-continuation steps for an autonomous turn: when "
-            "the model ends the turn with a final message (no tool calls) and "
-            "steps remain, the loop makes one more model call in the SAME "
-            "turn with one outgoing-only system notice asking which "
-            "completion condition the task requires and what evidence in the "
-            "conversation establishes it, instead of letting the turn end. "
-            "A step is a normal round of the turn (it cannot extend any cap "
-            "and a Stop or the wall-clock deadline still wins), and the "
-            "notice is never persisted. When the steps are spent and the "
-            "model still ends the turn, the turn's terminal record says "
-            "``continuation_exhausted``. Interactive turns are never gated. "
+            "Budget of turn-continuation steps: when the model ends the "
+            "turn with a final message (no tool calls) and steps remain, "
+            "the loop makes one more model call in the SAME turn with one "
+            "outgoing-only system notice asking which completion condition "
+            "the task requires and what evidence in the conversation "
+            "establishes it, instead of letting the turn end. The check "
+            "runs on an autonomous turn and on a chat that has run a tool "
+            "round; a chat that has run no tool round makes exactly one "
+            "model call. A step is a normal round of the turn (it cannot "
+            "extend any cap and a Stop or the wall-clock deadline still "
+            "wins), and the notice is never persisted. "
+            "``continuation_exhausted`` marks a turn that went back to "
+            "work (a tool round) after its last check; a plain reply to "
+            "the last check ends the turn on the model's own stop reason. "
             "0 (default) disables the gate entirely."
         ),
     )

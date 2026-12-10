@@ -63,7 +63,7 @@ def test_a_new_agent_with_only_the_required_fields_posts_this_body(ctx):
         "compaction_trigger_ratio": None, "compaction_prune_per_output_tokens": None, "compaction_prune_total_threshold": None,
         "soft_compaction": None,
         "allow_external_tools": False,
-        "use_workspace_instructions": True, "tts_voice": None, "max_tool_turns": 50, "reasoning_only_retries": 2, "max_turn_seconds": None,
+        "use_workspace_instructions": True, "tts_voice": None, "max_tool_turns": None, "reasoning_only_retries": 2, "max_turn_seconds": None,
         "turn_continuation_steps": 0,
     }
 
@@ -93,7 +93,7 @@ def test_saving_an_agent_with_default_values_sends_them_back(ctx):
         "compaction_trigger_ratio": None, "compaction_prune_per_output_tokens": None, "compaction_prune_total_threshold": None,
         "soft_compaction": None,
         "allow_external_tools": False, "use_workspace_instructions": True,
-        "tts_voice": None, "max_tool_turns": 50, "max_output_tokens": None, "response_format": None, "reasoning_only_retries": 2, "max_turn_seconds": None,
+        "tts_voice": None, "max_tool_turns": None, "max_output_tokens": None, "response_format": None, "reasoning_only_retries": 2, "max_turn_seconds": None,
         "turn_continuation_steps": 0,
     }  # temperature None is left out; the PUT-replace default is None
 
@@ -152,12 +152,14 @@ def test_clearing_a_turn_cap_saves_no_limit(ctx):
     assert body(ctx)["max_tool_turns"] is None
 
 
-def test_a_new_agent_starts_at_the_default_turn_cap_and_can_be_cleared_to_no_limit(ctx):
+def test_a_new_agent_starts_with_an_empty_turn_cap_and_saves_no_limit(ctx):
+    # The server default is no limit (2026-12-10 long-horizon): a new agent's
+    # cap field starts empty, and a save that leaves it empty posts null.
     mount(ctx)
-    assert _attr(ctx, "agent-max-tool-turns", "value") == "50"
+    assert _attr(ctx, "agent-max-tool-turns", "value") == ""
+    assert _attr(ctx, "agent-max-tool-turns", "placeholder") == "No limit"
     type_into(ctx, "agent-id", "refund-triage")
     type_into(ctx, "agent-description", "Triages refunds")
-    type_into(ctx, "agent-max-tool-turns", "")
     click(ctx, "agent-form-submit")
     assert body(ctx)["max_tool_turns"] is None
 
@@ -255,11 +257,13 @@ def test_a_new_agent_with_every_field_set_through_the_new_controls_posts_this_bo
 
 
 @pytest.mark.parametrize("typed", ["0", "-1", "-25", "0.5", "0.99", "-0.3"])
-def test_a_typed_zero_or_negative_turn_cap_saves_the_default_not_no_limit(ctx, typed):
+def test_a_typed_zero_or_negative_turn_cap_saves_the_default(ctx, typed):
+    # The server default is no limit (2026-12-10 long-horizon): a value that
+    # rounds down to under 1 saves it (the field's error stays up).
     mount(ctx, existing=FULL)
     type_into(ctx, "agent-max-tool-turns", typed)
     click(ctx, "agent-form-submit")
-    assert body(ctx)["max_tool_turns"] == 50
+    assert body(ctx)["max_tool_turns"] is None
 
 
 # ---- a number the browser cannot read (lead notes on #755, review item c) ----------------------------------------------------------------------------

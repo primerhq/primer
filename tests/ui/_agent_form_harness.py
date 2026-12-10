@@ -79,7 +79,7 @@ FULL = {
 }
 # An agent row that keeps every default of the model.
 DEFAULTS = {
-    "id": "plain", "description": "Plain", "model": {"profile_id": "fast"}, "default_priority": 0, "temperature": None, "max_tool_turns": 50,
+    "id": "plain", "description": "Plain", "model": {"profile_id": "fast"}, "default_priority": 0, "temperature": None, "max_tool_turns": None,
     "max_output_tokens": None, "tools": [], "system_prompt": [], "compaction_prompt": [], "compaction_tool_access": False,
     "compaction_trigger_ratio": None, "compaction_prune_per_output_tokens": None, "compaction_prune_total_threshold": None,
     "soft_compaction": None,

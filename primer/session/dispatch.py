@@ -2517,8 +2517,9 @@ def _post_turn_status(
     # but it is the same class: the turn stopped because the agent's own budget
     # (``turn_continuation_steps``) ran out, not because the work is done, so an autonomous
     # session must not rest parked on it (nobody would resume it) and the reason rides the
-    # row, as the cap's do. It only occurs on autonomous turns (the gate never fires
-    # otherwise), so the interactive arm is defensive.
+    # row, as the cap's do. The check itself also fires on a chat that ran a
+    # tool round, but the exhausted mark is autonomous-only (its condition
+    # requires ``autonomous``), so the interactive arm is defensive.
     if last_done_reason in ("tool_turn_cap", "turn_wall_clock", "continuation_exhausted"):
         if autonomous:
             return (SessionStatus.ENDED, last_done_reason)

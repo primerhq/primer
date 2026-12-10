@@ -62,8 +62,13 @@ from tests._support.off_golden import (
 
 
 def _configure_soft(executor) -> None:
+    # This file's scripted models repeat their last call on every re-prompt
+    # (fn3 re-issues the same ctx__delete whatever the note says: they ignore
+    # the note by design and repeat forever, so the turn ends only at the
+    # tool-round cap): state the cap explicitly now that max_tool_turns
+    # defaults to unbounded (2026-12-10 long-horizon).
     executor._agent = executor._agent.model_copy(
-        update={"soft_compaction": SoftCompaction(trigger_ratio=0.5)}
+        update={"soft_compaction": SoftCompaction(trigger_ratio=0.5), "max_tool_turns": 50}
     )
 
 
