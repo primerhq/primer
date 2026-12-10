@@ -23,31 +23,13 @@ import json
 
 import pytest
 
-from tests._support.mock_llm import Rule
+from tests._support.mock_llm import AfterTool, Rule
 from tests._support.runs import (
     make_local_workspace,
     make_scripted_agent,
     start_agent_session,
     wait_completed,
 )
-
-
-class _AfterTool(Rule):
-    """Select the next scripted answer by the actual preceding call id.
-
-    The steer is deliberately not part of the match: near the soft-compaction
-    trigger the runtime appends its note as the last user message, so a rule
-    that keys on the last message is no longer the steer by the time a later
-    call in the turn is answered (the soft-note trap, plan Task 6).
-    """
-
-    def __init__(self, after: str, **kwargs):
-        super().__init__(**kwargs)
-        self.after = after
-
-    def matches(self, request: dict) -> bool:
-        last = next((m for m in reversed(request.get("messages", [])) if m.get("role") == "tool"), {})
-        return super().matches(request) and last.get("tool_call_id") == self.after
 
 
 async def _wait_round1_request(registry, model: str, timeout_s: float = 60.0) -> None:
@@ -94,7 +76,7 @@ async def test_a_message_sent_mid_turn_steers_the_running_turn(
             suffix=f"mts-{suffix}",
             scenario=scenario,
             rules=[
-                _AfterTool(slow_call, emit_text=f"done {marker}"),
+                AfterTool(slow_call, emit_text=f"done {marker}"),
                 Rule(
                     when_tool_result=False,
                     emit_tool="workspace__exec",

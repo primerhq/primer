@@ -21,25 +21,8 @@ import pytest
 
 from primer.agent.context_edits import strip_anchor
 from tests._support.default_workspace import default_workspace_id
-from tests._support.mock_llm import Rule
+from tests._support.mock_llm import AfterTool, Rule
 from tests._support.model_profiles import profile_id_for
-
-
-class _AfterTool(Rule):
-    """Select the next scripted answer by the actual preceding call id.
-
-    The steer is deliberately not part of the match: near the soft-compaction
-    trigger the runtime appends its note as the last user message, so by the
-    time a later call in a steer is answered the steer is no longer last.
-    """
-
-    def __init__(self, after: str, **kwargs):
-        super().__init__(**kwargs)
-        self.after = after
-
-    def matches(self, request: dict) -> bool:
-        last = next((m for m in reversed(request.get("messages", [])) if m.get("role") == "tool"), {})
-        return super().matches(request) and last.get("tool_call_id") == self.after
 
 
 def _results(registry, model: str) -> dict:
@@ -98,14 +81,14 @@ async def test_primer_moderates_then_rereads_bookkeeper_state(client: httpx.Asyn
     plan = f"PLAN-{unique_suffix}: 1. local-default; 2. {parked_agent}; 3. {running_agent}"
 
     def step(after, call_id, toolset, tool, arguments):
-        return _AfterTool(
+        return AfterTool(
             after, emit_tool="system__call_tool",
             emit_args={"tool": f"{toolset}__{tool}", "arguments": arguments},
             emit_tool_call_id=call_id,
         )
 
     registry.register(models["primer"], [
-        _AfterTool("w6_running_read", emit_text=surveyed),
+        AfterTool("w6_running_read", emit_text=surveyed),
         step("w6_parked_read", "w6_running_read", "workspaces", "find_sessions", {"state": "running", "limit": 20}),
         step("w6_workspaces", "w6_parked_read", "workspaces", "find_sessions", {"state": "parked", "limit": 20}),
         # The runbook's own limit (20): the primer agent's read stays inside the
@@ -117,7 +100,7 @@ async def test_primer_moderates_then_rereads_bookkeeper_state(client: httpx.Asyn
         # Build steer (the plan was delivered on the moderate steer, inline):
         # execute what the plan named, starting from the create_workspace
         # describe (the meta-dispatch the plan's step 1 needs to see).
-        _AfterTool("w6_launched", emit_text=moderated),
+        AfterTool("w6_launched", emit_text=moderated),
         step("w6_running_session", "w6_launched", "workspaces", "list_workspace_sessions", {"workspace_id": target, "limit": 20}),
         step("w6_parked_session", "w6_running_session", "workspaces", "create_workspace_session", {
             "workspace_id": target, "binding": {"kind": "agent", "agent_id": running_agent},
@@ -135,7 +118,7 @@ async def test_primer_moderates_then_rereads_bookkeeper_state(client: httpx.Asyn
              emit_tool_call_id="w6_gate"),
         # Moderate steer: the moderator plans INLINE (no planner agent). It
         # reads its runbook, then delivers the plan as its own final answer.
-        _AfterTool("w6_moderator_wiki", emit_text=plan),
+        AfterTool("w6_moderator_wiki", emit_text=plan),
         Rule(when_last_user_contains=moderate, emit_tool="system__wiki_read",
              emit_args={"path": "runbooks/moderate-a-request"}, emit_tool_call_id="w6_moderator_wiki"),
     ])
@@ -154,7 +137,7 @@ async def test_primer_moderates_then_rereads_bookkeeper_state(client: httpx.Asyn
         # The seeded primer agent ships with soft compaction at 0.8: this journey's tool
         # results would cross 80% of 32000, where the runtime appends its note as the last
         # user message. Answers to tool results therefore key on the preceding tool call
-        # id alone (see _AfterTool) and never require the steer to be last, so the note
+        # id alone (see AfterTool) and never require the steer to be last, so the note
         # can sit there; only a steer's first call keeps the steer match.
         # The worker roles are API-created agents without soft compaction.
         response = await client.post("/v1/model_profiles", json={

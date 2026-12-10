@@ -39,7 +39,7 @@ import httpx
 import pytest
 
 from primer.agent.context_edits import strip_anchor
-from tests._support.mock_llm import Rule
+from tests._support.mock_llm import AfterTool, Rule
 from tests._support.model_profiles import profile_id_for
 from tests.e2e.test_wiki_w7_t1_lifecycle import isolated_config
 
@@ -71,18 +71,6 @@ PRIMER_EXTRA_EXPECTED = [
     "web__web_search",
     "web__web_fetch",
 ]
-
-
-class _AfterTool(Rule):
-    """Select the next scripted answer by the actual preceding call id."""
-
-    def __init__(self, after: str, **kwargs):
-        super().__init__(**kwargs)
-        self.after = after
-
-    def matches(self, request: dict) -> bool:
-        last = next((m for m in reversed(request.get("messages", [])) if m.get("role") == "tool"), {})
-        return super().matches(request) and last.get("tool_call_id") == self.after
 
 
 def prepare_wiki(root: Path) -> Path:
@@ -189,10 +177,10 @@ async def test_primer_conducts_through_runbook_sessions(
     # rules keep the steer match.
     registry.register(op_model, [
         # Operator, turn 3: both sessions were launched; conclude.
-        _AfterTool("c_run_create", emit_text=f"done {marker} - planned and run through sessions seeded with the runbooks"),
+        AfterTool("c_run_create", emit_text=f"done {marker} - planned and run through sessions seeded with the runbooks"),
         # Operator, turn 2: the planning session was created; launch the
         # executing one.
-        _AfterTool("c_plan_create", emit_tool="system__call_tool",
+        AfterTool("c_plan_create", emit_tool="system__call_tool",
                    emit_args={
                        "toolset_id": "workspaces",
                        "tool_name": "create_workspace_session",
@@ -224,7 +212,7 @@ async def test_primer_conducts_through_runbook_sessions(
              },
              emit_tool_call_id="c_plan_create"),
         # Planning child, turn 2: grounded; emit the plan as the final answer.
-        _AfterTool("c_plan_ground", emit_text=plan_text),
+        AfterTool("c_plan_ground", emit_text=plan_text),
         # Planning child, turn 1: ground in the system collection first,
         # through the unified search reached via the meta-tool.
         Rule(when_last_user_contains=plan_brief, when_tool_result=False,
@@ -233,7 +221,7 @@ async def test_primer_conducts_through_runbook_sessions(
                         "arguments": {"collection": "system", "query": "agents digest"}},
              emit_tool_call_id="c_plan_ground"),
         # Executing child, turn 2: its nested call returned; report.
-        _AfterTool("c_run_exec", emit_text=ran_text),
+        AfterTool("c_run_exec", emit_text=ran_text),
         # Executing child, turn 1: reach the capability through the
         # meta-tool (the seeded primer is not directly granted the unified
         # search), so the transcript must carry a mode_used from a call
