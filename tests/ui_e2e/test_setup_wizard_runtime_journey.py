@@ -17,11 +17,8 @@ from urllib.parse import urlparse
 
 from tests.ui_e2e._shell_helpers import open_setup_wizard
 
-_RUNTIME_MODELS = [
-    {"name": "sonnet", "context_length": 200000},
-    {"name": "opus", "context_length": 200000},
-    {"name": "haiku", "context_length": 200000},
-]
+# The backend answers claude_code with the CLI's aliases as PLAIN STRINGS (no context_length):
+_RUNTIME_MODELS = ["sonnet", "opus", "haiku"]
 _RUNTIME_FACTS = {"installed": True, "version": "2.1.322", "logged_in": True, "meets_minimum": True, "host": "e2e-host"}
 _NOT_LOGGED_IN = "claude CLI on e2e-host: not logged in (run `claude` on that host once)"
 
@@ -113,7 +110,7 @@ def test_the_runtime_path_checks_the_host_then_finishes(page, console_url: str) 
     page.locator("#setup-model").wait_for(state="visible", timeout=10_000)
     assert "step 2 of 2" in _step_text(page).lower()
     options = page.locator("#setup-model option").all_inner_texts()
-    assert options == [m["name"] for m in _RUNTIME_MODELS], "step 2 lists the CLI's own models"
+    assert options == _RUNTIME_MODELS, "step 2 lists the CLI's own models"
 
     # The saved row is the runtime's: the CLI's config, and no credential of any kind.
     assert [p["id"] for p in api.providers] == ["llm-claude_code"]

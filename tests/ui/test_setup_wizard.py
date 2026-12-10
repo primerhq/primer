@@ -266,6 +266,23 @@ def test_the_resume_plan_comes_from_the_saved_provider_and_its_live_model_list()
     assert not any("_discover_models" in c for c in json.loads(ctx.eval("JSON.stringify(calls)")))
 
 
+def test_the_resume_with_a_claude_code_string_model_list_names_the_options() -> None:
+    """A reload past step 1 for a runtime row re-probes the SAVED provider, which for
+    claude_code answers with the CLI's aliases as plain strings: step 2's list still
+    names them (not blank options)."""
+    ctx = _helpers()
+    ctx.eval(
+        "function api(method, path) {"
+        f" if (path.indexOf('/llm_providers?') === 0) return Promise.resolve({{items: [{_RUNTIME_ROW}]}});"
+        " if (path.indexOf('/model_profiles?') === 0) return Promise.resolve({items: []});"
+        " if (path === '/llm_providers/llm-claude_code/discovered_models') return Promise.resolve({models: ['sonnet', 'opus', 'haiku']});"
+        " return Promise.reject({status: 404}); }"
+    )
+    plan = _run(ctx, "SW_loadResume(api)")["ok"]
+    assert plan["step"] == 2 and plan["providerId"] == "llm-claude_code"
+    assert [m["name"] for m in plan["models"]] == ["sonnet", "opus", "haiku"]
+
+
 def test_a_saved_provider_that_does_not_answer_falls_back_to_step_one_with_a_notice() -> None:
     ctx = _helpers()
     ctx.eval(
@@ -470,6 +487,15 @@ def test_runtime_check_passes_on_a_probe_that_lists_models() -> None:
     assert out["passed"] is True
     assert out["models"] == [{"name": "sonnet", "context_length": 200000}, {"name": "opus", "context_length": 200000}]
     assert out["runtime"]["logged_in"] is True and out["runtime"]["meets_minimum"] is True
+
+
+def test_runtime_check_accepts_claude_codes_plain_string_answer() -> None:
+    """The backend answers claude_code with the CLI's aliases as PLAIN STRINGS
+    (routers/providers.py: list(CLAUDE_CODE_ALIASES)): the wizard's list must name
+    them, not render blank options (owner's fresh-install report)."""
+    out = _run(_helpers(), f"SW_runtimeCheck({{models: [\"sonnet\", \"opus\", \"haiku\"], runtime: {_RUNTIME_FACTS}}}, null)")["ok"]
+    assert out["passed"] is True
+    assert [m["name"] for m in out["models"]] == ["sonnet", "opus", "haiku"]
 
 
 def test_runtime_check_fails_on_each_host_check_result() -> None:
