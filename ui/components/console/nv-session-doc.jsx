@@ -4759,7 +4759,7 @@ function NV_SessionDoc(props) {
                   <div className="nv-steer-chip"
                     data-testid={"nv-queued:" + row.id}>
                     <span className="nv-steer-mark">Queued</span>
-                    <span>{text}</span>
+                    <span className="nv-steer-chip-text" title={text}>{text}</span>
                     {row.created_at ? (
                       <span className="nv-turn-time" title={SH_fullTime(row.created_at)}>{SH_shortTime(row.created_at)}</span>
                     ) : null}

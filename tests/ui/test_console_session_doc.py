@@ -946,6 +946,24 @@ def test_queued_badge_is_sentence_case_and_styled_not_plain_muted_text():
     assert ">Queued</span>" in DOC
 
 
+def test_the_queued_chip_wraps_a_long_word_and_never_widens_the_chat():
+    """Live finding (2026-12-11): one long unbroken token pushed the chip past
+    the chat's right edge and gave the transcript a horizontal scrollbar. The
+    chip caps at the container, its text wraps ANY long word and clamps to a
+    few lines (the full text rides as the title), so the chat never widens."""
+    rule = STYLES[STYLES.index(".nv-steer-chip {"):]
+    rule = rule[:rule.index("}") + 1]
+    assert "max-width: 100%" in rule, "the chip never exceeds the chat column"
+    text = STYLES[STYLES.index(".nv-steer-chip-text {"):]
+    text = text[:text.index("}") + 1]
+    assert "overflow-wrap: anywhere" in text, "a long unbroken token wraps"
+    assert "min-width: 0" in text, "the flex child may shrink below its content"
+    assert "-webkit-line-clamp" in text and "overflow: hidden" in text, "clamped to a few lines"
+    assert 'className="nv-steer-chip-text"' in DOC and "title={text}" in DOC, (
+        "the clamped text carries the full text as its title"
+    )
+
+
 def test_composer_wait_note_uses_the_shared_parked_status_line():
     """Wave 2 addendum, revision (2026-08-29): the composer's waitNote used
     to compute a "parked, waiting on {session.waiting_reason}" line inline -
