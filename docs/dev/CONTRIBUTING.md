@@ -135,8 +135,11 @@ a one-line reason; it may not simply be omitted.
   on the same shard plugin (its own `e2e_module_timings.json` baseline; the
   W7 lifecycle files are pinned to shard 0 so their evidence steps colocate
   with the tests), gated by an `e2e (live server)` aggregate that needs all
-  three and proves their union, preserving the required check name.
-  `ui-e2e` stays a single job.
+  three and proves their union, preserving the required check name. The
+  ui-e2e Playwright lane is sharded the same way (three whole-file shards,
+  its own `ui_e2e_module_timings.json` baseline), gated by a `ui-e2e
+  (Playwright)` aggregate that proves their union and preserves the check
+  name.
 
   [The shard plugin](../../scripts/tests/ci_shards.py) runs after normal
   pytest marker/keyword selection. Each worker collects the same narrowed
