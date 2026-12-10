@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from functools import cache
 import json
 import inspect
 import logging
@@ -1049,6 +1050,22 @@ def _make_delete_handler(
     return _handler
 
 
+@cache
+def _tool_args_schema(args_cls: type[BaseModel]) -> dict:
+    """The args class's JSON schema, cached per class.
+
+    ``model_json_schema()`` is a pure function of the immutable model class,
+    and every toolset build re-derived it for all 34 workspaces tools. Every
+    args class is module-level (no ``create_model`` in this module), so the
+    cache is bounded by the class count. Nothing mutates the returned dicts
+    (the consumers are read-only: ``make_tool`` compiles a validator over the
+    schema, walks it for ``missing_paths``, stores it on the Tool; tools are
+    ``model_copy``d, which shares the dict), and ``make_tool``'s example
+    validation is the tripwire: a corrupted schema fails the next build.
+    """
+    return args_cls.model_json_schema()
+
+
 def _tool(
     name: str,
     purpose: str,
@@ -1066,7 +1083,7 @@ def _tool(
         make_tool(
             id=name,
             toolset_id=WORKSPACES_TOOLSET_ID,
-            args_schema=args_cls.model_json_schema(),
+            args_schema=_tool_args_schema(args_cls),
             # The registry doc is the one source once a batch lands it:
             # **inline_unless_documented(...) yields {} then, else the
             # inline template below.
