@@ -199,7 +199,7 @@ def workflow_steps():
     import yaml
     from tests.e2e import test_wiki_w7_t3_lifecycle as journey
 
-    return yaml.safe_load((journey.REPO / ".github/workflows/e2e.yml").read_text())["jobs"]["e2e"]["steps"]
+    return yaml.safe_load((journey.REPO / ".github/workflows/e2e.yml").read_text())["jobs"]["e2e-shard"]["steps"]
 
 
 def test_actual_ci_wiring_retains_one_pytest_run_and_requires_named_live_evidence():
@@ -211,8 +211,8 @@ def test_actual_ci_wiring_retains_one_pytest_run_and_requires_named_live_evidenc
     gate = next(s for s in steps if s.get("name") == "Require executed W7 collection ingestion and search evidence")
     upload = next(s for s in steps if s.get("name") == "Upload W7 collection ingestion and search transcript")
     assert steps.index(producer) < steps.index(copier) < steps.index(gate) < steps.index(upload)
-    assert copier["if"] == upload["if"] == "always()"
-    assert "if" not in gate and "continue-on-error" not in gate
+    assert copier["if"] == upload["if"] == "${{ always() && matrix.shard == 0 }}"
+    assert gate["if"] == "${{ matrix.shard == 0 }}" and "continue-on-error" not in gate
     assert "uv run --no-sync python -" in gate["run"]
     assert upload["with"]["path"] == "tests/.e2e/w7-t3/"
     assert "w7-t3-collection-search" in upload["with"]["name"]

@@ -15,11 +15,13 @@ import pytest
 import yaml
 
 from scripts.tests.ci_coverage import combine, main, validate_jobs, verify_inputs
-from scripts.tests.ci_shards import WEIGHTS, digest, partition, validate_reports
+from scripts.tests.ci_shards import WEIGHTS, digest, module_cost, partition, shard_partition, validate_reports
 from scripts.tests.ci_weights import from_junit
 
 ROOT = Path(__file__).resolve().parents[2]
 SHA = "reviewed-ci-source"
+E2E_WEIGHTS = ROOT / "scripts/tests/e2e_module_timings.json"
+E2E_PIN = "tests/e2e/test_wiki_w7_t"
 
 
 def reports_for(ids, timings=None, count=2):
@@ -233,6 +235,32 @@ def test_workflow_keeps_fixtures_selection_timeouts_extras_and_strict_test_gate(
     assert "-n auto --dist loadscope --timeout=300 --timeout-method=thread" in pyproject
 
 
+def test_e2e_workflow_runs_three_shards_and_preserves_the_required_check_name():
+    jobs = yaml.safe_load((ROOT / ".github/workflows/e2e.yml").read_text())["jobs"]
+    shard = jobs["e2e-shard"]
+    # Three whole-file shards, each on its own runner (separate matrix job).
+    assert shard["strategy"] == {"fail-fast": False, "matrix": {"shard": [0, 1, 2]}}
+    run = next(s["run"] for s in shard["steps"] if s.get("name") == "Run tests/e2e shard")
+    assert "-n0" in run and "--ci-shards=3" in run
+    assert "--ci-shard-weights=e2e_module_timings.json" in run
+    assert f"--ci-shard-pin={E2E_PIN}" in run
+    assert "--ci-shard=${{ matrix.shard }}" in run and "--ci-shard-report=" in run
+    # The W7 evidence gates colocate with the W7 tests (pinned to shard 0).
+    require = [s for s in shard["steps"] if s.get("name", "").startswith("Require executed W7")]
+    assert len(require) == 5
+    assert all(s.get("if") == "${{ matrix.shard == 0 }}" for s in require)
+    # The per-shard failure diagnostics are named uniquely per shard.
+    fail = next(s for s in shard["steps"] if s.get("name") == "Upload live-server failure diagnostics")
+    assert "${{ matrix.shard }}" in fail["with"]["name"]
+    # The aggregate preserves the required check name and fails on any missing shard.
+    agg = jobs["e2e"]
+    assert agg["name"] == "e2e (live server)" and agg["if"] == "always()" and agg["needs"] == ["e2e-shard"]
+    verify = next(s for s in agg["steps"] if s.get("name") == "Verify all shards succeeded and the union is complete")
+    assert verify["env"]["CI_NEEDS"] == "${{ toJSON(needs) }}" and "validate_reports" in verify["run"]
+    # ui-e2e is left untouched and independent.
+    assert jobs["ui-e2e"]["name"] == "ui-e2e (Playwright)" and "needs" not in jobs["ui-e2e"]
+
+
 def test_timing_import_preserves_class_modules_and_refuses_failed_baseline(tmp_path):
     tests = tmp_path / "tests"
     tests.mkdir()
@@ -243,3 +271,53 @@ def test_timing_import_preserves_class_modules_and_refuses_failed_baseline(tmp_p
     assert baseline["modules"] == {"tests/test_a.py": {"seconds": 2.5, "tests": 1}}
     xml.write_text(xml.read_text().replace("/>", "><failure/></testcase>", 1))
     with pytest.raises(ValueError): from_junit(xml, tmp_path, "source-run")
+
+
+def e2e_weights_and_files():
+    weights = json.loads(E2E_WEIGHTS.read_text())["modules"]
+    files = sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "tests" / "e2e").glob("test_*.py"))
+    return weights, files
+
+
+def test_e2e_lane_pins_w7_to_one_shard_and_partitions_the_suite_completely():
+    weights, files = e2e_weights_and_files()
+    ids = [f"{p}::item-{i}" for p in files for i in range(max(1, weights.get(p, {}).get("tests", 0)))]
+    assigned, loads = shard_partition(ids, weights, 3, pin_prefix=E2E_PIN)
+    w7 = [f for f in files if f.startswith(E2E_PIN)]
+    assert len(w7) == 5, f"expected the five W7 lifecycle files, found {w7}"
+    assert all(assigned[f] == 0 for f in w7), "the W7 lifecycle files must all run in shard 0"
+    # Completeness: every collected file lands in exactly one shard.
+    assert set(assigned) == set(files)
+    assert all(0 <= shard < 3 for shard in assigned.values())
+    # Disjoint, complete union: the three shards' selection covers the inventory.
+    selected = [sorted(n for n in ids if assigned[n.split("::", 1)[0]] == i) for i in range(3)]
+    assert sorted(n for shard in selected for n in shard) == sorted(ids)
+    # Balance: the LPT-with-preload spread stays within the larger of the pinned
+    # load and the single heaviest free module (a degenerate dump would exceed it).
+    pinned_load = sum(module_cost(m, weights[m]["tests"], weights) for m in w7)
+    rest_cost = max(module_cost(m, weights[m]["tests"], weights) for m in files if m not in w7)
+    assert max(loads) - min(loads) < max(pinned_load, rest_cost) + 1.0
+
+
+def test_e2e_lane_new_file_is_never_dropped_from_the_partition():
+    weights, files = e2e_weights_and_files()
+    ids = [f"{p}::item-0" for p in files]
+    new_file = "tests/e2e/test_brand_new_journey.py"
+    all_ids = ids + [f"{new_file}::item-0"]
+    assigned, loads = shard_partition(all_ids, weights, 3, pin_prefix=E2E_PIN)
+    # A file with no baseline entry still participates (at the ten-second floor)
+    # and is assigned to exactly one shard, so it can never be silently skipped.
+    assert assigned[new_file] in (0, 1, 2)
+    assert {n.split("::", 1)[0] for n in all_ids} == set(assigned)
+    selected = [sorted(n for n in all_ids if assigned[n.split("::", 1)[0]] == i) for i in range(3)]
+    assert sorted(n for shard in selected for n in shard) == sorted(all_ids)
+
+
+def test_e2e_lane_partition_is_deterministic_across_shards():
+    weights, files = e2e_weights_and_files()
+    ids = [f"{p}::item-{i}" for p in files for i in range(max(1, weights.get(p, {}).get("tests", 0)))]
+    # Each shard process re-derives the same partition from the same collection,
+    # so the shards agree on the full assignment (no collection drift).
+    a0 = shard_partition(ids, weights, 3, pin_prefix=E2E_PIN)[0]
+    a1 = shard_partition(list(ids)[::-1], weights, 3, pin_prefix=E2E_PIN)[0]
+    assert a0 == a1

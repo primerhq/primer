@@ -176,9 +176,9 @@ def test_exact_workflow_step_executes_the_guard_and_rejects_missing_or_partial_e
     import yaml
 
     workflow = yaml.safe_load((journey.REPO / ".github/workflows/e2e.yml").read_text())
-    steps = workflow["jobs"]["e2e"]["steps"]
+    steps = workflow["jobs"]["e2e-shard"]["steps"]
     step = next(s for s in steps if s.get("name") == "Require executed W7 agent and graph evidence")
-    assert "if" not in step and "continue-on-error" not in step
+    assert step["if"] == "${{ matrix.shard == 0 }}" and "continue-on-error" not in step
     script = step["run"].split("\n", 1)[1].rsplit("\nPY", 1)[0]
     trace = valid_evidence()
     trace["runbook_hashes"] = {}
@@ -225,7 +225,7 @@ def test_exact_workflow_step_executes_the_guard_and_rejects_missing_or_partial_e
     producer = next(s for s in steps if "uv run pytest tests/e2e" in s.get("run", ""))
     assert "--junitxml=tests/.e2e/w7-t2/junit.xml" in producer["run"]
     upload = next(s for s in steps if s.get("name") == "Upload W7 agent and graph transcript")
-    assert upload["if"] == "always()" and upload["with"]["path"] == "tests/.e2e/w7-t2/"
+    assert upload["if"] == "${{ always() && matrix.shard == 0 }}" and upload["with"]["path"] == "tests/.e2e/w7-t2/"
 
 
 def test_actual_workflow_launcher_uses_project_dependencies_in_a_clean_shell(tmp_path):
@@ -238,7 +238,7 @@ def test_actual_workflow_launcher_uses_project_dependencies_in_a_clean_shell(tmp
     import yaml
 
     workflow = yaml.safe_load((journey.REPO / ".github/workflows/e2e.yml").read_text())
-    command = next(s["run"] for s in workflow["jobs"]["e2e"]["steps"] if s.get("name") == "Require executed W7 agent and graph evidence")
+    command = next(s["run"] for s in workflow["jobs"]["e2e-shard"]["steps"] if s.get("name") == "Require executed W7 agent and graph evidence")
     # A scratch project keeps synthetic controls away from real CI evidence.
     # There is no activated project venv or inherited Python import path.
     for name in ("pyproject.toml", "uv.lock"):
