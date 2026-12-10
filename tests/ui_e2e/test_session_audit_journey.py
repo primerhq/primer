@@ -9,7 +9,7 @@ the same tab.
 
 The panel flow (the task 4 surface): the right panel's Audit tab lists
 the workspace's sessions, a click expands a session (an agent session
-lists its Full log), and a double-click on the log opens the audit doc.
+lists its Full log), and a click on the log opens the audit doc.
 
 The session is seeded the sanctioned way (a local workspace on the
 shared filesystem, the session log written straight into the workspace's
@@ -113,13 +113,13 @@ def test_the_audit_doc_opens_by_url_shows_its_rows_and_survives_a_reload(
 
 
 @pytest.mark.ui_e2e
-def test_the_audit_tab_lists_the_session_and_double_click_opens_its_doc(
+def test_the_audit_tab_lists_the_session_and_single_click_opens_its_doc(
     page: Page, base_url: str, console_url: str,
     tmp_path: Path, unique_suffix: str,
     console_messages, assert_no_console_errors_fn,
 ) -> None:
     """The panel flow: the Audit tab of the right panel lists the
-    workspace's sessions, a click expands a session, and a double-click
+    workspace's sessions, a click expands a session, and a click
     on the session's log opens the audit doc (task 4's surface)."""
     seeded = seed_session(
         base_url, tmp_path, unique_suffix, description="audit journey probe",
@@ -147,9 +147,19 @@ def test_the_audit_tab_lists_the_session_and_double_click_opens_its_doc(
         conv = page.get_by_test_id(f"nv-audit-conv:{seeded.sid}:log")
         expect(conv).to_be_visible()
 
-        # A double-click on the log opens the audit doc, and the seeded
-        # log's rows render in it.
-        conv.dblclick()
+        # The row is a styled list row, not a default button: a transparent
+        # background (no grey chrome) and the full width of the audit body
+        # (a default button shrinks-wraps).
+        assert conv.evaluate(
+            "el => getComputedStyle(el).backgroundColor") == "rgba(0, 0, 0, 0)", \
+            "the conv row keeps the default button's grey background"
+        body = page.get_by_test_id("nv-audit-body")
+        assert conv.bounding_box()["width"] == body.bounding_box()["width"], \
+            "the conv row is not full width"
+
+        # A click on the log opens the audit doc, and the seeded log's rows
+        # render in it.
+        conv.click()
         expect(page.get_by_test_id(
             f"nv-tg-tab:audit:{seeded.sid}")).to_be_visible(timeout=45_000)
         tool_row = page.get_by_test_id("nv-auditdoc-row-tool")

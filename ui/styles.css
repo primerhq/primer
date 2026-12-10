@@ -3490,6 +3490,33 @@ input, textarea, select { font: inherit; color: inherit; }
 }
 .nv-audit-session-meta > span { white-space: nowrap; }
 .nv-audit-session-sep { color: var(--text-4); }
+/* The conversation row (a session's Full log / a graph node's thread): a
+   real button styled as a list row in the panel's own idiom (the session
+   row above), single line, with the touch-target floor the file rows use.
+   The inline paddingLeft keeps the conversation indented under its session. */
+.nv-audit-conv {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: var(--frow-h);
+  padding: 2px 10px;
+  background: transparent;
+  border: none;
+  box-sizing: border-box;
+  cursor: pointer;
+  text-align: left;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.nv-audit-conv:hover { background: var(--bg-hover); }
+.nv-audit-conv:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.nv-audit-conv-meta {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
 .nv-rail-iconbtn {
   /* US-011b touch-target guard: was a raw 24px, under the floor. The
      30px section-head row leaves no room for a full var(--hit), so
@@ -5007,6 +5034,10 @@ button.nv-trace-line { cursor: pointer; }
   background: var(--bg-hover);
   color: var(--text);
 }
+/* The right panel's Files|Audit tabs: the generic .nv-seg button rule
+   (padding 4px 0) outranks .nv-seg-btn (6px 12px), so the tab buttons
+   would lose their horizontal padding; restore it on this tab bar only. */
+.nv-right-tabbar .nv-seg-btn { padding: 6px 12px; }
 
 /* --- template rows + env overrides --------------------------------------- */
 .nv-pick-list { display: flex; flex-direction: column; gap: 6px; }
