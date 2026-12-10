@@ -47,6 +47,14 @@ async function NV_confirmCloseTab(wid, tab) {
 window.NV_useFileDrafts = NV_useFileDrafts;
 window.NV_confirmCloseTab = NV_confirmCloseTab;
 
+// The Text | Preview view a .md/.markdown file doc was last shown in, keyed
+// by workspace and path: the choice is remembered for the browser session
+// (a module-level map, like the drafts above, so a tab switch that unmounts
+// the doc does not lose it). A file never seen keeps the default: Preview
+// (reading is the common case; the lead's call).
+var NV_MD_VIEWS = {};
+function NV_mdViewKey(wid, path) { return "md-view:" + wid + ":" + path; }
+
 function NV_FileDoc(props) {
   var con = NV_useConsole();
   var path = props.path;
@@ -68,6 +76,17 @@ function NV_FileDoc(props) {
   var conflictState = React.useState(false);
   var conflict = conflictState[0];
   var setConflict = conflictState[1];
+  // The rendered-preview switch (.md/.markdown only; nv-md-preview.jsx owns
+  // the path rule). "preview" is the default; the choice rides a module map,
+  // so it survives the unmount a tab switch causes.
+  var isMd = typeof window.NV_mdIsMarkdownPath === "function" && window.NV_mdIsMarkdownPath(path);
+  var mdViewKey = NV_mdViewKey(con.wid, path);
+  var mdViewState = React.useState(function () { return NV_MD_VIEWS[mdViewKey] || "preview"; });
+  var mdView = mdViewState[0];
+  function setMdView(next) {
+    NV_MD_VIEWS[mdViewKey] = next;
+    mdViewState[1](next);
+  }
   // The last successful save's body plus the read object the save went out
   // against. The render shows the body only while that read is still the
   // read on file: a refetch landing different content (an agent's write in
@@ -174,6 +193,19 @@ function NV_FileDoc(props) {
           </span>
         ) : null}
         <span style={{ flex: 1 }} />
+        {isMd ? (
+          <div className="nv-seg" role="group" aria-label="File view"
+            data-testid="nv-file-md-switch">
+            <button type="button" className="nv-seg-btn"
+              data-testid="nv-file-md-text" data-active={mdView === "text" ? "true" : "false"}
+              aria-pressed={mdView === "text"}
+              onClick={function () { setMdView("text"); }}>Text</button>
+            <button type="button" className="nv-seg-btn"
+              data-testid="nv-file-md-preview" data-active={mdView === "preview" ? "true" : "false"}
+              aria-pressed={mdView === "preview"}
+              onClick={function () { setMdView("preview"); }}>Preview</button>
+          </div>
+        ) : null}
         <button type="button" className="nv-btn-secondary"
           data-testid="nv-file-save" disabled={draft == null}
           onClick={function () { save(false); }}>Save</button>
@@ -194,13 +226,24 @@ function NV_FileDoc(props) {
             onClick={function () { save(true); }}>Overwrite</button>
         </div>
       ) : null}
-      <textarea className="nv-file-edit" value={content}
-        data-testid="nv-file-edit"
-        spellCheck={false}
-        onChange={function (ev) {
-          setDraft(ev.target.value);
-          if (con.promoteDoc) con.promoteDoc("file:" + path);
-        }} />
+      {isMd && mdView === "preview" ? (
+        // Read-only rendered view of the same `content` the textarea edits
+        // (the unsaved draft when there is one), with the house typography
+        // (.md-body rules) and the mermaid directive registered by
+        // nv-md-preview.jsx. Links keep the renderer's target=_blank rel
+        // noopener; the renderer never injects the file's raw HTML.
+        <div className="nv-md-preview md-body" data-testid="nv-md-preview">
+          {content ? window.renderMarkdown(content) : null}
+        </div>
+      ) : (
+        <textarea className="nv-file-edit" value={content}
+          data-testid="nv-file-edit"
+          spellCheck={false}
+          onChange={function (ev) {
+            setDraft(ev.target.value);
+            if (con.promoteDoc) con.promoteDoc("file:" + path);
+          }} />
+      )}
     </div>
   );
 }
