@@ -4355,6 +4355,15 @@ function NV_SessionDoc(props) {
               {row.createdAt ? (
                 <span className="nv-turn-time" title={SH_fullTime(row.createdAt)}>{SH_shortTime(row.createdAt)}</span>
               ) : null}
+              {/* A message delivered inside the running turn (mid-turn
+                  steering): a user message at its place between the rounds,
+                  marked so a reader sees it reached the agent mid-turn. */}
+              {row.steered ? (
+                <span className="nv-steer-mark"
+                  data-testid={"nv-steer-mark:" + row.seq}>
+                  sent during the turn
+                </span>
+              ) : null}
               <span style={{ flex: 1 }} />
               {rewindableSeqs[row.seq] ? (
                 <button type="button" className="nv-trace-toggle"

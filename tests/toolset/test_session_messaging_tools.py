@@ -421,8 +421,11 @@ async def test_the_messaging_tools_say_what_the_plan_says():
     assert listing.examples[1].args == {"state": "running", "limit": 10}
     assert set(listing.args_schema["properties"]) == {"state", "limit"} and not listing.args_schema.get("required")
 
+    # Mid-turn steering moved the busy case to the current tool call (the
+    # purpose re-pinned with the registry doc change, 2026-12-09 steering
+    # plan task 5).
     assert flat(
-        "Send a message to another session: an idle session starts its next turn with it, a busy one reads it at its next turn boundary."
+        "Send a message to another session: an idle session starts its next turn with it, a busy one reads it after its current tool call, not after the turn."
     ) in flat(sending.description)
     # The wording moved to the registry doc (description batch 1); the refusal facts it pins
     # (the named hop-limit and rate-limited types, the 8 default of PRIMER_MAX_INVOCATION_DEPTH)

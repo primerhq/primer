@@ -78,3 +78,17 @@ def test_pause_superseded_is_a_visible_divider_with_a_label_per_action() -> None
     label = label[: label.index("\n}\n")]
     for action in ('"cleared"', '"queued"', '"dropped"'):
         assert f"sp.action === {action}" in label
+
+
+def test_steer_renders_as_a_user_message_row():
+    """Mid-turn steering: a steer record is the user's own message at its
+    place between the rounds, so it maps to the plain user-message row. It
+    must not be a divider, a generic lifecycle dot or suppressed; the
+    console's "sent during the turn" mark is the only difference (
+    nv-session-doc.jsx's user bubble)."""
+    src = ADAPTER.read_text(encoding="utf-8")
+    skip_start = src.index("var SA_SKIP_IN_TRANSCRIPT")
+    skip_table = src[skip_start:src.index("};", skip_start)]
+    assert "steer" not in skip_table
+    render_map = src.split("SA_KIND_TO_TRANSCRIPT = {")[1].split("};")[0]
+    assert 'steer: "user_message"' in render_map

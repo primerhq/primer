@@ -75,6 +75,7 @@ from primer.session.delegation import (
 )
 from primer.session.graph_end import graph_end_for
 from primer.session.mutation_lock import IN_LOCK_IO_TIMEOUT_S, session_lifecycle_lock
+from primer.session.mid_turn_steer import MidTurnSteers
 from primer.session.pending_messages import realize_next_pending
 from primer.session.response_format import EPHEMERAL_KEY, effective_response_format
 from primer.session.seq_reservation import reserve_next_seq
@@ -468,6 +469,27 @@ async def run_one_session_turn(
     _bind_event_log = getattr(executor, "bind_event_log", None)
     if _bind_event_log is not None:
         _bind_event_log(writer)
+    # The mid-turn steer source. A message queued while this turn runs reaches
+    # the loop before its next model call (primer.session.mid_turn_steer).
+    # AGENT BINDINGS ONLY. A graph session's turns take no input (the run is
+    # seeded from the stored graph_input), so a graph binding gets no source,
+    # and an executor without the hook (a test fake) is left as it was.
+    _bind_steer = getattr(executor, "bind_steer_source", None)
+    if _bind_steer is not None and not isinstance(session.binding, GraphSessionBinding):
+        _bind_steer(MidTurnSteers(
+            storage_provider=deps.storage_provider,
+            workspace_id=session.workspace_id,
+            session_id=session_id,
+            # The identity this turn RUNS as, the run principal's own rule
+            # (``session_run_principal``): ``turn_person``, else the creator
+            # the row carries. A session created with its opening instruction
+            # (auto_start) has no ``turn_person`` yet, and its first turn runs
+            # as ``initiated_by``; comparing a queued row's ``by`` against the
+            # bare column would hold every message of the session's own
+            # creator out of the turn that runs as them.
+            turn_person=session.turn_person or session.initiated_by,
+            event_log=writer,
+        ))
 
     # If the row carries parked_at, this turn is resuming a previously
     # parked session. Emit a `resumed` event before `started` so the UI
@@ -1109,6 +1131,14 @@ async def run_one_session_turn(
             # LAST, after every durable write of the park (ticket 01a10b54-3212).
             await _stash_pending_park(session_storage, session_id, session.turn_no, park_request)
 
+        # The park is committed. The turn's messages are durable (the parked
+        # state above carries them, and the resume writes them into the
+        # history), so the rows this turn delivered mid-turn leave the queue
+        # now, exactly as they do after a ``_persist_turn`` commit
+        # (at-least-once, see primer.session.mid_turn_steer).
+        _settle_steers = getattr(executor, "settle_steers", None)
+        if _settle_steers is not None:
+            await _settle_steers()
         _observe_turn(session, "parked", _turn_started_at)
         return ReleaseOutcome(success=True, drop_lease=True, park=park_request)
 
@@ -1335,6 +1365,14 @@ async def run_one_session_turn(
             # LAST, after every durable write of the park (ticket 01a10b54-3212).
             await _stash_pending_park(session_storage, session_id, session.turn_no, park_request)
 
+        # The park is committed. The turn's messages are durable (the parked
+        # state above carries them, and the resume writes them into the
+        # history), so the rows this turn delivered mid-turn leave the queue
+        # now, exactly as they do after a ``_persist_turn`` commit
+        # (at-least-once, see primer.session.mid_turn_steer).
+        _settle_steers = getattr(executor, "settle_steers", None)
+        if _settle_steers is not None:
+            await _settle_steers()
         _observe_turn(session, "parked", _turn_started_at)
         return ReleaseOutcome(success=True, drop_lease=True, park=park_request)
 

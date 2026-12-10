@@ -94,6 +94,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from primer.agent.compaction import CompactedTurn
+    from primer.agent.loop import SteerSource
     from primer.model.chat import Tool
 
     from primer.int.artifact_storage import ArtifactStorage
@@ -263,6 +264,10 @@ class _BaseAgentExecutor(ABC):
         # event (same post-construction shape as the resolver above; see
         # bind_interrupt_event). None for every caller that is never stopped.
         self._interrupt_event: asyncio.Event | None = None
+        # Mid-turn steer source, bound by the session dispatch for a top-level
+        # workspace session turn (same post-construction shape; see
+        # bind_steer_source). None for every caller that gets nothing mid-turn.
+        self._steer_source: "SteerSource | None" = None
         # True when the LATEST invoke() ended because the Stop signal fired (the loop
         # returns cleanly, so there is no exception to read; so does a Stop that lands
         # while the tools are being listed). Reset at the start of every invoke;
@@ -1091,6 +1096,45 @@ class _BaseAgentExecutor(ABC):
         """
         self._interrupt_event = event
 
+    def bind_steer_source(self, source: "SteerSource | None") -> None:
+        """Bind the mid-turn steer source so the turn loop takes this session's
+        queued messages before every model call (``take_steers=source.take``,
+        see :class:`primer.agent.loop.SteerSource`), and a message sent while
+        the agent works reaches it after the current tool call instead of
+        starting a turn of its own.
+
+        Post-construction setter, like :meth:`bind_interrupt_event`, where the
+        caller (``primer.session.dispatch``) creates the source only after the
+        executor exists. TOP-LEVEL TURNS ONLY, a nested subagent run
+        (``run_subagent`` / ``resume_subagent``) never gets a source, so its
+        turn loop takes nothing mid-run. A caller that never binds one is
+        never steered mid-turn.
+        """
+        self._steer_source = source
+
+    async def settle_steers(self) -> None:
+        """Settle the bound steer source once the turn's messages are durable OUTSIDE ``_persist_turn``.
+
+        The dispatch park exits call this after the parked state commits. A park persists the turn's
+        messages (the parked state's ``llm_messages`` carry them, and the resume writes them into the
+        history), so the delivered queued rows leave the queue there exactly as they do after a
+        ``_persist_turn`` commit. A turn that ends without either (a failure, a crash) leaves them
+        queued, and a later turn delivers them again (at-least-once).
+
+        A source that cannot settle keeps the rows queued. The messages are already durable, so
+        failing the turn over the delete would only deliver them twice. The failure is logged, not
+        raised.
+        """
+        if self._steer_source is not None:
+            try:
+                await self._steer_source.settle()
+            except Exception:  # noqa: BLE001 - the messages are durable; a kept row is a retry, not a loss
+                session = getattr(self, "_session", None)
+                logger.exception(
+                    "session %s: the mid-turn steer source could not settle; delivered rows stay queued",
+                    session.session_id if session is not None else "?",
+                )
+
     def subscribe(self, subscriber: AgentEventSubscriber) -> Subscription:
         """Register a streaming-tap subscriber. Returns the subscription handle."""
         sub_id = f"sub-{uuid.uuid4().hex[:12]}"
@@ -1160,6 +1204,7 @@ class _BaseAgentExecutor(ABC):
                 tool_calls_as_claims_enabled=self._tool_calls_as_claims_enabled,
                 resolve_scoped_call=self._resolve_scoped_call,
                 interrupt=self._interrupt_event,
+                take_steers=(self._steer_source.take if self._steer_source is not None else None),
                 interrupted_out=interrupted_holder,
                 capped_out=capped_holder,
                 wall_capped_out=wall_capped_holder,

@@ -68,6 +68,10 @@ var SA_SKIP_IN_TRANSCRIPT = {
 
 var SA_KIND_TO_TRANSCRIPT = {
   user_input: "user_message",
+  // A message delivered inside the running turn (mid-turn steering): the
+  // same user-message row as user_input until the console marks it as sent
+  // during the turn.
+  steer: "user_message",
   assistant_token: "assistant_message",
   // Model thinking, shown collapsed and muted. Never an assistant
   // message: replaying reasoning back as an answer misreads what it is.
@@ -586,6 +590,10 @@ function SA_toTranscript(records, session) {
       // to the adapter - a test or a future caller - keeps its time too).
       createdAt: rec.created_at || rec.ts || null,
       bare: bare,
+      // A mid-turn steering message (steer kind): the same user-message
+      // row, flagged so the console's bubble marks it as sent during the
+      // turn (mid-turn steering, 2026-12-09 plan task 5).
+      steered: rec.kind === "steer" || undefined,
     };
     out.push(row);
     if (thisCause) {
