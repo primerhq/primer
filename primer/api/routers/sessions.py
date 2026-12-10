@@ -131,6 +131,16 @@ class SessionCreateBody(SessionPriorityRequest):
         ),
     )
     parent_session_id: str | None = None
+    report_back: bool = Field(
+        default=False,
+        description=(
+            "When true, the new session reports its end to the report target "
+            "with a message naming the end reason and its final answer: the "
+            "parent_session_id when given, else the session this request is "
+            "called from (422 when there is neither). The new session's row "
+            "records that target as its parent."
+        ),
+    )
     auto_start: bool = False
     autonomous: bool | None = Field(
         default=None,
@@ -262,6 +272,7 @@ async def create_session(
         trusted_starter=person_ref(initiated_by),
         deps=deps,
         external_tools=body.external_tools,
+        report_back=body.report_back,
     )
 
 
@@ -594,6 +605,15 @@ async def delete_session(
             if engine is not None:
                 from primer.int.claim import ClaimKind
                 await engine.delete_lease(ClaimKind.SESSION, session_id)
+            # This end never passes through a worker's terminal transition, so it lands session.ended itself (the report-back
+            # delivery, design 3.3) - before the row goes away below. A worker that still holds the lease ends it again through
+            # its own terminal (the double event is safe: the report's one-shot completes on the first).
+            from primer.session.dispatch import publish_session_ended
+
+            await publish_session_ended(
+                storage_provider=storage_provider, event_bus=event_bus, session=s,
+                ended_reason="force_deleted",
+            )
 
         # CREATED / WAITING / PAUSED: nobody's holding a lease, so we can
         # transition to ENDED inline. Drop any stale lease and signal the
@@ -608,6 +628,14 @@ async def delete_session(
             s.ended_reason = "cancelled"
             s.ended_at = datetime.now(timezone.utc)
             await sessions.update(s)
+            # Inline end with no worker behind it: land session.ended itself (the report-back delivery, design 3.3),
+            # symmetric with cancel_session's inline branch - before the row goes away below.
+            from primer.session.dispatch import publish_session_ended
+
+            await publish_session_ended(
+                storage_provider=storage_provider, event_bus=event_bus, session=s,
+                ended_reason="cancelled",
+            )
             if engine is not None:
                 from primer.int.claim import ClaimKind
                 await engine.delete_lease(ClaimKind.SESSION, session_id)

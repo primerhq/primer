@@ -725,6 +725,8 @@ def _make_lifespan(config: AppConfig):
                 provider_registry=provider_registry,
                 semantic_search_registry=semantic_search_registry,
                 claim_engine=claim_engine,
+                scheduler=scheduler,
+                workspace_registry=workspace_registry,
                 poll_seconds=config.event_dispatch_poll_seconds,
                 batch=config.event_dispatch_batch,
                 max_failures=config.event_sink_max_failures,

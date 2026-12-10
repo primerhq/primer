@@ -147,6 +147,33 @@ async def validate_graph_input(
             f"graph input_schema has a pattern that cannot be used: {exc}"
         ) from exc
 
+
+async def create_report_subscription(sp: Any, *, child_id: str, target_session_id: str) -> None:
+    """The report-back one-shot: a ``session.ended`` subscription that reports the child to its target when it ends.
+
+    The cursor is pinned at the event store's STABLE HEAD before the subscription row lands, the way a new subscriber
+    must start (``primer/events/stable_head``): a fresh subscription with no stored cursor would start at the dispatcher's
+    CURRENT max id and skip an end event that committed between the row write and the first drain, so the report would
+    never go out. A cursor with no subscription (a crash between the two writes) is harmless.
+    """
+    from primer.events.stable_head import stable_head
+    from primer.model.event import EventFilter, EventSubscription, FieldMatcher, SessionReportSink
+
+    store = sp.get_event_store()
+    subscription = EventSubscription(
+        id=f"evsub-{uuid.uuid4().hex[:12]}",
+        description=f"report the end of session {child_id} to session {target_session_id}",
+        filter=EventFilter(
+            event_types=["session.ended"],
+            fields=[FieldMatcher(path="session_id", op="eq", value=child_id)],
+        ),
+        sink=SessionReportSink(source_session_id=child_id, target_session_id=target_session_id),
+        managed_by="system",
+    )
+    await store.set_cursor(subscription.id, await stable_head(store))
+    await sp.get_storage(EventSubscription).create(subscription)
+
+
 async def start_workspace_session(
     *,
     workspace_id: str,
@@ -171,6 +198,7 @@ async def start_workspace_session(
     priority: int | None = None,
     fire_priority: int | None = None,
     fire_metadata: TriggerFireMetadata | None = None,
+    report_back: bool = False,
 ) -> WorkspaceSession:
     """Full create flow shared by the REST route and the workspaces tool:
     validate workspace + binding (+ graph_input vs Begin.input_schema),
@@ -198,6 +226,13 @@ async def start_workspace_session(
         raise ValidationError(
             f"metadata may not set the system key(s) {', '.join(reserved)}: the runtime sets them itself. Bind a channel with "
             "PUT /v1/workspaces/{id}/reply_binding, and pass graph input in the graph_input field."
+        )
+    # report-back (design 3.1): the report target is the explicit parent, else the calling session. Neither is a target, and the
+    # report has nowhere to go: a bad request naming the field, before anything is written.
+    if report_back and not (parent_session_id or calling_session_id):
+        raise ValidationError(
+            "report_back needs a target: the new session would report its end to no one. Pass parent_session_id, or call this "
+            "from a session (the report goes to the calling session by default)."
         )
     workspaces = deps.storage_provider.get_storage(WorkspaceRow)
     agents = deps.storage_provider.get_storage(Agent)
@@ -339,6 +374,10 @@ async def start_workspace_session(
 
     sid = f"sess-{uuid.uuid4().hex[:12]}"
 
+    # report-back (design 3.1): the report target is the explicit parent, else the calling session. The row records that
+    # target as parent_session_id (the Audit list nests on it); without report_back the row keeps the explicit parent only.
+    report_target = (parent_session_id or calling_session_id) if report_back else parent_session_id
+
     if auto_start and deps.claim_engine is None:
         raise ConfigError("an auto-starting workspace session requires a ClaimEngine")
     async with preparing_creation(
@@ -349,7 +388,7 @@ async def start_workspace_session(
     ) as attempt:
         initial_last_seq, initial_responder_ledger = await _materialize_initial_slot(
             deps=deps, workspace_id=workspace_id, sid=sid, binding=binding, resolved_agent=resolved_agent,
-            initial_instructions=initial_instructions, parent_session_id=parent_session_id, name=name,
+            initial_instructions=initial_instructions, parent_session_id=report_target, name=name,
             trusted_starter=trusted_starter,
         )
         row = await create_session(
@@ -361,7 +400,7 @@ async def start_workspace_session(
             graph_input=graph_input,
             auto_start=auto_start,
             metadata={**(metadata or {}), **(system_metadata or {})},
-            parent_session_id=parent_session_id,
+            parent_session_id=report_target,
             autonomous=autonomous,
             session_id=sid,
             name=name,
@@ -371,6 +410,14 @@ async def start_workspace_session(
             initial_responder_ledger=initial_responder_ledger,
             creation_attempt=attempt,
             deps=deps,
+        )
+    # report-back (design 3.1): beside the committed row, the one-shot subscription that reports the child's end to its
+    # target (the row's parent_session_id, resolved above).
+    if report_back:
+        await create_report_subscription(
+            deps.storage_provider,
+            child_id=row.id,
+            target_session_id=report_target,
         )
     from primer.events.recorder import actor_of, recorder_for
     await recorder_for(deps.storage_provider).emit(
@@ -802,6 +849,14 @@ async def cancel_session(
                 # would update session.json).
                 await _mirror_inline_cancel_to_slot(
                     workspace_id=workspace_id, session_id=session_id, deps=deps,
+                )
+                # This row ends HERE, with no worker to reach the terminal transition that lands session.ended (the
+                # report-back delivery, design 3.3, reads that event): land it directly.
+                from primer.session.dispatch import publish_session_ended
+
+                await publish_session_ended(
+                    storage_provider=deps.storage_provider, event_bus=deps.event_bus,
+                    session=ended, ended_reason="cancelled",
                 )
                 # Drop the lease -- session is gone, no point claiming it.
                 if deps.claim_engine is not None:

@@ -81,6 +81,7 @@ _LONG_DOC_CAPS = {
     "workspaces__create_workspace": 3000,
     "workspaces__create_workspace_template": 3000,
     "workspaces__update_workspace_template": 3000,
+    "workspaces__create_workspace_session": 3000,
     "system__create_toolset": 3000,
     "system__update_toolset": 3000,
 }
