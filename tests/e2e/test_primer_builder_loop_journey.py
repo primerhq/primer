@@ -44,7 +44,7 @@ import httpx
 import pytest
 
 from primer.agent.context_edits import strip_anchor
-from tests._support.mock_llm import Rule
+from tests._support.mock_llm import AfterTool, Rule
 from tests._support.model_profiles import profile_id_for
 from tests._support.runs import enable_gate
 from tests.e2e.test_wiki_w7_t1_lifecycle import isolated_config
@@ -76,18 +76,6 @@ PRIMER_EXTRA_EXPECTED = [
     "web__web_search",
     "web__web_fetch",
 ]
-
-
-class _AfterTool(Rule):
-    """Select the next scripted answer by the actual preceding call id."""
-
-    def __init__(self, after: str, **kwargs):
-        super().__init__(**kwargs)
-        self.after = after
-
-    def matches(self, request: dict) -> bool:
-        last = next((m for m in reversed(request.get("messages", [])) if m.get("role") == "tool"), {})
-        return super().matches(request) and last.get("tool_call_id") == self.after
 
 
 def prepare_wiki(root: Path) -> Path:
@@ -214,7 +202,7 @@ async def test_primer_delegates_construction_and_invokes_the_result(
     # the last user message); first-call rules keep the steer match.
     registry.register(op_model, [
         # Operator, steer 2 turn 2: the new agent has answered.
-        _AfterTool("c_invoke", emit_text=f"done {marker}"),
+        AfterTool("c_invoke", emit_text=f"done {marker}"),
         # Operator, steer 2 turn 1: invoke what the build made.
         Rule(when_last_user_contains=steer2,
              emit_tool="system__call_tool",
@@ -222,10 +210,10 @@ async def test_primer_delegates_construction_and_invokes_the_result(
                         "arguments": {"agent_id": new_agent_id, "prompt": "weather?"}},
              emit_tool_call_id="c_invoke"),
         # Operator, turn 3: the build session was created; close the turn.
-        _AfterTool("c_build_session", emit_text=f"build session launched for {built}"),
+        AfterTool("c_build_session", emit_text=f"build session launched for {built}"),
         # Operator, turn 2: the index consult came back; delegate the
         # construction to the build-platform-objects runbook.
-        _AfterTool("c_grep", emit_tool="system__call_tool",
+        AfterTool("c_grep", emit_tool="system__call_tool",
                    emit_args={
                        "toolset_id": "workspaces",
                        "tool_name": "create_workspace_session",
@@ -248,7 +236,7 @@ async def test_primer_delegates_construction_and_invokes_the_result(
              emit_tool_call_id="c_grep"),
         # Build child, turn 2: its create_agent was approved and ran;
         # report what was built.
-        _AfterTool("c_build", emit_text=built),
+        AfterTool("c_build", emit_text=built),
         # Build child, turn 1: construct through the meta-tool. The inner
         # crud__create_agent carries the shipped approval policy, so this
         # call parks the BUILD session for approval.

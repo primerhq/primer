@@ -5,6 +5,7 @@ import httpx
 import pytest
 
 from tests._support.mock_llm import (
+    AfterTool,
     build_app,
     ScriptRegistry,
     Rule,
@@ -90,6 +91,32 @@ async def test_permissive_default_when_not_strict():
     reg = ScriptRegistry()
     rule = reg.resolve({"model": "unknown", "messages": []})
     assert rule.emit_text == "ok"
+
+
+@pytest.mark.asyncio
+async def test_after_tool_selects_by_call_id_and_survives_a_trailing_user_note():
+    """AfterTool keys on the preceding tool call id, so a user message appended
+    after the tool result (the soft-compaction note, the mid-turn steer) cannot
+    move the selection the way a last-user-message key would."""
+    reg = ScriptRegistry()
+    reg.register(
+        "scripted:demo",
+        [
+            Rule(when_last_user_contains="go", when_tool_result=False, emit_tool="echo", emit_tool_call_id="call_x"),
+            AfterTool("call_x", emit_text="done"),
+        ],
+    )
+    tool_call = {"role": "assistant", "content": "", "tool_calls": [{"id": "call_x", "type": "function", "function": {"name": "echo", "arguments": "{}"}}]}
+    # the post-tool round: the first rule is off once a tool result exists, AfterTool answers
+    resolved = reg.resolve({"model": "scripted:demo", "messages": [{"role": "user", "content": "go"}, tool_call, {"role": "tool", "tool_call_id": "call_x", "content": "echoed"}]})
+    assert resolved.emit_text == "done"
+    # a trailing user note (soft-compaction note, a delivered steer) does not move the selection
+    resolved = reg.resolve({"model": "scripted:demo", "messages": [{"role": "user", "content": "go"}, tool_call, {"role": "tool", "tool_call_id": "call_x", "content": "echoed"}, {"role": "user", "content": "soft note"}]})
+    assert resolved.emit_text == "done"
+    # a DIFFERENT call's result does not select it; nothing else matches, so the permissive default answers
+    other = {"role": "tool", "tool_call_id": "call_other", "content": "echoed"}
+    resolved = reg.resolve({"model": "scripted:demo", "messages": [{"role": "user", "content": "other"}, tool_call, other]})
+    assert resolved.emit_text == "ok"
 
 
 @pytest.mark.asyncio

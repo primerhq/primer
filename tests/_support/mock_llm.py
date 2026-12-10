@@ -135,6 +135,28 @@ class Rule:
         return True
 
 
+class AfterTool(Rule):
+    """A rule selected by the id of the tool call that just ran.
+
+    The soft-note trap (mid-turn steering, plan Task 6): near the
+    soft-compaction trigger the runtime appends its note as the last user
+    message, so a rule keying on the last message stops being that message
+    by the time a later call in the turn is answered. This keys on the
+    tool call id instead, which no note can move; the steer text is
+    deliberately not part of the match.
+    """
+
+    def __init__(self, after: str, **kwargs):
+        super().__init__(**kwargs)
+        self.after = after
+
+    def matches(self, request: dict) -> bool:
+        last = next(
+            (m for m in reversed(request.get("messages", [])) if m.get("role") == "tool"), {}
+        )
+        return super().matches(request) and last.get("tool_call_id") == self.after
+
+
 class ScriptRegistry:
     def __init__(self) -> None:
         self._scripts: dict[str, list[Rule]] = {}
