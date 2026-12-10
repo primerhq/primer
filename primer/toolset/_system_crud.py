@@ -123,13 +123,27 @@ class _EntityHint:
     create_body: dict  # a MINIMAL VALID body for create/update examples
 
 
+from functools import cache
+
+
+@cache
 def _create_schema(model_cls: type) -> dict:
-    """Self-contained JSON schema for {entity: <model>} (root-level $defs)."""
+    """Self-contained JSON schema for {entity: <model>} (root-level $defs).
+
+    Cached process-wide: the schema is a pure function of the (immutable)
+    model class - the same wrapper model and the same full JSON schema on
+    every build of the process - and every toolset build re-derives it for
+    every CRUD entity, which dominates the per-test app fixture's cost.
+    The result is consumed read-only (make_tool validates examples against
+    it; tools are model_copied, never mutated in place).
+    """
     wrapper = create_model(f"_Create_{model_cls.__name__}", entity=(model_cls, ...))
     return wrapper.model_json_schema()
 
 
+@cache
 def _update_schema(model_cls: type) -> dict:
+    """Cached per :func:`_create_schema` (same purity, same consumers)."""
     wrapper = create_model(
         f"_Update_{model_cls.__name__}", id=(str, ...), entity=(model_cls, ...)
     )
