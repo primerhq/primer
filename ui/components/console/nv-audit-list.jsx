@@ -4,7 +4,7 @@
 // id when it has none), the agent or the graph it is bound to, its status
 // and its start time, with sub-agent sessions (parent_session_id) nested
 // under their parent. A filter box narrows the list by name; clicking a
-// session expands its conversations; double-clicking a conversation opens
+// session expands its conversations; clicking a conversation opens
 // the audit document through the shell's opener (con.openAuditDoc, Task 2's
 // seam): node null for an agent session's own log or a graph session's Run,
 // the node id for one graph node's thread. A graph session lists Run plus
@@ -94,17 +94,17 @@ function NV_auditStartTime(s) {
   return t.slice(0, 16).replace("T", " ");
 }
 
-// One conversation entry: double-click opens the audit doc of the session's
-// own log (node null) or of the graph node's thread (the node id). A real
-// button: focus, Enter and Space come from the platform (the file rows'
-// own reasoning).
+// One conversation entry: a single click opens the audit doc of the
+// session's own log (node null) or of the graph node's thread (the node id).
+// A real button: focus, Enter and Space come from the platform (the file
+// rows' own reasoning).
 function NV_AuditConvRow(props) {
   var con = NV_useConsole();
   return (
     <button type="button" className="nv-audit-conv"
       style={{ paddingLeft: props.paddingLeft }}
       data-testid={"nv-audit-conv:" + props.sid + ":" + (props.node || "log")}
-      onDoubleClick={function () {
+      onClick={function () {
         if (typeof con.openAuditDoc === "function") {
           con.openAuditDoc({ sid: props.sid, node: props.node || null });
         }

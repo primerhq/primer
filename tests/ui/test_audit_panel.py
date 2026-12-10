@@ -4,7 +4,7 @@ The right panel gains a tab bar (Files the default, Audit beside it); the
 choice is remembered for the browser session (sessionStorage), not the URL.
 The Audit tab lists the workspace's sessions newest first (ended included),
 sub-agent sessions nested under their parent, a name filter, click expands
-the conversations, double-click opens the audit document (Task 2's
+the conversations, a click opens the audit document (Task 2's
 con.openAuditDoc seam): an agent session has one conversation, a graph
 session lists Run plus one entry per agent node of the run's node_states
 (fan-out copies included). The palette entry "Audit Session" opens the
@@ -375,7 +375,7 @@ def test_graph_nodes_have_their_loading_and_error_states() -> None:
         ctx.close()
 
 
-def test_double_click_opens_audit() -> None:
+def test_single_click_opens_audit() -> None:
     ctx = _list_ctx()
     try:
         ctx.eval("MR.mount(window.NV_AuditList, {});")
@@ -383,13 +383,13 @@ def test_double_click_opens_audit() -> None:
                  "{data: " + json.dumps(NODE_STATES) + ", error: null, loading: false};")
         # An agent session: its one conversation, node null.
         ctx.eval('MR.click("nv-audit-session:s-parent");')
-        ctx.eval('MR.find("nv-audit-conv:s-parent:log").props.onDoubleClick();')
+        ctx.eval('MR.find("nv-audit-conv:s-parent:log").props.onClick();')
         # A graph session: the Run (node null), an agent node and a fan-out
         # copy (their node ids).
         ctx.eval('MR.click("nv-audit-session:s-child-2");')
-        ctx.eval('MR.find("nv-audit-conv:s-child-2:log").props.onDoubleClick();')
-        ctx.eval('MR.find("nv-audit-conv:s-child-2:planner").props.onDoubleClick();')
-        ctx.eval('MR.find("nv-audit-conv:s-child-2:worker[1]").props.onDoubleClick();')
+        ctx.eval('MR.find("nv-audit-conv:s-child-2:log").props.onClick();')
+        ctx.eval('MR.find("nv-audit-conv:s-child-2:planner").props.onClick();')
+        ctx.eval('MR.find("nv-audit-conv:s-child-2:worker[1]").props.onClick();')
         assert js(ctx, "window.__opened") == [
             {"sid": "s-parent", "node": None},
             {"sid": "s-child-2", "node": None},
@@ -645,3 +645,24 @@ def test_the_session_row_is_two_lines_and_the_meta_wraps_only_between_values() -
     assert "white-space: nowrap" in meta_span_block, \
         "a meta value can wrap mid-value"
     assert "flex-wrap: wrap" in _block(".nv-audit-session-meta")
+
+
+def test_the_conv_row_is_a_full_width_transparent_list_row() -> None:
+    """The conversation row (the session's Full log / a graph node's thread)
+    is a real button styled as a list row, not a default browser button:
+    full width (so it spans the audit body), a transparent background (no
+    default chrome), and the panel's text idiom."""
+    block = _block(".nv-audit-conv")
+    assert block, ".nv-audit-conv is unstyled: the row renders with default button chrome"
+    for decl in ("width: 100%", "background: transparent", "border: none",
+                 "display: flex", "text-align: left", "font-size: 13px",
+                 "color: var(--text-2)", "min-height: var(--frow-h)"):
+        assert decl in block, f".nv-audit-conv is missing {decl!r}"
+    assert "background: var(--bg-hover)" in _block(".nv-audit-conv:hover"), \
+        "the row has no hover fill like the other rows"
+    assert "outline: 2px solid var(--accent)" in _block(".nv-audit-conv:focus-visible"), \
+        "the row has no visible focus ring like the other rows"
+    meta_block = _block(".nv-audit-conv-meta")
+    assert meta_block, ".nv-audit-conv-meta is unstyled: the meta value is not muted"
+    for decl in ("font-size: 11px", "color: var(--text-3)", "white-space: nowrap"):
+        assert decl in meta_block, f".nv-audit-conv-meta is missing {decl!r}"
