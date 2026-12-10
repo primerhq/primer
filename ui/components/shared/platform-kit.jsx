@@ -193,7 +193,9 @@ function PK_CardMenu(props) {
 }
 
 // PK_Card: the one card of a Platform page (style C, design 5.2): the type's icon top left; the badge, the status and the "⋯" menu top right;
-// then the title, the type line and one to three facts, left-aligned, and the card ends there. The card div has no click of its own: the Open
+// then the title, the type line and one to three facts, left-aligned, and the card ends there. A card with no tile (icon { path: null }: the
+// page's glyph would repeat on every card) draws its title on the header row with the badge, the status and the menu, so no row stands
+// empty over the name. The card div has no click of its own: the Open
 // button is stretched over the whole card (itself position: absolute, inset: 0) with no visible chrome of its own, so a click anywhere on the
 // card opens it and a keyboard user reaches it by Tab, and the menu and an actionable status sit above the stretch. A status with onClick is a
 // button named by its label (seam I-8); without one it is text.
@@ -210,9 +212,11 @@ function PK_Card(props) {
   var menu = props.menu && props.menu.length ? props.menu : null;
   var statusId = (status && status.testid) || "pk-card-status:" + id;
   var name = props.label || props.title;
+  // No tile of its own: the name takes the header row (with the badge, the status and the menu) instead of a row under an empty tile.
+  var headless = !icon || !icon.path;
   return (
     <div className="pk-card" data-testid={"pk-card:" + id}>
-      <div className="pk-card-top">
+      <div className={headless ? "pk-card-top pk-card-top-head" : "pk-card-top"}>
         {icon && icon.path ? (
           <span className="pk-card-icon" aria-hidden="true">
             <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round">
@@ -220,6 +224,7 @@ function PK_Card(props) {
             </svg>
           </span>
         ) : null}
+        {headless ? <div className="pk-card-title" title={props.title}>{props.title}</div> : null}
         <span className="pk-card-gap" />
         {props.badge ? <span className="pk-card-badge" data-testid={"pk-card-badge:" + id}>{props.badge}</span> : null}
         {status && typeof status.onClick === "function" ? (
@@ -230,7 +235,7 @@ function PK_Card(props) {
         ) : null}
         {menu ? <PK_CardMenu id={id} title={name} items={menu} /> : null}
       </div>
-      <div className="pk-card-title" title={props.title}>{props.title}</div>
+      {!headless ? <div className="pk-card-title" title={props.title}>{props.title}</div> : null}
       {props.subtitle ? <div className="pk-card-sub">{props.subtitle}</div> : null}
       {facts.length ? (
         <div className="pk-card-facts">

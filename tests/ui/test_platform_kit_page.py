@@ -306,6 +306,44 @@ def test_a_card_icon_is_one_neutral_tile(kit) -> None:
     assert not [r for r in css_rules() if any(sel == ".pk-card-icon::before" for sel in r[1])], "no tone wash behind the icon"
 
 
+def test_a_card_without_a_tile_lets_the_name_share_the_header_row(kit) -> None:
+    """The pages that suppress the tile (a repeated glyph, unslop task 4) used to draw a 32px menu row
+    standing empty over the name: the name takes the header row with the badge, the status and the menu."""
+    kit.eval('MR.mount(PK_Card, { id: "h1", icon: { path: null }, title: "GATEWAY_API_KEY", badge: "built in",'
+             ' status: { label: "ok", tone: "ok" }, onOpen: rec("open") })')
+    tree = js(kit, 'MR.subtree("pk-card:h1")')
+    classes = [e["className"] for e in tree]
+    assert not [c for c in classes if c and "pk-card-icon" in c.split()], "no tile at all"
+    head = next(i for i, c in enumerate(classes) if c and "pk-card-top-head" in c.split())
+    title = next(i for i, c in enumerate(classes) if c and c.startswith("pk-card-title"))
+    gap = next(i for i, c in enumerate(classes) if c and "pk-card-gap" in c.split())
+    assert head < title < gap, "the name sits on the header row, before the gap that pushes the right side over"
+    assert kit.eval('MR.find("pk-card-open:h1").props["aria-label"]') == "Open GATEWAY_API_KEY"
+    # The title keeps its ellipsis as the row's stretch, and the row sits on the card's own gap.
+    head_rule = declarations(css_body(".pk-card-top-head"))
+    assert head_rule["margin-bottom"] == "0"
+    title_rule = declarations(css_body(".pk-card-top-head .pk-card-title"))
+    assert title_rule["flex"] == "1" and title_rule["min-width"] == "0"
+    # The barest card (the secrets shape: facts only, the menu the only right-side element): the name
+    # still takes the row, and nothing is lost.
+    kit.eval('MR.mount(PK_Card, { id: "h2", icon: { path: null }, title: "plain", onOpen: rec("open") })')
+    classes = [e["className"] for e in js(kit, 'MR.subtree("pk-card:h2")')]
+    head = next(i for i, c in enumerate(classes) if c and "pk-card-top-head" in c.split())
+    title = next(i for i, c in enumerate(classes) if c and c.startswith("pk-card-title"))
+    assert head < title
+
+
+def test_a_card_with_a_tile_keeps_its_title_under_the_header_row(kit) -> None:
+    """The headless layout is the no-tile case only: a card that carries its tile still draws the name
+    under the header row, where the icon sits."""
+    kit.eval('MR.mount(PK_Card, { id: "h3", icon: { path: "M0 0h4" }, title: "tiled", onOpen: rec("open") })')
+    classes = [e["className"] for e in js(kit, 'MR.subtree("pk-card:h3")')]
+    assert not [c for c in classes if c and "pk-card-top-head" in c.split()], "no headless row when the tile is drawn"
+    icon = next(i for i, c in enumerate(classes) if c and c.startswith("pk-card-icon"))
+    title = next(i for i, c in enumerate(classes) if c and c.startswith("pk-card-title"))
+    assert icon < title
+
+
 def test_card_open_is_a_named_button_and_the_card_has_no_click(kit) -> None:
     kit.eval(f"MR.mount(PK_Card, {CARD})")
     assert kit.eval('MR.find("pk-card-open:p1").type') == "button"

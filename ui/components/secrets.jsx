@@ -14,6 +14,13 @@
 //
 // The component name and its window export are PINNED: the Platform page's
 // modal host (nv-platform.jsx) mounts window.SEC_SecretModal.
+//
+// The form's fields ride the console's one form language: the dialog body
+// carries the nv-legacy-host class, the same rules every other legacy form
+// gets from the overlay panel's wrapper (label above the control, the
+// control stretched to the body's width, the help under it). The footer is
+// the Modal's own (the Share verb on the left, Cancel and Save on the
+// right), like the other platform form dialogs.
 // ============================================================================
 
 // The model's name rule (primer/model/secret.py): a letter or underscore,
@@ -35,8 +42,11 @@ function SEC_References({ id, name }) {
   var error = !!refs.error && !refs.data;
   var rows = refs.data || [];
   return (
-    <div className="col" style={{ gap: 4 }}>
-      <span className="pk-section-title">Used by</span>
+    // A section of the form, not a free-standing block: the same .field/.field-label
+    // structure as the Name, Description and Value sections above, so the heading
+    // and its content sit the way the other dialog sections do.
+    <div className="field sec-refs">
+      <span className="field-label" data-testid="sec-refs-title">Used by</span>
       {loading ? (
         <div className="muted text-sm" role="status" data-testid="sec-refs-loading">Loading the rows that use it…</div>
       ) : null}
@@ -122,8 +132,23 @@ function SEC_SecretModal({ row, onClose, onSaved }) {
 
   return (
     <>
-      <Modal title={isEdit ? "Secret " + row.name : "New secret"} onClose={onClose}>
-        <div className="col" style={{ gap: 12 }}>
+      <Modal title={isEdit ? "Secret " + row.name : "New secret"} onClose={onClose}
+        footer={
+          <div className="pk-foot">
+            <div className="pk-foot-left">
+              {isEdit ? (
+                <Btn kind="ghost" onClick={function () { setShareOpen(true); }}>Share</Btn>
+              ) : null}
+            </div>
+            <div className="pk-foot-right">
+              <Btn kind="ghost" onClick={onClose}>Cancel</Btn>
+              <Btn onClick={submit} disabled={!isEdit && !value} busy={busy}>
+                {busy ? "Saving…" : isEdit ? "Save" : "Create"}
+              </Btn>
+            </div>
+          </div>
+        }>
+        <div className="nv-legacy-host col" style={{ gap: 12 }}>
           {!isEdit ? (
             <div className="field">
               <label className="field-label" htmlFor="sec-name">Name</label>
@@ -178,17 +203,6 @@ function SEC_SecretModal({ row, onClose, onSaved }) {
           ) : null}
           {isEdit ? <SEC_References id={row.id} name={row.name} /> : null}
           {error ? <Banner kind="error" title="Save failed" detail={error} /> : null}
-          <div className="row" style={{ justifyContent: isEdit ? "space-between" : "flex-end", gap: 6 }}>
-            {isEdit ? (
-              <Btn kind="ghost" onClick={function () { setShareOpen(true); }}>Share</Btn>
-            ) : null}
-            <div className="row" style={{ gap: 6 }}>
-              <Btn kind="ghost" onClick={onClose}>Cancel</Btn>
-              <Btn onClick={submit} disabled={!isEdit && !value} busy={busy}>
-                {busy ? "Saving…" : isEdit ? "Save" : "Create"}
-              </Btn>
-            </div>
-          </div>
         </div>
       </Modal>
       {isEdit && shareOpen ? (
