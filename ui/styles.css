@@ -4728,6 +4728,21 @@ button.nv-trace-line { cursor: pointer; }
   font-family: var(--font-mono); font-size: 12px; line-height: 1.6;
   padding: 12px 14px;
 }
+/* The .md/.markdown file doc's rendered preview (nv-md-preview.jsx): read-only,
+   scrolls like the textarea it replaces, house typography via the .md-body
+   rules the chat markdown already wears. */
+.nv-md-preview {
+  flex: 1; min-height: 0; overflow-y: auto;
+  background: var(--bg); color: var(--text);
+  font-size: 13px; line-height: 1.6;
+  padding: 12px 14px;
+}
+.nv-mermaid { margin: 0 0 10px; }
+.nv-mermaid-ready svg { max-width: 100%; height: auto; }
+.nv-mermaid-error {
+  font-family: var(--font-mono); font-size: 11px;
+  color: var(--red); margin: 2px 0 8px;
+}
 .nv-diff-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 14px; }
 .nv-diff-file { margin-bottom: 16px; border: 1px solid var(--border); border-radius: var(--r-6); overflow: hidden; }
 .nv-diff-file-head {
