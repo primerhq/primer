@@ -202,11 +202,12 @@ class Exec(WorkspaceTool):
         confined = confinement_applies(self._template)
         argv: list[str] | None = None
         if confined:
+            policy = current_policy()
             try:
                 argv = confine(
                     args.command,
                     workspace_root=self._root,
-                    policy=current_policy(),
+                    policy=policy,
                     shell=True,
                 )
             except ExecUnavailable as exc:
@@ -221,7 +222,7 @@ class Exec(WorkspaceTool):
                 parents=True,
                 exist_ok=True,
             )
-            proc_env = confined_env(proc_env, workspace_root=self._root)
+            proc_env = confined_env(proc_env, workspace_root=self._root, policy=policy)
         # Tier-B: hold the write lock for the whole subprocess lifetime so a
         # writing command serializes against same-scope tool writes / execs.
         async with self._exec_lock_ctx(args, cwd):

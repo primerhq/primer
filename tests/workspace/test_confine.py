@@ -233,12 +233,43 @@ def test_confined_env_overrides_template_home_last(tmp_path):
     root.mkdir()
     real_home = tmp_path / "realhome"
     env = {"PATH": "/a:/b", "HOME": str(real_home), "TMPDIR": "/t", "FOO": "bar"}
-    out = confined_env(env, workspace_root=root)
+    out = confined_env(env, workspace_root=root, policy=make_policy(tmp_path / "h"))
     assert out["HOME"] == str(root / ".tmp" / "home")
     assert out["PATH"] == "/a:/b"
     assert out["TMPDIR"] == "/t"
     assert out["FOO"] == "bar"
     assert env["HOME"] == str(real_home)
+
+
+def test_confined_env_points_the_toolchain_shims_at_their_roots(tmp_path):
+    """The shims resolve their toolchains under RUSTUP_HOME / PYENV_ROOT,
+    defaulting to HOME - the per-workspace home, which holds neither tree
+    (the Linux runner's cargo failure: the rustup shim ran, found no
+    settings under its HOME, and refused). When the policy makes the real
+    trees toolchain roots, confined_env points the variables at them (a
+    template env cannot bring its own RUSTUP_HOME back, as for HOME);
+    CARGO_HOME is never set: ~/.cargo stays denied for its credentials.
+    Without a root, the env is unchanged."""
+    root = tmp_path / "ws"
+    root.mkdir()
+    home = tmp_path / "home"
+    rustup = home / ".rustup"
+    pyenv_versions = home / ".pyenv" / "versions"
+    rustup.mkdir(parents=True)
+    pyenv_versions.mkdir(parents=True)
+
+    out = confined_env(
+        {"PATH": "/a", "RUSTUP_HOME": "/template-evil"},
+        workspace_root=root,
+        policy=make_policy(home, roots=(rustup, pyenv_versions)),
+    )
+    assert out["RUSTUP_HOME"] == str(rustup)
+    assert out["PYENV_ROOT"] == str(home / ".pyenv")
+    assert "CARGO_HOME" not in out
+
+    # a policy without the roots: no shim variables (the pre-fix env)
+    out = confined_env({"PATH": "/a"}, workspace_root=root, policy=make_policy(home))
+    assert "RUSTUP_HOME" not in out and "PYENV_ROOT" not in out
 
 
 def test_unavailable_refuses_with_the_named_fix(tmp_path):
