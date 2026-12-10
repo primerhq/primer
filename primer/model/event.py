@@ -134,6 +134,26 @@ class SessionWakeSink(BaseModel):
     one_shot: bool = True
 
 
+class SessionReportSink(BaseModel):
+    """Report the source session's end to the target session (report-back).
+
+    The one-shot subscription it serves is written by the child's create: on the
+    child's ``session.ended`` the dispatcher sends a peer message from the child
+    to the target naming the end reason and the final answer, then completes.
+    ``delivered_for_event_id`` is the at-most-once record: the id of the event
+    whose report already went out, so a redelivery of the same event after a
+    crash finds it and sends nothing.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["session_report"] = "session_report"
+    source_session_id: str = Field(..., min_length=1)
+    target_session_id: str = Field(..., min_length=1)
+    one_shot: bool = True
+    delivered_for_event_id: int | None = None
+
+
 class FlipSink(BaseModel):
     """Wake delivery: flip sessions parked on the event's
     ``payload.event_key`` to resumable (the YieldEventListener's core,
@@ -145,7 +165,7 @@ class FlipSink(BaseModel):
 
 
 EventSink = Annotated[
-    Union[ConvergeSink, LogSink, SessionWakeSink, FlipSink],
+    Union[ConvergeSink, LogSink, SessionWakeSink, FlipSink, SessionReportSink],
     Field(discriminator="kind"),
 ]
 
@@ -180,6 +200,7 @@ __all__ = [
     "LogSink",
     "SessionWakeSink",
     "FlipSink",
+    "SessionReportSink",
     "EventSink",
     "EventSubscription",
 ]

@@ -458,6 +458,16 @@ class _CreateSessionArgs(SessionPriorityRequest):
     autonomous: bool | None = None
     graph_input: Any | None = None
     parent_session_id: str | None = None
+    report_back: bool = Field(
+        default=False,
+        description=(
+            "When true, the new session reports its end to the report target "
+            "with a message naming the end reason and its final answer: the "
+            "parent_session_id when given, else this session (bad-request "
+            "when there is neither). The new session's row records that "
+            "target as its parent."
+        ),
+    )
     metadata: dict[str, Any] = Field(default_factory=dict)
 
     @field_validator("name", mode="before")
@@ -2114,6 +2124,16 @@ def build_workspaces_toolset(
             start_workspace_session,
         )
 
+        # report-back (design 3.1): the report target is the explicit parent, else the calling session. The factory answers
+        # the same miss as a validation-error; the tool's surface for a miss on ITS OWN arguments is a bad-request naming
+        # the field, decided here, before anything is written.
+        if args.report_back and not (args.parent_session_id or (ctx.session_id if ctx is not None else None)):
+            return _err(
+                "report_back needs a target: the new session would report its end to no one. Pass parent_session_id, or "
+                "call this from a session (the report goes to the calling session by default).",
+                error_type="bad-request",
+            )
+
         deps = SessionFactoryDeps(
             storage_provider=storage_provider,
             claim_engine=claim_engine,
@@ -2137,6 +2157,7 @@ def build_workspaces_toolset(
                 metadata=args.metadata,
                 parent_session_id=args.parent_session_id,
                 autonomous=args.autonomous,
+                report_back=args.report_back,
                 # No ctx (the MCP endpoint hands handlers none) means no
                 # known caller: fail closed to an ordinary user, never the
                 # system principal that clears every role floor (A-20).
@@ -2167,7 +2188,10 @@ def build_workspaces_toolset(
             "poll it with ``get_workspace_session`` and read outputs with "
             "``read_workspace_file``; stop it with "
             "``cancel_workspace_session``. Give the session a short "
-            "``name`` that says its task, a few words, never an id. " + ACCESS_NOTE
+            "``name`` that says its task, a few words, never an id. "
+            "``report_back`` true messages this session when the new one "
+            "ends, with its end reason and final answer (to "
+            "``parent_session_id`` when given, else to this session). " + ACCESS_NOTE
         ),
         _CreateSessionArgs,
         _create_session,

@@ -333,8 +333,10 @@ DOCS: dict[str, ToolDoc] = {
             "``get_workspace_session`` and read outputs with ``read_workspace_file``; "
             "stop it with ``cancel_workspace_session``. Give the session a ``name`` that "
             "says its task in a few words, never an id. An agent binding's ``profile_id`` "
-            "runs it on another model. Needs full access on the "
-            "workspace." + _ACCESS
+            "runs it on another model. ``report_back`` true ends your wait: the new "
+            "session messages you when it ends, with its end reason and final answer "
+            "(to ``parent_session_id`` when given, else to this session). Needs full "
+            "access on the workspace." + _ACCESS
         ),
         returns=(
             "the created session, e.g. {id, status: \"running\"}. ``binding`` is the "
@@ -343,6 +345,13 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(type="validation-error", meaning="bad arguments, or the binding/inputs are invalid for the backend"),
+            ToolErrorDoc(
+                type="bad-request",
+                meaning=(
+                    "report_back true has no target: no parent_session_id and the "
+                    "call is not made from a session"
+                ),
+            ),
             ToolErrorDoc(type="unavailable", meaning="the session engine is not wired in this deployment"),
             ToolErrorDoc(type="forbidden", meaning="you hold below full access on the workspace"),
             ToolErrorDoc(
@@ -376,6 +385,21 @@ DOCS: dict[str, ToolDoc] = {
                     "auto_start": True,
                 },
                 returns="the created session, seeded with the runbook page stored at the head of its base prompt and recorded as its base_runbook",
+            ),
+            ToolExample(
+                args={
+                    "workspace_id": "ws-1",
+                    "binding": {"kind": "agent", "agent_id": "code-reviewer"},
+                    "name": "Summarise the README",
+                    "initial_instructions": "Summarise README.md",
+                    "auto_start": True,
+                    "report_back": True,
+                },
+                returns=(
+                    "the session; when it ends, this session gets a message naming its end "
+                    "reason and its final answer (the new session's row records this session "
+                    "as its parent)"
+                ),
             ),
             ToolExample(
                 args={"workspace_id": "ws-1", "binding": {"kind": "agent"}},

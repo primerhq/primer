@@ -3292,6 +3292,26 @@ async def _publish_terminal(
         )
 
 
+async def publish_session_ended(
+    *, storage_provider: Any, event_bus: Any, session: "WorkspaceSession", ended_reason: str,
+) -> None:
+    """Land the durable ``session.ended`` for a session end that never passes through a worker's terminal transition.
+
+    The sink contract (the report-back delivery, design 3.3) is that EVERY end path lands this event, exactly once per
+    end: a path that ends a session without a worker (an inline cancel of a created/waiting/paused row, a force delete)
+    calls this directly. The recorder is the sole writer of the event row and swallows its own failures, so a failed
+    publish never fails the end it rides on; the row is the source of truth either way.
+    """
+    from primer.events.recorder import recorder_for
+
+    await recorder_for(storage_provider, event_bus).emit(
+        "session.ended",
+        workspace_id=session.workspace_id,
+        session_id=session.id,
+        payload={"ended_reason": ended_reason},
+    )
+
+
 def _snapshot_resolver(storage_provider):
     """Resolve the live definition of a switch's incoming target.
 
