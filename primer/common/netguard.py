@@ -48,10 +48,12 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import logging
+import os
 import re
 import socket
 import ssl
 from collections.abc import Awaitable, Callable, Iterable
+from functools import lru_cache
 from typing import Any
 
 import anyio
@@ -369,6 +371,45 @@ class GuardedNetworkBackend(httpcore.AsyncNetworkBackend):
         await self._inner.sleep(seconds)
 
 
+@lru_cache(maxsize=16)
+def _cached_ssl_context(
+    verify: bool, trust_env: bool, cert_file: str | None, cert_dir: str | None,
+) -> ssl.SSLContext:
+    """httpx.create_ssl_context for the bool-verify path, cached per input set.
+
+    The cache-key inputs, named for the security review: the verify MODE
+    (True/False), trust_env, and the two environment variables httpx reads
+    at build time - SSL_CERT_FILE, and SSL_CERT_DIR when SSL_CERT_FILE is
+    unset. The default branch's CA bundle (certifi.where()) is a
+    per-process constant, not a key input, and netguard never passes
+    httpx's ``cert`` parameter - a future caller that does must add the
+    cert paths to the key.
+
+    Two verify shapes deliberately bypass this cache: an ssl.SSLContext is
+    returned as-is by httpx (nothing is built, nothing to cache), and the
+    deprecated str-verify path keeps its per-call DeprecationWarning.
+
+    Residual, per the key spec: a CA bundle swapped in place under the same
+    path is not seen until the process restarts (the key carries the path,
+    not the file's contents).
+    """
+    return httpx.create_ssl_context(verify=verify, trust_env=trust_env)
+
+
+def _transport_ssl_context(
+    verify: ssl.SSLContext | str | bool, trust_env: bool,
+) -> ssl.SSLContext:
+    """The TLS context for :func:`transport_over`, cached on the bool path."""
+    if isinstance(verify, (ssl.SSLContext, str)):
+        return httpx.create_ssl_context(verify=verify, trust_env=trust_env)
+    cert_file = cert_dir = None
+    if verify and trust_env:
+        cert_file = os.environ.get("SSL_CERT_FILE") or None
+        if cert_file is None:
+            cert_dir = os.environ.get("SSL_CERT_DIR") or None
+    return _cached_ssl_context(bool(verify), trust_env, cert_file, cert_dir)
+
+
 def transport_over(
     network_backend: httpcore.AsyncNetworkBackend,
     *,
@@ -376,7 +417,12 @@ def transport_over(
     trust_env: bool = True,
 ) -> httpx.AsyncHTTPTransport:
     """An httpx transport whose connections are opened by ``network_backend`` (httpx's defaults otherwise: HTTP/1.1, default limits)."""
-    transport = httpx.AsyncHTTPTransport(verify=verify, trust_env=trust_env)
+    # The throwaway below exists only to type-check httpx's pool before the
+    # guarded pool replaces it; its TLS context is discarded unread, so it is
+    # built with verify=False to skip the CA-bundle parse (the context the
+    # pool below carries comes from _transport_ssl_context, cached per input
+    # set). The isinstance check does not depend on verify.
+    transport = httpx.AsyncHTTPTransport(verify=False, trust_env=trust_env)
     # httpx exposes no network_backend knob; swap in a pool built with one.
     # Fail loudly if an httpx upgrade changes what the transport holds, rather
     # than silently keeping an unguarded pool.
@@ -388,7 +434,7 @@ def transport_over(
         )
     # The pool keeps httpx's defaults (HTTP/1.1, default limits).
     transport._pool = httpcore.AsyncConnectionPool(  # noqa: SLF001
-        ssl_context=httpx.create_ssl_context(verify=verify, trust_env=trust_env),
+        ssl_context=_transport_ssl_context(verify, trust_env),
         max_connections=100,
         max_keepalive_connections=20,
         keepalive_expiry=5.0,
