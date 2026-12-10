@@ -389,10 +389,11 @@ class LocalWorkspaceBackend(BaseWorkspaceBackend):
         # spawn time. The up-front refusal in create() guarantees this
         # never meets an UNAVAILABLE host.
         if confinement_applies(template):
+            policy = current_policy()
             argv = confine(
                 command,
                 workspace_root=ws_root,
-                policy=current_policy(),
+                policy=policy,
                 shell=True,
             )
             # The per-workspace HOME must exist before the command runs
@@ -403,7 +404,7 @@ class LocalWorkspaceBackend(BaseWorkspaceBackend):
                 parents=True,
                 exist_ok=True,
             )
-            proc_env = confined_env(proc_env, workspace_root=ws_root)
+            proc_env = confined_env(proc_env, workspace_root=ws_root, policy=policy)
             proc = await asyncio.create_subprocess_exec(
                 *argv,
                 cwd=str(ws_root),

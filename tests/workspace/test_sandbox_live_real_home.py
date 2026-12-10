@@ -74,7 +74,7 @@ def real_home_env(tmp_path_factory):
         pytest.skip("this host cannot sandbox (no sandbox-exec, no working bwrap)")
     policy = build_policy(AppConfig())
     root = tmp_path_factory.mktemp("real-home-ws")
-    env = confined_env(dict(os.environ), workspace_root=root)
+    env = confined_env(dict(os.environ), workspace_root=root, policy=policy)
     return policy, root, env
 
 

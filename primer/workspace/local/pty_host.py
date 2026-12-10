@@ -189,10 +189,11 @@ class LocalPtySession:
         # ExecUnavailable here, before anything spawns.
         cmd = self._cmd
         if confinement_applies(self._template):
+            policy = current_policy()
             cmd = confine(
                 cmd,
                 workspace_root=self._root,
-                policy=current_policy(),
+                policy=policy,
                 shell=False,
             )
             # The per-workspace HOME must exist before the shell runs
@@ -203,7 +204,7 @@ class LocalPtySession:
                 parents=True,
                 exist_ok=True,
             )
-            proc_env = confined_env(proc_env, workspace_root=self._root)
+            proc_env = confined_env(proc_env, workspace_root=self._root, policy=policy)
 
         master_fd, slave_fd = pty.openpty()
         os.set_blocking(master_fd, False)  # a write the pty cannot take must never block the API loop (P3-N1)

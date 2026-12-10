@@ -442,13 +442,30 @@ def confine(
     return argv
 
 
-def confined_env(env: dict[str, str], *, workspace_root: Path) -> dict[str, str]:
+def confined_env(
+    env: dict[str, str], *, workspace_root: Path, policy: ConfinePolicy,
+) -> dict[str, str]:
     """The command env with HOME pointed at the per-workspace home.
 
     Applied after the template env merges (all three spawn points merge
     it last today), so a template env cannot bring the real HOME back
     (spec 5.2). The rest of the env is unchanged.
+
+    A shim resolves its toolchain under its own root variable, defaulting
+    to HOME - which is now the per-workspace home, holding neither tree:
+    rustup under RUSTUP_HOME ($HOME/.rustup) and pyenv under PYENV_ROOT
+    ($HOME/.pyenv). When the boot policy makes the real tree a toolchain
+    root, the variable points at it (the policy's own record, so no
+    filesystem check here): the shim then finds its toolchains read-only,
+    which is all running needs. CARGO_HOME is never set: it names
+    ~/.cargo, which stays denied for its credentials.
     """
     out = dict(env)
     out["HOME"] = str(workspace_root / ".tmp" / "home")
+    rustup = policy.user_home / ".rustup"
+    if rustup in policy.toolchain_roots:
+        out["RUSTUP_HOME"] = str(rustup)
+    pyenv_versions = policy.user_home / ".pyenv" / "versions"
+    if pyenv_versions in policy.toolchain_roots:
+        out["PYENV_ROOT"] = str(policy.user_home / ".pyenv")
     return out
