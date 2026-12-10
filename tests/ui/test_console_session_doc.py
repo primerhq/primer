@@ -2226,14 +2226,64 @@ def test_a_steer_record_renders_as_a_user_bubble_marked_sent_during_the_turn():
 
 
 def test_a_delivered_queued_message_no_longer_shows_in_the_queued_list():
-    """The queued chips are the served pending_messages (S1 M14): the
-    server drops a queued message the moment it is delivered (it becomes
-    a STEER record), so a refetched row simply does not carry it. The
-    console adds no local rows of its own to that list - an optimistic or
-    echoed row would keep a delivered message visible."""
-    m = re.search(r"var pending = \(session && session\.pending_messages\) \|\| \[\];", DOC)
-    assert m, "the queued list is the served pending_messages"
+    """Live finding (2026-12-11): the queued chips are the served
+    pending_messages, but the server does NOT drop a queued row at
+    mid-turn DELIVERY - the running turn writes the STEER record at its
+    round boundary and the row leaves the queue only when the turn's
+    messages commit (settle; a crashed turn leaves it for a later
+    turn, at-least-once). So the chip and the delivered STEER record
+    were on screen at the same time for the whole rest of the turn.
+    The console drops every pending row a STEER record has delivered:
+    the STEER record names the row it carried (payload.pending_id)."""
+    m = re.search(
+        r"var pendingAll = \(session && session\.pending_messages\) \|\| \[\];"
+        r"[\s\S]{0,300}?NV_deliveredSteerIds\(records\)",
+        DOC,
+    )
+    assert m, "the queued list is the served pending_messages minus the delivered steers"
+    assert "pendingAll.filter" in DOC, "a delivered row is filtered out of the chips"
     chip = DOC[DOC.index("{pending.map(function (row) {"):]
     chip = chip[: chip.index("{/* The gate cards")]
     assert 'data-testid={"nv-queued:" + row.id}' in chip
     assert "optimistic" not in chip, "no local rows join the server's queue"
+
+
+def test_delivered_steer_ids_reads_the_pending_id_off_steer_records():
+    """The filter's source: the store's durable records, a STEER record
+    (kind "steer", or "class" on a raw tap frame) naming the pending row it
+    delivered. Nothing else names a queued row, so nothing else counts."""
+    import json
+
+    from py_mini_racer import MiniRacer
+
+    ctx = MiniRacer()
+    start = DOC.index("function NV_deliveredSteerIds")
+    ctx.eval(DOC[start:DOC.index("\n}\n", start) + len("\n}\n")])
+    ids = json.loads(ctx.eval(
+        "JSON.stringify(NV_deliveredSteerIds(" + json.dumps([
+            {"kind": "user_input", "seq": 1, "payload": {"text": "hi"}},
+            {"kind": "steer", "seq": 2, "payload": {"text": "steered", "pending_id": "p1"}},
+            {"class": "steer", "seq": 3, "payload": {"text": "x"}},
+            {"kind": "steer", "seq": 4, "payload": {}},
+            None,
+        ]) + "))"))
+    assert ids == {"p1": True}, "only a steer record's pending_id marks its row delivered"
+    assert json.loads(ctx.eval("JSON.stringify(NV_deliveredSteerIds(null))")) == {}
+
+
+def test_the_queued_chip_wraps_a_long_word_and_never_widens_the_chat():
+    """Live finding (2026-12-11): one long unbroken token pushed the chip past
+    the chat's right edge and gave the transcript a horizontal scrollbar. The
+    chip caps at the container, its text wraps ANY long word and clamps to a
+    few lines (the full text rides as the title), so the chat never widens."""
+    rule = STYLES[STYLES.index(".nv-steer-chip {"):]
+    rule = rule[:rule.index("}") + 1]
+    assert "max-width: 100%" in rule, "the chip never exceeds the chat column"
+    text = STYLES[STYLES.index(".nv-steer-chip-text {"):]
+    text = text[:text.index("}") + 1]
+    assert "overflow-wrap: anywhere" in text, "a long unbroken token wraps"
+    assert "min-width: 0" in text, "the flex child may shrink below its content"
+    assert "-webkit-line-clamp" in text and "overflow: hidden" in text, "clamped to a few lines"
+    assert 'className="nv-steer-chip-text"' in DOC and "title={text}" in DOC, (
+        "the clamped text carries the full text as its title"
+    )
