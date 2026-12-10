@@ -33,9 +33,14 @@ from primer.storage.sqlite import SqliteStorageProvider
 from tests.pg_gate import explicit_port, postgres_marks, require_postgres_url
 
 _M041_PRIOR_VERSION = M041PrimerDiagnoseAndRepair.version - 1
+# The current definition's diagnose-and-repair sentence: the 2026-12-11
+# rewrite (spec 4.2) reworded m041's sentence into the identity part's admin
+# branch ("follow runbooks/diagnose-and-repair before you retry"); the
+# migration's historical sentence lives on in the frozen v7 shape, pinned by
+# test_seeded_agents_v1's v7 test.
 _SENTENCE = (
-    "On an unexpected platform error in your own work, follow the "
-    "runbooks/diagnose-and-repair wiki page before you retry or give up."
+    "On an unexpected platform error in your own work, follow runbooks/"
+    "diagnose-and-repair before you retry."
 )
 _WHAT = "the diagnose-and-repair seeded-agent migration tests"
 

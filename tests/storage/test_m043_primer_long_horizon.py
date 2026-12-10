@@ -42,8 +42,12 @@ from primer.storage.sqlite import SqliteStorageProvider
 from tests.pg_gate import explicit_port, postgres_marks, require_postgres_url
 
 _M043_PRIOR_VERSION = M043PrimerLongHorizon.version - 1
-_CHARACTER = "You are an obsessive long-horizon worker"
-_REPORTING = "report the result plainly, with the evidence that it is done"
+# The current definition's phrases as the rewrite left them: the migrated row
+# ends on the six-part prompt, so the character and reporting pins are the
+# rewrite's (the long-horizon worker sentence and the m043-era reporting
+# sentence they replaced are gone from the current definition).
+_CHARACTER = "You are an obsessive long-horizon planner and executor"
+_REPORTING = "report the result plainly with the evidence that proves it"
 # main's CURRENT_DIGESTS["primer"] before this change: the v8 shape.
 _MAIN_PRIMER_DIGEST = "5a41c29c078c4c6eb19e7772e97016031cb57e2dc7e34e4293c00b6d6acb2006"
 _WHAT = "the long-horizon seeded-agent migration tests"
@@ -238,4 +242,4 @@ def test_is_registered_as_version_43():
 
     assert MIGRATIONS[42].version == 43
     assert isinstance(MIGRATIONS[42], M043PrimerLongHorizon)
-    assert LATEST_VERSION == 43
+    assert LATEST_VERSION == 44
