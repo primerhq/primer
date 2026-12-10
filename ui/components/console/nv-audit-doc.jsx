@@ -464,7 +464,7 @@ function NV_auditToolMessage(row) {
         </div>
       ) : null}
       {out != null || err != null ? (
-        <div className="nv-auditdoc-block" data-testid="nv-auditdoc-result">
+        <div className="nv-auditdoc-block nv-auditdoc-result" data-testid="nv-auditdoc-result">
           <span className="nv-auditdoc-block-label">Result</span>
           <pre className="nv-auditdoc-mono">
             {(out != null ? out : "") + (err != null ? "\nerror: " + err : "")}

@@ -711,6 +711,29 @@ def test_tool_row_cell_shows_name_arguments_and_result() -> None:
         ctx.close()
 
 
+def test_the_result_block_carries_its_class() -> None:
+    # The journey's e2e selector reaches the tool row's result block by its
+    # class (".nv-auditdoc-result"), not its testid: the block keeps the
+    # shared nv-auditdoc-block box styling and must also carry its own
+    # class, or that selector matches nothing and the result never shows.
+    ctx = _doc_ctx([
+        rec(1, "tool_call", {"id": "call_9", "name": "glob",
+                             "arguments": {"pattern": "**/*"}}),
+        rec(2, "tool_result", {"call_id": "call_9", "output": "42 files",
+                               "error": None}),
+    ])
+    try:
+        cls = js(ctx, "MR.find('nv-auditdoc-result').props.className")
+        assert "nv-auditdoc-result" in cls.split(), (
+            "the result block's class is "
+            f"{cls!r}; the e2e '.nv-auditdoc-result' selector matches nothing"
+        )
+        # The shared box styling stays on the block.
+        assert "nv-auditdoc-block" in cls.split()
+    finally:
+        ctx.close()
+
+
 def test_show_more_expands_a_clamped_body_in_place() -> None:
     # A body past the clamp stays folded behind a keyboard-reachable Show
     # more (it is a button); the click expands it in place.
