@@ -362,6 +362,23 @@ function NV_rowContradictsStatus(session, status) {
   return session.status === "ended" || session.turn_status === "idle";
 }
 
+// A steer delivered mid-turn leaves its queued row in place until the turn's messages commit (settle deletes it then;
+// a crashed turn leaves it for a later turn - at-least-once), so the delivered STEER record and the queued chip were
+// on screen together for the rest of the turn (live finding 2026-12-11). The transcript already shows the delivery
+// (the STEER record's own row, badged "sent during the turn"), and the record names the row it carried
+// (payload.pending_id): the queued chips must not also advertise it. Returns the pending row ids a STEER record
+// has delivered; the doc filters them out of session.pending_messages.
+function NV_deliveredSteerIds(records) {
+  var ids = {};
+  for (var i = 0; i < (records || []).length; i++) {
+    var rec = records[i] || {};
+    if ((rec.kind || rec["class"]) !== "steer") continue;
+    var pid = rec.payload && rec.payload.pending_id;
+    if (pid) ids[pid] = true;
+  }
+  return ids;
+}
+
 // Refresh bug (2026-08-29): the store's live status channel
 // (session-store.js's SS_updateStatus) only ever knows the CURRENT verb
 // ("running: {tool}", "thinking") from a live tap frame - a fresh page
@@ -4192,7 +4209,11 @@ function NV_SessionDoc(props) {
       );
     }
   }, [flat.length, voiceOn, ttsOk]);
-  var pending = (session && session.pending_messages) || [];
+  var pendingAll = (session && session.pending_messages) || [];
+  // A steer the running turn has already delivered (its STEER record names the row) is not "queued" any more, even
+  // though the server keeps the row until the turn's messages commit: the transcript shows the delivery.
+  var deliveredSteers = NV_deliveredSteerIds(records);
+  var pending = pendingAll.filter(function (row) { return !deliveredSteers[row.id]; });
   // Legacy parks carry no original_call (above); fill it from the
   // transcript's own tool_call record before the attention model reads
   // the row, or the card's tool chip and preview come up blank. Anchors
