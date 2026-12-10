@@ -254,6 +254,24 @@ def with_trailing_notice(messages: list[Message], notice: str | None) -> list[Me
     return [*messages, Message(role="user", parts=[TextPart(text=notice)])]
 
 
+
+def with_closing_user_notice(messages: list[Message], notice: str | None) -> list[Message]:
+    """``messages`` as they are SENT, ending in ONE user message that carries ``notice``.
+
+    When the outgoing copy already ends in a user message (an outgoing-only note such as the
+    soft-compaction note, appended earlier in the same round), ``notice`` joins that message as
+    another text part, so the call never ends on two user messages in a row, which providers that
+    require alternating roles refuse. Otherwise ``notice`` is appended as a user message of its own,
+    as :func:`with_trailing_notice` does. Never touches the messages it is given.
+    """
+    if not notice:
+        return messages
+    if messages and messages[-1].role == "user":
+        last = messages[-1]
+        return [*messages[:-1], last.model_copy(update={"parts": [*last.parts, TextPart(text=notice)]})]
+    return with_trailing_notice(messages, notice)
+
+
 __all__ = [
     "FAILED",
     "NEEDS_SIGN_IN",
@@ -266,5 +284,6 @@ __all__ = [
     "list_remote_toolset",
     "unavailable_toolsets_notice",
     "with_system_notice",
+    "with_closing_user_notice",
     "with_trailing_notice",
 ]

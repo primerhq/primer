@@ -48,7 +48,7 @@ import primer.observability.metrics as _metrics
 from primer.agent.context_edits import _ANCHOR_LEADING, _ANCHOR_TRAILING, strip_anchor
 from primer.agent.interrupt import Interrupted, interruptible
 from primer.agent.stoppable_call import run_stoppable
-from primer.agent.tool_listing import unavailable_toolsets_notice, with_system_notice, with_trailing_notice
+from primer.agent.tool_listing import unavailable_toolsets_notice, with_closing_user_notice, with_system_notice
 from primer.agent.tool_manager import ToolExecutionManager
 from primer.common.context_overflow import is_context_overflow_error
 from primer.common.log import redact_credentials
@@ -847,9 +847,11 @@ async def run_agent_turn(
         # prefill to continue rather than a question to answer. Outgoing copy only, exactly like
         # the two notices above and the soft-compaction note: the prompt the turn keeps and the
         # messages it persist never carry it, and a reasoning-only retry of this round re-sends the
-        # same prompt with it.
+        # same prompt with it. When the soft-compaction guard already appended its note this round,
+        # the notice joins that same trailing user message, so the call never ends on two user
+        # messages in a row.
         if continuation_round_pending:
-            send_prompt = with_trailing_notice(send_prompt, TURN_CONTINUATION_NOTICE)
+            send_prompt = with_closing_user_notice(send_prompt, TURN_CONTINUATION_NOTICE)
             continuation_round_pending = False
         # A reasoning-only or empty round (the stream ended cleanly with no
         # convertible content) is re-invoked on the SAME round - same
