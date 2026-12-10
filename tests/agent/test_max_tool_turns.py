@@ -75,7 +75,7 @@ def test_agent_max_tool_turns_default_and_none() -> None:
         description="x",
         model=AgentModel(profile_id="p--m"),
     )
-    assert a.max_tool_turns == 50
+    assert a.max_tool_turns is None
     b = Agent(
         id="ag2",
         description="x",

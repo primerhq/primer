@@ -106,12 +106,12 @@ async def _run(tmp_path, bus, *, steps: int, autonomous: bool, scripts):
 
 @pytest.mark.parametrize("steps", [2, 0], ids=["gate on", "gate off (field 0)"])
 async def test_the_gate_count_reaches_the_turn_record(tmp_path, fake_event_bus, steps):
-    """An autonomous turn with the budget set ends only after the budget: the
-    model's final message is asked again until the steps are spent, the session
-    ends on the gate's own reason, and the count the loop reported reaches the
-    durable turn record. With the field at 0 the turn ends on the model's first
-    word and the record carries no continuations key at all (the off path
-    emits no new field)."""
+    """An autonomous turn with the budget set checks every final message, but
+    this script runs no tool round, so no work happens after the last check:
+    the session ends on the model's own stop (a normal completion), and the
+    count the loop reported still reaches the durable turn record. With the
+    field at 0 the turn ends on the model's first word and the record carries
+    no continuations key at all (the off path emits no new field)."""
     async with asyncio.timeout(BOUND_S):
         llm, after, tl = await _run(
             tmp_path, fake_event_bus, steps=steps, autonomous=True,
@@ -121,10 +121,10 @@ async def test_the_gate_count_reaches_the_turn_record(tmp_path, fake_event_bus, 
         assert len(llm.calls) == 1 + steps
         if steps:
             assert (after.status, after.ended_reason) == (
-                SessionStatus.ENDED, "continuation_exhausted",
+                SessionStatus.ENDED, "completed",
             )
             record = _terminal(tl, after.id)
-            assert record["finish_reason"] == "continuation_exhausted"
+            assert record["finish_reason"] == "stop"
             assert record["continuations"] == steps
         else:
             assert (after.status, after.ended_reason) == (SessionStatus.ENDED, "completed")
@@ -139,8 +139,8 @@ async def test_the_gate_count_reaches_the_turn_record(tmp_path, fake_event_bus, 
 
 async def test_an_interactive_turn_with_budget_is_never_gated(tmp_path, fake_event_bus):
     """The same budget on a session whose row is interactive: the gate never
-    runs (it is an autonomous-turn mechanism), the turn ends on the model's
-    first word, and the record again carries no continuations key."""
+    runs (no tool round ran, so there is nothing to check), the turn ends on
+    the model's first word, and the record again carries no continuations key."""
     async with asyncio.timeout(BOUND_S):
         llm, after, tl = await _run(
             tmp_path, fake_event_bus, steps=2, autonomous=False, scripts=[STOP],

@@ -24,6 +24,7 @@ from primer.bootstrap.seeded_agents_v1 import (
     SEEDED_AGENTS_V5,
     SEEDED_AGENTS_V6,
     SEEDED_AGENTS_V7,
+    SEEDED_AGENTS_V8,
     SeededDefinition,
     definition_digest,
 )
@@ -31,11 +32,11 @@ from primer.bootstrap.seeded_agents_v1 import (
 #: The sha256 of the definition the current factory builds (primer is the
 #: operator's successor: the ten-part prompt of spec 5 with the core kit
 #: plus the discovery, workspaces messaging and file and web grants, the
-#: self-repair sentence of spec 10.1 and the runbook delegation sentence
-#: of removal spec 5.3). The four retired specialists are no longer
+#: self-repair sentence of spec 10.1, the runbook delegation sentence
+#: of removal spec 5.3 and the long-horizon character of spec v1.1). The four retired specialists are no longer
 #: seeded, so they are no longer current.
 CURRENT_DIGESTS = {
-    "primer": "5a41c29c078c4c6eb19e7772e97016031cb57e2dc7e34e4293c00b6d6acb2006",
+    "primer": "b46e23da7cf08224a29983570e368522816bfcdb73327eb3fb6d127ef933b1b9",
 }
 
 #: The v5 freeze (wiki-first W6; the operator's last shipped definition before
@@ -169,7 +170,7 @@ def test_v2_is_the_core_kit_definition_migration_11_wrote():
 
 
 def test_previous_shipped_holds_every_shipped_definition_once_in_shipping_order():
-    builds = (*SEEDED_AGENTS_AUGUST.values(), SEEDED_AGENTS_V1, SEEDED_AGENTS_V2, SEEDED_AGENTS_V3, SEEDED_AGENTS_V4, SEEDED_AGENTS_V5, SEEDED_AGENTS_V6, SEEDED_AGENTS_V7)
+    builds = (*SEEDED_AGENTS_AUGUST.values(), SEEDED_AGENTS_V1, SEEDED_AGENTS_V2, SEEDED_AGENTS_V3, SEEDED_AGENTS_V4, SEEDED_AGENTS_V5, SEEDED_AGENTS_V6, SEEDED_AGENTS_V7, SEEDED_AGENTS_V8)
     # the retired ``operator`` id keeps its full lineage: migration 38 reads it;
     # the four retired specialists keep theirs: migration 42 reads it
     assert set(PREVIOUS_SHIPPED) == set(SEEDED_AGENT_FACTORIES) | set(SEEDED_AGENTS_V1)

@@ -10,7 +10,10 @@ messages anchored too, from the first call they appear in, continuing the
 stream from ``next_anchor``), applies the recorded edits, renders the
 anchors, estimates the outgoing prompt with the hard trigger's own
 estimators, and appends the warning note while the estimate is at or above
-the agent's soft trigger and below the hard trigger. The anchors and the two
+the agent's soft trigger and below the hard trigger - and while no context
+edit of the turn has yet freed nothing: once an edit is refused (or leaves
+the estimate no lower than before it) the note stops for the rest of the
+turn, and the next turn's fresh guard starts armed again. The anchors and the two
 tool definitions ride on EVERY call; only the note comes and goes, and
 nothing it adds is stored.
 
@@ -139,6 +142,16 @@ class SoftCompactionGuard:
     messages continue after it. A number, once shown, never changes within
     the turn: the loop only appends to the prompt, so the turn's messages
     keep their identity across calls and the guard numbers the new tail.
+
+    Once a context edit of the turn frees nothing (it is refused, or the
+    estimate after it is not lower than before it), the guard stops adding
+    the note for the rest of the turn: the loop re-prompts after a refused
+    dispatch, so without it a model that repeats a failing edit is nagged
+    on every round it burns, and nothing the note says would change the
+    outcome. A successful edit that frees context keeps the note's normal
+    behaviour. The flag is per-turn (the guard is constructed per turn), so
+    the next turn starts armed again; nothing it does ends the turn (no
+    breaker, no cap).
     """
 
     def __init__(
@@ -189,6 +202,14 @@ class SoftCompactionGuard:
         # Runs (build_soft_turn) pass a shared cell to read the turn's
         # message count when they fill a replace's ``after_messages``.
         self._turn_message_count = turn_message_count
+        # The note has stopped for this turn: a context edit the turn made
+        # freed nothing (it was refused, or the estimate after it is not
+        # lower than before it), so the note would only nag again for an
+        # edit the turn has already shown does not free context. Fresh per
+        # turn (the guard is constructed per turn), so the next turn starts
+        # armed again (the unbounded-loop finding, owner ruling: stop the
+        # nagging; nothing ends the turn).
+        self._note_silenced = False
         # The stream's anchor floor a mid-turn overflow rebase moved the counter onto (the
         # marker's kept tail continues at its true log anchors, the turn's new messages
         # continue past them): records made after the rebase are already in the log's
@@ -276,6 +297,11 @@ class SoftCompactionGuard:
         if self._hard_tokens is not None and estimate >= self._hard_tokens:
             # At or above the hard trigger: today's behaviour (in a workspace
             # session the automatic compaction handles it); no note.
+            return rendered
+        if self._note_silenced:
+            # A context edit this turn freed nothing (a refusal, or the
+            # estimate after it not lower than before it): the note stops for
+            # the rest of the turn.
             return rendered
         note = soft_note(
             pct=int(round(estimate * 100 / self._usable)) if self._usable else 100,
@@ -376,15 +402,31 @@ class SoftCompactionGuard:
             )
 
     async def delete(self, ids: list[int]) -> str:
-        self._check_ids(ids)
-        plan = plan_delete(self._require_view(), ids)
-        _, before, after = await self._commit(plan)
+        try:
+            self._check_ids(ids)
+            plan = plan_delete(self._require_view(), ids)
+            _, before, after = await self._commit(plan)
+        except ContextEditError:
+            # Refused: it frees nothing, so the note stops for the rest of the turn.
+            self._note_silenced = True
+            raise
+        if after >= before:
+            # The edit left the estimate no lower than before it: the note stops too.
+            self._note_silenced = True
         anchors = ", ".join(f"#{anchor}" for anchor in plan.anchors)
         return f"deleted {anchors}; ~{before:,} -> ~{after:,} tokens"
 
     async def replace(self, first: int, last: int, text: str) -> str:
-        plan = plan_replace(self._require_view(), first, last, text)
-        saved, before, after = await self._commit(plan)
+        try:
+            plan = plan_replace(self._require_view(), first, last, text)
+            saved, before, after = await self._commit(plan)
+        except ContextEditError:
+            # Refused: it frees nothing, so the note stops for the rest of the turn.
+            self._note_silenced = True
+            raise
+        if after >= before:
+            # The edit left the estimate no lower than before it: the note stops too.
+            self._note_silenced = True
         return (
             f"replaced #{plan.anchors[0]}..#{plan.anchors[-1]} with #{saved.summary_anchor}; "
             f"~{before:,} -> ~{after:,} tokens"

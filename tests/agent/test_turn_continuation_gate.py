@@ -1,15 +1,18 @@
 """The turn-continuation gate (Agent.turn_continuation_steps).
 
-On an AUTONOMOUS turn only, when the model ends the turn with a final message
-(no tool calls) and the agent's step budget has a step left, the loop makes one
-more model call in the SAME turn, with one outgoing-only system notice
-(TURN_CONTINUATION_NOTICE) asking for the task's completion condition and the
-in-conversation evidence that it is met. A step is a normal round of the turn:
-it cannot extend any cap, the deadline and a Stop still win. When the whole
-budget is spent and the model still ends the turn, the turn's last terminal
-record says ``continuation_exhausted`` and the count rides the turn log.
-Off by default: field 0/absent and every non-autonomous caller take exactly the
-path the model-stop exit had before this.
+When the model ends the turn with a final message (no tool calls) and the
+agent's step budget has a step left, the loop makes one more model call in the
+SAME turn, with one outgoing-only system notice (TURN_CONTINUATION_NOTICE)
+asking for the task's completion condition and the in-conversation evidence
+that it is met. The check runs on an autonomous turn and on a chat that has
+run a tool round (``autonomous or tool_round > 0``); a chat that has run no
+tool round makes exactly one model call. A step is a normal round of the
+turn: it cannot extend any cap, the deadline and a Stop still win.
+``continuation_exhausted`` marks only a turn that went back to work (a tool
+round) after its last check; a turn whose last check was followed by a plain
+reply ends on the model's own stop reason. Off by default: field 0/absent
+and a chat with no tool round take exactly the path the model-stop exit had
+before this.
 """
 
 from __future__ import annotations
@@ -200,12 +203,12 @@ async def test_off_field_is_the_byte_identical_path() -> None:
 
 
 @pytest.mark.asyncio
-async def test_an_interactive_turn_is_never_gated() -> None:
-    # autonomous=False with a full budget: the model's final message ends the
-    # turn exactly as before - one call, no notice, no step spent.
+async def test_an_interactive_turn_with_no_tool_round_is_not_checked() -> None:
+    # A chat that has run no tool round makes exactly one model call: the check
+    # never runs (steps 1, [final]) - no notice, no step spent.
     llm = _RecordingLLM(_answer_round())
     events, messages_out, continuations, _ = await _drive(
-        llm, steps=3, autonomous=False,
+        llm, steps=1, autonomous=False,
     )
 
     assert llm.calls == 1
@@ -215,12 +218,72 @@ async def test_an_interactive_turn_is_never_gated() -> None:
 
 
 @pytest.mark.asyncio
+async def test_an_interactive_turn_that_ran_tools_gets_one_finish_check() -> None:
+    # A chat that ran a tool round is checked like an autonomous turn: the
+    # final message after the tool round is asked once for the completion
+    # condition (the notice on the answer call only), and a plain reply ends
+    # the turn on the model's own stop reason - not continuation_exhausted.
+    llm = _RecordingLLM(_tool_round(1), _answer_round("working"), _answer_round("done"))
+    events, messages_out, continuations, _ = await _drive(
+        llm, steps=1, autonomous=False,
+    )
+
+    assert llm.calls == 3
+    done = [ev for ev in events if isinstance(ev, Done)]
+    assert [d.stop_reason for d in done] == ["tool_use", "stop", "stop"]
+    assert [
+        TURN_CONTINUATION_NOTICE in _texts(p) for p in llm.prompts
+    ] == [False, False, True], "the notice rides the check's answer call only"
+    assert TURN_CONTINUATION_NOTICE not in _texts(messages_out)
+    assert continuations == [1]
+
+
+@pytest.mark.asyncio
+async def test_a_reply_to_the_check_without_tool_work_is_a_normal_completion() -> None:
+    # Autonomous: the check fires after the tool round, and the reply to the
+    # check runs no tool - no work after the last check, so the turn ends on
+    # the model's own stop reason (Review Focus 3: the console would otherwise
+    # say the checks ran out on every checked turn).
+    llm = _RecordingLLM(_tool_round(1), _answer_round("working"), _answer_round("done"))
+    events, _, continuations, _ = await _drive(llm, steps=1)
+
+    assert llm.calls == 3
+    done = [ev for ev in events if isinstance(ev, Done)]
+    assert [d.stop_reason for d in done] == ["tool_use", "stop", "stop"]
+    # The check fired on the first final message (call 2), so the notice rides
+    # call 3's outgoing prompt - the check's answer call - and nothing after.
+    assert [
+        TURN_CONTINUATION_NOTICE in _texts(p) for p in llm.prompts
+    ] == [False, False, True]
+    assert continuations == [1]
+
+
+@pytest.mark.asyncio
+async def test_an_autonomous_turn_with_no_tool_round_is_checked() -> None:
+    # Autonomous turns keep their check even with no tool round, as on main:
+    # the first final message is asked once, and the plain reply ends the turn
+    # on the model's own stop reason (no work after the last check).
+    llm = _RecordingLLM(_answer_round("done once"), _answer_round("done"))
+    events, _, continuations, _ = await _drive(llm, steps=1)
+
+    assert llm.calls == 2
+    done = [ev for ev in events if isinstance(ev, Done)]
+    assert [d.stop_reason for d in done] == ["stop", "stop"]
+    assert [
+        TURN_CONTINUATION_NOTICE in _texts(p) for p in llm.prompts
+    ] == [False, True]
+    assert continuations == [1]
+
+
+@pytest.mark.asyncio
 async def test_a_gate_step_is_a_normal_round_that_continues_the_turn() -> None:
     # Final message, then a tool call (the step was a real round: the tool ran),
-    # then the model final-messages again until the budget is spent: the turn
-    # ends on continuation_exhausted. The notice rides exactly the gate's answer
-    # calls - never the round that followed a tool dispatch - and never the
-    # persisted history, which keeps every final message the turn ran through.
+    # then the model final-messages again until the budget is spent: the last
+    # check ran at the tool round, and the turn ends on a plain reply after it
+    # (no work after the last check), so the terminal keeps the model's own
+    # stop reason. The notice rides exactly the gate's answer calls - never
+    # the round that followed a tool dispatch - and never the persisted
+    # history, which keeps every final message the turn ran through.
     llm = _RecordingLLM(
         _answer_round("I think it is done"),
         _tool_round(1),
@@ -232,7 +295,7 @@ async def test_a_gate_step_is_a_normal_round_that_continues_the_turn() -> None:
     assert llm.calls == 4
     done = [ev for ev in events if isinstance(ev, Done)]
     assert [d.stop_reason for d in done] == [
-        "stop", "tool_use", "stop", "continuation_exhausted",
+        "stop", "tool_use", "stop", "stop",
     ]
     assert [
         TURN_CONTINUATION_NOTICE in _texts(p) for p in llm.prompts
@@ -252,25 +315,32 @@ async def test_a_gate_step_is_a_normal_round_that_continues_the_turn() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_spent_budget_ends_the_turn_with_continuation_exhausted() -> None:
-    # The model keeps final-messaging until the steps are gone: each gate-fired
-    # round delivers its own plain Done (one terminal per round, as a tool
-    # round does), and the LAST round's terminal is rewritten to
-    # continuation_exhausted with the model's own reason kept in raw_reason.
+async def test_work_after_the_last_check_ends_with_continuation_exhausted() -> None:
+    # The model goes back to work after its last check (a tool round after the
+    # gate's step): the step's budget is gone, the turn still ends with a
+    # final message, and there was tool work after the last check - the record
+    # says the gate ran (the model's own reason stays in ``raw_reason``).
     llm = _RecordingLLM(
-        _answer_round("one"), _answer_round("two"), _answer_round("three"),
+        _tool_round(1),
+        _answer_round("one"),
+        _tool_round(2),
+        _answer_round("two"),
     )
-    events, messages_out, continuations, _ = await _drive(llm, steps=2)
+    events, _, continuations, _ = await _drive(llm, steps=1)
 
-    assert llm.calls == 3
+    assert llm.calls == 4
     done = [ev for ev in events if isinstance(ev, Done)]
-    assert [d.stop_reason for d in done] == ["stop", "stop", "continuation_exhausted"]
+    assert [d.stop_reason for d in done] == [
+        "tool_use", "stop", "tool_use", "continuation_exhausted",
+    ]
     assert done[-1].raw_reason == "stop"
+    # The single check fired on the first final message (call 2), so the
+    # notice rides call 3's outgoing prompt (which went back to work); the
+    # exhausted terminal (call 4) is a model round, not an answer call.
     assert [
         TURN_CONTINUATION_NOTICE in _texts(p) for p in llm.prompts
-    ] == [False, True, True]
-    assert TURN_CONTINUATION_NOTICE not in _texts(messages_out)
-    assert continuations == [2]
+    ] == [False, False, True, False]
+    assert continuations == [1]
 
 
 @pytest.mark.asyncio

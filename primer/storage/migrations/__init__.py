@@ -122,6 +122,9 @@ from primer.storage.migrations.m041_primer_diagnose_and_repair import (
 from primer.storage.migrations.m042_retire_specialist_agents import (
     M042RetireSpecialistAgents,
 )
+from primer.storage.migrations.m043_primer_long_horizon import (
+    M043PrimerLongHorizon,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -182,6 +185,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     M040SeededAgentsSoftCompaction(),
     M041PrimerDiagnoseAndRepair(),
     M042RetireSpecialistAgents(),
+    M043PrimerLongHorizon(),
 )
 
 #: Highest version this build knows how to apply.

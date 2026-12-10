@@ -20,8 +20,10 @@ raw template text. The branches are pinned here:
 
 from __future__ import annotations
 
+import re
+
 from primer.agent.prompt_render import render_system_prompt_or_raw
-from primer.bootstrap.primer_defaults import PRIMER_PROMPT
+from primer.bootstrap.primer_defaults import PRIMER_PROMPT, primer_agent
 from primer.model.graph import build_execution_context
 from primer.model.principal import PrincipalRef
 
@@ -46,6 +48,34 @@ def _render(*, identity: PrincipalRef | None = None, prime: bool = False) -> str
 def test_the_identity_part_states_what_primer_is():
     rendered = _render(identity=PrincipalRef(type="user", id="p-1", display="Ada", role="admin", source="local"))
     assert "You are Primer, the default agent of this install and its main entry point" in rendered
+
+
+def test_the_primer_prompt_never_says_stop():
+    """Long-horizon spec v1.1 decision 1: no form of the word stop, any
+    identity variant (admin, user, non-person, none) and prime or not."""
+    identities = (
+        PrincipalRef(type="user", id="p-1", display="Ada", role="admin", source="local"),
+        PrincipalRef(type="user", id="p-2", display="Bo", role="user", source="local"),
+        PrincipalRef(type="trigger", id="trg-9", display="nightly", role=None, source="internal"),
+        None,
+    )
+    for identity in identities:
+        for prime in (False, True):
+            rendered = _render(identity=identity, prime=prime)
+            assert re.search(r"(?i)\bstop", rendered) is None, identity
+
+
+def test_the_primer_prompt_carries_the_long_horizon_character():
+    rendered = _render(identity=PrincipalRef(type="user", id="p-1", display="Ada", role="admin", source="local"))
+    assert "You are an obsessive long-horizon worker" in rendered
+    assert "report the result plainly, with the evidence that it is done" in rendered
+
+
+def test_primer_runs_with_one_finish_check_and_no_cap():
+    """Long-horizon spec v1.1 decisions 2 and 5: one finish check, no round cap."""
+    agent = primer_agent("p")
+    assert agent.turn_continuation_steps == 1
+    assert agent.max_tool_turns is None
 
 
 def test_the_ten_parts_render_in_order():

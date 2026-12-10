@@ -751,15 +751,14 @@ function AG_NewAgentModal({ onClose, onCreate, pushToast, existing, status, onDe
   }, [refusals]);
   // uiv2 Wave 2 (a-11): the two numerics that had NO control anywhere in
   // the app before this wave (grep-confirmed against agents.jsx pre-
-  // change). max_tool_turns has a real server default (50, not null) -
-  // initializing from it rather than leaving the field blank means a
-  // save that never touches this field still round-trips the agent's
-  // real value instead of PUT-replacing it back down to the schema
-  // default. A stored null is "no limit" (primer/model/agent.py): it
-  // starts as an empty field that says so, and an empty field saves
-  // null (it used to show and save 50, capping the agent on any edit).
+  // change). max_tool_turns has a nullable server default (None, no limit,
+  // since 2026-12-10 long-horizon) - a new agent's field starts empty, and
+  // a stored value round-trips: a save that never touches the field still
+  // sends the agent's real value instead of PUT-replacing it back to the
+  // schema default. A stored null is "no limit" and shows as an empty field;
+  // an empty field saves null.
   const [maxToolTurns, setMaxToolTurns] = React.useState(
-    existing && existing.max_tool_turns === null ? "" : String(existing?.max_tool_turns ?? 50)
+    existing?.max_tool_turns == null ? "" : String(existing.max_tool_turns)
   );
   const [maxOutputTokens, setMaxOutputTokens] = React.useState(
     existing?.max_output_tokens != null ? String(existing.max_output_tokens) : ""
@@ -929,15 +928,15 @@ function AG_NewAgentModal({ onClose, onCreate, pushToast, existing, status, onDe
       body.temperature = Number(temperature);
     }
     // uiv2 Wave 2 (a-11): always sent, never conditionally dropped - see
-    // the maxToolTurns state comment above for why (real non-null server
-    // default means omitting it on a PUT-replace save would silently
-    // reset a customized value). An empty field is null, no limit. A number
-    // that rounds down to under 1 (0, a negative, 0.5) is no cap: it saves the
-    // server default, 50, as "0" does (it used to send 0.5 as 0, which the
-    // server refuses; audit G3-03).
+    // the maxToolTurns state comment above for why (a PUT-replace save that
+    // omits the field would silently reset a customized value). An empty
+    // field is null, no limit. A number that rounds down to under 1 (0, a
+    // negative, 0.5) is no cap: it saves the server default (null, no limit,
+    // since 2026-12-10 long-horizon), as "0" does (it used to send 0.5 as 0,
+    // which the server refuses; audit G3-03).
     const parsedMaxToolTurns = Math.floor(Number(maxToolTurns));
     body.max_tool_turns = maxToolTurns.trim() === "" ? null
-      : Number.isFinite(parsedMaxToolTurns) && parsedMaxToolTurns >= 1 ? parsedMaxToolTurns : 50;
+      : Number.isFinite(parsedMaxToolTurns) && parsedMaxToolTurns >= 1 ? parsedMaxToolTurns : null;
     // reasoning_only_retries has the same always-send reason as
     // max_tool_turns: a real non-null server default (2) that a PUT-replace
     // save omitting it would reset. Unlike the cap it never means "no

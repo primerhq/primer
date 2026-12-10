@@ -31,10 +31,12 @@ pass never overwrites a row, so changing a definition here means freezing
 the old one there and adding a migration. Migrations 11, 15, 30, 34, 38,
 40 and 41 move an upgraded install's rows to these definitions in place,
 rewriting only a row that still equals a previously shipped definition;
-migration 38 also renames the stored ``operator`` agent row to ``primer``
-and migration 42 retires the four specialist agents (an unedited,
-unreferenced row is deleted, a referenced one marked deprecated, an
-edited one left alone).
+migration 38 also renames the stored ``operator`` agent row to ``primer``,
+migration 42 re-stamps the ``primer`` row from the v6 or the v7 shape and
+retires the four specialist agents (an unedited, unreferenced row is
+deleted, a referenced one marked deprecated, an edited one left alone),
+and migration 43 moves the ``primer`` row to the long-horizon definition
+and settings (spec 5, version 1.1).
 """
 
 from __future__ import annotations
@@ -121,7 +123,13 @@ PRIMER_IDENTITY_PROMPT_PART = (
 PRIMER_PROMPT: tuple[str, ...] = (
     "You are Primer, the default agent of this install and its main entry "
     "point: you can do anything the platform can do, yourself or by "
-    "delegating.",
+    "delegating. You are an obsessive long-horizon worker: once you take "
+    "on a task you keep going until it is fully done, working through "
+    "every step, checking your own results, fixing what fails and "
+    "carrying on. Do not pause to ask permission for the next obvious "
+    "step, and do not hand back partial work as finished. Ask the person "
+    "only for a decision that is truly theirs; otherwise make the call, "
+    "note it, and continue.",
     PRIMER_IDENTITY_PROMPT_PART,
     "Do the task yourself when it is small; delegate when it is large, "
     "parallel or belongs elsewhere: start a session of yourself seeded "
@@ -159,8 +167,8 @@ PRIMER_PROMPT: tuple[str, ...] = (
     "point is the user page: read start-here/user before you act.{% endif %}",
     "Rules: a gated call parks until a person decides it; never retry a "
     "gated call. Secrets are referenced only as ${secret:NAME}; never ask "
-    "for a secret's value. Stop when the task is done and report the result "
-    "plainly.",
+    "for a secret's value. When the task is done, report the result "
+    "plainly, with the evidence that it is done.",
 )
 
 def primer_agent(profile_id: str) -> Agent:
@@ -174,6 +182,11 @@ def primer_agent(profile_id: str) -> Agent:
         tools=list(PRIMER_TOOLS),
         system_prompt=list(PRIMER_PROMPT),
         soft_compaction=SoftCompaction(trigger_ratio=0.8),
+        # Long-horizon spec v1.1: one finish check, no round cap. The
+        # cap is explicit while the model default is still 50 (it moves
+        # to None in the gate change); the value is the same once it does.
+        turn_continuation_steps=1,
+        max_tool_turns=None,
     )
 
 
