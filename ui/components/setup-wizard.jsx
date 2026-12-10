@@ -122,7 +122,7 @@ function SW_loadResume(apiFetch) {
     var edit = " Check its details and connect again to update it.";
     return apiFetch("GET", "/llm_providers/" + encodeURIComponent(id) + "/discovered_models", null, {}).then(
       function (probe) {
-        var models = (probe && probe.models) || [];
+        var models = SW_modelList(probe);
         if (plan.step === 2) {
           if (models.length) return { step: 2, providerId: id, models: models };
           return { step: 1, prefill: prefill, notice: "The saved provider " + id + " answered but listed no models." + edit };
@@ -330,11 +330,28 @@ function SW_runtimeDraftConfig(type, values) {
 // what is missing in plain words (not installed / below the minimum / not logged
 // in), so that text, cleaned, is the reason. tests/ui feeds it the real
 // backend's wording.
+// The discovery answer's model list as {name} objects, each once, in the server's order:
+// claude_code answers with the CLI's aliases as PLAIN STRINGS while codex/antigravity and the
+// hosted providers answer {name, context_length?} entries - the wizard's dropdown and default
+// pick read .name, as the register forms' PC_llmListed does.
+function SW_modelList(answer) {
+  const seen = new Set();
+  const out = [];
+  ((answer && answer.models) || []).forEach((m) => {
+    const entry = typeof m === "string" ? { name: m } : m;
+    const name = entry && entry.name != null ? String(entry.name) : "";
+    if (!name || seen.has(name)) return;
+    seen.add(name);
+    out.push({ ...entry, name });
+  });
+  return out;
+}
+
 function SW_runtimeCheck(answer, error) {
   if (error) {
     return { passed: false, reason: SW_tidy((error && (error.detail || error.message)) || "") || "The host check failed and gave no reason." };
   }
-  const models = (answer && answer.models) || [];
+  const models = SW_modelList(answer);
   if (models.length) return { passed: true, models: models, runtime: (answer && answer.runtime) || null };
   return { passed: false, reason: "The runtime answered but listed no models." };
 }
@@ -491,7 +508,7 @@ function SetupWizardSteps({ onComplete, initialStep, initialModels }) {
           "POST", "/llm_providers/_discover_models",
           { provider: type, config }, {},
         );
-        models = (probe && probe.models) || [];
+        models = SW_modelList(probe);
       } catch (e2) {
         // The title says what failed (SW_probeFailure reads the backend's text); a bad input is shown under that input.
         const failure = SW_probeFailure(e2, type, apiKey);
