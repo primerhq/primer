@@ -209,6 +209,25 @@ async def _wait_row(world: World, wait_id: str) -> Any:
     return await world.sp.get_storage(SessionWait).get(wait_id)
 
 
+async def _appended_event(store: Any, after_id: int, event_type: str) -> Any:
+    """The one ``event_type`` event appended after ``after_id``.
+
+    Never ``read_after(0, ...)``: the Postgres parameter runs against the one shared test database (the
+    ``world`` fixture above), so a read from id 0 pages through every event every other test already
+    appended there before this one runs, and a fixed-size page can miss this test's own event past it (a
+    reused local database happens to have few enough prior events for it to still land in the page; CI's
+    run of the whole ``-m postgres`` suite does not). Read from a watermark taken right before the append
+    instead, and fail with a clear message rather than ``next()``'s bare ``StopIteration``.
+    """
+    events = await store.read_after(after_id, limit=50)
+    for event in events:
+        if event.event_type == event_type:
+            return event
+    raise AssertionError(
+        f"no {event_type!r} event found after id {after_id}; read {[e.event_type for e in events]}"
+    )
+
+
 async def _wait_for_state(
     world: World, wait_id: str, states: set[str], *, delivered: bool = False, timeout: float = 10.0,
 ) -> Any:
@@ -276,12 +295,12 @@ async def test_a_logged_session_wake_fires_it(world: World) -> None:
         yielded=_yielded(event_keys=["route:flip:c1"]), tool_call_id="call-flip",
     )
     store = world.sp.get_event_store()
+    after_id = await store.max_id()
     await store.append(
         event_type="session.wake",
         payload={"event_key": "route:flip:c1", "wake_payload": {"x": 1}},
     )
-    events = await store.read_after(0, limit=50)
-    event = next(e for e in events if e.event_type == "session.wake")
+    event = await _appended_event(store, after_id, "session.wake")
     d = EventDispatcher(storage_provider=world.sp, wait_deps=_deps(world))
     assert await d._deliver_flip(event) is True
     row = await _wait_row(world, wait.id)
@@ -311,9 +330,9 @@ async def test_a_session_wake_sink_event_fires_it_and_completes_the_subscription
     )
     await world.sp.get_storage(EventSubscription).create(sub)
     store = world.sp.get_event_store()
+    after_id = await store.max_id()
     await store.append(event_type="thing.happened", payload={"x": 1})
-    events = await store.read_after(0, limit=50)
-    event = next(e for e in events if e.event_type == "thing.happened")
+    event = await _appended_event(store, after_id, "thing.happened")
     d = EventDispatcher(storage_provider=world.sp, wait_deps=_deps(world))
     assert await d._deliver_session_wake(sub, sub.sink, event) is True
     row = await _wait_row(world, wait.id)
