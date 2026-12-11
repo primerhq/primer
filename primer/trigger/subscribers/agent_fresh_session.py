@@ -102,6 +102,25 @@ class AgentFreshSessionDispatcher:
             scheduler=deps.scheduler,
             workspace_registry=deps.workspace_registry,
         )
+        # A report-back target: when the config names one and it exists and has not ended,
+        # the fired session reports its end to it (report_back true, the target as its
+        # parent). A target gone or ended by fire time degrades gracefully: the session is
+        # still created, without the report, with one warning naming the subscription and
+        # the target - a fire never fails on its report target.
+        report_back = False
+        report_parent = None
+        if sub.config.report_to_session_id:
+            target_row = await deps.storage_provider.get_storage(WorkspaceSession).get(
+                sub.config.report_to_session_id,
+            )
+            if target_row is not None and target_row.status is not SessionStatus.ENDED:
+                report_back = True
+                report_parent = sub.config.report_to_session_id
+            else:
+                logger.warning(
+                    "trigger subscription %s: report target %s is gone or ended; the fired "
+                    "session starts without report-back", sub.id, sub.config.report_to_session_id,
+                )
         try:
             session = await start_workspace_session(
                 workspace_id=sub.config.workspace_id,
@@ -127,7 +146,8 @@ class AgentFreshSessionDispatcher:
                     "fire_id": fire_id,
                     "fired_at": fire_context.get("fired_at"),
                 },
-                parent_session_id=None,
+                parent_session_id=report_parent,
+                report_back=report_back,
                 # The run is the owners', ranked by their current roles,
                 # never an internal actor (security review A-20); the
                 # trigger provenance rides in the metadata above.

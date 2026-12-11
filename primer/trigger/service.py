@@ -42,6 +42,7 @@ from primer.model.trigger import (
 )
 from primer.storage.q import Q
 from primer.trigger.reach import (
+    _full,
     refuse_target_out_of_access,
     subscription_in_reach,
     subscription_reaches_outside,
@@ -588,6 +589,40 @@ async def fire_now(
 # ---------------------------------------------------------------------------
 
 
+async def _validate_report_target(deps: ServiceDeps, owner: PrincipalRef | None, config: Any) -> None:
+    """The report-back target's save-time rule: the session must exist and the subscription's
+    owner must be allowed to message it - the same access check workspaces__message_session
+    applies (full on the target's workspace) - otherwise a 422 naming the field.
+
+    The config is immutable after create, so the update path's rule is the new owner: taking
+    over a subscription whose report target the new owner cannot message is refused with the
+    same answer, before anything is written. ``owner`` None (a save with no identity) checks
+    existence only, as everywhere else in the service.
+    """
+    from primer.access.person import person_from_ref
+    from primer.access.workspaces import workspace_level
+    from primer.model.except_ import ValidationError
+    from primer.model.workspace_session import WorkspaceSession
+
+    target = getattr(config, "report_to_session_id", None)
+    if target is None:
+        return
+    row = await deps.storage_provider.get_storage(WorkspaceSession).get(target)
+    if row is None:
+        raise ValidationError(
+            f"report_to_session_id names session {target!r}, which does not exist: "
+            f"the fired session would report its end to no one"
+        )
+    if owner is None:
+        return
+    level = await workspace_level(deps.storage_provider, person_from_ref(owner), row.workspace_id)
+    if not _full(level):
+        raise ValidationError(
+            f"report_to_session_id names a session in workspace {row.workspace_id!r} the subscription "
+            f"owner cannot message: messaging a session needs full access to its workspace"
+        )
+
+
 async def create_subscription(
     *,
     trigger_id: str,
@@ -639,6 +674,9 @@ async def create_subscription(
     refusal = await refuse_target_out_of_access(deps.storage_provider, owner, config)
     if refusal is not None:
         raise SubscriptionTargetNotFound(refusal)
+    # A report-back target must exist and be one the owner can message (the fired session
+    # reports its end to it); 422 naming the field, before anything is stored.
+    await _validate_report_target(deps, owner, config)
     await _validate_explicit_reply_target(reply_target, deps)
     subs_storage = deps.storage_provider.get_storage(Subscription)
     sub = Subscription(
@@ -709,6 +747,9 @@ async def update_subscription(
     refusal = await refuse_target_out_of_access(deps.storage_provider, sub.owner, sub.config)
     if refusal is not None:
         raise SubscriptionTargetNotFound(refusal)
+    # The new owner must also be allowed to message the config's report-back target (the
+    # config is immutable: the check is the new owner's), before anything is written.
+    await _validate_report_target(deps, sub.owner, sub.config)
     if payload_template is not _UNSET:
         sub.payload_template = payload_template
     if parallelism is not None:

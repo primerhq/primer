@@ -2304,6 +2304,11 @@ function TR_SubscriptionDialog({ triggerId, mode, initial, onClose, onSaved }) {
   const [sessionId, setSessionId] = React.useState(
     isEdit && initial?.config?.kind === "session_append" ? (initial.config.session_id || "") : "",
   );
+  // Report back to (report-back follow-up): the optional target a fired
+  // session reports its end to. Create mode only: the config is immutable on
+  // edit (Spec §13.5), so the field is drawn for the fresh-session kinds in
+  // create mode and rides the saved config as report_to_session_id.
+  const [reportTo, setReportTo] = React.useState("");
 
   // Common fields.
   const [payloadTemplate, setPayloadTemplate] = React.useState(
@@ -2349,6 +2354,18 @@ function TR_SubscriptionDialog({ triggerId, mode, initial, onClose, onSaved }) {
     (signal) => PR_fetchAllPages("/graphs", { signal, apiFetch }),
     { pollMs: null },
   );
+  // The report-back targets: the person's sessions that have not ended (the
+  // newest-200 window, the same read SH_api.allSessions makes).
+  const reportSessions = useResource(
+    "tr-sub-report-sessions",
+    (signal) => apiFetch("POST", "/sessions/find", {
+      predicate: null,
+      page: { kind: "offset", offset: 0, length: 200 },
+      order_by: [{ field: "created_at", direction: "desc" }],
+    }, { signal }),
+    { pollMs: null },
+  );
+  const reportTargets = (reportSessions.data?.items ?? []).filter((s) => s.status !== "ended");
 
   const workspaceItems = workspaces.data?.items ?? [];
   // Filter agents/graphs by workspace if the workspace picker is set.
@@ -2371,12 +2388,18 @@ function TR_SubscriptionDialog({ triggerId, mode, initial, onClose, onSaved }) {
 
   const buildConfig = () => {
     if (kind === "agent_fresh_session") {
-      return { kind: "agent_fresh_session", workspace_id: workspaceId, agent_id: agentId };
+      return {
+        kind: "agent_fresh_session", workspace_id: workspaceId, agent_id: agentId,
+        report_to_session_id: reportTo || null,
+      };
     }
     if (kind === "session_append") {
       return { kind: "session_append", session_id: sessionId };
     }
-    return { kind: "graph_fresh_session", workspace_id: workspaceId, graph_id: graphId };
+    return {
+      kind: "graph_fresh_session", workspace_id: workspaceId, graph_id: graphId,
+      report_to_session_id: reportTo || null,
+    };
   };
 
   const submit = async () => {
@@ -2563,6 +2586,35 @@ function TR_SubscriptionDialog({ triggerId, mode, initial, onClose, onSaved }) {
               The rendered payload must be JSON that validates against the
               graph&apos;s Begin <span className="mono">input_schema</span>.
             </div>
+          </div>
+        )}
+
+        {(kind === "agent_fresh_session" || kind === "graph_fresh_session") && !isEdit && (
+          <div className="field">
+            <label className="field-label" htmlFor="tr-sub-report-back">Report back to</label>
+            <select
+              id="tr-sub-report-back"
+              className="input mono"
+              value={reportTo}
+              onChange={(e) => setReportTo(e.target.value)}
+              style={{ width: "100%" }}
+            >
+              <option value="">No one</option>
+              {reportTargets.map((s) => (
+                <option key={s.session_id} value={s.session_id}>
+                  {`${s.name || s.session_id} · ${s.workspace_id || "?"}`}
+                </option>
+              ))}
+            </select>
+            <div className="field-help muted text-sm" style={{ marginTop: 4 }}>
+              The fired session messages this session when it ends, with how
+              it ended and its final answer. When the target is gone or has
+              ended at fire time, the fire still starts the session, without
+              the report.
+            </div>
+            {reportSessions.loading && (
+              <div className="field-help muted text-sm">Loading sessions…</div>
+            )}
           </div>
         )}
 

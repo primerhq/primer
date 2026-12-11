@@ -84,6 +84,9 @@ _LONG_DOC_CAPS = {
     "workspaces__create_workspace_session": 3000,
     "system__create_toolset": 3000,
     "system__update_toolset": 3000,
+    # The report-back target's save and fire rules (report_to_session_id) are
+    # part of the config's contract; the description grew with them.
+    "trigger__create_subscription": 3000,
 }
 
 # The MCP meta tools answer with fixed in-band codes instead; those join the
