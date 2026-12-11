@@ -207,56 +207,69 @@ function NV_AuditList() {
     var isGraph = !!(binding && binding.kind === "graph");
     return (
       <React.Fragment key={sid}>
-        <button type="button"
-          className={"nv-audit-session-row" + (depth > 0 ? " nv-audit-session-child" : "")}
-          style={{ paddingLeft: 10 + depth * 14 }}
-          data-testid={"nv-audit-session:" + sid}
-          onClick={function () {
-            setExpanded(function (prev) {
-              var next = Object.assign({}, prev);
-              if (next[sid]) delete next[sid];
-              else next[sid] = true;
-              return next;
-            });
-          }}>
-          <svg width="9" height="9" viewBox="0 0 10 10" fill="none"
-            stroke="var(--text-3)" strokeWidth="1.5"
-            style={{
-              transform: isOpen ? "rotate(90deg)" : "none",
-              flexShrink: 0,
-              marginTop: 6,
+        <div className="nv-audit-session-wrap" style={{ paddingLeft: 10 + depth * 14 }}>
+          {isGraph ? (
+            /* The run's node threads: a chevron of its own at the row's
+               start (a button cannot nest in the row's button), which
+               expands the node list and opens no doc; its click never
+               bubbles to the row (the row would open the Run). An agent
+               session has no chevron. */
+            <button type="button" className="nv-audit-run-nodes"
+              data-testid={"nv-audit-run-nodes:" + sid}
+              aria-label={isOpen ? "Hide the run's nodes" : "Show the run's nodes"}
+              aria-expanded={isOpen}
+              onClick={function (ev) {
+                ev.stopPropagation();
+                setExpanded(function (prev) {
+                  var next = Object.assign({}, prev);
+                  if (next[sid]) delete next[sid];
+                  else next[sid] = true;
+                  return next;
+                });
+              }}>
+              <svg width="9" height="9" viewBox="0 0 10 10" fill="none"
+                stroke="var(--text-3)" strokeWidth="1.5"
+                style={{
+                  transform: isOpen ? "rotate(90deg)" : "none",
+                  flexShrink: 0,
+                }}>
+                <path d="M3.5 2 6.5 5 3.5 8" />
+              </svg>
+            </button>
+          ) : null}
+          <button type="button"
+            className={"nv-audit-session-row" + (depth > 0 ? " nv-audit-session-child" : "")}
+            data-testid={"nv-audit-session:" + sid}
+            onClick={function () {
+              if (typeof con.openAuditDoc === "function") {
+                con.openAuditDoc({ sid: sid, node: null });
+              }
             }}>
-            <path d="M3.5 2 6.5 5 3.5 8" />
-          </svg>
-          {/* Task 4 polish: the name owns its own line (row width, wraps)
-              and the meta is a muted line under it; each value is its own
-              nowrap span so the line wraps between values, never mid-value. */}
-          <span className="nv-audit-session-lines">
-            <span className="nv-audit-session-name">{NV_auditDisplayName(s)}</span>
-            {[NV_auditBindingLabel(s), s.status, NV_auditStartTime(s)]
-              .filter(Boolean).length ? (
-              <span className="nv-audit-session-meta">
-                {[NV_auditBindingLabel(s), s.status, NV_auditStartTime(s)]
-                  .filter(Boolean).map(function (part, i, all) {
-                    return [
-                      <span key={"v" + i}>{part}</span>,
-                      i < all.length - 1
-                        ? <span key={"s" + i} className="nv-audit-session-sep">{"·"}</span>
-                        : null,
-                    ];
-                  })}
-              </span>
-            ) : null}
-          </span>
-        </button>
-        {isOpen ? (
-          isGraph ? (
-            <NV_AuditGraphNodeList session={s}
-              paddingLeft={10 + (depth + 1) * 14} />
-          ) : (
-            <NV_AuditConvRow sid={sid} node={null} label="Full log"
-              paddingLeft={10 + (depth + 1) * 14} />
-          )
+            {/* Task 4 polish: the name owns its own line (row width, wraps)
+                and the meta is a muted line under it; each value is its own
+                nowrap span so the line wraps between values, never mid-value. */}
+            <span className="nv-audit-session-lines">
+              <span className="nv-audit-session-name">{NV_auditDisplayName(s)}</span>
+              {[NV_auditBindingLabel(s), s.status, NV_auditStartTime(s)]
+                .filter(Boolean).length ? (
+                <span className="nv-audit-session-meta">
+                  {[NV_auditBindingLabel(s), s.status, NV_auditStartTime(s)]
+                    .filter(Boolean).map(function (part, i, all) {
+                      return [
+                        <span key={"v" + i}>{part}</span>,
+                        i < all.length - 1
+                          ? <span key={"s" + i} className="nv-audit-session-sep">{"\u00b7"}</span>
+                          : null,
+                      ];
+                    })}
+                </span>
+              ) : null}
+            </span>
+          </button>
+        </div>
+        {isOpen && isGraph ? (
+          <NV_AuditGraphNodeList session={s}
+            paddingLeft={10 + (depth + 1) * 14} />
         ) : null}
       </React.Fragment>
     );

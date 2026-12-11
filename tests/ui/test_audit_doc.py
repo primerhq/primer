@@ -764,3 +764,425 @@ def test_the_bar_uses_the_house_controls_and_chip_labels() -> None:
         assert js(ctx, "MR.find('nv-auditdoc-toggle-history').children") == ["History"]
     finally:
         ctx.close()
+
+
+# ---------------------------------------------------------------------------
+# The record scrolls and loads its next page as you scroll (fix/audit-scroll)
+# ---------------------------------------------------------------------------
+
+# The paginated loader's stubs: the log is served a page at a time (the calls
+# are recorded), a page can be made to fail, and the IntersectionObserver is
+# stubbed so a test fires the sentinel's arrival by hand (the harness has no
+# DOM, so the component's observer sees null elements and the stub captures
+# the callback instead).
+PAGED_PRELUDE = r"""
+var window = globalThis;
+window.NV_useConsole = function () { return { wid: "w1" }; };
+window.primerApi = { readRefusal: function (err, fallback) { return { message: fallback }; } };
+function settle(value) {
+  return {
+    then: function (ok) {
+      var out = ok ? ok(value) : value;
+      return out && typeof out.then === "function" ? out : settle(out);
+    },
+    catch: function () { return this; },
+  };
+}
+function failThenable(err) {
+  return {
+    then: function (ok, errCb) {
+      if (typeof errCb === "function") { errCb(err); return settle(null); }
+      return failThenable(err);
+    },
+    catch: function (cb) { cb(err); return settle(null); },
+  };
+}
+window.__log = null;
+window.__calls = [];
+window.__failPage = null;
+window.__emptyPageAt = null;
+window.SH_api = {
+  session: function (sid) { return settle({ session_id: sid, binding: { kind: "agent", agent_id: "primer" } }); },
+  rawMessages: function (sid, offset, limit) {
+    window.__calls.push([offset, limit]);
+    if (window.__failPage != null && offset === window.__failPage) {
+      return failThenable(new Error("page read failed"));
+    }
+    // A page that answers no items while the total says more (the log
+    // rewritten between pages, or a total counting lines the page leaves
+    // out): the record ends on it instead of looping.
+    if (window.__emptyPageAt != null && offset === window.__emptyPageAt) {
+      return settle({ items: [], total: window.__log.length, offset: offset, limit: limit });
+    }
+    return settle({
+      items: window.__log.slice(offset, offset + limit),
+      total: window.__log.length, offset: offset, limit: limit,
+    });
+  },
+  nodeMessages: function () { throw new Error("these tests read the session's own log"); },
+};
+window.__observers = [];
+window.IntersectionObserver = function (cb, opts) {
+  var entry = { cb: cb, opts: opts };
+  window.__observers.push(entry);
+  this.observe = function () {};
+  // The real observer stops firing once disconnected, and the component
+  // disconnects the old one when its effect re-runs: only the newest
+  // observer is live, so a fired sentinel reaches one callback.
+  this.disconnect = function () {
+    var i = window.__observers.indexOf(entry);
+    if (i >= 0) window.__observers.splice(i, 1);
+  };
+};
+window.__fireSentinel = function () {
+  window.__observers.forEach(function (o) { o.cb([{ isIntersecting: true }]); });
+};
+"""
+
+AUDIT_STYLES = (ROOT / "ui" / "styles.css").read_text(encoding="utf-8")
+
+
+def _paged_ctx(lines: list) -> "object":
+    pytest.importorskip("py_mini_racer")
+    ctx = mini_react_context(
+        transpile(AUDIT_DOC), SHELL_TURNS.read_text(encoding="utf-8") + "\n" + PAGED_PRELUDE,
+    )
+    ctx.eval("window.__log = " + json.dumps(lines) + ";")
+    ctx.eval("MR.mount(window.NV_AuditDoc, {sid: 's1', node: null});")
+    ctx.eval("MR.settle();")
+    return ctx
+
+
+def _n_lines(n: int) -> list:
+    """A log of n records whose every row stands alone (no joining): one
+    input, n-2 model calls, one turn end."""
+    lines = [rec(1, "user_input", {"text": "kick off"})]
+    for i in range(2, n):
+        lines.append(rec(i, "llm_call", {"model": "m", "input_tokens": 1, "output_tokens": 1}))
+    lines.append(rec(n, "done", {"stop_reason": "end_turn"}))
+    return lines
+
+
+def test_the_record_scrolls_in_its_own_container() -> None:
+    """The scroll container is a div wrapping the table: a table box ignores
+    overflow, so the overflow must sit on the div (the doc's flex column then
+    clips it and nothing scrolls). The table rule itself carries no overflow,
+    and the sticky header sticks inside the div."""
+    ctx = _paged_ctx(_n_lines(30))
+    try:
+        assert js(ctx, "!!MR.find('nv-auditdoc-scroll')"), "the scroll container exists"
+        under = js(ctx, "MR.subtree('nv-auditdoc-scroll').map(function (e) { return e.type; })")
+        assert "table" in under, "the table is inside the scroll container"
+        rule = AUDIT_STYLES[AUDIT_STYLES.index(".nv-auditdoc-scroll {"):]
+        rule = rule[:rule.index("}") + 1]
+        assert "overflow-y: auto" in rule and "min-height: 0" in rule, \
+            "the scroll container is the flex child that scrolls"
+        table = AUDIT_STYLES[AUDIT_STYLES.index(".nv-auditdoc-table {"):]
+        table = table[:table.index("}") + 1]
+        assert "overflow" not in table, "a table box ignores overflow: the rule carries none"
+        head = AUDIT_STYLES[AUDIT_STYLES.index(".nv-auditdoc-headcell {"):]
+        head = head[:head.index("}") + 1]
+        assert "position: sticky" in head, "the header sticks inside the scroll container"
+    finally:
+        ctx.close()
+
+
+def test_the_first_page_renders_before_the_next_loads() -> None:
+    """The first fetch asks for one page (200) and the doc renders it at
+    once; no second page is fetched before the sentinel comes into view."""
+    ctx = _paged_ctx(_n_lines(250))
+    try:
+        assert js(ctx, "window.__calls") == [[0, 200]], "one fetch, page one, 200 records"
+        rows = js(ctx, "MR.findAll('nv-auditdoc-row-')")
+        assert len(rows) == 200, "the first page's rows render before anything else loads"
+        assert js(ctx, "!!MR.find('nv-auditdoc-sentinel')"), "the sentinel waits at the end"
+    finally:
+        ctx.close()
+
+
+def test_the_sentinel_coming_into_view_fetches_the_next_page() -> None:
+    ctx = _paged_ctx(_n_lines(250))
+    try:
+        ctx.eval("window.__fireSentinel();")
+        ctx.eval("MR.settle();")
+        assert js(ctx, "window.__calls") == [[0, 200], [200, 200]], \
+            "the sentinel's arrival fetches the next offset"
+        rows = js(ctx, "MR.findAll('nv-auditdoc-row-')")
+        assert len(rows) == 250, "every record renders once both pages are in"
+        assert not js(ctx, "!!MR.find('nv-auditdoc-sentinel')"), \
+            "loaded equals total: no sentinel, no further fetch"
+        ctx.eval("window.__fireSentinel();")
+        ctx.eval("MR.settle();")
+        assert js(ctx, "window.__calls") == [[0, 200], [200, 200]], "nothing loads past the total"
+    finally:
+        ctx.close()
+
+
+def test_a_token_run_split_across_two_pages_renders_as_one_row() -> None:
+    """The rows are rebuilt from ALL loaded lines after each page, because a
+    token run can span the boundary: before the second page the reply row
+    holds the first page's part of the run, after it the one row holds the
+    whole run."""
+    lines = [rec(1, "user_input", {"text": "kick off"})]
+    for i in range(2, 202):  # a 200-record reply run: seq 2..201
+        lines.append(rec(i, "assistant_token", {"text": "t" + str(i) + " "}))
+    lines.append(rec(202, "done", {"stop_reason": "end_turn"}))
+    ctx = _paged_ctx(lines)
+    try:
+        replies = js(ctx, "MR.findAll('nv-auditdoc-row-reply')")
+        assert len(replies) == 1
+        body = js(ctx, "MR.find('nv-auditdoc-row-reply').children")  # memoed row: the body via the list
+        first = js(ctx, "(function () { var r = NV_auditRowsFromLog(window.__log.slice(0, 200)); "
+                        "var row = r.filter(function (x) { return x.type === 'reply'; })[0]; "
+                        "return row ? row.body.length : -1; })()")
+        assert first > 0
+        ctx.eval("window.__fireSentinel();")
+        ctx.eval("MR.settle();")
+        replies = js(ctx, "MR.findAll('nv-auditdoc-row-reply')")
+        assert len(replies) == 1, "the run across the boundary is still ONE row"
+        whole = js(ctx, "(function () { var r = NV_auditRowsFromLog(window.__log); "
+                       "var row = r.filter(function (x) { return x.type === 'reply'; })[0]; "
+                       "return row ? row.body : ''; })()")
+        assert whole == "".join("t" + str(i) + " " for i in range(2, 202)), \
+            "the one row holds the whole run, every token"
+    finally:
+        ctx.close()
+
+
+def test_a_search_with_pages_left_fetches_the_rest() -> None:
+    """Search stays complete: while the box has text and pages remain, the
+    doc keeps fetching until all are in, showing 'searching the loaded N of M
+    records' until done. A page that fails mid-search holds the words; Retry
+    finishes the sweep."""
+    ctx = _paged_ctx(_n_lines(450))
+    try:
+        ctx.eval("window.__failPage = 200;")
+        _set_query(ctx, "reply 250")
+        assert js(ctx, "window.__calls") == [[0, 200], [200, 200]], \
+            "the search drove the next fetch, which failed"
+        summary = js(ctx, "MR.find('nv-auditdoc-summary').children")
+        text = " ".join(summary) if isinstance(summary, list) else str(summary)
+        assert "searching the loaded 200 of 450 records" in text, \
+            "the sweep says what it has and what is left"
+        assert js(ctx, "!!MR.find('nv-auditdoc-page-error')"), "the failed page says so inline"
+        assert len(js(ctx, "MR.findAll('nv-auditdoc-row-')")) == 200, "the loaded rows stay"
+        ctx.eval("window.__failPage = null;")
+        ctx.eval("MR.click('nv-auditdoc-page-retry');")
+        ctx.eval("MR.settle();")
+        assert [0, 200] in js(ctx, "window.__calls") and [200, 200] in js(ctx, "window.__calls")
+        assert [400, 200] in js(ctx, "window.__calls"), "the sweep continued to the last page"
+        assert len(js(ctx, "MR.findAll('nv-auditdoc-row-')")) == 450
+        summary = js(ctx, "MR.find('nv-auditdoc-summary').children")
+        text = " ".join(summary) if isinstance(summary, list) else str(summary)
+        assert "searching" not in text, "done: the words clear"
+    finally:
+        ctx.close()
+
+
+def test_a_failed_later_page_keeps_the_rows_and_retries_that_page() -> None:
+    """A later page that fails shows an inline error row with Retry for that
+    page and keeps the rows already shown; Retry re-fetches that page."""
+    ctx = _paged_ctx(_n_lines(450))
+    try:
+        ctx.eval("window.__failPage = 200;")
+        ctx.eval("window.__fireSentinel();")
+        ctx.eval("MR.settle();")
+        assert js(ctx, "window.__calls") == [[0, 200], [200, 200]]
+        assert len(js(ctx, "MR.findAll('nv-auditdoc-row-')")) == 200, "the first page's rows stay"
+        assert js(ctx, "!!MR.find('nv-auditdoc-page-error')"), "the failed page says so inline"
+        assert js(ctx, "!!MR.find('nv-auditdoc-page-retry')")
+        ctx.eval("window.__failPage = null;")
+        ctx.eval("MR.click('nv-auditdoc-page-retry');")
+        ctx.eval("MR.settle();")
+        calls = js(ctx, "window.__calls")
+        assert calls[2] == [200, 200], "Retry re-fetches the failed page, not the whole record"
+        assert len(js(ctx, "MR.findAll('nv-auditdoc-row-')")) == 400, "the retried page's rows join"
+        assert not js(ctx, "!!MR.find('nv-auditdoc-page-error')"), "the error row clears"
+        ctx.eval("window.__fireSentinel();")
+        ctx.eval("MR.settle();")
+        assert [400, 200] in js(ctx, "window.__calls"), "the sentinel still loads the last page"
+        assert len(js(ctx, "MR.findAll('nv-auditdoc-row-')")) == 450
+    finally:
+        ctx.close()
+
+
+# ---------------------------------------------------------------------------
+# The load generation and the empty page (lead read of 5758841df)
+# ---------------------------------------------------------------------------
+
+# A prelude whose pages the test settles BY HAND: a fetch answers with a
+# deferred thenable the test resolves or rejects at the moment it wants, so
+# a Refresh can land while an older page is still in flight (the race the
+# generation counter must close).
+DEFERRED_PRELUDE = r"""
+var window = globalThis;
+window.NV_useConsole = function () { return { wid: "w1" }; };
+window.primerApi = { readRefusal: function (err, fallback) { return { message: fallback }; } };
+function settle(value) {
+  return {
+    then: function (ok) {
+      var out = ok ? ok(value) : value;
+      return out && typeof out.then === "function" ? out : settle(out);
+    },
+    catch: function () { return this; },
+  };
+}
+window.__pending = [];
+window.__calls = [];
+window.SH_api = {
+  session: function (sid) { return settle({ session_id: sid, binding: { kind: "agent", agent_id: "primer" } }); },
+  rawMessages: function (sid, offset, limit) {
+    window.__calls.push([offset, limit]);
+    var entry = { offset: offset, settled: false };
+    entry.promise = {
+      then: function (ok, errCb) {
+        if (entry.settled) return entry.promise;
+        entry.ok = ok;
+        entry.errCb = errCb || null;
+        return entry.promise;
+      },
+      catch: function (cb) {
+        if (entry.settled) return entry.promise;
+        entry.errCb = cb;
+        return entry.promise;
+      },
+    };
+    entry.resolve = function (items) {
+      if (entry.settled) return;
+      entry.settled = true;
+      if (entry.ok) entry.ok({ items: items, total: window.__total, offset: entry.offset, limit: limit });
+    };
+    entry.reject = function (err) {
+      if (entry.settled) return;
+      entry.settled = true;
+      if (entry.errCb) entry.errCb(err);
+    };
+    window.__pending.push(entry);
+    return entry.promise;
+  },
+  nodeMessages: function () { throw new Error("these tests read the session's own log"); },
+};
+window.__log = null;
+window.__total = null;
+window.__fireSentinel = function () {
+  (window.__observers || []).forEach(function (o) { o.cb([{ isIntersecting: true }]); });
+};
+window.__observers = [];
+window.IntersectionObserver = function (cb, opts) {
+  var entry = { cb: cb, opts: opts };
+  window.__observers.push(entry);
+  this.observe = function () {};
+  this.disconnect = function () {
+    var i = window.__observers.indexOf(entry);
+    if (i >= 0) window.__observers.splice(i, 1);
+  };
+};
+"""
+
+
+def _deferred_ctx(n: int = 250) -> "object":
+    pytest.importorskip("py_mini_racer")
+    ctx = mini_react_context(
+        transpile(AUDIT_DOC), SHELL_TURNS.read_text(encoding="utf-8") + "\n" + DEFERRED_PRELUDE,
+    )
+    ctx.eval("window.__log = " + json.dumps(_n_lines(n)) + ";")
+    ctx.eval("window.__total = " + str(n) + ";")
+    ctx.eval("MR.mount(window.NV_AuditDoc, {sid: 's1', node: null});")
+    ctx.eval("MR.settle();")
+    return ctx
+
+
+def test_a_refresh_during_the_first_page_ignores_the_aborted_load() -> None:
+    """Refresh races the aborted load: the old run's cleanup aborts its fetch
+    and the new run starts synchronously, so the aborted fetch's rejection
+    lands AFTER the new load is under way. A generation counter makes the
+    late rejection do nothing (it must not put the NEW load in the error
+    phase); without it the shared dead flag is already false again and the
+    doc reads as broken over a load that is fine."""
+    ctx = _deferred_ctx()
+    try:
+        assert js(ctx, "window.__calls") == [[0, 200]], "the first page is in flight"
+        ctx.eval("MR.click('nv-auditdoc-refresh');")
+        ctx.eval("MR.settle();")
+        assert js(ctx, "window.__calls") == [[0, 200], [0, 200]], "the refresh started a new load"
+        # The aborted first page's rejection lands under the NEW load.
+        ctx.eval("window.__pending[0].reject(new Error('aborted'));")
+        ctx.eval("MR.settle();")
+        assert not js(ctx, "!!MR.find('nv-auditdoc-error')"), \
+            "the aborted load's rejection does not error the new load"
+        assert not js(ctx, "!!MR.find('nv-auditdoc-page-error')")
+        # The new load completes normally.
+        ctx.eval("window.__pending[1].resolve(window.__log.slice(0, 200));")
+        ctx.eval("MR.settle();")
+        assert len(js(ctx, "MR.findAll('nv-auditdoc-row-')")) == 200
+    finally:
+        ctx.close()
+
+
+def test_a_refresh_during_a_later_page_ignores_the_aborted_page() -> None:
+    """The same race on a LATER page: the aborted page's rejection must not
+    show the page's error row under the new load, and must not clear the new
+    load's in-flight bookkeeping (busyRef) out from under it."""
+    ctx = _deferred_ctx()
+    try:
+        # The first page lands, the sentinel fires, the later page is out.
+        ctx.eval("window.__pending[0].resolve(window.__log.slice(0, 200));")
+        ctx.eval("MR.settle();")
+        ctx.eval("window.__fireSentinel();")
+        ctx.eval("MR.settle();")
+        assert js(ctx, "window.__calls") == [[0, 200], [200, 200]]
+        # A Refresh starts the new load; its first page lands, and ITS later
+        # page is now in flight when the OLD page's rejection arrives.
+        ctx.eval("MR.click('nv-auditdoc-refresh');")
+        ctx.eval("MR.settle();")
+        assert js(ctx, "window.__calls") == [[0, 200], [200, 200], [0, 200]]
+        ctx.eval("window.__pending[2].resolve(window.__log.slice(0, 200));")
+        ctx.eval("MR.settle();")
+        ctx.eval("window.__fireSentinel();")
+        ctx.eval("MR.settle();")
+        assert js(ctx, "window.__calls") == [[0, 200], [200, 200], [0, 200], [200, 200]]
+        # The aborted old page's rejection lands under the NEW load's
+        # in-flight page.
+        ctx.eval("window.__pending[1].reject(new Error('aborted'));")
+        ctx.eval("MR.settle();")
+        assert not js(ctx, "!!MR.find('nv-auditdoc-page-error')"), \
+            "the aborted page shows no error row under the new load"
+        assert not js(ctx, "!!MR.find('nv-auditdoc-error')")
+        # The new in-flight page still completes: the aborted rejection did
+        # not clear the new load's bookkeeping.
+        ctx.eval("window.__pending[3].resolve(window.__log.slice(200));")
+        ctx.eval("MR.settle();")
+        assert len(js(ctx, "MR.findAll('nv-auditdoc-row-')")) == 250
+    finally:
+        ctx.close()
+
+
+def test_an_empty_page_ends_the_record_instead_of_looping() -> None:
+    """A page that answers no items while loaded < total (the log rewritten
+    between pages, or a total counting lines the page leaves out) ends the
+    record: the sentinel stops re-arming and the search sweep stops asking.
+    Without the rule the sentinel effect re-arms on the in-flight flip, the
+    observer fires at once (the sentinel is still in view) and the same
+    offset is fetched again and again."""
+    ctx = _paged_ctx(_n_lines(300))
+    try:
+        ctx.eval("window.__emptyPageAt = 200;")
+        ctx.eval("window.__fireSentinel();")
+        ctx.eval("MR.settle();")
+        calls = js(ctx, "window.__calls")
+        assert calls == [[0, 200], [200, 200]], "the empty second page was fetched once"
+        assert not js(ctx, "!!MR.find('nv-auditdoc-sentinel')"), \
+            "an empty page ends the record: no sentinel to re-arm"
+        ctx.eval("window.__fireSentinel();")
+        ctx.eval("MR.settle();")
+        assert js(ctx, "window.__calls") == [[0, 200], [200, 200]], \
+            "no third fetch: the empty page ended the record"
+        # The search sweep stops too: with a query under way and nothing left
+        # to load, the sweep asks for nothing (pre-fix it re-fired on the
+        # in-flight flip and refetched the same empty offset forever).
+        _set_query(ctx, "kick off")
+        ctx.eval("MR.settle();")
+        assert js(ctx, "window.__calls") == [[0, 200], [200, 200]], \
+            "the search sweep stops on the ended record"
+    finally:
+        ctx.close()

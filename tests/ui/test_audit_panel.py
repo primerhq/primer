@@ -3,13 +3,15 @@
 The right panel gains a tab bar (Files the default, Audit beside it); the
 choice is remembered for the browser session (sessionStorage), not the URL.
 The Audit tab lists the workspace's sessions newest first (ended included),
-sub-agent sessions nested under their parent, a name filter, click expands
-the conversations, a click opens the audit document (Task 2's
-con.openAuditDoc seam): an agent session has one conversation, a graph
-session lists Run plus one entry per agent node of the run's node_states
-(fan-out copies included). The palette entry "Audit Session" opens the
-audit doc of the active session; the session overflow menu carries its
-pointer affordance (the canvas verbs' own home). The phone's Files surface
+sub-agent sessions nested under their parent, a name filter, and ONE click
+on a session's row opens the audit document (Task 2's con.openAuditDoc
+seam): an agent session's own log, a graph session's Run (node null for
+both). A graph session's run's node threads wait behind the row's chevron,
+which expands Run plus one entry per agent node of the run's node_states
+(fan-out copies included) and opens nothing itself. The palette entry "Audit
+Session" opens the audit doc of the active session; the session overflow
+menu carries its pointer affordance (the canvas verbs' own home). The phone's
+Files surface
 gains the same tab.
 
 Until the panel ships these tests are red by construction; the plan's file
@@ -316,24 +318,25 @@ def test_sessions_newest_first_with_subagents_nested() -> None:
         ctx.close()
 
 
-def test_agent_session_expands_to_one_conversation() -> None:
+def test_agent_session_row_opens_its_audit_on_one_click() -> None:
     ctx = _list_ctx()
     try:
         ctx.eval("MR.mount(window.NV_AuditList, {});")
         ctx.eval('MR.click("nv-audit-session:s-parent");')
-        convs = js(ctx, 'MR.findAll("nv-audit-conv:s-parent:")')
-        assert [c["props"]["data-testid"] for c in convs] == ["nv-audit-conv:s-parent:log"], \
-            "an agent session has exactly one conversation"
-        texts = js(ctx, "MR.texts()")
-        assert any("Full log" in t for t in texts)
-        # Clicking the row again collapses it.
-        ctx.eval('MR.click("nv-audit-session:s-parent");')
+        assert js(ctx, "window.__opened") == [{"sid": "s-parent", "node": None}], \
+            "one click on the row opens the audit doc, node null"
+        # No expand step and no "Full log" row: the agent session has no
+        # children at all, and no chevron (the nodes toggle is a graph
+        # session's affordance).
         assert js(ctx, 'MR.findAll("nv-audit-conv:s-parent:")') == []
+        texts = js(ctx, "MR.texts()")
+        assert not any("Full log" in t for t in texts)
+        assert js(ctx, 'MR.findAll("nv-audit-run-nodes:s-parent")') == []
     finally:
         ctx.close()
 
 
-def test_graph_session_expands_to_run_and_nodes() -> None:
+def test_graph_session_row_click_opens_the_run() -> None:
     ctx = _list_ctx()
     try:
         ctx.eval("MR.mount(window.NV_AuditList, {});")
@@ -341,6 +344,22 @@ def test_graph_session_expands_to_run_and_nodes() -> None:
         ctx.eval("window.__resources['nv-audit-nodes:g-play:s-child-2'] = "
                  "{data: " + json.dumps(NODE_STATES) + ", error: null, loading: false};")
         ctx.eval('MR.click("nv-audit-session:s-child-2");')
+        assert js(ctx, "window.__opened") == [{"sid": "s-child-2", "node": None}], \
+            "the row click opens the Run itself (node null), without expanding"
+        assert js(ctx, 'MR.findAll("nv-audit-conv:s-child-2:")') == [], \
+            "the node threads wait for the chevron"
+    finally:
+        ctx.close()
+
+
+def test_the_chevron_expands_the_nodes_without_opening() -> None:
+    ctx = _list_ctx()
+    try:
+        ctx.eval("MR.mount(window.NV_AuditList, {});")
+        ctx.eval("window.__resources['nv-audit-nodes:g-play:s-child-2'] = "
+                 "{data: " + json.dumps(NODE_STATES) + ", error: null, loading: false};")
+        ctx.eval('MR.click("nv-audit-run-nodes:s-child-2");')
+        assert js(ctx, "window.__opened") == [], "the chevron opens no doc"
         convs = [c["props"]["data-testid"] for c in js(ctx, 'MR.findAll("nv-audit-conv:s-child-2:")')]
         assert convs == [
             "nv-audit-conv:s-child-2:log",        # the Run itself
@@ -350,6 +369,17 @@ def test_graph_session_expands_to_run_and_nodes() -> None:
         ], "Run first, then the agent nodes, the structural node excluded"
         texts = js(ctx, "MR.texts()")
         assert any("Run" in t for t in texts)
+        # The chevron carries the expanded state and hides again on a second
+        # click; its click never bubbles to the row (the row would open the
+        # Run).
+        chevron = js(ctx, 'MR.find("nv-audit-run-nodes:s-child-2").props["aria-expanded"]')
+        assert chevron is True
+        ctx.eval('MR.find("nv-audit-run-nodes:s-child-2").props.onClick({ '
+                 'preventDefault: function () {}, stopPropagation: function () { window.__stopped = true; } });')
+        assert js(ctx, "window.__stopped") is True, "the click does not bubble to the row"
+        ctx.eval("MR.settle();")
+        assert js(ctx, "window.__opened") == [], "and it still opened no doc"
+        assert js(ctx, 'MR.findAll("nv-audit-conv:s-child-2:")') == [], "a second click collapses"
     finally:
         ctx.close()
 
@@ -358,7 +388,7 @@ def test_graph_nodes_have_their_loading_and_error_states() -> None:
     ctx = _list_ctx()
     try:
         ctx.eval("MR.mount(window.NV_AuditList, {});")
-        ctx.eval('MR.click("nv-audit-session:s-child-2");')
+        ctx.eval('MR.click("nv-audit-run-nodes:s-child-2");')
         assert js(ctx, '!!MR.find("nv-audit-nodes-loading")'), "the run's nodes load on expand"
         # A failed read is not a pending read: set the error, then a state
         # change re-renders the tree, which reads the stub afresh (the
@@ -381,13 +411,12 @@ def test_single_click_opens_audit() -> None:
         ctx.eval("MR.mount(window.NV_AuditList, {});")
         ctx.eval("window.__resources['nv-audit-nodes:g-play:s-child-2'] = "
                  "{data: " + json.dumps(NODE_STATES) + ", error: null, loading: false};")
-        # An agent session: its one conversation, node null.
+        # An agent session: the row itself, node null.
         ctx.eval('MR.click("nv-audit-session:s-parent");')
-        ctx.eval('MR.find("nv-audit-conv:s-parent:log").props.onClick();')
-        # A graph session: the Run (node null), an agent node and a fan-out
-        # copy (their node ids).
+        # A graph session: the row opens the Run (node null); the chevron
+        # expands the nodes, and a node thread opens on its own click.
         ctx.eval('MR.click("nv-audit-session:s-child-2");')
-        ctx.eval('MR.find("nv-audit-conv:s-child-2:log").props.onClick();')
+        ctx.eval('MR.click("nv-audit-run-nodes:s-child-2");')
         ctx.eval('MR.find("nv-audit-conv:s-child-2:planner").props.onClick();')
         ctx.eval('MR.find("nv-audit-conv:s-child-2:worker[1]").props.onClick();')
         assert js(ctx, "window.__opened") == [

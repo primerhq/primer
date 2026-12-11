@@ -417,28 +417,13 @@ window.NV_auditTypeLabel = NV_auditTypeLabel;
 
 // --- the doc: the loader and the view ---------------------------------------
 
-var AUDIT_PAGE = 1000;
+// One page of the record: the first page renders at once, the next one loads
+// as the sentinel at the end of the scroll container comes into view (a
+// search keeps fetching until every page is in, so a search stays complete).
+var AUDIT_PAGE = 200;
 // A body past this many characters is collapsed (behind a Show more that
 // expands it in place); reasoning rows are always collapsed, by the table.
 var AUDIT_LONG = 400;
-
-// Every page of one conversation, by offset (the two readers answer the
-// same envelope, a node thread's with {index, message} items and
-// context_edits): resolves to {items, edits} once the last page is in.
-function NV_auditLoadAll(fetchPage) {
-  var acc = { items: [], edits: [] };
-  function page(offset) {
-    return fetchPage(offset).then(function (p) {
-      for (var i = 0; i < (p.items || []).length; i++) acc.items.push(p.items[i]);
-      if (p.context_edits && p.context_edits.length) acc.edits = p.context_edits;
-      var total = p.total != null ? p.total : acc.items.length;
-      var next = p.offset != null ? p.offset + (p.items || []).length : offset + (p.items || []).length;
-      var more = (p.items || []).length > 0 && acc.items.length < total;
-      return more ? page(next) : acc;
-    });
-  }
-  return page(0);
-}
 
 // The Message cell of a tool row: the tool's name, then its arguments and its
 // result as clearly separated blocks (monospace for the JSON and the output).
@@ -573,7 +558,16 @@ function NV_AuditDoc(props) {
   var node = props.node || null;
   var phase = React.useState("loading");
   var progress = React.useState({ loaded: 0, total: null, page: 0 });
-  var rowsState = React.useState([]);
+  // The raw lines loaded so far, every page's items appended in order (the
+  // rows are rebuilt from ALL of them after each page: a token run or a
+  // rewind span can cross a page boundary), the node thread's context edits
+  // with them, and the record's total once the first page names it.
+  var itemsState = React.useState([]);
+  var editsState = React.useState([]);
+  var totalState = React.useState(null);
+  // One page at a time: inFlight while a fetch is out, the failed page's
+  // offset + an error message when it failed (the rows already shown stay).
+  var pageState = React.useState({ inFlight: false, error: null, offset: null });
   var errorState = React.useState(null);
   var tickState = React.useState(0);
   var queryState = React.useState("");
@@ -581,14 +575,93 @@ function NV_AuditDoc(props) {
   var hitIdxState = React.useState(0);
   var phaseSet = phase[1];
   var progressSet = progress[1];
-  var rowsSet = rowsState[1];
+  var itemsSet = itemsState[1];
+  var editsSet = editsState[1];
+  var totalSet = totalState[1];
+  var pageSet = pageState[1];
   var errorSet = errorState[1];
   var tickSet = tickState[1];
   var querySet = queryState[1];
   var offSet = offState[1];
   var hitIdxSet = hitIdxState[1];
 
-  var rows = rowsState[0];
+  var items = itemsState[0];
+  var edits = editsState[0];
+  var total = totalState[0];
+  var page = pageState[0];
+  var rows = React.useMemo(
+    function () { return node ? NV_auditRowsFromThread(items, edits) : NV_auditRowsFromLog(items); },
+    [items, edits, node],
+  );
+  var loaded = items.length;
+  var pagesRemain = total != null && loaded < total;
+
+  // The seams the observer callback and the sweep effect reach between
+  // renders: the latest load function and the latest loaded count, written
+  // every render (the codebase's ref-handover pattern), the abort controller
+  // of the current load (a page fetch shares it, the unmount aborts it), the
+  // dead flag (a landed page after the unmount or a Refresh does nothing).
+  var loadMoreRef = React.useRef(null);
+  var loadedRef = React.useRef(0);
+  var ctrlRef = React.useRef(null);
+  var deadRef = React.useRef(false);
+  var busyRef = React.useRef(false);
+  var graphIdRef = React.useRef(null);
+  var scrollRef = React.useRef(null);
+  var sentinelRef = React.useRef(null);
+  // The load generation: bumped on every mount-effect run (a first open and
+  // every Refresh). Every fetch captures it; a result or a failure whose
+  // generation is not current does nothing - the aborted run's rejection
+  // landing under the new load must not error it, show a page's error row
+  // or touch the busy bookkeeping the new load owns (the shared dead flag
+  // alone cannot: the new run sets it false again synchronously).
+
+  function fetchPageAt(offset) {
+    var signal = ctrlRef.current && ctrlRef.current.signal;
+    return node
+      ? SH_api.nodeMessages(graphIdRef.current, sid, node, offset, AUDIT_PAGE, signal)
+      : SH_api.rawMessages(sid, offset, AUDIT_PAGE, signal);
+  }
+
+  function applyPage(p, replace) {
+    var added = (p && p.items) || [];
+    if (replace) itemsSet(added.slice());
+    else itemsSet(function (cur) { return cur.concat(added); });
+    if (p && p.context_edits && p.context_edits.length) editsSet(p.context_edits);
+    if (p && p.total != null) totalSet(p.total);
+  }
+
+  // One page past the first: at most one in flight (the sentinel and a search
+  // sweep can ask at the same moment), a failure lands on the page's own
+  // error row (the rows already shown stay, Retry re-fetches THIS page), and
+  // a load at or past the total does nothing.
+  function loadMore(offset) {
+    if (busyRef.current || deadRef.current) return;
+    if (total != null && loaded >= total) return;
+    var gen = genRef.current;
+    busyRef.current = true;
+    pageSet({ inFlight: true, error: null, offset: offset });
+    fetchPageAt(offset).then(function (p) {
+      // A superseded page's result does nothing, the busy bookkeeping
+      // included: the new load owns it now.
+      if (deadRef.current || genRef.current !== gen) return;
+      busyRef.current = false;
+      var added = (p && p.items) || [];
+      applyPage(p, false);
+      // A page that answers no items ends the record: the log was rewritten
+      // between pages, or the total counts lines this page leaves out; without
+      // this the sentinel (and the search sweep) re-arm and refetch the same
+      // offset forever.
+      if (!added.length && p && p.total != null) totalSet(loaded);
+      pageSet({ inFlight: false, error: null, offset: offset });
+    }, function () {
+      if (deadRef.current || genRef.current !== gen) return;
+      busyRef.current = false;
+      pageSet({ inFlight: false, error: "A page of the record could not be read.", offset: offset });
+    });
+  }
+  loadMoreRef.current = loadMore;
+  loadedRef.current = loaded;
   var off = offState[0];
   var offKey = AUDIT_TYPES.filter(function (t) { return off[t]; }).join(",");
   var types = React.useMemo(
@@ -616,18 +689,26 @@ function NV_AuditDoc(props) {
   // bounds, which compare against hits[0]/hits[last]) all see a row index.
   var activeHit = hits.length ? hits[Math.min(hitIdx, hits.length - 1)] : null;
 
+  var genRef = React.useRef(0);
+
   React.useEffect(
     function () {
-      var dead = false;
+      deadRef.current = false;
+      genRef.current = genRef.current + 1;
+      var gen = genRef.current;
       var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+      ctrlRef.current = ctrl;
       var signal = ctrl && ctrl.signal;
       phaseSet("loading");
-      rowsSet([]);
+      itemsSet([]);
+      editsSet([]);
+      totalSet(null);
+      pageSet({ inFlight: false, error: null, offset: null });
       errorSet(null);
-      progressSet({ loaded: 0, total: null, page: 0 });
       hitIdxSet(0);
+      busyRef.current = false;
       function fail(err) {
-        if (dead) return;
+        if (deadRef.current) return;
         var status = err && err.status;
         var fallback = status === 404
           ? "This session is not here."
@@ -636,38 +717,76 @@ function NV_AuditDoc(props) {
         phaseSet("error");
         errorSet({ status: status || 0, message: refusal.message });
       }
+      // The first page loads and renders at once; the rest wait for the
+      // sentinel (or, with a search under way, the sweep effect below). A
+      // Refresh or the error's Retry restarts this effect from page one.
       SH_api.session(sid, signal).then(function (sess) {
+        if (deadRef.current || genRef.current !== gen) return undefined;
         var binding = sess && sess.binding;
         var graphId = binding && binding.kind === "graph" ? binding.graph_id : null;
         if (node && !graphId) {
           phaseSet("error");
           errorSet({ status: 0, message: "This session is not bound to a graph, so it has no node threads to read." });
-          return;
+          return undefined;
         }
-        return NV_auditLoadAll(function (offset) {
-          var p = node
-            ? SH_api.nodeMessages(graphId, sid, node, offset, AUDIT_PAGE, signal)
-            : SH_api.rawMessages(sid, offset, AUDIT_PAGE, signal);
-          return p.then(function (data) {
-            progressSet({
-              loaded: (data.items || []).length,
-              total: data.total != null ? data.total : null,
-              page: Math.floor(offset / AUDIT_PAGE) + 1,
-            });
-            return data;
-          });
-        }).then(function (acc) {
-          if (dead) return;
-          rowsSet(node ? NV_auditRowsFromThread(acc.items, acc.edits) : NV_auditRowsFromLog(acc.items));
-          phaseSet("ready");
+        graphIdRef.current = graphId;
+        return fetchPageAt(0);
+      }).then(function (p) {
+        if (deadRef.current || genRef.current !== gen || !p) return;
+        applyPage(p, true);
+        // An empty first page ends the record the same way a later empty page
+        // does: without this the sentinel re-arms and refetches offset 0.
+        if (!(p.items || []).length && p.total != null) totalSet(0);
+        progressSet({
+          loaded: (p.items || []).length,
+          total: p.total != null ? p.total : null,
+          page: 1,
         });
-      }).catch(fail);
+        phaseSet("ready");
+      }).catch(function (err) {
+        if (deadRef.current || genRef.current !== gen) return;
+        fail(err);
+      });
       return function () {
-        dead = true;
+        deadRef.current = true;
         if (ctrl) ctrl.abort();
       };
     },
     [sid, node, tickState[0]],
+  );
+
+  // A search stays complete: while the box has text and pages remain, keep
+  // fetching until every page is in (the sweep re-fires as the loaded count
+  // grows), and the summary says what it has and what is left meanwhile.
+  React.useEffect(
+    function () {
+      if (phase[0] !== "ready" || !queryState[0] || !pagesRemain) return;
+      if (page.inFlight || page.error) return;
+      loadMore(loaded);
+    },
+    [phase[0], queryState[0], pagesRemain, loaded, page.inFlight, page.error],
+  );
+
+  // The next page loads when the sentinel at the end of the scroll container
+  // comes into view: one IntersectionObserver over the sentinel, the scroll
+  // div its root. The stubbed-observer tests fire the callback by hand (the
+  // harness has no DOM, so the refs hand the observer null elements).
+  React.useEffect(
+    function () {
+      if (phase[0] !== "ready" || !pagesRemain || page.error || page.inFlight) return undefined;
+      if (typeof window.IntersectionObserver !== "function") return undefined;
+      var io = new window.IntersectionObserver(function (entries) {
+        for (var i = 0; i < entries.length; i++) {
+          if (entries[i] && entries[i].isIntersecting) {
+            loadMoreRef.current(loadedRef.current);
+            return;
+          }
+        }
+      }, { root: scrollRef.current, rootMargin: "300px" });
+      io.observe(sentinelRef.current);
+      return function () { io.disconnect(); };
+    },
+    [phase[0], pagesRemain, loaded, page.error, page.inFlight],
   );
 
   function onSearch(e) {
@@ -747,8 +866,32 @@ function NV_AuditDoc(props) {
   } else {
     body = (
       <div className="nv-auditdoc-body-wrap">
-        <div className="nv-auditdoc-summary">{visible.length} of {rows.length} rows</div>
-        <NV_AuditDocList rows={visible} activeHit={activeHit} />
+        <div className="nv-auditdoc-summary" data-testid="nv-auditdoc-summary">
+          {queryState[0] && pagesRemain
+            ? "searching the loaded " + loaded + " of " + total + " records"
+            : visible.length + " of " + rows.length + " rows"
+              + (pagesRemain ? " \u00b7 " + loaded + " of " + total + " records loaded" : "")}
+        </div>
+        {/* The scroll container: a div wrapping the table (a table box ignores
+            overflow), the sticky header sticking inside it, the sentinel at
+            its end loading the next page as it comes into view. */}
+        <div className="nv-auditdoc-scroll" data-testid="nv-auditdoc-scroll" ref={scrollRef}>
+          <NV_AuditDocList rows={visible} activeHit={activeHit} />
+          {page.inFlight ? (
+            <div className="nv-auditdoc-more" data-testid="nv-auditdoc-loading-more">Loading more...</div>
+          ) : null}
+          {page.error ? (
+            <div className="nv-auditdoc-page-error" data-testid="nv-auditdoc-page-error" role="alert">
+              <span>{page.error}</span>
+              <button type="button" className="nv-btn-secondary" data-testid="nv-auditdoc-page-retry"
+                onClick={function () { loadMore(page.offset); }}>Retry</button>
+            </div>
+          ) : null}
+          {pagesRemain && !page.error ? (
+            <div className="nv-auditdoc-sentinel" data-testid="nv-auditdoc-sentinel"
+              ref={sentinelRef} aria-hidden="true"></div>
+          ) : null}
+        </div>
       </div>
     );
   }
