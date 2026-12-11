@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from collections.abc import Iterable
 
 from sentence_transformers import CrossEncoder as STCrossEncoder
@@ -82,12 +83,22 @@ def _predict_sync(
     handles both cases via numpy's protocol, falling back to ``list()``
     for plain lists.
     """
-    raw = model.predict(
-        pairs,
-        batch_size=batch_size,
-        convert_to_numpy=True,
-        show_progress_bar=False,
-    )
+    # torch (and its MPS backend) is not thread-safe: asyncio.to_thread can
+    # run two predicts of the SAME model on two threads at once and SIGSEGV
+    # the MPS kernels. _load creates this lock on the model at load time;
+    # taking it HERE - inside the worker thread, never across an await - makes
+    # concurrent scoring queue instead of overlapping.
+    lock = getattr(model, "_primer_predict_lock", None)
+    if lock is None:  # defensive: a model that bypassed _load
+        lock = threading.Lock()
+        model._primer_predict_lock = lock
+    with lock:
+        raw = model.predict(
+            pairs,
+            batch_size=batch_size,
+            convert_to_numpy=True,
+            show_progress_bar=False,
+        )
     return raw.tolist() if hasattr(raw, "tolist") else list(raw)
 
 
@@ -172,6 +183,9 @@ class HuggingFaceCrossEncoder(CrossEncoder):
                 )
             except Exception as exc:  # noqa: BLE001
                 raise _classify_hf_exception(exc) from exc
+            # Serialize predict per loaded model (see _predict_sync): the lock
+            # lives on the model, created once at load time.
+            model._primer_predict_lock = threading.Lock()
             self._models[name] = model
             return model
         finally:

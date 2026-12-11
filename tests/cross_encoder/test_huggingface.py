@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
+import time
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -269,3 +271,74 @@ class TestSharedLoad:
         with patch("primer.cross_encoder.huggingface.STCrossEncoder", return_value=fake_model) as mock_st:
             await adapter.score(model="m1", query="q", documents=["a"])
         assert mock_st.call_args.kwargs["token"] == "hf_abc"
+
+
+class _ConcurrentPredictDetector:
+    """Fake CrossEncoder that detects concurrent predict entry.
+
+    predict records entry and exit and fails if it is re-entered while already
+    running - the MPS crash signature (two threads inside predict on one model
+    at once). It sleeps briefly inside predict so a second concurrent predict
+    has a real window to slip into.
+    """
+
+    def __init__(self) -> None:
+        self._guard = threading.Lock()
+        self._in_predict = 0
+        self.entries = 0
+        self.max_concurrent = 0
+        self.overlap = False
+
+    def predict(self, pairs, **kwargs):
+        with self._guard:
+            self._in_predict += 1
+            self.entries += 1
+            self.max_concurrent = max(self.max_concurrent, self._in_predict)
+            concurrent = self._in_predict
+        if concurrent > 1:
+            self.overlap = True
+            with self._guard:
+                self._in_predict -= 1
+            raise RuntimeError(
+                "predict re-entered while already running: concurrent scoring "
+                "is not serialized on one model"
+            )
+        try:
+            time.sleep(0.02)
+            return [0.5] * len(pairs)
+        finally:
+            with self._guard:
+                self._in_predict -= 1
+
+
+async def test_concurrent_scores_serialize_predict_on_one_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Concurrent score() calls on the same model must not run predict at the
+    same time: torch's MPS backend is not thread-safe and two predicts on one
+    model SIGSEGV it (the owner's boot crash). The adapter serializes predict
+    per loaded model, so the calls queue; every call still returns its scores.
+    """
+    provider = _make_provider(models=["m1"], max_concurrency=8)
+    adapter = HuggingFaceCrossEncoder(provider)
+    model = _ConcurrentPredictDetector()
+    monkeypatch.setattr(
+        "primer.cross_encoder.huggingface.STCrossEncoder",
+        MagicMock(return_value=model),
+    )
+
+    async def one(i: int):
+        return await adapter.score(model="m1", query="q", documents=[f"doc{i}"])
+
+    results = await asyncio.gather(
+        *(one(i) for i in range(6)), return_exceptions=True
+    )
+
+    assert model.max_concurrent == 1, (
+        f"predict ran concurrently on one model: max_concurrent="
+        f"{model.max_concurrent}, overlap={model.overlap}"
+    )
+    assert not model.overlap
+    assert not any(isinstance(r, BaseException) for r in results), results
+    assert len(results) == 6
+    assert model.entries == 6

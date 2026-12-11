@@ -768,3 +768,74 @@ class TestPackageReexport:
         import primer.embedder as e
 
         assert "OpenAIEmbedder" in e.__all__
+
+
+class _ConcurrentEncodeDetector:
+    """Fake SentenceTransformer that detects concurrent encode entry.
+
+    encode records entry and exit and fails if it is re-entered while already
+    running - the MPS crash signature (two threads inside encode on one model
+    at once). It sleeps briefly inside encode so a second concurrent encode
+    has a real window to slip into.
+    """
+
+    def __init__(self) -> None:
+        self._guard = threading.Lock()
+        self._in_encode = 0
+        self.entries = 0
+        self.max_concurrent = 0
+        self.overlap = False
+
+    def encode(self, sentences, **kwargs):
+        with self._guard:
+            self._in_encode += 1
+            self.entries += 1
+            self.max_concurrent = max(self.max_concurrent, self._in_encode)
+            concurrent = self._in_encode
+        if concurrent > 1:
+            self.overlap = True
+            with self._guard:
+                self._in_encode -= 1
+            raise RuntimeError(
+                "encode re-entered while already running: concurrent embeds "
+                "are not serialized on one model"
+            )
+        try:
+            time.sleep(0.02)
+            return np.array([[0.1, 0.2, 0.3]] * len(sentences))
+        finally:
+            with self._guard:
+                self._in_encode -= 1
+
+
+async def test_concurrent_embeds_serialize_encode_on_one_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Concurrent embed calls on the same model must not run encode at the
+    same time: torch's MPS backend is not thread-safe and two encodes on one
+    model SIGSEGV it (the owner's boot crash). The adapter serializes encode
+    per loaded model, so the embeds queue; every call still returns its result.
+    """
+    provider = _make_provider(models=["m1"], max_concurrency=8)
+    embedder = HuggingFaceEmbedder(provider)
+    model = _ConcurrentEncodeDetector()
+    monkeypatch.setattr(
+        "primer.embedder.huggingface.SentenceTransformer",
+        MagicMock(return_value=model),
+    )
+
+    async def one(i: int):
+        return await embedder.embed(model="m1", inputs=[TextPart(text=f"t{i}")])
+
+    results = await asyncio.gather(
+        *(one(i) for i in range(6)), return_exceptions=True
+    )
+
+    assert model.max_concurrent == 1, (
+        f"encode ran concurrently on one model: max_concurrent="
+        f"{model.max_concurrent}, overlap={model.overlap}"
+    )
+    assert not model.overlap
+    assert not any(isinstance(r, BaseException) for r in results), results
+    assert len(results) == 6
+    assert model.entries == 6
