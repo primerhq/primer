@@ -119,7 +119,9 @@ async def test_a_checkpoint_without_entry_deadlines_reparks_for_exactly_the_cap(
 @pytest.mark.asyncio
 async def test_a_graph_sleep_parks_until_its_own_timeout() -> None:
     """The probe's park half: the node's 30 s reaches the outer yield and the park."""
-    inner = await _sleep_handler({"seconds": 30}, ctx=ToolContext(tool_call_id="tc-s", session_id=SID, workspace_id=None))
+    # mode "wake" (Task 2): the detached sleep is the one that parks on the
+    # node-scoped timer key; the default hold waits inside the call.
+    inner = await _sleep_handler({"seconds": 30, "mode": "wake"}, ctx=ToolContext(tool_call_id="tc-s", session_id=SID, workspace_id=None))
     assert inner.timeout == 30
     before = datetime.now(UTC)
 

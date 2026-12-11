@@ -320,6 +320,7 @@ class EventDispatcher(_BackgroundTask):
         batch: int = 200,
         max_failures: int = 5,
         clock: Any = time.monotonic,
+        wait_deps: Any = None,
     ) -> None:
         super().__init__(name="event-dispatcher")
         self._clock = clock
@@ -343,6 +344,8 @@ class EventDispatcher(_BackgroundTask):
         self._fail_counts: dict[tuple[str, int], int] = {}
         # Cursors moved during the current tick, written once at its end (subscription id -> event id).
         self._pending_cursors: dict[str, int] = {}
+        # The stored waits this dispatcher's sinks fire (non-blocking waits, Task 3).
+        self._wait_deps = wait_deps
 
     # -- loop -------------------------------------------------------------
 
@@ -598,6 +601,17 @@ class EventDispatcher(_BackgroundTask):
             session_storage=self._sp.get_storage(WorkspaceSession),
             engine=self._claim_engine,
         )
+        if self._wait_deps is not None:
+            # The same wake fires the WAITING waits on the key (non-blocking
+            # waits, Task 3); a failure counts as the sink's and the cursor
+            # is held, so the replay fires them.
+            from primer.session.waits import fire_waits_for_key
+
+            await fire_waits_for_key(
+                self._wait_deps,
+                event_key=event_key,
+                payload=(event.payload or {}).get("wake_payload") or {},
+            )
         return True
 
     async def _deliver_converge(self, event: Event) -> bool:
@@ -618,6 +632,27 @@ class EventDispatcher(_BackgroundTask):
     async def _deliver_session_wake(
         self, sub: EventSubscription, sink: SessionWakeSink, event: Event,
     ) -> bool:
+        if self._wait_deps is not None:
+            # A wait this subscription's key waits on fires BEFORE the park
+            # state decides the event is over: the sink's session detached
+            # its yield, so it has a wait instead of a park, and the park
+            # checks would call the event gone (or a failure) and collect
+            # the one-shot with no delivery (non-blocking waits, Task 3).
+            from primer.session.waits import fire_waits_for_key
+
+            envelope = with_wake_entry(
+                with_wake_park(
+                    without_input(redact_event(event)).model_dump(mode="json"), None,
+                ),
+                sub.id,
+            )
+            fired = await fire_waits_for_key(
+                self._wait_deps, event_key=sink.event_key, payload=envelope,
+            )
+            if fired:
+                if sink.one_shot:
+                    await self._complete_one_shot(sub)
+                return True
         park, parked_at, row = await self._park_state(sink, sub.id)
         if park == "gone":
             # The session ended or vanished: the wait can never be

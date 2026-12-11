@@ -16,6 +16,7 @@ resumes the session and advances the turn.
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 
 import httpx
@@ -26,6 +27,31 @@ from tests._support.runs import (
     make_scripted_agent,
     start_agent_session,
 )
+
+
+def _wait_shape(items: list[dict]) -> dict | None:
+    """The detached wait shape from a transcript's ``tool_result`` records (a
+    converted tool answers at once; the result is the record's JSON ``output``)."""
+    for item in items:
+        if item.get("kind") != "tool_result":
+            continue
+        output = (item.get("payload") or {}).get("output")
+        if not isinstance(output, str):
+            continue
+        try:
+            parsed = json.loads(output)
+        except (TypeError, ValueError):
+            continue
+        if isinstance(parsed, dict) and parsed.get("waiting") is True:
+            return parsed
+    return None
+
+
+async def _messages(client: httpx.AsyncClient, session_id: str) -> list[dict]:
+    r = await client.get(f"/v1/sessions/{session_id}/messages", params={"limit": 500})
+    if r.status_code != 200:
+        return []
+    return r.json().get("items", [])
 
 
 async def drive_park_on_tool(
@@ -74,16 +100,21 @@ async def drive_park_on_tool(
             last = r.json()
             if last.get("parked_status") == "parked":
                 return sid, scenario, last
-            if last.get("status") in ("ended",) or last.get("session_state") == "parked":
-                # The latter is the post-01a0518a shape: the turn
-                # finished cleanly without ever parking on the tool.
+            if last.get("session_state") == "parked":
+                # A converted kind detached: its wait shape lands in the
+                # transcript a beat after the row settles, so keep polling for
+                # it instead of raising on the first empty read.
+                shape = _wait_shape(await _messages(client, sid))
+                if shape is not None:
+                    return sid, scenario, shape
+            elif last.get("status") in ("ended",):
                 raise AssertionError(
-                    f"session {sid} finished before parking on {tool!r}: "
+                    f"session {sid} ended before parking on {tool!r}: "
                     f"reason={last.get('ended_reason')!r} body={last!r}"
                 )
         await asyncio.sleep(interval_s)
     raise AssertionError(
-        f"session {sid} never parked on {tool!r} within "
+        f"session {sid} never settled on {tool!r} within "
         f"{park_timeout_s}s; last_body={last!r}"
     )
 

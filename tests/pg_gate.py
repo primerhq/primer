@@ -60,6 +60,8 @@ LANE_FILES = (
     "tests/bus/test_postgres_listen_setup_live.py",
     "tests/worker/test_cancel_reconcile_live.py",
     "tests/session/test_park_flip_writes_leaves_live.py",
+    "tests/session/test_session_waits.py",
+    "tests/session/test_wait_routing.py",
     "tests/events/test_stable_head_live.py",
     "tests/knowledge/test_tree_midwalk_conflict.py",
 )

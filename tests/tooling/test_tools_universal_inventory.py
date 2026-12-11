@@ -46,11 +46,15 @@ def test_baseline_pins_the_complete_reviewed_operation_universe(
     # and the egress policy routes (GET /v1/egress_policy, PUT
     # /v1/egress_policy): two operations, one path, two generated egress route
     # tools and two curated system tools (egress allowlist setting, Task 1).
-    assert path_count == inventory.EXPECTED_PATH_COUNT == 267
-    assert len(operations) == len(rows) == inventory.EXPECTED_OPERATION_COUNT == 394
-    assert len({row["operation_id"] for row in rows}) == 394
-    assert len({inventory._identity(row) for row in rows}) == 394
-    assert len(tools) == len({tool.scoped_id for tool in tools}) == 473
+    # 396/269/477 after the waits routes (GET /v1/sessions/{session_id}/waits,
+    # POST /v1/sessions/{session_id}/waits/{wait_id}/cancel): two operations,
+    # two paths, two generated waits route tools and two curated system tools
+    # (non-blocking waits, Task 5).
+    assert path_count == inventory.EXPECTED_PATH_COUNT == 269
+    assert len(operations) == len(rows) == inventory.EXPECTED_OPERATION_COUNT == 396
+    assert len({row["operation_id"] for row in rows}) == 396
+    assert len({inventory._identity(row) for row in rows}) == 396
+    assert len(tools) == len({tool.scoped_id for tool in tools}) == 477
     assert {row["state"] for row in rows} == {"curated", "generated", "skip"}
     assert manifest["base_commit"] == inventory.BASE_COMMIT
 
@@ -70,8 +74,10 @@ def test_generated_and_skip_sets_are_exactly_reviewed(current_inventory) -> None
     # generated self_repair route tools left the catalogue), 236 after the
     # graph node thread read (session audit view, Task 1), 238 after the
     # egress policy routes (two generated egress route tools; the two
+    # curated system tools are not generated, so they are not counted here),
+    # 240 after the waits routes (two generated waits route tools; the two
     # curated system tools are not generated, so they are not counted here).
-    assert len(generated) == 238
+    assert len(generated) == 240
     # 18: 19 after the per-secret references read became a console-only skip
     # (secret references, Task 5).
     assert len(skips) == 19
@@ -155,7 +161,7 @@ def test_full_app_generated_build_is_stable_across_runtime_modes(current_invento
     api_app = create_app(AppConfig(runtime_mode=RuntimeMode.API))
     second_ids = set(api_app.state.generated_route_toolsets.providers)
     assert first_ids == second_ids
-    assert len(api_app.state.generated_route_toolsets.operations) == 238
+    assert len(api_app.state.generated_route_toolsets.operations) == 240
     assert all(
         operation.metadata.scoped_id is not None
         or (

@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 
 from pydantic_core import to_jsonable_python
@@ -415,6 +415,202 @@ class TimeoutSweeper(_BackgroundTask):
                 sess.id, " and no ".join(missing),
             )
         self._reported_unwakeable = current
+
+
+#: A fired row whose delivery may still be in flight (or slower than one
+#: poll) is not a failed delivery: the sweeper retries a fired/timed-out
+#: wait only once its fire is older than this.
+WAIT_RETRY_GRACE_SECONDS = 5.0
+
+
+class WaitSweeper(_BackgroundTask):
+    """Expires and retries waits (non-blocking waits, Task 3).
+
+    Each tick fires the due waiting waits: a key with the ``timer:`` prefix
+    fires with an empty payload (the timer scheduler wakes a timer park the
+    same way), every other due wait times out (``YieldTimeout`` through the
+    wait's own resume hook). Then it retries a ``fired``/``timed_out`` wait
+    whose delivery did not land (``delivered`` False), once the fire is past
+    the retry grace: a delivery still in flight (or slower than a poll) is
+    not a failed one, and the next sweep must not double it. The fired row
+    is the record (at-least-once, the way the report-back retry owns its
+    row). A session that is gone ends its wait ``cancelled`` with a note -
+    the retry would otherwise loop on the missing row forever; any other
+    session gets its delivery retried with the result the fire stored on the
+    row (the hook is re-run, with the stored payload, for a row that lost
+    the result write, and with None for a row fired before the payload was
+    stored).
+    """
+
+    role = "wait_sweeper"
+
+    def __init__(
+        self,
+        *,
+        wait_deps: Any,
+        poll_seconds: float = 1.0,
+        retry_grace_seconds: float = WAIT_RETRY_GRACE_SECONDS,
+    ) -> None:
+        super().__init__(name="wait-sweeper")
+        self._deps = wait_deps
+        self._poll = poll_seconds
+        self._retry_grace = retry_grace_seconds
+
+    async def _run(self) -> None:
+        while not self._stopping:
+            try:
+                await self._tick()
+            except Exception as exc:  # noqa: BLE001
+                logger.exception("wait-sweeper: tick failed: %s", exc)
+            try:
+                await asyncio.sleep(self._poll)
+            except asyncio.CancelledError:
+                break
+
+    async def _tick(self) -> None:
+        """One iteration: fire the due waiting waits, retry the undelivered."""
+        from primer.model.session_wait import SessionWait
+        from primer.session.waits import fire_wait
+
+        waits_storage = self._deps.storage_provider.get_storage(SessionWait)
+        # The storage layer holds datetimes as ISO text both backends
+        # compare lexicographically, so the deadline bound is the module's
+        # whole-second text (a datetime value would bind a different form).
+        now = datetime.now(timezone.utc)
+        due = Predicate(
+            left=Predicate(
+                left=FieldRef(name="state"), op=Op.EQ, right=Value(value="waiting"),
+            ),
+            op=Op.AND,
+            right=Predicate(
+                left=FieldRef(name="deadline"), op=Op.LE, right=Value(value=_parked_until_bound(now)),
+            ),
+        )
+        # The matches are collected first (a firing moves a row out of the
+        # waiting filter, so offsetting over it while firing inside the loop
+        # skips rows), then fired.
+        matched: list[Any] = []
+        offset = 0
+        while True:
+            page = await waits_storage.find(
+                due, OffsetPage(offset=offset, length=200),
+                order_by=[OrderBy(field="deadline", direction="asc")],
+            )
+            matched.extend(page.items)
+            if len(page.items) < 200:
+                break
+            offset += 200
+        for wait in matched:
+            timed_out = not any(key.startswith("timer:") for key in wait.event_keys)
+            await fire_wait(self._deps, wait, None if timed_out else {}, timed_out=timed_out)
+        await self._retry_undelivered()
+
+    async def _retry_undelivered(self) -> None:
+        """Retry a fired/timed-out wait whose delivery did not land."""
+        from primer.model.session_wait import SessionWait
+        from primer.model.workspace_session import WorkspaceSession
+        from primer.model.yield_ import YieldTimeout
+        from primer.session.waits import deliver_wait
+        from primer.worker.yield_resume_registry import ResumeContext, get_resume_hook
+
+        waits_storage = self._deps.storage_provider.get_storage(SessionWait)
+        # The grace bound keeps a fresh fire out of the page (the text compare
+        # is up to a second early; the exact judgement is the per-row check
+        # below, the house pattern for the sweeps' bounds).
+        now = datetime.now(timezone.utc)
+        grace_bound = _parked_until_bound(now - timedelta(seconds=self._retry_grace))
+        undelivered = Predicate(
+            left=Predicate(
+                left=FieldRef(name="state"), op=Op.IN,
+                right=Value(value=["fired", "timed_out"]),
+            ),
+            op=Op.AND,
+            right=Predicate(
+                left=Predicate(
+                    left=FieldRef(name="delivered"), op=Op.EQ, right=Value(value=False),
+                ),
+                op=Op.AND,
+                right=Predicate(
+                    left=FieldRef(name="fired_at"), op=Op.LE, right=Value(value=grace_bound),
+                ),
+            ),
+        )
+        # Collected first: a landed retry patches delivered True, which
+        # moves the row out of the filter.
+        matched: list[Any] = []
+        offset = 0
+        while True:
+            page = await waits_storage.find(
+                undelivered, OffsetPage(offset=offset, length=200),
+                order_by=[OrderBy(field="fired_at", direction="asc")],
+            )
+            matched.extend(page.items)
+            if len(page.items) < 200:
+                break
+            offset += 200
+        sessions = self._deps.storage_provider.get_storage(WorkspaceSession)
+        for wait in matched:
+            if wait.fired_at is None or (now - wait.fired_at) < timedelta(seconds=self._retry_grace):
+                continue  # still inside the grace: the delivery is not failed yet
+            row = await sessions.get(wait.session_id)
+            if row is None:
+                # The session is gone: end the wait with the note rather
+                # than retrying a missing row forever (its delivery can
+                # only refuse or fail).
+                await waits_storage.patch_if(
+                    wait.id,
+                    set_paths={("state",): "cancelled", ("end_note",): "the session is gone"},
+                    where={"state": ["fired", "timed_out"]},
+                )
+                logger.info(
+                    "wait-sweeper: wait %s of the gone session %s ends cancelled",
+                    wait.id, wait.session_id,
+                )
+                continue
+            timed_out = wait.state == "timed_out"
+            # The stored result is the record: the retry delivers it and never
+            # re-runs the hook. A row that fired but lost the result write
+            # (a crash between the flip and the result write) re-runs the hook
+            # with the payload the flip stored - never payload=None; a row
+            # fired before the payload was stored (the deploy's pre-payload
+            # rows) re-runs with None until they die out (shortcut: drop the
+            # None leg when none remain).
+            if wait.result is not None:
+                await deliver_wait(self._deps, wait, wait.result, timed_out=timed_out)
+                continue
+            payload: Any = None
+            if timed_out and wait.fired_at is not None:
+                # The timeout's own payload, recomputed from the row:
+                # fire_wait computed the same value at fire time.
+                payload = YieldTimeout(
+                    elapsed_seconds=max(
+                        0.0, (wait.fired_at - wait.created_at).total_seconds(),
+                    ),
+                )
+            elif wait.payload is not None:
+                payload = wait.payload
+            try:
+                hook = get_resume_hook(wait.tool_name)
+                hook_result = hook(
+                    wait.resume_metadata,
+                    payload,
+                    ResumeContext(
+                        tool_name=wait.tool_name,
+                        tool_call_id=wait.tool_call_id,
+                        session_id=wait.session_id,
+                        resolve_provider=self._deps.resolve_provider,
+                    ),
+                )
+                if asyncio.iscoroutine(hook_result):
+                    hook_result = await hook_result
+                result: Any = hook_result.output
+            except Exception:  # noqa: BLE001 - the retry owns a hook failure too: an error result, not a lost delivery
+                logger.exception(
+                    "wait-sweeper: the resume hook of %r on wait %s raised",
+                    wait.tool_name, wait.id,
+                )
+                result = f"the wait's resume hook failed: {wait.tool_name}"
+            await deliver_wait(self._deps, wait, result, timed_out=timed_out)
 
 
 #: A session's first turn is claimed moments after the row is created. One that is still at

@@ -181,4 +181,4 @@ def test_is_registered_as_version_44():
 
     assert MIGRATIONS[43].version == 44
     assert isinstance(MIGRATIONS[43], M044PrimerPromptRewrite)
-    assert LATEST_VERSION == 46
+    assert LATEST_VERSION == 47

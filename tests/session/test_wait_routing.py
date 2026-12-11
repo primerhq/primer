@@ -1,0 +1,710 @@
+"""The wake routes fire waits, and a sweeper expires and retries them.
+
+Task 3 of the non-blocking-waits plan. Every route that wakes a park today
+also fires the matching waiting ``SessionWait`` rows: the bus listener and
+the event log's flip sink (by key), the session-wake sink of
+``wait_for_event`` (before the park-state checks would call the event
+over), the timers and the timeouts (the ``WaitSweeper``), the
+``parked_session`` trigger subscriber (by the subscription id in the
+wait's resume metadata), the deterministic wake-on-write (the paths of
+``watch:`` waits) and the MCP task bridge (the tasks of ``mcp_task:``
+waits). A wait fires once; a delivery that lands (woken or queued) is
+recorded; a session that is gone ends its undelivered waits ``cancelled``
+with a note; deleting or cancelling a session drops its waits.
+
+The storage is parametrized over SQLite and Postgres (the one test
+database, through ``tests/pg_gate.py``); the wake side is the suite's
+fakes, so a delivery is observable in the fake workspace's recorded
+instructions.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import pytest
+import pytest_asyncio
+
+from primer.bus.in_memory import InMemoryEventBus
+from primer.bus.listener import YieldEventListener
+from primer.bus.mcp_tasks import McpTaskBridge
+from primer.bus.scheduler_tasks import WaitSweeper
+from primer.bus.watch_notify import wake_watch_files_on_write
+from primer.events.dispatcher import EventDispatcher
+from primer.model.chat import ToolCallResult
+from primer.model.event import EventFilter, EventSubscription, SessionWakeSink
+from primer.model.principal import PrincipalRef
+from primer.model.provider import SqliteConfig
+from primer.model.session_wait import SessionWait
+from primer.model.storage import FieldRef, OffsetPage, Op, Predicate, Value
+from primer.model.trigger import ParkedSessionSubConfig, Subscription
+from primer.model.workspace_session import (
+    PendingSessionMessage,
+    SessionStatus,
+    WorkspaceSession,
+)
+from primer.model.yield_ import Yielded
+from primer.scheduler.in_memory import InMemoryScheduler
+from primer.session.purge import delete_session_rows
+from primer.session.waits import (
+    WaitDeps,
+    create_wait,
+    drop_session_waits,
+    fire_wait,
+    fire_waits_for_key,
+    list_waits,
+)
+from primer.storage.postgres import PostgresStorageProvider
+from primer.storage.sqlite import SqliteStorageProvider
+from primer.toolset.mcp import MCP_TASK_PARK_NAME
+from primer.trigger.subscribers import DispatchDeps
+from primer.trigger.subscribers.parked_session import ParkedSessionDispatcher
+from primer.worker.yield_resume_registry import register_resume_hook
+from tests.pg_gate import postgres_marks, require_postgres_url
+from tests.session._peer_fakes import (
+    FakeBus,
+    FakeEngine,
+    FakeRegistry,
+    FakeScheduler,
+    World,
+    seed_session,
+)
+from tests.toolset.test_mcp_tasks import (
+    _FakeSession,
+    _FakeStdioProvider,
+    _MockProviderRegistry,
+)
+
+TOOL = "test_wait_route_tool"
+HOOK_RESULT = '{"ok": 1}'
+_SEEN_PAYLOADS: list[Any] = []
+
+
+def _route_hook(resume_metadata: dict, payload: Any, context: Any) -> ToolCallResult:
+    """The resume hook the routing tests use: it records the payload the
+    route handed it and answers the tool's own result."""
+    _SEEN_PAYLOADS.append(payload)
+    return ToolCallResult(output=HOOK_RESULT)
+
+
+register_resume_hook(TOOL, _route_hook)
+
+# A hook whose output carries the payload it was given: a delivery that
+# re-ran it with payload None would be visible in the message text.
+ORIG_TOOL = "test_wait_orig_tool"
+
+
+def _orig_hook(resume_metadata: dict, payload: Any, context: Any) -> ToolCallResult:
+    return ToolCallResult(output=f"orig:{payload}")
+
+
+register_resume_hook(ORIG_TOOL, _orig_hook)
+
+# A hook with a run counter: two racing fires of one wait must run it
+# exactly once (the conditional write is the single-winner gate).
+CONC_TOOL = "test_wait_conc_tool"
+CONC_RUNS: list[Any] = []
+
+
+def _conc_hook(resume_metadata: dict, payload: Any, context: Any) -> ToolCallResult:
+    CONC_RUNS.append(payload)
+    return ToolCallResult(output="conc")
+
+
+register_resume_hook(CONC_TOOL, _conc_hook)
+
+
+# The Postgres parameter runs against the one shared test database, and the
+# sweeper scans every row of it: two xdist workers ticking at once would race
+# each other's fires and deliveries (a fresh fire is retried, a due wait
+# stolen). Hold this lock for the test's duration - the e2e suite's
+# heavy-test lock, the same shape - so the workers take turns.
+_PG_LOCK_PATH = "/tmp/primer-test-wait-routing-pg.lock"
+
+
+@pytest_asyncio.fixture(params=["sqlite", pytest.param("postgres", marks=postgres_marks("the wait routing tests"))])
+async def world(request: pytest.FixtureRequest, tmp_path: Path) -> Any:
+    """A real storage provider (SQLite file, or the one test Postgres
+    database) with the suite's wake-side fakes."""
+    lock = None
+    if request.param == "postgres":
+        import fcntl
+
+        lock = open(_PG_LOCK_PATH, "a")
+        fcntl.flock(lock, fcntl.LOCK_EX)
+    if request.param == "sqlite":
+        sp: Any = SqliteStorageProvider(SqliteConfig(path=tmp_path / "routing.sqlite"))
+    else:
+        from tests.storage.test_system_state import _parse_postgres_url
+
+        sp = PostgresStorageProvider(
+            _parse_postgres_url(require_postgres_url("the wait routing tests"))
+        )
+    await sp.initialize()
+    await sp.get_event_store().ensure_schema()
+    try:
+        yield World(
+            sp=sp, registry=FakeRegistry(), scheduler=FakeScheduler(),
+            engine=FakeEngine(), bus=FakeBus(),
+        )
+    finally:
+        await sp.aclose()
+        if lock is not None:
+            lock.close()
+
+
+def _yielded(**over: Any) -> Yielded:
+    fields: dict[str, Any] = {
+        "tool_name": TOOL,
+        "event_key": "probe:default",
+        "timeout": 60.0,
+        "resume_metadata": {},
+    }
+    fields.update(over)
+    return Yielded(**fields)
+
+
+def _deps(world: World, *, event_bus: Any = None) -> WaitDeps:
+    return WaitDeps(
+        storage_provider=world.sp,
+        scheduler=world.scheduler,
+        claim_engine=world.engine,
+        workspace_registry=world.registry,
+        event_bus=event_bus if event_bus is not None else world.bus,
+    )
+
+
+async def _seed(
+    world: World, status: SessionStatus = SessionStatus.WAITING, **fields: Any,
+) -> str:
+    sid = f"ses-route-{uuid4().hex[:10]}"
+    await seed_session(world, sid=sid, status=status, **fields)
+    return sid
+
+
+def _instructions(world: World, sid: str) -> list[str]:
+    ws = world.registry.workspace("ws-1")
+    slot = ws.slots.get(sid)
+    return list(slot.appended) if slot else []
+
+
+async def _pending(world: World, sid: str) -> list[Any]:
+    # Filtered by session: the Postgres test database is shared, and the
+    # drain table outlives these tests' sessions.
+    predicate = Predicate(
+        left=FieldRef(name="session_id"), op=Op.EQ, right=Value(value=sid),
+    )
+    page = await world.sp.get_storage(PendingSessionMessage).find(
+        predicate, OffsetPage(offset=0, length=100, want_total=False),
+    )
+    return list(page.items)
+
+
+async def _wait_row(world: World, wait_id: str) -> Any:
+    return await world.sp.get_storage(SessionWait).get(wait_id)
+
+
+async def _wait_for_state(
+    world: World, wait_id: str, states: set[str], *, delivered: bool = False, timeout: float = 10.0,
+) -> Any:
+    """Poll until the wait row reaches one of ``states`` (and, when
+    ``delivered``, its delivery has landed). The fire and the delivery are
+    two writes: on a networked store the second lags the first, so a poll
+    that stops at the state alone would race it."""
+    row: Any = None
+    for _ in range(int(timeout / 0.05)):
+        row = await _wait_row(world, wait_id)
+        if row is not None and row.state in states and (not delivered or row.delivered):
+            return row
+        await asyncio.sleep(0.05)
+    raise AssertionError(
+        f"wait {wait_id} did not reach {states}"
+        + (" delivered" if delivered else "")
+        + f"; still "
+        f"{row.state if row is not None else 'missing'}"
+        + (f" delivered={row.delivered}" if row is not None else "")
+    )
+
+
+# --- the bus listener and the flip sink (by key) ---------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_bus_event_fires_the_wait(world: World) -> None:
+    """A bus event on a wait's key fires the wait, as it flips the park:
+    one message carrying the hook's result, the bus payload as the hook's
+    payload."""
+    sid = await _seed(world)
+    wait = await create_wait(
+        world.sp, session_id=sid, workspace_id="ws-1",
+        yielded=_yielded(event_keys=["route:bus:c1"]), tool_call_id="call-bus",
+    )
+    bus = InMemoryEventBus()
+    await bus.initialize()
+    listener = YieldEventListener(
+        bus=bus,
+        session_storage=world.sp.get_storage(WorkspaceSession),
+        engine=world.engine,
+        wait_deps=_deps(world, event_bus=bus),
+    )
+    listener.start()
+    await asyncio.sleep(0)  # let the listener task subscribe before the publish
+    try:
+        await bus.publish("route:bus:c1", {"x": 1})
+        await _wait_for_state(world, wait.id, {"fired"}, delivered=True)
+        assert _SEEN_PAYLOADS and _SEEN_PAYLOADS[-1] == {"x": 1}, "the hook saw the bus payload"
+        messages = _instructions(world, sid)
+        assert len(messages) == 1 and HOOK_RESULT in messages[0], messages
+    finally:
+        await listener.stop()
+        await bus.aclose()
+
+
+@pytest.mark.asyncio
+async def test_a_logged_session_wake_fires_it(world: World) -> None:
+    """The durable half of a wake: a session.wake row in the event log,
+    replayed by the dispatcher's flip sink, fires the wait, as it flips
+    the park (the volatile publish may have been lost)."""
+    sid = await _seed(world)
+    wait = await create_wait(
+        world.sp, session_id=sid, workspace_id="ws-1",
+        yielded=_yielded(event_keys=["route:flip:c1"]), tool_call_id="call-flip",
+    )
+    store = world.sp.get_event_store()
+    await store.append(
+        event_type="session.wake",
+        payload={"event_key": "route:flip:c1", "wake_payload": {"x": 1}},
+    )
+    events = await store.read_after(0, limit=50)
+    event = next(e for e in events if e.event_type == "session.wake")
+    d = EventDispatcher(storage_provider=world.sp, wait_deps=_deps(world))
+    assert await d._deliver_flip(event) is True
+    row = await _wait_row(world, wait.id)
+    assert row.state == "fired" and row.delivered is True
+    assert _SEEN_PAYLOADS and _SEEN_PAYLOADS[-1] == {"x": 1}, "the hook saw the wake payload"
+    assert len(_instructions(world, sid)) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_session_wake_sink_event_fires_it_and_completes_the_subscription(world: World) -> None:
+    """The wait_for_event path: the sink's session detached its yield, so
+    it has a wait instead of a park. The event fires the wait on the
+    sink's key and completes the one-shot subscription BEFORE the
+    park-state checks would call the event over (or a failure) and
+    collect the subscription with no delivery."""
+    sid = await _seed(world)
+    key = f"evwait:{sid}:c1"
+    wait = await create_wait(
+        world.sp, session_id=sid, workspace_id="ws-1",
+        yielded=_yielded(event_keys=[key], resume_metadata={"subscription_id": "sub-ws"}),
+        tool_call_id="call-ws",
+    )
+    sub = EventSubscription(
+        id="sub-ws", description="t",
+        filter=EventFilter(),
+        sink=SessionWakeSink(event_key=key, session_id=sid),
+    )
+    await world.sp.get_storage(EventSubscription).create(sub)
+    store = world.sp.get_event_store()
+    await store.append(event_type="thing.happened", payload={"x": 1})
+    events = await store.read_after(0, limit=50)
+    event = next(e for e in events if e.event_type == "thing.happened")
+    d = EventDispatcher(storage_provider=world.sp, wait_deps=_deps(world))
+    assert await d._deliver_session_wake(sub, sub.sink, event) is True
+    row = await _wait_row(world, wait.id)
+    assert row.state == "fired" and row.delivered is True, "the wait fired before the park checks"
+    assert len(_instructions(world, sid)) == 1
+    assert await world.sp.get_storage(EventSubscription).get("sub-ws") is None, "the one-shot is complete"
+
+
+# --- the sweeper: timers, timeouts, retries --------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_due_timer_wait_fires(world: World) -> None:
+    """A timer wait whose deadline is due fires with an empty payload, as
+    the timer scheduler wakes a timer park: the sleep hook computes the
+    elapsed from the row's parked_at stamp, so a row created seconds
+    earlier reports an elapsed above 0."""
+    from primer.toolset import misc  # noqa: F401 - registers the sleep resume hook
+
+    sid = await _seed(world)
+    now = datetime.now(UTC) - timedelta(seconds=2)
+    wait = await create_wait(
+        world.sp, session_id=sid, workspace_id="ws-1",
+        yielded=Yielded(
+            tool_name="sleep", event_key="timer:route:c1",
+            timeout=1.0, resume_metadata={"requested_seconds": 1.0},
+        ),
+        tool_call_id="call-timer", now=now,
+    )
+    sweeper = WaitSweeper(wait_deps=_deps(world))
+    await sweeper._tick()
+    row = await _wait_row(world, wait.id)
+    assert row.state == "fired", "a timer wait fires on its event, not a timeout"
+    assert row.delivered is True
+    messages = _instructions(world, sid)
+    assert len(messages) == 1, messages
+    result = json.loads(messages[0][messages[0].index("{"):])
+    assert result["requested_seconds"] == 1.0
+    assert result["elapsed_seconds"] > 0, "the elapsed is computed from the row's stamp"
+
+
+@pytest.mark.asyncio
+async def test_a_wait_past_its_deadline_times_out(world: World) -> None:
+    """A non-timer wait past its deadline times out: the timed-out wording
+    and the timed_out state, through the wait's own resume hook."""
+    sid = await _seed(world)
+    now = datetime.now(UTC) - timedelta(seconds=2)
+    wait = await create_wait(
+        world.sp, session_id=sid, workspace_id="ws-1",
+        yielded=_yielded(event_keys=["route:to:c1"], timeout=1.0),
+        tool_call_id="call-to", now=now,
+    )
+    sweeper = WaitSweeper(wait_deps=_deps(world))
+    await sweeper._tick()
+    row = await _wait_row(world, wait.id)
+    assert row.state == "timed_out" and row.delivered is True
+    assert "timed out" in _instructions(world, sid)[0]
+
+
+class _DeadRegistry:
+    """The workspace registry of a process that is still coming up: every
+    lookup fails, so a delivery made through it cannot land."""
+
+    def workspace(self, workspace_id: str) -> Any:
+        raise RuntimeError("registry down")
+
+    async def get_workspace(self, workspace_id: str) -> Any:
+        raise RuntimeError("registry down")
+
+    async def get_workspace_row(self, workspace_id: str) -> Any:
+        raise RuntimeError("registry down")
+
+    def is_being_destroyed(self, workspace_id: str) -> bool:
+        raise RuntimeError("registry down")
+
+
+@pytest.mark.asyncio
+async def test_an_undelivered_wait_is_retried_once_after_a_restart(world: World) -> None:
+    """Review Focus 3: the process dies after a wait fired but before its
+    message landed (a ``fired`` row with ``delivered`` False is the
+    record). After the restart a fresh sweeper retries it: one delivery,
+    no duplicate."""
+    sid = await _seed(world)
+    wait = await create_wait(
+        world.sp, session_id=sid, workspace_id="ws-1",
+        yielded=_yielded(event_keys=["route:retry:c1"]), tool_call_id="call-retry",
+    )
+    broken = WaitDeps(
+        storage_provider=world.sp, scheduler=world.scheduler,
+        claim_engine=world.engine, workspace_registry=_DeadRegistry(),
+        event_bus=world.bus,
+    )
+    assert await fire_wait(broken, wait, {"x": 1}, timed_out=False) is True
+    row = await _wait_row(world, wait.id)
+    assert row.state == "fired" and row.delivered is False, "the record: fired, not delivered"
+    assert _instructions(world, sid) == []
+
+    # The restart: a fresh sweeper with healthy deps and no retry grace (the
+    # fire is moments old; the production grace only keeps a slow in-flight
+    # delivery from being doubled by the next sweep).
+    sweeper = WaitSweeper(wait_deps=_deps(world), retry_grace_seconds=0.0)
+    await sweeper._tick()
+    row = await _wait_row(world, wait.id)
+    assert row.delivered is True
+    landed = len(_instructions(world, sid)) + len(await _pending(world, sid))
+    assert landed == 1, "one delivery, not two"
+
+
+@pytest.mark.asyncio
+async def test_a_retried_delivery_carries_the_original_result(world: World) -> None:
+    """Pi's review of Task 3: a fired wait whose delivery failed (the wake
+    side raised) is retried after the restart with the result the hook made
+    for the ORIGINAL event payload. The result is stored on the row in the
+    flip, and the retry delivers it - never a re-run of the hook, which
+    would answer a payload=None result."""
+    sid = await _seed(world)
+    wait = await create_wait(
+        world.sp, session_id=sid, workspace_id="ws-1",
+        yielded=_yielded(event_keys=["route:orig:c1"], tool_name=ORIG_TOOL),
+        tool_call_id="call-orig",
+    )
+    broken = WaitDeps(
+        storage_provider=world.sp, scheduler=world.scheduler,
+        claim_engine=world.engine, workspace_registry=_DeadRegistry(),
+        event_bus=world.bus,
+    )
+    assert await fire_wait(broken, wait, {"x": 1}, timed_out=False) is True
+    row = await _wait_row(world, wait.id)
+    assert row.state == "fired" and row.delivered is False, "the record: fired, not delivered"
+    assert row.result == "orig:{'x': 1}", "the original result is on the row"
+    assert _instructions(world, sid) == []
+
+    # The restart: a fresh sweeper past the grace retries the delivery.
+    sweeper = WaitSweeper(wait_deps=_deps(world), retry_grace_seconds=0.0)
+    await sweeper._tick()
+    row = await _wait_row(world, wait.id)
+    assert row.delivered is True
+    messages = _instructions(world, sid)
+    assert len(messages) == 1
+    assert "orig:{'x': 1}" in messages[0], \
+        "the retry carries the original result, not a payload=None re-run"
+
+
+@pytest.mark.asyncio
+async def test_two_concurrent_fires_run_the_hook_exactly_once(world: World) -> None:
+    """The conditional write is the only single-winner gate: two wake
+    routes firing the same wait at once run the resume hook exactly once
+    (a Python-toolset or MCP resume runs user code), fire the wait once,
+    and the winning write stores the raw payload on the row."""
+    sid = await _seed(world)
+    wait = await create_wait(
+        world.sp, session_id=sid, workspace_id="ws-1",
+        yielded=_yielded(event_keys=["route:concurrent:c1"], tool_name=CONC_TOOL),
+        tool_call_id="call-conc",
+    )
+    deps = _deps(world)
+    CONC_RUNS.clear()  # the counter is module-wide: the sqlite parameter ran first
+    results = await asyncio.gather(
+        fire_wait(deps, wait, {"x": 1}, timed_out=False),
+        fire_wait(deps, wait, {"x": 1}, timed_out=False),
+    )
+    assert sum(1 for r in results if r) == 1, "one firing wins the write"
+    assert len(CONC_RUNS) == 1, "the hook ran exactly once"
+    assert CONC_RUNS[0] == {"x": 1}
+    row = await _wait_row(world, wait.id)
+    assert row.state == "fired"
+    assert row.payload == {"x": 1}, "the raw payload rides the winning write"
+    assert row.delivered is True
+    assert len(_instructions(world, sid)) == 1
+
+
+# --- the trigger, the file watcher and the MCP bridge -----------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_trigger_fire_fires_a_subscribe_to_trigger_wait(world: World) -> None:
+    """A subscribe_to_trigger wait (detached instead of parked) fires on
+    the trigger's fire, matched by the subscription id in the wait's
+    resume metadata, before the park lookup: no park exists to look up.
+    The fire's refusals (reach, a gone owner, the rank floor) apply as on
+    the park path; the one-shot subscription is consumed. A system owner
+    reaches every workspace without a query, so no workspace row is
+    seeded (the shared Postgres test database keeps other tests' rows)."""
+    sid = await _seed(world)
+    sub = Subscription(
+        owner=PrincipalRef.system(),
+        id="sb-wait",
+        trigger_id="tr-1",
+        config=ParkedSessionSubConfig(
+            session_id=sid, tool_call_id="tc-t", parked_at=datetime.now(UTC),
+        ),
+        enabled=True,
+        created_at=datetime.now(UTC),
+    )
+    await world.sp.get_storage(Subscription).create(sub)
+    wait = await create_wait(
+        world.sp, session_id=sid, workspace_id="ws-1",
+        yielded=_yielded(
+            event_keys=["subscribe_to_trigger:tc-t"],
+            resume_metadata={"subscription_id": sub.id},
+        ),
+        tool_call_id="tc-t",
+    )
+    deps = DispatchDeps(
+        storage_provider=world.sp, claim_engine=world.engine,
+        scheduler=world.scheduler, workspace_registry=world.registry,
+        event_bus=world.bus,
+    )
+    res = await ParkedSessionDispatcher().dispatch(
+        sub, rendered_payload='{"answer": 42}',
+        fire_context={"trigger_id": "tr-1"}, fire_id="fire-tr-1-1", deps=deps,
+    )
+    assert res.ok and not res.skipped, "the wait fired, not a skip"
+    row = await _wait_row(world, wait.id)
+    assert row.state == "fired" and row.delivered is True
+    assert _SEEN_PAYLOADS and _SEEN_PAYLOADS[-1] == {
+        "ok": True, "fire_context": {"trigger_id": "tr-1"}, "payload": {"answer": 42},
+    }, "the hook saw the fire envelope"
+    assert await world.sp.get_storage(Subscription).get("sb-wait") is None, "the one-shot is consumed"
+
+
+@pytest.mark.asyncio
+async def test_a_file_change_fires_a_watch_files_wait(world: World) -> None:
+    """A deterministic wake-on-write (a REST or MCP write to a workspace
+    file) notifies the paths of a waiting watch: wait, on the same publish
+    path as a park's: the change batch lands on the wait's key and the
+    listener's key hook fires it."""
+    sid = await _seed(world)
+    wait = await create_wait(
+        world.sp, session_id=sid, workspace_id="ws-1",
+        yielded=_yielded(
+            event_keys=["watch:ws-1:c1"],
+            resume_metadata={"paths": ["src/*.py"], "workspace_id": "ws-1"},
+        ),
+        tool_call_id="call-watch",
+    )
+    scheduler = InMemoryScheduler(storage_provider=world.sp)
+    bus = InMemoryEventBus()
+    await bus.initialize()
+    listener = YieldEventListener(
+        bus=bus,
+        session_storage=world.sp.get_storage(WorkspaceSession),
+        engine=world.engine,
+        wait_deps=_deps(world, event_bus=bus),
+    )
+    listener.start()
+    await asyncio.sleep(0)  # let the listener task subscribe before the publish
+    try:
+        woken = await wake_watch_files_on_write(
+            workspace_id="ws-1", path="src/app.py",
+            scheduler=scheduler, event_bus=bus,
+        )
+        assert woken == 1
+        await _wait_for_state(world, wait.id, {"fired"}, delivered=True)
+        assert _SEEN_PAYLOADS and _SEEN_PAYLOADS[-1].get("changes", [{}])[0].get("path") == "src/app.py", \
+            "the hook saw the change batch"
+    finally:
+        await listener.stop()
+        await bus.aclose()
+
+
+@pytest.mark.asyncio
+async def test_an_mcp_task_completion_fires_its_wait(world: World) -> None:
+    """A detached MCP task call stores a mcp_task: wait; the bridge polls
+    its task like a park's and, on completion, publishes on the wait's
+    key: the listener's key hook fires the wait with the task's result."""
+    sid = await _seed(world)
+    wait = await create_wait(
+        world.sp, session_id=sid, workspace_id="ws-1",
+        yielded=_yielded(
+            tool_name=MCP_TASK_PARK_NAME,
+            event_keys=["mcp_task:srv-1:t-abc"],
+            resume_metadata={"toolset_id": "srv-1", "task_id": "t-abc"},
+        ),
+        tool_call_id="call-mcp",
+    )
+    bus = InMemoryEventBus()
+    await bus.initialize()
+    listener = YieldEventListener(
+        bus=bus,
+        session_storage=world.sp.get_storage(WorkspaceSession),
+        engine=world.engine,
+        wait_deps=_deps(world, event_bus=bus),
+    )
+    listener.start()
+    await asyncio.sleep(0)  # let the listener task subscribe before the publish
+    scheduler = InMemoryScheduler(storage_provider=world.sp)
+    provider = _FakeStdioProvider(_FakeSession(tools=[], task_id="t-abc"), toolset_id="srv-1")
+    bridge = McpTaskBridge(
+        bus=bus, scheduler=scheduler,
+        provider_registry=_MockProviderRegistry({"srv-1": provider}),
+        storage_provider=world.sp,
+    )
+    try:
+        await bridge._tick()
+        await _wait_for_state(world, wait.id, {"fired"}, delivered=True)
+        assert "task-completed result" in _instructions(world, sid)[0]
+    finally:
+        await listener.stop()
+        await bus.aclose()
+
+
+# --- the delivery edges (Review Focus 1 and 2) ------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_wait_firing_mid_turn_is_taken_at_the_next_round(world: World) -> None:
+    """Review Focus 1: a wait fires while its session's turn is running:
+    the message is not a second turn, it is queued and taken at the next
+    round; the wait is delivered (a queued delivery is a landed one)."""
+    sid = await _seed(world, status=SessionStatus.RUNNING, turn_status="running", turn_no=1)
+    wait = await create_wait(
+        world.sp, session_id=sid, workspace_id="ws-1",
+        yielded=_yielded(event_keys=["route:busy:c1"]), tool_call_id="call-busy",
+    )
+    assert await fire_waits_for_key(_deps(world), event_key="route:busy:c1", payload={"x": 1}) == 1
+    row = await _wait_row(world, wait.id)
+    assert row.state == "fired" and row.delivered is True, "queued is delivered"
+    assert _instructions(world, sid) == [], "the running turn takes it at its next round, not now"
+    pending = await _pending(world, sid)
+    assert len(pending) == 1, "the message waited in the queue"
+    assert pending[0].parts[0]["text"].startswith("[wait "), "the queued message is the wait's"
+    assert (await world.sessions.get(sid)).status is SessionStatus.RUNNING
+
+
+@pytest.mark.asyncio
+async def test_two_waits_firing_together_both_arrive(world: World) -> None:
+    """Review Focus 2: two waits of one idle session fire in the same
+    instant (one sweeper tick): one turn starts, the other message waits
+    its turn; both waits are delivered."""
+    sid = await _seed(world)
+    now = datetime.now(UTC) - timedelta(seconds=2)
+    first = await create_wait(
+        world.sp, session_id=sid, workspace_id="ws-1",
+        yielded=_yielded(event_keys=["timer:route:two:1"], timeout=1.0),
+        tool_call_id="call-two-1", now=now,
+    )
+    second = await create_wait(
+        world.sp, session_id=sid, workspace_id="ws-1",
+        yielded=_yielded(event_keys=["timer:route:two:2"], timeout=1.0),
+        tool_call_id="call-two-2", now=now,
+    )
+    sweeper = WaitSweeper(wait_deps=_deps(world))
+    await sweeper._tick()
+    for wait in (first, second):
+        row = await _wait_row(world, wait.id)
+        assert row.state == "fired" and row.delivered is True, f"wait {wait.id} delivered"
+    assert len(_instructions(world, sid)) == 1, "one turn starts"
+    assert len(await _pending(world, sid)) == 1, "the other message waits its turn"
+    row = await world.sessions.get(sid)
+    assert row.turn_status in ("arming", "claimable", "running"), "the first delivery armed a turn"
+
+
+# --- deleting and cancelling a session drops its waits ----------------------------
+
+
+@pytest.mark.asyncio
+async def test_deleting_or_cancelling_a_session_drops_its_waits(world: World) -> None:
+    """Deleting a session deletes its waits: the shared cleanup removes
+    every wait row, in whatever state. An operator's cancel cancels the
+    session's waiting waits with the reason; a fired wait keeps its
+    record (its delivery is refused by the wake and ends it)."""
+    sid = await _seed(world)
+    fired = await create_wait(
+        world.sp, session_id=sid, workspace_id="ws-1",
+        yielded=_yielded(event_keys=["route:del:1"]), tool_call_id="call-del-1",
+    )
+    await fire_wait(_deps(world), fired, {"x": 1}, timed_out=False)
+    await create_wait(
+        world.sp, session_id=sid, workspace_id="ws-1",
+        yielded=_yielded(event_keys=["route:del:2"]), tool_call_id="call-del-2",
+    )
+    await delete_session_rows(world.sp, sid)
+    assert await world.sessions.get(sid) is None
+    assert await list_waits(world.sp, session_id=sid, state=None) == [], \
+        "the wait rows went with the session"
+
+    sid2 = await _seed(world)
+    waiting = await create_wait(
+        world.sp, session_id=sid2, workspace_id="ws-1",
+        yielded=_yielded(event_keys=["route:cancel:1"]), tool_call_id="call-cancel-1",
+    )
+    fired2 = await create_wait(
+        world.sp, session_id=sid2, workspace_id="ws-1",
+        yielded=_yielded(event_keys=["route:cancel:2"]), tool_call_id="call-cancel-2",
+    )
+    await fire_wait(_deps(world), fired2, {"x": 1}, timed_out=False)
+    dropped = await drop_session_waits(world.sp, session_id=sid2, reason="session cancelled")
+    assert dropped == 1
+    after = {w.id: w for w in await list_waits(world.sp, session_id=sid2, state=None)}
+    assert after[waiting.id].state == "cancelled"
+    assert after[waiting.id].end_note == "session cancelled"
+    assert after[fired2.id].state == "fired", "the fired wait keeps its record"
+    assert await world.sessions.get(sid2) is not None, "a cancel does not delete the session"

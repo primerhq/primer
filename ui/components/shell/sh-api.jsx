@@ -376,6 +376,14 @@ var SH_api = {
       null, { signal: signal });
   },
 
+  // The session's waiting waits (non-blocking waits): what each waits for and
+  // its deadline - the console's waits list under the transcript.
+  sessionWaits: function (sid, signal) {
+    return window.primerApi.apiFetch(
+      "GET", "/sessions/" + encodeURIComponent(sid) + "/waits?state=waiting",
+      null, { signal: signal });
+  },
+
   // S7 spec section 5. The Trace tab derives its tree from this read.
   timeline: function (sid, turnNo, signal) {
     return window.primerApi.apiFetch(
@@ -481,6 +489,14 @@ var SH_api = {
     return window.primerApi.apiFetch(
       "POST", "/workspaces/" + encodeURIComponent(wid) + "/sessions/"
         + encodeURIComponent(sid) + "/cancel", {});
+  },
+
+  // Cancel one of the session's waiting waits (non-blocking waits): the wait
+  // never fires and no message is delivered for it.
+  cancelWait: function (sid, waitId) {
+    return window.primerApi.apiFetch(
+      "POST", "/sessions/" + encodeURIComponent(sid) + "/waits/"
+        + encodeURIComponent(waitId) + "/cancel", { reason: null });
   },
 
   // S3 attach lifecycle. POST both attaches and heartbeats; DELETE
@@ -634,6 +650,7 @@ var SH_api = {
     commit: function (wid, sha) { return "shell-commit:" + wid + ":" + sha; },
     records: function () { return "shell-approval-records"; },
     sessionRecords: function (sid) { return "shell-session-records:" + sid; },
+    sessionWaits: function (sid) { return "shell-session-waits:" + sid; },
     eventSubscriptions: function () { return "shell-event-subscriptions"; },
     timeline: function (sid, turnNo) {
       return "shell-timeline:" + sid + ":" + turnNo;

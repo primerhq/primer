@@ -40,7 +40,7 @@ import json
 import httpx
 import pytest
 
-from tests._support.yield_journeys import drive_park_on_tool, wait_for_resume
+from tests._support.yield_journeys import drive_park_on_tool
 
 
 async def _create_gated_uuid_policy(
@@ -111,10 +111,11 @@ async def test_t0854_cross_tool_yield_isolation_journey(
             tool="system__ask_user",
             tool_args={"prompt": secret_ask_prompt}, root=tmp_path,
         )
-        sid_b, _, _ = await drive_park_on_tool(
+        sid_b, _, settled_b = await drive_park_on_tool(
             client, registry, base_url, suffix=f"b-{unique_suffix}",
-            tool="workspace_ext__sleep", tool_args={"seconds": 300.0}, root=tmp_path,
+            tool="workspace_ext__sleep", tool_args={"seconds": 300.0, "mode": "wake"}, root=tmp_path,
         )
+        wait_id_b = settled_b["wait_id"]
         sid_c, _, _ = await drive_park_on_tool(
             client, registry, base_url, suffix=f"c-{unique_suffix}",
             tool="misc__uuid_v4", tool_args={}, root=tmp_path,
@@ -169,22 +170,15 @@ async def test_t0854_cross_tool_yield_isolation_journey(
                 f"envelope: {r.text!r}"
             )
 
-        # ----- 4. Cancel session B's sleep yield --------------------
-        # Find B's sleep tool_call_id. ask_user/pending 404s for sleep,
-        # so derive the tcid from the cancel round-trip: the cancel
-        # endpoint is tool-agnostic and keys on the parked yield's
-        # tool_call_id. The mock allocates "call_0" for the single
-        # tool call in B's turn.
-        tcid_b = "call_0"
+        # ----- 4. Cancel session B's detached sleep wait ----------
+        # B's sleep call detached: it holds a wait (not a park), so the
+        # waits cancel route ends it. A and C stay parked -- the cancel
+        # ONLY hit B, proving B's wait is isolated from A.
         r = await client.post(
-            f"/v1/sessions/{sid_b}/yields/{tcid_b}/cancel",
-            json={"reason": "t0854 operator cancel of sleep"},
+            f"/v1/sessions/{sid_b}/waits/{wait_id_b}/cancel",
+            json={},
         )
         assert r.status_code in (200, 202), r.text
-
-        # B resumes (park clears); A and C stay parked -- isolation.
-        body_b = await wait_for_resume(client, sid_b, timeout_s=20.0)
-        assert body_b.get("parked_status") is None, body_b
 
         # A and C remain parked -- proves the cancel ONLY hit B.
         await asyncio.sleep(1.0)

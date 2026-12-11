@@ -71,21 +71,62 @@ class ParkedSessionDispatcher:
         sessions = deps.storage_provider.get_storage(WorkspaceSession)
         session = await sessions.get(sub.config.session_id)
 
-        # Session must still exist + still be parked on the same
-        # tool_call_id. Anything else (ended, resumed by another path,
-        # park moved on to a different tool) means the subscription has
-        # been orbitally orphaned — drop it and report a structured skip.
-        if session is None or session.status == SessionStatus.ENDED:
+        # Session must still exist. Anything else (gone) means the
+        # subscription has been orbitally orphaned - drop it and report a
+        # structured skip.
+        if session is None:
             await _delete_sub(deps, sub.id)
             return SubscriptionDispatchResult(
                 ok=True,
                 skipped=True,
                 error_code="skipped_session_unparked",
-                error_message=(
-                    "session no longer exists"
-                    if session is None
-                    else "session ended"
-                ),
+                error_message="session no longer exists",
+            )
+        # A waiting wait this subscription created fires before the park
+        # lookup: it returned at once instead of parking, so there is no
+        # park to find (non-blocking waits, Task 3). The same refusals as
+        # the park path apply (reach, a gone owner, the rank floor); the
+        # wait's own one-shot is the conditional write inside fire_wait.
+        from primer.session.waits import WaitDeps, fire_wait, find_waits
+
+        waits = await find_waits(deps.storage_provider, subscription_id=sub.id)
+        if waits:
+            refusal = await _refusals(sub, session, deps)
+            if refusal is not None:
+                return refusal
+            payload: object
+            if rendered_payload:
+                try:
+                    payload = json.loads(rendered_payload)
+                except (TypeError, json.JSONDecodeError):
+                    payload = rendered_payload
+            else:
+                payload = fire_context
+            tool_result = {
+                "ok": True,
+                "fire_context": fire_context,
+                "payload": payload,
+            }
+            wdeps = WaitDeps(
+                storage_provider=deps.storage_provider,
+                scheduler=deps.scheduler,
+                claim_engine=deps.claim_engine,
+                workspace_registry=deps.workspace_registry,
+                event_bus=deps.event_bus,
+            )
+            for wait in waits:
+                await fire_wait(wdeps, wait, tool_result, timed_out=False)
+            await _delete_sub(deps, sub.id)
+            return SubscriptionDispatchResult(
+                ok=True, artefact_id=sub.config.session_id,
+            )
+        if session.status == SessionStatus.ENDED:
+            await _delete_sub(deps, sub.id)
+            return SubscriptionDispatchResult(
+                ok=True,
+                skipped=True,
+                error_code="skipped_session_unparked",
+                error_message="session ended",
             )
         if session.parked_status != "parked":
             if session.turn_status == "running" or session.parked_status == "resumable":
@@ -161,30 +202,9 @@ class ParkedSessionDispatcher:
                 ),
             )
 
-        # A session outside the reach recorded on the subscription is never woken (review of #870, F1). ``subscribe_to_trigger`` records the
-        # parked session's own reach, so this holds for every row it wrote; the row is kept, as for the rank refusal below.
-        out_of_reach = await refuse_fire_out_of_reach(sub, deps.storage_provider)
-        if out_of_reach is not None:
-            return SubscriptionDispatchResult(ok=False, error_code=TARGET_OUT_OF_REACH, error_message=out_of_reach)
-
-        # A gone owner (deleted, disabled, revoked or expired token) wakes nothing: fail closed, the row is kept like the other refusals (final review F5).
-        gone = await unresolvable_subscription_owner(sub, deps.storage_provider)
-        if gone is not None:
-            return SubscriptionDispatchResult(ok=False, error_code=OWNER_UNRESOLVABLE, error_message=gone)
-
-        # The woken session runs at its own initiator's rank: a fire ranked
-        # below it must not drive it (security review A-20). The row is
-        # kept: the refusal is recorded as a failed fire, and the session
-        # stays parked until its yield cap or a fire that may wake it.
-        reason = await refuse_steer_above_fire(
-            sub, session, deps.storage_provider,
-        )
-        if reason is not None:
-            return SubscriptionDispatchResult(
-                ok=False,
-                error_code="steer_outranks_fire",
-                error_message=reason,
-            )
+        refusal = await _refusals(sub, session, deps)
+        if refusal is not None:
+            return refusal
 
         # Build the tool result envelope. The rendered payload, when
         # parseable as JSON, becomes the ``payload`` field; otherwise
@@ -228,6 +248,40 @@ class ParkedSessionDispatcher:
         return SubscriptionDispatchResult(
             ok=True, artefact_id=sub.config.session_id,
         )
+
+
+async def _refusals(
+    sub: Subscription, session: WorkspaceSession, deps: DispatchDeps,
+) -> SubscriptionDispatchResult | None:
+    """The fire's refusals that need no park: reach, a gone owner, the rank
+    floor (None when the fire may wake). Shared by the park path and the
+    wait path (non-blocking waits, Task 3), where the order among the three
+    is the park path's."""
+    # A session outside the reach recorded on the subscription is never woken (review of #870, F1). ``subscribe_to_trigger`` records the
+    # parked session's own reach, so this holds for every row it wrote; the row is kept, as for the rank refusal below.
+    out_of_reach = await refuse_fire_out_of_reach(sub, deps.storage_provider)
+    if out_of_reach is not None:
+        return SubscriptionDispatchResult(ok=False, error_code=TARGET_OUT_OF_REACH, error_message=out_of_reach)
+
+    # A gone owner (deleted, disabled, revoked or expired token) wakes nothing: fail closed, the row is kept like the other refusals (final review F5).
+    gone = await unresolvable_subscription_owner(sub, deps.storage_provider)
+    if gone is not None:
+        return SubscriptionDispatchResult(ok=False, error_code=OWNER_UNRESOLVABLE, error_message=gone)
+
+    # The woken session runs at its own initiator's rank: a fire ranked
+    # below it must not drive it (security review A-20). The row is
+    # kept: the refusal is recorded as a failed fire, and the session
+    # stays parked until its yield cap or a fire that may wake it.
+    reason = await refuse_steer_above_fire(
+        sub, session, deps.storage_provider,
+    )
+    if reason is not None:
+        return SubscriptionDispatchResult(
+            ok=False,
+            error_code="steer_outranks_fire",
+            error_message=reason,
+        )
+    return None
 
 
 async def _delete_sub(deps: DispatchDeps, sub_id: str) -> None:

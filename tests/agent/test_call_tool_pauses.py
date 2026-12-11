@@ -91,8 +91,16 @@ async def test_ask_user_through_call_tool_parks_under_the_call_tool_call_id(mgr:
 
 
 async def test_sleep_through_call_tool_parks_on_the_session(mgr: ToolExecutionManager) -> None:
+    # Task 2 of the non-blocking waits: sleep HOLDS by default - it returns
+    # inline, holding the turn, and no park is written; mode wake still
+    # yields (the engine detaches it wherever storage is wired - the detach
+    # itself is pinned in tests/agent/test_detached_waits.py).
+    held = await mgr.execute(_outer("workspace_ext", "sleep", {"seconds": 5}))
+    assert held.error is False
+    assert json.loads(held.output)["requested_seconds"] == 5.0
+
     with pytest.raises(YieldToWorker) as exc:
-        await mgr.execute(_outer("workspace_ext", "sleep", {"seconds": 5}))
+        await mgr.execute(_outer("workspace_ext", "sleep", {"seconds": 5, "mode": "wake"}))
     assert (exc.value.tool_call_id, exc.value.yielded.tool_name) == ("call-outer", "sleep")
     assert exc.value.yielded.resume_metadata["requested_seconds"] == 5.0
     assert exc.value.yielded.event_key == "timer:s-1:call-outer", "the timer is the session's, so no other session's timer wakes this park"

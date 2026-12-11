@@ -114,8 +114,9 @@ def test_generated_route_tools_never_enter_the_core_kit(kit_entries) -> None:
     # harnesses removal, 235 after the secrets addition (the four generated
     # secrets route tools are in), 236 after the graph node thread read
     # (graphs__get_graph_node_messages), 238 after the egress policy routes
-    # (the two generated egress route tools).
-    assert len(generated_ids) == 238
+    # (the two generated egress route tools), 240 after the waits routes (the
+    # two generated waits route tools; non-blocking waits, Task 5).
+    assert len(generated_ids) == 240
     assert set(CORE_KIT_TOOLS).isdisjoint(generated_ids)
     for factory in SEEDED_AGENT_FACTORIES.values():
         assert set(factory("p").tools).isdisjoint(generated_ids)

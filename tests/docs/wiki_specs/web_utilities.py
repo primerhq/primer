@@ -28,7 +28,7 @@ SPECS = (
              tools=scoped("misc", "get_datetime uuid_v4 hash calculate"),
              related=("utilities/sleep-and-watch-files",)),
     PageSpec("utilities/sleep-and-watch-files", "Sleep and watch files",
-             "Pause a turn for a set time or until a workspace file changes.",
+             "Wait for a set time or until a workspace file changes: sleep's two modes and a watch that returns at once.",
              "feature", 2,
              tools=scoped("workspace_ext", "sleep watch_files"),
              related=("triggers/waiting-for-events", "workspaces/files-and-log")),

@@ -633,6 +633,7 @@ def _make_lifespan(config: AppConfig):
         tool_wait_reconciler = None
         watcher_manager = None
         mcp_task_bridge = None
+        wait_sweeper = None
         app.state.coordinator_sweeper = None
         app.state.event_dispatcher = None
         if scheduler is not None:
@@ -641,7 +642,7 @@ def _make_lifespan(config: AppConfig):
             from primer.bus.mcp_tasks import McpTaskBridge
             from primer.bus.postgres import PostgresEventBus
             from primer.bus.scheduler_tasks import (
-                TimeoutSweeper, TimerScheduler,
+                TimeoutSweeper, TimerScheduler, WaitSweeper,
             )
             from primer.bus.watcher import WatcherManager
             from primer.scheduler.postgres import PostgresScheduler
@@ -698,10 +699,26 @@ def _make_lifespan(config: AppConfig):
             from primer.model.workspace_session import (
                 WorkspaceSession as _WorkspaceSession,
             )
+            # One set of wake collaborators for every route that fires a stored
+            # wait (non-blocking waits, Task 3): the listener, the dispatcher's
+            # sinks and the sweeper. The provider resolver is the registry's
+            # own get_toolset, the way the worker's resume path reaches it
+            # (primer/worker/graph_resume.py).
+            from primer.session.waits import WaitDeps
+
+            wait_deps = WaitDeps(
+                storage_provider=storage_provider,
+                scheduler=scheduler,
+                claim_engine=claim_engine,
+                workspace_registry=workspace_registry,
+                event_bus=event_bus,
+                resolve_provider=provider_registry.get_toolset,
+            )
             yield_listener = YieldEventListener(
                 bus=event_bus,
                 session_storage=storage_provider.get_storage(_WorkspaceSession),
                 engine=claim_engine,
+                wait_deps=wait_deps,
             )
             yield_listener.start()
             timer_scheduler = TimerScheduler(
@@ -730,6 +747,7 @@ def _make_lifespan(config: AppConfig):
                 poll_seconds=config.event_dispatch_poll_seconds,
                 batch=config.event_dispatch_batch,
                 max_failures=config.event_sink_max_failures,
+                wait_deps=wait_deps,
             )
             event_dispatcher.start(coordinator.leader_elector)
             event_retention_pruner = EventRetentionPruner(
@@ -883,6 +901,14 @@ def _make_lifespan(config: AppConfig):
             )
             mcp_task_bridge.start(coordinator.leader_elector)
             logger.info("lifespan: mcp task bridge started")
+
+            # The waits' expiries and delivery retries (non-blocking waits,
+            # Task 3): a timer: wait fires on its event, every other due
+            # wait times out, and a fired wait whose delivery never lands
+            # is retried (a gone session ends it cancelled with a note).
+            wait_sweeper = WaitSweeper(wait_deps=wait_deps)
+            wait_sweeper.start(coordinator.leader_elector)
+            logger.info("lifespan: wait sweeper started")
 
             # CoordinatorSweeper only runs against a Postgres-backed
             # storage provider — it issues SQL DELETEs through the
@@ -1325,6 +1351,7 @@ def _make_lifespan(config: AppConfig):
                 (vector_maintenance, "vector_maintenance"),
                 (event_dispatcher, "event_dispatcher"),
                 (timeout_sweeper, "timeout_sweeper"),
+                (wait_sweeper, "wait_sweeper"),
                 (stuck_session_sweeper, "stuck_session_sweeper"),
                 (session_messaging_sweeper, "session_messaging_sweeper"),
                 (task_ask_reconciler, "task_ask_reconciler"),

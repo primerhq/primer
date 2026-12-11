@@ -17,32 +17,45 @@ from primer.toolset.tool_docs import ToolDoc, ToolErrorDoc
 DOCS: dict[str, ToolDoc] = {
     "sleep": ToolDoc(
         purpose=(
-            "Pause this agent turn for a fixed number of seconds (fractional "
-            "allowed); the worker is released while it waits."
+            "Wait a fixed number of seconds (fractional allowed) in one of "
+            "two modes: hold (the default) waits inside the call and holds the "
+            "turn, capped at 60 seconds; wake returns at once, and the result "
+            "arrives later as a message when the seconds elapse."
         ),
         when=(
             "Use when you must wait a fixed duration (polling with backoff, "
             "deliberate pacing); not for waiting on a human (use ask_user), a "
             "platform event (use wait_for_event), or a file change (use "
-            "watch_files). A zero-second sleep returns at once without "
-            "parking; otherwise the turn parks for the seconds given."
+            "watch_files). A zero-second sleep returns at once; a hold waits "
+            "inside the call for the seconds given (at most 60 - a longer hold "
+            "is refused with an error that says to use mode wake), and a wake "
+            "returns at once and the result arrives as a message when the "
+            "seconds elapse."
         ),
         returns=(
-            "`{requested_seconds, elapsed_seconds}` on wake; `{requested_seconds, "
-            "elapsed_seconds, cancelled: true, cancel_reason}` if the operator "
-            "skipped the wait; a 0-second sleep answers the result directly."
+            "a hold answers `{requested_seconds, elapsed_seconds}` when it "
+            "returns; a wake answers at once with the wait receipt "
+            "`{waiting: true, wait_id, on, deadline, note}` and the result "
+            "arrives later as a message (`{requested_seconds, "
+            "elapsed_seconds, cancelled: true, cancel_reason}` if the "
+            "operator cancels the wait); a 0-second sleep answers the result "
+            "directly."
         ),
         errors=(
             ToolErrorDoc(
                 type="validation-error",
                 meaning="seconds is missing, not a number, or below 0",
             ),
+            ToolErrorDoc(
+                type="bad-request",
+                meaning="a hold past 60 seconds; use mode wake",
+            ),
         ),
         examples=(
             ToolExample(
                 args={"seconds": 5},
-                returns="{requested_seconds: 5, elapsed_seconds: 5.02}",
-                note="yielding; worker released",
+                returns="{requested_seconds: 5, elapsed_seconds: 5.0}",
+                note="mode hold: the turn waits in place",
             ),
             ToolExample(
                 args={"seconds": -1},
@@ -52,8 +65,9 @@ DOCS: dict[str, ToolDoc] = {
     ),
     "watch_files": ToolDoc(
         purpose=(
-            "Watch one or more workspace-relative paths and pause this turn until "
-            "something changes (or the timeout lands)."
+            "Watch one or more workspace-relative paths; the call returns at "
+            "once, and the result arrives later as a message when something "
+            "changes (or the timeout lands)."
         ),
         when=(
             "Use when you must block until a watched file or directory changes (a "
@@ -143,22 +157,22 @@ DOCS: dict[str, ToolDoc] = {
     ),
     "subscribe_to_trigger": ToolDoc(
         purpose=(
-            "Park the calling session until the named trigger fires; the fire's "
-            "context is the tool result."
+            "Wait for the named trigger to fire; the call returns at once, and "
+            "the fire's context arrives later as a message as the tool result."
         ),
         when=(
             "Use when a workflow should wait for a specific trigger to fire (a "
             "schedule, a webhook) before continuing, instead of polling; not for "
             "a fixed pause (use sleep) or a platform event (use wait_for_event). "
-            "With no session to park (a chat, or no context) it answers "
+            "With no session to wait on (a chat, or no context) it answers "
             "type=unsupported-surface before anything is looked up. The trigger "
             "must exist, be enabled, and be readable by the caller - and, for a "
             "channel trigger, its channel must be readable too: anything else "
             "answers type=trigger_not_found_or_disabled, as an unknown trigger "
-            "does. Parking also needs full on the session it parks (an admin is "
-            "never refused): otherwise it answers type=forbidden. The park "
-            "honours the global yield cap: when no fire comes it answers "
-            "timed_out; an operator cancel answers cancelled."
+            "does. Waiting also needs full on the session it waits for (an "
+            "admin is never refused): otherwise it answers type=forbidden. The "
+            "wait honours the global yield cap: when no fire comes the result "
+            "says timed_out; an operator cancel says cancelled."
         ),
         returns=(
             "on the fire, `{ok, fire_context, payload}` (with no payload template "
@@ -197,8 +211,9 @@ DOCS: dict[str, ToolDoc] = {
     ),
     "subscribe_to_channel_event": ToolDoc(
         purpose=(
-            "Park the calling session until a matching channel event fires the "
-            "given channel trigger."
+            "Wait for a matching channel event to fire the given channel "
+            "trigger; the call returns at once, and the result arrives later "
+            "as a message."
         ),
         when=(
             "Use when a workflow should wait for a specific channel event (a "

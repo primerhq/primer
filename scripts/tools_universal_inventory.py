@@ -43,13 +43,13 @@ HTTP_METHODS = frozenset({"delete", "get", "head", "options", "patch", "post", "
 # policy routes (GET /v1/egress_policy, PUT /v1/egress_policy), a stored
 # setting with an admin-only read and write (egress allowlist setting,
 # Task 1).
-EXPECTED_OPERATION_COUNT = 394
-EXPECTED_PATH_COUNT = 267
-EXPECTED_TOOL_COUNT = 473
+EXPECTED_OPERATION_COUNT = 396
+EXPECTED_PATH_COUNT = 269
+EXPECTED_TOOL_COUNT = 477
 #: The reviewed state split of the 394 operations, and the curated operations whose two tools are aggregated under one
 #: review (the "pairs" of the curated annotation). Pinned here, the single place the tests read them from;
 #: validate_manifest checks the manifest against them.
-EXPECTED_STATE_COUNTS = {"generated": 238, "curated": 137, "skip": 19}
+EXPECTED_STATE_COUNTS = {"generated": 240, "curated": 137, "skip": 19}
 EXPECTED_CURATION_PAIR_COUNT = 9
 REVIEWED_SURFACE_REVISION = "agent-memory-removed-v1"
 MANIFEST_SCHEMA_VERSION = 1

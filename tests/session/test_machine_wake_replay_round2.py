@@ -250,12 +250,14 @@ async def test_the_sleep_tool_inside_a_graph_node_waits_on_a_node_scoped_key() -
     first, second = None, None
     token = set_current_graph_node_id("worker[0]")
     try:
-        first = await _sleep_handler({"seconds": 30}, ctx=ctx)
+        # mode "wake" (Task 2): the detached sleep is the one that parks on
+        # the node-scoped timer key; the default hold waits inside the call.
+        first = await _sleep_handler({"seconds": 30, "mode": "wake"}, ctx=ctx)
     finally:
         reset_current_graph_node_id(token)
     token = set_current_graph_node_id("worker[1]")
     try:
-        second = await _sleep_handler({"seconds": 30}, ctx=ctx)
+        second = await _sleep_handler({"seconds": 30, "mode": "wake"}, ctx=ctx)
     finally:
         reset_current_graph_node_id(token)
 

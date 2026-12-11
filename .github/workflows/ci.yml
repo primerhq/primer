@@ -269,6 +269,18 @@ jobs:
           uv run pytest tests/session/test_park_flip_writes_leaves_live.py
           -o addopts= -n 0 -p no:cacheprovider -m postgres -v -rs
           --timeout=120 --timeout-method=thread
+      - name: Postgres-gated test, wait wake routing (skips are failures)
+        if: ${{ !cancelled() }}
+        run: >-
+          uv run pytest tests/session/test_wait_routing.py
+          -o addopts= -n 0 -p no:cacheprovider -m postgres -v -rs
+          --timeout=120 --timeout-method=thread
+      - name: Postgres-gated test, session wait fire and deliver (skips are failures)
+        if: ${{ !cancelled() }}
+        run: >-
+          uv run pytest tests/session/test_session_waits.py
+          -o addopts= -n 0 -p no:cacheprovider -m postgres -v -rs
+          --timeout=120 --timeout-method=thread
       - name: Postgres-gated test, wait cursor below a late commit (skips are failures)
         if: ${{ !cancelled() }}
         run: >-

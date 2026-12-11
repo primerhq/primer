@@ -241,6 +241,8 @@
 <script type="text/babel" src="components/console/nv-audit-doc.jsx"></script>
 <!-- The Stop waiting bar (stop-waiting design, Task 3): the session doc's composer mounts it, so it loads before nv-session-doc.jsx, like the canvas panel. -->
 <script type="text/babel" src="components/console/nv-wait-bar.jsx"></script>
+<!-- The session's waits list (non-blocking waits, Task 5): the session doc mounts it under the transcript, so it loads before nv-session-doc.jsx, like the canvas panel. -->
+<script type="text/babel" src="components/console/nv-session-waits.jsx"></script>
 <script type="text/babel" src="components/console/nv-session-doc.jsx"></script>
 <!-- The .md/.markdown preview support (the Text | Preview switch's mermaid blocks and the path rule); loads before the file doc, after vendor/markdown.jsx (the directive registry it fills). -->
 <script type="text/babel" src="components/console/nv-md-preview.jsx"></script>

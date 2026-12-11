@@ -1,7 +1,7 @@
 {
   "base_commit": "fb18c24b92bec57131bc5e49959344a4d7d97960",
-  "expected_operation_count": 394,
-  "expected_path_count": 267,
+  "expected_operation_count": 396,
+  "expected_path_count": 269,
   "reviewed_gap_sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
   "reviewed_skip_sha256": "a1c05e2310663c4617787ec078285da698a905637a86f44114d3389e8aeaa171",
   "reviewed_surface_revision": "agent-memory-removed-v1",
@@ -5369,6 +5369,27 @@
     },
     {
       "aggregation_id": null,
+      "declared_generated_tool_id": "waits__get_session_waits",
+      "method": "GET",
+      "mount_auth": "user",
+      "operation_id": "get_session_waits_v1_sessions__session_id__waits_get",
+      "path": "/v1/sessions/{session_id}/waits",
+      "rbac_class": "user",
+      "reason": "generated from immutable route metadata and dispatched through the REST operation",
+      "resource": "waits",
+      "route_source": "primer.api.routers.waits:get_session_waits",
+      "skip_code": null,
+      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
+      "state": "generated",
+      "tags": [
+        "waits"
+      ],
+      "tool_ids": [
+        "waits__get_session_waits"
+      ]
+    },
+    {
+      "aggregation_id": null,
       "declared_generated_tool_id": "setup__get_setup_state",
       "method": "GET",
       "mount_auth": "admin",
@@ -6734,6 +6755,27 @@
       ],
       "tool_ids": [
         "yields__post_ask_user_respond"
+      ]
+    },
+    {
+      "aggregation_id": null,
+      "declared_generated_tool_id": "waits__post_cancel_wait",
+      "method": "POST",
+      "mount_auth": "user",
+      "operation_id": "post_cancel_wait_v1_sessions__session_id__waits__wait_id__cancel_post",
+      "path": "/v1/sessions/{session_id}/waits/{wait_id}/cancel",
+      "rbac_class": "user",
+      "reason": "generated from immutable route metadata and dispatched through the REST operation",
+      "resource": "waits",
+      "route_source": "primer.api.routers.waits:post_cancel_wait",
+      "skip_code": null,
+      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
+      "state": "generated",
+      "tags": [
+        "waits"
+      ],
+      "tool_ids": [
+        "waits__post_cancel_wait"
       ]
     },
     {
@@ -9811,6 +9853,14 @@
       "toolset_id": "system"
     },
     {
+      "bare_id": "cancel_wait",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "user",
+      "scoped_id": "system__cancel_wait",
+      "toolset_id": "system"
+    },
+    {
       "bare_id": "check_huggingface_models",
       "exposable": true,
       "exposure_reason": null,
@@ -10619,6 +10669,14 @@
       "toolset_id": "system"
     },
     {
+      "bare_id": "list_waits",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "user",
+      "scoped_id": "system__list_waits",
+      "toolset_id": "system"
+    },
+    {
       "bare_id": "lookup_users",
       "exposable": true,
       "exposure_reason": null,
@@ -11257,6 +11315,22 @@
       "required_role": "user",
       "scoped_id": "users__lookup_users",
       "toolset_id": "users"
+    },
+    {
+      "bare_id": "get_session_waits",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "user",
+      "scoped_id": "waits__get_session_waits",
+      "toolset_id": "waits"
+    },
+    {
+      "bare_id": "post_cancel_wait",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "user",
+      "scoped_id": "waits__post_cancel_wait",
+      "toolset_id": "waits"
     },
     {
       "bare_id": "http_request",

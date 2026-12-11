@@ -199,10 +199,14 @@ def ask_user_resume(
 ) -> ToolCallResult:
     """Resume hook for ask_user - translate payload into tool result.
 
-    Three branches:
+    Four branches:
 
     * real response (``{"response": <any>}`` from the POST endpoint) →
       ``{"response": <any>}``
+    * a person's message that answered the question (spec 5.6,
+      ``{"person_said": <text>}`` from the steer's park resolution) →
+      ``{"answered": false, "person_said": <text>}`` - outside the question's
+      ``response_schema``
     * :class:`YieldTimeout` from the sweeper → ``{"timed_out": true,
       "elapsed_seconds": ...}``
     * :class:`YieldCancelled` from the cancel-yielded-tool API →
@@ -214,7 +218,12 @@ def ask_user_resume(
     upstream via :func:`classify_resume_payload`, but the dataclass
     instance is the source of truth).
     """
-    from primer.model.yield_ import YieldCancelled, YieldTimeout  # avoid cycle
+    from primer.model.yield_ import (  # avoid cycle
+        ASK_USER_PERSON_SAID_KEY,
+        YieldCancelled,
+        YieldTimeout,
+        person_message_answer_result,
+    )
 
     if isinstance(event_payload, YieldTimeout):
         return _ok(
@@ -231,6 +240,15 @@ def ask_user_resume(
                 "elapsed_seconds": event_payload.elapsed_seconds,
             }
         )
+    # A person's message that answered the question (spec 5.6): the steer resolved the
+    # park with the person's text (no "response"), so the result is outside the question's
+    # response_schema.
+    if (
+        isinstance(event_payload, dict)
+        and ASK_USER_PERSON_SAID_KEY in event_payload
+        and "response" not in event_payload
+    ):
+        return _ok(person_message_answer_result(event_payload[ASK_USER_PERSON_SAID_KEY]))
     # Real operator response from the POST endpoint.
     response = (
         event_payload.get("response")

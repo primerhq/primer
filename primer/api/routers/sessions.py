@@ -484,6 +484,14 @@ async def cancel_session(
         session_id=session_id,
         reason="session cancelled",
     )
+    # The session's waiting waits end with it, with the reason (non-blocking waits, Task 3). Best-effort:
+    # the cancel is the act; the fired waits keep their records for the sweeper's retry.
+    try:
+        from primer.session.waits import drop_session_waits
+
+        await drop_session_waits(storage_provider, session_id=session_id, reason="session cancelled")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("cancel_session: dropping the session's waits failed (the cancel still lands)", extra={"session_id": session_id, "error": str(exc)})
     return result
 
 
@@ -671,6 +679,14 @@ async def delete_session(
             workspace_registry=workspace_registry, event_bus=event_bus,
             session_id=session_id, ended_reason=report_end[0], event_id=report_end[1],
         )
+    # The session's waiting waits end with it, with the reason (non-blocking waits, Task 3). The row delete below takes the rest
+    # with the session; this cancels the waiting ones first so their end is recorded before the rows go. Best-effort.
+    try:
+        from primer.session.waits import drop_session_waits
+
+        await drop_session_waits(storage_provider, session_id=session_id, reason="session deleted")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("delete_session: dropping the session's waits failed (row still removed)", extra={"session_id": session_id, "error": str(exc)})
     from primer.session.purge import delete_session_rows
 
     await delete_session_rows(

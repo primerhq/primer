@@ -62,6 +62,17 @@ async def delete_session_rows(
         pass
     except Exception as exc:  # noqa: BLE001
         logger.warning("delete_session: canvas cleanup failed (row still removed)", extra={"session_id": session_id, "error": str(exc)})
+    # The session's waits go with the row (non-blocking waits, Task 3): every caller ends up here (the DELETE route, a workspace
+    # destroy, the retention sweep), so a gone session leaves no wait the sweeper would retry on.
+    try:
+        from primer.model.session_wait import SessionWait
+        from primer.session.waits import list_waits
+
+        waits = storage_provider.get_storage(SessionWait)
+        for wait in await list_waits(storage_provider, session_id=session_id, state=None):
+            await waits.delete(wait.id)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("delete_session: waits cleanup failed (row still removed)", extra={"session_id": session_id, "error": str(exc)})
     try:
         await storage_provider.get_storage(WorkspaceSession).delete(session_id)
     except NotFoundError:

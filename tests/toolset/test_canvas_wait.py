@@ -820,7 +820,7 @@ async def test_the_tool_is_declared_as_the_plan_says(provider):
     wait = tools["canvas_wait"]
     assert (wait.yields, wait.requires_workspace, wait.required_role, wait.interruptible) == (True, True, "user", True)
     assert provider.is_yielding("canvas_wait") and provider.requires_workspace("canvas_wait") and provider.required_role("canvas_wait") == "user"
-    assert wait.description.startswith("Pause this turn until the user acts on the canvas; returns the matching events with the current values, or {timeout: true}.")
+    assert wait.description.startswith("Wait for the user to act on the canvas; the call returns at once, and the matching events (with the current values, or {timeout: true}) arrive later as a message.")
     assert "without kinds it waits for an event that wakes (a Button click or an Html emit)" in wait.description
     assert "It returns at once if such an event arrived since your last canvas read. timeout_s defaults to 600 (at most 86400)." in wait.description
     assert "A wait nothing could end (an element that never sends such an event, or an empty canvas) is refused." in wait.description

@@ -242,4 +242,4 @@ def test_is_registered_as_version_43():
 
     assert MIGRATIONS[42].version == 43
     assert isinstance(MIGRATIONS[42], M043PrimerLongHorizon)
-    assert LATEST_VERSION == 46
+    assert LATEST_VERSION == 47

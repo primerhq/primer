@@ -82,12 +82,13 @@ def test_the_script_side_classification_fields_are_pinned(manifest) -> None:
     # admin tier; the secret-references read is a ninth user-tier secrets
     # route; the graph node thread read is a user-tier graphs route (session
     # audit view, Task 1); the two egress policy routes are admin tier (egress
-    # allowlist setting, Task 1).
+    # allowlist setting, Task 1); the two waits routes are user tier (the
+    # session's stored waits; non-blocking waits, Task 5).
     assert Counter(row["mount_auth"] for row in rows) == Counter(
-        {"admin": 144, "user": 213, "settings-read": 21, "public": 14, "authenticated": 2}
+        {"admin": 144, "user": 215, "settings-read": 21, "public": 14, "authenticated": 2}
     )
     assert Counter(row["rbac_class"] for row in rows) == Counter(
-        {"administrator": 144, "user": 204, "global-settings-read": 21, "human-auth": 7, "authenticated-account": 11, "public": 7}
+        {"administrator": 144, "user": 206, "global-settings-read": 21, "human-auth": 7, "authenticated-account": 11, "public": 7}
     )
     generated = [row for row in rows if row["state"] == "generated"]
     assert all(row["declared_generated_tool_id"] for row in generated)
