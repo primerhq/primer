@@ -12,8 +12,10 @@ from pydantic import BaseModel, Field, ValidationError
 
 from primer.common.hf_hub import MAX_MODELS_PER_CHECK, check_hf_models
 from primer.model.chat import Tool, ToolCallResult
+from primer.model.except_ import ConfigError
+from primer.model.yield_ import ToolContext
 from primer.toolset._describe import make_tool
-from primer.toolset._helpers import ok as _ok
+from primer.toolset._helpers import err as _err, ok as _ok
 from primer.toolset._system_common import SYSTEM_TOOLSET_ID, _err_from_validation
 from primer.toolset.internal import ToolHandler
 
@@ -77,28 +79,25 @@ class _DraftTestArgs(BaseModel):
     )
 
 
-async def _test_embedding_provider_handler(arguments: dict[str, Any]) -> ToolCallResult:
-    try:
-        args = _DraftTestArgs.model_validate(arguments)
-    except ValidationError as exc:
-        return _err_from_validation(exc)
-    # Imported here: the API router imports the registries, and the registries import the toolsets.
-    from primer.api.routers.providers import embedding_draft_test
+def _test_embedding_provider_tool(secret_provider: Any | None = None) -> tuple[str, tuple[Tool, ToolHandler]]:
+    async def _handler(arguments: dict[str, Any], *, ctx: ToolContext | None = None) -> ToolCallResult:
+        try:
+            args = _DraftTestArgs.model_validate(arguments)
+        except ValidationError as exc:
+            return _err_from_validation(exc)
+        # Imported here: the API router imports the registries, and the registries import the toolsets.
+        from primer.access.person import person_for_tool
+        from primer.api.routers.providers import embedding_draft_test
 
-    return _ok(await embedding_draft_test(args.model_dump(exclude_none=True)))
+        # Spec 2.4: a ${secret:NAME} the draft names is resolved as the call's acting person (the REST draft route resolves as its caller) before the probe: the upstream gets the key, and a refused name is the same error the REST path gives (naming the secret) with nothing sent upstream.
+        try:
+            return _ok(await embedding_draft_test(
+                args.model_dump(exclude_none=True),
+                identity=person_for_tool(ctx), provider=secret_provider,
+            ))
+        except ConfigError as exc:
+            return _err(exc.message, error_type="unavailable")
 
-
-async def _test_cross_encoder_provider_handler(arguments: dict[str, Any]) -> ToolCallResult:
-    try:
-        args = _DraftTestArgs.model_validate(arguments)
-    except ValidationError as exc:
-        return _err_from_validation(exc)
-    from primer.api.routers.providers import cross_encoder_draft_test
-
-    return _ok(await cross_encoder_draft_test(args.model_dump(exclude_none=True)))
-
-
-def _test_embedding_provider_tool() -> tuple[str, tuple[Tool, ToolHandler]]:
     name = "test_embedding_provider"
     return name, (
         make_tool(
@@ -107,11 +106,27 @@ def _test_embedding_provider_tool() -> tuple[str, tuple[Tool, ToolHandler]]:
             args_schema=_DraftTestArgs.model_json_schema(),
             required_role="admin",
         ),
-        _test_embedding_provider_handler,
+        _handler,
     )
 
 
-def _test_cross_encoder_provider_tool() -> tuple[str, tuple[Tool, ToolHandler]]:
+def _test_cross_encoder_provider_tool(secret_provider: Any | None = None) -> tuple[str, tuple[Tool, ToolHandler]]:
+    async def _handler(arguments: dict[str, Any], *, ctx: ToolContext | None = None) -> ToolCallResult:
+        try:
+            args = _DraftTestArgs.model_validate(arguments)
+        except ValidationError as exc:
+            return _err_from_validation(exc)
+        from primer.access.person import person_for_tool
+        from primer.api.routers.providers import cross_encoder_draft_test
+
+        try:
+            return _ok(await cross_encoder_draft_test(
+                args.model_dump(exclude_none=True),
+                identity=person_for_tool(ctx), provider=secret_provider,
+            ))
+        except ConfigError as exc:
+            return _err(exc.message, error_type="unavailable")
+
     name = "test_cross_encoder_provider"
     return name, (
         make_tool(
@@ -120,16 +135,19 @@ def _test_cross_encoder_provider_tool() -> tuple[str, tuple[Tool, ToolHandler]]:
             args_schema=_DraftTestArgs.model_json_schema(),
             required_role="admin",
         ),
-        _test_cross_encoder_provider_handler,
+        _handler,
     )
 
 
-def probe_tools() -> dict[str, tuple[Tool, ToolHandler]]:
-    """The probe tools, keyed by tool id, ready for ``build_system_toolset`` to register."""
+def probe_tools(secret_provider: Any | None = None) -> dict[str, tuple[Tool, ToolHandler]]:
+    """The probe tools, keyed by tool id, ready for ``build_system_toolset`` to register.
+
+    ``secret_provider`` wires the draft configs' ``${secret:NAME}`` resolution (spec 2.4): a draft probed through the tools is resolved as the call's acting person, the same identity the REST draft routes take from their request. ``None`` (standalone/test builders without a secret store) leaves a placeholder unresolved, as the REST route does without a provider.
+    """
     return dict(
         [
             _check_huggingface_models_tool(),
-            _test_embedding_provider_tool(),
-            _test_cross_encoder_provider_tool(),
+            _test_embedding_provider_tool(secret_provider),
+            _test_cross_encoder_provider_tool(secret_provider),
         ]
     )

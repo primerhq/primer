@@ -34,7 +34,7 @@ import logging
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from dataclasses import asdict
-from typing import Any, NoReturn
+from typing import TYPE_CHECKING, Any, NoReturn
 from uuid import uuid4
 
 import httpx
@@ -42,7 +42,7 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Path, Query
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field, ValidationError
 
-from primer.access.person import person_from_request
+from primer.access.person import Person, person_from_request
 from primer.access.policy import catalogue_predicate, level_of, require, visible_predicate
 from primer.common.hf_hub import MAX_MODELS_PER_CHECK, check_hf_models
 from primer.llm._failure import describe_failure, scrubbed_event_text
@@ -137,6 +137,9 @@ from primer.api.routers._references import ReferenceCheck
 from primer.model.storage import OffsetPage
 from primer.model.tool_approval import ToolApprovalPolicy
 from primer.secret.placeholders import resolve_row
+
+if TYPE_CHECKING:
+    from primer.int.secret_provider import SecretProvider
 
 
 logger = logging.getLogger(__name__)
@@ -766,26 +769,32 @@ async def _hub_draft_test(draft: dict[str, Any], row: Any) -> dict[str, Any]:
     return answer
 
 
-async def _resolve_draft_row(row: Any, request: Request | None, *, site: str) -> Any:
-    """Spec 2.4: a draft probe's typed credentials may hold ``${secret:NAME}``: resolve the row AS THE CALLER before the probe, so the upstream gets the key and nothing sends the placeholder.
+async def _resolve_draft_row(
+    row: Any, identity: Person | None, provider: "SecretProvider | None", *, site: str,
+) -> Any:
+    """Spec 2.4: a draft probe's typed credentials may hold ``${secret:NAME}``: resolve the row as the acting identity before the probe, so the upstream gets the key and nothing sends the placeholder.
 
     A row without placeholders and an unwired secret provider (``provider``
-    of ``None``) leave the row itself; a name the caller may not use raises
+    of ``None``) leave the row itself; a name the identity may not use raises
     the resolution's ``ConfigError`` naming the secret, before the probe's
-    dispatch. ``request`` of ``None`` (the draft-test system tools, which
-    carry no live request) keeps the row as typed.
+    dispatch. An identity of ``None`` (a call with no person) reads only
+    public and env secrets, so a private name is refused there too.
     """
-    if request is None:
-        return row
-    return await resolve_row(
-        row, getattr(request.app.state, "secret_provider", None),
-        identity=person_from_request(request),
-        site=site,
-    )
+    return await resolve_row(row, provider, identity=identity, site=site)
+
+
+def _draft_resolution_context(
+    request: Request | None, identity: Person | None, provider: "SecretProvider | None",
+) -> tuple[Person | None, "SecretProvider | None"]:
+    """Who resolves a draft probe and with which secret provider: the request's caller and app state for a live request; the identity and provider the tool path passes otherwise."""
+    if request is not None:
+        return person_from_request(request), getattr(request.app.state, "secret_provider", None)
+    return identity, provider
 
 
 async def embedding_draft_test(
-    draft: dict[str, Any], request: Request | None = None,
+    draft: dict[str, Any], request: Request | None = None, *,
+    identity: Person | None = None, provider: "SecretProvider | None" = None,
 ) -> dict[str, Any]:
     """Test a draft embedding provider (``provider``, ``config``, ``models``; every key optional). Stores nothing.
 
@@ -793,13 +802,16 @@ async def embedding_draft_test(
     ``error`` naming the models that failed for ``huggingface``; ``{"ok": false, "error": "invalid draft: ..."}`` for a draft that cannot be a row;
     ``{"ok": false, "error": <text>}`` for an upstream failure, the configured secrets masked out of it. The one thing that RAISES is the resolution's
     ``ConfigError`` of a secret the caller may not use: a ``${secret:NAME}`` the draft names is resolved as the caller before the probe, so the
-    upstream gets the key, and a refused name is the probe's error (naming the secret) instead of an upstream 401.
+    upstream gets the key, and a refused name is the probe's error (naming the secret) instead of an upstream 401. A ``request`` of ``None``
+    (the draft-test system tools, which carry no live request) resolves as the ``identity`` with the given ``provider`` instead: the call's
+    acting person, the same identity the route takes from the request.
     """
     try:
         row = _validated_draft(EmbeddingProvider, draft)
     except ValidationError as exc:
         return _invalid_draft(draft_error(exc))
-    row = await _resolve_draft_row(row, request, site="the draft embedding provider")
+    ident, prov = _draft_resolution_context(request, identity, provider)
+    row = await _resolve_draft_row(row, ident, prov, site="the draft embedding provider")
     if row.provider is EmbeddingProviderType.HUGGINGFACE:
         return await _hub_draft_test(draft, row)
     config = _unwrap_secrets(row.config.model_dump(mode="python"))
@@ -817,18 +829,22 @@ async def embedding_draft_test(
 
 
 async def cross_encoder_draft_test(
-    draft: dict[str, Any], request: Request | None = None,
+    draft: dict[str, Any], request: Request | None = None, *,
+    identity: Person | None = None, provider: "SecretProvider | None" = None,
 ) -> dict[str, Any]:
     """Test a draft cross-encoder provider: the Hub check of the models it names (see :func:`embedding_draft_test` for the answers).
 
     The one cross-encoder kind is ``huggingface``, so ``provider`` may be left out. The Hub token a draft carries resolves as the
-    caller before the check (the Hub is a real upstream): a refused name is the resolution's ``ConfigError``, not a literal send.
+    caller before the check (the Hub is a real upstream): a refused name is the resolution's ``ConfigError``, not a literal send. A
+    ``request`` of ``None`` resolves as the ``identity`` with the given ``provider`` (the call's acting person), as
+    :func:`embedding_draft_test` does.
     """
     try:
         row = _validated_draft(CrossEncoderProvider, draft, default_provider=CrossEncoderProviderType.HUGGINGFACE.value)
     except ValidationError as exc:
         return _invalid_draft(draft_error(exc))
-    row = await _resolve_draft_row(row, request, site="the draft cross-encoder provider")
+    ident, prov = _draft_resolution_context(request, identity, provider)
+    row = await _resolve_draft_row(row, ident, prov, site="the draft cross-encoder provider")
     return await _hub_draft_test(draft, row)
 
 
