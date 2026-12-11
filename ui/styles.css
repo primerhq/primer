@@ -3454,6 +3454,16 @@ input, textarea, select { font: inherit; color: inherit; }
 }
 /* The filter reuses the house input (width 100%) at the panel's padding. */
 .nv-audit-filter-row { padding: 8px 10px; }
+/* The session row and its chevron: the chevron (a graph session's nodes
+   toggle) sits at the row's start as its own button - a button cannot nest
+   in the row's button - and the row beside it opens the audit doc. */
+.nv-audit-session-wrap { display: flex; align-items: flex-start; gap: 0; width: 100%; box-sizing: border-box; }
+.nv-audit-run-nodes {
+  display: flex; align-items: center; flex-shrink: 0;
+  padding: 8px 2px 8px 4px; margin-top: 2px;
+  background: none; border: none; cursor: pointer;
+}
+.nv-audit-run-nodes:hover { background: var(--bg-hover); border-radius: 4px; }
 /* The session row is two lines: the name owns its line (it wraps, it
    never crunches to one letter) and the meta is its own muted line that
    wraps only between values. */
@@ -4155,10 +4165,18 @@ input, textarea, select { font: inherit; color: inherit; }
 .nv-auditdoc-error-title { display: block; font-weight: 600; margin-bottom: 4px; }
 .nv-auditdoc-body-wrap { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .nv-auditdoc-summary { flex: 0 0 auto; padding: 6px 16px 0; font-size: 11px; color: var(--text-4); }
+/* The record's scroll container: a div wrapping the table (a table box
+   ignores overflow, so the overflow sits here and the doc's flex column
+   clips it), the sticky header sticking inside it, and the sentinel at its
+   end loading the next page as it comes into view. */
+.nv-auditdoc-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.nv-auditdoc-more { padding: 8px 16px; font-size: 12px; color: var(--text-3); }
+.nv-auditdoc-page-error { display: flex; align-items: center; gap: 8px; padding: 8px 16px; font-size: 12px; color: var(--danger, #d96441); }
+.nv-auditdoc-sentinel { height: 1px; }
 /* The record's rows, a real table: a sticky header, a fixed-width Type
-   column, one row separator per record (no card per row). The table is the
-   scroll box, so the header sticks to its top. */
-.nv-auditdoc-table { flex: 1 1 auto; min-height: 0; overflow-y: auto; width: 100%; border-collapse: separate; border-spacing: 0; }
+   column, one row separator per record (no card per row). The scroll div
+   wrapping it is the scroll box, so the header sticks to its top. */
+.nv-auditdoc-table { width: 100%; border-collapse: separate; border-spacing: 0; }
 .nv-auditdoc-headcell { position: sticky; top: 0; z-index: 1; text-align: left; padding: 8px 10px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-3); background: var(--bg-1); border-bottom: 1px solid var(--border); }
 .nv-auditdoc-typecell { width: 170px; min-width: 140px; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--border); }
 .nv-auditdoc-msgcell { vertical-align: top; padding: 8px 16px 8px 10px; border-bottom: 1px solid var(--border); }
