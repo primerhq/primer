@@ -1,5 +1,4 @@
-"""The .md/.markdown file doc's Text | Preview switch and mermaid diagrams
-(owner request 2026-12-11, feature task 01a26218).
+"""The .md/.markdown file doc's Text | Preview switch and mermaid diagrams.
 
 The switch (nv-file-docs.jsx) appears only for markdown paths
 (nv-md-preview.jsx's NV_mdIsMarkdownPath), defaults to Preview, remembers the
