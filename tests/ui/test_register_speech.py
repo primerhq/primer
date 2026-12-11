@@ -279,7 +279,14 @@ def test_next_needs_only_url_and_key(ctx, klass: str, monkeypatch) -> None:
 
     monkeypatch.setattr(speech, "list_models" if klass == "stt" else "list_voices", fake)
     draft = (speech._SttDraft if klass == "stt" else speech._TtsDraft).model_validate(call["body"])
-    answer = asyncio.run((speech.test_stt_provider if klass == "stt" else speech.test_tts_provider)(draft))
+    # The route resolves ${secret:...} as the caller (spec 2.4): a bare request (no secret
+    # provider, no actor) keeps the draft passing through unresolved.
+    from types import SimpleNamespace
+    request = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(secret_provider=None)),
+        state=SimpleNamespace(actor=None),
+    )
+    answer = asyncio.run((speech.test_stt_provider if klass == "stt" else speech.test_tts_provider)(draft, request))
     assert answer == {"ok": True, "models" if klass == "stt" else "voices": CHOICES[klass]} and seen["api_key"] == "sk-asr-1"
     # a blank key is omitted, never sent as an empty string
     _open(ctx, klass)

@@ -276,7 +276,7 @@ _LIVE_CHECK_FALLBACK_ROWS = 3
 _LIVE_CHECK_FALLBACK_SECONDS = 30.0
 
 
-async def _live_llm_provider_check(storage_provider) -> tuple[bool, str | None]:
+async def _live_llm_provider_check(storage_provider, provider_registry) -> tuple[bool, str | None]:
     """Probe the provider the DEFAULT profile names for a live response.
 
     Reuses ``discover_saved_llm_models`` (the same live list-models probe
@@ -287,7 +287,9 @@ async def _live_llm_provider_check(storage_provider) -> tuple[bool, str | None]:
     by whichever row the storage lists first: a dead first row must not
     hold the gate out while the deployment's default answers. With no
     profile yet (or none naming a stored row) every row is probed, capped,
-    until one answers.
+    until one answers. A row whose secret references fail closed (the
+    probe's own ``ConfigError``, naming the secret) reads the same as a
+    dead upstream: the next candidate is tried.
     """
     providers = storage_provider.get_storage(LLMProvider)
     # The provider the default profile names is read by id: whichever page of the listing it would sit on, it costs one get (GS-25).
@@ -313,8 +315,9 @@ async def _live_llm_provider_check(storage_provider) -> tuple[bool, str | None]:
                 await discover_saved_llm_models(
                     provider_id=row.id,
                     providers=get_llm_provider_storage(storage_provider),
+                    registry=provider_registry,
                 )
-            except BadRequestError as exc:
+            except (BadRequestError, ConfigError) as exc:
                 if "live model discovery is not supported" in str(exc):
                     # 01a06918: unreachable today -- every current LLMProviderType
                     # member has a live probe (_probe_llm_models' dispatch, see
@@ -385,7 +388,9 @@ async def get_setup_state(request: Request) -> SetupStateResponse:
             if key in presence_missing:
                 ok, detail, live = False, "no LLM provider configured", False
             else:
-                ok, detail = await _live_llm_provider_check(storage_provider)
+                ok, detail = await _live_llm_provider_check(
+                    storage_provider, get_provider_registry(request),
+                )
                 live = True
         elif key == MISSING_DEFAULT_WORKSPACE:
             if key in presence_missing:

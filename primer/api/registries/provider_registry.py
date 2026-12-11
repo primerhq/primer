@@ -763,22 +763,37 @@ class ProviderRegistry:
         The tool manager reads it for run-time argument resolution."""
         return self._secret_provider
 
+    async def resolve_llm_row(self, row: LLMProvider) -> LLMProvider:
+        """Resolve an already-fetched LLM row's secret references (spec 2.4).
+
+        Spec 5.3: the references resolve as the row's recorded referrer (their
+        live user row), a disabled or deleted referrer failing closed with a
+        ``ConfigError`` naming the secret. A row without placeholders and an
+        unwired secret provider pass through unchanged.
+        """
+        return await resolve_row(
+            row, self._secret_provider,
+            identity=await referrer_identity(row, self._sp, site=f"llm provider {row.id!r}"),
+            site=f"llm provider {row.id!r}",
+        )
+
+    async def llm_row(self, provider_id: str) -> LLMProvider:
+        """The stored LLM row with its secret references resolved (spec 2.4): the resolution of :meth:`get_llm` without the adapter.
+
+        A probe that reads the stored config directly (the ``discovered_models``
+        route and the system tool behind it) needs the resolved row, not an
+        adapter; building one here would cache and retire it for no call.
+        """
+        row = await self._sp.get_storage(LLMProvider).get(provider_id)
+        if row is None:
+            raise NotFoundError(
+                f"LLMProvider {provider_id!r} does not exist"
+            )
+        return await self.resolve_llm_row(row)
+
     async def get_llm(self, provider_id: str) -> LLM:
         async def build() -> LLM:
-            row = await self._sp.get_storage(LLMProvider).get(provider_id)
-            if row is None:
-                raise NotFoundError(
-                    f"LLMProvider {provider_id!r} does not exist"
-                )
-            # Spec 2.4: a credential field may hold ${secret:NAME}; the build
-            # is the process's one moment of knowing the value. Spec 5.3: the
-            # references resolve as the row's recorded referrer (their live
-            # user row), a disabled or deleted referrer failing closed above.
-            row = await resolve_row(
-                row, self._secret_provider,
-                identity=await referrer_identity(row, self._sp, site=f"llm provider {provider_id!r}"),
-                site=f"llm provider {provider_id!r}",
-            )
+            row = await self.llm_row(provider_id)
             return self._retirement.track(self._llm_factory(row))
 
         return await self._cached("llm", self._llm_cache, provider_id, build, retire_uncached=True)

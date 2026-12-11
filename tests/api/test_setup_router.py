@@ -509,7 +509,7 @@ async def test_live_check_reads_the_default_profiles_provider_by_id(client, app,
             inner = sp.get_storage(model)
             return Counting(inner) if model is LLMProvider else inner
 
-    async def probe(*, provider_id, providers):
+    async def probe(*, provider_id, providers, registry):
         calls["probed"].append(provider_id)
 
     async def default_id(_sp):
@@ -517,5 +517,5 @@ async def test_live_check_reads_the_default_profiles_provider_by_id(client, app,
 
     monkeypatch.setattr(setup_router, "discover_saved_llm_models", probe)
     monkeypatch.setattr(setup_router, "default_profile_id", default_id)
-    ok, _ = await setup_router._live_llm_provider_check(Provider())
+    ok, _ = await setup_router._live_llm_provider_check(Provider(), object())
     assert ok and calls == {"list": 0, "get": 1, "probed": ["live-prov"]}

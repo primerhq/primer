@@ -35,6 +35,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Body, Depends, HTTPException, Path, Request
 from pydantic import BaseModel, ValidationError
 
+from primer.access.person import person_from_request
 from primer.api.deps import get_semantic_search_registry, get_semantic_search_storage
 from primer.api.errors import common_responses
 from primer.api.registries.provider_registry import RESERVED_SSP_IDS
@@ -43,6 +44,8 @@ from primer.api.routers._probe_text import draft_error, probe_error
 from primer.api.routers._crud import make_crud_router, preserve_masked_secrets_on_update
 from primer.api.route_tools import CrudToolDeclaration
 from primer.api.routers.providers import _form_field
+from primer.secret.placeholders import resolve_row
+from primer.secret.references import referrer_identity
 from primer.model.except_ import NotFoundError
 from primer.model.provider import (
     LanceConfig,
@@ -277,12 +280,21 @@ def _probe_lance_path(config: LanceConfig) -> None:
 )
 @route_tool(scoped_id="semantic_search_providers__test_semantic_search_provider_draft")
 async def test_semantic_search_provider_draft(
+    request: Request,
     body: _SspTestDraft = Body(...),
 ) -> dict[str, Any]:
     try:
         draft = _validate_ssp_draft(body.provider, body.config)
     except ValueError as exc:
         return {"ok": False, "error": str(exc)}
+    # Spec 2.4: a draft credential (the Postgres password) may hold
+    # ${secret:NAME}; resolve it as the caller before the probe opens a real
+    # connection (a refused name is the resolution's ConfigError, 503).
+    draft = await resolve_row(
+        draft, getattr(request.app.state, "secret_provider", None),
+        identity=person_from_request(request),
+        site="the draft semantic-search provider",
+    )
     return await _run_ssp_probe(draft)
 
 
@@ -342,6 +354,7 @@ async def invalidate_semantic_search_provider(
 )
 @route_tool(scoped_id="semantic_search_providers__test_semantic_search_provider_saved")
 async def test_semantic_search_provider_saved(
+    request: Request,
     entity_id: str = Path(..., description="SemanticSearchProvider id"),
     storage=Depends(get_semantic_search_storage),
 ) -> dict[str, Any]:
@@ -353,10 +366,24 @@ async def test_semantic_search_provider_saved(
     Reading the stored row server-side keeps the real password where it
     belongs -- this route never receives it over the wire at all, in
     either direction.
+
+    The stored password may hold ``${secret:NAME}`` (spec 2.4): the row is
+    resolved as its recorded referrer (spec 5.3, the registry's shape)
+    BEFORE the probe opens a connection -- a referrer who may not use a
+    name is the probe's own ``ConfigError`` (naming the secret), and no
+    connection is opened.
     """
     row = await storage.get(entity_id)
     if row is None:
         raise NotFoundError(f"SemanticSearchProvider {entity_id!r} does not exist")
+    row = await resolve_row(
+        row, getattr(request.app.state, "secret_provider", None),
+        identity=await referrer_identity(
+            row, getattr(request.app.state, "storage_provider", None),
+            site=f"semantic-search provider {entity_id!r}",
+        ),
+        site=f"semantic-search provider {entity_id!r}",
+    )
     return await _run_ssp_probe(row)
 
 

@@ -84,7 +84,9 @@ from primer.model.chat import tool_catalogue_flags
 from primer.model.mcp_oauth import McpSignInRequiredError
 from primer.model.except_ import (
     BadRequestError,
+    ConfigError,
     NetworkError,
+    NotFoundError,
     PrimerError,
     ToolsetUnreachableError,
 )
@@ -134,6 +136,7 @@ from primer.model.provider import (
 from primer.api.routers._references import ReferenceCheck
 from primer.model.storage import OffsetPage
 from primer.model.tool_approval import ToolApprovalPolicy
+from primer.secret.placeholders import resolve_row
 
 
 logger = logging.getLogger(__name__)
@@ -763,17 +766,40 @@ async def _hub_draft_test(draft: dict[str, Any], row: Any) -> dict[str, Any]:
     return answer
 
 
-async def embedding_draft_test(draft: dict[str, Any]) -> dict[str, Any]:
-    """Test a draft embedding provider (``provider``, ``config``, ``models``; every key optional). Stores nothing, never raises.
+async def _resolve_draft_row(row: Any, request: Request | None, *, site: str) -> Any:
+    """Spec 2.4: a draft probe's typed credentials may hold ``${secret:NAME}``: resolve the row AS THE CALLER before the probe, so the upstream gets the key and nothing sends the placeholder.
+
+    A row without placeholders and an unwired secret provider (``provider``
+    of ``None``) leave the row itself; a name the caller may not use raises
+    the resolution's ``ConfigError`` naming the secret, before the probe's
+    dispatch. ``request`` of ``None`` (the draft-test system tools, which
+    carry no live request) keeps the row as typed.
+    """
+    if request is None:
+        return row
+    return await resolve_row(
+        row, getattr(request.app.state, "secret_provider", None),
+        identity=person_from_request(request),
+        site=site,
+    )
+
+
+async def embedding_draft_test(
+    draft: dict[str, Any], request: Request | None = None,
+) -> dict[str, Any]:
+    """Test a draft embedding provider (``provider``, ``config``, ``models``; every key optional). Stores nothing.
 
     ``{"ok": true, "models": [names the server lists]}`` for ``openai`` and ``gemini``; ``{"ok": <all passed>, "models": [names that passed], "checks": [...]}`` plus an
     ``error`` naming the models that failed for ``huggingface``; ``{"ok": false, "error": "invalid draft: ..."}`` for a draft that cannot be a row;
-    ``{"ok": false, "error": <text>}`` for an upstream failure, the configured secrets masked out of it.
+    ``{"ok": false, "error": <text>}`` for an upstream failure, the configured secrets masked out of it. The one thing that RAISES is the resolution's
+    ``ConfigError`` of a secret the caller may not use: a ``${secret:NAME}`` the draft names is resolved as the caller before the probe, so the
+    upstream gets the key, and a refused name is the probe's error (naming the secret) instead of an upstream 401.
     """
     try:
         row = _validated_draft(EmbeddingProvider, draft)
     except ValidationError as exc:
         return _invalid_draft(draft_error(exc))
+    row = await _resolve_draft_row(row, request, site="the draft embedding provider")
     if row.provider is EmbeddingProviderType.HUGGINGFACE:
         return await _hub_draft_test(draft, row)
     config = _unwrap_secrets(row.config.model_dump(mode="python"))
@@ -790,15 +816,19 @@ async def embedding_draft_test(draft: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "models": [model["name"] for model in found["models"]]}
 
 
-async def cross_encoder_draft_test(draft: dict[str, Any]) -> dict[str, Any]:
+async def cross_encoder_draft_test(
+    draft: dict[str, Any], request: Request | None = None,
+) -> dict[str, Any]:
     """Test a draft cross-encoder provider: the Hub check of the models it names (see :func:`embedding_draft_test` for the answers).
 
-    The one cross-encoder kind is ``huggingface``, so ``provider`` may be left out.
+    The one cross-encoder kind is ``huggingface``, so ``provider`` may be left out. The Hub token a draft carries resolves as the
+    caller before the check (the Hub is a real upstream): a refused name is the resolution's ``ConfigError``, not a literal send.
     """
     try:
         row = _validated_draft(CrossEncoderProvider, draft, default_provider=CrossEncoderProviderType.HUGGINGFACE.value)
     except ValidationError as exc:
         return _invalid_draft(draft_error(exc))
+    row = await _resolve_draft_row(row, request, site="the draft cross-encoder provider")
     return await _hub_draft_test(draft, row)
 
 
@@ -811,8 +841,10 @@ async def cross_encoder_draft_test(draft: dict[str, Any]) -> dict[str, Any]:
     ),
 )
 @route_tool(scoped_id="providers__draft_test_embedding_provider")
-async def draft_test_embedding_provider(body: _ModelProviderDraft) -> dict[str, Any]:
-    return await embedding_draft_test(body.model_dump())
+async def draft_test_embedding_provider(
+    body: _ModelProviderDraft, request: Request,
+) -> dict[str, Any]:
+    return await embedding_draft_test(body.model_dump(), request)
 
 
 @cross_encoder_provider_types_router.post(
@@ -824,8 +856,10 @@ async def draft_test_embedding_provider(body: _ModelProviderDraft) -> dict[str, 
     ),
 )
 @route_tool(scoped_id="providers__draft_test_cross_encoder_provider")
-async def draft_test_cross_encoder_provider(body: _ModelProviderDraft) -> dict[str, Any]:
-    return await cross_encoder_draft_test(body.model_dump())
+async def draft_test_cross_encoder_provider(
+    body: _ModelProviderDraft, request: Request,
+) -> dict[str, Any]:
+    return await cross_encoder_draft_test(body.model_dump(), request)
 
 
 llm_provider_router = make_crud_router(
@@ -1004,6 +1038,7 @@ async def get_llm_provider_runtime_status(
 )
 @route_tool(scoped_id="llm_providers__discover_llm_models")
 async def discover_llm_models(
+    request: Request,
     body: _DiscoverModelsBody = Body(...),
 ) -> dict:
     """Live-probe the upstream provider for its available models.
@@ -1020,8 +1055,13 @@ async def discover_llm_models(
     ``anthropic``, and ``gemini`` expose a live list-models API. Any
     other provider type returns 400; the console then offers to register
     the provider without models.
+
+    A credential typed into the draft may hold ``${secret:NAME}`` (spec
+    2.4): it is resolved as the caller before the probe reaches upstream,
+    so the upstream gets the key; a name the caller may not use is the
+    resolution's ``ConfigError`` (naming the secret), and nothing is sent.
     """
-    return await _probe_llm_models(body.provider, body.config)
+    return await _probe_llm_models(body.provider, body.config, request=request)
 
 
 @llm_provider_router.get(
@@ -1033,6 +1073,7 @@ async def discover_llm_models(
 async def discover_saved_llm_models(
     provider_id: str = Path(..., description="LLMProvider id"),
     providers=Depends(get_llm_provider_storage),
+    registry=Depends(get_provider_registry),
 ) -> dict:
     """Live-probe a provider that already exists, using its stored config.
 
@@ -1056,21 +1097,30 @@ async def discover_saved_llm_models(
     ``last_probe_at``/``last_probe_ok``/``last_error`` before the
     original outcome (result or re-raise) proceeds. The stamp writes those
     three fields and nothing else (:func:`_stamp_saved_probe`).
-    """
-    from primer.model.except_ import NotFoundError
 
+    The stored credential may hold ``${secret:NAME}`` (spec 2.4): the row
+    is resolved by the registry as its recorded referrer (spec 5.3, the
+    shape of ``get_llm``) BEFORE the probe -- unwrapping without resolving
+    would send the placeholder upstream and answer 401. A referrer who may
+    not use a name is the probe's own ``ConfigError`` (naming the secret),
+    stamped like any probe failure, and nothing reaches the upstream.
+    """
     row = await providers.get(provider_id)
     if row is None:
         raise NotFoundError(f"LLMProvider {provider_id!r} does not exist")
     # mode="json" would re-mask every SecretStr to "**********" -- the exact
     # value this endpoint exists to avoid sending upstream. Dump in python
     # mode and unwrap explicitly.
-    config = _unwrap_secrets(row.config.model_dump(mode="python"))
     now = datetime.now(UTC)
     try:
+        resolved = await registry.resolve_llm_row(row)
+        config = _unwrap_secrets(resolved.config.model_dump(mode="python"))
         result = await _probe_llm_models(
-            str(getattr(row.provider, "value", row.provider)), config,
+            str(getattr(resolved.provider, "value", resolved.provider)), config,
         )
+    except ConfigError as exc:
+        await _stamp_saved_probe(providers, row, at=now, ok=False, error=str(exc))
+        raise
     except BadRequestError as exc:
         await _stamp_saved_probe(providers, row, at=now, ok=False, error=str(exc))
         raise
@@ -1130,7 +1180,9 @@ def _unwrap_secrets(value: Any) -> Any:
     return value
 
 
-async def _probe_llm_models(provider: str, config: dict[str, Any]) -> dict:
+async def _probe_llm_models(
+    provider: str, config: dict[str, Any], *, request: Request | None = None,
+) -> dict:
     """Dispatch a live list-models probe by provider type.
 
     Note: the adapters' ``list_models()`` method is not used here (anomaly
@@ -1139,6 +1191,13 @@ async def _probe_llm_models(provider: str, config: dict[str, Any]) -> dict:
 
     Whatever the probe reports, the draft's configured credentials are masked
     out of it (:func:`_reraise_masked`).
+
+    A DRAFT probe (``request`` carried) may hold ``${secret:NAME}`` in the
+    typed credentials (spec 2.4): the stub the probe validates through is
+    resolved as the CALLER before the dispatch, so the upstream gets the key
+    and the masking stub masks the resolved value. A saved probe's config
+    arrives already resolved (its row went through the registry), and ``None``
+    leaves the config exactly as given.
     """
 
     # Validate the draft via the canonical model so config shape errors
@@ -1150,6 +1209,13 @@ async def _probe_llm_models(provider: str, config: dict[str, Any]) -> dict:
         config=config,
         models=[{"name": "_probe", "context_length": 1}],
     )
+    if request is not None:
+        stub = await resolve_row(
+            stub, getattr(request.app.state, "secret_provider", None),
+            identity=person_from_request(request),
+            site="the draft LLM provider",
+        )
+        config = _unwrap_secrets(stub.config.model_dump(mode="python"))
     try:
         return await _dispatch_llm_probe(provider, config)
     except BadRequestError as exc:
@@ -1419,6 +1485,7 @@ async def get_embedding_provider_models(
 )
 @route_tool(scoped_id="embedding_providers__discover_embedding_models")
 async def discover_embedding_models(
+    request: Request,
     body: _DiscoverModelsBody = Body(...),
 ) -> dict:
     """Mirror of ``discover_llm_models`` for embedding providers.
@@ -1429,6 +1496,11 @@ async def discover_embedding_models(
     ``huggingface`` (local sentence-transformers) has no inventory to
     list, because the operator names its models, so it answers 400 here
     and the frontend falls back to curated suggestions.
+
+    A credential typed into the draft may hold ``${secret:NAME}`` (spec
+    2.4): it is resolved as the caller before the probe reaches upstream,
+    the way ``discover_llm_models`` does; a refused name is the
+    resolution's ``ConfigError`` (naming the secret), and nothing is sent.
     """
     stub = _build_stub_provider(
         EmbeddingProvider,
@@ -1436,14 +1508,20 @@ async def discover_embedding_models(
         config=body.config,
         models=[{"name": "_probe"}],
     )
+    stub = await resolve_row(
+        stub, getattr(request.app.state, "secret_provider", None),
+        identity=person_from_request(request),
+        site="the draft embedding provider",
+    )
+    config = _unwrap_secrets(stub.config.model_dump(mode="python"))
     if body.provider == "openai":
         try:
-            return await _probe_openai_compatible_models(body.config)
+            return await _probe_openai_compatible_models(config)
         except BadRequestError as exc:
             _reraise_masked(exc, stub)
     if body.provider == "gemini":
         try:
-            return await _probe_gemini_models(body.config, method="embedContent")
+            return await _probe_gemini_models(config, method="embedContent")
         except BadRequestError as exc:
             _reraise_masked(exc, stub)
     raise BadRequestError(

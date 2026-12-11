@@ -1360,6 +1360,7 @@ def build_system_toolset(
         return await discover_saved_llm_models(
             provider_id=provider_id,
             providers=storage_provider.get_storage(LLMProvider),
+            registry=provider_registry,
         )
 
     name, entry = _fetch_models_tool(
