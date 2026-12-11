@@ -359,6 +359,9 @@ class ChannelEventRouter:
                         event_bus=self._bus,
                         # Channel-thread senders are not primer users: the turn runs as the session's creator (spec §13 Q1).
                         by=target.initiated_by,
+                        # A channel's own answer routing (above) is the only thing that resolves an ask_user park;
+                        # this steer must never be taken as that answer too.
+                        may_answer_ask_user=False,
                     )
                     if delivery.outcome != DELIVERED_MISSING:
                         return ChannelRouteOutcome(
@@ -441,6 +444,10 @@ class ChannelEventRouter:
                     workspace_registry=self._fire_deps.workspace_registry,
                     event_bus=self._bus,
                     by=target.initiated_by if target is not None else None,
+                    # A channel's own answer routing (above) is the only thing that resolves an ask_user park;
+                    # this steer must never be taken as that answer too, including when the session is still
+                    # parked on an EARLIER question (nothing here cleared its park).
+                    may_answer_ask_user=False,
                 )
                 if delivery.outcome != DELIVERED_MISSING:
                     return ChannelRouteOutcome(

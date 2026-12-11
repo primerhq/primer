@@ -62,6 +62,7 @@ async def deliver_steer(
     peer: PeerAttribution | None = None,
     by: PrincipalRef | None = None,
     trusted_responder_input: TrustedResponderInput | None = None,
+    may_answer_ask_user: bool = True,
 ) -> SteerDelivery:
     """Steer ``session_id`` with ``text``, honouring the parallelism mode.
 
@@ -100,6 +101,13 @@ async def deliver_steer(
     same thing for a PAUSED target: a channel reply is a person; a
     trigger fire is not, and must not silently clear an operator's pause.
 
+    ``may_answer_ask_user`` (default True): forwarded verbatim to
+    :func:`wake_session`. The channel router passes False -- a channel's own
+    answer routing (a reply to the current question's message) is the only
+    thing that resolves an ask_user park there; any other thread message,
+    this function's ``human_intent=True`` otherwise matching the owner rule
+    notwithstanding, must queue.
+
     A row that is absent OR cannot take a message (a non-restartable ENDED
     session, or a CANCELLED one when no person stands behind the message,
     ``human_intent=False``: an operator's Cancel sticks) reports
@@ -137,6 +145,7 @@ async def deliver_steer(
             receipt=receipt,
             by=by,
             trusted_responder_input=trusted_responder_input,
+            may_answer_ask_user=may_answer_ask_user,
         )
     except PendingQueueFull:
         # The pause hold stored nothing: the queue it would have joined is full and the message is a peer's.
