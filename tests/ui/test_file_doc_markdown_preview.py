@@ -135,11 +135,18 @@ def test_preview_renders_headings_and_a_table_from_the_draft() -> None:
     ctx.eval("__type('# Fresh\\n\\n| k | v |\\n|---|---|\\n| one | two |\\n');")
     ctx.eval("MR.click('nv-file-md-preview');")
     assert not ctx.eval("!!MR.find('nv-file-edit')")
-    classes = [e["className"] for e in _js(ctx, "MR.subtree('nv-md-preview')")]
+    entries = _js(ctx, "MR.subtree('nv-md-preview')")
+    classes = [e["className"] for e in entries]
     assert any("md-h1" in c for c in classes), "the draft's heading renders"
     assert any("md-table" in c for c in classes), "the draft's table renders"
+    # The markup the browser's selectors address: the renderer draws the header
+    # row as <th> cells and the data rows as <td> cells (the journey waits for
+    # exactly these), so the unit test checks the same shapes.
+    types = [e["type"] for e in entries]
+    assert "th" in types and "td" in types, "the table draws th header and td data cells"
     texts = _js(ctx, "MR.texts()")
     assert "Fresh" in texts and "one" in texts and "two" in texts
+    assert "k" in texts and "v" in texts, "the header cells carry the header strings"
     ctx.close()
 
 
