@@ -26,18 +26,20 @@ from primer.bootstrap.seeded_agents_v1 import (
     SEEDED_AGENTS_V7,
     SEEDED_AGENTS_V8,
     SEEDED_AGENTS_V9,
+    SEEDED_AGENTS_V10,
     SeededDefinition,
     definition_digest,
 )
 
 #: The sha256 of the definition the current factory builds (primer is the
-#: operator's successor: the six-part prompt of the 2026-12-11 rewrite, the
+#: operator's successor: the six-part prompt of the 2026-12-11 rewrite with
+#: the report-back delegation wording and the pasted-credential rule, the
 #: core kit plus the discovery, workspaces messaging and file and web
 #: grants, soft compaction at 0.8, one finish check and no round cap). The
 #: four retired specialists are no longer seeded, so they are no longer
 #: current.
 CURRENT_DIGESTS = {
-    "primer": "ff11091d56d76b676a3fb86041e83f1fa56ba49e052f84479900111a4ab20284",
+    "primer": "6b1b44a30a6cd7c84bc46458e1e6b28ff6c7fca0fdabaf30e97c03249ba01c30",
 }
 
 #: The v5 freeze (wiki-first W6; the operator's last shipped definition before
@@ -80,6 +82,14 @@ _V7_DIGESTS = {
 #: shapes). The four specialists were retired, so only primer is frozen.
 _V9_DIGESTS = {
     "primer": "b46e23da7cf08224a29983570e368522816bfcdb73327eb3fb6d127ef933b1b9",
+}
+
+#: The v10 freeze (report-back spec 3.4): the definition the build before this
+#: one shipped, the six-part prompt as the rewrite shipped it (the digest
+#: main's CURRENT_DIGESTS carried before the report-back change; migration 45's
+#: before half, together with the v6 to the v9 shapes).
+_V10_DIGESTS = {
+    "primer": "ff11091d56d76b676a3fb86041e83f1fa56ba49e052f84479900111a4ab20284",
 }
 
 #: The v4 freeze (wiki-first M1's current shapes; migration 34 moves an
@@ -180,7 +190,7 @@ def test_v2_is_the_core_kit_definition_migration_11_wrote():
 
 
 def test_previous_shipped_holds_every_shipped_definition_once_in_shipping_order():
-    builds = (*SEEDED_AGENTS_AUGUST.values(), SEEDED_AGENTS_V1, SEEDED_AGENTS_V2, SEEDED_AGENTS_V3, SEEDED_AGENTS_V4, SEEDED_AGENTS_V5, SEEDED_AGENTS_V6, SEEDED_AGENTS_V7, SEEDED_AGENTS_V8, SEEDED_AGENTS_V9)
+    builds = (*SEEDED_AGENTS_AUGUST.values(), SEEDED_AGENTS_V1, SEEDED_AGENTS_V2, SEEDED_AGENTS_V3, SEEDED_AGENTS_V4, SEEDED_AGENTS_V5, SEEDED_AGENTS_V6, SEEDED_AGENTS_V7, SEEDED_AGENTS_V8, SEEDED_AGENTS_V9, SEEDED_AGENTS_V10)
     # the retired ``operator`` id keeps its full lineage: migration 38 reads it;
     # the four retired specialists keep theirs: migration 42 reads it
     assert set(PREVIOUS_SHIPPED) == set(SEEDED_AGENT_FACTORIES) | set(SEEDED_AGENTS_V1)
@@ -243,6 +253,23 @@ def test_v9_is_frozen_as_the_previous_build_definition():
     half (together with the v6, v7 and v8 shapes): a stored primer row that
     still equals it moves to the six-part prompt."""
     assert {k: definition_digest(v) for k, v in SEEDED_AGENTS_V9.items()} == _V9_DIGESTS
+
+
+def test_v10_is_frozen_as_the_previous_build_definition():
+    """The v10 freeze (report-back spec 3.4): the definition the build before
+    this one shipped, pinned verbatim. It is migration 45's before half
+    (together with the v6 to the v9 shapes): a stored primer row that still
+    equals it moves to the report-back definition."""
+    assert {k: definition_digest(v) for k, v in SEEDED_AGENTS_V10.items()} == _V10_DIGESTS
+    # the v10 primer is the v9-moved six-part definition: same description and
+    # grants, the session paragraph without the delegation wording and the
+    # rules without the pasted-credential sentence
+    v9, v10 = SEEDED_AGENTS_V9["primer"], SEEDED_AGENTS_V10["primer"]
+    assert v10.description == v9.description
+    assert v10.tools == v9.tools
+    assert len(v10.system_prompt) == 6
+    assert "report_back" not in "\n".join(v10.system_prompt)
+    assert "system__create_secret" not in "\n".join(v10.system_prompt)
 
 
 def test_the_current_definitions_carry_the_wiki_loop():

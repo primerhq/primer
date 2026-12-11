@@ -128,6 +128,9 @@ from primer.storage.migrations.m043_primer_long_horizon import (
 from primer.storage.migrations.m044_primer_prompt_rewrite import (
     M044PrimerPromptRewrite,
 )
+from primer.storage.migrations.m045_primer_report_back import (
+    M045PrimerReportBack,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -190,6 +193,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     M042RetireSpecialistAgents(),
     M043PrimerLongHorizon(),
     M044PrimerPromptRewrite(),
+    M045PrimerReportBack(),
 )
 
 #: Highest version this build knows how to apply.

@@ -214,6 +214,28 @@ def test_primer_never_asks_for_a_secret_value() -> None:
     assert "never ask for a secret's value" in text
 
 
+def test_the_session_part_delegates_with_report_back() -> None:
+    """Report-back spec 3.4: handed-off work starts autonomous with report_back;
+    the session ends its turn and stays free; a report is checked against the plan."""
+    text = _primer_text()
+    for phrase in (
+        "autonomous true and report_back true",
+        "the platform messages you when it ends, with how it ended and its final answer",
+        "end your turn and tell the person what is running",
+        "you stay free to talk while the work runs",
+        "when a report arrives, check the result against your plan and continue",
+    ):
+        assert phrase in text, phrase
+
+
+def test_the_rules_store_pasted_credentials_at_once() -> None:
+    """Report-back spec, decision 6: a pasted key is stored as a secret at once and
+    used only as a reference, never in a command, a file or a message."""
+    text = _primer_text()
+    assert "when a person pastes a key or token into the chat, store it at once with system__create_secret" in text
+    assert "never put a credential's value in a command, a file or a message" in text
+
+
 def test_primer_reports_the_evidence_when_done() -> None:
     """The rules part: the work is finished only when the evidence exists."""
     text = _primer_text()
@@ -233,7 +255,7 @@ def test_primer_names_the_workspace_file_and_exec_tools() -> None:
 
 
 def test_primer_prompt_within_budget() -> None:
-    """The largest rendered branch (the admin identity in prime) is 2207 tokens
+    """The largest rendered branch (the admin identity in prime) is 2383 tokens
     by the code's char-fallback estimate; the budget pins it plus ten percent
     (rewrite spec 4.3: the implementer measures and pins the largest).
 
@@ -279,4 +301,4 @@ def test_primer_prompt_within_budget() -> None:
             counts.append(count_tokens_char_fallback(
                 messages=[Message(role="system", parts=[TextPart(text=rendered)])],
             ))
-    assert max(counts) <= 2428, f"the largest rendered branch grew past the budget: {counts}"
+    assert max(counts) <= 2622, f"the largest rendered branch grew past the budget: {counts}"
