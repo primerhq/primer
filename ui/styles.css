@@ -4642,6 +4642,12 @@ button.nv-trace-line { cursor: pointer; }
 .nv-wait-bar-label { font-family: var(--font-mono); font-size: 11px; color: var(--text-2); }
 .nv-wait-bar-countdown { font-family: var(--font-mono); font-size: 11px; color: var(--warn); }
 .nv-wait-bar-rank { font-size: 11px; color: var(--text-3); }
+/* The session's waits (non-blocking waits, Task 5): one quiet row per
+   waiting wait - what it waits for, its deadline and the stop. */
+.nv-session-waits { display: flex; flex-direction: column; gap: 2px; padding: 4px 16px; border-top: 1px solid var(--border); }
+.nv-session-waits-row { display: flex; align-items: center; gap: 8px; }
+.nv-session-waits-on { flex: 1; font-family: var(--font-mono); font-size: 11px; color: var(--text-2); }
+.nv-session-waits-deadline { font-family: var(--font-mono); font-size: 11px; color: var(--text-3); }
 /* 01a052a5 item 5: pending attachment chips, above the input row. */
 .nv-attach-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 14px 0; }
 .nv-attach-chip { gap: 8px; }

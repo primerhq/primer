@@ -115,6 +115,11 @@ class FakeEngine:
     async def upsert(self, kind: Any, session_id: str, *, priority: int = 100, next_attempt_at: Any = None) -> None:
         self.upserts.append((kind, session_id))
 
+    async def mark_resumable(self, kind: Any, session_id: str, *, priority: int = 100) -> None:
+        # Re-arm the claim lease the park dropped (a fresh claimable upsert), the way the real engine does.
+        self.upserts.append((kind, session_id))
+        self.leased.add(session_id)
+
     async def has_lease(self, kind: Any, session_id: str) -> bool:
         return session_id in self.leased
 

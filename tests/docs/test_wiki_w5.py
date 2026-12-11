@@ -44,8 +44,9 @@ def test_the_coordinator_page_promises_the_oq1_file_shape():
     assert "<agent-id>.status.md" in body
     # the shared-response variant stays documented as the trade-off, not dropped
     assert "ONE shared response file" in body
-    # the two semantics the spec pins: the re-call after every timeout and the parked state
-    assert "re-calls" in body and "parked_on" in body
+    # the two semantics the spec pins: the re-call after every timeout and the
+    # stored wait (durable - a converted watch no longer parks the turn)
+    assert "re-calls" in body and "the wait is durable" in body
 
 
 def test_the_other_patterns_page_pins_the_evidence_backed_surfaces():

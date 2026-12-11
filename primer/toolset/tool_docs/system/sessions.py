@@ -81,8 +81,9 @@ DOCS: dict[str, ToolDoc] = {
     ),
     "wait_for_event": ToolDoc(
         purpose=(
-            "Pause this turn until a platform event matching the filter occurs; "
-            "the matching event is the tool result."
+            "Wait for a platform event matching the filter; the call returns "
+            "at once, and the matching event arrives later as a message as the "
+            "tool result."
         ),
         when=(
             "Use when you need to react to something happening on the platform "
@@ -141,6 +142,111 @@ DOCS: dict[str, ToolDoc] = {
                     "error forbidden: 'collection.document_pushed' is not a kind "
                     "this run may wait on (the kinds a non-admin may wait on are "
                     "named in this tool's description)"
+                ),
+            ),
+        ),
+    ),
+    "list_waits": ToolDoc(
+        purpose=(
+            "List a session's waits (its waiting waits by default) so you can "
+            "see what your calls are still awaiting and when they time out."
+        ),
+        when=(
+            "Use when you want to see what events, timers or other waits a "
+            "session is still waiting on (default: this session; name another "
+            "session's id to read its waits) or before cancelling one with "
+            "cancel_wait; not for parks (ask_user and approval gates pause the "
+            "turn and have their own pending surface). Workspace sessions "
+            "only."
+        ),
+        returns=(
+            "`{items: [<the session's waiting waits, oldest first>]}`; each "
+            "wait carries its id, what it waits for (``on``), its deadline and "
+            "its state."
+        ),
+        errors=(
+            ToolErrorDoc(
+                type="bad-request",
+                meaning="no session is named and the call is not from a session",
+            ),
+            ToolErrorDoc(
+                type="not-found",
+                meaning="the session does not exist or the caller may not read it",
+            ),
+            ToolErrorDoc(
+                type="forbidden",
+                meaning="the caller holds less than full on the session's workspace",
+            ),
+        ),
+        examples=(
+            ToolExample(
+                args={},
+                returns=(
+                    "{items: [{id: \"wait-…\", on: \"waiting for a timer "
+                    "(sleep)\", deadline: \"2026-12-11T10:00:00+00:00\", "
+                    "state: \"waiting\"}]}"
+                ),
+            ),
+            ToolExample(
+                args={"session_id": "sess-1"},
+                returns=(
+                    "error forbidden: the caller holds less than full on the "
+                    "session's workspace"
+                ),
+            ),
+        ),
+    ),
+    "cancel_wait": ToolDoc(
+        purpose=(
+            "Cancel one of this session's waiting waits: it never fires and "
+            "no result is delivered for it."
+        ),
+        when=(
+            "Use when you no longer want the result of a wait you are still "
+            "waiting on (list_waits shows them); not for a park (ask_user, an "
+            "approval gate) - those answer on their own respond/cancel "
+            "surface. It acts on the calling session's waits only."
+        ),
+        returns=(
+            "`<the cancelled wait>` with state ``cancelled`` and your reason "
+            "as its end note."
+        ),
+        errors=(
+            ToolErrorDoc(type="validation-error", meaning="wait_id is missing"),
+            ToolErrorDoc(
+                type="bad-request", meaning="the call is not from a session"
+            ),
+            ToolErrorDoc(
+                type="not-found", meaning="no such wait of this session"
+            ),
+            ToolErrorDoc(
+                type="conflict",
+                meaning=(
+                    "the wait is not waiting any more (it fired, timed out or "
+                    "was cancelled first)"
+                ),
+            ),
+            ToolErrorDoc(
+                type="forbidden",
+                meaning="the caller holds less than full on the session's workspace",
+            ),
+        ),
+        examples=(
+            ToolExample(
+                args={
+                    "wait_id": "wait-…",
+                    "reason": "the event is no longer of interest",
+                },
+                returns=(
+                    "{id: \"wait-…\", state: \"cancelled\", "
+                    "end_note: \"the event is no longer of interest\", …}"
+                ),
+            ),
+            ToolExample(
+                args={"wait_id": "wait-…"},
+                returns=(
+                    "error conflict: the wait is not waiting any more (it "
+                    "fired, timed out or was cancelled first)"
                 ),
             ),
         ),

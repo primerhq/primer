@@ -133,8 +133,9 @@ DOCS: dict[str, ToolDoc] = {
     ),
     "canvas_wait": ToolDoc(
         purpose=(
-            "Pause this turn until the user acts on the canvas; returns the "
-            "matching events with the current values, or {timeout: true}."
+            "Wait for the user to act on the canvas; the call returns at once, "
+            "and the matching events (with the current values, or {timeout: "
+            "true}) arrive later as a message."
         ),
         when=(
             "Use when your next step depends on a click or a choice and you have "

@@ -104,8 +104,14 @@ class McpTaskBridge(_BackgroundTask):
 
     async def _tick(self) -> None:
         """One iteration: find parked mcp_task sessions, poll, publish."""
-        parks = await _find_parked_mcp_task_keys(self._scheduler)
-        for park in parks:
+        # A detached MCP task call stores a WAIT, not a park: poll its task
+        # the same way (non-blocking waits, Task 3); the publish fires the
+        # wait the way the listener's key hook fires a park's wake.
+        descriptors = [
+            *await _find_parked_mcp_task_keys(self._scheduler),
+            *await _find_waiting_mcp_task_waits(self._sp),
+        ]
+        for park in descriptors:
             try:
                 await self._handle_one_park(park)
             except Exception as exc:  # noqa: BLE001
@@ -224,6 +230,36 @@ async def _find_parked_mcp_task_keys(scheduler) -> list[dict]:
     is responsible for claiming them.
     """
     return [_extract_mcp_park(sess) async for sess in _iter_parks(scheduler, "mcp_task:")]
+
+
+async def _find_waiting_mcp_task_waits(storage_provider) -> list[dict]:
+    """Return descriptors for the WAITING waits on ``mcp_task:`` keys, in
+    the shape :func:`_extract_mcp_park` returns for parks (``event_key``,
+    ``toolset_id``, ``task_id``, ``person``). A provider without storage
+    has no waits to find; the wait's person is its session row's, like a
+    park's (a session that is gone names nobody and gets no browser
+    token)."""
+    if storage_provider is None:
+        return []
+    from primer.model.workspace_session import WorkspaceSession
+    from primer.session.waits import find_waits
+
+    out: list[dict] = []
+    for wait in await find_waits(storage_provider, key_prefix="mcp_task:"):
+        meta = wait.resume_metadata or {}
+        sess = await storage_provider.get_storage(WorkspaceSession).get(wait.session_id)
+        out.append({
+            "event_key": wait.event_keys[0],
+            "toolset_id": meta.get("toolset_id"),
+            "task_id": meta.get("task_id"),
+            "person": (
+                _run_person(
+                    getattr(sess, "turn_person", None),
+                    getattr(sess, "initiated_by", None),
+                ) if sess is not None else None
+            ),
+        })
+    return out
 
 
 def _extract_mcp_park(sess) -> dict:

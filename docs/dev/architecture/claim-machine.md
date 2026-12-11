@@ -8,7 +8,7 @@ The engine owns only the lease: who claims it, when it expires, when it next bec
 
 ## 2. Visual overview
 
-A lease moves through a small state machine. A producer arms it (`upsert`); the engine's claim query makes it claimable when it is eligible and due; a worker claims it, runs one unit of work, and releases it. Release either requeues it (back to eligible after a delay), drops it, or the entity parks (yielding tools) and the lease is re-armed later by `mark_resumable`. A stale claim (worker crash) becomes claimable again once `expires_at` passes, with no explicit transition.
+A lease moves through a small state machine. A producer arms it (`upsert`); the engine's claim query makes it claimable when it is eligible and due; a worker claims it, runs one unit of work, and releases it. Release either requeues it (back to eligible after a delay), drops it, or the entity parks (yielding tools) and the lease is re-armed later by `mark_resumable`. Only `system__ask_user`, an approval gate, a client tool and a call made inside a graph node still park: every other yield detaches into a stored `SessionWait` (`primer/session/waits.py`, `docs/dev/subsystems/sessions.md` section 12) and the call answers at once, so no park write and no lease re-arm happens for it. A stale claim (worker crash) becomes claimable again once `expires_at` passes, with no explicit transition.
 
 ```mermaid
 stateDiagram-v2

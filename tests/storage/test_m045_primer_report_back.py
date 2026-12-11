@@ -183,4 +183,4 @@ def test_is_registered_as_version_45():
 
     assert MIGRATIONS[44].version == 45
     assert isinstance(MIGRATIONS[44], M045PrimerReportBack)
-    assert LATEST_VERSION == 46
+    assert LATEST_VERSION == 47

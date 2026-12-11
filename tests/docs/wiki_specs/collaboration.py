@@ -20,7 +20,7 @@ SPECS = (
              related=("collaboration/other-patterns", "utilities/sleep-and-watch-files",
                       "workspaces/in-session-file-tools", "sessions/messaging-other-sessions"),
              must=("ONE response file per sub-agent", "<agent-id>.status.md", "re-calls",
-                   "parked_on", ".state/shared/", "initial_instructions"),
+                   "the wait is durable", ".state/shared/", "initial_instructions"),
              max_chars=9000),
     PageSpec("collaboration/other-patterns", "Other collaboration patterns",
              "The other ways agents coordinate: cross-session messaging, trigger and subscription events, and in-turn delegation to agents and graphs.",

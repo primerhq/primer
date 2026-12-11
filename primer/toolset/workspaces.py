@@ -2908,8 +2908,9 @@ def build_workspaces_toolset(
         (
             "Use when you want to redirect a session; not to pause or resume "
             "it (use pause_workspace_session / resume_workspace_session) and "
-            "not to answer its ask_user (a queued instruction is never an "
-            "answer). Returns the session row plus delivery: woken or queued. "
+            "not to answer its ask_user unless you are its owner "
+            "(your steer to a non-graph session parked on ask_user answers it; "
+            "any other steer queues and never answers). Returns the session row plus delivery: woken or queued. "
             "From inside a workspace session it is a message from that "
             "session: the target sees a user message that starts with "
             "[from session <your session id> (agent <your agent id>)], and "

@@ -110,7 +110,7 @@ from primer.agent.invoke import (
     run_subagent,
 )
 from primer.access.person import person_for_tool
-from primer.access.workspaces import workspace_level
+from primer.access.workspaces import require_session, workspace_level
 from primer.model.access import AccessLevel, LEVEL_RANK
 from primer.model.agent import Agent
 from primer.model.model_profile import ModelProfile
@@ -171,6 +171,7 @@ from primer.model.workspace import (
 )
 from primer.model.yield_ import ToolContext, Yielded
 from primer.session.mutation_lock import session_lifecycle_lock
+from primer.session.waits import cancel_wait, list_waits
 from primer.toolset._system_guards import AGENT_GUARDS, GRAPH_GUARDS, CrudGuards, ToolReference, toolset_guards
 from primer.storage.references import MODEL_PROFILE_GRAPH_REFERENCE
 from primer.artifact.checks import (
@@ -1783,6 +1784,108 @@ def build_system_toolset(
                 workspace_registry=workspace_registry,
             ),
         )
+
+    # ---- session waits (non-blocking waits, Task 5) -------------------
+    # The tool twins of the waits routes (GET /v1/sessions/{id}/waits, POST
+    # /v1/sessions/{id}/waits/{wait_id}/cancel): the same rule (full on the
+    # session's workspace, the yields cancel gate), the same answers (a
+    # not-owned or unknown wait is not-found, a non-waiting wait is a
+    # conflict). cancel_wait takes no session argument: it acts on the
+    # calling session's waits only, as the route's URL scopes it.
+    class _ListWaitsArgs(BaseModel):
+        session_id: str | None = Field(
+            default=None,
+            min_length=1,
+            description=(
+                "The session whose waits to list; defaults to the calling "
+                "session."
+            ),
+        )
+
+    class _CancelWaitArgs(BaseModel):
+        wait_id: str = Field(
+            ..., min_length=1, description="The wait's id (list_waits shows them)."
+        )
+        reason: str | None = Field(
+            default=None,
+            max_length=1024,
+            description=(
+                "Why the wait is stopped; carried to the wait's record as its "
+                "end note."
+            ),
+        )
+
+    async def _list_waits_handler(
+        arguments: dict[str, Any], *, ctx: ToolContext | None = None,
+    ) -> ToolCallResult:
+        try:
+            args = _ListWaitsArgs.model_validate(arguments)
+        except ValidationError as exc:
+            return _err_from_validation(exc)
+        session_id = args.session_id or (ctx.session_id if ctx is not None else None)
+        if not session_id:
+            return _err(
+                "list_waits needs a session: pass session_id or call it from a session",
+                error_type="bad-request",
+            )
+        try:
+            # The same gate as the route (the yields cancel rule, P2 Task 3).
+            await require_session(storage_provider, person_for_tool(ctx), session_id, AccessLevel.FULL)
+        except NotFoundError as exc:
+            return _err(str(exc), error_type="not-found")
+        except AccessDeniedError as exc:
+            return _err(str(exc), error_type="forbidden")
+        waits = await list_waits(storage_provider, session_id=session_id)
+        return _ok({"items": [wait.model_dump(mode="json") for wait in waits]})
+
+    async def _cancel_wait_handler(
+        arguments: dict[str, Any], *, ctx: ToolContext | None = None,
+    ) -> ToolCallResult:
+        try:
+            args = _CancelWaitArgs.model_validate(arguments)
+        except ValidationError as exc:
+            return _err_from_validation(exc)
+        if ctx is None or ctx.session_id is None:
+            return _err(
+                "cancel_wait is only available in workspace sessions",
+                error_type="bad-request",
+            )
+        try:
+            await require_session(storage_provider, person_for_tool(ctx), ctx.session_id, AccessLevel.FULL)
+        except NotFoundError as exc:
+            return _err(str(exc), error_type="not-found")
+        except AccessDeniedError as exc:
+            return _err(str(exc), error_type="forbidden")
+        try:
+            wait = await cancel_wait(
+                storage_provider, session_id=ctx.session_id, wait_id=args.wait_id,
+                reason=args.reason,
+            )
+        except NotFoundError as exc:
+            return _err(str(exc), error_type="not-found")
+        except ConflictError as exc:
+            return _err(str(exc), error_type="conflict")
+        return _ok(wait.model_dump(mode="json"))
+
+    registry["list_waits"] = (
+        make_tool(
+            id="list_waits",
+            toolset_id=toolset_id,
+            args_schema=_ListWaitsArgs.model_json_schema(),
+            required_role="user",
+            read_only=True,
+        ),
+        _list_waits_handler,
+    )
+    registry["cancel_wait"] = (
+        make_tool(
+            id="cancel_wait",
+            toolset_id=toolset_id,
+            args_schema=_CancelWaitArgs.model_json_schema(),
+            required_role="user",
+        ),
+        _cancel_wait_handler,
+    )
 
     logger.info(
         "system toolset assembled with %d tools (id=%s)",

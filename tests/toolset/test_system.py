@@ -73,7 +73,7 @@ class _Storage:
         return e
 
     async def patch_if(self, id, patch=None, *, where, set_paths=None, conn=None):
-        # Minimal twin of Storage.patch_if: the where guard (paths read leaf by leaf), then the shallow patch revalidated.
+        # Minimal twin of Storage.patch_if: the where guard (paths read leaf by leaf), then the set_paths leaf writes and the shallow patch, revalidated.
         current = self._data.get(id)
         if current is None:
             raise NotFoundError(f"no entity with id {id!r}")
@@ -83,9 +83,14 @@ class _Storage:
                 value = value.get(part) if isinstance(value, dict) else getattr(value, part, None)
             if value not in allowed:
                 return None
-        merged = type(current).model_validate({**current.model_dump(), **(patch or {})})
-        self._data[id] = merged
-        return merged
+        merged = current.model_dump()
+        for path, value in (set_paths or {}).items():
+            node = merged
+            for part in path[:-1]:
+                node = node.setdefault(part, {})
+            node[path[-1]] = value
+        self._data[id] = type(current).model_validate({**merged, **(patch or {})})
+        return self._data[id]
 
     async def update_unless(
         self,
@@ -128,7 +133,49 @@ class _Storage:
         return CursorPageResponse(next_cursor=next_cursor, items=sliced)
 
     async def find(self, predicate, page, *, order_by=None):
-        return await self.list(page, order_by=order_by)
+        # The _SP fake's only predicate translator: AND/OR trees of EQ and IN
+        # (the field-equality and id-membership shapes the system tools'
+        # reads use, toolset_use's id-chunk query included); anything else is
+        # refused, not misread.
+        if predicate is None:
+            return await self.list(page, order_by=order_by)
+        matched = [row for row in self._data.values() if self._matches(row, predicate)]
+        if order_by:
+            ob = order_by[0]
+            matched.sort(key=lambda row: getattr(row, ob.field), reverse=ob.direction == "desc")
+        from primer.model.storage import OffsetPage
+
+        sliced = matched[page.offset : page.offset + page.length]
+        return OffsetPageResponse(
+            offset=page.offset,
+            length=len(sliced),
+            total=len(matched),
+            items=sliced,
+        )
+
+    def _matches(self, row, node) -> Any:
+        from primer.model.storage import FieldRef, Op, Predicate, Value
+
+        if isinstance(node, Predicate):
+            left = self._matches(row, node.left)
+            right = self._matches(row, node.right)
+            if node.op == Op.AND:
+                return left and right
+            if node.op == Op.OR:
+                return left or right
+            if node.op == Op.EQ:
+                return left == right
+            if node.op == Op.IN:
+                return left in right
+            raise NotImplementedError(f"the _SP fake does not translate {node.op}")
+        if isinstance(node, FieldRef):
+            value = row
+            for part in node.name.split("."):
+                value = value.get(part) if isinstance(value, dict) else getattr(value, part, None)
+            return value
+        if isinstance(node, Value):
+            return node.value
+        raise NotImplementedError(f"the _SP fake does not translate {type(node).__name__}")
 
 
 class _ContentStore:

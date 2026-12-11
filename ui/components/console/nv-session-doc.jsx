@@ -1654,8 +1654,9 @@ function NV_ResolvedDecisionCard(props) {
 // resultFor(row), so there is nothing new to fetch.
 //
 // TOOL_RESULT.output is a JSON STRING (ask_user_resume's own shape,
-// primer/toolset/_system_tools.py) parsing to exactly one of three
-// terminal forms: {response} | {timed_out, elapsed_seconds} |
+// primer/toolset/_system_tools.py) parsing to exactly one of four
+// terminal forms: {response} | {answered, person_said} (a person's message
+// that answered the question, spec 5.6) | {timed_out, elapsed_seconds} |
 // {cancelled, cancel_reason, elapsed_seconds} (transcripts written before
 // the rename carry reason; the card reads cancel_reason and falls back).
 // The answer's own words for the resolved line: a plain answer reads as
@@ -1686,6 +1687,14 @@ function NV_askAnsweredLine(output) {
       return {
         status: "answered", title: "Answered",
         text: NV_answerText(parsed.response),
+      };
+    }
+    // A person's message that answered the question (spec 5.6): the platform
+    // stamped the person's text as the answer, so show it as the answer's words.
+    if (parsed.person_said !== undefined) {
+      return {
+        status: "answered", title: "Answered",
+        text: String(parsed.person_said),
       };
     }
     if (parsed.timed_out) {
@@ -4826,6 +4835,13 @@ function NV_SessionDoc(props) {
             onClose={function () { setTraceTurn(null); }} />
         ) : null}
       </div>
+      {/* The session's waits (non-blocking waits, Task 5): the waiting rows
+          under the transcript (the canvas panel's mount pattern). Renders
+          nothing without a waiting wait. The doc's stopped state stops the
+          panel's poll (an ended session's waits are dropped). */}
+      {typeof window.NV_SessionWaits === "function" ? (
+        <window.NV_SessionWaits sid={sid} stopped={pollStopped} pushToast={con.toast} />
+      ) : null}
       <NV_Composer sid={sid}
         session={session}
         viewer={con.viewer}

@@ -42,7 +42,7 @@ from pydantic_core import to_jsonable_python
 from primer.int.claim import ClaimKind
 from primer.model.chat import TextPart
 from primer.model.except_ import ConflictError, NotFoundError, PrimerError
-from primer.model.principal import PrincipalRef
+from primer.model.principal import PrincipalRef, person_ref
 from primer.model.workspace_session import (
     CANVAS_DIGEST_PAYLOAD_KEY,
     CANVAS_EVENT_PAYLOAD_KEY,
@@ -603,6 +603,17 @@ async def wake_session(
                     from primer.session.steer_routing import ROUTE_PENDING, route_steer
 
                     queued = queued_message_id is None and not reopened and await has_queued_messages(deps.storage_provider, session_id)
+                    # The owner's person message to a session parked on ask_user IS the answer (spec 5.6): it resolves the park with the
+                    # person's text instead of queueing behind the question. A peer's message, a trigger's message, an approval park and a
+                    # graph session all keep queueing (the guard below is False for each). When a concurrent answer won the park, the
+                    # guard's resolution returns False and the message falls through to the queue below.
+                    if _owner_message_answers_ask_user(row, by=by, peer=peer, sent_by_a_person=sent_by_a_person):
+                        if await _answer_pending_ask_user(
+                            deps, row=row, sessions=sessions, instruction=instruction, by=by,
+                        ):
+                            if receipt is not None:
+                                receipt.outcome = "woken"
+                            return row
                     if route_steer(row, queued=queued) == ROUTE_PENDING:
                         return await _defer_routed(
                             deps, row=row, instruction=instruction, peer=peer, by_a_person=sent_by_a_person, open_turn=open_turn,
@@ -1009,6 +1020,78 @@ async def _still_queued(storage_provider: Any, pending_id: str) -> bool:
     from primer.model.workspace_session import PendingSessionMessage
 
     return await storage_provider.get_storage(PendingSessionMessage).get(pending_id) is not None
+
+
+def _owner_message_answers_ask_user(
+    row: WorkspaceSession, *, by: PrincipalRef | None, peer: PeerAttribution | None, sent_by_a_person: bool,
+) -> bool:
+    """Whether this wake's message is the owner's person answering the ask_user the row is parked on (spec 5.6).
+
+    True only when the row is parked on an ``ask_user:`` event key, the session is not a graph session (a graph node keeps its park, so a
+    person's message to one still queues - Review Focus 4), the message is a person's (``sent_by_a_person``) and not from another session
+    (``peer`` is None), and it is from the person who owns the conversation (the row's ``initiated_by``). An approval park never matches:
+    its event key does not start with ``ask_user:`` (decision 4 keeps the message queued until the decision).
+    """
+    if not sent_by_a_person or peer is not None:
+        return False
+    if row.parked_status != "parked":
+        return False
+    if not (row.parked_event_key or "").startswith("ask_user:"):
+        return False
+    if row.binding.kind == "graph":
+        return False
+    owner = person_ref(row.initiated_by)
+    if owner is None:
+        return False
+    return person_ref(by) == owner
+
+
+async def _answer_pending_ask_user(
+    deps: SessionWakeDeps, *, row: WorkspaceSession, sessions: Any, instruction: str, by: PrincipalRef | None,
+) -> bool:
+    """Resolve the row's pending ask_user park with the owner's message text, the way
+    ``POST .../ask_user/respond`` does (its :func:`_durable_wake` body, in the session
+    layer): stamp the answer on the park (bypassing the question's ``response_schema`` -
+    a person's free-text reply is not checked against it) and wake the session.
+
+    The resumed ``ask_user`` call yields ``{"answered": False, "person_said": <text>}``
+    (:func:`primer.model.yield_.person_message_answer_result`, via
+    ``primer.toolset.system.ask_user_resume``), so the transcript shows the person's reply
+    the way an ask_user answer is recorded. The message is consumed as the answer: it is
+    not written as a USER_INPUT and not queued. Returns True when this wake took the park
+    (False when a concurrent answer won it, so the caller queues the message instead).
+    """
+    from primer.events.wake import emit_session_wake
+    from primer.model.yield_ import ASK_USER_PERSON_SAID_KEY, gate_id_of, with_wake_gate
+    from primer.session.responder_attribution import classic_gate_responder_decision
+    from primer.session.yields import durably_wake_session
+
+    blob = row.parked_state or {}
+    metadata = (blob.get("yielded") or {}).get("resume_metadata") or {}
+    event_key = row.parked_event_key
+    if not event_key:
+        # Defensive: every ask_user park carries its event key (the handler scopes it).
+        # Without it we cannot resolve the park, so leave the message to the queue.
+        return False
+    payload = with_wake_gate({ASK_USER_PERSON_SAID_KEY: instruction}, gate_id_of(metadata))
+    # Record the answer the way the respond route does: the person's responder decision
+    # (domain "ask_user"), so the message answer is indistinguishable from a console answer.
+    responder_decision = None
+    decision_person = person_ref(by)
+    if decision_person is not None:
+        responder_decision = classic_gate_responder_decision(
+            row, domain="ask_user", event_key=event_key,
+            gate_id=gate_id_of(metadata), payload=payload, person=decision_person,
+        )
+    did = await durably_wake_session(
+        row, event_key=event_key, payload=payload, session_storage=sessions,
+        engine=deps.claim_engine, by=None, responder_decision=responder_decision,
+    )
+    if not did:
+        return False
+    if deps.event_bus is not None:
+        await emit_session_wake(deps.storage_provider, deps.event_bus, event_key, payload)
+    return True
 
 
 async def _defer_routed(

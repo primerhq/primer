@@ -611,17 +611,20 @@ async def test_the_builtin_catalogue_lists_every_wired_toolset_with_its_tools(cl
     # is unchanged. The graph node thread read (session audit view, Task 1)
     # adds one generated tool to the graphs toolset; the egress policy routes
     # add the generated egress toolset and its two route tools (egress
-    # allowlist setting, Task 1): 55/238.
-    assert len(generated_ids) == 55
-    assert sum(map(len, reviewed_generated.values())) == 238
+    # allowlist setting, Task 1): 55/238. The waits routes (non-blocking
+    # waits, Task 5) add the generated waits toolset and its two route tools:
+    # 56/240.
+    assert len(generated_ids) == 56
+    assert sum(map(len, reviewed_generated.values())) == 240
     assert ids == [*_FIXED_BUILTIN_IDS, *generated_ids]
     # 64: 67 after the console-only skips, 65 after the services removal,
     # 64 after the memory removal, 62 after the harnesses removal (it drops both
     # the generated harnesses toolset and the curated one), 63 after the
     # secrets addition (the generated secrets toolset), 64 with the curated
     # diagnostics toolset (the fixed built-in ids are now ten), 65 with the
-    # generated egress toolset (egress allowlist setting, Task 1).
-    assert len(ids) == len(set(ids)) == 65
+    # generated egress toolset (egress allowlist setting, Task 1), 66 with the
+    # generated waits toolset (non-blocking waits, Task 5).
+    assert len(ids) == len(set(ids)) == 66
     grouped = {it["id"]: it for it in (await client.get("/v1/tools")).json()["items"]}
     for tid in ids:
         assert grouped[tid]["builtin"] is True, grouped[tid]

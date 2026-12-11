@@ -31,6 +31,7 @@ Tool catalog
 from __future__ import annotations
 
 import ast
+import asyncio
 import hashlib
 import json
 import logging
@@ -140,6 +141,16 @@ class _SleepArgs(BaseModel):
             "honoured. The turn parks for the seconds given."
         ),
     )
+    mode: Literal["hold", "wake"] = Field(
+        default="hold",
+        description=(
+            "How to wait: 'hold' (the default) waits inside the call and "
+            "returns, holding the turn and its worker slot - capped at 60 "
+            "seconds, a longer hold is refused with an error that says to use "
+            "mode 'wake'. 'wake' returns at once and the call's result "
+            "arrives later as a message when the seconds elapse."
+        ),
+    )
 
 
 def sleep_resume(
@@ -194,6 +205,24 @@ async def _sleep_handler(
     # continues without crossing the worker boundary.
     if args.seconds == 0.0:
         return _ok({"requested_seconds": 0.0, "elapsed_seconds": 0.0})
+
+    # mode hold (the default): wait INSIDE the call - hold the turn and its
+    # worker slot - and return. Capped (decision 2): a longer hold blocks
+    # the person exactly as a park does, so it is refused with the way out.
+    if args.mode == "hold":
+        if args.seconds > 60.0:
+            return _err(
+                "a hold is capped at 60 seconds; a longer wait holds the "
+                "turn and its worker slot for nothing - use mode \"wake\" "
+                "and the result arrives later as a message",
+                error_type="bad-request",
+            )
+        await asyncio.sleep(args.seconds)
+        return _ok({"requested_seconds": args.seconds, "elapsed_seconds": args.seconds})
+
+    # mode wake: the detached wait - the Yielded below, and the engine's
+    # detach (Task 2) answers the call at once and the result arrives as a
+    # message when the timer fires.
 
     # Inside a graph node the key carries the node (two concurrent siblings can share a raw provider id), as ``ask_user``'s does. Lazy import:
     # primer.graph imports the toolsets transitively at package-init time.

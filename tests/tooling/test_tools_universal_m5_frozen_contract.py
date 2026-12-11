@@ -1,11 +1,17 @@
 """M5 frozen contract: the reviewed Tools Universal universe, digested.
 
-The egress allowlist setting (the ``GET /v1/egress_policy`` and
-``PUT /v1/egress_policy`` operations, each generated onto the ``egress``
-toolset, plus the two curated ``system`` tools that run the same check and
-write) is this stamp's delta on the node-thread surface: two operations,
-one path, and four tools. Removing it reproduces the node-thread stamp. The
-graph node thread read (the generated
+The session's waits surface (non-blocking waits, Task 5: the
+``GET /v1/sessions/{session_id}/waits`` and
+``POST /v1/sessions/{session_id}/waits/{wait_id}/cancel`` operations, each
+generated onto the new ``waits`` toolset, plus the two curated ``system``
+tools ``system__list_waits`` and ``system__cancel_wait``) is this stamp's
+delta on the egress surface: two operations, two paths, and four tools.
+Removing it reproduces the egress stamp. The egress allowlist setting (the
+``GET /v1/egress_policy`` and ``PUT /v1/egress_policy`` operations, each
+generated onto the ``egress`` toolset, plus the two curated ``system`` tools
+that run the same check and write) is the stamp before it on the node-thread
+surface: two operations, one path, and four tools. Removing it reproduces the
+node-thread stamp. The graph node thread read (the generated
 ``GET /v1/graphs/{graph_id}/runs/{run_id}/nodes/{node_id}/messages``
 operation, the audit view's node-thread route) is the stamp before it on
 the secret-references surface: one generated operation and one generated
@@ -21,19 +27,20 @@ console-only skips, the built-in catalogue gains the fourteen diagnostics
 tools and loses the five generated self_repair route tools. From the live
 production projection and the reviewed manifest:
 
-* 394 operation identities (operationId, method, path)
-* 473 scoped tool ids (exact set, from the reviewed tool catalogue)
-* 238 generated declared ids
+* 396 operation identities (operationId, method, path)
+* 477 scoped tool ids (exact set, from the reviewed tool catalogue)
+* 240 generated declared ids
 * the 137 curated pairs (operation -> canonically sorted ids)
 * the 19 skips (method, path, skip_code), cross-checked against the manifest's
   reviewed skip digest
 * the aggregation set == empty
 * the manifest baseline commit
 
-Removing the egress delta reproduces the node-thread surface, removing the
-node-thread operation and tool reproduces the secret-references stamp,
-removing the secret-references operation reproduces the self-repair
-surface, and re-adding the five generated self-repair tools (and dropping the
+Removing the waits delta reproduces the egress surface, removing the egress
+delta reproduces the node-thread surface, removing the node-thread operation
+and tool reproduces the secret-references stamp, removing the
+secret-references operation reproduces the self-repair surface, and
+re-adding the five generated self-repair tools (and dropping the
 diagnostics tools, the three curated pairs and the two console-only skips)
 reproduces the Task 6 surface. The secrets feature (the /v1/secrets routes
 and the four curated
@@ -281,6 +288,25 @@ NODE_THREAD_OP = (
     "/v1/graphs/{graph_id}/runs/{run_id}/nodes/{node_id}/messages",
 )
 NODE_THREAD_TOOL = "graphs__get_graph_node_messages"
+#: The waits delta (non-blocking waits, Task 5): the two waits route
+#: operations as (operationId, method, path).
+WAITS_OPS = frozenset(
+    {
+        ("get_session_waits_v1_sessions__session_id__waits_get", "GET", "/v1/sessions/{session_id}/waits"),
+        ("post_cancel_wait_v1_sessions__session_id__waits__wait_id__cancel_post", "POST", "/v1/sessions/{session_id}/waits/{wait_id}/cancel"),
+    }
+)
+#: The four added tool ids: the two generated waits route tools plus the two
+#: curated system tools that list and cancel the session's waits.
+WAITS_TOOL_IDS = frozenset(
+    {
+        "waits__get_session_waits",
+        "waits__post_cancel_wait",
+        "system__list_waits",
+        "system__cancel_wait",
+    }
+)
+WAITS_GENERATED_IDS = frozenset(item for item in WAITS_TOOL_IDS if item.startswith("waits__"))
 #: The egress allowlist delta: the two /v1/egress_policy route operations as
 #: (operationId, method, path).
 EGRESS_OPS = frozenset(
@@ -301,9 +327,17 @@ EGRESS_TOOL_IDS = frozenset(
 )
 EGRESS_GENERATED_IDS = frozenset(item for item in EGRESS_TOOL_IDS if item.startswith("egress__"))
 
-# This stamp (the node-thread surface plus the egress allowlist setting):
-# two operations, one path, two generated egress route tools and two
-# curated system tools.
+# This stamp (the egress allowlist surface plus the session's waits
+# surface): two waits operations, two generated waits route tools and two
+# curated system tools on the egress stamp.
+IDENTITIES_396_WAITS_SHA256 = "63c95ba9ce056b808ea79e880440a12ba8badbb2db52c0ed28ef1512a62b71d9"
+TOOLS_477_WAITS_SHA256 = "9853bf25d5d456c4861679615e9a9b8e24df12708ef0cd9a27cf943d6d242416"
+GENERATED_240_WAITS_SHA256 = "df0b302c4d0a3c03b2d0917f44ac6d1c6d884400c5e64494e7f800adb109bd22"
+# The waits delta touches no curated pair and no skip, so the stamp shares
+# the egress stamp's curated-pair and skip digests.
+# The stamp before this one (the node-thread surface plus the egress
+# allowlist setting): two operations, one path, two generated egress route
+# tools and two curated system tools; removing the waits delta reproduces it.
 IDENTITIES_394_EGRESS_SHA256 = "786de929dc93a3cf7e4073ef3a8e7efcbe341132a86b6d6b0cfa8838cb682b72"
 TOOLS_473_EGRESS_SHA256 = "a113a1765d344beb07c6939cfb38fc0ab762cf7343dbfad4998e88b0a34a3d5e"
 GENERATED_238_SHA256 = "b548b60a6f8b7669cf14b4e18c691480a0d0dc594d8132e53c9d32d447f869e5"
@@ -411,9 +445,13 @@ def test_operation_identity_is_frozen(projection) -> None:
     assert len(rows) == inventory.EXPECTED_OPERATION_COUNT
     assert len({(row.operation_id, row.method, row.path) for row in rows}) == inventory.EXPECTED_OPERATION_COUNT
     identities = [[row.operation_id, row.method, row.path] for row in rows]
-    assert _digest(identities) == IDENTITIES_394_EGRESS_SHA256
+    assert _digest(identities) == IDENTITIES_396_WAITS_SHA256
+    # Removing the waits delta reproduces the egress stamp.
+    pre_waits = [item for item in identities if tuple(item) not in WAITS_OPS]
+    assert len(pre_waits) == 394
+    assert _digest(pre_waits) == IDENTITIES_394_EGRESS_SHA256
     # Removing the egress delta reproduces the node-thread stamp.
-    pre_egress = [item for item in identities if tuple(item) not in EGRESS_OPS]
+    pre_egress = [item for item in pre_waits if tuple(item) not in EGRESS_OPS]
     assert len(pre_egress) == 392
     assert _digest(pre_egress) == IDENTITIES_392_NODE_THREAD_SHA256
     # Removing the node-thread delta reproduces the secret-references stamp.
@@ -449,15 +487,20 @@ def test_the_stable_tool_id_set_is_frozen(manifest, live_catalogue) -> None:
     ids = [tool.scoped_id for tool in live_catalogue]
     assert len(ids) == len(set(ids)) == inventory.EXPECTED_TOOL_COUNT
     assert all(item.count("__") == 1 for item in ids)
-    assert _digest(ids) == TOOLS_473_EGRESS_SHA256
+    assert _digest(ids) == TOOLS_477_WAITS_SHA256
     assert SECRETS_TOOLS <= set(ids)
     assert DIAGNOSTICS_TOOL_IDS <= set(ids)
     assert {PARKED_TOOL, MODEL_SETTINGS_TOOL, SEARCH_TOOL} <= set(ids)
     assert not (set(ids) & (CONSOLE_TOOL_IDS | {READ_DOC_TOOL} | MEMORY_TOOL_IDS | HARNESS_TOOL_IDS | SELF_REPAIR_TOOL_IDS))
     assert NODE_THREAD_TOOL in set(ids)
     assert EGRESS_TOOL_IDS <= set(ids)
+    assert WAITS_TOOL_IDS <= set(ids)
+    # Removing the waits delta reproduces the egress catalogue.
+    pre_waits = [item for item in ids if item not in WAITS_TOOL_IDS]
+    assert len(pre_waits) == 473
+    assert _digest(pre_waits) == TOOLS_473_EGRESS_SHA256
     # Removing the egress delta reproduces the node-thread catalogue.
-    pre_egress = [item for item in ids if item not in EGRESS_TOOL_IDS]
+    pre_egress = [item for item in pre_waits if item not in EGRESS_TOOL_IDS]
     assert len(pre_egress) == 469
     assert _digest(pre_egress) == TOOLS_469_SHA256
     # Removing the node-thread tool, the diagnostics delta and re-adding the
@@ -497,10 +540,15 @@ def test_the_generated_declared_ids_are_frozen(projection, built_app) -> None:
     assert len(set(ids)) == inventory.EXPECTED_STATE_COUNTS["generated"]
     assert NODE_THREAD_TOOL in set(ids)
     assert EGRESS_GENERATED_IDS <= set(ids)
-    assert _digest(ids) == GENERATED_238_SHA256
+    assert WAITS_GENERATED_IDS <= set(ids)
+    assert _digest(ids) == GENERATED_240_WAITS_SHA256
+    # Removing the waits delta reproduces the egress stamp's generated set.
+    pre_waits = sorted(set(ids) - WAITS_GENERATED_IDS)
+    assert len(pre_waits) == 238
+    assert _digest(pre_waits) == GENERATED_238_SHA256
     # Removing the egress delta reproduces the node-thread stamp's
     # generated set.
-    pre_egress = sorted(set(ids) - EGRESS_GENERATED_IDS)
+    pre_egress = sorted(set(pre_waits) - EGRESS_GENERATED_IDS)
     assert len(pre_egress) == 236
     assert _digest(pre_egress) == GENERATED_236_SHA256
     # Removing the node-thread tool reproduces the secret-references stamp's
@@ -626,11 +674,11 @@ def test_the_manifest_baseline_is_frozen(manifest) -> None:
 
 
 def test_every_tool_has_exactly_one_reference_path(live_catalogue) -> None:
-    """Reference-path freeze: unique reference/tools/<toolset>/<tool> for all 473."""
+    """Reference-path freeze: unique reference/tools/<toolset>/<tool> for all 477."""
     paths = []
     for tool in live_catalogue:
         path = reference_path(tool.toolset_id, tool.bare_id)
         assert re.fullmatch(r"reference/tools/[^/]+/[^/]+", path)
         assert tool.scoped_id == f"{tool.toolset_id}__{tool.bare_id}"
         paths.append(path)
-    assert len(set(paths)) == 473
+    assert len(set(paths)) == 477

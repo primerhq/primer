@@ -168,6 +168,30 @@ def wake_gate_id_of(raw_payload: "Any") -> str | None:
 
 
 # ===========================================================================
+# A person's message answering a pending ask_user (spec 5.6)
+# ===========================================================================
+
+ASK_USER_MESSAGE_ANSWER_KEYS = ("answered", "person_said")
+"""The exact keys of the result a person's message answers a pending ``ask_user`` with.
+
+The resumed ``ask_user`` call returns exactly ``{"answered": False, "person_said":
+<the text>}`` - NOT checked against the question's ``response_schema`` (a person's
+free-text reply is outside it). The wake payload that produces it carries the
+person's text under :data:`ASK_USER_PERSON_SAID_KEY`; the resume hook
+(``primer.toolset.system.ask_user_resume``) recognises it by that key and builds
+the result with :func:`person_message_answer_result`."""
+
+ASK_USER_PERSON_SAID_KEY = "person_said"
+"""Where a person's ask_user message-answer wake payload carries the person's text (stripped of the ``__yield_`` control keys before the hook sees it)."""
+
+
+def person_message_answer_result(text: "Any") -> "dict[str, Any]":
+    """The exact result a person's ``ask_user`` message answer resumes with: ``{"answered": False, "person_said": <text>}`` (spec 5.6)."""
+    answered, person_said = ASK_USER_MESSAGE_ANSWER_KEYS
+    return {answered: False, person_said: text}
+
+
+# ===========================================================================
 # Sentinels returned by yielding tools
 # ===========================================================================
 

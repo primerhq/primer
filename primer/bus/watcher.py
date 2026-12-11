@@ -276,9 +276,13 @@ class WatcherManager(_BackgroundTask):
 
     async def _scan_once(self) -> None:
         active_parks = await _find_active_watch_parks(self._scheduler)
+        # A detached watch_files call stores a WAIT, not a park: the manager
+        # watches its paths too (the fire itself is the listener's key hook
+        # on the publish; non-blocking waits, Task 3).
+        descriptors = [*active_parks, *await _find_active_watch_waits(self._sp)]
         # Start watchers for new parks
         seen_keys: set[str] = set()
-        for park in active_parks:
+        for park in descriptors:
             seen_keys.add(park["event_key"])
             watcher = self._watchers.get(park["event_key"])
             if watcher is not None:
@@ -389,6 +393,29 @@ def _extract_park_dict(sess) -> dict:
             meta.get("batch_window_ms") or DEFAULT_BATCH_WINDOW_MS
         ),
     }
+
+
+async def _find_active_watch_waits(storage_provider) -> list[dict]:
+    """Return descriptors for the WAITING waits on ``watch:`` keys, in the
+    shape :func:`_extract_park_dict` returns for parks (``event_key``,
+    ``workspace_id``, ``paths``, ``batch_window_ms``). A provider without
+    storage has no waits to find."""
+    if storage_provider is None:
+        return []
+    from primer.session.waits import find_waits
+
+    out: list[dict] = []
+    for wait in await find_waits(storage_provider, key_prefix="watch:"):
+        meta = wait.resume_metadata or {}
+        out.append({
+            "event_key": wait.event_keys[0],
+            "workspace_id": wait.workspace_id,
+            "paths": list(meta.get("paths") or []),
+            "batch_window_ms": int(
+                meta.get("batch_window_ms") or DEFAULT_BATCH_WINDOW_MS
+            ),
+        })
+    return out
 
 
 __all__ = [

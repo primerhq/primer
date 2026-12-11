@@ -892,6 +892,37 @@ class ToolExecutionManager:
         with acting_as(person_from_ref(self._initiated_by)):
             return await self._execute(call, principal=principal, bypass_approval=bypass_approval)
 
+    async def _detach_yield(self, call: ToolCallPart, exc: YieldToWorker) -> ToolResultPart | None:
+        """The detach decision for one yield (non-blocking waits, Task 2).
+
+        Returns the call's immediate answer when the yield detaches - a
+        stored ``SessionWait`` and the ``wait_call_result`` shape - and
+        ``None`` when the yield stays a park (a graph node, an ask_user, an
+        approval, a client tool: ``is_detachable``), or when there is no
+        session/workspace to store the wait for or no storage to store it
+        in (a chat-only invocation parks as today).
+        """
+        import json as _json
+
+        from primer.agent.wait_detach import is_detachable
+        from primer.graph._node_identity import current_graph_node_id
+        from primer.session.waits import create_wait, wait_call_result
+
+        yielded = exc.yielded
+        if not is_detachable(yielded, node_id=current_graph_node_id()):
+            return None
+        session_id, workspace_id = self.workspace_session_scope
+        if session_id is None or workspace_id is None:
+            return None
+        sp = getattr(self._provider_registry, "storage_provider", None)
+        if sp is None:
+            return None
+        wait = await create_wait(
+            sp, session_id=session_id, workspace_id=workspace_id,
+            yielded=yielded, tool_call_id=call.id,
+        )
+        return ToolResultPart(id=call.id, output=_json.dumps(wait_call_result(wait)))
+
     async def _execute(self, call: ToolCallPart, *, principal: str | None, bypass_approval: bool) -> ToolResultPart:
         # The runtime context-edit tools (compaction controls): answered by the
         # soft layer before any catalogue routing, allowlist, approval or tool
@@ -904,9 +935,20 @@ class ToolExecutionManager:
         with _tracing.span(_tracer, "tool.exec") as _span:
             _span.set_attribute("tool.name", call.name)
             try:
-                result = _without_credentials(await self._execute_inner(
-                    call, principal=principal, bypass_approval=bypass_approval,
-                ))
+                try:
+                    result = _without_credentials(await self._execute_inner(
+                        call, principal=principal, bypass_approval=bypass_approval,
+                    ))
+                except YieldToWorker as _yield_exc:
+                    # Non-blocking waits (Task 2): a yield that detaches
+                    # becomes a stored SessionWait and the call answers at
+                    # once; a yield that stays attached (a graph node, an
+                    # ask_user, an approval, a client tool) re-raises and
+                    # parks as it always did.
+                    _wait_result = await self._detach_yield(call, _yield_exc)
+                    if _wait_result is None:
+                        raise
+                    result = _wait_result
                 # The 50 KiB / 2000-line envelope every tool result passes
                 # through (finding 2.6): MCP and internal toolset results,
                 # workspace results, and error results alike (a megabyte of

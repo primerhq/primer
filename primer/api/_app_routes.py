@@ -18,6 +18,7 @@ from primer.api.routers import (
     knowledge,
     providers,
     sessions as sessions_router,
+    waits as waits_router,
     workers as workers_router,
     workspaces as workspaces_router,
     yields as yields_router,
@@ -331,6 +332,9 @@ def _mount_routers(
     app.include_router(tap_router, prefix=prefix, dependencies=user_dep)
     # Yields — session/workspace feature => require_user.
     app.include_router(yields_router.yields_router, prefix=prefix, dependencies=user_dep)
+    # Waits: a session's stored waits (non-blocking waits, Task 5), the list
+    # and the cancel. Feature => require_user, same tier as yields.
+    app.include_router(waits_router.waits_router, prefix=prefix, dependencies=user_dep)
     # External tool calls (invoker-supplied tools) — read surface for the
     # pending/audit rows; the write path is the invocation endpoints.
     # Feature => require_user, same tier as yields.

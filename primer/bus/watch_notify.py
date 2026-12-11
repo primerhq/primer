@@ -126,6 +126,21 @@ async def wake_watch_files_on_write(
     caller is expected to treat the whole call as best-effort.
     """
     parks = await _find_active_watch_parks(scheduler)
+    # A detached watch_files call stores a WAIT, not a park: the write
+    # wakes its paths too, on the same publish path (non-blocking waits,
+    # Task 3; the listener's key hook fires the wait). The scheduler only
+    # carries the storage provider, as _iter_parks reads it.
+    storage = getattr(scheduler, "_storage", None)
+    if storage is not None:
+        from primer.session.waits import find_waits
+
+        for wait in await find_waits(storage, key_prefix="watch:"):
+            meta = wait.resume_metadata or {}
+            parks.append({
+                "event_key": wait.event_keys[0],
+                "workspace_id": wait.workspace_id,
+                "paths": list(meta.get("paths") or []),
+            })
     woken = 0
     for park in parks:
         if park.get("workspace_id") != workspace_id:

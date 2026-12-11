@@ -662,7 +662,9 @@ DOCS: dict[str, ToolDoc] = {
         when=(
             "Use when you want to redirect a session; not to pause or resume it (use "
             "``pause_workspace_session`` / ``resume_workspace_session``) and not to "
-            "answer its ask_user (a queued instruction is never an answer). An idle or "
+            "answer its ask_user unless you are its owner (your "
+            "steer to a non-graph session parked on ``ask_user`` answers it; any "
+            "other steer queues and never answers). An idle or "
             "ended session starts its next turn with the instruction; a busy one "
             "reads it after its current tool call, not after the turn; a parked or "
             "paused one reads it at its next turn boundary. Returns the session row "

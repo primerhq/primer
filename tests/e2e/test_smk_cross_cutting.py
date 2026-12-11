@@ -9,6 +9,7 @@ call" assertion is concrete with no external dependency.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 from datetime import datetime, timedelta, timezone
 
@@ -28,6 +29,18 @@ from tests._support.smk import smk
 from tests._support.yield_journeys import drive_park_on_tool, wait_for_resume
 
 pytestmark = pytest.mark.asyncio
+
+
+async def _wait_for_fired(client, session_id: str, needle: str, *, timeout_s: float = 90.0) -> None:
+    """Poll the transcript until the fired (or timed-out) wait message lands."""
+    loop = asyncio.get_event_loop()
+    deadline = loop.time() + timeout_s
+    while loop.time() < deadline:
+        r = await client.get(f"/v1/sessions/{session_id}/messages", params={"limit": 500})
+        if r.status_code == 200 and needle in json.dumps(r.json()):
+            return
+        await asyncio.sleep(0.5)
+    pytest.fail(f"{needle!r} never reached the transcript of {session_id}")
 
 
 async def _mount_stdio_mcp(authed_client, command, suffix) -> str:
@@ -215,14 +228,15 @@ async def test_stdio_mcp_approval_park_resume(
 async def test_subscribe_to_trigger_park_resume(
     authed_client, mock_llm, unique_suffix, tmp_path
 ):
-    """A workspace session parks on the ``subscribe_to_trigger`` yielding
-    tool waiting for a named trigger; the trigger then fires through the
-    real REST path (``POST /v1/triggers/{id}/fire_now``), the
-    ParkedSessionDispatcher publishes the resume payload on the parked
-    session's event_key (``trigger:{session_id}:{trigger_id}``, scoped by the session so another session's fire cannot reach it), the YieldEventListener
-    flips the row resumable + re-arms the engine lease, and the session
-    resumes and ends. Proves the full subscribe -> park -> fire -> resume
-    chain end to end against the live engine + event bus."""
+    """A workspace session calls the ``subscribe_to_trigger`` tool, which
+    detaches and returns the wait shape (the converted non-blocking form); the
+    trigger then fires through the real REST path
+    (``POST /v1/triggers/{id}/fire_now``), the subscription dispatches on the
+    session's trigger event_key (``trigger:{session_id}:{trigger_id}``, scoped
+    by the session so another session's fire cannot reach it), the dispatcher
+    fires the detached wait and the session receives the
+    ``[wait <id> fired]`` message. Proves the subscribe -> detach -> fire ->
+    wait-fires chain end to end against the live engine + event bus."""
     registry, base_url = mock_llm
 
     # ----- Create an enabled delayed trigger via the real REST path -----
@@ -247,25 +261,25 @@ async def test_subscribe_to_trigger_park_resume(
         # The agent (built by drive_park_on_tool) is offered
         # ``workspace_ext__subscribe_to_trigger``, emits the call which yields +
         # parks, and on the synthesised tool result emits terminating text.
-        sid, _scenario, parked = await drive_park_on_tool(
+        sid, _scenario, settled = await drive_park_on_tool(
             authed_client, registry, base_url,
             suffix=unique_suffix,
             tool="workspace_ext__subscribe_to_trigger",
             tool_args={"trigger_id": trigger_id},
             root=tmp_path,
         )
-        assert parked.get("parked_status") == "parked", parked
-        # The session parked on this trigger's event_key.
-        assert parked.get("parked_event_key") == f"trigger:{sid}:{trigger_id}", parked
-        initial_turn_no = parked["turn_no"]
+        # The subscribe_to_trigger call detached: drive_park_on_tool returns
+        # the wait shape, not a park.
+        assert settled.get("waiting") is True, settled
+        wait_id = settled["wait_id"]
 
         # ----- Fire the trigger through the real REST path -----
         r = await authed_client.post(f"/v1/triggers/{trigger_id}/fire_now")
         assert r.status_code == 200, r.text
         fire = r.json()
         assert fire.get("skipped") is False, fire
-        # Exactly the one parked_session subscription should have been
-        # dispatched, cleanly waking the parked session.
+        # Exactly the one subscription should have been dispatched, cleanly
+        # firing the wait.
         results = fire.get("results", [])
         assert len(results) == 1, fire
         assert results[0].get("ok") is True, fire
@@ -273,20 +287,11 @@ async def test_subscribe_to_trigger_park_resume(
         assert results[0].get("error_code") is None, fire
         assert results[0].get("artefact_id") == sid, fire
 
-        # ----- Resume clears the park and advances the turn -----
-        body = await wait_for_resume(
-            authed_client, sid, min_turn_no=initial_turn_no + 1, timeout_s=90.0,
-        )
-        assert body["parked_status"] is None, body
-        assert body.get("parked_state") in (None, {}), body
-        assert body.get("parked_event_key") in (None, ""), body
-        assert body["turn_no"] > initial_turn_no, body
+        # The trigger fired the wait: the '[wait <id> fired]' message lands,
+        # the proof the subscription woke the detached wait.
+        await _wait_for_fired(authed_client, sid, f"[wait {wait_id} fired]", timeout_s=90.0)
 
-        # ----- Session reaches terminal -----
-        final = await wait_completed(authed_client, sid, timeout_s=90)
-        assert final.get("session_state") == "parked", final
-
-        # The one-shot parked_session subscription was consumed on fire.
+        # The one-shot subscription was consumed on fire.
         r = await authed_client.get(f"/v1/triggers/{trigger_id}/subscriptions")
         assert r.status_code == 200, r.text
         assert r.json().get("items", []) == [], r.text

@@ -64,15 +64,43 @@ async def test_host_inotify_probe_delete_event(tmp_path) -> None:
     target = tmp_path / "bye.txt"
     target.write_text("content")
 
-    async def consume() -> Change:
-        async for change in probe.watch(["bye.txt"]):
-            return change
-        raise AssertionError("no change received")  # pragma: no cover
+    # The file's own pre-watch write can be redelivered late by the
+    # platform's coalesced event stream (on macOS FSEvents reports recent
+    # history with a delivery delay, so a stale 'create' for the pre-watch
+    # write can arrive after the live 'delete' was queued; which leads is a
+    # race - the same FSEvents behaviour the .state opt-in tests below
+    # work around by not asserting on the first event's identity). Scan for
+    # the 'delete' instead of taking the first event.
+    queue: asyncio.Queue[Change | None] = asyncio.Queue()
 
-    task = asyncio.create_task(consume())
-    await asyncio.sleep(0.1)
-    target.unlink()
-    change = await asyncio.wait_for(task, timeout=2.0)
+    async def feed() -> None:
+        try:
+            async for change in probe.watch(["bye.txt"]):
+                queue.put_nowait(change)
+        finally:
+            queue.put_nowait(None)
+
+    feeder = asyncio.create_task(feed())
+    try:
+        # Give watchfiles time to register the inotify watch before we mutate.
+        await asyncio.sleep(0.1)
+        target.unlink()
+        deadline = time.monotonic() + 3.0
+        change = None
+        while change is None:
+            if time.monotonic() >= deadline:
+                break
+            try:
+                item = await asyncio.wait_for(queue.get(), timeout=max(0.0, deadline - time.monotonic()))
+            except TimeoutError:
+                break
+            if item is None:
+                raise AssertionError("no change received")  # pragma: no cover
+            if item.event_type == "delete":
+                change = item
+    finally:
+        feeder.cancel()
+    assert change is not None, "no 'delete' change received"
     assert change.path == "bye.txt"
     assert change.event_type == "delete"
 

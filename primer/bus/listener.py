@@ -34,6 +34,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from typing import Any
 
 from primer.int.claim import ClaimEngine
 from primer.int.event_bus import EventBus
@@ -75,10 +76,12 @@ class YieldEventListener:
         bus: EventBus | None,
         session_storage: Storage,
         engine: ClaimEngine,
+        wait_deps: Any = None,
     ) -> None:
         self._bus = bus
         self._storage = session_storage
         self._engine = engine
+        self._wait_deps = wait_deps
         self._task: asyncio.Task | None = None
         self._sub = None
         self._dropped_logged = 0
@@ -244,6 +247,27 @@ class YieldEventListener:
                     "yield-event-listener: resumed %d session(s) for "
                     "event_key=%r", flipped, key,
                 )
+            if self._wait_deps is not None:
+                # The same wake fires the WAITING waits on the key (non-blocking
+                # waits, Task 3). A failure here does not undo the flip above;
+                # the durable flip sink redelivers the wake and the wait stays
+                # waiting until then (or its deadline).
+                from primer.session.waits import fire_waits_for_key
+
+                try:
+                    fired = await fire_waits_for_key(
+                        self._wait_deps, event_key=key, payload=event.payload,
+                    )
+                    if fired:
+                        logger.info(
+                            "yield-event-listener: fired %d wait(s) for "
+                            "event_key=%r", fired, key,
+                        )
+                except Exception:  # noqa: BLE001
+                    logger.exception(
+                        "yield-event-listener: firing waits failed for "
+                        "event_key=%r", key,
+                    )
         except Exception as exc:  # noqa: BLE001
             logger.exception(
                 "yield-event-listener: handle_event failed for "

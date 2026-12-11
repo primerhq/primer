@@ -501,11 +501,13 @@ async def test_the_tool_says_what_a_steer_does_for_each_state_and_what_it_return
     assert set(tool.args_schema["required"]) == {"workspace_id", "session_id", "instruction"}
     # "in any workspace" was dropped (lead ruling 3 of the G7 fixes): from a session outside the default workspace only its own is reachable.
     # The wording moved to the registry doc (description batch 1); the same facts stay pinned:
-    # the redirect purpose, the pause/resume and ask_user exclusions, the state-based delivery, the returns.
+    # the redirect purpose, the pause/resume exclusion, the owner's-steer-answers-ask_user rule, the state-based delivery, the returns.
     for sentence in (
         "Send a user instruction to a session.",
         "Use when you want to redirect a session; not to pause or resume it (use ``pause_workspace_session`` / "
-        "``resume_workspace_session``) and not to answer its ask_user (a queued instruction is never an answer).",
+        "``resume_workspace_session``) and not to answer its ask_user unless you are its owner "
+        "(your steer to a non-graph session parked on ``ask_user`` answers it; any other steer queues and never "
+        "answers).",
         # Mid-turn steering moved the busy case to the current tool call; parked
         # and paused keep the turn boundary (the delivery sentence re-pinned with
         # the registry doc change, 2026-12-09 steering plan task 5).

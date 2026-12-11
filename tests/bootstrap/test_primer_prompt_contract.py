@@ -92,7 +92,12 @@ def test_tools_part_reaches_every_tool() -> None:
         "system__call_tool",
         "mcp toolsets",
         "python toolsets",
-        "yielding tools",
+        # The waits bullet (non-blocking waits Task 6): ask_user and an approval
+        # gate still pause; every other wait returns at once with a wait_id and
+        # its result arrives as a message.
+        "returns at once with a wait_id",
+        "workspace_ext__sleep with mode hold",
+        "system__list_waits and system__cancel_wait",
     ):
         assert phrase in text, phrase
 
@@ -268,7 +273,7 @@ def test_primer_names_the_workspace_file_and_exec_tools() -> None:
 
 
 def test_primer_prompt_within_budget() -> None:
-    """The largest rendered branch (the admin identity in prime) is 2444 tokens
+    """The largest rendered branch (the admin identity in prime) is 2496 tokens
     by the code's char-fallback estimate; the budget pins it plus ten percent
     (rewrite spec 4.3: the implementer measures and pins the largest).
 
@@ -314,4 +319,4 @@ def test_primer_prompt_within_budget() -> None:
             counts.append(count_tokens_char_fallback(
                 messages=[Message(role="system", parts=[TextPart(text=rendered)])],
             ))
-    assert max(counts) <= 2689, f"the largest rendered branch grew past the budget: {counts}"
+    assert max(counts) <= 2746, f"the largest rendered branch grew past the budget: {counts}"
