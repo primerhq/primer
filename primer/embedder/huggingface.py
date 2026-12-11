@@ -129,12 +129,23 @@ def _encode_sync(
     """
     if prompt:
         texts = [prompt + t for t in texts]
-    return model.encode(
-        texts,
-        output_value=output_value,
-        convert_to_numpy=True,
-        normalize_embeddings=True,
-    )
+    # torch (and its MPS backend) is not thread-safe: asyncio.to_thread can
+    # run two encodes of the SAME model on two threads at once, which
+    # SIGSEGVs the MPS kernels (the owner's boot crash). _run_load creates
+    # this lock on the model at load time; taking it HERE - inside the worker
+    # thread, never across an await - makes concurrent embeds queue instead
+    # of overlapping.
+    lock = getattr(model, "_primer_encode_lock", None)
+    if lock is None:  # defensive: a model that bypassed _run_load
+        lock = threading.Lock()
+        model._primer_encode_lock = lock
+    with lock:
+        return model.encode(
+            texts,
+            output_value=output_value,
+            convert_to_numpy=True,
+            normalize_embeddings=True,
+        )
 
 
 # Model-family → prompt mapping is shared with the OpenAI embedder so
@@ -281,6 +292,9 @@ async def _run_load(
         with _cache_lock:
             _pending_loads.pop(key, None)
         raise
+    # Serialize encode per loaded model (see _encode_sync): the lock lives on
+    # the model, created once at load time before any encode can run.
+    model._primer_encode_lock = threading.Lock()
     with _cache_lock:
         _pending_loads.pop(key, None)
         if _pending_waiters.get(key, 0) > 0 or _model_refs.get(key, 0) > 0:
