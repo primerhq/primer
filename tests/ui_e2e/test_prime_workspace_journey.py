@@ -26,6 +26,24 @@ PHONE = {"width": 390, "height": 844}
 _MAIN_SESSION = re.compile(r".*/v1/workspaces/[^/?]+/main_session$")
 
 
+def _clear_leftover_sessions(base_url: str, wid: str) -> None:
+    """A replayed first login must meet the caller's MAIN session: the main_session route answers the caller's NEWEST open
+    primer session, so any leftover open session in the default workspace (a journey that created one and left it) would be
+    the answer instead. Clear those first, keeping the harness's own main session."""
+    main_re = re.compile(rf"sess-{re.escape(wid)}-main-\d+")
+    with httpx.Client(base_url=base_url, timeout=30.0) as c:
+        items = c.get("/v1/sessions", params={"workspace_id": wid, "limit": 200}).json()["items"]
+        for item in items:
+            sid = item["id"]
+            if main_re.fullmatch(sid) or item.get("status") == "ended":
+                continue
+            r = c.delete(f"/v1/workspaces/{wid}/sessions/{sid}")
+            if r.status_code == 409:
+                # A leftover still RUNNING: its row is a stale artifact of an earlier journey, evict it.
+                r = c.delete(f"/v1/workspaces/{wid}/sessions/{sid}?force=true")
+            assert r.status_code == 204, f"could not clear the leftover session {sid}: {r.status_code} {r.text}"
+
+
 @pytest.mark.ui_e2e
 def test_first_load_selects_the_default_workspace(page: Page, console_url: str) -> None:
     wid = default_wid(console_url)
@@ -37,8 +55,9 @@ def test_first_load_selects_the_default_workspace(page: Page, console_url: str) 
 
 
 @pytest.mark.ui_e2e
-def test_a_first_login_opens_the_main_session_once_and_a_reload_does_not(page: Page, console_url: str, drained_routes) -> None:
+def test_a_first_login_opens_the_main_session_once_and_a_reload_does_not(page: Page, console_url: str, base_url: str, drained_routes) -> None:
     wid = default_wid(console_url)
+    _clear_leftover_sessions(base_url, wid)
     answers: list[dict] = []
 
     def play_a_first_login(route) -> None:

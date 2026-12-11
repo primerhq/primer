@@ -20,6 +20,30 @@ from tests.ui_e2e._shell_helpers import boot_mobile_shell, open_mobile_shell
 PHONE = {"width": 390, "height": 844}
 
 
+# The sessions this file's tests create in the default workspace, for the autouse
+# cleanup below to delete: on an auth-disabled server every journey is the one
+# synthetic user, and POST /v1/workspaces/{id}/main_session answers the caller's
+# newest open primer session, so a session left open here would be answered as
+# the main session by a later journey's console load.
+_CREATED_SESSIONS: list[tuple[str, str]] = []
+
+
+@pytest.fixture(autouse=True)
+def _delete_created_sessions(base_url: str) -> None:
+    yield
+    failures: list[str] = []
+    with httpx.Client(base_url=base_url, timeout=30.0) as c:
+        for wid, sid in _CREATED_SESSIONS:
+            try:
+                r = c.delete(f"/v1/workspaces/{wid}/sessions/{sid}")
+                if r.status_code != 204:
+                    failures.append(f"{sid}: {r.status_code} {r.text}")
+            except Exception as exc:  # noqa: BLE001 - reported below, never swallowed
+                failures.append(f"{sid}: {exc}")
+    _CREATED_SESSIONS.clear()
+    assert not failures, f"the sessions this journey created were not deleted: {failures}"
+
+
 def _a_workspace_id(base_url: str) -> str:
     with httpx.Client(base_url=base_url, timeout=30.0) as c:
         items = c.get("/v1/workspaces").json()["items"]
@@ -95,6 +119,7 @@ def test_a_back_gesture_does_not_reopen_a_section_the_user_has_left(page: Page, 
         r = c.post(f"/v1/workspaces/{wid}/sessions", json={"binding": {"kind": "agent", "agent_id": agents[0]["id"]}, "auto_start": False})
         assert r.status_code == 201, r.text
         sid = r.json()["id"]
+        _CREATED_SESSIONS.append((wid, sid))
     page.set_viewport_size(PHONE)
     boot_mobile_shell(page, f"{console_url}#/w/{wid}?view=platform:agents")
     expect(page.get_by_test_id("nv-mob-plat-page:agents")).to_be_visible(timeout=15_000)
