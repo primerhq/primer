@@ -77,9 +77,27 @@ def test_every_session_row_says_what_state_it_is_in(spaces: tuple[Page, str]) ->
 @pytest.mark.timeout(120)
 def test_the_last_row_scrolls_clear_of_the_floating_button(spaces: tuple[Page, str]) -> None:
     page, _wid = spaces
-    # The very last row of the whole tree (a workspace row, or a session row of the last expanded workspace), with the list scrolled to the end of
-    # its own scroll container (the nearest scrollable ancestor of that row).
-    last_row = page.get_by_test_id("nv-mob-ws-tree").locator("button").last
+    # The last row a person can actually see. The tree's buttons are not all
+    # rows: each session row carries a second button (the canvas affordance)
+    # the console keeps display:none until its row is hovered or focused
+    # (styles.css's .nv-mob-canvas rule), so the last DOM button of the whole
+    # tree is often that hidden button - and which button is last also depends
+    # on the shared server's other workspaces' order (a workspace sorting after
+    # the seeded one makes its visible row the last DOM button, which is why
+    # this test's outcome followed what ran before it on the server). Walk
+    # back from the end to the last button that HAS a box: the last visible
+    # row, whatever its kind.
+    tree = page.get_by_test_id("nv-mob-ws-tree")
+    buttons = tree.locator("button")
+    last_row = None
+    for i in range(buttons.count() - 1, -1, -1):
+        candidate = buttons.nth(i)
+        if candidate.bounding_box() is not None:
+            last_row = candidate
+            break
+    assert last_row is not None, "the tree has no visible button"
+    # The list scrolled to the end of its own scroll container (the nearest
+    # scrollable ancestor of that row).
     last_row.evaluate(
         """el => {
           let n = el.parentElement;
