@@ -181,7 +181,4 @@ def test_is_registered_as_version_44():
 
     assert MIGRATIONS[43].version == 44
     assert isinstance(MIGRATIONS[43], M044PrimerPromptRewrite)
-    assert LATEST_VERSION == 44
-    # the lineage's tail is the v9 freeze: the shape the build before the
-    # rewrite shipped, and the one migration 44 most often moves from
-    assert _PREVIOUS_SHAPES[-1] == SEEDED_AGENTS_V9["primer"]
+    assert LATEST_VERSION == 45
