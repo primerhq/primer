@@ -39,6 +39,7 @@ from primer.model.workspace_session import (
     BY_ATTRIBUTION_KEY,
     CANVAS_EVENT_PAYLOAD_KEY,
     MACHINE_ATTRIBUTION_KEY,
+    MAY_ANSWER_ASK_USER_KEY,
     PEER_PAYLOAD_KEY,
     PeerAttribution,
     PendingResponderProof,
@@ -105,6 +106,15 @@ def _written_by_a_person(attribution: dict | None) -> bool:
     if not isinstance(attribution, dict):
         return True
     return PEER_PAYLOAD_KEY not in attribution and MACHINE_ATTRIBUTION_KEY not in attribution
+
+
+def _may_answer_ask_user(attribution: dict | None) -> bool:
+    """Whether the drain's wake of a queued row may resolve a pending ask_user park with it (:data:`MAY_ANSWER_ASK_USER_KEY`).
+
+    False only when the row's attribution says so explicitly (a channel steer, queued with the refusal the wake that stored it
+    was given). Absent on every other row, including one queued before the key existed, and read as True there: the forward-
+    compatible default, the same rule the key's own docstring states."""
+    return not (isinstance(attribution, dict) and attribution.get(MAY_ANSWER_ASK_USER_KEY) is False)
 
 
 def _canvas_payload(attribution: dict | None) -> dict | None:
@@ -534,6 +544,9 @@ async def _realize_oldest(
             queued_message_id=row.id,
             receipt=receipt,
             prepared_intent=prepared_intent,
+            # A channel steer's refusal rides the queue (above): the realized wake must not let a LATER ask_user
+            # park resolve with this row just because the row's own owner-shaped attribution otherwise matches.
+            may_answer_ask_user=_may_answer_ask_user(row.attribution),
         )
     except (OnlyAPersonReopens, CanvasClickDoesNotReopen) as refusal:
         logger.info("realize: dropped a queued message on %s (%s)", session_id, type(refusal).__name__)

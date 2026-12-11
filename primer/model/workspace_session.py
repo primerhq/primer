@@ -1647,6 +1647,14 @@ BY_ATTRIBUTION_KEY = "by"
 drain reads it when it realizes the message and wakes with it, so the realized turn runs as that person. Absent on a row queued before the key
 existed (the realized turn keeps the person the row already ran with)."""
 
+MAY_ANSWER_ASK_USER_KEY = "may_answer_ask_user"
+"""The key, in ``PendingSessionMessage.attribution``, that says a queued message must not resolve a pending ask_user park even
+when it is otherwise the owner's person message to it (:func:`primer.session.enqueue._owner_message_answers_ask_user`): present
+and ``False`` for a channel steer (``deliver_steer(..., may_answer_ask_user=False)``), whose own answer routing is the only thing
+that may resolve a park there, never this rule, including when the park it would otherwise match is a LATER one than the question
+the channel steer answered. Absent on every other queued message (a person's ordinary queued steer stores nothing here, as it
+always did) and on a row queued before the key existed, both read as ``True``, the drain's default when it realizes the row."""
+
 CANVAS_EVENT_PAYLOAD_KEY = "canvas_event"
 """The key a canvas click lives under (pivot P5): in the ``payload`` of the USER_INPUT record its ``<canvas_event>`` block becomes, and in the
 ``PendingSessionMessage.attribution`` of the steer it is queued as, from where the drain carries it back into the wake that realizes it. The

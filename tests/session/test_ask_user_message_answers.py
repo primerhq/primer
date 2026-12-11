@@ -259,6 +259,83 @@ async def test_a_channel_steer_still_queues():
 
 
 @pytest.mark.asyncio
+async def test_a_queued_channel_steer_still_does_not_answer_a_later_ask_user():
+    """Review finding on commit 3f0ba531c: ``may_answer_ask_user=False`` must survive the queue, not just the wake that
+    first saw the message. A channel steer that lands while the turn is busy is queued (deliver_steer's normal routing);
+    the turn then ends and the session parks on a question the steer knew nothing about. The drain (realize_next_pending)
+    realizing that queued row must still queue it behind the new question, never answer it, exactly as a direct wake would."""
+    from primer.session.pending_messages import realize_next_pending
+
+    world = make_world()
+    await seed_session(
+        world, sid=SID, workspace_id=WSID, status=SessionStatus.RUNNING,
+        binding=AgentSessionBinding(agent_id="agent-1"), turn_status="running", initiated_by=OWNER,
+    )
+    receipt = SessionWakeReceipt()
+    await wake_session(
+        workspace_id=WSID, session_id=SID, instruction="reply from the thread",
+        human_intent=True, deps=world.wake_deps(), by=OWNER, peer=None,
+        receipt=receipt, may_answer_ask_user=False,
+    )
+    assert receipt.outcome == "queued", "the busy turn queues the channel steer"
+    assert await has_queued_messages(world.sp, SID)
+
+    # The turn ends and the session parks on a question the channel steer knew nothing about.
+    row = await world.sessions.get(SID)
+    await world.sessions.update(row.model_copy(update={
+        "turn_status": "idle", "parked_status": "parked",
+        "parked_event_key": EVENT_KEY, "parked_state": _park_blob(), "parked_at": PARKED_AT,
+    }))
+
+    did = await realize_next_pending(
+        storage_provider=world.sp, workspace_id=WSID, session_id=SID, wake_deps=world.wake_deps(),
+    )
+    assert did is False, "the queued channel steer must not be realized as the answer"
+
+    fresh = await world.sessions.get(SID)
+    assert fresh.parked_status == "parked", "a queued channel steer must not resolve a later ask_user park"
+    assert not (fresh.parked_state or {}).get("resume_event_payload"), "nothing was stamped"
+    assert await has_queued_messages(world.sp, SID), "the channel steer is still queued, not delivered"
+
+
+@pytest.mark.asyncio
+async def test_a_queued_persons_message_still_answers_a_later_ask_user():
+    """No regression: an ordinary queued message (no channel refusal, so its attribution carries no
+    may_answer_ask_user key, the same as a row queued before the key existed) still resolves a later ask_user
+    park when the drain realizes it, exactly as it did before this fix."""
+    from primer.session.pending_messages import realize_next_pending
+
+    world = make_world()
+    await seed_session(
+        world, sid=SID, workspace_id=WSID, status=SessionStatus.RUNNING,
+        binding=AgentSessionBinding(agent_id="agent-1"), turn_status="running", initiated_by=OWNER,
+    )
+    receipt = SessionWakeReceipt()
+    await wake_session(
+        workspace_id=WSID, session_id=SID, instruction="carry on",
+        human_intent=True, deps=world.wake_deps(), by=OWNER, peer=None,
+        receipt=receipt,
+    )
+    assert receipt.outcome == "queued"
+    row = await world.sessions.get(SID)
+    await world.sessions.update(row.model_copy(update={
+        "turn_status": "idle", "parked_status": "parked",
+        "parked_event_key": EVENT_KEY, "parked_state": _park_blob(), "parked_at": PARKED_AT,
+    }))
+
+    did = await realize_next_pending(
+        storage_provider=world.sp, workspace_id=WSID, session_id=SID, wake_deps=world.wake_deps(),
+    )
+    assert did is True, "the drain delivers the message"
+
+    fresh = await world.sessions.get(SID)
+    assert fresh.parked_status == "resumable", "the owner's ordinary queued message still resolves the park"
+    payload = (fresh.parked_state or {}).get("resume_event_payload") or {}
+    assert payload.get("person_said") == "carry on"
+    assert not await has_queued_messages(world.sp, SID), "the message was consumed, not left queued"
+
+
+@pytest.mark.asyncio
 async def test_a_different_persons_message_still_queues():
     """The answer is the OWNER's: a person's message from somebody who is not the
     row's ``initiated_by`` does not answer the ask_user - it is an access
