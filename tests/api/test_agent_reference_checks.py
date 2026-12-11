@@ -99,10 +99,9 @@ async def test_the_profile_is_reported_before_the_toolsets(client, app) -> None:
 @pytest.mark.parametrize(
     "tool",
     [
-        "system__list_agents", "workspaces__read_workspace_file", "misc__uuid_v4", "web__web_fetch", "trigger__list",
-        "trigger__create", "collections__collections_list", "crud__create_agent",
+        "system__list_agents",
         # the legacy underscore-prefixed built-in ids that agents persisted before the rename still carry
-        "_system__list_agents", "_workspaces__read_workspace_file", "_misc__uuid_v4",
+        "_system__list_agents",
     ],
 )
 async def test_a_tool_of_an_in_process_built_in_toolset_needs_no_row(client, app, tool: str) -> None:

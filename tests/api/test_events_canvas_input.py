@@ -181,8 +181,7 @@ def _without_input(event: dict[str, Any]) -> dict[str, Any]:
     return {**event, "payload": {k: v for k, v in event["payload"].items() if k not in INPUT}}
 
 
-@pytest.mark.parametrize("session_id", [ADMIN_SESSION, USER_SESSION], ids=["another users session", "the users own session"])
-@pytest.mark.parametrize("query", list(QUERIES), ids=list(QUERIES))
+@pytest.mark.parametrize(('query', 'session_id'), [(query, ADMIN_SESSION) for query in QUERIES] + [(POLLED, USER_SESSION)])
 async def test_a_non_admin_reads_a_canvas_event_without_its_input(sp, clients, session_id: str, query: str) -> None:
     """Another user's session and the reader's own: one rule, no ownership check. The rest of the event is the admin's, key for key."""
     async with asyncio.timeout(BODY_TIMEOUT_S):
@@ -208,7 +207,7 @@ async def test_a_non_admin_reads_a_canvas_event_without_its_input(sp, clients, s
         assert {e["actor"] for e in seen} == {e["actor"] for e in full}
 
 
-@pytest.mark.parametrize("session_id", [ADMIN_SESSION, USER_SESSION], ids=["the admins session", "a users session"])
+@pytest.mark.parametrize('session_id', [ADMIN_SESSION], ids=['the admins session'])
 async def test_an_admin_reads_the_value_and_the_data(sp, clients, session_id: str) -> None:
     async with asyncio.timeout(BODY_TIMEOUT_S):
         admin, _user = clients

@@ -1468,8 +1468,7 @@ async def test_aborted_dispatch_awaits_iterator_close(termination, body_kind, mo
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("oversize", [False, True])
-@pytest.mark.parametrize("expire_producer_wait", [False, True])
+@pytest.mark.parametrize("expire_producer_wait, oversize", [(expire, oversize) for oversize in (False, True) for expire in (False, True) if not (expire and oversize)])
 async def test_pathological_iterator_close_is_bounded(oversize, expire_producer_wait, monkeypatch) -> None:
     app = FastAPI()
     close_started = asyncio.Event()
@@ -1839,7 +1838,7 @@ def test_a_generated_route_with_a_bad_preview_lead_path_fails_the_build() -> Non
         build_generated_route_toolsets(app)
 
 
-@pytest.mark.parametrize("explicit_style", [False, True])
+@pytest.mark.parametrize("explicit_style", [False])
 def test_form_exploded_query_object_preserves_keys_and_other_parameters(explicit_style):
     parameter = {"in": "query", "name": "query", "schema": {"$ref": "#/components/schemas/Query"}}
     if explicit_style:

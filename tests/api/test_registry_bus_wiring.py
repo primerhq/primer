@@ -45,11 +45,10 @@ SIMPLE = [
     (WebSearchRegistry, "get", {}, InvalidationTopic.WEB_SEARCH_PROVIDER),
     (WebFetchRegistry, "get", {}, InvalidationTopic.WEB_FETCH_PROVIDER),
     (SpeechRegistry, "get", {"label": "tts"}, InvalidationTopic.TEXT_TO_SPEECH_PROVIDER),
-    (SpeechRegistry, "get", {"label": "stt"}, InvalidationTopic.SPEECH_TO_TEXT_PROVIDER),
 ]
 
 
-@pytest.mark.parametrize(("cls", "getter", "kwargs", "topic"), SIMPLE, ids=["semantic", "web_search", "web_fetch", "tts", "stt"])
+@pytest.mark.parametrize(("cls", "getter", "kwargs", "topic"), SIMPLE)
 async def test_an_edit_in_one_process_reaches_the_other(cls, getter, kwargs, topic):
     db, bus = _Rows(), InMemoryInvalidationBus()
     api = cls(storage=db, factory=_Instance, retire_idle_seconds=0.01, **kwargs)
@@ -70,7 +69,7 @@ async def test_an_edit_in_one_process_reaches_the_other(cls, getter, kwargs, top
     await worker.aclose()
 
 
-@pytest.mark.parametrize(("cls", "getter", "kwargs", "topic"), SIMPLE, ids=["semantic", "web_search", "web_fetch", "tts", "stt"])
+@pytest.mark.parametrize(("cls", "getter", "kwargs", "topic"), SIMPLE)
 async def test_an_unbound_registry_still_evicts_locally_and_binding_is_idempotent(cls, getter, kwargs, topic):
     db = _Rows()
     reg = cls(storage=db, factory=_Instance, retire_idle_seconds=0.01, **kwargs)

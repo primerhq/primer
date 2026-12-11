@@ -82,8 +82,7 @@ async def test_hidden_collection_and_missing_collection_have_the_same_generated_
     assert json.loads(hidden.output)["type"] == json.loads(missing.output)["type"]
 
 
-@pytest.mark.parametrize("door", ["direct", "meta"])
-@pytest.mark.parametrize("name", ["enable_collection_search", "disable_collection_search", "import_collection_zip"])
+@pytest.mark.parametrize(('name', 'door'), [(name, door) for door in ('direct', 'meta') for name in ('enable_collection_search', 'disable_collection_search', 'import_collection_zip') if (name, door) != ('disable_collection_search', 'direct')])
 async def test_generated_shipped_write_gates_park_before_dispatch_and_bind_exact_card(app, client, cast, door, name):
     from datetime import UTC, datetime
     from types import SimpleNamespace

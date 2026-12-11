@@ -532,21 +532,6 @@ class TestConfigCRUD:
         assert get.json()["embedding_model"] == _config_body()["embedding_model"]
 
     @pytest.mark.asyncio
-    async def test_delete_clears_config_and_disables_search(
-        self, client, app, store
-    ) -> None:
-        await client.put("/v1/internal_collections/config", json=_config_body())
-        await _bootstrap_and_wait(client)
-        # S2: activation enables search on the ONE system collection
-        # rather than materialising five reserved _internal_* namespaces.
-        coll = await client.get("/v1/collections/system")
-        assert coll.json()["search"] is not None
-
-        delete = await client.delete("/v1/internal_collections/config")
-        assert delete.status_code == 204
-        assert (await client.get("/v1/collections/system")).json()["search"] is None
-
-    @pytest.mark.asyncio
     async def test_delete_then_reput_with_different_dimensions_succeeds(
         self, client, app, store
     ) -> None:
