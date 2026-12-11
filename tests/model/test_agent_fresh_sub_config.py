@@ -12,7 +12,7 @@ agent-reference scans run. Python-mode dumps keep the fields; None is the absent
 
 from datetime import datetime, timezone
 
-from primer.model.trigger import AgentFreshSubConfig, Subscription
+from primer.model.trigger import AgentFreshSubConfig, GraphFreshSubConfig, Subscription
 
 
 def _row(config: AgentFreshSubConfig) -> Subscription:
@@ -56,3 +56,14 @@ def test_python_mode_dumps_keep_the_absent_sentinel():
     row = _row(AgentFreshSubConfig(workspace_id="ws-1", agent_id="ag-1"))
     config = row.model_dump()["config"]
     assert config["base_runbook"] is None and config["priority"] is None
+
+
+def test_an_unset_report_target_is_absent_for_both_fresh_session_kinds():
+    agent = _row(AgentFreshSubConfig(workspace_id="ws-1", agent_id="ag-1"))
+    assert "report_to_session_id" not in agent.model_dump(mode="json")["config"]
+    graph = _row(GraphFreshSubConfig(workspace_id="ws-1", graph_id="gr-1"))
+    assert graph.model_dump(mode="json")["config"] == {
+        "kind": "graph_fresh_session", "workspace_id": "ws-1", "graph_id": "gr-1",
+    }
+    targeted = _row(GraphFreshSubConfig(workspace_id="ws-1", graph_id="gr-1", report_to_session_id="ses-1"))
+    assert targeted.model_dump(mode="json")["config"]["report_to_session_id"] == "ses-1"
