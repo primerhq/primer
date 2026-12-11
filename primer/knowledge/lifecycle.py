@@ -26,6 +26,15 @@ _BACKFILL_RUNNING_CONFLICT = (
     "disable search first to stop it, then enable with the new config"
 )
 
+#: The two interruption messages a stranded row may carry: a cancel of the
+#: backfill (this build's :func:`_backfill`) and a boot reset an earlier
+#: build wrote. The boot resume (:func:`resume_interrupted_indexing`)
+#: matches them through these constants instead of retyping them.
+INTERRUPTED_MESSAGE = "indexing was interrupted; re-enable search to resume"
+RESTART_INTERRUPTED_MESSAGE = (
+    "indexing was interrupted by a restart; re-enable search to resume"
+)
+
 
 class SearchStatus(BaseModel):
     state: Literal["ready", "indexing", "error", "disabled"]
@@ -186,7 +195,7 @@ async def _backfill(storage_provider, provider_registry, ssr,
         interrupted = not isinstance(exc, Exception)
         if not interrupted:
             logger.exception("backfill failed for collection %s", collection_id)
-        message = "indexing was interrupted; re-enable search to resume" if interrupted else str(exc)
+        message = INTERRUPTED_MESSAGE if interrupted else str(exc)
         # Shielded: the write must land even though this task was cancelled, or the collection reads "indexing" for ever (KN-13).
         write = asyncio.shield(_write_search(
             storage_provider, collection, cfg.model_copy(update={"state": "error", "error": message}),
@@ -232,25 +241,64 @@ async def _drop_replaced_namespace(ssr, collection: Collection, cfg: CollectionS
         logger.exception("dropping the old vectors of %s failed", collection.id)
 
 
-async def reset_interrupted_indexing(storage_provider) -> list[str]:
-    """Boot: a collection still in ``indexing`` lost its backfill task with the previous process; mark it ``error`` so the console says so and a re-enable
-    resumes (the backfill skips what is already indexed). Returns the collection ids it changed (KN-13).
+def _interrupted(search: CollectionSearchConfig) -> bool:
+    """A stranded search state: still ``indexing`` (the previous process died mid-run), or ``error`` carrying one of the two interruption messages (a cancel, or an earlier build's boot reset)."""
+    return search.state == "indexing" or (
+        search.state == "error"
+        and search.error in (INTERRUPTED_MESSAGE, RESTART_INTERRUPTED_MESSAGE)
+    )
 
-    A second process starting while the first is mid-backfill would also mark it: a restart of any process during a backfill asks for one re-enable.
+
+async def resume_interrupted_indexing(
+    storage_provider, provider_registry, ssr, indexing_jobs: IndexingJobs,
+) -> list[str]:
+    """Boot: a collection whose search backfill was interrupted is resumed, not marked error (KN-13).
+
+    Resume is a same-config re-enable through the app's :class:`IndexingJobs`
+    (the same path a same-config enable takes): the row goes to ``indexing``
+    and the backfill starts as its task, so this returns at once and the
+    boot does not wait for the embedding pass; nothing is dropped, the
+    backfill skips a document already indexed with the same embedder, and
+    the run ends ready or error as a normal backfill does.
+
+    A resume that fails for any reason (a missing provider, an unreachable
+    store, a storage error) leaves that collection in ``error`` with a
+    message naming the cause, and boot carries on to the next collection:
+    the boot must never fail on one of them. A real failure (an
+    :class:`Exception`, not an interruption) ends in error and is NOT
+    resumed at the next boot: its message is not an interruption message.
+    In a distributed deployment several processes may boot at once and each
+    may resume the same collection; that is wasted work, not corruption (the
+    backfill embeds then replaces, per document, and skips what is already
+    indexed). Returns the collection ids it resumed.
     """
     colls = storage_provider.get_storage(Collection)
-    changed: list[str] = []
+    resumed: list[str] = []
     offset = 0
     while True:
         page = await colls.list(OffsetPage(offset=offset, length=200, want_total=False))
         for row in page.items:
-            if row.search is not None and row.search.state == "indexing":
-                await _write_search(storage_provider, row, row.search.model_copy(update={
-                    "state": "error", "error": "indexing was interrupted by a restart; re-enable search to resume",
-                }))
-                changed.append(row.id)
+            if row.search is None or not _interrupted(row.search):
+                continue
+            try:
+                await enable_search(
+                    storage_provider, provider_registry, ssr,
+                    collection_id=row.id, cfg=row.search, indexing_jobs=indexing_jobs,
+                )
+            except Exception as exc:  # noqa: BLE001 - a cancel is a BaseException, so this cannot swallow the shutdown; boot must never fail on one collection
+                # The config's provider no longer exists, the store is
+                # unreachable or the write itself failed: leave the error
+                # naming the cause and carry on with the next collection.
+                await _write_search(
+                    storage_provider, row,
+                    row.search.model_copy(update={"state": "error", "error": str(exc)}),
+                )
+                logger.warning("search backfill of %s cannot resume: %s", row.id, exc)
+                continue
+            resumed.append(row.id)
+            logger.info("resumed the interrupted search backfill of collection %s", row.id)
         if len(page.items) < 200:
-            return changed
+            return resumed
         offset += 200
 
 
