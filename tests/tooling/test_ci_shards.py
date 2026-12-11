@@ -320,8 +320,8 @@ def test_e2e_lane_pins_w7_to_one_shard_and_partitions_the_suite_completely():
     assert sorted(n for shard in selected for n in shard) == sorted(ids)
     # Balance: the LPT-with-preload spread stays within the larger of the pinned
     # load and the single heaviest free module (a degenerate dump would exceed it).
-    pinned_load = sum(module_cost(m, weights[m]["tests"], weights) for m in w7)
-    rest_cost = max(module_cost(m, weights[m]["tests"], weights) for m in files if m not in w7)
+    pinned_load = sum(module_cost(m, weights.get(m, {}).get("tests", 0), weights) for m in w7)
+    rest_cost = max(module_cost(m, weights.get(m, {}).get("tests", 0), weights) for m in files if m not in w7)
     assert max(loads) - min(loads) < max(pinned_load, rest_cost) + 1.0
 
 
@@ -337,6 +337,11 @@ def test_e2e_lane_new_file_is_never_dropped_from_the_partition():
     assert {n.split("::", 1)[0] for n in all_ids} == set(assigned)
     selected = [sorted(n for n in all_ids if assigned[n.split("::", 1)[0]] == i) for i in range(3)]
     assert sorted(n for shard in selected for n in shard) == sorted(all_ids)
+    # The balance check from the pin test holds for the new file too: module_cost prices a file with no baseline
+    # entry at the ten-second floor, so it never drops out of the bound.
+    pinned_load = sum(module_cost(m, weights.get(m, {}).get("tests", 0), weights) for m in files if m.startswith(E2E_PIN))
+    rest_cost = max(module_cost(m, weights.get(m, {}).get("tests", 0), weights) for m in files if not m.startswith(E2E_PIN))
+    assert max(loads) - min(loads) < max(pinned_load, rest_cost, module_cost(new_file, 1, weights)) + 1.0
 
 
 def test_e2e_lane_partition_is_deterministic_across_shards():
