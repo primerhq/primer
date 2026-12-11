@@ -151,6 +151,123 @@ async def _session_final_answer(workspace_registry: Any, workspace_id: str, sess
     return None
 
 
+async def deliver_pending_session_report(
+    *,
+    storage_provider: Any,
+    scheduler: Any,
+    claim_engine: Any,
+    workspace_registry: Any,
+    event_bus: Any,
+    session_id: str,
+    ended_reason: str,
+    event_id: int,
+) -> None:
+    """Deliver a deleted child's pending report INLINE, before its row goes (review F1).
+
+    The async dispatcher would deliver the report from the durable ``session.ended`` event, but a delete removes the
+    sender row first: the dispatcher then finds the source gone and consumes the one-shot without a report. So, while
+    the row still exists, find the one-shot ``session_report`` subscription still pending for this session, send the
+    SAME report the dispatcher sends (a peer message from the still-existing child, design 3.2's text and guards), and
+    record ``event_id`` (the id of the ``session.ended`` the end path just landed) on the stored sink. The later async
+    delivery of that event then finds the record and sends nothing, completing the one-shot. A refused or failed send,
+    or a failed record, is logged and the delete proceeds (the report is lost, as on any sink failure; the later async
+    event consumes or retries by the dispatcher's normal rules).
+    """
+    from primer.model.event import EventSubscription
+    from primer.model.workspace_session import WorkspaceSession
+    from primer.session.peer_messages import PeerMessageRefused, send_peer_message
+    from primer.worker.executor_builders import session_run_principal
+
+    subs = storage_provider.get_storage(EventSubscription)
+    pending: "EventSubscription | None" = None
+    offset = 0
+    while pending is None:
+        page = await subs.list(OffsetPage(offset=offset, length=200))
+        for row in page.items:
+            sink = row.sink
+            if (
+                getattr(sink, "kind", None) == "session_report"
+                and sink.source_session_id == session_id
+                and sink.delivered_for_event_id is None
+            ):
+                pending = row
+                break
+        if pending is not None or len(page.items) < 200:
+            break
+        offset += 200
+    if pending is None:
+        return  # no pending report: nothing to deliver inline
+
+    try:
+        source = await storage_provider.get_storage(WorkspaceSession).get(session_id)
+    except Exception:  # noqa: BLE001 - a read hiccup: the delete proceeds
+        logger.warning("inline session report %s: the source row read failed", session_id, exc_info=True)
+        return
+    if source is None:
+        return  # the row went away under us: there is nothing to deliver from
+    if workspace_registry is None or scheduler is None:
+        # The delivery path is not wired (a harness without the full world): the delete proceeds.
+        logger.warning(
+            "inline session report %s: the delivery path is not wired; the delete proceeds", session_id,
+        )
+        return
+
+    ended = ended_reason or (source.ended_reason or "unknown")
+    error_code = source.last_turn_error.code if source.last_turn_error is not None else None
+    text = session_report_text(
+        name=source.name,
+        session_id=source.id,
+        workspace_id=source.workspace_id,
+        ended_reason=ended,
+        final_answer=await _session_final_answer(workspace_registry, source.workspace_id, source.id),
+        last_turn_error=error_code,
+    )
+    try:
+        await send_peer_message(
+            storage_provider=storage_provider,
+            scheduler=scheduler,
+            claim_engine=claim_engine,
+            workspace_registry=workspace_registry,
+            event_bus=event_bus,
+            sender_session_id=source.id,
+            sender_principal=session_run_principal(source),
+            target_session_id=pending.sink.target_session_id,
+            text=text,
+            mode="auto",
+        )
+    except PeerMessageRefused as exc:
+        # A refusal that can never succeed (the target ended or was deleted, the child's person reaches it no more,
+        # the hop or the rate limit): the dispatcher consumes one like this too; here the delete proceeds.
+        logger.info(
+            "event-dispatcher: inline session report %s -> %s (subscription %s) refused (%s): %s; the delete proceeds",
+            source.id, pending.sink.target_session_id, pending.id, exc.error_type, exc.message,
+        )
+        return
+    except Exception:  # noqa: BLE001 - a transient failure: the delete proceeds, the later event retries by its rules
+        logger.warning(
+            "inline session report %s -> %s (subscription %s) failed; the delete proceeds",
+            source.id, pending.sink.target_session_id, pending.id,
+            exc_info=True,
+        )
+        return
+
+    # The report went out: record the delivered event id (the at-most-once record; the guard refuses a delivery that a
+    # concurrent dispatcher drain already owns). The one-shot stays for the later async delivery, which finds the
+    # record, sends nothing and completes it.
+    try:
+        await subs.patch_if(
+            pending.id,
+            set_paths={("sink", "delivered_for_event_id"): event_id},
+            where={("sink", "delivered_for_event_id"): [None]},
+        )
+    except Exception:  # noqa: BLE001
+        logger.warning(
+            "recording the inline session report %s (subscription %s) failed; a redelivery may resend it once",
+            source.id, pending.id,
+            exc_info=True,
+        )
+
+
 class _EventWindow:
     """A contiguous, forward-moving slice of the log shared by the subscriptions of one tick.
 

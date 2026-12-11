@@ -414,11 +414,34 @@ async def start_workspace_session(
     # report-back (design 3.1): beside the committed row, the one-shot subscription that reports the child's end to its
     # target (the row's parent_session_id, resolved above).
     if report_back:
-        await create_report_subscription(
-            deps.storage_provider,
-            child_id=row.id,
-            target_session_id=report_target,
-        )
+        try:
+            await create_report_subscription(
+                deps.storage_provider,
+                child_id=row.id,
+                target_session_id=report_target,
+            )
+        except Exception:
+            # All-or-nothing from the caller's view (review F2): a subscription write that fails after the row commits would
+            # leave a session that exists and never reports, and a retry would duplicate it. Delete the just-written row
+            # (its slot, ledger and claim) and return the error: the caller sees either a session that reports, or nothing.
+            from primer.session.purge import delete_session_rows
+
+            logger.exception(
+                "report-back subscription write failed for session %s; deleting the just-written row (all-or-nothing create)",
+                row.id,
+            )
+            if deps.claim_engine is not None:
+                try:
+                    await deps.claim_engine.delete_lease(ClaimKind.SESSION, row.id)
+                except Exception:  # noqa: BLE001 - the row delete below is the rollback; a stale claim of a missing row is inert
+                    logger.warning(
+                        "all-or-nothing create: the claim of session %s could not be deleted", row.id, exc_info=True,
+                    )
+            await delete_session_rows(
+                deps.storage_provider, row.id,
+                workspace_registry=deps.workspace_registry, workspace_id=workspace_id,
+            )
+            raise
     from primer.events.recorder import actor_of, recorder_for
     await recorder_for(deps.storage_provider).emit(
         "session.invoked",
