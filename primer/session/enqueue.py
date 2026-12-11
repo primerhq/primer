@@ -47,6 +47,7 @@ from primer.model.workspace_session import (
     CANVAS_DIGEST_PAYLOAD_KEY,
     CANVAS_EVENT_PAYLOAD_KEY,
     MACHINE_ATTRIBUTION_KEY,
+    MAY_ANSWER_ASK_USER_KEY,
     PEER_PAYLOAD_KEY,
     PeerAttribution,
     SessionMessageKind,
@@ -104,14 +105,20 @@ def _delivered_canvas_event(extra_payload: dict | None) -> dict | None:
     return found if isinstance(found, dict) else None
 
 
-def _attribution_to_queue(peer: PeerAttribution | None, *, by_a_person: bool, extra_payload: dict | None) -> dict | None:
+def _attribution_to_queue(
+    peer: PeerAttribution | None, *, by_a_person: bool, extra_payload: dict | None, may_answer_ask_user: bool = True,
+) -> dict | None:
     """What a routed message this wake queues instead of writing carries (:func:`queued_attribution`), plus the canvas click it delivers, so
-    the drain that realizes it later hands the click back (``realize_next_pending``) and marks it read then, not now."""
+    the drain that realizes it later hands the click back (``realize_next_pending``) and marks it read then, not now; plus the channel
+    steer refusal (:data:`MAY_ANSWER_ASK_USER_KEY`), set only when ``may_answer_ask_user`` is False, so the drain that later wakes this
+    row never lets it resolve a park this wake itself was not allowed to."""
     attribution = queued_attribution(peer, by_a_person=by_a_person)
     delivered = _delivered_canvas_event(extra_payload)
-    if delivered is None:
-        return attribution
-    return {**(attribution or {}), CANVAS_EVENT_PAYLOAD_KEY: delivered}
+    if delivered is not None:
+        attribution = {**(attribution or {}), CANVAS_EVENT_PAYLOAD_KEY: delivered}
+    if not may_answer_ask_user:
+        attribution = {**(attribution or {}), MAY_ANSWER_ASK_USER_KEY: False}
+    return attribution
 
 
 def _queueable(extra_payload: dict | None) -> bool:
@@ -512,7 +519,7 @@ async def wake_session(
                             return await _defer_routed(
                                 deps, row=row, instruction=instruction, peer=peer, by_a_person=sent_by_a_person, open_turn=open_turn,
                                 receipt=receipt, queued_message_id=queued_message_id, extra_payload=extra_payload, by=by,
-                                trusted_responder_input=trusted_responder_input,
+                                trusted_responder_input=trusted_responder_input, may_answer_ask_user=may_answer_ask_user,
                             )
                         continue
                     done = await _reopen_ended_locked(
@@ -593,7 +600,10 @@ async def wake_session(
                             # wrote it (G7 ruling 1): a held trigger message must not reopen a session cancelled before it is realized. And so
                             # does the canvas click it is (pivot P5; the lead's ruling 8 on #892 round 2), marked read only when it is realized.
                             # So does the person whose input this is (spec §13 Q1): the realized turn runs as it.
-                            attribution=_attribution_to_queue(peer, by_a_person=sent_by_a_person, extra_payload=extra_payload),
+                            attribution=_attribution_to_queue(
+                                peer, by_a_person=sent_by_a_person, extra_payload=extra_payload,
+                                may_answer_ask_user=may_answer_ask_user,
+                            ),
                             by=by,
                             trusted_responder_input=trusted_responder_input,
                         )
@@ -630,7 +640,7 @@ async def wake_session(
                         return await _defer_routed(
                             deps, row=row, instruction=instruction, peer=peer, by_a_person=sent_by_a_person, open_turn=open_turn,
                             receipt=receipt, queued_message_id=queued_message_id, extra_payload=extra_payload, by=by,
-                            trusted_responder_input=trusted_responder_input,
+                            trusted_responder_input=trusted_responder_input, may_answer_ask_user=may_answer_ask_user,
                         )
 
                 if not instruction:
@@ -699,7 +709,7 @@ async def wake_session(
                 return await _defer_routed(
                     deps, row=fresh, instruction=instruction, peer=peer, by_a_person=sent_by_a_person, open_turn=open_turn,
                     receipt=receipt, queued_message_id=queued_message_id, extra_payload=extra_payload, by=by,
-                    trusted_responder_input=trusted_responder_input,
+                    trusted_responder_input=trusted_responder_input, may_answer_ask_user=may_answer_ask_user,
                 )
 
             # 1. Append the user message to the on-disk slot FIFO (the queue) and
@@ -1119,10 +1129,11 @@ async def _defer_routed(
     extra_payload: dict | None = None,
     by: PrincipalRef | None = None,
     trusted_responder_input: TrustedResponderInput | None = None,
+    may_answer_ask_user: bool = True,
 ) -> WorkspaceSession:
     """The routed message waits: the turn is open, or older messages are queued. ``skip`` drops it; a message the drain is realizing stays where
-    it is in the queue; any other is stored at the back of the queue, carrying its sender (``queued_attribution``) and the canvas click it is
-    (pivot P5)."""
+    it is in the queue; any other is stored at the back of the queue, carrying its sender (``queued_attribution``), the canvas click it is
+    (pivot P5), and the channel steer refusal it is (``may_answer_ask_user``), so the drain that later wakes it keeps that refusal too."""
     if queued_message_id is not None:
         receipt.outcome = "queued"
         return row
@@ -1137,7 +1148,9 @@ async def _defer_routed(
         text=instruction,
         workspace_registry=deps.workspace_registry,
         event_bus=deps.event_bus,
-        attribution=_attribution_to_queue(peer, by_a_person=by_a_person, extra_payload=extra_payload),
+        attribution=_attribution_to_queue(
+            peer, by_a_person=by_a_person, extra_payload=extra_payload, may_answer_ask_user=may_answer_ask_user,
+        ),
         by=by,
         trusted_responder_input=trusted_responder_input,
     )
