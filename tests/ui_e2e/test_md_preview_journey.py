@@ -1,5 +1,4 @@
-"""The .md file doc's Text | Preview switch and mermaid diagrams (owner
-request 2026-12-11, feature task 01a26218).
+"""The .md file doc's Text | Preview switch and mermaid diagrams.
 
 A local workspace holds one markdown file with a heading, a table and a
 ```mermaid fence. Opening it in the console must show the switch beside Save,
