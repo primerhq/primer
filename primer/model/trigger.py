@@ -232,11 +232,31 @@ class AgentFreshSubConfig(BaseModel):
         description="The fired session's priority (smaller is more urgent); an omitted "
                     "value keeps the agent's default.",
     )
+    report_to_session_id: str | None = Field(
+        default=None,
+        min_length=1,
+        description="The fired session reports its end to this session: it is created "
+                    "with report_back true and this session as its parent. Validated at "
+                    "save (the session must exist and the subscription's owner must be "
+                    "allowed to message it); when the target is gone or has ended at "
+                    "fire time, the fire still creates the session without the report "
+                    "and logs one warning.",
+    )
 
 class GraphFreshSubConfig(BaseModel):
     kind: Literal["graph_fresh_session"] = "graph_fresh_session"
     workspace_id: str
     graph_id: str
+    report_to_session_id: str | None = Field(
+        default=None,
+        min_length=1,
+        description="The fired session reports its end to this session: it is created "
+                    "with report_back true and this session as its parent. Validated at "
+                    "save (the session must exist and the subscription's owner must be "
+                    "allowed to message it); when the target is gone or has ended at "
+                    "fire time, the fire still creates the session without the report "
+                    "and logs one warning.",
+    )
 
 
 class ParkedSessionSubConfig(BaseModel):

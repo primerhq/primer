@@ -142,6 +142,19 @@ function NV_CreateSessionOverlay() {
   var nameState = React.useState("");
   var name = nameState[0];
   var setName = nameState[1];
+  // Report back to (report-back follow-up): the person's sessions that have
+  // not ended (the newest-200 window), the optional report target a chosen
+  // session's create carries as report_back true + parent_session_id.
+  var reportBackState = React.useState("");
+  var reportBack = reportBackState[0];
+  var setReportBack = reportBackState[1];
+  var reportSessions = window.primerApi.useResource(
+    "nv-ov:report-sessions",
+    function (signal) { return SH_api.allSessions(signal); },
+    { pollMs: 0 }
+  );
+  var reportTargets = ((reportSessions.data && reportSessions.data.items) || [])
+    .filter(function (s) { return s && s.status !== "ended"; });
   var instrState = React.useState("");
   var instr = instrState[0];
   var setInstr = instrState[1];
@@ -258,6 +271,12 @@ function NV_CreateSessionOverlay() {
     // Byte-preservation (Wiki First W4): trim decides omission only; the row
     // stores the value exactly as typed, so launch->row->prompt is byte-identical.
     if (basePrompt.trim()) body.base_prompt = basePrompt;
+    // A chosen report-back target: the new session reports its end to it
+    // (report_back true, the target as its parent). "No one" sends neither.
+    if (reportBack) {
+      body.report_back = true;
+      body.parent_session_id = reportBack;
+    }
     if (usesGraphInput) body.graph_input = graphDraft;
     else if (instr.trim()) body.initial_instructions = instr.trim();
     apiFetch(
@@ -418,6 +437,24 @@ function NV_CreateSessionOverlay() {
         <input className="nv-input" data-testid="nv-ns-name" value={name}
           placeholder="e.g. Wire the payments webhook"
           onChange={function (ev) { setName(ev.target.value); }} />
+      </NV_Field>
+      {/* Report back to (report-back follow-up): the new session messages its
+          target when it ends. A choice sends report_back true with the target
+          as the new session's parent on create; "No one" sends neither (the
+          body stays as it was). */}
+      <NV_Field label="Report back to" hint="optional">
+        <select className="select" data-testid="nv-ns-report-back"
+          aria-label="Report back to" value={reportBack}
+          onChange={function (ev) { setReportBack(ev.target.value); }}>
+          <option value="">No one</option>
+          {reportTargets.map(function (s) {
+            return (
+              <option key={s.session_id} value={s.session_id}>
+                {(s.name || s.session_id) + " \u00b7 " + (s.workspace_id || "?")}
+              </option>
+            );
+          })}
+        </select>
       </NV_Field>
       {usesGraphInput ? (
         <NV_Field label="Graph input"
