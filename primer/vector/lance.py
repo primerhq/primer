@@ -24,6 +24,7 @@ contract semantics at the cost of a linear scan).
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
@@ -155,6 +156,14 @@ class LanceVectorStoreProvider(VectorStoreProvider):
         self._config = config
         self._db: lancedb.AsyncConnection | None = None
         self._store: "LanceVectorStore | None" = None
+        # Single-flight creation locks keyed by table (a collection id, or the
+        # catalogue). The check-then-create sequences below must not interleave:
+        # the loser of a create race either overwrites the winner's table
+        # (wiping rows already written into it) or panics the Rust side of a
+        # concurrent dataset create. Embedded LanceDB is single-process, so an
+        # in-process lock is the right scope.
+        self._create_locks: dict[str, asyncio.Lock] = {}
+        self._create_locks_guard = asyncio.Lock()
 
     @property
     def config(self) -> LanceConfig:
@@ -213,21 +222,27 @@ class LanceVectorStoreProvider(VectorStoreProvider):
             self._store = LanceVectorStore(provider=self)
         return self._store
 
+    async def _lock_for(self, key: str) -> asyncio.Lock:
+        """The single-flight creation lock for ``key`` (a collection id, or the catalogue)."""
+        async with self._create_locks_guard:
+            return self._create_locks.setdefault(key, asyncio.Lock())
+
     # ---------- Catalogue helpers -----------------------------------------
 
     async def _open_catalogue(self) -> "lancedb.AsyncTable":
         """Open (or create) the catalogue table. Idempotent."""
-        response = await self.db.list_tables()
-        names = response.tables
-        if _CATALOGUE_TABLE in names:
-            return await self.db.open_table(_CATALOGUE_TABLE)
-        # AsyncConnection.create_table accepts either `data` (any
-        # Arrow-compatible payload) or `schema` (when the table is
-        # initially empty). Passing the schema avoids constructing an
-        # empty pyarrow.Table.
-        return await self.db.create_table(
-            _CATALOGUE_TABLE, schema=_catalogue_schema()
-        )
+        async with await self._lock_for(_CATALOGUE_TABLE):
+            response = await self.db.list_tables()
+            names = response.tables
+            if _CATALOGUE_TABLE in names:
+                return await self.db.open_table(_CATALOGUE_TABLE)
+            # AsyncConnection.create_table accepts either `data` (any
+            # Arrow-compatible payload) or `schema` (when the table is
+            # initially empty). Passing the schema avoids constructing an
+            # empty pyarrow.Table.
+            return await self.db.create_table(
+                _CATALOGUE_TABLE, schema=_catalogue_schema()
+            )
 
     async def _read_catalogue(self) -> list[dict[str, Any]]:
         """Return every catalogue row, ordered by collection_id."""
@@ -442,41 +457,46 @@ class LanceVectorStore(VectorStore):
         lance_distance = _DISTANCE_LANCE[distance]
         table_name = _table_name_for_collection(collection_id)
 
-        existing = await self._provider._catalogue_get(collection_id)
-        if existing is not None:
-            if int(existing["dimensions"]) != int(dimensions):
-                raise ConflictError(
-                    f"collection {collection_id!r} already exists with "
-                    f"dimensions={existing['dimensions']}; cannot recreate "
-                    f"with dimensions={dimensions}"
-                )
-            if existing["distance"] != lance_distance:
-                raise ConflictError(
-                    f"collection {collection_id!r} already exists with "
-                    f"distance={existing['distance']!r}; cannot recreate "
-                    f"with distance={lance_distance!r}"
-                )
-            return  # idempotent no-op
+        # Single-flight per collection: a concurrent creator that slipped in
+        # between the catalogue check and the create would ``overwrite``-wipe
+        # the winner's table (losing rows already written into it), and a
+        # concurrent dataset create can panic the Rust side of LanceDB.
+        async with await self._provider._lock_for(collection_id):
+            existing = await self._provider._catalogue_get(collection_id)
+            if existing is not None:
+                if int(existing["dimensions"]) != int(dimensions):
+                    raise ConflictError(
+                        f"collection {collection_id!r} already exists with "
+                        f"dimensions={existing['dimensions']}; cannot recreate "
+                        f"with dimensions={dimensions}"
+                    )
+                if existing["distance"] != lance_distance:
+                    raise ConflictError(
+                        f"collection {collection_id!r} already exists with "
+                        f"distance={existing['distance']!r}; cannot recreate "
+                        f"with distance={lance_distance!r}"
+                    )
+                return  # idempotent no-op
 
-        # Create the per-collection table from the bare schema. Lance
-        # materialises an empty dataset; rows arrive via put().
-        schema = _record_schema(dimensions)
-        try:
-            # No catalogue row says this collection does not exist, so a table of that name is an orphan of a crash between the create and the catalogue
-            # insert: replace it (an empty one holds nothing, and rows of a collection nobody can reach are lost anyway) instead of failing forever (KN-14).
-            await self._provider.db.create_table(table_name, schema=schema, mode="overwrite")
-        except Exception as exc:
-            raise ProviderError(
-                f"failed to create Lance table {table_name!r}: {exc}",
-                cause=exc,
-            ) from exc
+            # Create the per-collection table from the bare schema. Lance
+            # materialises an empty dataset; rows arrive via put().
+            schema = _record_schema(dimensions)
+            try:
+                # No catalogue row says this collection does not exist, so a table of that name is an orphan of a crash between the create and the catalogue
+                # insert: replace it (an empty one holds nothing, and rows of a collection nobody can reach are lost anyway) instead of failing forever (KN-14).
+                await self._provider.db.create_table(table_name, schema=schema, mode="overwrite")
+            except Exception as exc:
+                raise ProviderError(
+                    f"failed to create Lance table {table_name!r}: {exc}",
+                    cause=exc,
+                ) from exc
 
-        await self._provider._catalogue_insert(
-            collection_id=collection_id,
-            table_name=table_name,
-            dimensions=dimensions,
-            distance=lance_distance,
-        )
+            await self._provider._catalogue_insert(
+                collection_id=collection_id,
+                table_name=table_name,
+                dimensions=dimensions,
+                distance=lance_distance,
+            )
 
     async def put(self, record: EmbeddingRecord) -> None:
         table = await self._open_table(record.collection_id)
