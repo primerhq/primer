@@ -1382,7 +1382,8 @@ def build_system_toolset(
 
     # ---- Provider probes: check a provider's models before it exists ---
     # They read no storage and no registry (nothing is stored), so they carry no per-build dependency.
-    registry.update(probe_tools())
+    # The draft configs' ${secret:NAME} references resolve as the call's acting person (spec 2.4), with the process's secret provider.
+    registry.update(probe_tools(secret_provider=secret_provider))
     registry.update(artifact_store_tools(storage_provider=storage_provider))
     # Sharing (access control, Phase 1): the twins of GET / PUT /v1/{plural}/{id}/access and GET /v1/users/lookup.
     registry.update(access_tools(storage_provider=storage_provider))
