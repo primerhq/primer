@@ -6,6 +6,8 @@ is unavailable so test gates surface the dependency at the right place.
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 pytest.importorskip("lancedb")  # type: ignore[arg-type]
@@ -114,6 +116,32 @@ async def test_create_collection_idempotent_same_args(lance_provider):
     await store.create_collection("col-a", dimensions=4, distance="cosine")
     rows = await lance_provider._read_catalogue()
     assert len(rows) == 1
+
+
+@pytest.mark.asyncio
+async def test_concurrent_create_collection_is_single_flight(lance_provider):
+    """Two concurrent creators of a fresh collection - a search backfill and
+    the single-document write-through indexer racing while search is enabled
+    - must not double-create. Before the single-flight lock both saw a
+    missing catalogue row and both created: two catalogue rows, and the
+    second ``mode="overwrite"`` create wiped the first creator's table (or
+    panicked LanceDB's Rust side) (CI e2e run 48667791645)."""
+    store = lance_provider.get_vector_store()
+
+    async def create_then_put() -> None:
+        await store.create_collection("col-a", dimensions=3)
+        await store.put(_record(doc="d1", chunk="c1", vec=[0.1, 0.2, 0.3]))
+
+    async def create_only() -> None:
+        await store.create_collection("col-a", dimensions=3)
+
+    await asyncio.gather(create_then_put(), create_only())
+
+    rows = await lance_provider._read_catalogue()
+    assert [r["collection_id"] for r in rows] == ["col-a"]
+    # The first creator's row survived the loser's no-op (no overwrite wipe).
+    got = await store.get("col-a", "d1")
+    assert [r.chunk_id for r in got] == ["c1"]
 
 
 @pytest.mark.asyncio
