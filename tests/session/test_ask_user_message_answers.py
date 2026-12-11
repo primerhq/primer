@@ -10,8 +10,10 @@ the person's reply the way an ask_user answer is recorded (the resumed tool
 result) and the console's answered-ask card renders it.
 
 Everything else still queues: a message from another session (a peer), a
-trigger's message (no person), an approval park (not ask_user), and a graph
-session (its node keeps its park).
+trigger's message (no person), an approval park (not ask_user), a graph
+session (its node keeps its park), and a channel steer (``may_answer_ask_user=False``):
+a channel has its own answer routing, so a thread reply must never be taken for
+this rule's answer too.
 """
 
 from __future__ import annotations
@@ -96,12 +98,12 @@ async def _seed_parked_ask_user(world, *, initiated_by=OWNER, binding=None):
     )
 
 
-async def _wake(world, *, text=ANSWER, human_intent=True, by=None, peer=None):
+async def _wake(world, *, text=ANSWER, human_intent=True, by=None, peer=None, may_answer_ask_user=True):
     receipt = SessionWakeReceipt()
     row = await wake_session(
         workspace_id=WSID, session_id=SID, instruction=text,
         human_intent=human_intent, deps=world.wake_deps(),
-        by=by, peer=peer, receipt=receipt,
+        by=by, peer=peer, receipt=receipt, may_answer_ask_user=may_answer_ask_user,
     )
     return row, receipt
 
@@ -235,6 +237,25 @@ async def test_the_message_is_in_the_transcript_as_the_answer():
     assert body == {"answered": False, "person_said": ANSWER}, (
         "the transcript shows the person's reply as the answer, outside the response schema"
     )
+
+
+@pytest.mark.asyncio
+async def test_a_channel_steer_still_queues():
+    """A channel thread steer (``deliver_steer(..., may_answer_ask_user=False)``) reaches
+    this function with ``human_intent=True``, no peer and ``by`` set to the row's owner --
+    otherwise an exact match for the owner-answers rule. A channel has its own answer
+    routing (a reply to the current question's message, matched upstream by its gate);
+    any OTHER thread message, including one sent while the session is still parked on an
+    earlier question, must queue rather than be taken as that answer."""
+    world = make_world()
+    await _seed_parked_ask_user(world)
+    row, receipt = await _wake(world, human_intent=True, by=OWNER, may_answer_ask_user=False)
+
+    fresh = await world.sessions.get(SID)
+    assert fresh.parked_status == "parked", "a channel steer must not resolve the park"
+    assert not (fresh.parked_state or {}).get("resume_event_payload"), "nothing was stamped"
+    assert receipt.outcome == "queued"
+    assert await has_queued_messages(world.sp, SID), "the channel steer waits behind the question"
 
 
 @pytest.mark.asyncio

@@ -301,6 +301,7 @@ async def wake_session(
     by: PrincipalRef | None = None,
     prepared_intent: PreparedResponderIntent | None = None,
     trusted_responder_input: TrustedResponderInput | None = None,
+    may_answer_ask_user: bool = True,
 ) -> WorkspaceSession:
     """Append ``instruction`` (if any) and re-arm the session's claim.
 
@@ -368,6 +369,17 @@ async def wake_session(
     attribution, so the drain that realizes the message wakes with it.
     ``None`` (every park, yield and approval resume) leaves the person the
     row already ran with in place.
+
+    ``may_answer_ask_user`` (default True) gates the owner-answers-ask_user rule
+    (spec 5.6, see ``_owner_message_answers_ask_user``): a channel thread reply
+    reaches this function with ``human_intent=True``, no ``peer`` and ``by`` set
+    to the session's owner, which otherwise matches that rule exactly, even
+    though a channel has its own answer routing (a reply to the current
+    question's message, matched upstream by its gate) and ANY other thread
+    message -- including one sent while the session is parked on an earlier
+    ask_user -- must queue, never be taken as that answer. The channel steer
+    path passes False; every other caller (console, MCP, a queued message's
+    realization) keeps the default.
 
     Raises NotFoundError (missing / workspace mismatch). An ENDED session is
     reopened in place (reopen slot + invocation divider + ENDED->CREATED)
@@ -607,7 +619,7 @@ async def wake_session(
                     # person's text instead of queueing behind the question. A peer's message, a trigger's message, an approval park and a
                     # graph session all keep queueing (the guard below is False for each). When a concurrent answer won the park, the
                     # guard's resolution returns False and the message falls through to the queue below.
-                    if _owner_message_answers_ask_user(row, by=by, peer=peer, sent_by_a_person=sent_by_a_person):
+                    if may_answer_ask_user and _owner_message_answers_ask_user(row, by=by, peer=peer, sent_by_a_person=sent_by_a_person):
                         if await _answer_pending_ask_user(
                             deps, row=row, sessions=sessions, instruction=instruction, by=by,
                         ):
