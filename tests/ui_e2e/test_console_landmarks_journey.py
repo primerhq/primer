@@ -48,13 +48,17 @@ _CREATED_SESSIONS: list[tuple[str, str]] = []
 @pytest.fixture(autouse=True)
 def _delete_created_sessions(base_url: str) -> None:
     yield
+    failures: list[str] = []
     with httpx.Client(base_url=base_url, timeout=30.0) as c:
         for wid, sid in _CREATED_SESSIONS:
             try:
-                c.delete(f"/v1/workspaces/{wid}/sessions/{sid}")
-            except Exception:  # noqa: BLE001 - best-effort, like every journey's cleanup
-                pass
+                r = c.delete(f"/v1/workspaces/{wid}/sessions/{sid}")
+                if r.status_code != 204:
+                    failures.append(f"{sid}: {r.status_code} {r.text}")
+            except Exception as exc:  # noqa: BLE001 - reported below, never swallowed
+                failures.append(f"{sid}: {exc}")
     _CREATED_SESSIONS.clear()
+    assert not failures, f"the sessions this journey created were not deleted: {failures}"
 
 
 @pytest.mark.ui_e2e
