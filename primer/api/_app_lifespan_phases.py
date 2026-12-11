@@ -898,13 +898,14 @@ async def recover_webhook_deliveries(
         return None
 
 
-async def recover_interrupted_indexing(storage_provider) -> None:
-    """A collection whose search backfill was running when the previous process ended reads ``indexing`` for ever: mark it ``error`` (KN-13)."""
-    from primer.knowledge.lifecycle import reset_interrupted_indexing
+async def recover_interrupted_indexing(storage_provider, provider_registry, ssr, indexing_jobs) -> None:
+    """A collection whose search backfill was interrupted is resumed at boot, not marked error (KN-13): the row goes to ``indexing`` and the backfill runs as the app's IndexingJobs task, so the boot does not wait for it. A failure of the pass itself is logged and the boot carries on."""
+    from primer.knowledge.lifecycle import resume_interrupted_indexing
 
-    changed = await reset_interrupted_indexing(storage_provider)
-    if changed:
-        logger.warning("indexing recovery: marked %d interrupted collection(s) as error: %s", len(changed), ", ".join(changed))
+    try:
+        await resume_interrupted_indexing(storage_provider, provider_registry, ssr, indexing_jobs)
+    except Exception:  # noqa: BLE001 -- never break startup
+        logger.exception("lifespan: indexing recovery failed")
 
 
 async def recover_ic_bootstrap(storage_provider) -> None:

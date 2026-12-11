@@ -979,8 +979,10 @@ def _make_lifespan(config: AppConfig):
         # claim them again. Without this, a session created in the
         # previous process sits at status=RUNNING forever with no owner
         # — the diagnostic-report Bug 1.
-        # A search backfill that was running when the previous process ended left its collection reading "indexing": say so (KN-13).
-        await recover_interrupted_indexing(storage_provider)
+        # A search backfill interrupted by a restart resumes now through the app's IndexingJobs: the row goes to "indexing" and the boot does not wait for it (KN-13).
+        await recover_interrupted_indexing(
+            storage_provider, provider_registry, semantic_search_registry, app.state.indexing_jobs,
+        )
         if claim_engine is not None:
             await recover_sessions(claim_engine, scheduler, storage_provider)
             # The in-memory engine loses its TRIGGER leases on a restart
