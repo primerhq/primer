@@ -45,6 +45,12 @@ HTTP_METHODS = frozenset({"delete", "get", "head", "options", "patch", "post", "
 # Task 1).
 EXPECTED_OPERATION_COUNT = 394
 EXPECTED_PATH_COUNT = 267
+EXPECTED_TOOL_COUNT = 473
+#: The reviewed state split of the 394 operations, and the curated operations whose two tools are aggregated under one
+#: review (the "pairs" of the curated annotation). Pinned here, the single place the tests read them from;
+#: validate_manifest checks the manifest against them.
+EXPECTED_STATE_COUNTS = {"generated": 238, "curated": 137, "skip": 19}
+EXPECTED_CURATION_PAIR_COUNT = 9
 REVIEWED_SURFACE_REVISION = "agent-memory-removed-v1"
 MANIFEST_SCHEMA_VERSION = 1
 BASE_COMMIT = "fb18c24b92bec57131bc5e49959344a4d7d97960"
@@ -478,6 +484,14 @@ def validate_manifest(
         errors.append("manifest expected_operation_count drift")
     if manifest.get("expected_path_count") != EXPECTED_PATH_COUNT:
         errors.append("manifest expected_path_count drift")
+    state_counts = {state: sum(1 for row in rows if row.get("state") == state) for state in EXPECTED_STATE_COUNTS}
+    if state_counts != EXPECTED_STATE_COUNTS:
+        errors.append(f"manifest state count drift: {state_counts}; expected {EXPECTED_STATE_COUNTS}")
+    pair_count = sum(1 for row in rows if row.get("state") == "curated" and len(row.get("tool_ids") or []) == 2)
+    if pair_count != EXPECTED_CURATION_PAIR_COUNT:
+        errors.append(f"manifest curation pair count drift: {pair_count}; expected {EXPECTED_CURATION_PAIR_COUNT}")
+    if len(manifest.get("tool_catalogue") or []) != EXPECTED_TOOL_COUNT:
+        errors.append(f"manifest tool catalogue count drift: {len(manifest.get('tool_catalogue') or [])}; expected {EXPECTED_TOOL_COUNT}")
 
     current_by_identity = {_identity(row): row for row in operations}
     if len(current_by_identity) != len(operations):

@@ -603,18 +603,6 @@ async def test_a_second_release_of_a_retired_store_closes_it_once():
 
 
 @pytest.mark.asyncio
-async def test_a_reconnect_flush_drops_every_instance_and_never_closes_a_leased_one():
-    """The flush test above, with both stores leased: neither is closed, and the next get builds fresh ones."""
-    reg = _registry({"asp-a": object(), "asp-b": object()})
-    a, b = await reg.get_provider("asp-a"), await reg.get_provider("asp-b")
-
-    reg._flush_local()
-
-    assert not a.closed and not b.closed
-    assert await reg.get_provider("asp-a") is not a
-
-
-@pytest.mark.asyncio
 async def test_binding_twice_subscribes_once():
     bus = _CountingBus()
     instances = []

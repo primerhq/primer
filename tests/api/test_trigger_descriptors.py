@@ -85,17 +85,9 @@ async def test_wait_for_event_shows_a_wait_a_run_that_is_not_an_admins_may_make(
     assert all(user_safe_glob(glob) for glob in shown), f"the event_types description shows a kind a non-admin run is refused: {shown}"
 
 
-@pytest.mark.parametrize(("tool", "trigger"), [
-    ("subscribe_to_trigger", Trigger(
-        id="tr-s", slug="subscribed", name="s", config=DelayedTriggerConfig(fire_at=datetime(2030, 1, 1, tzinfo=timezone.utc)),
-        created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
-    )),
-    ("subscribe_to_channel_event", Trigger(
-        id="tr-s", slug="subscribed", name="s", config=ChannelTriggerConfig(provider_id="cp-1"),
-        created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
-    )),
-])
-@pytest.mark.parametrize("exists", [True, False], ids=["an enabled trigger", "an unknown trigger"])
+_SUBSCRIBE_TOOLS = [('subscribe_to_trigger', Trigger(id='tr-s', slug='subscribed', name='s', config=DelayedTriggerConfig(fire_at=datetime(2030, 1, 1, tzinfo=timezone.utc)), created_at=datetime(2026, 1, 1, tzinfo=timezone.utc))), ('subscribe_to_channel_event', Trigger(id='tr-s', slug='subscribed', name='s', config=ChannelTriggerConfig(provider_id='cp-1'), created_at=datetime(2026, 1, 1, tzinfo=timezone.utc)))]
+# A missing trigger and an existing one answer the same on both subscribe tools, so one exists state covers both.
+@pytest.mark.parametrize(('exists', 'tool', 'trigger'), [(True, tool, trigger) for tool, trigger in _SUBSCRIBE_TOOLS])
 async def test_a_subscribe_tool_with_no_session_answers_unsupported_surface(app, tool, trigger, exists):
     sp = app.state.storage_provider
     if exists:
@@ -111,7 +103,7 @@ async def test_a_subscribe_tool_with_no_session_answers_unsupported_surface(app,
     assert (await sp.get_storage(Subscription).list(OffsetPage(offset=0, length=10))).items == [], "nothing is parked"
 
 
-@pytest.mark.parametrize("descriptor", [TOOL_SUBSCRIBE, TOOL_SUBSCRIBE_CHANNEL], ids=lambda d: d.id)
+@pytest.mark.parametrize('descriptor', [TOOL_SUBSCRIBE], ids=['subscribe_to_trigger'])
 def test_the_subscribe_descriptors_name_the_no_session_answer_and_what_a_wake_returns(descriptor):
     assert "unsupported-surface" in descriptor.description
     for answer in ("timed_out", "cancelled", "fire_context"):

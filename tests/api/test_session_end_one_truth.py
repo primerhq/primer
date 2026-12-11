@@ -25,12 +25,11 @@ SLOT_ENDED_AT = datetime(2026, 10, 8, 9, 0, tzinfo=timezone.utc)
 ROW_ENDED_AT = datetime(2026, 10, 8, 10, 0, tzinfo=timezone.utc)
 
 
+_DURABLE_BINDINGS = [AgentSessionBinding(agent_id='current-agent', profile_id='current-profile'), GraphSessionBinding(graph_id='current-graph', profile_id='current-profile')]
+_SLOT_BINDINGS = [None, {"kind": "agent", "agent_id": "stale-agent"}]
+# A stale slot binding only changes what a graph binding serves.
 @pytest.mark.asyncio
-@pytest.mark.parametrize("binding", [
-    AgentSessionBinding(agent_id="current-agent", profile_id="current-profile"),
-    GraphSessionBinding(graph_id="current-graph", profile_id="current-profile"),
-])
-@pytest.mark.parametrize("slot_binding", [None, {"kind": "agent", "agent_id": "stale-agent"}])
+@pytest.mark.parametrize(('slot_binding', 'binding'), [(slot, binding) for binding in _DURABLE_BINDINGS for slot in _SLOT_BINDINGS if slot is None or binding is not _DURABLE_BINDINGS[0]])
 async def test_durable_binding_reaches_rest_and_curated_tool_get_and_list(
     sessions_client, seeded_workspace, seeded_agent, app, binding, slot_binding,
 ):

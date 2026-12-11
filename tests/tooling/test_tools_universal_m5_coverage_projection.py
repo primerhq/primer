@@ -45,8 +45,8 @@ def projection(default_app) -> tuple:
 def test_projection_equals_the_manifest_row_for_row(projection, manifest) -> None:
     """394/394 on identity, state, canonical ids, aggregation, skip and source."""
     rows = list(projection)
-    assert len(rows) == 394
-    assert len({row.operation_id for row in rows}) == 394
+    assert len(rows) == inventory.EXPECTED_OPERATION_COUNT
+    assert len({row.operation_id for row in rows}) == inventory.EXPECTED_OPERATION_COUNT
     by_op = {row.operation_id: row for row in rows}
     for man in manifest["rows"]:
         row = by_op[man["operation_id"]]
@@ -110,7 +110,7 @@ def test_the_projection_is_deterministic_across_builds(default_app, manifest, pr
         (row.operation_id, row.method, row.path, row.state, row.tool_ids, row.skip_code, row.route_source)
         for row in projection
     ]
-    assert len(first) == 394
+    assert len(first) == inventory.EXPECTED_OPERATION_COUNT
 
 
 def test_zero_gap_rows(projection) -> None:
@@ -125,9 +125,7 @@ def test_projection_rows_are_immutable_and_cached_per_app(default_app, projectio
     assert projection is coverage_projection(default_app)
     with pytest.raises(FrozenInstanceError):
         projection[0].state = "gap"
-    assert Counter(row.state for row in projection) == {
-        "generated": 238, "curated": 137, "skip": 19,
-    }
+    assert dict(Counter(row.state for row in projection)) == inventory.EXPECTED_STATE_COUNTS
 
 
 def test_generated_aggregation_metadata_is_not_silently_dropped() -> None:

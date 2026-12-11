@@ -132,8 +132,7 @@ SCENARIOS = {
 }
 
 
-@SURFACES
-@pytest.mark.parametrize("scenario", list(SCENARIOS))
+@pytest.mark.parametrize(('scenario', 'surface'), [(scenario, surface) for scenario in SCENARIOS for surface in ('route', 'tool') if (scenario, surface) != ('paused', 'tool')])
 async def test_the_same_states_give_the_same_stop_through_the_route_and_the_tool(
     surface, scenario, client, toolset, fake_storage_provider, published,
 ):

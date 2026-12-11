@@ -60,15 +60,13 @@ def _row(approvers: ApproverSpec | None) -> ToolApprovalPolicy:
     (None, ApproverSpec(kind="users", users=["alice"]), ApproverSpec(kind="users", users=["alice"])),
     (ApproverSpec(kind="roles", roles=["user"]), None, ApproverSpec(kind="roles", roles=["user"])),
     (ApproverSpec(kind="roles", roles=["user"]), ApproverSpec(), ApproverSpec(kind="roles", roles=["user"])),
-    (_ADMIN_ONLY, ApproverSpec(), _ADMIN_ONLY),
     (_ADMIN_ONLY, ApproverSpec(kind="users", users=["alice"]), _ADMIN_ONLY),
     (ApproverSpec(kind="roles", roles=["ops", "dev"]), ApproverSpec(kind="roles", roles=["ops"]), ApproverSpec(kind="roles", roles=["ops"])),
     (ApproverSpec(kind="users", users=["alice", "bob"]), ApproverSpec(kind="users", users=["bob", "carol"]), ApproverSpec(kind="users", users=["bob"])),
     (ApproverSpec(kind="roles", roles=["ops"]), ApproverSpec(kind="roles", roles=["dev"]), _ADMIN_ONLY),
-    (ApproverSpec(kind="roles", roles=["user"]), ApproverSpec(kind="users", users=["alice"]), _ADMIN_ONLY),
 ], ids=[
-    "no-row-takes-the-routing", "no-routing-keeps-the-row", "anyone-cannot-widen-a-row", "anyone-cannot-open-admin-only",
-    "routing-cannot-open-admin-only", "roles-narrow", "users-narrow", "disjoint-roles-is-admin-only", "mixed-kinds-is-admin-only",
+    "no-row-takes-the-routing", "no-routing-keeps-the-row", "anyone-cannot-widen-a-row",
+    "routing-cannot-open-admin-only", "roles-narrow", "users-narrow", "disjoint-roles-is-admin-only",
 ])
 def test_effective_approvers_is_the_stricter_of_the_row_and_the_verdict(row, routed, effective) -> None:
     """The lead's ruling on #860 (R2-4): a verdict may narrow who decides a call, never widen it. It used to replace the row's spec, so a

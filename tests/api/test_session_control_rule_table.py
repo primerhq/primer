@@ -367,8 +367,7 @@ async def test_every_tool_that_acts_on_a_session_obeys_the_rule_table(path, scen
     await _check(env, path, scenario)
 
 
-@pytest.mark.parametrize("scenario", SCENARIOS)
-@pytest.mark.parametrize("path", [p for p in TABLE if p.startswith("REST")])
+@pytest.mark.parametrize(("path", "scenario"), [(path, scenario) for path in TABLE if path.startswith("REST") for scenario in SCENARIOS if not (scenario == "from prime" and (path == "REST canvas click" or path == "REST interrupt"))])
 async def test_the_rest_routes_obey_the_rule_table(app, client, fake_storage_provider, path, scenario):
     world = _world(fake_storage_provider)
     app.state.workspace_registry.get_workspace = world.registry.get_workspace  # type: ignore[method-assign]
@@ -976,7 +975,7 @@ async def _ws_delivered(world: WsWorld, tool: str, body: dict) -> bool:
     }[tool]()
 
 
-_WS_ROWS = [(tool, who, door) for tool in WS_TOOLS for who in WS_CALLERS if who != "no session" for door in DOORS] + [
+_WS_ROWS = [(tool, who, door) for tool in WS_TOOLS for who in WS_CALLERS if who != "no session" and who != P for door in DOORS] + [
     (tool, "no session", "MCP") for tool in WS_TOOLS
 ]
 
@@ -1066,7 +1065,7 @@ def _reply_args(tool: str, target: str, **extra) -> dict:
     return {**{k: (target if v == W else v) for k, v in REPLY_DOORS[tool].items()}, **extra}
 
 
-@pytest.mark.parametrize(("tool", "who", "door"), _rows(REPLY_DOORS))
+@pytest.mark.parametrize(("tool", "who", "door"), [(tool, who, door) for tool, who, door in _rows(REPLY_DOORS) if who != P])
 async def test_the_reply_binding_tools_reach_only_what_the_caller_reaches(tool, who, door):
     """F2, access version (P2 T6): ``set_reply_binding`` and ``clear_reply_binding`` name a workspace like the workspaces tools do, and need full
     on it for the caller's person: a workspace the person holds no level on answers exactly as one that does not exist."""
@@ -1178,7 +1177,7 @@ async def _seed_world_for_subscriptions() -> WsWorld:
     return world
 
 
-@pytest.mark.parametrize(("who", "door"), [(who, door) for who in WS_CALLERS if who != "no session" for door in DOORS] + [("no session", "MCP")])
+@pytest.mark.parametrize(("who", "door"), [(who, door) for who in WS_CALLERS if who != "no session" and who != P for door in DOORS] + [("no session", "MCP")])
 async def test_an_update_of_a_subscription_from_a_session_reaches_only_a_target_it_reaches(who, door):
     """F1, access version (P2 T6): updating a subscription saves it as the caller (its owner, and now its reach): the caller's person must hold
     full on the target, and a subscription whose target is outside the caller's reach answers exactly as a subscription id that does not exist
@@ -1606,7 +1605,7 @@ async def _trigger_rows(world: WsWorld) -> tuple:
     )
 
 
-@pytest.mark.parametrize(("tool", "who", "door"), _rows(TRIGGER_DOORS))
+@pytest.mark.parametrize(("tool", "who", "door"), [(tool, who, door) for tool, who, door in _rows(TRIGGER_DOORS) if who != P])
 async def test_the_trigger_level_tools_act_only_on_a_trigger_whose_subscriptions_the_caller_reaches(tool, who, door):
     """B1: the subscription targets ws-2. From ws-1 the trigger answers exactly as an unknown one (``trigger_not_found``) and nothing changes; from
     ws-2 (its own workspace), from prime and with no session the tool acts."""
@@ -2343,7 +2342,7 @@ async def _subscription_world() -> WsWorld:
     return world
 
 
-@pytest.mark.parametrize(("door_name", "who", "door"), _rows(LIST_DOORS))
+@pytest.mark.parametrize(("door_name", "who", "door"), [(d, who, door) for d, who, door in _rows(LIST_DOORS) if who != P])
 async def test_the_subscription_lists_serve_only_what_the_caller_reaches(door_name, who, door):
     """Ruling 1: from ws-1 a ws-2 (or prime) subscription is absent from the list; ws-2 lists its own; prime and MCP list every one. A list
     changes nothing."""

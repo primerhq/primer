@@ -106,19 +106,6 @@ CONSOLE_TOOL_IDS = frozenset(
 #: The memory removal's delta: the nine removed route operations (the
 #: /v1/agents/{agent_id}/memory CRUD, activity, purge and settings routes) as
 #: (operationId, method, path).
-MEMORY_OPS = frozenset(
-    {
-        ("approve_memory_entry_v1_agents__agent_id__memory_entries__name__approve_post", "POST", "/v1/agents/{agent_id}/memory/entries/{name}/approve"),
-        ("archive_memory_entry_v1_agents__agent_id__memory_entries__name__archive_post", "POST", "/v1/agents/{agent_id}/memory/entries/{name}/archive"),
-        ("get_memory_entry_v1_agents__agent_id__memory_entries__name__get", "GET", "/v1/agents/{agent_id}/memory/entries/{name}"),
-        ("get_memory_settings_v1_agents__agent_id__memory_settings_get", "GET", "/v1/agents/{agent_id}/memory/settings"),
-        ("list_memory_entries_v1_agents__agent_id__memory_entries_get", "GET", "/v1/agents/{agent_id}/memory/entries"),
-        ("memory_activity_v1_agents__agent_id__memory_activity_get", "GET", "/v1/agents/{agent_id}/memory/activity"),
-        ("patch_memory_entry_v1_agents__agent_id__memory_entries__name__patch", "PATCH", "/v1/agents/{agent_id}/memory/entries/{name}"),
-        ("purge_memory_v1_agents__agent_id__memory_purge_post", "POST", "/v1/agents/{agent_id}/memory/purge"),
-        ("put_memory_settings_v1_agents__agent_id__memory_settings_put", "PUT", "/v1/agents/{agent_id}/memory/settings"),
-    }
-)
 #: The ten removed tool ids: the six generated agent_memory route tools plus
 #: the four curated agent-memory tools.
 MEMORY_TOOL_IDS = frozenset(
@@ -135,7 +122,6 @@ MEMORY_TOOL_IDS = frozenset(
         "system__list_agent_memory",
     }
 )
-MEMORY_GENERATED_IDS = frozenset(item for item in MEMORY_TOOL_IDS if item.startswith("agent_memory__"))
 #: The harness removal's delta: the fifteen removed /v1/harnesses route
 #: operations as (operationId, method, path).
 HARNESS_OPS = frozenset(
@@ -340,7 +326,6 @@ REVIEWED_SKIP_19_SHA256 = "a1c05e2310663c4617787ec078285da698a905637a86f44114d33
 IDENTITIES_391_SECRET_REFERENCES_SHA256 = "813f926cf0f195a52579836906882b272165133b8d0f1a3842c83319af730670"
 # The secret-references delta adds no tools, so the stamp shares the
 # self-repair stamp's tool, generated and curated-pair digests.
-TOOLS_468_SHA256 = "14a90e1e7a9a111f7cabc98218cefe3a033e1e83c6da1d04864147a3e76786a6"
 GENERATED_235_SHA256 = "d30677c2a7907940f47c79349f765e58ec60ea5304395b0eb9f8a9f68d3548c0"
 # The self-repair surface (the Task 6 surface restamped: the three
 # agent-reachable self-repair operations curated onto the diagnostics
@@ -382,9 +367,6 @@ GENERATED_241_SHA256 = "d4fb040db61dba85db1b7dd5daf59a29e608729730f395148b6d90c5
 CURATED_PAIRS_133_SHA256 = "cd76b8e913213fb122cb527fbc67856bf5d8c308b1761b3561a6265e35624cbe"
 # The services-removed surface's frozen digests: re-adding the memory
 # removal's delta reproduces them.
-IDENTITIES_399_SHA256 = "f5eaf902933c4fcb69d9607e436aaa46d4555f7e6b7cf360ffe93497f28f8144"
-TOOLS_473_SHA256 = "e26f3d266597d5edb2bb756cc99bc2127690009696f15d3eefa3aa7dce40619e"
-GENERATED_247_SHA256 = "1b119b87fafb0801f38865e83300234f721d5f2525e4fedaa5a74bd3aa525494"
 # Frozen digests (sha256 over canonical JSON of the sorted values).
 # The Task 6 stamp's skip set: the restamp's skip delta is exactly the two
 # self-repair console-only skips.
@@ -420,14 +402,14 @@ def projection(built_app) -> tuple:
 @pytest.fixture(scope="module")
 def live_catalogue(built_app):
     # Build first so inventory enumerates this app's generated providers.
-    assert len(built_app.state.generated_route_toolsets.operations) == 238
+    assert len(built_app.state.generated_route_toolsets.operations) == inventory.EXPECTED_STATE_COUNTS["generated"]
     return asyncio.run(inventory.build_builtin_catalogue())
 
 
 def test_operation_identity_is_frozen(projection) -> None:
     rows = list(projection)
-    assert len(rows) == 394
-    assert len({(row.operation_id, row.method, row.path) for row in rows}) == 394
+    assert len(rows) == inventory.EXPECTED_OPERATION_COUNT
+    assert len({(row.operation_id, row.method, row.path) for row in rows}) == inventory.EXPECTED_OPERATION_COUNT
     identities = [[row.operation_id, row.method, row.path] for row in rows]
     assert _digest(identities) == IDENTITIES_394_EGRESS_SHA256
     # Removing the egress delta reproduces the node-thread stamp.
@@ -465,7 +447,7 @@ def test_operation_identity_is_frozen(projection) -> None:
 
 def test_the_stable_tool_id_set_is_frozen(manifest, live_catalogue) -> None:
     ids = [tool.scoped_id for tool in live_catalogue]
-    assert len(ids) == len(set(ids)) == 473
+    assert len(ids) == len(set(ids)) == inventory.EXPECTED_TOOL_COUNT
     assert all(item.count("__") == 1 for item in ids)
     assert _digest(ids) == TOOLS_473_EGRESS_SHA256
     assert SECRETS_TOOLS <= set(ids)
@@ -510,9 +492,9 @@ def test_the_stable_tool_id_set_is_frozen(manifest, live_catalogue) -> None:
 
 def test_the_generated_declared_ids_are_frozen(projection, built_app) -> None:
     generated = [row for row in projection if row.state == "generated"]
-    assert len(generated) == 238
+    assert len(generated) == inventory.EXPECTED_STATE_COUNTS["generated"]
     ids = [row.tool_ids[0] for row in generated]
-    assert len(set(ids)) == 238
+    assert len(set(ids)) == inventory.EXPECTED_STATE_COUNTS["generated"]
     assert NODE_THREAD_TOOL in set(ids)
     assert EGRESS_GENERATED_IDS <= set(ids)
     assert _digest(ids) == GENERATED_238_SHA256
@@ -550,7 +532,7 @@ def test_the_generated_declared_ids_are_frozen(projection, built_app) -> None:
 
 def test_the_curated_pairs_are_frozen(projection) -> None:
     curated = [row for row in projection if row.state == "curated"]
-    assert len(curated) == 137
+    assert len(curated) == inventory.EXPECTED_STATE_COUNTS["curated"]
     pairs = [[row.operation_id, list(row.tool_ids)] for row in curated]
     # 146 id declarations: 137 single + 9 one-to-many. The harness removal
     # drops the five curated harness pairs; the two git-collection pairs,
@@ -639,8 +621,8 @@ def test_the_manifest_baseline_is_frozen(manifest) -> None:
     # naming) and restamps it over the harness-free surface plus the two
     # git-collection routes and the secrets routes.
     assert manifest["reviewed_surface_revision"] == "agent-memory-removed-v1"
-    assert manifest["expected_operation_count"] == 394
-    assert manifest["expected_path_count"] == 267
+    assert manifest["expected_operation_count"] == inventory.EXPECTED_OPERATION_COUNT
+    assert manifest["expected_path_count"] == inventory.EXPECTED_PATH_COUNT
 
 
 def test_every_tool_has_exactly_one_reference_path(live_catalogue) -> None:
