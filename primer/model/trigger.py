@@ -352,6 +352,14 @@ ReplyTargetInput = Annotated[
 ]
 
 
+#: The config keys a fresh-session subscription omits from its JSON dump when unset, per kind: the shape stored before
+#: each was added stays byte for byte (primer#1124).
+_OPTIONAL_CONFIG_KEYS: dict[str, tuple[str, ...]] = {
+    "agent_fresh_session": ("base_runbook", "priority", "report_to_session_id"),
+    "graph_fresh_session": ("report_to_session_id",),
+}
+
+
 class Subscription(Identifiable):
     trigger_id: str
     config: SubscriptionConfig
@@ -415,7 +423,7 @@ class Subscription(Identifiable):
     def _seed_keys_only_when_set(self, handler):
         # A subscription that never sets the seed must dump - and store - the
         # pre-seed shape on every JSON path (the API read view, the storage
-        # JSONB and the events): base_runbook and priority are absent, not null
+        # JSONB and the events): the unset keys of _OPTIONAL_CONFIG_KEYS are absent, not null
         # (primer#1124 e2e: the served config equals what was sent). The
         # serializer sits on the row, not on AgentFreshSubConfig: a serializer
         # on the nested config marks every config.* path as secret-holding for
@@ -424,11 +432,9 @@ class Subscription(Identifiable):
         # dumps keep the fields (None is the absent sentinel there).
         data = handler(self)
         config = data.get("config") if isinstance(data, dict) else None
-        if isinstance(config, dict) and config.get("kind") == "agent_fresh_session":
-            data["config"] = {
-                k: v for k, v in config.items()
-                if v is not None or k not in ("base_runbook", "priority")
-            }
+        if isinstance(config, dict) and config.get("kind") in _OPTIONAL_CONFIG_KEYS:
+            optional = _OPTIONAL_CONFIG_KEYS[config["kind"]]
+            data["config"] = {k: v for k, v in config.items() if v is not None or k not in optional}
         return data
 
 
