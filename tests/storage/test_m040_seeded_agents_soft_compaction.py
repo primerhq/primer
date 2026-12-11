@@ -236,4 +236,4 @@ async def test_a_fresh_install_runs_without_error_and_seeds_the_setting(provider
 def test_is_registered_as_version_40():
     assert isinstance(MIGRATIONS[39], M040SeededAgentsSoftCompaction)
     assert MIGRATIONS[39].version == 40
-    assert LATEST_VERSION == 45
+    assert LATEST_VERSION == 46

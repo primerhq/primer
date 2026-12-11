@@ -27,19 +27,21 @@ from primer.bootstrap.seeded_agents_v1 import (
     SEEDED_AGENTS_V8,
     SEEDED_AGENTS_V9,
     SEEDED_AGENTS_V10,
+    SEEDED_AGENTS_V11,
     SeededDefinition,
     definition_digest,
 )
 
 #: The sha256 of the definition the current factory builds (primer is the
 #: operator's successor: the six-part prompt of the 2026-12-11 rewrite with
-#: the report-back delegation wording and the pasted-credential rule, the
+#: the report-back delegation wording, the pasted-credential rule, the
+#: conciseness paragraph and the plainly-and-briefly done report, the
 #: core kit plus the discovery, workspaces messaging and file and web
 #: grants, soft compaction at 0.8, one finish check and no round cap). The
 #: four retired specialists are no longer seeded, so they are no longer
 #: current.
 CURRENT_DIGESTS = {
-    "primer": "6b1b44a30a6cd7c84bc46458e1e6b28ff6c7fca0fdabaf30e97c03249ba01c30",
+    "primer": "36879f79ff42428dc6a0c3af705ba765a4e8d0d74b8c6b4c5f6c674545a5e8ba",
 }
 
 #: The v5 freeze (wiki-first W6; the operator's last shipped definition before
@@ -90,6 +92,14 @@ _V9_DIGESTS = {
 #: before half, together with the v6 to the v9 shapes).
 _V10_DIGESTS = {
     "primer": "ff11091d56d76b676a3fb86041e83f1fa56ba49e052f84479900111a4ab20284",
+}
+
+#: The v11 freeze: the definition the build before this one shipped, the
+#: six-part prompt with the report-back delegation (the digest main's
+#: CURRENT_DIGESTS carried before the concise change; migration 46's before
+#: half, together with the v6 to the v10 shapes).
+_V11_DIGESTS = {
+    "primer": "6b1b44a30a6cd7c84bc46458e1e6b28ff6c7fca0fdabaf30e97c03249ba01c30",
 }
 
 #: The v4 freeze (wiki-first M1's current shapes; migration 34 moves an
@@ -190,7 +200,7 @@ def test_v2_is_the_core_kit_definition_migration_11_wrote():
 
 
 def test_previous_shipped_holds_every_shipped_definition_once_in_shipping_order():
-    builds = (*SEEDED_AGENTS_AUGUST.values(), SEEDED_AGENTS_V1, SEEDED_AGENTS_V2, SEEDED_AGENTS_V3, SEEDED_AGENTS_V4, SEEDED_AGENTS_V5, SEEDED_AGENTS_V6, SEEDED_AGENTS_V7, SEEDED_AGENTS_V8, SEEDED_AGENTS_V9, SEEDED_AGENTS_V10)
+    builds = (*SEEDED_AGENTS_AUGUST.values(), SEEDED_AGENTS_V1, SEEDED_AGENTS_V2, SEEDED_AGENTS_V3, SEEDED_AGENTS_V4, SEEDED_AGENTS_V5, SEEDED_AGENTS_V6, SEEDED_AGENTS_V7, SEEDED_AGENTS_V8, SEEDED_AGENTS_V9, SEEDED_AGENTS_V10, SEEDED_AGENTS_V11)
     # the retired ``operator`` id keeps its full lineage: migration 38 reads it;
     # the four retired specialists keep theirs: migration 42 reads it
     assert set(PREVIOUS_SHIPPED) == set(SEEDED_AGENT_FACTORIES) | set(SEEDED_AGENTS_V1)
@@ -270,6 +280,26 @@ def test_v10_is_frozen_as_the_previous_build_definition():
     assert len(v10.system_prompt) == 6
     assert "report_back" not in "\n".join(v10.system_prompt)
     assert "system__create_secret" not in "\n".join(v10.system_prompt)
+
+
+def test_v11_is_frozen_as_the_previous_build_definition():
+    """The v11 freeze: the definition the build before this one shipped,
+    pinned verbatim. It is migration 46's before half (together with the v6
+    to the v10 shapes): a stored primer row that still equals it moves to
+    the concise definition."""
+    assert {k: definition_digest(v) for k, v in SEEDED_AGENTS_V11.items()} == _V11_DIGESTS
+    # the v11 primer is the v10-moved six-part definition: same description
+    # and grants, the session paragraph with the delegation wording and the
+    # rules with the pasted-credential sentence, without the conciseness
+    # paragraph and without the plainly-and-briefly done report
+    v10, v11 = SEEDED_AGENTS_V10["primer"], SEEDED_AGENTS_V11["primer"]
+    assert v11.description == v10.description
+    assert v11.tools == v10.tools
+    assert len(v11.system_prompt) == 6
+    assert "report_back" in "\n".join(v11.system_prompt)
+    assert "system__create_secret" in "\n".join(v11.system_prompt)
+    assert "Keep what you tell the person short" not in "\n".join(v11.system_prompt)
+    assert "plainly and briefly" not in "\n".join(v11.system_prompt)
 
 
 def test_the_current_definitions_carry_the_wiki_loop():

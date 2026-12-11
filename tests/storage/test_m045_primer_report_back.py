@@ -183,7 +183,4 @@ def test_is_registered_as_version_45():
 
     assert MIGRATIONS[44].version == 45
     assert isinstance(MIGRATIONS[44], M045PrimerReportBack)
-    assert LATEST_VERSION == 45
-    # the lineage's tail is the v10 freeze: the shape the build before this
-    # one shipped, and the one migration 45 most often moves from
-    assert definition_digest(_PREVIOUS_SHAPES[-1]) == definition_digest(SEEDED_AGENTS_V10["primer"])
+    assert LATEST_VERSION == 46

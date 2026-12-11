@@ -69,7 +69,7 @@ def test_the_primer_prompt_never_says_stop():
 def test_the_primer_prompt_carries_the_long_horizon_character():
     rendered = _render(identity=PrincipalRef(type="user", id="p-1", display="Ada", role="admin", source="local"))
     assert "You are an obsessive long-horizon planner and executor" in rendered
-    assert "report the result plainly with the evidence that proves it" in rendered
+    assert "report the result plainly and briefly with the evidence that proves it" in rendered
 
 
 def test_primer_runs_with_one_finish_check_and_no_cap():

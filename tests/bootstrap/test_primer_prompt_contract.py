@@ -236,10 +236,23 @@ def test_the_rules_store_pasted_credentials_at_once() -> None:
     assert "never put a credential's value in a command, a file or a message" in text
 
 
+def test_the_prompt_stays_concise_with_the_person() -> None:
+    """Character and method: primer never bombards the person with detail - it
+    leads with the answer and leaves out process detail unless asked for more."""
+    text = _primer_text()
+    for phrase in (
+        "keep what you tell the person short",
+        "lead with the answer or the result",
+        "give only the detail they need to act on it",
+        "leave out process detail (the steps you took, the tools you called, what you read) unless they ask for more",
+    ):
+        assert phrase in text, phrase
+
+
 def test_primer_reports_the_evidence_when_done() -> None:
     """The rules part: the work is finished only when the evidence exists."""
     text = _primer_text()
-    assert "report the result plainly with the evidence that proves it" in text
+    assert "report the result plainly and briefly with the evidence that proves it" in text
     assert "the work is finished only when that evidence exists" in text
 
 
@@ -255,7 +268,7 @@ def test_primer_names_the_workspace_file_and_exec_tools() -> None:
 
 
 def test_primer_prompt_within_budget() -> None:
-    """The largest rendered branch (the admin identity in prime) is 2383 tokens
+    """The largest rendered branch (the admin identity in prime) is 2444 tokens
     by the code's char-fallback estimate; the budget pins it plus ten percent
     (rewrite spec 4.3: the implementer measures and pins the largest).
 
@@ -301,4 +314,4 @@ def test_primer_prompt_within_budget() -> None:
             counts.append(count_tokens_char_fallback(
                 messages=[Message(role="system", parts=[TextPart(text=rendered)])],
             ))
-    assert max(counts) <= 2622, f"the largest rendered branch grew past the budget: {counts}"
+    assert max(counts) <= 2689, f"the largest rendered branch grew past the budget: {counts}"
