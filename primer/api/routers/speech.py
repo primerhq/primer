@@ -31,6 +31,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ValidationError
 
+from primer.access.person import person_from_request
 from primer.api.errors import common_responses
 from primer.api.routers._crud import (
     make_crud_router,
@@ -49,6 +50,7 @@ from primer.model.provider import (
 )
 from primer.model.speech import ACTIVE_SPEECH_CONFIG_ID, ActiveSpeechConfig
 from primer.llm._failure import scrubbed_event_text
+from primer.secret.placeholders import resolve_row
 from primer.speech.discovery import list_models, list_voices
 
 
@@ -209,7 +211,7 @@ tts_providers_helpers_router = APIRouter(tags=["speech"])
     ),
 )
 @route_tool(scoped_id="speech__test_stt_provider")
-async def test_stt_provider(body: _SttDraft) -> dict[str, Any]:
+async def test_stt_provider(body: _SttDraft, request: Request) -> dict[str, Any]:
     try:
         config = _draft_connection(
             body,
@@ -219,6 +221,14 @@ async def test_stt_provider(body: _SttDraft) -> dict[str, Any]:
         )
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": f"invalid draft: {draft_error(exc)}"}
+    # Spec 2.4: a draft credential may hold ${secret:NAME}; resolve it as the
+    # caller before the probe, so the upstream gets the key, not the
+    # placeholder (a refused name is the resolution's ConfigError, 503).
+    config = await resolve_row(
+        config, getattr(request.app.state, "secret_provider", None),
+        identity=person_from_request(request),
+        site="the draft speech-to-text provider",
+    )
     try:
         models = await list_models(
             url=str(config.url), api_key=_api_key_of(config),
@@ -286,7 +296,7 @@ async def list_stt_types() -> dict[str, dict[str, Any]]:
     ),
 )
 @route_tool(scoped_id="speech__test_tts_provider")
-async def test_tts_provider(body: _TtsDraft) -> dict[str, Any]:
+async def test_tts_provider(body: _TtsDraft, request: Request) -> dict[str, Any]:
     try:
         config = _draft_connection(
             body,
@@ -296,6 +306,13 @@ async def test_tts_provider(body: _TtsDraft) -> dict[str, Any]:
         )
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": f"invalid draft: {draft_error(exc)}"}
+    # Spec 2.4: a draft credential may hold ${secret:NAME}; resolve it as the
+    # caller before the probe (see test_stt_provider).
+    config = await resolve_row(
+        config, getattr(request.app.state, "secret_provider", None),
+        identity=person_from_request(request),
+        site="the draft text-to-speech provider",
+    )
     try:
         voices = await list_voices(
             url=str(config.url), api_key=_api_key_of(config),

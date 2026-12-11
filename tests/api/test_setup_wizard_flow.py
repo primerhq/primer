@@ -26,7 +26,7 @@ def stub_probe(monkeypatch):
     """Stand in for the upstream list-models call."""
     seen: list[tuple[str, dict]] = []
 
-    async def _fake(provider, config):
+    async def _fake(provider, config, request=None):
         seen.append((provider, dict(config)))
         return {
             "models": [

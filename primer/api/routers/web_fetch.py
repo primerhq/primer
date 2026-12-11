@@ -31,6 +31,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ValidationError
 
+from primer.access.person import person_from_request
 from primer.api.deps import check_secret_references_on_write, stamp_secret_referrer_on_write
 from primer.api.errors import common_responses
 from primer.llm._failure import scrubbed_event_text
@@ -49,6 +50,7 @@ from primer.model.web_fetch import (
     SingleFetchConfig,
     WebFetchProvider,
 )
+from primer.secret.placeholders import resolve_row
 from primer.web_fetch.active_config import save_active_config, unknown_ids_message, unknown_provider_ids
 
 
@@ -199,7 +201,7 @@ web_fetch_providers_helpers_router = APIRouter(tags=["web-fetch"])
     ),
 )
 @route_tool(scoped_id="web_fetch__test_provider")
-async def test_provider(body: _ProviderDraft) -> dict[str, Any]:
+async def test_provider(body: _ProviderDraft, request: Request) -> dict[str, Any]:
     from primer.api.registries.web_fetch_registry import (
         default_web_fetch_factory,
     )
@@ -213,6 +215,14 @@ async def test_provider(body: _ProviderDraft) -> dict[str, Any]:
         draft = WebFetchProvider.model_validate(body.model_dump())
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": f"invalid draft: {draft_error(exc)}"}
+    # Spec 2.4: a draft credential may hold ${secret:NAME}; resolve it as the
+    # caller before the probe, so the upstream gets the key, not the
+    # placeholder (a refused name is the resolution's ConfigError, 503).
+    draft = await resolve_row(
+        draft, getattr(request.app.state, "secret_provider", None),
+        identity=person_from_request(request),
+        site="the draft web-fetch provider",
+    )
 
     adapter = None
     try:

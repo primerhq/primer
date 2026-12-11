@@ -15,6 +15,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from primer.access.person import person_from_request
 from primer.api.deps import check_secret_references_on_write, get_artifact_storage_provider_storage, stamp_secret_referrer_on_write
 from primer.api.errors import common_responses
 from primer.api.registries.artifact_storage_registry import (
@@ -37,6 +38,8 @@ from primer.model.common import preserve_masked_secrets
 from primer.model.except_ import NotFoundError
 from primer.model.provider import ArtifactStorageProvider
 from primer.model.providers.artifact import ActiveArtifactStorageConfig
+from primer.secret.placeholders import resolve_row
+from primer.secret.references import referrer_identity
 
 
 async def _on_update(entity_id: str, request: Request) -> None:
@@ -166,6 +169,14 @@ async def test_artifact_storage_draft(
                 preserve_masked_secrets(draft, stored)
     except Exception as exc:  # noqa: BLE001 - a partial draft is a 200 diagnostic
         return {"ok": False, "error": f"invalid draft: {draft_error(exc)}"}
+    # Spec 2.4: a draft credential may hold ${secret:NAME}; resolve it as the
+    # caller before the probe, so the store gets the key, not the
+    # placeholder (a refused name is the resolution's ConfigError, 503).
+    draft = await resolve_row(
+        draft, getattr(request.app.state, "secret_provider", None),
+        identity=person_from_request(request),
+        site="the draft artifact-storage provider",
+    )
     # A draft is tested as it would be saved: a NEW filesystem root is prepared first (created and given its marker), as the create or the
     # edit will. The root the stored row already names is not: the save would only check it, and so does the probe's initialize. The
     # saved-row Test below never prepares: it checks what every process will find.
@@ -193,6 +204,19 @@ async def test_saved_artifact_storage_provider(
         raise NotFoundError(
             f"ArtifactStorageProvider {provider_id!r} does not exist",
         )
+    # Spec 2.4: an S3 credential may hold ${secret:NAME}; the registry's get
+    # resolves it as the row's recorded referrer (spec 5.3) before building
+    # the store -- the probe skips the registry, so it resolves here, the
+    # same shape. A referrer who may not use a name is the probe's own
+    # ConfigError (naming the secret), and nothing reaches the store.
+    row = await resolve_row(
+        row, getattr(request.app.state, "secret_provider", None),
+        identity=await referrer_identity(
+            row, getattr(request.app.state, "storage_provider", None),
+            site=f"artifact storage provider {provider_id!r}",
+        ),
+        site=f"artifact storage provider {provider_id!r}",
+    )
     return (
         await probe_artifact_provider(
             row,
