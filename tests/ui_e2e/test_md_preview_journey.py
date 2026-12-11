@@ -75,7 +75,12 @@ def test_a_markdown_file_opens_in_a_rendered_preview_with_mermaid(
     # The house renderer drew the heading and the table.
     view = doc.get_by_test_id("nv-md-preview")
     expect(view.locator("h1.md-h1")).to_contain_text("Preview Journey")
-    expect(view.locator("table.md-table td", has_text="value").first).to_be_visible()
+    # The house renderer draws the table's header row as <th> cells and the
+    # data rows as <td> cells (ui/vendor/markdown.jsx); "value" is a header
+    # string, so the journey addresses the header through th and a data cell
+    # through td (the unit test checks the same markup).
+    expect(view.locator("table.md-table th", has_text="value")).to_be_visible()
+    expect(view.locator("table.md-table td", has_text="1")).to_be_visible()
 
     # The mermaid fence became a real diagram: the lazy load lands and the
     # block swaps from its source placeholder to mermaid's SVG.
