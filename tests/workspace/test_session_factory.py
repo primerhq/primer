@@ -1154,3 +1154,52 @@ async def test_cancel_session_workspace_mismatch_raises_not_found(
         await cancel_session(
             workspace_id="ws-1", session_id="sess-cancel-1", deps=deps,
         )
+
+
+@pytest.mark.asyncio
+async def test_report_back_create_is_all_or_nothing_when_the_subscription_write_fails(
+    fake_storage_provider, fake_scheduler, fake_claim_engine, monkeypatch,
+):
+    """Review F2: a report subscription write that fails after the row commits leaves no session: the just-written
+    row is deleted and the error is returned, so the caller never sees a session that exists and never reports, and
+    a retry duplicates nothing."""
+    from primer.model.event import EventSubscription
+
+    async def _fail_subscription(*args, **kwargs):
+        raise ConfigError("the subscription write failed")
+
+    monkeypatch.setattr(
+        "primer.workspace.session_factory.create_report_subscription", _fail_subscription,
+    )
+    await _seed_workspace(fake_storage_provider)
+    await _seed_agent(fake_storage_provider)
+    live = _FakeLiveWorkspace()
+    deps = _full_deps(
+        fake_storage_provider, fake_scheduler, fake_claim_engine, live,
+    )
+
+    with pytest.raises(ConfigError):
+        await start_workspace_session(
+            workspace_id="ws-1",
+            binding=AgentSessionBinding(agent_id="ag-1"),
+            initial_instructions="boot",
+            graph_input=None,
+            auto_start=True,
+            metadata={},
+            parent_session_id="ses-parent",
+            deps=deps,
+            report_back=True,
+        )
+
+    rows = (
+        await fake_storage_provider.get_storage(WorkspaceSession).find(
+            None, OffsetPage(offset=0, length=100),
+        )
+    ).items
+    assert rows == [], "the just-written row goes with the failed create"
+    subs = (
+        await fake_storage_provider.get_storage(EventSubscription).find(
+            None, OffsetPage(offset=0, length=100),
+        )
+    ).items
+    assert subs == [], "a failed subscription write leaves no subscription either"

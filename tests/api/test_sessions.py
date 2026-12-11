@@ -68,6 +68,12 @@ class _FakeAgentSessionForSessions:
         self._info = self._info.model_copy(update={"name": normalised})
         return self._info
 
+    async def append_instruction(self, content, *, extra_parts=None):
+        """The steer-wake write path appends the delivered text to the slot's instruction log
+        (``primer/session/enqueue.py``); the fake records nothing and returns no record (the
+        caller ignores the return)."""
+        return None
+
     async def info(self):
         return self._info
 
