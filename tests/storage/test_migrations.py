@@ -63,7 +63,7 @@ class TestRegistry:
         # contiguous from one (a gap would re-run a migration on every boot and read a
         # fresh install's database as newer than the build), so the later-landing branch
         # renumbers and this pin moves with the renumber.
-        assert LATEST_VERSION == 47
+        assert LATEST_VERSION == 48
 
     def test_every_migration_has_a_description(self) -> None:
         assert all(m.description.strip() for m in MIGRATIONS)

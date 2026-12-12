@@ -1,4 +1,4 @@
-"""The Primer prompt (spec 2026-12-11, six parts): the parts render in order, the manager
+"""The Primer prompt (spec 2026-12-11, eight parts): the parts render in order, the manager
 part only in the prime workspace, and the wiki entry point by role.
 
 The prompt is rendered per run by the existing mechanism (``render_system_prompt_or_raw``
@@ -16,7 +16,7 @@ raw template text. The branches are pinned here:
   identity; every other identity (a normal user, a non-person initiator, no identity)
   is pointed at ``start-here/user`` and never at the admin page;
 * neither branch leaves Jinja markers in the output (a degraded raw fallback would);
-* the six parts appear in spec order.
+* the eight parts appear in spec order.
 """
 
 from __future__ import annotations
@@ -79,7 +79,7 @@ def test_primer_runs_with_one_finish_check_and_no_cap():
     assert agent.max_tool_turns is None
 
 
-def test_the_six_parts_render_in_order():
+def test_the_eight_parts_render_in_order():
     rendered = _render(
         identity=PrincipalRef(type="user", id="p-1", display="Ada", role="admin", source="local"),
         prime=True,
@@ -87,11 +87,14 @@ def test_the_six_parts_render_in_order():
     markers = [
         "You are Primer, the main agent of this platform",  # 1 character and method
         "Ada (person id p-1), role admin",  # 2 the person
-        "You can reach every tool on this platform",  # 3 tools
-        "Knowledge. The platform wiki documents every feature",  # 4 knowledge and web
-        "Workspaces and sessions. A workspace is a filesystem",  # 5 workspaces and sessions
-        "You are in prime",  # 5's prime-only block
-        "Rules: a gated call parks until a person decides it",  # 6 runbooks and rules
+        "Principles. One rule underlies how you think",  # 3 principles
+        "Acting for the person.",  # 4 acting for the person
+        "You can reach every tool on this platform",  # 5 tools
+        "Knowledge. The platform wiki documents every feature",  # 6 knowledge and web
+        "Workspaces and sessions. A workspace is a filesystem",  # 7 workspaces and sessions
+        "You are in prime",  # 7's prime-only block
+        "Runbooks and rules.",  # 8 runbooks and rules
+        "Rules: a gated call parks until a person decides it",  # 8's rules
     ]
     positions = [rendered.index(m) for m in markers]
     assert positions == sorted(positions)

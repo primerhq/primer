@@ -25,6 +25,7 @@ from primer.bootstrap.seeded_agents_v1 import (
     PREVIOUS_SHIPPED,
     SEEDED_AGENTS_V11,
     SEEDED_AGENTS_V12,
+    SEEDED_AGENTS_V13,
     SeededDefinition,
     definition_digest,
 )
@@ -115,7 +116,7 @@ async def test_every_earlier_shape_moves(provider, shape):
     assert row.description == current.description
     assert row.system_prompt == current.system_prompt
     assert row.tools == current.tools
-    assert len(row.system_prompt) == 6
+    assert len(row.system_prompt) == 8
     assert row.model.profile_id == "custom"
 
 
@@ -135,7 +136,7 @@ async def test_unedited_row_moves(provider):
     row = await _row(provider)
     current = SEEDED_AGENT_FACTORIES["primer"]("custom")
     assert row.system_prompt == current.system_prompt
-    assert len(row.system_prompt) == 6
+    assert len(row.system_prompt) == 8
     assert row.turn_continuation_steps == 1
     assert row.max_tool_turns is None
     assert row.soft_compaction == {"trigger_ratio": 0.8}
@@ -185,8 +186,8 @@ def test_is_registered_as_version_46():
 
     assert MIGRATIONS[45].version == 46
     assert isinstance(MIGRATIONS[45], M046PrimerConcise)
-    assert LATEST_VERSION == 47
-    # the lineage's tail is the v12 freeze: the shape the build before
-    # migration 47 shipped (the concise shape migration 46 produced), now that
-    # migration 47 added the v12 freeze to the lineage
-    assert definition_digest(_PREVIOUS_SHAPES[-1]) == definition_digest(SEEDED_AGENTS_V12["primer"])
+    assert LATEST_VERSION == 48
+    # the lineage's tail is the v13 freeze: the shape the build before
+    # migration 48 shipped (the waits shape migration 47 produced), now that
+    # migration 48 added the v13 freeze to the lineage
+    assert definition_digest(_PREVIOUS_SHAPES[-1]) == definition_digest(SEEDED_AGENTS_V13["primer"])

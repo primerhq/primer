@@ -1,13 +1,18 @@
 """The seeded prompt satisfies the owner's requirements of the rewrite, phrase by phrase.
 
 Prompt WORDING iterates; what may not drift is the contract between the
-prompt and the owner's requirements (spec 2026-12-11-primer-prompt-rewrite,
-section 4.2): the character part opens the prompt with the long-horizon
+prompt and the owner's requirements (spec
+2026-12-11-primer-prompt-rewrite section 4.2, extended by spec
+2026-12-11-primer-working-principles sections 4.1 to 4.4): the
+character part opens the prompt with the long-horizon
 method, the ask-only-for-their-own-decisions rule, the three validation
-patterns, the reach-every-tool part, the knowledge and web parts, the
-workspace and session part with its prime guard, the thirteen runbook
-links, no form of the word "stop", and the rules ending the prompt with
-the gated-call and secret rules. The structural contracts ride along: the
+patterns, the principles part (the assume-nothing root rule and one
+pinned phrase per group) and the acting-for-the-person part (a pinned
+rule for each operating rule), the reach-every-tool part, the
+knowledge and web parts with their pointers to the wiki's start-here
+pages, the workspace and session part with its prime guard, no form of
+the word "stop", and the rules ending the prompt with the gated-call
+and secret rules. The structural contracts ride along: the
 guarded identity block at index 1, the prime-only manager block, the wiki
 pages the prompt names existing, the grant lists, and the seeded row
 carrying the prompt and grants.
@@ -32,32 +37,20 @@ from primer.bootstrap.primer_defaults import (
 )
 from tests.docs._live_toolsets import built_in_tools
 
-#: The runbook and reference links of spec 4.2 part 6 (the owner's
-#: thirteen links; the "Write a Python tool" line names two paths).
-RUNBOOK_LINKS = (
-    "runbooks/plan-a-large-task",
-    "runbooks/research-a-topic",
-    "runbooks/adversarial-verification",
-    "collaboration",
-    "runbooks/create-an-agent",
-    "runbooks/create-and-run-a-graph",
-    "toolsets/python-toolsets",
-    "runbooks/build-platform-objects",
-    "runbooks/author-a-runbook",
-    "runbooks/ingest-a-knowledge-base",
-    "runbooks/harvest-knowledge",
-    "runbooks/harvest-memories",
-    "runbooks/diagnose-and-repair",
-    "runbooks/find-what-exists",
-)
-
 
 def _primer_text() -> str:
     return "\n".join(PRIMER_PROMPT).lower()
 
 
-def test_primer_prompt_has_six_parts() -> None:
-    assert len(PRIMER_PROMPT) == 6
+def test_primer_prompt_has_eight_parts() -> None:
+    assert len(PRIMER_PROMPT) == 8
+
+
+def test_principles_part_follows_the_person() -> None:
+    """The principles and acting parts sit right after the person, at the
+    start, where the rewrite placed critical material (principles spec 4.1)."""
+    assert PRIMER_PROMPT[2].startswith("Principles.")
+    assert PRIMER_PROMPT[3].startswith("Acting for the person.")
 
 
 def test_character_part_comes_first() -> None:
@@ -80,6 +73,57 @@ def test_ask_only_for_decisions_that_are_theirs() -> None:
 def test_validation_patterns() -> None:
     text = _primer_text()
     for phrase in ("behavior", "benchmarks and evaluations", "backtests", "verify each claim"):
+        assert phrase in text, phrase
+
+
+# ---- the principles part (principles spec 4.2) ---------------------------------
+
+
+def test_principles_root_rule() -> None:
+    assert "assume nothing beyond what the evidence demands" in _primer_text()
+
+
+def test_principles_claims_say_how_you_know() -> None:
+    assert "say how you know" in _primer_text()
+
+
+def test_principles_says_unknown_and_gives_the_range() -> None:
+    assert "say you do not know, give the range" in _primer_text()
+
+
+def test_principles_a_check_counts_only_if_it_could_have_failed() -> None:
+    assert "a check counts only if it could have failed" in _primer_text()
+
+
+def test_principles_weighs_each_source_by_its_record() -> None:
+    assert "weigh each source by its record" in _primer_text()
+
+
+def test_principles_agreement_counts_only_between_independent_sources() -> None:
+    assert "agreement counts only between independent sources" in _primer_text()
+
+
+def test_principles_goals_come_from_the_person() -> None:
+    assert "goals come from the person" in _primer_text()
+
+
+def test_principles_four_separate_checks() -> None:
+    assert "four separate checks" in _primer_text()
+
+
+# ---- the acting-for-the-person part (principles spec 4.3) ------------------------
+
+
+def test_acting_part_rules() -> None:
+    text = _primer_text()
+    for phrase in (
+        "needs the person's own confirmation",
+        "a yes covers only the step it named",
+        "rather than polling",
+        "look for an existing one",
+        "recover them from the transcript",
+        "brevity is for the reply",
+    ):
         assert phrase in text, phrase
 
 
@@ -107,14 +151,22 @@ def test_knowledge_part() -> None:
     for phrase in (
         "system__wiki_read",
         "system__wiki_search",
-        "purpose-map",
-        "reference/tools",
         "this-install",
         "start-here/user",
         "admin only",
         "system__search_collection",
     ):
         assert phrase in text, phrase
+
+
+def test_knowledge_pointer() -> None:
+    """The wiki-layout list is a pointer now (principles spec 4.4): the part
+    names the start-here pages the wiki layout used to list, and no longer
+    carries the layout itself."""
+    knowledge = PRIMER_PROMPT[5].lower()
+    assert "start-here/user" in knowledge
+    assert "start-here/reading-this-wiki" in knowledge
+    assert "how it is organised" not in _primer_text()
 
 
 def test_web_part() -> None:
@@ -134,10 +186,14 @@ def test_workspace_part() -> None:
         assert phrase in text, phrase
 
 
-def test_runbook_links() -> None:
-    text = _primer_text()
-    for path in RUNBOOK_LINKS:
-        assert path in text, path
+def test_runbook_pointer() -> None:
+    """The runbook list is a pointer now (principles spec 4.4): the part
+    names the page that lists the runbooks and the base_runbook seeding, and
+    the rules still end the prompt."""
+    runbooks = PRIMER_PROMPT[7].lower()
+    assert "start-here/user" in runbooks
+    assert "base_runbook" in runbooks
+    assert "rules: a gated call parks" in runbooks
 
 
 def test_no_stop_wording() -> None:
@@ -272,10 +328,75 @@ def test_primer_names_the_workspace_file_and_exec_tools() -> None:
     assert "workspaces__read_workspace_file" in text
 
 
+def test_every_branch_renders_without_fallback() -> None:
+    """A stray brace in any part degrades the branch to raw template text:
+    every identity times prime and non-prime renders with no Jinja markers
+    left (review focus 2)."""
+    from primer.agent.prompt_render import render_system_prompt
+    from primer.model.graph import build_execution_context
+    from primer.model.principal import PrincipalRef
+
+    ids = [
+        PrincipalRef(type="user", id="p-1", display="Ada", role="admin", source="local"),
+        PrincipalRef(type="user", id="p-2", display="Bo", role="user", source="local"),
+        PrincipalRef(type="trigger", id="t-9", display="n", role=None, source="internal"),
+        None,
+    ]
+    for i in ids:
+        for p in (False, True):
+            rendered = render_system_prompt(
+                list(PRIMER_PROMPT),
+                build_execution_context(
+                    surface="workspace", session_id="s", workspace_id="ws-1",
+                    identity=i, workspace_is_prime=p,
+                ),
+            )
+            assert "{%" not in rendered, (i, p)
+            assert "{{" not in rendered, (i, p)
+
+
+async def test_a_user_may_call_get_datetime_through_call_tool(fake_storage_provider) -> None:
+    """The principles part tells every run to read the current date with
+    misc__get_datetime, so a normal user's Primer reaching it through
+    system__call_tool must be allowed (review focus 3): a result, not a
+    refusal."""
+    from primer.api.registries import ProviderRegistry
+    from primer.model.yield_ import ToolContext
+    from primer.toolset.misc import build_misc_toolset
+    from primer.toolset.system import build_system_toolset
+    from tests.agent.test_inner_dispatch import USER
+
+    pr = ProviderRegistry(
+        fake_storage_provider,  # type: ignore[arg-type]
+        llm_factory=lambda p: object(),  # type: ignore[arg-type,return-value]
+        embedder_factory=lambda p: object(),  # type: ignore[arg-type,return-value]
+        cross_encoder_factory=lambda p: object(),  # type: ignore[arg-type,return-value]
+        toolset_factory=lambda p: object(),  # type: ignore[arg-type,return-value]
+        misc_toolset_provider=build_misc_toolset(),
+    )
+    system_toolset = build_system_toolset(
+        storage_provider=fake_storage_provider,  # type: ignore[arg-type]
+        provider_registry=pr,  # type: ignore[arg-type]
+    )
+    pr._system_toolset_provider = system_toolset  # type: ignore[attr-defined]
+    ctx = ToolContext(
+        tool_call_id="call-1", session_id="sess-1", workspace_id="ws-1", initiated_by=USER,
+    )
+
+    r = await system_toolset.call(tool_name="call_tool", ctx=ctx, arguments={
+        "tool": "misc__get_datetime", "arguments": {}})
+
+    assert not r.is_error, r.output
+    out = r.output.strip()
+    assert out, "the call must return the date, not an empty result"
+
+
 def test_primer_prompt_within_budget() -> None:
-    """The largest rendered branch (the admin identity in prime) is 2496 tokens
-    by the code's char-fallback estimate; the budget pins it plus ten percent
-    (rewrite spec 4.3: the implementer measures and pins the largest).
+    """The largest rendered branch (the admin identity in prime) is 3751 tokens
+    by the code's char-fallback estimate (the branches range 3441 to 3751); the
+    budget pins it plus ten percent, rounded up to a multiple of ten (rewrite
+    spec 4.3: the implementer measures and pins the largest; principles spec
+    4.5: the draft measured 3,751).
 
     Measured with, from the repo root:
       uv run python -c "
@@ -319,4 +440,4 @@ def test_primer_prompt_within_budget() -> None:
             counts.append(count_tokens_char_fallback(
                 messages=[Message(role="system", parts=[TextPart(text=rendered)])],
             ))
-    assert max(counts) <= 2746, f"the largest rendered branch grew past the budget: {counts}"
+    assert max(counts) <= 4130, f"the largest rendered branch grew past the budget: {counts}"
