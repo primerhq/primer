@@ -1,4 +1,8 @@
-"""Firecrawl /v1/scrape adapter (onlyMainContent markdown; renders JS)."""
+"""Firecrawl /v2/scrape adapter (onlyMainContent markdown; renders JS).
+
+The /v2/scrape response shape is identical to the retired /v1/scrape
+endpoint, so parsing is unchanged.
+"""
 
 from __future__ import annotations
 
@@ -33,7 +37,7 @@ class FirecrawlAdapter(WebFetchAdapter):
         require_sendable_key("firecrawl", self._api_key, WebFetchProviderError)          # a key h11 would refuse is not sent: no request, no span
         headers = {"Authorization": f"Bearer {self._api_key.get_secret_value()}"}
         try:
-            r = await send_capped(self._client, "POST", f"{self._base_url}/v1/scrape", json=body, headers=headers)
+            r = await send_capped(self._client, "POST", f"{self._base_url}/v2/scrape", json=body, headers=headers)
         except httpx.HTTPError as exc:
             raise WebFetchUnavailable(transport_failure("firecrawl", exc, self._config)) from None
         if r.status_code in (401, 402, 403):

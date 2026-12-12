@@ -1,6 +1,6 @@
 """Firecrawl-backed WebSearchAdapter.
 
-Wraps Firecrawl's REST ``POST /v1/search`` endpoint over
+Wraps Firecrawl's REST ``POST /v2/search`` endpoint over
 httpx.AsyncClient.
 
 Error mapping (mirrors the Tavily adapter's table):
@@ -23,11 +23,14 @@ three-tier enum is preserved at the tool boundary; this adapter
 ignores the level (logs at DEBUG so operators can see the value
 that was discarded) and the underlying engine's default applies.
 
-The Firecrawl response shape is
-``{"success": true, "data": [{"url", "title", "description", ...}, ...]}``.
-``description`` maps to :attr:`SearchHit.snippet`. Pre-scraped
-``markdown`` content is ignored — the wire contract for this tool is
-title/url/snippet, not full page content.
+The Firecrawl v2 response shape is
+``{"success": true, "data": {"web": [{"url", "title", "description", ...}, ...]}}``.
+The retired v1 endpoint returned ``data`` as a bare list instead of a
+``{"web": [...]}`` object; both shapes are parsed, with the v1 list kept
+as a compatibility fallback. ``description`` maps to
+:attr:`SearchHit.snippet`. Pre-scraped ``markdown`` content is ignored —
+the wire contract for this tool is title/url/snippet, not full page
+content.
 """
 
 from __future__ import annotations
@@ -98,7 +101,7 @@ class FirecrawlAdapter(WebSearchAdapter):
         try:
             r = await send_capped(
                 self._client, "POST",
-                f"{self._base_url}/v1/search",
+                f"{self._base_url}/v2/search",
                 json=body,
                 headers=headers,
             )
@@ -138,7 +141,15 @@ class FirecrawlAdapter(WebSearchAdapter):
             error_msg = data.get("error") or "(no error message)"
             raise WebSearchProviderError(vendor_text("firecrawl reported failure", str(error_msg), self._config))
 
-        results = data.get("data", []) or []
+        # v2 wraps hits in {"data": {"web": [...]}}; v1 returned a
+        # bare list. Accept both, preferring the v2 shape.
+        raw = data.get("data")
+        if isinstance(raw, dict):
+            results = raw.get("web") or []
+        elif isinstance(raw, list):
+            results = raw
+        else:
+            results = []
         return [
             SearchHit(
                 title=(item.get("title") or item.get("url", "")),

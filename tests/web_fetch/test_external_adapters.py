@@ -26,7 +26,9 @@ async def test_jina_returns_markdown():
 
 @pytest.mark.asyncio
 async def test_firecrawl_maps_markdown_and_title():
+    seen = {}
     def h(req):
+        seen["url"] = str(req.url)
         return httpx.Response(200, json={
             "success": True,
             "data": {"markdown": "clean md", "metadata": {"title": "T", "sourceURL": "https://x"}},
@@ -36,6 +38,8 @@ async def test_firecrawl_maps_markdown_and_title():
     ).fetch(url="https://example.com")
     assert page.content_markdown == "clean md"
     assert page.title == "T"
+    # The adapter posts to the v2 endpoint (same response shape as v1).
+    assert seen["url"].endswith("/v2/scrape")
 
 
 @pytest.mark.asyncio

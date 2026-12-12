@@ -31,8 +31,14 @@ def _mock_client(handler) -> httpx.AsyncClient:
     return httpx.AsyncClient(transport=httpx.MockTransport(handler))
 
 
-def _ok_response(data: list[dict]) -> httpx.Response:
+def _ok_response_v1(data: list[dict]) -> httpx.Response:
+    """Retired v1 shape: ``data`` is a bare list."""
     return httpx.Response(200, json={"success": True, "data": data})
+
+
+def _ok_response(data: list[dict]) -> httpx.Response:
+    """v2 shape: ``data`` wraps the hits in ``{"web": [...]}``."""
+    return httpx.Response(200, json={"success": True, "data": {"web": data}})
 
 
 def _adapter(client: httpx.AsyncClient, api_key: str = "fc-test") -> FirecrawlAdapter:
@@ -66,7 +72,7 @@ class TestFirecrawlHappyPath:
         assert hits[0] == SearchHit(
             title="Primer", url="https://example/", snippet="A snippet",
         )
-        assert captured["url"] == f"{FIRECRAWL_BASE_URL}/v1/search"
+        assert captured["url"] == f"{FIRECRAWL_BASE_URL}/v2/search"
         assert captured["body"]["query"] == "primer"
         assert captured["body"]["limit"] == 5
         # Bearer auth header carries the plaintext API key.
@@ -188,6 +194,44 @@ class TestFirecrawlErrorMapping:
 
 
 # ---------- Lifecycle ---------------------------------------------
+
+
+class TestFirecrawlResponseShapes:
+    @pytest.mark.asyncio
+    async def test_v2_data_web_shape_parsed(self) -> None:
+        # v2 /search wraps hits in data.web[]
+        adapter = _adapter(_mock_client(
+            lambda r: httpx.Response(200, json={
+                "success": True,
+                "data": {"web": [{"url": "https://v2/", "title": "V2", "description": "d"}]},
+            })
+        ))
+        hits = await adapter.search(query="q", count=5, safe_search="moderate")
+        assert hits == [SearchHit(title="V2", url="https://v2/", snippet="d")]
+
+    @pytest.mark.asyncio
+    async def test_v1_bare_list_shape_still_parsed(self) -> None:
+        # Compatibility fallback: the retired v1 shape returned data[]
+        adapter = _adapter(_mock_client(
+            lambda r: httpx.Response(200, json={
+                "success": True,
+                "data": [{"url": "https://v1/", "title": "V1", "description": "d"}],
+            })
+        ))
+        hits = await adapter.search(query="q", count=5, safe_search="moderate")
+        assert hits == [SearchHit(title="V1", url="https://v1/", snippet="d")]
+
+    @pytest.mark.asyncio
+    async def test_missing_data_key_returns_empty_list(self) -> None:
+        adapter = _adapter(_mock_client(lambda r: httpx.Response(200, json={"success": True})))
+        assert await adapter.search(query="q", count=5, safe_search="moderate") == []
+
+    @pytest.mark.asyncio
+    async def test_empty_web_list_returns_empty_list(self) -> None:
+        adapter = _adapter(_mock_client(
+            lambda r: httpx.Response(200, json={"success": True, "data": {"web": []}})
+        ))
+        assert await adapter.search(query="q", count=5, safe_search="moderate") == []
 
 
 class TestFirecrawlLifecycle:
