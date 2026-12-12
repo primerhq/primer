@@ -1166,6 +1166,8 @@ input, textarea, select { font: inherit; color: inherit; }
 .pill-cancelled .dot { background: var(--text-4); }
 .pill-claimed { background: var(--violet-dim); color: var(--violet); }
 .pill-claimed .dot { background: var(--violet); }
+.pill-kept { background: var(--violet-dim); color: var(--violet); }
+.pill-kept .dot { background: var(--violet); }
 
 @keyframes pulse {
   0%, 100% { box-shadow: 0 0 0 0 currentColor; opacity: 1; }

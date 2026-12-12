@@ -430,8 +430,9 @@ class TestCatalog:
         # reader, since raw .state reads are admin-only) = 30, plus
         # find_sessions (pivot P2) = 31, plus list_workspace_provider_choices
         # (platform revamp 2026-10, plan 08 task 7) = 32, plus list_my_sessions
-        # and message_session (pivot P3) = 34.
-        assert len(names) == 34
+        # and message_session (pivot P3) = 34, plus update_workspace
+        # (workspaces-as-pets design, task 1) = 35.
+        assert len(names) == 35
         assert "read_workspace_session_messages" in names
         assert "list_workspace_provider_choices" in names
         assert "create_workspace_session" in names
@@ -510,6 +511,111 @@ class TestSubResourceHandlers:
         result = await toolset.call(tool_name="get_workspace", arguments={"id": seeded})
         assert not result.is_error
         assert json.loads(result.output)["id"] == seeded
+
+    @pytest.mark.asyncio
+    async def test_create_workspace_defaults_purpose_and_retention(self, toolset, seeded) -> None:
+        result = await toolset.call(tool_name="get_workspace", arguments={"id": seeded})
+        row = json.loads(result.output)
+        assert row["purpose"] is None
+        assert row["retention"] == "throwaway"
+
+    @pytest.mark.asyncio
+    async def test_create_workspace_accepts_purpose_and_retention(self, toolset) -> None:
+        await toolset.call(tool_name="create_workspace_provider", arguments={"entity": _provider().model_dump(mode="json")})
+        await toolset.call(tool_name="create_workspace_template", arguments={"entity": _template_body()})
+        result = await toolset.call(
+            tool_name="create_workspace",
+            arguments={"id": "ws-pet", "template_id": "tpl-1", "purpose": "Investing research", "retention": "kept"},
+            ctx=_sessionless_admin(),
+        )
+        assert not result.is_error, result.output
+        row = json.loads(result.output)
+        assert row["purpose"] == "Investing research"
+        assert row["retention"] == "kept"
+
+    @pytest.mark.asyncio
+    async def test_list_workspaces_filters_by_retention_and_q_matches_literally(self, toolset) -> None:
+        await toolset.call(tool_name="create_workspace_provider", arguments={"entity": _provider().model_dump(mode="json")})
+        await toolset.call(tool_name="create_workspace_template", arguments={"entity": _template_body()})
+        await toolset.call(
+            tool_name="create_workspace",
+            arguments={"id": "ws-kept", "template_id": "tpl-1", "purpose": "investing research", "retention": "kept"},
+            ctx=_sessionless_admin(),
+        )
+        await toolset.call(
+            tool_name="create_workspace",
+            arguments={"id": "ws-tw", "template_id": "tpl-1", "purpose": "a quick 50% throwaway check"},
+            ctx=_sessionless_admin(),
+        )
+        kept = await toolset.call(tool_name="list_workspaces", arguments={"retention": "kept"})
+        assert {row["id"] for row in json.loads(kept.output)["items"]} == {"ws-kept"}
+
+        by_q = await toolset.call(tool_name="list_workspaces", arguments={"q": "INVESTING"})
+        assert {row["id"] for row in json.loads(by_q.output)["items"]} == {"ws-kept"}
+
+        literal = await toolset.call(tool_name="list_workspaces", arguments={"q": "50%"})
+        assert {row["id"] for row in json.loads(literal.output)["items"]} == {"ws-tw"}
+
+    @pytest.mark.asyncio
+    async def test_update_workspace_sets_only_the_fields_sent(self, toolset, seeded) -> None:
+        result = await toolset.call(
+            tool_name="update_workspace",
+            arguments={"id": seeded, "purpose": "Investing research", "retention": "kept"},
+            ctx=_sessionless_admin(),
+        )
+        assert not result.is_error, result.output
+        row = json.loads(result.output)
+        assert row["purpose"] == "Investing research"
+        assert row["retention"] == "kept"
+
+        again = await toolset.call(
+            tool_name="update_workspace",
+            arguments={"id": seeded, "name": "renamed"},
+            ctx=_sessionless_admin(),
+        )
+        assert not again.is_error, again.output
+        row = json.loads(again.output)
+        assert row["name"] == "renamed"
+        assert row["purpose"] == "Investing research"
+        assert row["retention"] == "kept"
+
+    @pytest.mark.asyncio
+    async def test_update_workspace_clears_purpose_on_empty_string(self, toolset, seeded) -> None:
+        await toolset.call(
+            tool_name="update_workspace", arguments={"id": seeded, "purpose": "x"}, ctx=_sessionless_admin(),
+        )
+        result = await toolset.call(
+            tool_name="update_workspace", arguments={"id": seeded, "purpose": ""}, ctx=_sessionless_admin(),
+        )
+        assert not result.is_error, result.output
+        assert json.loads(result.output)["purpose"] is None
+
+    @pytest.mark.asyncio
+    async def test_update_workspace_404_on_missing(self, toolset) -> None:
+        result = await toolset.call(
+            tool_name="update_workspace", arguments={"id": "nope", "name": "x"}, ctx=_sessionless_admin(),
+        )
+        assert result.is_error
+        assert json.loads(result.output)["type"] == "not-found"
+
+    @pytest.mark.asyncio
+    async def test_update_workspace_forbidden_below_full_access(self, toolset, seeded, sp) -> None:
+        from primer.model.principal import PrincipalRef
+        from primer.model.workspace import Workspace
+        from primer.model.yield_ import ToolContext
+
+        storage = sp.get_storage(Workspace)
+        row = await storage.get(seeded)
+        await storage.update(row.model_copy(update={"access": Access(grants={"reader-1": "read"})}))
+        reader = ToolContext(
+            tool_call_id="call-1", session_id=None, workspace_id=None,
+            initiated_by=PrincipalRef(type="user", id="reader-1", display="reader", role="user", source="local", user_id="reader-1"),
+        )
+        result = await toolset.call(
+            tool_name="update_workspace", arguments={"id": seeded, "name": "renamed"}, ctx=reader,
+        )
+        assert result.is_error
+        assert json.loads(result.output)["type"] == "forbidden"
 
     @pytest.mark.asyncio
     async def test_template_full_crud(self, toolset) -> None:

@@ -30,6 +30,7 @@ from primer.bootstrap.seeded_agents_v1 import (
     SEEDED_AGENTS_V11,
     SEEDED_AGENTS_V12,
     SEEDED_AGENTS_V13,
+    SEEDED_AGENTS_V14,
     SeededDefinition,
     definition_digest,
 )
@@ -39,13 +40,15 @@ from primer.bootstrap.seeded_agents_v1 import (
 #: with the report-back delegation wording, the pasted-credential rule, the
 #: conciseness paragraph, the plainly-and-briefly done report, the waits
 #: bullet, the principles part and the acting-for-the-person part (the
-#: working principles spec 4.1) and the wiki pointers in the knowledge and
-#: runbooks parts (spec 4.4), the core kit plus the discovery, workspaces
-#: messaging and file and web grants, soft compaction at 0.8, one finish
-#: check and no round cap). The four retired specialists are no longer
-#: seeded, so they are no longer current.
+#: working principles spec 4.1), the wiki pointers in the knowledge and
+#: runbooks parts (spec 4.4) and the reuse-first workspaces and sessions
+#: guidance, rendered for every Primer, prime or not (workspaces-as-pets
+#: spec 3.3), the core kit plus the discovery,
+#: workspaces messaging and file and web grants, soft compaction at 0.8,
+#: one finish check and no round cap). The four retired specialists are no
+#: longer seeded, so they are no longer current.
 CURRENT_DIGESTS = {
-    "primer": "c321be2a0204871ab50c0281d25cb80926427dd4e23e7990d3074d401e8a0890",
+    "primer": "a234b2d2df9a6083c0dc6b960a8f5a950df7866abeb39fde56b1e7f583f37aa7",
 }
 
 #: The v5 freeze (wiki-first W6; the operator's last shipped definition before
@@ -120,6 +123,15 @@ _V12_DIGESTS = {
 #: before half, together with the v6 to the v12 shapes).
 _V13_DIGESTS = {
     "primer": "8d4e81ea6feb3794fb3b87d6fa99be669cd7166bd5d5bc45b400c4ae83652cc2",
+}
+
+#: The v14 freeze: the definition the build before migration 49 shipped, the
+#: eight-part principles definition with the old "name it after the task"
+#: workspace guidance (the digest main's CURRENT_DIGESTS carried before the
+#: kept-workspaces change; migration 49's before half, together with the v6
+#: to the v13 shapes).
+_V14_DIGESTS = {
+    "primer": "c321be2a0204871ab50c0281d25cb80926427dd4e23e7990d3074d401e8a0890",
 }
 
 #: The v4 freeze (wiki-first M1's current shapes; migration 34 moves an
@@ -220,7 +232,7 @@ def test_v2_is_the_core_kit_definition_migration_11_wrote():
 
 
 def test_previous_shipped_holds_every_shipped_definition_once_in_shipping_order():
-    builds = (*SEEDED_AGENTS_AUGUST.values(), SEEDED_AGENTS_V1, SEEDED_AGENTS_V2, SEEDED_AGENTS_V3, SEEDED_AGENTS_V4, SEEDED_AGENTS_V5, SEEDED_AGENTS_V6, SEEDED_AGENTS_V7, SEEDED_AGENTS_V8, SEEDED_AGENTS_V9, SEEDED_AGENTS_V10, SEEDED_AGENTS_V11, SEEDED_AGENTS_V12, SEEDED_AGENTS_V13)
+    builds = (*SEEDED_AGENTS_AUGUST.values(), SEEDED_AGENTS_V1, SEEDED_AGENTS_V2, SEEDED_AGENTS_V3, SEEDED_AGENTS_V4, SEEDED_AGENTS_V5, SEEDED_AGENTS_V6, SEEDED_AGENTS_V7, SEEDED_AGENTS_V8, SEEDED_AGENTS_V9, SEEDED_AGENTS_V10, SEEDED_AGENTS_V11, SEEDED_AGENTS_V12, SEEDED_AGENTS_V13, SEEDED_AGENTS_V14)
     # the retired ``operator`` id keeps its full lineage: migration 38 reads it;
     # the four retired specialists keep theirs: migration 42 reads it
     assert set(PREVIOUS_SHIPPED) == set(SEEDED_AGENT_FACTORIES) | set(SEEDED_AGENTS_V1)
@@ -357,6 +369,24 @@ def test_v13_is_frozen_as_the_previous_build_definition():
     assert "plainly and briefly" in "\n".join(v13.system_prompt)
     assert "returns at once with a wait_id" in "\n".join(v13.system_prompt)
     assert "Principles." not in "\n".join(v13.system_prompt)
+
+
+def test_v14_is_frozen_as_the_previous_build_definition():
+    """The v14 freeze: the definition the build before migration 49 shipped,
+    pinned verbatim. It is migration 49's before half (together with the v6
+    to the v13 shapes): a stored primer row that still equals it moves to
+    the kept-workspaces definition."""
+    assert {k: definition_digest(v) for k, v in SEEDED_AGENTS_V14.items()} == _V14_DIGESTS
+    # the v14 primer is the v13-moved eight-part definition: same
+    # description, grants and six other parts, with the old "name it after
+    # the task" workspace guidance that migration 49 replaces
+    v13, v14 = SEEDED_AGENTS_V13["primer"], SEEDED_AGENTS_V14["primer"]
+    assert v14.description == v13.description
+    assert v14.tools == v13.tools
+    assert len(v14.system_prompt) == 8
+    assert "Principles." in "\n".join(v14.system_prompt)
+    assert "Name it after the task." in "\n".join(v14.system_prompt)
+    assert "look for one that already fits" not in "\n".join(v14.system_prompt)
 
 
 def test_the_current_definitions_carry_the_wiki_loop():

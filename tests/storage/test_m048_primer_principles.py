@@ -25,6 +25,7 @@ from primer.bootstrap.primer_defaults import SEEDED_AGENT_FACTORIES
 from primer.bootstrap.seeded_agents_v1 import (
     PREVIOUS_SHIPPED,
     SEEDED_AGENTS_V13,
+    SEEDED_AGENTS_V14,
     SeededDefinition,
     definition_digest,
 )
@@ -185,7 +186,7 @@ def test_is_registered_as_version_48():
 
     assert MIGRATIONS[47].version == 48
     assert isinstance(MIGRATIONS[47], M048PrimerPrinciples)
-    assert LATEST_VERSION == 48
-    # the lineage's tail is the v13 freeze: the shape the build before this
-    # one shipped, and the one migration 48 most often moves from
-    assert definition_digest(_PREVIOUS_SHAPES[-1]) == definition_digest(SEEDED_AGENTS_V13["primer"])
+    assert LATEST_VERSION == 49
+    # the lineage's tail is now the v14 freeze (migration 49's prior shape):
+    # a later migration keeps this pin moving forward with each new freeze
+    assert definition_digest(_PREVIOUS_SHAPES[-1]) == definition_digest(SEEDED_AGENTS_V14["primer"])

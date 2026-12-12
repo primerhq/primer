@@ -84,7 +84,7 @@ def _state(t: dict, size: dict | None = None, dirty=(), **rest) -> dict:
     sized = {**_call("NV_nwInitialSize", t), **(size or {})}
     state = {
         "templateId": t["id"], "kind": t["backend"]["kind"], "name": "", "id": "", "size": sized, "sizeDirty": {k: True for k in dirty},
-        "envRows": [], "files": [], "init": "",
+        "envRows": [], "files": [], "init": "", "purpose": "", "kept": False,
     }
     state.update(rest)
     return state
@@ -175,18 +175,37 @@ def test_a_blank_name_and_id_are_left_out():
     assert _call("NV_nwBody", _state(LOCAL_T, name="   ", id="")) == {"template_id": "tpl-loc"}
 
 
+def test_a_blank_purpose_and_an_unchecked_kept_are_left_out():
+    """Workspaces as pets (design 3.2): purpose and retention are optional on create, same omit-when-blank rule as name."""
+    assert _call("NV_nwBody", _state(LOCAL_T, purpose="   ", kept=False)) == {"template_id": "tpl-loc"}
+
+
+def test_purpose_is_trimmed_and_sent_when_set():
+    body = _call("NV_nwBody", _state(LOCAL_T, purpose="  Investing research  "))
+    assert body["purpose"] == "Investing research"
+
+
+def test_kept_checked_sends_retention_kept():
+    body = _call("NV_nwBody", _state(LOCAL_T, kept=True))
+    assert body["retention"] == "kept"
+    assert "retention" not in _call("NV_nwBody", _state(LOCAL_T, kept=False))
+
+
 def test_every_body_is_one_the_server_takes():
     """The server's own request model reads each body the helper builds, with nothing dropped on the way."""
     for state in (
         _state(K8S_T),
         _state(K8S_T, size={"memoryGiB": "1.5", "cpu": "0.25", "diskGiB": "0.5"}, dirty=["memoryGiB", "cpu", "diskGiB"], name="n", id="n-1",
-               envRows=[{"key": "A", "value": "b"}], files=[{"path": "f", "source": {"kind": "inline", "content": "c"}, "mode": "0600"}], init="x"),
+               envRows=[{"key": "A", "value": "b"}], files=[{"path": "f", "source": {"kind": "inline", "content": "c"}, "mode": "0600"}], init="x",
+               purpose="Investing research", kept=True),
         _state(DOCKER_T, size={"cpu": "2"}, dirty=["cpu"]),
     ):
         body = _call("NV_nwBody", state)
         assert set(body) <= set(WorkspaceCreateBody.model_fields), body
         parsed = WorkspaceCreateBody.model_validate(body)
         assert (parsed.template_id, parsed.name, parsed.id) == (body["template_id"], body.get("name"), body.get("id"))
+        assert parsed.purpose == body.get("purpose")
+        assert parsed.retention == body.get("retention", "throwaway")
         sent = body.get("overrides")
         if sent is None:
             assert parsed.overrides is None
@@ -230,6 +249,8 @@ def test_only_what_the_person_changed_is_checked():
 @pytest.mark.parametrize("loc,kind,key", [
     (["body", "id"], "local", "id"),
     (["body", "name"], "local", "name"),
+    (["body", "purpose"], "local", "purpose"),
+    (["body", "retention"], "local", "kept"),
     (["body", "template_id"], "local", "template"),
     (["body", "overrides", "resources", "cpu_cores"], "kubernetes", "cpu"),
     (["body", "overrides", "resources", "memory_bytes"], "container", "memoryGiB"),

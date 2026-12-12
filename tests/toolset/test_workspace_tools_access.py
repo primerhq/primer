@@ -127,7 +127,10 @@ class _Registry:
 
         return SimpleNamespace(phase="ready")
 
-    async def create(self, *, template, overrides=None, workspace_id=None, name=None, reply_binding=None, access=None, person=None):
+    async def create(
+        self, *, template, overrides=None, workspace_id=None, name=None, reply_binding=None,
+        access=None, person=None, purpose=None, retention="throwaway",
+    ):
         row = Workspace(
             id=workspace_id,
             name=name,
@@ -137,6 +140,8 @@ class _Registry:
             phase="pending",
             runtime_meta=WorkspaceRuntimeMeta(url=f"ws://{workspace_id}", token="t"),
             access=access or Access(),
+            purpose=purpose,
+            retention=retention,
         )
         await self.world.sp.get_storage(Workspace).create(row)
         return row

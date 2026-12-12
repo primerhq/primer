@@ -40,8 +40,11 @@ async def test_seeds_one_policy_per_default_gated_tool(fake_storage_provider):
     # self_repair mutators, put_preference and revert_patch, left the
     # generated set), 110 after the egress allowlist setting (the generated
     # egress put_policy mutator), 111 after the waits routes (the generated
-    # waits post_cancel_wait mutator).
-    assert len(generated_mutators - {parked_priority}) == 111
+    # waits post_cancel_wait mutator), 110 after PATCH
+    # /v1/workspaces/{workspace_id} became curated onto
+    # workspaces__update_workspace (the generated rename_workspace mutator
+    # left the generated set; workspaces-as-pets design, Task 1).
+    assert len(generated_mutators - {parked_priority}) == 110
     assert {("auth", "acknowledge_welcome"), ("auth", "reopen_welcome")} <= generated_mutators
     # 32: 29 after the console-only skips, 28 after the services removal (the
     # workspace-service admin gate went with the feature), 25 after the
@@ -77,8 +80,10 @@ async def test_seeds_one_policy_per_default_gated_tool(fake_storage_provider):
     # and the two generated self_repair mutators leave it), 140 after the
     # egress allowlist setting (the generated egress put_policy mutator),
     # 141 after the waits routes (the generated waits post_cancel_wait
-    # mutator).
-    assert len(DEFAULT_GATED_TOOLS) == len(set(created)) == 141
+    # mutator), 140 after PATCH /v1/workspaces/{workspace_id} became curated
+    # onto workspaces__update_workspace (the generated rename_workspace
+    # mutator left the generated set; workspaces-as-pets design, Task 1).
+    assert len(DEFAULT_GATED_TOOLS) == len(set(created)) == 140
     for (toolset_id, tool_name), shipped in ADMIN_GATES.items():
         row = await store.get(default_policy_id(toolset_id, tool_name))
         assert (row.toolset_id, row.tool_name, row.enabled, row.approval) == (toolset_id, tool_name, False, shipped)

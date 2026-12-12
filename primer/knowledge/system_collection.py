@@ -313,9 +313,14 @@ def _workspace_body(w, public_templates: frozenset[str] | set[str] = frozenset()
     quoted_label = json.dumps(w.name or w.id, ensure_ascii=False)
     template = w.template_id if w.template_id in public_templates else "a private template"
     provider = w.provider_id if w.provider_id in public_providers else "a private provider"
+    quoted_purpose = json.dumps(w.purpose, ensure_ascii=False) if w.purpose else "_(none)_"
+    last_used = w.last_used_at.isoformat() if w.last_used_at else "never"
     return (
         f"# Workspace {w.id}\n\n"
         f"- name (user-supplied): {quoted_label}\n"
+        f"- purpose (user-supplied): {quoted_purpose}\n"
+        f"- retention: {w.retention}\n"
+        f"- last used: {last_used}\n"
         f"- template: {template}\n"
         f"- provider: {provider}\n"
         f"- phase: {w.phase}\n"
@@ -367,8 +372,14 @@ async def _workspaces_map(storage_provider, *, root: str = "") -> dict[str, str]
         label = row.name or row.id
         quoted_label = json.dumps(label, ensure_ascii=False)
         slug = _live_slug(row.id)
+        # The index lists the purpose too (workspaces-as-pets design 3.2), after the name and in the
+        # same short form the page uses: the quoted text, or _(none)_ when unset.
+        quoted_purpose = json.dumps(row.purpose, ensure_ascii=False) if row.purpose else "_(none)_"
+        last_used = row.last_used_at.isoformat() if row.last_used_at else "never"
         lines.append(
-            f"- [{row.id}]({prefix}workspaces/{slug}) - name (user-supplied): {quoted_label}, phase {row.phase}"
+            f"- [{row.id}]({prefix}workspaces/{slug}) - name (user-supplied): {quoted_label}, "
+            f"purpose {quoted_purpose}, phase {row.phase}, "
+            f"retention {row.retention}, last used {last_used}"
         )
         out[f"{prefix}workspaces/{slug}"] = _workspace_body(row, public_templates, public_providers)
     if not rows:

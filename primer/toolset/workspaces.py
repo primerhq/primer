@@ -147,6 +147,8 @@ from primer.workspace.env_names import (
 )
 from primer.workspace.provider_choices import list_provider_choices
 from primer.workspace.reserved import reserved_tree, reserved_tree_for, reserved_tree_for_resolved, reserved_trees
+from primer.workspace.row_writes import write_workspace_fields
+from primer.workspace.search import workspace_search_predicate
 from primer.workspace.template_privilege import (
     admin_only_override_fields,
     admin_only_settings_held,
@@ -389,6 +391,13 @@ class _PaginationArgs(BaseModel):
     order_by: list[str] | None = Field(default=None)
 
 
+class _ListWorkspacesArgs(_PaginationArgs):
+    retention: Literal["kept", "throwaway"] | None = Field(default=None, description="Only rows with this retention marker.")
+    q: str | None = Field(
+        default=None, max_length=500, description="Case-insensitive substring match over name and purpose.",
+    )
+
+
 class _IdArgs(BaseModel):
     id: str = Field(..., min_length=1, description="Entity id.")
 
@@ -416,6 +425,22 @@ class _CreateWorkspaceArgs(BaseModel):
     id: str | None = Field(default=None, pattern=WORKSPACE_ID_PATTERN)
     template_id: str = Field(..., min_length=1)
     overrides: WorkspaceTemplateOverrides | None = Field(default=None)
+    purpose: str | None = Field(
+        default=None, max_length=500, description="What the workspace is for, in one or two sentences.",
+    )
+    retention: Literal["kept", "throwaway"] = Field(
+        default="throwaway",
+        description="'kept': a reusable component you curate and reuse. 'throwaway': one-off work (default).",
+    )
+
+
+class _UpdateWorkspaceArgs(BaseModel):
+    """Only the fields present in the call change; the rest are left as they are (as the REST PATCH body)."""
+
+    id: str = Field(..., min_length=1, description="Id of the Workspace to update.")
+    name: str | None = Field(default=None, description="New human-readable label; empty or null clears it.")
+    purpose: str | None = Field(default=None, max_length=500, description="What the workspace is for; empty or null clears it.")
+    retention: Literal["kept", "throwaway"] | None = Field(default=None)
 
 
 class _CreateSessionArgs(SessionPriorityRequest):
@@ -1866,6 +1891,35 @@ def build_workspaces_toolset(
         """``list_workspaces`` confined to the workspaces the caller's person can read (``None`` for an admin: they see every one)."""
         return visible_predicate(person_for_tool(ctx))
 
+    async def _list_workspaces(arguments: dict[str, Any], ctx: ToolContext | None = None) -> ToolCallResult:
+        try:
+            args = _ListWorkspacesArgs.model_validate(arguments)
+            page = _parse_page(args)
+            order_by = _parse_order_by(args.order_by)
+        except (ValidationError, ValueError) as exc:
+            if isinstance(exc, ValidationError):
+                return _err_from_validation(exc)
+            return _err(str(exc), error_type="bad-request")
+        try:
+            refuse_secret_fields(WorkspaceRow, order_by=order_by)
+        except PrimerValidationError as exc:
+            return _err(exc.message, error_type="validation-error")
+        try:
+            visible = await _workspaces_visible(ctx)
+            search = workspace_search_predicate(args.retention, args.q)
+            confined = (
+                search if visible is None
+                else visible if search is None
+                else Predicate(left=visible, op=Op.AND, right=search)
+            )
+            storage = _workspace_storage()
+            listed = await storage.list(page, order_by=order_by) if confined is None else await storage.find(confined, page, order_by=order_by)
+            return _ok(await _workspace_page_served(listed, ctx))
+        except BadRequestError as exc:
+            return _err(exc.message, error_type="validation-error")
+        except PrimerError as exc:
+            return _err_from_primer(exc, error_type="storage-error")
+
     name, entry = _tool(
         "list_workspaces",
         (
@@ -1877,13 +1931,14 @@ def build_workspaces_toolset(
             "default workspace (the row with ``is_default: true``; never by "
             "its name, which any workspace may carry); not for fetching one "
             "by id (use ``get_workspace``). It lists the workspaces your "
-            "person may read."
+            "person may read; ``retention`` and ``q`` narrow it further."
         ),
-        _PaginationArgs,
-        _make_list_handler(_workspace_storage, WorkspaceRow, served=_workspace_page_served, scope=_workspaces_visible),
+        _ListWorkspacesArgs,
+        _list_workspaces,
         examples=[
             ToolExample(args={}, returns="page of Workspace rows"),
             ToolExample(args={"limit": 20}),
+            ToolExample(args={"retention": "kept", "q": "research"}),
         ],
         required_role="user",
     )
@@ -1903,6 +1958,55 @@ def build_workspaces_toolset(
         _make_get_handler(_workspace_storage, "Workspace", served=_workspace_row_served, scope=_workspace_visible),
         examples=[
             ToolExample(args={"id": "ws-1"}, returns="the Workspace row"),
+        ],
+        required_role="user",
+    )
+    registry[name] = entry
+
+    async def _update_workspace(arguments: dict[str, Any], ctx: ToolContext | None = None) -> ToolCallResult:
+        try:
+            args = _UpdateWorkspaceArgs.model_validate(arguments)
+        except ValidationError as exc:
+            return _err_from_validation(exc)
+        refusal = await _access_guard(ctx, args.id, AccessLevel.FULL)
+        if refusal is not None:
+            return refusal
+        row = await _workspace_storage().get(args.id)
+        if row is None:
+            return _err(f"Workspace {args.id!r} does not exist", error_type="not-found")
+        changes: dict[str, Any] = {}
+        if "name" in args.model_fields_set:
+            changes["name"] = (args.name or "").strip() or None
+        if "purpose" in args.model_fields_set:
+            changes["purpose"] = (args.purpose or "").strip() or None
+        if "retention" in args.model_fields_set and args.retention is not None:
+            changes["retention"] = args.retention
+        if changes:
+            try:
+                # Only the named fields (round 2 of #917): a whole-row write of the row as read put back a phase another writer had moved
+                # since, so an update that read the row while a delete had it terminating left it terminating for ever after the delete failed.
+                row = await write_workspace_fields(_workspace_storage(), row, changes) or row
+            except PrimerError as exc:
+                return _err_from_primer(exc, error_type="storage-error")
+        return _ok(await _workspace_row_served(row, ctx))
+
+    name, entry = _tool(
+        "update_workspace",
+        "Set a Workspace's name, purpose and/or retention (kept or throwaway).",
+        (
+            "Use to label a workspace for later reuse: a short name, a one- or two-sentence purpose, and "
+            "retention 'kept' (a reusable component you curate) or 'throwaway' (one-off work; the default). "
+            "Only the fields you send change; omit a field to leave it as it is, send ``name`` or ``purpose`` "
+            "null or empty to clear it. Needs full access on the workspace. " + ACCESS_NOTE
+        ),
+        _UpdateWorkspaceArgs,
+        _update_workspace,
+        examples=[
+            ToolExample(
+                args={"id": "ws-1", "purpose": "Investing research", "retention": "kept"},
+                returns="the updated Workspace row",
+            ),
+            ToolExample(args={"id": "ws-1", "name": None}, returns="the updated Workspace row", note="clears the name"),
         ],
         required_role="user",
     )
@@ -1953,7 +2057,8 @@ def build_workspaces_toolset(
             person = person_for_tool(ctx)
             access = Access.owned_by(person.user_id) if person.user_id else Access()
             row = await workspace_registry.create(
-                template=template, overrides=args.overrides, workspace_id=args.id, access=access, person=person,
+                template=template, overrides=args.overrides, workspace_id=args.id, purpose=args.purpose,
+                retention=args.retention, access=access, person=person,
             )
         except PrimerValidationError as exc:
             # A refusal of the request itself (a size the provider cannot honour, master Review Focus 5): the message

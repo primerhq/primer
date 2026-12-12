@@ -566,14 +566,20 @@ function NV_nwSentSizes(state) {
   return NV_nwSizeFields(state.kind).filter(function (key) { return !!dirty[key] && WT_trim(size[key]) !== ""; });
 }
 
-// The body of POST /v1/workspaces: {template_id, name?, id?, overrides?}. state = {templateId, kind, name, id, size, sizeDirty, envRows, files, init}.
+// The body of POST /v1/workspaces: {template_id, name?, id?, purpose?, retention?, overrides?}.
+// state = {templateId, kind, name, id, purpose, kept, size, sizeDirty, envRows, files, init}.
 // An env row with no name, a file with no path and a blank command line are left out, and so is an empty overrides.
+// purpose and retention follow the create form's optional fields (workspaces-as-pets design 3.2): a blank purpose and
+// an unchecked Kept box are left out, same as a blank name (the server already defaults retention to "throwaway").
 function NV_nwBody(state) {
   var body = { template_id: state.templateId };
   var name = WT_trim(state.name);
   if (name) body.name = name;
   var id = WT_trim(state.id);
   if (id) body.id = id;
+  var purpose = WT_trim(state.purpose);
+  if (purpose) body.purpose = purpose;
+  if (state.kept) body.retention = "kept";
   var overrides = {};
   var env = {};
   var named = 0;
@@ -621,7 +627,7 @@ function NV_nwErrors(state) {
 
 // Where each body path is shown: the dialog's field key whose control writes it.
 var NV_NW_PATHS = [
-  ["id", "id"], ["name", "name"], ["template_id", "template"],
+  ["id", "id"], ["name", "name"], ["purpose", "purpose"], ["retention", "kept"], ["template_id", "template"],
   ["overrides.resources.cpu_cores", "cpu"], ["overrides.resources.memory_bytes", "memoryGiB"], ["overrides.resources.disk_bytes", "diskGiB"],
   ["overrides.env", "envRows"], ["overrides.files", "files"], ["overrides.init_commands", "init"],
 ];
@@ -676,6 +682,8 @@ function NV_CreateWorkspaceOverlay() {
   var setMaking = makingState[1];
   var nameState = React.useState("");
   var idState = React.useState("");
+  var purposeState = React.useState("");
+  var keptState = React.useState(false);
   var envState = React.useState([]);
   var filesState = React.useState([]);
   var initState = React.useState("");
@@ -737,8 +745,8 @@ function NV_CreateWorkspaceOverlay() {
   var sizeDirty = {};
   Object.keys(picked.size).forEach(function (k) { if (picked.size[k] !== picked.initial[k]) sizeDirty[k] = true; });
   var state = {
-    templateId: picked.id, kind: kind, name: nameState[0], id: idState[0], size: picked.size, sizeDirty: sizeDirty,
-    envRows: envState[0], files: filesState[0], init: initState[0],
+    templateId: picked.id, kind: kind, name: nameState[0], id: idState[0], purpose: purposeState[0], kept: keptState[0],
+    size: picked.size, sizeDirty: sizeDirty, envRows: envState[0], files: filesState[0], init: initState[0],
   };
   var errs = template ? NV_nwErrors(state) : {};
   var ready = !!template && Object.keys(errs).length === 0;
@@ -874,6 +882,20 @@ function NV_CreateWorkspaceOverlay() {
           </PK_Field>
           <PK_Field label="Id" help="Made for you if left empty. Lowercase letters, digits and dashes." error={fieldError("id")}>
             <input className="input mono" data-testid="nv-nw-id" value={idState[0]} onChange={function (e) { setField(idState, "id")(e.target.value); }} />
+          </PK_Field>
+        </PK_Grid>
+        {/* Workspaces as pets (design 3.2): an optional purpose and a Kept marker, same PATCH surface as the Config tab's edit. */}
+        <PK_Grid cols={2}>
+          <PK_Field label="Purpose" span="full" help="What this workspace is for, in one or two sentences (optional)" error={fieldError("purpose")}>
+            <textarea className="input" rows={2} style={{ width: "100%" }} data-testid="nv-nw-purpose" value={purposeState[0]}
+              onChange={function (e) { setField(purposeState, "purpose")(e.target.value); }} />
+          </PK_Field>
+          <PK_Field label="Retention" error={fieldError("kept")}>
+            <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <input type="checkbox" data-testid="nv-nw-kept" checked={keptState[0]}
+                onChange={function (e) { setField(keptState, "kept")(e.target.checked); }} />
+              <span>Kept: a reusable component to curate and reuse. Unchecked is throwaway, one-off work.</span>
+            </label>
           </PK_Field>
         </PK_Grid>
         {fields.length ? (
