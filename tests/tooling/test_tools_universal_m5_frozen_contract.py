@@ -1,6 +1,16 @@
 """M5 frozen contract: the reviewed Tools Universal universe, digested.
 
-The session's waits surface (non-blocking waits, Task 5: the
+The kept-workspaces change (workspaces-as-pets design, Task 1: the
+``PATCH /v1/workspaces/{workspace_id}`` operation, generated onto the
+``workspaces_api`` toolset as ``rename_workspace``, becomes curated onto the
+new ``workspaces__update_workspace`` tool so the route can carry a purpose
+and a kept flag alongside a rename) is this stamp's delta on the waits
+surface: the operation identity's own operation_id changes from
+``rename_workspace_v1_workspaces__workspace_id__patch`` to
+``update_workspace_v1_workspaces__workspace_id__patch``, one generated tool
+leaves the catalogue and one curated tool and curated pair take its place.
+Reversing the rename reproduces the waits stamp. The session's waits surface
+(non-blocking waits, Task 5: the
 ``GET /v1/sessions/{session_id}/waits`` and
 ``POST /v1/sessions/{session_id}/waits/{wait_id}/cancel`` operations, each
 generated onto the new ``waits`` toolset, plus the two curated ``system``
@@ -29,14 +39,15 @@ production projection and the reviewed manifest:
 
 * 396 operation identities (operationId, method, path)
 * 477 scoped tool ids (exact set, from the reviewed tool catalogue)
-* 240 generated declared ids
-* the 137 curated pairs (operation -> canonically sorted ids)
+* 239 generated declared ids
+* the 138 curated pairs (operation -> canonically sorted ids)
 * the 19 skips (method, path, skip_code), cross-checked against the manifest's
   reviewed skip digest
 * the aggregation set == empty
 * the manifest baseline commit
 
-Removing the waits delta reproduces the egress surface, removing the egress
+Removing the kept-workspaces delta reproduces the waits surface, removing
+the waits delta reproduces the egress surface, removing the egress
 delta reproduces the node-thread surface, removing the node-thread operation
 and tool reproduces the secret-references stamp, removing the
 secret-references operation reproduces the self-repair surface, and
@@ -307,6 +318,24 @@ WAITS_TOOL_IDS = frozenset(
     }
 )
 WAITS_GENERATED_IDS = frozenset(item for item in WAITS_TOOL_IDS if item.startswith("waits__"))
+#: The kept-workspaces delta (workspaces-as-pets design, Task 1): the PATCH
+#: /v1/workspaces/{workspace_id} operation's identity before and after it
+#: becomes curated. The operation, method and path are otherwise unchanged;
+#: only the operation_id and its generated-or-curated state move.
+RENAME_WORKSPACE_OP = (
+    "rename_workspace_v1_workspaces__workspace_id__patch",
+    "PATCH",
+    "/v1/workspaces/{workspace_id}",
+)
+UPDATE_WORKSPACE_OP = (
+    "update_workspace_v1_workspaces__workspace_id__patch",
+    "PATCH",
+    "/v1/workspaces/{workspace_id}",
+)
+#: The generated tool the kept-workspaces delta removes, and the curated tool
+#: it adds in its place.
+RENAME_WORKSPACE_TOOL = "workspaces_api__rename_workspace"
+UPDATE_WORKSPACE_TOOL = "workspaces__update_workspace"
 #: The egress allowlist delta: the two /v1/egress_policy route operations as
 #: (operationId, method, path).
 EGRESS_OPS = frozenset(
@@ -327,9 +356,19 @@ EGRESS_TOOL_IDS = frozenset(
 )
 EGRESS_GENERATED_IDS = frozenset(item for item in EGRESS_TOOL_IDS if item.startswith("egress__"))
 
-# This stamp (the egress allowlist surface plus the session's waits
-# surface): two waits operations, two generated waits route tools and two
-# curated system tools on the egress stamp.
+# This stamp (the kept-workspaces reclassification plus the egress allowlist
+# surface and the session's waits surface): one operation renamed from
+# rename_workspace to update_workspace and reclassified from generated to
+# curated, no path added or removed.
+IDENTITIES_396_KEPT_WORKSPACES_SHA256 = "1cc03d9c5d738a2c57428ce6fede56245aae45779e73b01709ffe34cb2c2c3da"
+TOOLS_477_KEPT_WORKSPACES_SHA256 = "c0b97280ba6e915522b7f42855c32d8d19eee64bebad6e9405a8da2e72fb13d6"
+GENERATED_239_KEPT_WORKSPACES_SHA256 = "24a32b00502799f4265201eddfa0c75d5cf6d9751da2c171b89422c33aaad85d"
+CURATED_PAIRS_138_KEPT_WORKSPACES_SHA256 = "75fdc7ab3df7e6c57f57f4604f5b948c0d8c4d0dee29b9e28e0e658c0401a8d0"
+# The kept-workspaces delta touches no skip, so the stamp shares the waits
+# stamp's skip digest. The stamp before this one (the egress allowlist
+# surface plus the session's waits surface): two waits operations, two
+# generated waits route tools and two curated system tools on the egress
+# stamp; reversing the rename reproduces it.
 IDENTITIES_396_WAITS_SHA256 = "63c95ba9ce056b808ea79e880440a12ba8badbb2db52c0ed28ef1512a62b71d9"
 TOOLS_477_WAITS_SHA256 = "9853bf25d5d456c4861679615e9a9b8e24df12708ef0cd9a27cf943d6d242416"
 GENERATED_240_WAITS_SHA256 = "df0b302c4d0a3c03b2d0917f44ac6d1c6d884400c5e64494e7f800adb109bd22"
@@ -445,9 +484,15 @@ def test_operation_identity_is_frozen(projection) -> None:
     assert len(rows) == inventory.EXPECTED_OPERATION_COUNT
     assert len({(row.operation_id, row.method, row.path) for row in rows}) == inventory.EXPECTED_OPERATION_COUNT
     identities = [[row.operation_id, row.method, row.path] for row in rows]
-    assert _digest(identities) == IDENTITIES_396_WAITS_SHA256
+    assert _digest(identities) == IDENTITIES_396_KEPT_WORKSPACES_SHA256
+    assert UPDATE_WORKSPACE_OP in {tuple(item) for item in identities}
+    assert RENAME_WORKSPACE_OP not in {tuple(item) for item in identities}
+    # Reversing the kept-workspaces rename reproduces the waits stamp.
+    pre_kept = [item for item in identities if tuple(item) != UPDATE_WORKSPACE_OP] + [list(RENAME_WORKSPACE_OP)]
+    assert len(pre_kept) == 396
+    assert _digest(pre_kept) == IDENTITIES_396_WAITS_SHA256
     # Removing the waits delta reproduces the egress stamp.
-    pre_waits = [item for item in identities if tuple(item) not in WAITS_OPS]
+    pre_waits = [item for item in pre_kept if tuple(item) not in WAITS_OPS]
     assert len(pre_waits) == 394
     assert _digest(pre_waits) == IDENTITIES_394_EGRESS_SHA256
     # Removing the egress delta reproduces the node-thread stamp.
@@ -487,7 +532,7 @@ def test_the_stable_tool_id_set_is_frozen(manifest, live_catalogue) -> None:
     ids = [tool.scoped_id for tool in live_catalogue]
     assert len(ids) == len(set(ids)) == inventory.EXPECTED_TOOL_COUNT
     assert all(item.count("__") == 1 for item in ids)
-    assert _digest(ids) == TOOLS_477_WAITS_SHA256
+    assert _digest(ids) == TOOLS_477_KEPT_WORKSPACES_SHA256
     assert SECRETS_TOOLS <= set(ids)
     assert DIAGNOSTICS_TOOL_IDS <= set(ids)
     assert {PARKED_TOOL, MODEL_SETTINGS_TOOL, SEARCH_TOOL} <= set(ids)
@@ -495,8 +540,15 @@ def test_the_stable_tool_id_set_is_frozen(manifest, live_catalogue) -> None:
     assert NODE_THREAD_TOOL in set(ids)
     assert EGRESS_TOOL_IDS <= set(ids)
     assert WAITS_TOOL_IDS <= set(ids)
+    assert UPDATE_WORKSPACE_TOOL in set(ids)
+    assert RENAME_WORKSPACE_TOOL not in set(ids)
+    # Swapping the curated update_workspace tool back for the generated
+    # rename_workspace tool reproduces the waits catalogue.
+    pre_kept = sorted((set(ids) - {UPDATE_WORKSPACE_TOOL}) | {RENAME_WORKSPACE_TOOL})
+    assert len(pre_kept) == 477
+    assert _digest(pre_kept) == TOOLS_477_WAITS_SHA256
     # Removing the waits delta reproduces the egress catalogue.
-    pre_waits = [item for item in ids if item not in WAITS_TOOL_IDS]
+    pre_waits = [item for item in pre_kept if item not in WAITS_TOOL_IDS]
     assert len(pre_waits) == 473
     assert _digest(pre_waits) == TOOLS_473_EGRESS_SHA256
     # Removing the egress delta reproduces the node-thread catalogue.
@@ -541,9 +593,15 @@ def test_the_generated_declared_ids_are_frozen(projection, built_app) -> None:
     assert NODE_THREAD_TOOL in set(ids)
     assert EGRESS_GENERATED_IDS <= set(ids)
     assert WAITS_GENERATED_IDS <= set(ids)
-    assert _digest(ids) == GENERATED_240_WAITS_SHA256
+    assert RENAME_WORKSPACE_TOOL not in set(ids)
+    assert _digest(ids) == GENERATED_239_KEPT_WORKSPACES_SHA256
+    # Re-adding the rename_workspace tool the kept-workspaces delta curated
+    # away reproduces the waits stamp's generated set.
+    pre_kept = sorted(set(ids) | {RENAME_WORKSPACE_TOOL})
+    assert len(pre_kept) == 240
+    assert _digest(pre_kept) == GENERATED_240_WAITS_SHA256
     # Removing the waits delta reproduces the egress stamp's generated set.
-    pre_waits = sorted(set(ids) - WAITS_GENERATED_IDS)
+    pre_waits = sorted(set(pre_kept) - WAITS_GENERATED_IDS)
     assert len(pre_waits) == 238
     assert _digest(pre_waits) == GENERATED_238_SHA256
     # Removing the egress delta reproduces the node-thread stamp's
@@ -582,16 +640,22 @@ def test_the_curated_pairs_are_frozen(projection) -> None:
     curated = [row for row in projection if row.state == "curated"]
     assert len(curated) == inventory.EXPECTED_STATE_COUNTS["curated"]
     pairs = [[row.operation_id, list(row.tool_ids)] for row in curated]
-    # 146 id declarations: 137 single + 9 one-to-many. The harness removal
+    # 147 id declarations: 138 single + 9 one-to-many. The harness removal
     # drops the five curated harness pairs; the two git-collection pairs,
-    # the four secrets CRUD verbs and the three self-repair restamp pairs
-    # are single-id pairs.
-    assert sum(len(pair[1]) for pair in pairs) == 146
+    # the four secrets CRUD verbs, the three self-repair restamp pairs and
+    # the one kept-workspaces pair are single-id pairs.
+    assert sum(len(pair[1]) for pair in pairs) == 147
     assert sum(1 for pair in pairs if len(pair[1]) == 2) == 9
-    assert _digest(pairs) == CURATED_PAIRS_137_SHA256
+    assert _digest(pairs) == CURATED_PAIRS_138_KEPT_WORKSPACES_SHA256
+    # Removing the kept-workspaces pair reproduces the waits stamp's curated
+    # pairs (unchanged since the node-thread stamp).
+    pre_kept = [pair for pair in pairs if pair[0] != UPDATE_WORKSPACE_OP[0]]
+    assert len(pre_kept) == 137
+    assert sum(len(pair[1]) for pair in pre_kept) == 146
+    assert _digest(pre_kept) == CURATED_PAIRS_137_SHA256
     # Removing the three self-repair restamp pairs reproduces the Task 6
     # stamp's curated pairs.
-    pre_self_repair = [pair for pair in pairs if pair[0] not in SELF_REPAIR_CURATED_OPS]
+    pre_self_repair = [pair for pair in pre_kept if pair[0] not in SELF_REPAIR_CURATED_OPS]
     assert len(pre_self_repair) == 134
     assert _digest(pre_self_repair) == CURATED_PAIRS_134_SHA256
     # Removing the secrets delta reproduces the git-collections curated pairs.

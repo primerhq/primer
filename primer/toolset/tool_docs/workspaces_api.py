@@ -136,33 +136,6 @@ DOCS: dict[str, ToolDoc] = {
             ),
         ),
     ),
-    "rename_workspace": ToolDoc(
-        purpose="Set (or clear) a workspace's human-readable name label.",
-        when=(
-            "Use when an operator wants to label an existing workspace, or to clear the "
-            "label back to the id (send ``name: null`` or an empty string). Not for "
-            "changing anything else on the row: a workspace has no general update, its "
-            "contents move through the files and sessions surfaces. Needs full access on "
-            "the workspace." + _ACCESS
-        ),
-        returns="the updated Workspace row (``name`` set, or null when cleared).",
-        errors=(
-            ToolErrorDoc(type="validation-error", meaning="the body is not an object, or ``name`` is neither a string nor null"),
-            ToolErrorDoc(type="forbidden", meaning="you hold below full access on the workspace"),
-            ToolErrorDoc(type="not-found", meaning="no such workspace, or you hold no access to it"),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while writing the row"),
-        ),
-        examples=(
-            ToolExample(
-                args={"workspace_id": "ws-1", "body": {"name": "Refactor sandbox"}},
-                returns="the updated Workspace row",
-            ),
-            ToolExample(
-                args={"workspace_id": "ws-1", "body": {"name": 42}},
-                returns="error validation-error: body.name: input should be a valid string",
-            ),
-        ),
-    ),
     "diagnostic_workspace": ToolDoc(
         purpose="Run a whitelisted read-only diagnostic command on a workspace and return its output and exit code.",
         when=(

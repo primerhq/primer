@@ -93,6 +93,8 @@ def new_workspace_row(
     overrides: WorkspaceTemplateOverrides | None,
     live: "Workspace",
     name: str | None = None,
+    purpose: str | None = None,
+    retention: Literal["kept", "throwaway"] = "throwaway",
     reply_binding: WorkspaceChannelLink | None = None,
     access: Access | None = None,
     person: Person | None = None,
@@ -106,6 +108,8 @@ def new_workspace_row(
     return WorkspaceRow(
         id=workspace_id,
         name=name,
+        purpose=purpose,
+        retention=retention,
         template_id=template.id,
         template_snapshot=template,
         provider_id=template.provider_id,
@@ -535,6 +539,8 @@ class WorkspaceRegistry(BusInvalidated):
         overrides: WorkspaceTemplateOverrides | None = None,
         workspace_id: str | None = None,
         name: str | None = None,
+        purpose: str | None = None,
+        retention: Literal["kept", "throwaway"] = "throwaway",
         reply_binding: WorkspaceChannelLink | None = None,
         access: Access | None = None,
         person: Person | None = None,
@@ -560,7 +566,10 @@ class WorkspaceRegistry(BusInvalidated):
         the instance is this create's own and is torn down as before.
         """
         if workspace_id is None:
-            return await self._create(template=template, overrides=overrides, workspace_id=None, name=name, reply_binding=reply_binding, access=access, person=person)
+            return await self._create(
+                template=template, overrides=overrides, workspace_id=None, name=name, purpose=purpose,
+                retention=retention, reply_binding=reply_binding, access=access, person=person,
+            )
         # Every caller is a client door (REST and the tool); the platform makes a user's default itself (final access review F2).
         if await is_reserved_user_default_id(self._sp, workspace_id):
             raise ConflictError(f"Workspace id {workspace_id!r} is reserved: ws-<user id> is that user's default workspace")
@@ -571,8 +580,8 @@ class WorkspaceRegistry(BusInvalidated):
                 if await self._sp.get_storage(WorkspaceRow).get(workspace_id) is not None:
                     raise ConflictError(f"Workspace with id {workspace_id!r} already exists")
                 return await self._create(
-                    template=template, overrides=overrides, workspace_id=workspace_id, name=name, reply_binding=reply_binding,
-                    access=access, person=person,
+                    template=template, overrides=overrides, workspace_id=workspace_id, name=name, purpose=purpose,
+                    retention=retention, reply_binding=reply_binding, access=access, person=person,
                 )
         finally:
             holders[0] -= 1
@@ -586,6 +595,8 @@ class WorkspaceRegistry(BusInvalidated):
         overrides: WorkspaceTemplateOverrides | None,
         workspace_id: str | None,
         name: str | None,
+        purpose: str | None = None,
+        retention: Literal["kept", "throwaway"] = "throwaway",
         reply_binding: WorkspaceChannelLink | None,
         access: Access | None = None,
         person: Person | None = None,
@@ -599,6 +610,8 @@ class WorkspaceRegistry(BusInvalidated):
                 overrides=overrides,
                 live=live,
                 name=name,
+                purpose=purpose,
+                retention=retention,
                 reply_binding=reply_binding,
                 access=access,
                 person=person,

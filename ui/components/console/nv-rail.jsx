@@ -369,6 +369,20 @@ var NV_wsGroupOf = function (w, viewerId) {
 };
 window.NV_wsGroupOf = NV_wsGroupOf;
 
+// Workspaces as pets (design 3.2): the workspace list sorts by last_used_at, newest first; a row that has never been
+// used (no stamp yet) sorts last. A copy, never the input array (callers filter and map the same rows elsewhere).
+var NV_sortByLastUsed = function (rows) {
+  return (rows || []).slice().sort(function (a, b) {
+    var at = a && a.last_used_at ? Date.parse(a.last_used_at) : null;
+    var bt = b && b.last_used_at ? Date.parse(b.last_used_at) : null;
+    if (at == null && bt == null) return 0;
+    if (at == null) return 1;
+    if (bt == null) return -1;
+    return bt - at;
+  });
+};
+window.NV_sortByLastUsed = NV_sortByLastUsed;
+
 function NV_Rail(props) {
   // Every workspace (SH_api.workspaces reads every page): polled every 15 s per page read, so a list of three pages costs one request per 15 s
   // on average, as the one page it replaced did (PR_usePagedResource, ui/foundation/api.js).
@@ -564,9 +578,9 @@ function NV_Rail(props) {
           </div>
         ) : null}
         {wsGroups.map(function (g) {
-          var rows = workspaces.filter(function (w) {
+          var rows = NV_sortByLastUsed(workspaces.filter(function (w) {
             return NV_wsGroupOf(w, viewerId) === g[0];
-          });
+          }));
           if (!rows.length) return null;
           return (
             <div key={g[0]}>
@@ -603,6 +617,7 @@ function NV_Rail(props) {
                         <path d="M1.5 3.5 6 1l4.5 2.5v5L6 11 1.5 8.5Z M6 6v5M1.5 3.5 6 6l4.5-2.5" />
                       </svg>
                       <span className="nv-rail-name">{w.name || w.id}</span>
+                      {w.retention === "kept" ? <span className="pill pill-kept" data-testid={"nv-rail-ws-kept:" + w.id}>Kept</span> : null}
                       {attnCount > 0 ? <span className="nv-rail-attn-count">{attnCount}</span> : null}
                       {/* UX reconcile wave 1 (audit A item 17): a bare count read as
                           an unlabeled second number next to the attention count -

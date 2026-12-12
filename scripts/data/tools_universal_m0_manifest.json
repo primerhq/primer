@@ -7241,27 +7241,6 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": "workspaces_api__rename_workspace",
-      "method": "PATCH",
-      "mount_auth": "user",
-      "operation_id": "rename_workspace_v1_workspaces__workspace_id__patch",
-      "path": "/v1/workspaces/{workspace_id}",
-      "rbac_class": "user",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
-      "resource": "workspaces",
-      "route_source": "primer.api.routers.workspaces:rename_workspace",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
-      "tags": [
-        "workspaces"
-      ],
-      "tool_ids": [
-        "workspaces_api__rename_workspace"
-      ]
-    },
-    {
-      "aggregation_id": null,
       "declared_generated_tool_id": "auth__reopen_welcome",
       "method": "POST",
       "mount_auth": "user",
@@ -8181,6 +8160,27 @@
       "tool_ids": [
         "crud__update_trigger",
         "trigger__update"
+      ]
+    },
+    {
+      "aggregation_id": null,
+      "declared_generated_tool_id": null,
+      "method": "PATCH",
+      "mount_auth": "user",
+      "operation_id": "update_workspace_v1_workspaces__workspace_id__patch",
+      "path": "/v1/workspaces/{workspace_id}",
+      "rbac_class": "user",
+      "reason": "existing curated built-in tool with reviewed equivalent operation semantics",
+      "resource": "workspaces",
+      "route_source": "primer.api.routers.workspaces:update_workspace",
+      "skip_code": null,
+      "source": "builtin-catalogue:workspaces__update_workspace",
+      "state": "curated",
+      "tags": [
+        "workspaces"
+      ],
+      "tool_ids": [
+        "workspaces__update_workspace"
       ]
     },
     {
@@ -12037,6 +12037,14 @@
       "toolset_id": "workspaces"
     },
     {
+      "bare_id": "update_workspace",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "user",
+      "scoped_id": "workspaces__update_workspace",
+      "toolset_id": "workspaces"
+    },
+    {
       "bare_id": "update_workspace_template",
       "exposable": true,
       "exposure_reason": null,
@@ -12074,14 +12082,6 @@
       "exposure_reason": null,
       "required_role": "user",
       "scoped_id": "workspaces_api__find_workspaces",
-      "toolset_id": "workspaces_api"
-    },
-    {
-      "bare_id": "rename_workspace",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "workspaces_api__rename_workspace",
       "toolset_id": "workspaces_api"
     },
     {

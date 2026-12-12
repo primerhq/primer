@@ -1905,6 +1905,29 @@ class Workspace(Owned, Identifiable):
             "every build; None on rows written before this change: they resolve as nobody."
         ),
     )
+    purpose: str | None = Field(
+        default=None,
+        max_length=500,
+        description=(
+            "What the workspace is for, in one or two sentences, so a later task can recognise it "
+            "(workspaces-as-pets design). Set at create time or via PATCH; None on rows written before this change."
+        ),
+    )
+    retention: Literal["kept", "throwaway"] = Field(
+        default="throwaway",
+        description=(
+            "'kept': a reusable component Primer curates and reuses across tasks. 'throwaway': one-off work. "
+            "Default 'throwaway' so an existing or unlabelled workspace is never presented as curated. A label for "
+            "search and judgement only: no cleanup acts on it."
+        ),
+    )
+    last_used_at: datetime | None = Field(
+        default=None,
+        description=(
+            "UTC instant a session in this workspace last started a turn. Stamped best-effort by the session "
+            "turn start; None when never stamped (a workspace with no turn yet, or one written before this change)."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod

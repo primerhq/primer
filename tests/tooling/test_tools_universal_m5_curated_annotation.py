@@ -1,7 +1,7 @@
 """M5 curated-route annotation contract.
 
-Every one of the 137 reviewed curated operations (80 CRUD verbs via the
-explicit ``curated_tool_ids`` verb maps + 57 standalone routes) must carry
+Every one of the 138 reviewed curated operations (80 CRUD verbs via the
+explicit ``curated_tool_ids`` verb maps + 58 standalone routes) must carry
 route metadata whose ``curated_tool_ids`` match the reviewed manifest, and a
 route that declares an unknown curated id must fail the build loudly instead
 of drifting into a silent row.
@@ -70,8 +70,10 @@ def test_every_manifest_curated_operation_is_annotated(built_app, manifest_rows)
     # harnesses removal (the five standalone curated harness routes), 130
     # after the git-collection sync and push routes (each curated by its
     # system tool), 134 after the four secrets CRUD verbs, 137 after the
-    # three self-repair routes curated onto the diagnostics tools.
-    assert len(curated) == 137
+    # three self-repair routes curated onto the diagnostics tools, 138 after
+    # PATCH /v1/workspaces/{workspace_id} became curated onto
+    # workspaces__update_workspace (workspaces-as-pets design, Task 1).
+    assert len(curated) == 138
     for row in curated:
         metadata = metadata_by.get((row["method"], row["path"]))
         assert metadata is not None, (

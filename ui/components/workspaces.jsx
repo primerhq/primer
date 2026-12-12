@@ -88,6 +88,67 @@ function WS_RenameWorkspaceModal({ workspace, onClose, onRenamed, pushToast }) {
   );
 }
 
+// Edit a workspace's purpose and retention (PATCH /v1/workspaces/{id} {purpose, retention}), from its Settings > Config tab (WS_ConfigTab). Workspaces
+// as pets (design 3.2): "kept" is a reusable component Primer curates, "throwaway" is one-off work (the default); nothing is cleaned up by the marker,
+// it is a label for search and judgement. A save refreshes the row and the rail's workspace list, same as the rename modal.
+function WS_WorkspaceDetailsModal({ workspace, onClose, onSaved, pushToast }) {
+  const { useMutation, apiFetch } = window.primerApi;
+  const [purpose, setPurpose] = React.useState(workspace.purpose || "");
+  const [kept, setKept] = React.useState(workspace.retention === "kept");
+
+  const update = useMutation(
+    (body) => apiFetch("PATCH", "/workspaces/" + encodeURIComponent(workspace.id), body),
+    {
+      invalidates: ["nv-workspaces", "workspace-detail:" + workspace.id],
+      onSuccess: () => {
+        if (typeof pushToast === "function") {
+          pushToast({ kind: "success", title: "Workspace updated", detail: workspace.id });
+        }
+        onSaved();
+      },
+      onError: (err) => {
+        if (typeof pushToast !== "function") return;
+        pushToast({ kind: "error", title: "Update failed", detail: window.primerApi.readRefusal(err).message, requestId: err?.requestId });
+      },
+    }
+  );
+  const save = () => { if (!update.loading) update.mutate({ purpose, retention: kept ? "kept" : "throwaway" }); };
+
+  return (
+    <Modal
+      title="Edit workspace details"
+      onClose={onClose}
+      footer={
+        <>
+          <Btn kind="ghost" data-testid="ws-details-cancel" onClick={onClose} blocked={update.loading}>Cancel</Btn>
+          <Btn kind="primary" icon="check" data-testid="ws-details-save" busy={update.loading} onClick={save}>
+            {update.loading ? "Saving…" : "Save"}
+          </Btn>
+        </>
+      }
+    >
+      <FormField label="Purpose" hint="what this workspace is for, in one or two sentences · clear to remove it">
+        <textarea
+          className="input"
+          rows={3}
+          style={{ width: "100%" }}
+          value={purpose}
+          onChange={(e) => setPurpose(e.target.value)}
+          placeholder="e.g. Investing research"
+          data-testid="ws-details-purpose"
+          autoFocus
+        />
+      </FormField>
+      <div className="field mt-3">
+        <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input type="checkbox" data-testid="ws-details-kept" checked={kept} onChange={(e) => setKept(e.target.checked)} />
+          <span>Kept: a reusable component to curate and reuse. Unchecked is throwaway, one-off work.</span>
+        </label>
+      </div>
+    </Modal>
+  );
+}
+
 // ============================================================================
 // Detail
 // ============================================================================
@@ -1565,6 +1626,7 @@ function WS_TerminalAccessToggle({ wid, ws }) {
 function WS_ConfigTab({ wid, ws, pushToast }) {
   // Rename lives here since the Workspaces page left (platform revamp 08, Task 14): it was only on that page's cards.
   const [renaming, setRenaming] = React.useState(false);
+  const [editingDetails, setEditingDetails] = React.useState(false);
   if (ws.loading && !ws.data) {
     return <div className="muted text-sm" style={{ padding: 24, textAlign: "center" }}>Loading workspace…</div>;
   }
@@ -1592,6 +1654,13 @@ function WS_ConfigTab({ wid, ws, pushToast }) {
           {data.name ? <span>{data.name}</span> : <span className="muted">No name</span>}
           <Btn size="sm" kind="ghost" icon="edit" data-testid="ws-config-rename" onClick={() => setRenaming(true)}>Rename</Btn>
         </dd>
+        <dt>purpose</dt>
+        <dd data-testid="ws-config-purpose" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          {data.purpose ? <span>{data.purpose}</span> : <span className="muted">No purpose set</span>}
+          <Btn size="sm" kind="ghost" icon="edit" data-testid="ws-config-edit-details" onClick={() => setEditingDetails(true)}>Edit</Btn>
+        </dd>
+        <dt>retention</dt>
+        <dd data-testid="ws-config-retention">{data.retention === "kept" ? "Kept" : "Throwaway"}</dd>
         <dt>id</dt><dd className="mono">{data.id || wid}</dd>
         <dt>template_id</dt><dd className="mono">{data.template_id || ""}</dd>
         <dt>provider_id</dt><dd className="mono">{data.provider_id || ""}</dd>
@@ -1613,6 +1682,14 @@ function WS_ConfigTab({ wid, ws, pushToast }) {
           workspace={{ id: data.id || wid, name: data.name || "" }}
           onClose={() => setRenaming(false)}
           onRenamed={() => { setRenaming(false); ws.refetch(); }}
+          pushToast={pushToast || window.primerApi.toastPush}
+        />
+      )}
+      {editingDetails && (
+        <WS_WorkspaceDetailsModal
+          workspace={{ id: data.id || wid, purpose: data.purpose || "", retention: data.retention || "throwaway" }}
+          onClose={() => setEditingDetails(false)}
+          onSaved={() => { setEditingDetails(false); ws.refetch(); }}
           pushToast={pushToast || window.primerApi.toastPush}
         />
       )}

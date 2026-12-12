@@ -264,7 +264,9 @@ DOCS: dict[str, ToolDoc] = {
             "Use when enumerating materialised workspaces, or to find the default "
             "workspace (the row with ``is_default: true``; never by its name, which "
             "any workspace may carry); not for fetching one by id (use "
-            "``get_workspace``)."
+            "``get_workspace``). ``retention`` keeps only ``kept`` or ``throwaway`` "
+            "rows; ``q`` is a case-insensitive substring match over ``name`` and "
+            "``purpose`` (metacharacters match literally)."
         ),
         returns=(
             "``items``, ``length``, ``total`` (offset mode) or ``next_cursor`` "
@@ -279,6 +281,7 @@ DOCS: dict[str, ToolDoc] = {
         ),
         examples=(
             ToolExample(args={"limit": 20}, returns="page of Workspace rows"),
+            ToolExample(args={"retention": "kept", "q": "research"}, returns="page of Workspace rows"),
             ToolExample(args={"order_by": ["id:up"]}, returns="error bad-request: invalid order_by direction 'up' in 'id:up'"),
         ),
     ),
@@ -296,6 +299,31 @@ DOCS: dict[str, ToolDoc] = {
         examples=(
             ToolExample(args={"id": "ws-1"}, returns="the Workspace row"),
             ToolExample(args={"id": "nope"}, returns="error not-found: Workspace 'nope' does not exist"),
+        ),
+    ),
+    "update_workspace": ToolDoc(
+        purpose="Set a Workspace's name, purpose and/or retention (kept or throwaway).",
+        when=(
+            "Use when labelling a workspace for later reuse, or clearing a label back to null (send it as an "
+            "empty string or null). Only the fields you send change; omit a field to leave it as it is. "
+            "``retention`` is ``kept`` (a reusable component you curate) or ``throwaway`` (one-off work): a label "
+            "for search and judgement, nothing is cleaned up by it. Not for changing anything else on the row: a "
+            "workspace's contents move through the files and sessions surfaces. Needs full access on the "
+            "workspace." + _ACCESS
+        ),
+        returns="the updated Workspace row, with ``is_default`` and ``exec_isolation`` as ``get_workspace`` serves them.",
+        errors=(
+            ToolErrorDoc(type="validation-error", meaning="bad arguments, or purpose over 500 characters"),
+            ToolErrorDoc(type="forbidden", meaning="you hold below full access on the workspace"),
+            ToolErrorDoc(type="not-found", meaning="no such workspace, or you hold no access to it"),
+            ToolErrorDoc(type="storage-error", meaning="a storage failure while writing the row"),
+        ),
+        examples=(
+            ToolExample(
+                args={"id": "ws-1", "purpose": "Investing research", "retention": "kept"},
+                returns="the updated Workspace row",
+            ),
+            ToolExample(args={"id": "nope", "name": "x"}, returns="error not-found: Workspace 'nope' does not exist"),
         ),
     ),
     "delete_workspace": ToolDoc(
