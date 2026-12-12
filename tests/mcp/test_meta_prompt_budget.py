@@ -115,8 +115,10 @@ def test_generated_route_tools_never_enter_the_core_kit(kit_entries) -> None:
     # secrets route tools are in), 236 after the graph node thread read
     # (graphs__get_graph_node_messages), 238 after the egress policy routes
     # (the two generated egress route tools), 240 after the waits routes (the
-    # two generated waits route tools; non-blocking waits, Task 5).
-    assert len(generated_ids) == 240
+    # two generated waits route tools; non-blocking waits, Task 5), 239 after
+    # kept workspaces: the generated rename route tool became the curated
+    # update tool.
+    assert len(generated_ids) == 239
     assert set(CORE_KIT_TOOLS).isdisjoint(generated_ids)
     for factory in SEEDED_AGENT_FACTORIES.values():
         assert set(factory("p").tools).isdisjoint(generated_ids)
