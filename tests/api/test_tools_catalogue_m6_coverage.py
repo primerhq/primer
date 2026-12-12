@@ -59,8 +59,10 @@ async def test_admin_fields_match_projection_and_all_nine_curated_pairs(client, 
     # self-repair routes became curated and console-only, 236 after the graph
     # node thread read (session audit view, Task 1), 238 after the egress
     # policy routes (two generated egress route tools), 240 after the waits
-    # routes (two generated waits route tools; non-blocking waits, Task 5).
-    assert len(generated) == 240
+    # routes (two generated waits route tools; non-blocking waits, Task 5),
+    # 239 after PATCH /v1/workspaces/{workspace_id} became curated onto
+    # workspaces__update_workspace (workspaces-as-pets design, Task 1).
+    assert len(generated) == 239
     for row in generated:
         assert items[row.tool_ids[0]]["operation"] == {
             "operation_id": row.operation_id, "method": row.method, "path": row.path,
@@ -127,8 +129,10 @@ async def test_reviewed_skips_counts_and_shipped_approval(client, user):
     # (236 generated, 19 skips) after the graph node thread read route, 394/137
     # (238 generated, 19 skips) after the egress policy routes, 396/137
     # (240 generated, 19 skips) after the waits routes (non-blocking waits,
-    # Task 5).
-    assert body["coverage_counts"] == {"operations": 396, "generated": 240, "curated": 137, "skip": 19}
+    # Task 5), 396/138 (239 generated, 19 skips) after PATCH
+    # /v1/workspaces/{workspace_id} became curated onto
+    # workspaces__update_workspace (workspaces-as-pets design, Task 1).
+    assert body["coverage_counts"] == {"operations": 396, "generated": 239, "curated": 138, "skip": 19}
     items = {i["id"]: i for i in body["items"]}
     assert items["internal_collections__put_config"]["default_approval"] == "required"
     assert items["internal_collections__get_config"]["default_approval"] is None

@@ -1405,6 +1405,122 @@ class TestWorkspaceRouter:
         assert resp.status_code == 404
 
     @pytest.mark.asyncio
+    async def test_create_accepts_purpose_and_retention(self, client) -> None:
+        """Workspaces-as-pets design 3.1/3.2: POST accepts purpose and retention; default retention is throwaway."""
+        await client.post("/v1/workspace_providers", json=_provider().model_dump(mode="json"))
+        await client.post("/v1/workspace_templates", json=_template().model_dump(mode="json"))
+
+        default = await client.post("/v1/workspaces", json={"template_id": "tpl-1"})
+        assert default.status_code == 201, default.text
+        assert (default.json()["purpose"], default.json()["retention"]) == (None, "throwaway")
+
+        kept = await client.post(
+            "/v1/workspaces",
+            json={"template_id": "tpl-1", "purpose": "Investing research", "retention": "kept"},
+        )
+        assert kept.status_code == 201, kept.text
+        assert (kept.json()["purpose"], kept.json()["retention"]) == ("Investing research", "kept")
+
+    @pytest.mark.asyncio
+    async def test_update_sets_purpose_and_retention_and_only_the_fields_sent(self, client) -> None:
+        """PATCH accepts name, purpose and retention; a field left out of the body is left as it is."""
+        await client.post("/v1/workspace_providers", json=_provider().model_dump(mode="json"))
+        await client.post("/v1/workspace_templates", json=_template().model_dump(mode="json"))
+        post = await client.post(
+            "/v1/workspaces",
+            json={"template_id": "tpl-1", "name": "box", "purpose": "scratch work"},
+        )
+        wid = post.json()["id"]
+
+        patched = await client.patch(f"/v1/workspaces/{wid}", json={"purpose": "Investing research", "retention": "kept"})
+        assert patched.status_code == 200, patched.text
+        body = patched.json()
+        assert body["name"] == "box", "name was not in the body, so it is left as it is"
+        assert (body["purpose"], body["retention"]) == ("Investing research", "kept")
+
+        # A field left out of a later PATCH stays as the previous PATCH left it.
+        renamed_only = await client.patch(f"/v1/workspaces/{wid}", json={"name": "renamed"})
+        assert renamed_only.status_code == 200, renamed_only.text
+        again = renamed_only.json()
+        assert (again["name"], again["purpose"], again["retention"]) == ("renamed", "Investing research", "kept")
+
+        # An empty-string purpose clears it, as an empty name does.
+        cleared = await client.patch(f"/v1/workspaces/{wid}", json={"purpose": ""})
+        assert cleared.status_code == 200, cleared.text
+        assert cleared.json()["purpose"] is None
+
+    @pytest.mark.asyncio
+    async def test_update_refuses_a_purpose_over_500_characters(self, client) -> None:
+        await client.post("/v1/workspace_providers", json=_provider().model_dump(mode="json"))
+        await client.post("/v1/workspace_templates", json=_template().model_dump(mode="json"))
+        post = await client.post("/v1/workspaces", json={"template_id": "tpl-1"})
+        wid = post.json()["id"]
+
+        resp = await client.patch(f"/v1/workspaces/{wid}", json={"purpose": "x" * 501})
+        assert resp.status_code == 422, resp.text
+
+    @pytest.mark.asyncio
+    async def test_list_filters_by_retention_and_q_matches_literally(self, client) -> None:
+        """GET /v1/workspaces takes retention and q (a case-insensitive match on name and purpose); q matches literally (review focus 3)."""
+        await client.post("/v1/workspace_providers", json=_provider().model_dump(mode="json"))
+        await client.post("/v1/workspace_templates", json=_template().model_dump(mode="json"))
+        await client.post(
+            "/v1/workspaces",
+            json={"template_id": "tpl-1", "id": "ws-kept", "name": "Investing research", "retention": "kept"},
+        )
+        await client.post(
+            "/v1/workspaces",
+            json={"template_id": "tpl-1", "id": "ws-throwaway", "purpose": "a quick 50% throwaway check"},
+        )
+
+        kept_only = await client.get("/v1/workspaces", params={"retention": "kept"})
+        assert kept_only.status_code == 200, kept_only.text
+        assert [item["id"] for item in kept_only.json()["items"]] == ["ws-kept"]
+
+        by_q = await client.get("/v1/workspaces", params={"q": "investing"})
+        assert [item["id"] for item in by_q.json()["items"]] == ["ws-kept"]
+
+        # A percent sign in q is a literal character, not an ILIKE wildcard: it must not match every row.
+        literal = await client.get("/v1/workspaces", params={"q": "50%"})
+        assert [item["id"] for item in literal.json()["items"]] == ["ws-throwaway"]
+
+    @pytest.mark.asyncio
+    async def test_update_refuses_read_only_access(self, client, sp, app) -> None:
+        """Review focus 2: a person with read but not full access cannot change purpose or retention."""
+        from primer.model.storage import FieldRef, OffsetPage, Op, Predicate, Value
+        from primer.model.user import User
+        from primer.model.workspace import Workspace as WorkspaceRow
+
+        await client.post("/v1/workspace_providers", json=_provider().model_dump(mode="json"))
+        await client.post("/v1/workspace_templates", json=_template().model_dump(mode="json"))
+        created = await client.post("/v1/workspaces", json={"template_id": "tpl-1", "id": "ws-ro"})
+        assert created.status_code == 201, created.text
+
+        reg = await client.post("/v1/admin/users", json={"username": "reader", "password": "readerpw123"})
+        assert reg.status_code == 201, reg.text
+        users = sp.get_storage(User)
+        page = await users.find(
+            Predicate(left=FieldRef(name="username"), op=Op.EQ, right=Value(value="reader")),
+            OffsetPage(offset=0, length=1),
+        )
+        reader_id = page.items[0].id
+
+        row = await sp.get_storage(WorkspaceRow).get("ws-ro")
+        await sp.get_storage(WorkspaceRow).patch_if(
+            "ws-ro",
+            {"access": {**row.access.model_dump(mode="json"), "grants": {reader_id: "read"}}},
+            where={"phase": ["pending", "running", "failed", "terminating"]},
+        )
+
+        async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as reader_client:
+            login = await reader_client.post(
+                "/v1/auth/login", json={"username": "reader", "password": "readerpw123"},
+            )
+            assert login.status_code == 200, login.text
+            refused = await reader_client.patch("/v1/workspaces/ws-ro", json={"purpose": "sneaky"})
+            assert refused.status_code == 403, refused.text
+
+    @pytest.mark.asyncio
     async def test_create_404_when_template_missing(self, client) -> None:
         await client.post(
             "/v1/workspace_providers", json=_provider().model_dump(mode="json")
@@ -2392,8 +2508,9 @@ class TestWorkspacesToolsetRegistration:
         # read_workspace_session_messages (A-22) = 30, plus
         # find_sessions (P2 Task 11) = 31, plus list_workspace_provider_choices
         # (platform revamp 2026-10, plan 08 task 7) = 32, plus list_my_sessions
-        # and message_session (pivot P3) = 34.
-        assert len(names) == 34
+        # and message_session (pivot P3) = 34, plus update_workspace
+        # (workspaces-as-pets design, Task 1) = 35.
+        assert len(names) == 35
         assert "create_workspace_session" in names
         assert "cancel_workspace_session" in names
         assert "workspace_tap" in names

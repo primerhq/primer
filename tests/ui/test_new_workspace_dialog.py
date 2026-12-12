@@ -589,3 +589,34 @@ def test_cancel_closes_the_dialog(ctx):
     _mount(ctx, [LOCAL])
     ctx.eval("press('nv-nw-cancel');")
     assert js(ctx, "OVERLAY_CLOSED") == 1 and _posts(ctx) == []
+
+
+# ---- purpose and Kept (workspaces-as-pets design 3.2) -------------------------------------------------------------------------------------------------
+
+
+def test_the_dialog_offers_an_optional_purpose_and_a_kept_checkbox(ctx):
+    _mount(ctx, [LOCAL])
+    assert js(ctx, "value('nv-nw-purpose')") == ""
+    assert js(ctx, "MR.find('nv-nw-kept').props.checked") is False
+    _answer_create_with(ctx, {"id": "ws-new"})
+    ctx.eval("setValue('nv-nw-purpose', 'Investing research'); setValue('nv-nw-kept', true); press('nv-nw-create');")
+    settle(ctx)
+    assert _posts(ctx)[0]["body"] == {"template_id": "tpl-loc", "purpose": "Investing research", "retention": "kept"}
+
+
+def test_an_untouched_purpose_and_kept_send_neither(ctx):
+    _mount(ctx, [LOCAL])
+    _answer_create_with(ctx, {"id": "ws-new"})
+    ctx.eval("press('nv-nw-create');")
+    settle(ctx)
+    assert _posts(ctx)[0]["body"] == {"template_id": "tpl-loc"}
+
+
+def test_a_refused_purpose_lands_under_the_field(ctx):
+    status, env = envelope("POST", "/v1/workspaces", {"template_id": "tpl-loc", "purpose": "x" * 501})
+    assert status == 422
+    _mount(ctx, [LOCAL])
+    _refuse_create_with(ctx, env)
+    ctx.eval("setValue('nv-nw-purpose', 'x'); press('nv-nw-create');")
+    settle(ctx)
+    assert ctx.eval("errorUnder('nv-nw-purpose')") == env["extensions"]["errors"][0]["msg"]

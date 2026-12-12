@@ -50,6 +50,11 @@ def test_baseline_pins_the_complete_reviewed_operation_universe(
     # POST /v1/sessions/{session_id}/waits/{wait_id}/cancel): two operations,
     # two paths, two generated waits route tools and two curated system tools
     # (non-blocking waits, Task 5).
+    # 396/269/477 after the kept-workspaces change (PATCH
+    # /v1/workspaces/{workspace_id} becomes curated onto
+    # workspaces__update_workspace, workspaces-as-pets design, Task 1): the
+    # same operation and path, one tool swapped for another, so the counts
+    # are unchanged.
     assert path_count == inventory.EXPECTED_PATH_COUNT == 269
     assert len(operations) == len(rows) == inventory.EXPECTED_OPERATION_COUNT == 396
     assert len({row["operation_id"] for row in rows}) == 396
@@ -66,7 +71,7 @@ def test_generated_and_skip_sets_are_exactly_reviewed(current_inventory) -> None
     skips = [row for row in rows if row["state"] == "skip"]
 
     assert gaps == []
-    # 240: 258 after the console-only skips, 247 after the services removal,
+    # 239: 258 after the console-only skips, 247 after the services removal,
     # 241 after the memory removal, 231 after the harnesses removal, 235
     # after the secrets addition (the four generated secrets route tools),
     # 240 after the self-repair routes (five generated route tools), 235 after
@@ -76,8 +81,12 @@ def test_generated_and_skip_sets_are_exactly_reviewed(current_inventory) -> None
     # egress policy routes (two generated egress route tools; the two
     # curated system tools are not generated, so they are not counted here),
     # 240 after the waits routes (two generated waits route tools; the two
-    # curated system tools are not generated, so they are not counted here).
-    assert len(generated) == 240
+    # curated system tools are not generated, so they are not counted here),
+    # 239 after the kept-workspaces change (workspaces-as-pets design, Task 1:
+    # PATCH /v1/workspaces/{workspace_id} becomes curated onto
+    # workspaces__update_workspace, so its one generated route tool leaves
+    # the catalogue).
+    assert len(generated) == 239
     # 18: 19 after the per-secret references read became a console-only skip
     # (secret references, Task 5).
     assert len(skips) == 19
@@ -161,7 +170,7 @@ def test_full_app_generated_build_is_stable_across_runtime_modes(current_invento
     api_app = create_app(AppConfig(runtime_mode=RuntimeMode.API))
     second_ids = set(api_app.state.generated_route_toolsets.providers)
     assert first_ids == second_ids
-    assert len(api_app.state.generated_route_toolsets.operations) == 240
+    assert len(api_app.state.generated_route_toolsets.operations) == 239
     assert all(
         operation.metadata.scoped_id is not None
         or (

@@ -133,6 +133,7 @@ from primer.model.workspace import (
     env_uses_secret,
 )
 from primer.workspace.local.confine import ExecIsolation, current_policy
+from primer.workspace.search import workspace_search_predicate
 from primer.workspace.provider_choices import list_provider_choices
 from primer.workspace.state_helpers import has_unsafe_commit_chars
 from primer.workspace.reserved import reserved_tree, reserved_tree_for, reserved_tree_for_resolved, reserved_trees
@@ -204,6 +205,18 @@ class WorkspaceCreateBody(BaseModel):
             "Optional per-instantiation overrides (environment variables, extra files, and additional init commands). "
             "Environment overrides cannot set PRIMER_RUNTIME_TOKEN, RUNTIME_TOKEN, or WORKSPACE_ROOT; set the template's "
             "backend.workdir to control the runtime root."
+        ),
+    )
+    purpose: str | None = Field(
+        default=None,
+        max_length=500,
+        description="What the workspace is for, in one or two sentences, so a later task can recognise it.",
+    )
+    retention: Literal["kept", "throwaway"] = Field(
+        default="throwaway",
+        description=(
+            "'kept': a reusable component Primer curates and reuses across tasks. 'throwaway': one-off work "
+            "(the default). A label for search and judgement only: no cleanup acts on it."
         ),
     )
     reply_binding: WorkspaceChannelLink | None = Field(
@@ -1026,11 +1039,20 @@ async def list_workspaces(
     request: Request,
     page: PageRequest = Depends(parse_page),
     order_by: list[OrderBy] | None = Depends(parse_order_by),
+    retention: Literal["kept", "throwaway"] | None = Query(
+        default=None, description="Only rows with this retention marker.",
+    ),
+    q: str | None = Query(
+        default=None, max_length=500, description="Case-insensitive substring match over name and purpose.",
+    ),
     storage=Depends(get_workspace_storage),
 ) -> _PageResp:
     refuse_secret_fields(WorkspaceRow, order_by=order_by)
+    search = workspace_search_predicate(retention, q)
     # The readable set (P2 Task 2): admins get no filter (``None``); everyone else only the workspaces they read, in the query.
-    nothing, scoped = await scope_to_readable_workspaces(get_storage_provider(request), person_from_request(request), field="id")
+    nothing, scoped = await scope_to_readable_workspaces(
+        get_storage_provider(request), person_from_request(request), search, field="id",
+    )
     if nothing:
         resp: _PageResp = _empty_page(page)
     elif scoped is None:
@@ -1240,6 +1262,8 @@ async def create_workspace(
             overrides=body.overrides,
             workspace_id=body.id,
             name=body.name,
+            purpose=body.purpose,
+            retention=body.retention,
             reply_binding=body.reply_binding,
             access=access,
             person=person,
@@ -1317,8 +1341,8 @@ async def create_workspace(
     return row
 
 
-class WorkspaceRenameBody(BaseModel):
-    """Body of ``PATCH /v1/workspaces/{id}``."""
+class WorkspaceUpdateBody(BaseModel):
+    """Body of ``PATCH /v1/workspaces/{id}``. Only the fields present in the body change; the rest are left as they are."""
 
     name: str | None = Field(
         default=None,
@@ -1327,33 +1351,54 @@ class WorkspaceRenameBody(BaseModel):
             "clear the name and fall back to the id in the console."
         ),
     )
+    purpose: str | None = Field(
+        default=None,
+        max_length=500,
+        description=(
+            "What the workspace is for, in one or two sentences. Pass null or an empty string to clear it."
+        ),
+    )
+    retention: Literal["kept", "throwaway"] | None = Field(
+        default=None,
+        description="'kept': a reusable component Primer curates. 'throwaway': one-off work.",
+    )
 
 
 @workspace_router.patch(
     "/workspaces/{workspace_id}",
     response_model=WorkspaceRow,
-    summary="Rename a Workspace (set its human-readable label)",
+    summary="Update a Workspace (its human-readable label, purpose and retention)",
     responses=common_responses(404, 422, 500),
 )
-@route_tool(scoped_id="workspaces_api__rename_workspace")
-async def rename_workspace(
+@route_tool(mapping_state="curated", curated_tool_ids=("workspaces__update_workspace",))
+async def update_workspace(
     request: Request,
     workspace_id: str = Path(..., description="Workspace id"),
-    body: WorkspaceRenameBody = Body(...),
+    body: WorkspaceUpdateBody = Body(...),
     storage=Depends(get_workspace_storage),
 ) -> WorkspaceRow:
-    """Update only the workspace's human-readable name.
+    """Update the workspace's name, purpose and/or retention marker.
 
     Workspaces have no general update route (their contents are mutated
     through the files / sessions sub-APIs, not by re-PUTing the row).
-    This focused PATCH lets operators label an existing workspace. An
-    empty or null name clears the label.
+    This focused PATCH lets operators label an existing workspace and
+    mark it kept or throwaway. Only the fields sent in the body change;
+    omit a field to leave it as it is. An empty or null ``name`` or
+    ``purpose`` clears it.
     """
     row = await _require_workspace(request, workspace_id, AccessLevel.FULL)
-    new_name = (body.name or "").strip() or None
-    # The name only (round 2 of #917): a whole-row write of the row as read put back a phase another writer had moved since, so a
-    # rename that read the row while a delete had it terminating left it terminating for ever after the delete failed.
-    return await write_workspace_fields(storage, row, {"name": new_name})
+    changes: dict[str, Any] = {}
+    if "name" in body.model_fields_set:
+        changes["name"] = (body.name or "").strip() or None
+    if "purpose" in body.model_fields_set:
+        changes["purpose"] = (body.purpose or "").strip() or None
+    if "retention" in body.model_fields_set and body.retention is not None:
+        changes["retention"] = body.retention
+    if not changes:
+        return row
+    # Only the named fields (round 2 of #917): a whole-row write of the row as read put back a phase another writer had moved since, so an
+    # update that read the row while a delete had it terminating left it terminating for ever after the delete failed.
+    return await write_workspace_fields(storage, row, changes)
 
 
 class _ReplyBindingBody(BaseModel):
