@@ -44,7 +44,7 @@ class JinaFetchConfig(BaseModel):
 
 
 class FirecrawlFetchConfig(BaseModel):
-    """Firecrawl /v1/scrape (onlyMainContent). Renders JS server-side."""
+    """Firecrawl /v2/scrape (onlyMainContent). Renders JS server-side."""
 
     type: Literal[WebFetchProviderType.FIRECRAWL] = Field(
         default=WebFetchProviderType.FIRECRAWL,
