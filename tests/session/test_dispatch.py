@@ -28,6 +28,7 @@ from primer.model.chat import (
     TurnStreamFailure,
 )
 from primer.model.except_ import ContextOverflowUnrecoverable, SummariserOverflow
+from primer.model.workspace import Workspace, WorkspaceRuntimeMeta
 from primer.model.workspace_session import (
     AgentSessionBinding,
     SessionMessageKind,
@@ -2250,3 +2251,79 @@ async def test_clear_turn_running_does_not_revert_a_raced_in_claimable(
         "a steer that raced in during this turn's own cleanup must survive "
         "to release so the pool's re-arm can see it"
     )
+
+
+# ---------------------------------------------------------------------------
+# last_used_at turn-start stamp (workspaces-as-pets 3.2)
+# ---------------------------------------------------------------------------
+
+
+async def _seed_workspace(storage_provider, workspace_id: str = "w1") -> Workspace:
+    row = Workspace(
+        id=workspace_id,
+        template_id="tpl-1",
+        provider_id="prov-1",
+        created_at=_now(),
+        runtime_meta=WorkspaceRuntimeMeta(url="ws://x", token="t"),
+    )
+    await storage_provider.get_storage(Workspace).create(row)
+    return row
+
+
+@pytest.mark.asyncio
+async def test_turn_start_stamps_workspace_last_used_at(
+    seeded_session: WorkspaceSession,
+    fake_workspace_io: FakeWorkspaceIO,
+    fake_event_bus: InMemoryEventBus,
+    fake_storage_provider,
+) -> None:
+    await _seed_workspace(fake_storage_provider, seeded_session.workspace_id)
+    before = _now()
+
+    async def _build_executor(session: WorkspaceSession):
+        return FakeExecutor([Done(stop_reason="stop", raw_reason="stop")])
+
+    deps = SessionDispatchDeps(
+        storage_provider=fake_storage_provider,
+        workspace_io=fake_workspace_io,
+        event_bus=fake_event_bus,
+        build_executor=_build_executor,
+    )
+    await run_one_session_turn(_make_lease(seeded_session.id), deps)
+
+    workspace = await fake_storage_provider.get_storage(Workspace).get(seeded_session.workspace_id)
+    assert workspace.last_used_at is not None
+    assert workspace.last_used_at >= before
+
+
+@pytest.mark.asyncio
+async def test_turn_start_stamp_failure_never_fails_the_turn(
+    seeded_session: WorkspaceSession,
+    fake_workspace_io: FakeWorkspaceIO,
+    fake_event_bus: InMemoryEventBus,
+    fake_storage_provider,
+    monkeypatch,
+) -> None:
+    """A storage failure while stamping last_used_at is logged, not raised: the turn runs to completion regardless."""
+    await _seed_workspace(fake_storage_provider, seeded_session.workspace_id)
+    workspace_storage = fake_storage_provider.get_storage(Workspace)
+
+    async def _boom(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("storage is down")
+
+    monkeypatch.setattr(workspace_storage, "patch_if", _boom)
+
+    async def _build_executor(session: WorkspaceSession):
+        return FakeExecutor([Done(stop_reason="stop", raw_reason="stop")])
+
+    deps = SessionDispatchDeps(
+        storage_provider=fake_storage_provider,
+        workspace_io=fake_workspace_io,
+        event_bus=fake_event_bus,
+        build_executor=_build_executor,
+    )
+    outcome = await run_one_session_turn(_make_lease(seeded_session.id), deps)
+
+    assert outcome.success
+    workspace = await workspace_storage.get(seeded_session.workspace_id)
+    assert workspace.last_used_at is None

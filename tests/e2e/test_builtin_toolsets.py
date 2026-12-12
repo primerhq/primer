@@ -613,9 +613,13 @@ async def test_the_builtin_catalogue_lists_every_wired_toolset_with_its_tools(cl
     # add the generated egress toolset and its two route tools (egress
     # allowlist setting, Task 1): 55/238. The waits routes (non-blocking
     # waits, Task 5) add the generated waits toolset and its two route tools:
-    # 56/240.
+    # 56/240. The kept-workspaces change (workspaces-as-pets design, Task 1)
+    # moves PATCH /v1/workspaces/{workspace_id} from the generated
+    # workspaces_api toolset to a curated workspaces tool: the workspaces_api
+    # toolset keeps its other four route tools, so the toolset count is
+    # unchanged and only the generated tool total drops: 56/239.
     assert len(generated_ids) == 56
-    assert sum(map(len, reviewed_generated.values())) == 240
+    assert sum(map(len, reviewed_generated.values())) == 239
     assert ids == [*_FIXED_BUILTIN_IDS, *generated_ids]
     # 64: 67 after the console-only skips, 65 after the services removal,
     # 64 after the memory removal, 62 after the harnesses removal (it drops both

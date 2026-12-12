@@ -46,6 +46,7 @@ from primer.model.except_ import (
 )
 from primer.model.workspace_refusal import WorkspaceRefusedError
 from primer.model.workspace import Workspace
+from primer.workspace.row_writes import WORKSPACE_PHASES
 from primer.model.workspace_session import (
     NON_ENDED_STATUSES,
     NON_ENDED_STATUSES_NOT_PAUSED,
@@ -377,6 +378,7 @@ async def run_one_session_turn(
     if refusal is not None:
         return refusal
     seed_seq = flipped.last_seq
+    await _stamp_workspace_last_used(deps.storage_provider, flipped.workspace_id, _phase_stamp)
 
     # ------------------------------------------------------------------
     # 2. Build executor
@@ -3081,6 +3083,20 @@ async def _record_last_turn_error(session_storage, session_id: str, code: str, b
         logger.exception("session %s: could not record the turn's failure (%s) on the row", session_id, code)
         return False
     return written is not None
+
+
+async def _stamp_workspace_last_used(storage_provider: StorageProvider, workspace_id: str, stamp: datetime) -> None:
+    """Best-effort ``last_used_at`` stamp on the workspace a turn is about to run in (workspaces-as-pets 3.2).
+
+    One guarded write per turn start, never fatal: a storage failure here is logged and the turn runs anyway
+    (lead ruling 4, rejected: stamping on every file write is noisy).
+    """
+    try:
+        await storage_provider.get_storage(Workspace).patch_if(
+            workspace_id, to_jsonable_python({"last_used_at": stamp}), where={"phase": list(WORKSPACE_PHASES)},
+        )
+    except Exception:  # noqa: BLE001 -- advisory; the turn must run whether or not the stamp lands
+        logger.warning("workspace %s: failed to stamp last_used_at", workspace_id, exc_info=True)
 
 
 async def _flip_to_running(

@@ -113,7 +113,10 @@ def test_the_two_visibility_scopes_are_pinned_in_source():
     module_src = inspect.getsource(workspaces_toolset)
     visible = module_src[module_src.index("async def _workspaces_visible"):]
     assert "visible_predicate(person_for_tool(ctx))" in visible[:400]  # the list scope
-    assert "scope=_workspaces_visible" in module_src  # wired onto list_workspaces
+    list_src = module_src[module_src.index("async def _list_workspaces"):]
+    assert "visible = await _workspaces_visible(ctx)" in list_src[:2000]  # wired onto list_workspaces
+    assert "Predicate(left=visible, op=Op.AND, right=search)" in list_src[:2000]  # ANDed with retention/q
+    assert "storage.find(confined" in list_src[:2000]  # the combined predicate reaches storage
     find_src = module_src[module_src.index("async def _find_sessions"):]
     assert "readable_parent_filter" in find_src[:2000]
 

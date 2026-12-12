@@ -22,10 +22,17 @@ from tests.knowledge.test_system_collection import sp  # noqa: F401
 PATH = "this-install/workspaces/ws-pub"
 
 
-def _workspace(access: Access) -> Workspace:
+def _workspace(
+    access: Access,
+    *,
+    purpose: str | None = None,
+    retention: str = "throwaway",
+    last_used_at: datetime | None = None,
+) -> Workspace:
     return Workspace(
         id="ws-pub", name="Public one", template_id="tpl", provider_id="p", created_at=datetime(2026, 1, 1, tzinfo=UTC), phase="running",
         runtime_meta=WorkspaceRuntimeMeta(url="ws://x", token="t"), access=access,
+        purpose=purpose, retention=retention, last_used_at=last_used_at,
     )
 
 
@@ -56,6 +63,44 @@ async def test_a_workspace_made_public_joins_the_live_map(sp) -> None:
 
     page = await DocumentTreeService(sp).read(collection_id=SYSTEM_COLLECTION_ID, path=PATH)
     assert "Public one" in page.body
+
+
+async def test_the_live_page_lists_purpose_retention_and_last_used(sp) -> None:
+    """Workspaces as pets (design 3.2): the live map names its purpose, retention and last use, on the page and in the index."""
+    store = sp.get_storage(Workspace)
+    await store.create(_workspace(
+        Access(owners=["u1"], public=True),
+        purpose="Investing research",
+        retention="kept",
+        last_used_at=datetime(2026, 6, 1, 12, 0, tzinfo=UTC),
+    ))
+    await regenerate_system_collection(sp, toolset_providers={})
+
+    page = await DocumentTreeService(sp).read(collection_id=SYSTEM_COLLECTION_ID, path=PATH)
+    assert '"Investing research"' in page.body
+    assert "retention: kept" in page.body
+    assert "last used: 2026-06-01T12:00:00+00:00" in page.body
+
+    index = await DocumentTreeService(sp).read(collection_id=SYSTEM_COLLECTION_ID, path="this-install/workspaces")
+    assert 'purpose "Investing research"' in index.body
+    assert "retention kept" in index.body
+    assert "last used 2026-06-01T12:00:00+00:00" in index.body
+
+
+async def test_the_live_page_says_no_purpose_and_never_used_when_unset(sp) -> None:
+    store = sp.get_storage(Workspace)
+    await store.create(_workspace(Access(owners=["u1"], public=True)))
+    await regenerate_system_collection(sp, toolset_providers={})
+
+    page = await DocumentTreeService(sp).read(collection_id=SYSTEM_COLLECTION_ID, path=PATH)
+    assert "purpose (user-supplied): _(none)_" in page.body
+    assert "retention: throwaway" in page.body
+    assert "last used: never" in page.body
+
+    index = await DocumentTreeService(sp).read(collection_id=SYSTEM_COLLECTION_ID, path="this-install/workspaces")
+    assert "purpose _(none)_" in index.body
+    assert "retention throwaway" in index.body
+    assert "last used never" in index.body
 
 
 async def test_the_cdc_subscription_listens_to_workspace_crud_but_not_file_changes(sp) -> None:

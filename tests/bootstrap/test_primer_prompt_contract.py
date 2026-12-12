@@ -186,6 +186,33 @@ def test_workspace_part() -> None:
         assert phrase in text, phrase
 
 
+def test_workspaces_are_reused_before_created() -> None:
+    """Workspaces-as-pets spec 3.3: every Primer looks for a workspace that
+    already fits before creating one (not only in prime, since a normal
+    user's Primer never runs there), and keeps a reusable workspace's
+    knowledge current with the harvest runbook. Only the task-ledger check
+    is prime-only."""
+    from primer.agent.prompt_render import render_system_prompt
+    from primer.model.graph import build_execution_context
+
+    for is_prime in (False, True):
+        rendered = render_system_prompt(
+            list(PRIMER_PROMPT),
+            build_execution_context(
+                surface="workspace", session_id="s", workspace_id="ws-1",
+                identity=None, workspace_is_prime=is_prime,
+            ),
+        ).lower()
+        for phrase in (
+            "look for one that already fits",
+            "retention kept",
+            "base_runbook runbooks/harvest-knowledge",
+        ):
+            assert phrase in rendered, (phrase, is_prime)
+        assert "name it after the task" not in rendered
+        assert ("in prime, also check the task ledger under tasks/" in rendered) == is_prime
+
+
 def test_runbook_pointer() -> None:
     """The runbook list is a pointer now (principles spec 4.4): the part
     names the page that lists the runbooks and the base_runbook seeding, and
@@ -392,11 +419,13 @@ async def test_a_user_may_call_get_datetime_through_call_tool(fake_storage_provi
 
 
 def test_primer_prompt_within_budget() -> None:
-    """The largest rendered branch (the admin identity in prime) is 3751 tokens
-    by the code's char-fallback estimate (the branches range 3441 to 3751); the
+    """The largest rendered branch (the admin identity in prime) is 3980 tokens
+    by the code's char-fallback estimate (the branches range 3656 to 3980); the
     budget pins it plus ten percent, rounded up to a multiple of ten (rewrite
     spec 4.3: the implementer measures and pins the largest; principles spec
-    4.5: the draft measured 3,751).
+    4.5 measured 3,751 before the workspaces-as-pets change (spec 3.3) grew
+    every branch with the reuse-first paragraph, now rendered for every
+    Primer rather than only in prime).
 
     Measured with, from the repo root:
       uv run python -c "
@@ -440,4 +469,4 @@ def test_primer_prompt_within_budget() -> None:
             counts.append(count_tokens_char_fallback(
                 messages=[Message(role="system", parts=[TextPart(text=rendered)])],
             ))
-    assert max(counts) <= 4130, f"the largest rendered branch grew past the budget: {counts}"
+    assert max(counts) <= 4380, f"the largest rendered branch grew past the budget: {counts}"

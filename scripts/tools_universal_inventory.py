@@ -42,14 +42,16 @@ HTTP_METHODS = frozenset({"delete", "get", "head", "options", "patch", "post", "
 # generated route tool; session audit view, Task 1), plus the two egress
 # policy routes (GET /v1/egress_policy, PUT /v1/egress_policy), a stored
 # setting with an admin-only read and write (egress allowlist setting,
-# Task 1).
+# Task 1), plus PATCH /v1/workspaces/{workspace_id} becoming curated onto
+# the new workspaces__update_workspace tool (workspaces-as-pets design,
+# Task 1): one fewer generated, one more curated.
 EXPECTED_OPERATION_COUNT = 396
 EXPECTED_PATH_COUNT = 269
 EXPECTED_TOOL_COUNT = 477
 #: The reviewed state split of the 394 operations, and the curated operations whose two tools are aggregated under one
 #: review (the "pairs" of the curated annotation). Pinned here, the single place the tests read them from;
 #: validate_manifest checks the manifest against them.
-EXPECTED_STATE_COUNTS = {"generated": 240, "curated": 137, "skip": 19}
+EXPECTED_STATE_COUNTS = {"generated": 239, "curated": 138, "skip": 19}
 EXPECTED_CURATION_PAIR_COUNT = 9
 REVIEWED_SURFACE_REVISION = "agent-memory-removed-v1"
 MANIFEST_SCHEMA_VERSION = 1

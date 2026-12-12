@@ -709,7 +709,7 @@ function NV_MobileSpaces(props) {
           <div className="card-list-empty">No workspaces yet</div>
         ) : null}
         {wsGroups.map(function (g) {
-          var rows = workspaces.filter(function (w) { return window.NV_wsGroupOf(w, viewerId) === g[0]; });
+          var rows = window.NV_sortByLastUsed(workspaces.filter(function (w) { return window.NV_wsGroupOf(w, viewerId) === g[0]; }));
           if (!rows.length) return null;
           return (
             <div key={g[0]}>
@@ -736,7 +736,10 @@ function NV_MobileSpaces(props) {
                     &rsaquo;
                   </span>
                   <div className="card-title-wrap">
-                    <div className="card-title">{w.name || w.id}</div>
+                    <div className="card-title">
+                      {w.name || w.id}
+                      {w.retention === "kept" ? <span className="pill pill-kept" data-testid={"nv-mob-ws-kept:" + w.id}>Kept</span> : null}
+                    </div>
                     <div className="card-subtitle" data-testid={"nv-mob-ws-count:" + w.id}>
                       {sessionCount} session{sessionCount === 1 ? "" : "s"}
                     </div>
