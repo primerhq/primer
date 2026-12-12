@@ -111,7 +111,7 @@ async def test_every_earlier_shape_moves(provider, shape):
     assert row.description == current.description
     assert row.system_prompt == current.system_prompt
     assert row.tools == current.tools
-    assert len(row.system_prompt) == 6
+    assert len(row.system_prompt) == 8
     assert row.model.profile_id == "custom"
 
 
@@ -131,7 +131,7 @@ async def test_unedited_row_moves(provider):
     row = await _row(provider)
     current = SEEDED_AGENT_FACTORIES["primer"]("custom")
     assert row.system_prompt == current.system_prompt
-    assert len(row.system_prompt) == 6
+    assert len(row.system_prompt) == 8
     assert row.turn_continuation_steps == 1
     assert row.max_tool_turns is None
     assert row.soft_compaction == {"trigger_ratio": 0.8}
@@ -181,4 +181,4 @@ def test_is_registered_as_version_44():
 
     assert MIGRATIONS[43].version == 44
     assert isinstance(MIGRATIONS[43], M044PrimerPromptRewrite)
-    assert LATEST_VERSION == 47
+    assert LATEST_VERSION == 48

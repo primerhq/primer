@@ -137,6 +137,9 @@ from primer.storage.migrations.m046_primer_concise import (
 from primer.storage.migrations.m047_primer_waits import (
     M047PrimerWaits,
 )
+from primer.storage.migrations.m048_primer_principles import (
+    M048PrimerPrinciples,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -202,6 +205,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     M045PrimerReportBack(),
     M046PrimerConcise(),
     M047PrimerWaits(),
+    M048PrimerPrinciples(),
 )
 
 #: Highest version this build knows how to apply.

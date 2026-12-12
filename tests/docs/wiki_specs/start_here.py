@@ -55,4 +55,10 @@ SPECS = (
              audience="admin",
              related=("start-here/user", "providers", "agents", "start-here/sharing-and-access", "start-here/accounts-and-tokens", "runbooks"),
              must=("start-here/user", "providers", "agents", "runbooks")),
+    PageSpec("start-here/working-principles", "Primer's working principles",
+             "The Principles and Acting-for-the-person parts of Primer's prompt in long form: each rule, why it is a rule, and one example you can check.",
+             "feature", 8,
+             related=("start-here/user", "runbooks/adversarial-verification", "runbooks/research-a-topic"),
+             must=("assume nothing beyond what the evidence demands", "four separate checks"),
+             max_chars=12500),
 )

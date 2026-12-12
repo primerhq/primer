@@ -29,20 +29,23 @@ from primer.bootstrap.seeded_agents_v1 import (
     SEEDED_AGENTS_V10,
     SEEDED_AGENTS_V11,
     SEEDED_AGENTS_V12,
+    SEEDED_AGENTS_V13,
     SeededDefinition,
     definition_digest,
 )
 
 #: The sha256 of the definition the current factory builds (primer is the
-#: operator's successor: the six-part prompt of the 2026-12-11 rewrite with
-#: the report-back delegation wording, the pasted-credential rule, the
-#: conciseness paragraph and the plainly-and-briefly done report, the
-#: core kit plus the discovery, workspaces messaging and file and web
-#: grants, soft compaction at 0.8, one finish check and no round cap). The
-#: four retired specialists are no longer seeded, so they are no longer
-#: current.
+#: operator's successor: the eight-part prompt of the 2026-12-11 rewrite
+#: with the report-back delegation wording, the pasted-credential rule, the
+#: conciseness paragraph, the plainly-and-briefly done report, the waits
+#: bullet, the principles part and the acting-for-the-person part (the
+#: working principles spec 4.1) and the wiki pointers in the knowledge and
+#: runbooks parts (spec 4.4), the core kit plus the discovery, workspaces
+#: messaging and file and web grants, soft compaction at 0.8, one finish
+#: check and no round cap). The four retired specialists are no longer
+#: seeded, so they are no longer current.
 CURRENT_DIGESTS = {
-    "primer": "8d4e81ea6feb3794fb3b87d6fa99be669cd7166bd5d5bc45b400c4ae83652cc2",
+    "primer": "c321be2a0204871ab50c0281d25cb80926427dd4e23e7990d3074d401e8a0890",
 }
 
 #: The v5 freeze (wiki-first W6; the operator's last shipped definition before
@@ -109,6 +112,14 @@ _V11_DIGESTS = {
 #: migration 47's before half, together with the v6 to the v11 shapes).
 _V12_DIGESTS = {
     "primer": "36879f79ff42428dc6a0c3af705ba765a4e8d0d74b8c6b4c5f6c674545a5e8ba",
+}
+
+#: The v13 freeze: the definition the build before migration 48 shipped, the
+#: six-part waits definition with the waits bullet (the digest main's
+#: CURRENT_DIGESTS carried before the principles change; migration 48's
+#: before half, together with the v6 to the v12 shapes).
+_V13_DIGESTS = {
+    "primer": "8d4e81ea6feb3794fb3b87d6fa99be669cd7166bd5d5bc45b400c4ae83652cc2",
 }
 
 #: The v4 freeze (wiki-first M1's current shapes; migration 34 moves an
@@ -209,7 +220,7 @@ def test_v2_is_the_core_kit_definition_migration_11_wrote():
 
 
 def test_previous_shipped_holds_every_shipped_definition_once_in_shipping_order():
-    builds = (*SEEDED_AGENTS_AUGUST.values(), SEEDED_AGENTS_V1, SEEDED_AGENTS_V2, SEEDED_AGENTS_V3, SEEDED_AGENTS_V4, SEEDED_AGENTS_V5, SEEDED_AGENTS_V6, SEEDED_AGENTS_V7, SEEDED_AGENTS_V8, SEEDED_AGENTS_V9, SEEDED_AGENTS_V10, SEEDED_AGENTS_V11, SEEDED_AGENTS_V12)
+    builds = (*SEEDED_AGENTS_AUGUST.values(), SEEDED_AGENTS_V1, SEEDED_AGENTS_V2, SEEDED_AGENTS_V3, SEEDED_AGENTS_V4, SEEDED_AGENTS_V5, SEEDED_AGENTS_V6, SEEDED_AGENTS_V7, SEEDED_AGENTS_V8, SEEDED_AGENTS_V9, SEEDED_AGENTS_V10, SEEDED_AGENTS_V11, SEEDED_AGENTS_V12, SEEDED_AGENTS_V13)
     # the retired ``operator`` id keeps its full lineage: migration 38 reads it;
     # the four retired specialists keep theirs: migration 42 reads it
     assert set(PREVIOUS_SHIPPED) == set(SEEDED_AGENT_FACTORIES) | set(SEEDED_AGENTS_V1)
@@ -327,6 +338,25 @@ def test_v12_is_frozen_as_the_previous_build_definition():
     assert "Keep what you tell the person short" in "\n".join(v12.system_prompt)
     assert "plainly and briefly" in "\n".join(v12.system_prompt)
     assert "Yielding tools pause" in "\n".join(v12.system_prompt)
+
+
+def test_v13_is_frozen_as_the_previous_build_definition():
+    """The v13 freeze: the definition the build before migration 48 shipped,
+    pinned verbatim. It is migration 48's before half (together with the v6
+    to the v12 shapes): a stored primer row that still equals it moves to
+    the principles definition."""
+    assert {k: definition_digest(v) for k, v in SEEDED_AGENTS_V13.items()} == _V13_DIGESTS
+    # the v13 primer is the v12-moved six-part definition: same description
+    # and grants, with the conciseness paragraph, the plainly-and-briefly
+    # done report and the waits bullet that migration 48 leaves in place
+    v12, v13 = SEEDED_AGENTS_V12["primer"], SEEDED_AGENTS_V13["primer"]
+    assert v13.description == v12.description
+    assert v13.tools == v12.tools
+    assert len(v13.system_prompt) == 6
+    assert "Keep what you tell the person short" in "\n".join(v13.system_prompt)
+    assert "plainly and briefly" in "\n".join(v13.system_prompt)
+    assert "returns at once with a wait_id" in "\n".join(v13.system_prompt)
+    assert "Principles." not in "\n".join(v13.system_prompt)
 
 
 def test_the_current_definitions_carry_the_wiki_loop():
