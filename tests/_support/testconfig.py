@@ -97,6 +97,8 @@ class Caps:
                 s.add(f"workspace:{wb}")
         if self._truthy(c, "lanes", "distributed") and "postgres" in s:
             s.add("distributed")
+        if self._truthy(c, "lanes", "browser"):
+            s.add("browser")
         return s
 
     def has(self, dep: str) -> bool:

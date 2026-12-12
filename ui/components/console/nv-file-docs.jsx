@@ -5,6 +5,17 @@
 
 var NV_FILE_EDIT_MAX_BYTES = 1024 * 1024;
 
+// Inline image preview (spec 5.3): the five extensions the viewer reads as base64 and renders as
+// an img, and the size cap above which it shows a notice instead.
+var NV_IMAGE_MEDIA_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
+var NV_IMAGE_PREVIEW_MAX_BYTES = 5 * 1024 * 1024;
+function NV_fileImageMediaType(path) {
+  var dot = String(path || "").lastIndexOf(".");
+  if (dot < 0) return null;
+  return NV_IMAGE_MEDIA_TYPES[String(path).slice(dot + 1).toLowerCase()] || null;
+}
+window.NV_fileImageMediaType = NV_fileImageMediaType;
+
 // GU-6: unsaved file drafts, keyed by workspace and path (the key of gap review GU-1). Each tab group renders only its active tab's document, so a
 // tab switch unmounts the file doc; a draft that lived in component state went with it. This map outlives the unmount, so the draft is there when
 // the tab comes back, and the tab bar reads it to mark a tab that holds one and to ask before closing it.
@@ -58,9 +69,14 @@ function NV_mdViewKey(wid, path) { return "md-view:" + wid + ":" + path; }
 function NV_FileDoc(props) {
   var con = NV_useConsole();
   var path = props.path;
+  var imageType = window.NV_fileImageMediaType(path);
   var read = window.primerApi.useResource(
     SH_api.keys.file(con.wid, path),
-    function (signal) { return SH_api.fileRead(con.wid, path, signal); },
+    function (signal) {
+      return imageType
+        ? SH_api.fileRead(con.wid, path, signal, "base64")
+        : SH_api.fileRead(con.wid, path, signal);
+    },
     { pollMs: 0, deps: [con.wid, path] }
   );
   var draftKey = NV_fileDraftKey(con.wid, path);
@@ -97,6 +113,17 @@ function NV_FileDoc(props) {
   // A save already in flight; a second save would ride the same etag out
   // and 412 into a false "changed on disk" banner.
   var savingRef = React.useRef(false);
+  // An image preview's own load failure. The file doc stays mounted across a path change inside
+  // the same tab (see NV_MD_VIEWS above for the same concern), so this clears whenever the read
+  // moves to a different file rather than carrying a stale failure into the next image.
+  var imageFailedState = React.useState(false);
+  var imageFailed = imageFailedState[0];
+  var setImageFailed = imageFailedState[1];
+  var imageDataRef = React.useRef(null);
+  if (imageDataRef.current !== read.data) {
+    imageDataRef.current = read.data;
+    if (imageFailed) setImageFailed(false);
+  }
 
   var meta = read.data || {};
   var etag = meta.etag || null;
@@ -161,6 +188,28 @@ function NV_FileDoc(props) {
           <div>
             Can't open {path}: {String(why)}
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Image docs are read-only: no edit buffer, no Save, just the preview (or why there is none).
+  if (imageType) {
+    var tooLargeForImage = (meta.size_bytes || 0) > NV_IMAGE_PREVIEW_MAX_BYTES;
+    return (
+      <div className="nv-filedoc" data-testid={"nv-file-doc:" + path}>
+        <div className="nv-filedoc-bar">
+          <span className="nv-filedoc-path">{path}</span>
+        </div>
+        <div className="nv-rail-empty">
+          {read.data == null ? null
+            : imageFailed ? (<div>{path} could not be shown as an image.</div>)
+            : tooLargeForImage ? (<div>{path} is too large to show.</div>)
+            : (
+              <img data-testid="nv-file-image" alt={path} style={{ maxWidth: "100%" }}
+                src={"data:" + imageType + ";base64," + (meta.content || "")}
+                onError={function () { setImageFailed(true); }} />
+            )}
         </div>
       </div>
     );

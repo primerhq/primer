@@ -62,7 +62,7 @@ def _metadata_by_method_path(app) -> dict[tuple[str, str], object]:
 
 
 def test_every_manifest_curated_operation_is_annotated(built_app, manifest_rows) -> None:
-    """All 137 curated rows resolve to curated metadata with the reviewed ids."""
+    """All 138 curated rows resolve to curated metadata with the reviewed ids."""
     metadata_by = _metadata_by_method_path(built_app)
     curated = [row for row in manifest_rows if row["state"] == "curated"]
     # 134: 136 after the services removal, 133 after the memory removal (the

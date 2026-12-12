@@ -7,8 +7,11 @@ switch and the S7 turn timeline.
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
+
+from tests.ui._mini_react import transpile
 
 ROOT = Path(__file__).resolve().parents[2]
 UI = ROOT / "ui"
@@ -77,7 +80,34 @@ def test_every_read_takes_an_abort_signal() -> None:
                  "approvalRecords", "timeline"):
         m = re.search(name + r":\s*function\s*\(([^)]*)\)", src)
         assert m, name
-        assert m.group(1).strip().endswith("signal"), name
+        params = [p.strip() for p in m.group(1).split(",")]
+        if name == "fileRead":
+            # The one read with a parameter after its signal: encoding, for the file doc's inline
+            # image preview, sent only when given.
+            assert params[-2:] == ["signal", "encoding"], name
+        else:
+            assert params[-1] == "signal", name
+
+
+def test_file_read_sends_encoding_only_when_given() -> None:
+    """The real fileRead (the image-preview tests mount NV_FileDoc against a fake one): the URL
+    it builds carries an explicit encoding only when one is given."""
+    from py_mini_racer import MiniRacer
+
+    ctx = MiniRacer()
+    ctx.eval(
+        "var window = globalThis; var CALLS = [];"
+        "window.primerApi = { apiFetch: function (method, path, body, opts) { CALLS.push([method, path]); return Promise.resolve({}); } };"
+    )
+    ctx.eval(transpile(SRC))
+    try:
+        ctx.eval('SH_api.fileRead("w1", "shots/1.png", null, "base64");')
+        ctx.eval('SH_api.fileRead("w1", "notes.md", null);')
+        calls = json.loads(ctx.eval("JSON.stringify(CALLS)"))
+    finally:
+        ctx.close()
+    assert "&encoding=base64" in calls[0][1]
+    assert "encoding=" not in calls[1][1]
 
 
 def test_steer_sends_the_field_the_endpoint_declares() -> None:

@@ -154,11 +154,13 @@ var SH_api = {
       null, { signal: signal });
   },
 
-  fileRead: function (wid, path, signal) {
-    return window.primerApi.apiFetch(
-      "GET", "/workspaces/" + encodeURIComponent(wid) + "/files/read?path="
-        + encodeURIComponent(path),
-      null, { signal: signal });
+  // `encoding` ("base64", for the file doc's inline image preview) is sent
+  // only when given; every other caller keeps today's default text read.
+  fileRead: function (wid, path, signal, encoding) {
+    var url = "/workspaces/" + encodeURIComponent(wid) + "/files/read?path="
+      + encodeURIComponent(path);
+    if (encoding) url += "&encoding=" + encodeURIComponent(encoding);
+    return window.primerApi.apiFetch("GET", url, null, { signal: signal });
   },
 
   // PUT /v1/workspaces/{wid}/files?path= with {content, encoding}.
