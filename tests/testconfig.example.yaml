@@ -31,6 +31,7 @@ lanes:
   mcp: false            # external MCP servers (stdio and/or http)
   distributed: false    # Postgres + multiple workers (lease/claim/DST)
   ui: false             # Playwright console journeys (tests/ui_e2e)
+  browser: false        # downloads agent-browser and a Chrome for Testing build
 
 # The live server under test.
 server:
