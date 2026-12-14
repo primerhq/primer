@@ -8,6 +8,31 @@ name: Release
 # gated separately by ci.yml.
 on:
   workflow_dispatch:
+    inputs:
+      force:
+        description: >-
+          Force the next version instead of letting the commits since the
+          last tag decide. "auto" (the default) leaves that choice to the
+          commits; a choice input cannot offer a blank option, so this is
+          translated to the blank value the action itself expects for
+          "not forced".
+        type: choice
+        default: auto
+        options:
+          - auto
+          - patch
+          - minor
+          - major
+          - prerelease
+      vcs_release:
+        description: >-
+          Create a GitHub Release object with the auto-generated notes.
+          Turn off for a release whose notes are hand-written separately
+          (for example when the auto-generated body would be too long for
+          GitHub's release-body limit); the tag, PyPI and GHCR publishing
+          steps do not depend on this.
+        type: boolean
+        default: true
 
 concurrency:
   group: release
@@ -159,6 +184,15 @@ jobs:
         uses: python-semantic-release/python-semantic-release@v10.7.0
         with:
           github_token: ${{ steps.app-token.outputs.token }}
+          # The force dispatch input: a blank value is the action's own
+          # "not forced, let the commits decide" signal (its entrypoint
+          # script treats an empty INPUT_FORCE as not set, no error); a
+          # choice input cannot offer that blank option itself, so "auto"
+          # stands in for it here and is translated back to blank. Written
+          # as "not auto, then the value, else blank": "auto && '' || value"
+          # would return value even for auto, since '' is falsy and || then
+          # falls through to the last operand.
+          force: ${{ github.event.inputs.force != 'auto' && github.event.inputs.force || '' }}
           # vcs_release was disabled for v0.1.0: that release spanned ~1785
           # commits and its auto-generated notes blew past GitHub's 125k
           # release-body limit (422). Every release since inherited the
@@ -167,10 +201,13 @@ jobs:
           #
           # The constraint does not survive a normal release. v0.6.0 was 59
           # commits and its hand-written notes were 4.7k chars, under 4% of
-          # the limit. Re-enabled; if a release ever does approach the cap,
-          # the fix is to summarise that release's notes, not to stop
-          # publishing them.
-          vcs_release: "true"
+          # the limit. Re-enabled, now as a dispatch input (default true):
+          # a release whose hand-written notes are too long to let the
+          # action auto-generate can be dispatched with vcs_release false,
+          # which still tags, commits the version bump and publishes PyPI
+          # and GHCR, and skips only the GitHub Release object; a maintainer
+          # creates that one with the hand-written notes afterward.
+          vcs_release: ${{ github.event.inputs.vcs_release }}
 
   publish-pypi:
     needs: release
