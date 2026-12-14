@@ -33,6 +33,13 @@ on:
           steps do not depend on this.
         type: boolean
         default: true
+      images_tag:
+        description: >-
+          Rebuild and push the GHCR images of an existing release tag (for
+          example v1.0.0) using this ref's Dockerfile, with no version bump,
+          no new tag, no PyPI upload and no GitHub Release.
+        type: string
+        default: ""
 
 concurrency:
   group: release
@@ -151,14 +158,26 @@ jobs:
             echo "release validation: the reserved pgvector provider row is missing or has type ${provider:-<absent>} - the active semantic backend is not the authoritative pgvector provider" >&2
             exit 1
           fi
+      # A broken Dockerfile (the hatch_build.py miss this fixes was one) only
+      # ever surfaced in publish-images, after the tag, the PyPI upload and a
+      # GitHub Release already existed. Building the same slim recipe here,
+      # without pushing, stops the release before any of that happens.
+      - name: Build the slim image (no push)
+        run: |
+          docker build -f Dockerfile \
+            --build-arg UV_SYNC_EXTRAS="--extra kubernetes --extra docker --extra channels --extra lance --extra s3" \
+            -t primer-release-smoke:slim .
 
   release:
     needs: test
     runs-on: ubuntu-latest
     outputs:
-      released: ${{ steps.psr.outputs.released }}
-      version: ${{ steps.psr.outputs.version }}
-      tag: ${{ steps.psr.outputs.tag }}
+      # An images-only rebuild (images_tag set) skips python-semantic-release
+      # entirely, so its own step never runs and leaves these outputs empty;
+      # the existing-tag step below fills them in instead.
+      released: ${{ steps.psr.outputs.released || steps.existing.outputs.released }}
+      version: ${{ steps.psr.outputs.version || steps.existing.outputs.version }}
+      tag: ${{ steps.psr.outputs.tag || steps.existing.outputs.tag }}
     steps:
       # Mint a short-lived installation token from the release GitHub App. The
       # default GITHUB_TOKEN cannot push the chore(release) commit + tag to the
@@ -181,6 +200,7 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
       - name: Python Semantic Release
         id: psr
+        if: github.event.inputs.images_tag == ''
         uses: python-semantic-release/python-semantic-release@v10.7.0
         with:
           github_token: ${{ steps.app-token.outputs.token }}
@@ -208,10 +228,33 @@ jobs:
           # and GHCR, and skips only the GitHub Release object; a maintainer
           # creates that one with the hand-written notes afterward.
           vcs_release: ${{ github.event.inputs.vcs_release }}
+      # The images-only path (images_tag set): no version bump, no new tag,
+      # just the outputs the publish jobs below key off. The tag must
+      # already exist; this never creates one. Read through env, never
+      # inlined into the script, so a crafted images_tag cannot inject
+      # shell syntax.
+      - name: Use the existing release tag
+        id: existing
+        if: github.event.inputs.images_tag != ''
+        env:
+          TAG: ${{ github.event.inputs.images_tag }}
+        run: |
+          if ! printf '%s' "$TAG" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "images_tag must look like v1.0.0, got: $TAG" >&2
+            exit 1
+          fi
+          git rev-parse -q --verify "refs/tags/$TAG^{commit}" > /dev/null
+          {
+            echo "released=true"
+            echo "version=${TAG#v}"
+            echo "tag=$TAG"
+          } >> "$GITHUB_OUTPUT"
 
   publish-pypi:
     needs: release
-    if: needs.release.outputs.released == 'true'
+    # PyPI already has this version once it has been released once; an
+    # images-only rebuild (images_tag set) must not try to re-upload it.
+    if: needs.release.outputs.released == 'true' && github.event.inputs.images_tag == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -246,6 +289,17 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.release.outputs.tag }}
+      # Images-only rebuild (images_tag set): the tag's own Dockerfiles are
+      # what shipped (or failed to); a fix to them lives on the ref this
+      # run was dispatched against, not on the tag, so pull just those two
+      # files from the dispatch commit. Everything else (primer/, ui/,
+      # runtime code) stays exactly as tagged.
+      - name: Use this ref's Dockerfiles for an images-only rebuild
+        if: github.event.inputs.images_tag != ''
+        run: |
+          git fetch --depth 1 origin "$GITHUB_SHA"
+          git checkout FETCH_HEAD -- Dockerfile runtime/Dockerfile
+          git status --short
       # Every release build job fetches the wiki first (task 3.2 step B). The
       # image itself does not need the checkout's copy: the Dockerfile clones
       # the wiki repository at build time.
