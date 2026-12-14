@@ -103,6 +103,11 @@ RUN uv sync ${UV_SYNC_EXTRAS} --frozen --no-install-project --no-dev
 # .git, README and scripts never do. The base stage already installs git
 # (required by primer/workspace/local/state.py), so the clone needs nothing new.
 COPY primer ./primer
+# hatch_build.py: pyproject.toml's custom build hook (force-includes the wiki
+# into a standard build). Layer 5 below installs the project itself, which
+# runs hatchling and so needs this file on disk; it lives here, not in layer
+# 2/3, so editing the hook does not bust the dependency-only sync's cache.
+COPY hatch_build.py ./
 ARG PRIMER_WIKI_REPO=https://github.com/primerhq/primer-wiki.git
 ARG PRIMER_WIKI_REF=main
 RUN git clone --depth 1 --branch "${PRIMER_WIKI_REF}" -- "${PRIMER_WIKI_REPO}" /tmp/primer-wiki \
