@@ -58,7 +58,14 @@ from primer.model.except_ import AuthenticationError, PrimerError, RateLimitErro
 _MCP_PREFIX = "mcp__p__"
 
 #: Global-constraints stop map; anything else maps to ``other``.
-_STOP_MAP = {"end_turn": "stop", "tool_use": "tool_use", "max_tokens": "max_tokens"}
+_STOP_MAP = {
+    "end_turn": "stop",
+    "tool_use": "tool_use",
+    "max_tokens": "max_tokens",
+    # Matches primer/llm/anthropic.py's own stop map: the CLI runs the same
+    # model family, so a refusal is the same event, not merely an unmapped one.
+    "refusal": "content_filter",
+}
 
 #: The name the CLI gives its internal structured-output tool (spec 6.7).
 _STRUCTURED_OUTPUT_TOOL = "StructuredOutput"
