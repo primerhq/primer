@@ -1097,6 +1097,11 @@ async def run_agent_turn(
                     update={"stop_reason": "continuation_exhausted"},
                 )
 
+            # A model refusal (content_filter) with no convertible content: every retry would
+            # re-send the same prompt, including the same refused content, and refuse again
+            # identically, so it is never retried (unlike an ordinary reasoning-only/empty round).
+            is_refusal = isinstance(held_done, Done) and held_done.stop_reason == "content_filter"
+
             # A retried attempt's events are dropped entirely (never
             # delivered) - no half round, no duplicate Done in the turn log.
             # Every other outcome is delivered now that the round is known.
@@ -1104,6 +1109,7 @@ async def run_agent_turn(
                 no_content is not None
                 and not intercepted
                 and not isinstance(held_done, Error)
+                and not is_refusal
                 and retry_attempt < reasoning_only_retries
                 and not (interrupt is not None and interrupt.is_set())
                 # A round that ends at/past the deadline does not spend a new model
@@ -1136,6 +1142,30 @@ async def run_agent_turn(
                         yield held_done
                     raise TurnStreamFailure(
                         held_done,
+                        partial_messages=[],
+                        rounds_completed=tool_round,
+                    ) from exc
+                if is_refusal:
+                    # The model declined outright (``claude_code`` maps the CLI's raw
+                    # "refusal" to "content_filter", matching anthropic.py): retrying would
+                    # just resend the same refused content and refuse again, so this fails
+                    # at once with its own code instead of masquerading as a reasoning-only
+                    # or empty response.
+                    logger.warning(
+                        "agent loop: LLM refused to respond (agent_id=%s, error=%s)",
+                        getattr(agent, "id", None), exc,
+                    )
+                    if held_done is not None:
+                        yield held_done
+                    raise TurnStreamFailure(
+                        Error(
+                            code="model_refusal",
+                            message="the model declined to respond (stop reason: refusal or "
+                            "content filter). It will likely decline again while the same "
+                            "content is in the conversation: remove that content or start a "
+                            "new session.",
+                            fatal=True,
+                        ),
                         partial_messages=[],
                         rounds_completed=tool_round,
                     ) from exc

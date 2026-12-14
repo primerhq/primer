@@ -89,6 +89,18 @@ def test_incomplete_tool_json_emits_no_end():
     assert not t.kill_now
 
 
+def test_refusal_maps_to_content_filter():
+    t = StreamTranslator(unalias=UNALIAS)
+    events = []
+    events += t.feed({"type": "stream_event", "event": {
+        "type": "message_delta", "delta": {"stop_reason": "refusal"}, "usage": {
+            "input_tokens": 1, "output_tokens": 0, "cache_read_input_tokens": 0}}})
+    events += t.feed({"type": "stream_event", "event": {"type": "message_stop"}})
+    assert isinstance(events[-1], Done)
+    assert events[-1].stop_reason == "content_filter" and events[-1].raw_reason == "refusal"
+    assert not t.kill_now
+
+
 def test_unknown_event_types_produce_nothing():
     t = StreamTranslator(unalias=UNALIAS)
     for line_type in ("system", "assistant", "user", "tool_progress", "control_response"):

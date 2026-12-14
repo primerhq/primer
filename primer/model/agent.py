@@ -188,7 +188,9 @@ class Agent(Owned, Describeable):
             "before the turn fails with ``reasoning_only_response``. "
             "A retried attempt's events are buffered out of the "
             "turn log, so only the attempts the turn kept are recorded. "
-            "Hard errors and intercepted overflows are never retried. "
+            "Hard errors, intercepted overflows, and a model refusal "
+            "(stop reason content_filter, which fails at once with "
+            "``model_refusal`` instead) are never retried. "
             "0 disables the retry."
         ),
     )

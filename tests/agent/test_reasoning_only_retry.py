@@ -197,6 +197,24 @@ async def test_reasoning_only_round_exhausts_retries_then_fails() -> None:
 
 
 @pytest.mark.asyncio
+async def test_model_refusal_never_retried() -> None:
+    """A refusal (Done with stop_reason="content_filter", no convertible
+    content) is never retried, even with retries configured: it fails at
+    once with TurnStreamFailure/model_refusal, not reasoning_only_response,
+    after exactly ONE model call."""
+    refusal = Done(stop_reason="content_filter", raw_reason="refusal")
+    llm = _ScriptedLLM([refusal], [refusal], [refusal])
+    with pytest.raises(TurnStreamFailure) as exc_info:
+        await _drive(llm, _agent(2))
+    failure = exc_info.value
+
+    assert failure.ended_detail_code == "model_refusal"
+    assert failure.partial_messages == []
+    assert failure.rounds_completed == 0
+    assert llm.calls == 1
+
+
+@pytest.mark.asyncio
 async def test_hard_error_never_retried() -> None:
     """An error-only stream is a hard error: it fails on the first attempt,
     no matter how many retries are configured."""
