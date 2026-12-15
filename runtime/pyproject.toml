@@ -1,6 +1,6 @@
 [project]
 name = "primer-runtime"
-version = "1.0.0"
+version = "1.0.1"
 description = "Workspace runtime server - persistent in-container WS process"
 readme = "README.md"
 requires-python = ">=3.12"
