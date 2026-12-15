@@ -4,8 +4,10 @@ name: Release
 # write access dispatches this from the Actions tab (or `gh workflow run
 # release.yml`) when they want to publish. python-semantic-release then
 # decides the version from the conventional commits since the last tag and,
-# if a release is warranted, publishes to PyPI + GHCR. Per-PR correctness is
-# gated separately by ci.yml.
+# if a release is warranted, tags it; PyPI, the GHCR images and finally the
+# GitHub Release page (from a committed notes file when one exists for the
+# tag, else auto-generated) publish after, each from that same tag. Per-PR
+# correctness is gated separately by ci.yml.
 on:
   workflow_dispatch:
     inputs:
@@ -24,15 +26,6 @@ on:
           - minor
           - major
           - prerelease
-      vcs_release:
-        description: >-
-          Create a GitHub Release object with the auto-generated notes.
-          Turn off for a release whose notes are hand-written separately
-          (for example when the auto-generated body would be too long for
-          GitHub's release-body limit); the tag, PyPI and GHCR publishing
-          steps do not depend on this.
-        type: boolean
-        default: true
       images_tag:
         description: >-
           Rebuild and push the GHCR images of an existing release tag (for
@@ -213,21 +206,14 @@ jobs:
           # would return value even for auto, since '' is falsy and || then
           # falls through to the last operand.
           force: ${{ github.event.inputs.force != 'auto' && github.event.inputs.force || '' }}
-          # vcs_release was disabled for v0.1.0: that release spanned ~1785
-          # commits and its auto-generated notes blew past GitHub's 125k
-          # release-body limit (422). Every release since inherited the
-          # workaround and shipped without a GitHub Release object, so the
-          # Releases page stopped at v0.5.0 while PyPI and GHCR moved on.
-          #
-          # The constraint does not survive a normal release. v0.6.0 was 59
-          # commits and its hand-written notes were 4.7k chars, under 4% of
-          # the limit. Re-enabled, now as a dispatch input (default true):
-          # a release whose hand-written notes are too long to let the
-          # action auto-generate can be dispatched with vcs_release false,
-          # which still tags, commits the version bump and publishes PyPI
-          # and GHCR, and skips only the GitHub Release object; a maintainer
-          # creates that one with the hand-written notes afterward.
-          vcs_release: ${{ github.event.inputs.vcs_release }}
+          # The GitHub Release is never created here: PSR would create it
+          # right after tagging, before PyPI and the images exist, and its
+          # auto-generated notes for a long history can blow past GitHub's
+          # 125k release-body limit (422, v0.1.0's ~1785 commits). The
+          # publish-release job below creates it instead, once PyPI and the
+          # images have actually published, from a committed notes file when
+          # one exists for the tag or generated notes otherwise.
+          vcs_release: false
       # The images-only path (images_tag set): no version bump, no new tag,
       # just the outputs the publish jobs below key off. The tag must
       # already exist; this never creates one. Read through env, never
@@ -356,3 +342,44 @@ jobs:
           tags: |
             ghcr.io/primerhq/primer-runtime:${{ needs.release.outputs.version }}
             ghcr.io/primerhq/primer-runtime:latest
+
+  publish-release:
+    needs: [release, publish-pypi, publish-images]
+    # always(): a skipped need (publish-pypi, on an images_tag run) would
+    # otherwise skip this job too. publish-images actually publishing the
+    # images is the signal the release is really usable; publish-pypi only
+    # has to not have FAILED (it is skipped on an images_tag run, by design).
+    if: >-
+      always() && needs.release.outputs.released == 'true' &&
+      needs.publish-images.result == 'success' &&
+      (needs.publish-pypi.result == 'success' || needs.publish-pypi.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+      - name: Publish the GitHub Release
+        env:
+          TAG: ${{ needs.release.outputs.tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Rerun-safe: a retried or re-dispatched run must never overwrite
+          # a release page that already exists (a maintainer may have since
+          # hand-edited it).
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "::notice::release $TAG already has a GitHub Release page; leaving it as published"
+            exit 0
+          fi
+          notes_file=".github/release-notes/$TAG.md"
+          # An images_tag run rebuilds an OLDER tag; that tag's own tree may
+          # predate its notes file, which can land later on the ref this run
+          # was dispatched from. Prefer that dispatch commit's copy over the
+          # tagged tree's (checked out above) when both exist.
+          git fetch --depth 1 origin "$GITHUB_SHA"
+          if git show "FETCH_HEAD:$notes_file" > /tmp/release-notes.md 2>/dev/null; then
+            gh release create "$TAG" --verify-tag --title "$TAG" --notes-file /tmp/release-notes.md
+          elif [ -f "$notes_file" ]; then
+            gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$notes_file"
+          else
+            gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes
+          fi
