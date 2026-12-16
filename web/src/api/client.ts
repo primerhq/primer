@@ -190,10 +190,9 @@ export function readRefusal(err: unknown, fallback?: string): Refusal {
     Array.isArray(ext.errors) && ext.errors.length > 0
       ? (ext.errors as Array<{ loc?: unknown[]; msg?: string }>)
       : null;
+  const firstEntry = rawErrors?.[0];
   const first =
-    rawErrors && rawErrors[0] && typeof rawErrors[0] === "object"
-      ? rawErrors[0]
-      : null;
+    firstEntry && typeof firstEntry === "object" ? firstEntry : null;
   const text = typeof apiErr?.detail === "string" ? apiErr.detail.trim() : "";
 
   let code: string | null = pickCode(ext);

@@ -1,186 +1,133 @@
-import { useEffect, useState } from "react";
-import { Button } from "@/components/ui/Button";
-import { Dialog } from "@/components/ui/Dialog";
-import { Tab, TabPanel, Tabs, TabsList } from "@/components/ui/Tabs";
-import { ToastHost, useToastStore } from "@/components/ui/Toast";
-import { fetchConsoleConfig, type ConsoleConfig } from "@/api/client";
-import { connectEventStream, useEventStreamStore } from "@/api/event-stream";
-import { queryClient } from "@/api/query-client";
+import { lazy, Suspense } from "react";
+import {
+  BrowserRouter,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+} from "react-router-dom";
+import { Skeleton, ToastHost } from "@/components/ui";
+import { AuthGate } from "@/features/auth/AuthGate";
+import { useAuth } from "@/features/auth/useAuth";
+import { ActivityBar } from "@/features/shell/ActivityBar";
+import { Topbar } from "@/features/shell/Topbar";
+import { useGlobalShortcuts } from "@/features/shell/useGlobalShortcuts";
 
-type ThemeChoice = "light" | "dark" | "system";
+// Interaction-gated surfaces load on demand: the first paint carries the
+// shell only, and the dialogs, palette and placeholder areas arrive when
+// something asks for them. The studio's three-column layout loads on
+// demand too: its skeleton covers the chunk fetch.
+const StudioLayout = lazy(() =>
+  import("@/features/studio/StudioLayout").then((m) => ({
+    default: m.StudioLayout,
+  })),
+);
+const PlatformPlaceholderShell = lazy(() =>
+  import("@/features/shell/PlatformPlaceholderShell").then((m) => ({
+    default: m.PlatformPlaceholderShell,
+  })),
+);
+const SystemPlaceholderShell = lazy(() =>
+  import("@/features/shell/SystemPlaceholderShell").then((m) => ({
+    default: m.SystemPlaceholderShell,
+  })),
+);
+const CreateSessionDialog = lazy(() =>
+  import("@/features/studio/CreateSessionDialog").then((m) => ({
+    default: m.CreateSessionDialog,
+  })),
+);
+const CreateWorkspaceDialog = lazy(() =>
+  import("@/features/studio/CreateWorkspaceDialog").then((m) => ({
+    default: m.CreateWorkspaceDialog,
+  })),
+);
+const CommandPalette = lazy(() =>
+  import("@/features/palette/CommandPalette").then((m) => ({
+    default: m.CommandPalette,
+  })),
+);
 
-function readStoredTheme(): ThemeChoice {
-  try {
-    const raw = window.localStorage.getItem("primer.tweaks");
-    const theme = raw ? (JSON.parse(raw) as { theme?: string }).theme : null;
-    return theme === "light" || theme === "dark" ? theme : "system";
-  } catch {
-    return "system";
-  }
-}
-
-function applyTheme(choice: ThemeChoice): void {
-  const resolved =
-    choice === "system"
-      ? window.matchMedia("(prefers-color-scheme: light)").matches
-        ? "light"
-        : "dark"
-      : choice;
-  document.documentElement.setAttribute("data-theme", resolved);
-  window.localStorage.setItem(
-    "primer.tweaks",
-    JSON.stringify({ theme: choice }),
+// The calm placeholder behind the studio layout chunk.
+function StudioFallback() {
+  return (
+    <section
+      aria-label="Loading studio"
+      className="flex min-h-0 flex-1 flex-col gap-3 p-6"
+    >
+      <Skeleton className="h-6 w-64" />
+      <Skeleton className="h-4 w-96" />
+      <Skeleton className="h-24 w-full" />
+    </section>
   );
 }
 
-// Milestone 0B boot smoke page: theme toggle, SSE status, server config and
-// a tiny interactive preview of the core primitives.
-export function App() {
-  const [theme, setTheme] = useState<ThemeChoice>(readStoredTheme);
-  const [config, setConfig] = useState<ConsoleConfig | null>(null);
-  const [configError, setConfigError] = useState<string | null>(null);
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [tab, setTab] = useState("one");
-  const streamStatus = useEventStreamStore((s) => s.status);
-  const lastEventId = useEventStreamStore((s) => s.lastEventId);
-  const pushToast = useToastStore((s) => s.push);
-
-  useEffect(() => {
-    const disconnect = connectEventStream(queryClient);
-    return disconnect;
-  }, []);
-
-  useEffect(() => {
-    let alive = true;
-    fetchConsoleConfig()
-      .then((c) => {
-        if (alive) setConfig(c);
-      })
-      .catch((e: unknown) => {
-        if (alive) {
-          setConfigError(e instanceof Error ? e.message : String(e));
-        }
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
+// The authenticated chrome: activity rail, topbar, and the routed area.
+// Global shortcuts are registered here once, with the studio flag gating
+// the studio-only bindings.
+function ConsoleShell() {
+  const { isAdmin } = useAuth();
+  const location = useLocation();
+  const studio = location.pathname.startsWith("/studio");
+  useGlobalShortcuts(studio);
 
   return (
-    <main className="mx-auto flex max-w-3xl flex-col gap-6 p-6">
-      <header className="flex items-center justify-between gap-4">
-        <h1 className="text-[18px] font-semibold">
-          Primer Console Next (0B smoke)
-        </h1>
-        <fieldset className="m-0 flex gap-1 border-0 p-0" aria-label="Theme">
-          {(["light", "dark", "system"] as const).map((choice) => (
-            <Button
-              key={choice}
-              size="sm"
-              variant={theme === choice ? "primary" : "secondary"}
-              onClick={() => {
-                setTheme(choice);
-                applyTheme(choice);
-              }}
-            >
-              {choice === "system"
-                ? "System"
-                : choice === "light"
-                  ? "Light"
-                  : "Dark"}
-            </Button>
-          ))}
-        </fieldset>
-      </header>
-
-      <section className="flex flex-col gap-2" aria-label="Stream status">
-        <h2 className="text-[15px] font-medium">SSE event stream</h2>
-        <p className="text-[13px] text-text-secondary">
-          Status:{" "}
-          <span
-            className={
-              streamStatus === "live"
-                ? "text-success"
-                : streamStatus === "offline"
-                  ? "text-danger"
-                  : "text-warn"
+    <div className="flex h-dvh overflow-hidden bg-bg text-text">
+      <ActivityBar isAdmin={isAdmin} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Topbar studio={studio} />
+        <Routes>
+          <Route
+            path="/studio/*"
+            element={
+              <Suspense fallback={<StudioFallback />}>
+                <StudioLayout />
+              </Suspense>
             }
-          >
-            {streamStatus}
-          </span>
-          {" (last event id: "}
-          <span className="tabular">{lastEventId ?? "-"}</span>
-          {")"}
-        </p>
-      </section>
-
-      <section className="flex flex-col gap-2" aria-label="Server config">
-        <h2 className="text-[15px] font-medium">Server config</h2>
-        {config ? (
-          <p className="font-mono text-[13px] text-text-secondary">
-            version {config.version} / docs {config.docs_url}
-          </p>
-        ) : configError ? (
-          <p className="text-[13px] text-warn">
-            config.json unavailable: {configError}
-          </p>
-        ) : (
-          <p className="text-[13px] text-text-muted">loading...</p>
-        )}
-      </section>
-
-      <section className="flex flex-col gap-3" aria-label="Primitives preview">
-        <h2 className="text-[15px] font-medium">Primitives</h2>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="primary"
-            onClick={() =>
-              pushToast({ tone: "success", message: "Toast sent" })
+          />
+          <Route
+            path="/platform/*"
+            element={
+              <Suspense fallback={null}>
+                <PlatformPlaceholderShell />
+              </Suspense>
             }
-          >
-            Primary
-          </Button>
-          <Button variant="secondary" onClick={() => setDialogOpen(true)}>
-            Open dialog
-          </Button>
-          <Button
-            variant="ghost"
-            onClick={() =>
-              pushToast({
-                tone: "error",
-                message: "Something failed",
-                requestId: "req-demo-0001",
-              })
+          />
+          <Route
+            path="/system/*"
+            element={
+              <Suspense fallback={null}>
+                <SystemPlaceholderShell />
+              </Suspense>
             }
-          >
-            Error toast
-          </Button>
-          <Button variant="danger" busy>
-            Busy
-          </Button>
-        </div>
-        <Tabs value={tab} onValueChange={setTab}>
-          <TabsList>
-            <Tab value="one">One</Tab>
-            <Tab value="two">Two</Tab>
-          </TabsList>
-          <TabPanel value="one">Panel one.</TabPanel>
-          <TabPanel value="two">Panel two.</TabPanel>
-        </Tabs>
-      </section>
+          />
+        </Routes>
+      </div>
+    </div>
+  );
+}
 
-      <Dialog
-        open={dialogOpen}
-        onOpenChange={setDialogOpen}
-        title="Smoke dialog"
-        description="Escape or the X closes this; focus returns to the trigger."
-      >
-        <p className="text-[13px] text-text-secondary">
-          If you can read this, the Radix dialog wiring works.
-        </p>
-      </Dialog>
-
+// The SPA router. basename matches the server's /console-next mount; the
+// gate wraps the routes so the auth screen replaces the whole app, and
+// the dialogs, palette and toast host live once, outside the routes.
+export function App() {
+  return (
+    <BrowserRouter basename="/console-next">
+      <AuthGate>
+        <Routes>
+          <Route path="/" element={<Navigate to="/studio" replace />} />
+          <Route path="/studio/*" element={<ConsoleShell />} />
+          <Route path="/platform/*" element={<ConsoleShell />} />
+          <Route path="/system/*" element={<ConsoleShell />} />
+          <Route path="*" element={<Navigate to="/studio" replace />} />
+        </Routes>
+      </AuthGate>
+      <Suspense fallback={null}>
+        <CreateSessionDialog />
+        <CreateWorkspaceDialog />
+        <CommandPalette />
+      </Suspense>
       <ToastHost />
-    </main>
+    </BrowserRouter>
   );
 }

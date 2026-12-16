@@ -17,6 +17,9 @@ export {
   type ContextMenuProps,
 } from "./ContextMenu";
 export { Select, type SelectProps, type SelectOption } from "./Select";
+export { Checkbox, type CheckboxProps } from "./Checkbox";
+export { Switch, type SwitchProps } from "./Switch";
+export { Kbd } from "./Kbd";
 export { Tooltip, TooltipProvider } from "./Tooltip";
 export { Tabs, TabsList, Tab, TabPanel, type TabsProps } from "./Tabs";
 export { Badge, type BadgeTone } from "./Badge";

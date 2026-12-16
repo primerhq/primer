@@ -59,6 +59,16 @@ const FORWARD = [
 
 // Invert numerically (Gauss-Jordan) so the test never drifts from a
 // hardcoded inverse.
+function rowAt(matrix: number[][], i: number): number[] {
+  const row = matrix[i];
+  if (!row) throw new Error(`matrix row ${i} missing`);
+  return row;
+}
+
+function cellAt(matrix: number[][], r: number, c: number): number {
+  return rowAt(matrix, r)[c] ?? 0;
+}
+
 function invert3(matrix: number[][]): number[][] {
   const a = matrix.map((row, i) => [
     ...row,
@@ -67,15 +77,26 @@ function invert3(matrix: number[][]): number[][] {
   for (let i = 0; i < 3; i++) {
     let pivot = i;
     for (let r = i + 1; r < 3; r++) {
-      if (Math.abs(a[r]![i]!) > Math.abs(a[pivot]![i]!)) pivot = r;
+      if (Math.abs(cellAt(a, r, i)) > Math.abs(cellAt(a, pivot, i))) pivot = r;
     }
-    [a[i], a[pivot]] = [a[pivot]!, a[i]!];
-    const pv = a[i]![i]!;
-    for (let j = 0; j < 6; j++) a[i]![j] = a[i]![j]! / pv;
+    const rowI = rowAt(a, i);
+    const rowP = rowAt(a, pivot);
+    if (rowI !== rowP) {
+      const held = [...rowI];
+      for (let j = 0; j < 6; j++) {
+        rowI[j] = rowP[j] ?? 0;
+        rowP[j] = held[j] ?? 0;
+      }
+    }
+    const pv = cellAt(a, i, i);
+    const pivotRow = rowAt(a, i);
+    for (let j = 0; j < 6; j++) pivotRow[j] = (pivotRow[j] ?? 0) / pv;
     for (let r = 0; r < 3; r++) {
       if (r === i) continue;
-      const f = a[r]![i]!;
-      for (let j = 0; j < 6; j++) a[r]![j] = a[r]![j]! - f * a[i]![j]!;
+      const rowR = rowAt(a, r);
+      const f = rowR[i] ?? 0;
+      const base = rowAt(a, i);
+      for (let j = 0; j < 6; j++) rowR[j] = (rowR[j] ?? 0) - f * (base[j] ?? 0);
     }
   }
   return a.map((row) => row.slice(3));
@@ -90,23 +111,33 @@ function relativeLuminance({ l, c, h }: Oklch): number {
   const l1 = l + 0.3963377774 * a + 0.2158037573 * b;
   const m1 = l - 0.1055613458 * a - 0.0638541728 * b;
   const s1 = l - 0.0894841775 * a - 1.291485548 * b;
-  const lms = [l1 ** 3, m1 ** 3, s1 ** 3];
-  const rgb = INVERSE.map(
-    (row) => row[0]! * lms[0]! + row[1]! * lms[1]! + row[2]! * lms[2]!,
-  );
-  const clamped = rgb.map((v) => Math.min(1, Math.max(0, v)));
-  return 0.2126 * clamped[0]! + 0.7152 * clamped[1]! + 0.0722 * clamped[2]!;
+  const [lms0 = 0, lms1 = 0, lms2 = 0] = [l1 ** 3, m1 ** 3, s1 ** 3];
+  const rgb = INVERSE.map((row) => {
+    const [r0 = 0, r1 = 0, r2 = 0] = row;
+    return r0 * lms0 + r1 * lms1 + r2 * lms2;
+  });
+  const [c0 = 0, c1 = 0, c2 = 0] = rgb.map((v) => Math.min(1, Math.max(0, v)));
+  return 0.2126 * c0 + 0.7152 * c1 + 0.0722 * c2;
 }
 
 function contrastRatio(fg: Oklch, bg: Oklch): number {
   const a = relativeLuminance(fg);
   const b = relativeLuminance(bg);
-  const [hi, lo] = a >= b ? [a, b] : [b, a];
-  return (hi! + 0.05) / (lo! + 0.05);
+  const hi = Math.max(a, b);
+  const lo = Math.min(a, b);
+  return (hi + 0.05) / (lo + 0.05);
 }
 
 const dark = parseTokens(blockBody(':root,\n:root[data-theme="dark"]'));
 const light = parseTokens(blockBody(':root[data-theme="light"]'));
+
+// A token read that fails loudly when the CSS drops one: no assertion,
+// no silent undefined flowing into the math.
+function requireToken(tokens: Record<string, Oklch>, name: string): Oklch {
+  const token = tokens[name];
+  if (token == null) throw new Error(`token --${name} is missing`);
+  return token;
+}
 
 const TEXT_TOKENS = [
   "text",
@@ -125,31 +156,39 @@ describe.each([
   ["light", light],
 ] as const)("tokens (%s theme)", (_name, tokens) => {
   test.each(TEXT_TOKENS)("--%s clears 4.5:1 on bg, bg-1, bg-2", (token) => {
-    const fg = tokens[token];
-    expect(fg).toBeDefined();
+    const fg = requireToken(tokens, token);
     for (const bgName of ["bg", "bg-1", "bg-2"]) {
-      const bg = tokens[bgName];
-      expect(bg).toBeDefined();
-      expect(contrastRatio(fg!, bg!)).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(fg, requireToken(tokens, bgName)),
+      ).toBeGreaterThanOrEqual(4.5);
     }
   });
 
   test("--accent-fg on --accent clears 4.5:1", () => {
     expect(
-      contrastRatio(tokens["accent-fg"]!, tokens["accent"]!),
+      contrastRatio(
+        requireToken(tokens, "accent-fg"),
+        requireToken(tokens, "accent"),
+      ),
     ).toBeGreaterThanOrEqual(4.5);
   });
 
   test("--attention-fg on --attention clears 4.5:1", () => {
     expect(
-      contrastRatio(tokens["attention-fg"]!, tokens["attention"]!),
+      contrastRatio(
+        requireToken(tokens, "attention-fg"),
+        requireToken(tokens, "attention"),
+      ),
     ).toBeGreaterThanOrEqual(4.5);
   });
 
   test("--border-control clears 3.0:1 on bg and bg-1", () => {
     for (const bgName of ["bg", "bg-1"]) {
       expect(
-        contrastRatio(tokens["border-control"]!, tokens[bgName]!),
+        contrastRatio(
+          requireToken(tokens, "border-control"),
+          requireToken(tokens, bgName),
+        ),
       ).toBeGreaterThanOrEqual(3.0);
     }
   });
