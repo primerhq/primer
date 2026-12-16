@@ -45,13 +45,13 @@ HTTP_METHODS = frozenset({"delete", "get", "head", "options", "patch", "post", "
 # Task 1), plus PATCH /v1/workspaces/{workspace_id} becoming curated onto
 # the new workspaces__update_workspace tool (workspaces-as-pets design,
 # Task 1): one fewer generated, one more curated.
-EXPECTED_OPERATION_COUNT = 396
-EXPECTED_PATH_COUNT = 269
-EXPECTED_TOOL_COUNT = 477
+EXPECTED_OPERATION_COUNT = 397
+EXPECTED_PATH_COUNT = 270
+EXPECTED_TOOL_COUNT = 478
 #: The reviewed state split of the 394 operations, and the curated operations whose two tools are aggregated under one
 #: review (the "pairs" of the curated annotation). Pinned here, the single place the tests read them from;
 #: validate_manifest checks the manifest against them.
-EXPECTED_STATE_COUNTS = {"generated": 239, "curated": 138, "skip": 19}
+EXPECTED_STATE_COUNTS = {"generated": 240, "curated": 138, "skip": 19}
 EXPECTED_CURATION_PAIR_COUNT = 9
 REVIEWED_SURFACE_REVISION = "agent-memory-removed-v1"
 MANIFEST_SCHEMA_VERSION = 1

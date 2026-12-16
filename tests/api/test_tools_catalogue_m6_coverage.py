@@ -61,8 +61,10 @@ async def test_admin_fields_match_projection_and_all_nine_curated_pairs(client, 
     # policy routes (two generated egress route tools), 240 after the waits
     # routes (two generated waits route tools; non-blocking waits, Task 5),
     # 239 after PATCH /v1/workspaces/{workspace_id} became curated onto
-    # workspaces__update_workspace (workspaces-as-pets design, Task 1).
-    assert len(generated) == 239
+    # workspaces__update_workspace (workspaces-as-pets design, Task 1), 240
+    # after the workspace template re-point route (A1: one generated route
+    # tool).
+    assert len(generated) == 240
     for row in generated:
         assert items[row.tool_ids[0]]["operation"] == {
             "operation_id": row.operation_id, "method": row.method, "path": row.path,
@@ -131,8 +133,10 @@ async def test_reviewed_skips_counts_and_shipped_approval(client, user):
     # (240 generated, 19 skips) after the waits routes (non-blocking waits,
     # Task 5), 396/138 (239 generated, 19 skips) after PATCH
     # /v1/workspaces/{workspace_id} became curated onto
-    # workspaces__update_workspace (workspaces-as-pets design, Task 1).
-    assert body["coverage_counts"] == {"operations": 396, "generated": 239, "curated": 138, "skip": 19}
+    # workspaces__update_workspace (workspaces-as-pets design, Task 1),
+    # 397/138 (240 generated, 19 skips) after the workspace template re-point
+    # route (A1: one generated route tool).
+    assert body["coverage_counts"] == {"operations": 397, "generated": 240, "curated": 138, "skip": 19}
     items = {i["id"]: i for i in body["items"]}
     assert items["internal_collections__put_config"]["default_approval"] == "required"
     assert items["internal_collections__get_config"]["default_approval"] is None
@@ -237,8 +241,9 @@ async def test_full_lifespan_catalogue_covers_the_reviewed_tool_inventory(tmp_pa
     # thread read (session audit view, Task 1), 473 after the egress policy
     # routes (two generated egress route tools and two curated system tools),
     # 477 after the waits routes (two generated waits route tools and two
-    # curated system tools; non-blocking waits, Task 5).
-    assert len(reviewed) == 477
+    # curated system tools; non-blocking waits, Task 5), 478 after the
+    # workspace template re-point route (A1: one generated route tool).
+    assert len(reviewed) == 478
     async with app.router.lifespan_context(app):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
             body = await _catalogue(client)

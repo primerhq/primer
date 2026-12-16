@@ -37,9 +37,9 @@ console-only skips, the built-in catalogue gains the fourteen diagnostics
 tools and loses the five generated self_repair route tools. From the live
 production projection and the reviewed manifest:
 
-* 396 operation identities (operationId, method, path)
-* 477 scoped tool ids (exact set, from the reviewed tool catalogue)
-* 239 generated declared ids
+* 397 operation identities (operationId, method, path)
+* 478 scoped tool ids (exact set, from the reviewed tool catalogue)
+* 240 generated declared ids
 * the 138 curated pairs (operation -> canonically sorted ids)
 * the 19 skips (method, path, skip_code), cross-checked against the manifest's
   reviewed skip digest
@@ -364,6 +364,15 @@ IDENTITIES_396_KEPT_WORKSPACES_SHA256 = "1cc03d9c5d738a2c57428ce6fede56245aae457
 TOOLS_477_KEPT_WORKSPACES_SHA256 = "c0b97280ba6e915522b7f42855c32d8d19eee64bebad6e9405a8da2e72fb13d6"
 GENERATED_239_KEPT_WORKSPACES_SHA256 = "24a32b00502799f4265201eddfa0c75d5cf6d9751da2c171b89422c33aaad85d"
 CURATED_PAIRS_138_KEPT_WORKSPACES_SHA256 = "75fdc7ab3df7e6c57f57f4604f5b948c0d8c4d0dee29b9e28e0e658c0401a8d0"
+# The workspace template re-point route (PUT /v1/workspaces/{workspace_id}/template,
+# admin-only; A1 default workspace updatable by admin): one operation, one
+# path, one generated route tool. The stamp before it is the
+# kept-workspaces stamp; removing the re-point operation/tool reproduces it.
+REPOINT_OP = ("set_workspace_template_v1_workspaces__workspace_id__template_put", "PUT", "/v1/workspaces/{workspace_id}/template")
+REPOINT_TOOL = "workspaces_api__set_workspace_template"
+IDENTITIES_397_REPOINT_SHA256 = "0a785716378cf9ec26c04f9d5427ca2ae4b78c8bb4313af6d23614a1e784a130"
+TOOLS_478_REPOINT_SHA256 = "d01405dcbcbc2636b0a12384c4e1ada09c83fd8643e58081f181127ec9da2078"
+GENERATED_240_REPOINT_SHA256 = "3b715b8302dc80f0962db5d08dcaecc286ae01afa52f1d37a6cfe4b867bea9e4"
 # The kept-workspaces delta touches no skip, so the stamp shares the waits
 # stamp's skip digest. The stamp before this one (the egress allowlist
 # surface plus the session's waits surface): two waits operations, two
@@ -484,11 +493,15 @@ def test_operation_identity_is_frozen(projection) -> None:
     assert len(rows) == inventory.EXPECTED_OPERATION_COUNT
     assert len({(row.operation_id, row.method, row.path) for row in rows}) == inventory.EXPECTED_OPERATION_COUNT
     identities = [[row.operation_id, row.method, row.path] for row in rows]
-    assert _digest(identities) == IDENTITIES_396_KEPT_WORKSPACES_SHA256
+    assert _digest(identities) == IDENTITIES_397_REPOINT_SHA256
+    # Removing the re-point delta reproduces the kept-workspaces stamp.
+    pre_repoint = [item for item in identities if tuple(item) != REPOINT_OP]
+    assert len(pre_repoint) == 396
+    assert _digest(pre_repoint) == IDENTITIES_396_KEPT_WORKSPACES_SHA256
     assert UPDATE_WORKSPACE_OP in {tuple(item) for item in identities}
     assert RENAME_WORKSPACE_OP not in {tuple(item) for item in identities}
     # Reversing the kept-workspaces rename reproduces the waits stamp.
-    pre_kept = [item for item in identities if tuple(item) != UPDATE_WORKSPACE_OP] + [list(RENAME_WORKSPACE_OP)]
+    pre_kept = [item for item in pre_repoint if tuple(item) != UPDATE_WORKSPACE_OP] + [list(RENAME_WORKSPACE_OP)]
     assert len(pre_kept) == 396
     assert _digest(pre_kept) == IDENTITIES_396_WAITS_SHA256
     # Removing the waits delta reproduces the egress stamp.
@@ -532,7 +545,11 @@ def test_the_stable_tool_id_set_is_frozen(manifest, live_catalogue) -> None:
     ids = [tool.scoped_id for tool in live_catalogue]
     assert len(ids) == len(set(ids)) == inventory.EXPECTED_TOOL_COUNT
     assert all(item.count("__") == 1 for item in ids)
-    assert _digest(ids) == TOOLS_477_KEPT_WORKSPACES_SHA256
+    assert _digest(ids) == TOOLS_478_REPOINT_SHA256
+    # Removing the re-point tool reproduces the kept-workspaces catalogue.
+    pre_repoint = sorted(set(ids) - {REPOINT_TOOL})
+    assert len(pre_repoint) == 477
+    assert _digest(pre_repoint) == TOOLS_477_KEPT_WORKSPACES_SHA256
     assert SECRETS_TOOLS <= set(ids)
     assert DIAGNOSTICS_TOOL_IDS <= set(ids)
     assert {PARKED_TOOL, MODEL_SETTINGS_TOOL, SEARCH_TOOL} <= set(ids)
@@ -544,7 +561,7 @@ def test_the_stable_tool_id_set_is_frozen(manifest, live_catalogue) -> None:
     assert RENAME_WORKSPACE_TOOL not in set(ids)
     # Swapping the curated update_workspace tool back for the generated
     # rename_workspace tool reproduces the waits catalogue.
-    pre_kept = sorted((set(ids) - {UPDATE_WORKSPACE_TOOL}) | {RENAME_WORKSPACE_TOOL})
+    pre_kept = sorted((set(pre_repoint) - {UPDATE_WORKSPACE_TOOL}) | {RENAME_WORKSPACE_TOOL})
     assert len(pre_kept) == 477
     assert _digest(pre_kept) == TOOLS_477_WAITS_SHA256
     # Removing the waits delta reproduces the egress catalogue.
@@ -594,10 +611,14 @@ def test_the_generated_declared_ids_are_frozen(projection, built_app) -> None:
     assert EGRESS_GENERATED_IDS <= set(ids)
     assert WAITS_GENERATED_IDS <= set(ids)
     assert RENAME_WORKSPACE_TOOL not in set(ids)
-    assert _digest(ids) == GENERATED_239_KEPT_WORKSPACES_SHA256
+    assert _digest(ids) == GENERATED_240_REPOINT_SHA256
+    # Removing the re-point tool reproduces the kept-workspaces generated set.
+    pre_repoint = sorted(set(ids) - {REPOINT_TOOL})
+    assert len(pre_repoint) == 239
+    assert _digest(pre_repoint) == GENERATED_239_KEPT_WORKSPACES_SHA256
     # Re-adding the rename_workspace tool the kept-workspaces delta curated
     # away reproduces the waits stamp's generated set.
-    pre_kept = sorted(set(ids) | {RENAME_WORKSPACE_TOOL})
+    pre_kept = sorted(set(pre_repoint) | {RENAME_WORKSPACE_TOOL})
     assert len(pre_kept) == 240
     assert _digest(pre_kept) == GENERATED_240_WAITS_SHA256
     # Removing the waits delta reproduces the egress stamp's generated set.
@@ -738,11 +759,11 @@ def test_the_manifest_baseline_is_frozen(manifest) -> None:
 
 
 def test_every_tool_has_exactly_one_reference_path(live_catalogue) -> None:
-    """Reference-path freeze: unique reference/tools/<toolset>/<tool> for all 477."""
+    """Reference-path freeze: unique reference/tools/<toolset>/<tool> for all 478."""
     paths = []
     for tool in live_catalogue:
         path = reference_path(tool.toolset_id, tool.bare_id)
         assert re.fullmatch(r"reference/tools/[^/]+/[^/]+", path)
         assert tool.scoped_id == f"{tool.toolset_id}__{tool.bare_id}"
         paths.append(path)
-    assert len(set(paths)) == 477
+    assert len(set(paths)) == 478
