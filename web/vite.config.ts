@@ -39,9 +39,9 @@ export default defineConfig({
           ) {
             return "vendor-query";
           }
-          if (id.includes("node_modules/@radix-ui/")) {
-            return "vendor-radix";
-          }
+          // Radix packages split naturally per importer: the shell's
+          // primitives stay initial, while dialog/select/checkbox code
+          // used only by lazy screens rides those screens' chunks.
         },
       },
     },

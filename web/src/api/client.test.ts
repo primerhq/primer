@@ -148,7 +148,9 @@ describe("apiFetch", () => {
     vi.stubGlobal("fetch", fetchMock);
     await apiFetch("GET", "workspaces");
     expect(fetchMock).toHaveBeenCalled();
-    const [url] = fetchMock.mock.calls[0]!;
+    const firstCall = fetchMock.mock.calls[0];
+    expect(firstCall).toBeDefined();
+    const [url] = firstCall ?? [];
     expect(url).toBe("/v1/workspaces");
   });
 
