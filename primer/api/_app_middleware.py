@@ -21,30 +21,39 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.responses import Response
 
 from primer.api._jsx_bundle import build_jsx_bundle
 from primer.api.config import AppConfig
+from primer.api.version import APP_VERSION
 
 
 logger = logging.getLogger(__name__)
 
 
 class _GZipExceptMcp(GZipMiddleware):
-    """Bypass gzip for paths under ``/v1/mcp``.
+    """Bypass gzip for the MCP and event-stream paths.
 
     The global :class:`GZipMiddleware` buffers + compresses response
     bodies, which breaks the chunked SSE stream the MCP
     StreamableHTTP transport relies on (no flush boundaries; the
     client never sees an event until the body completes). Other
     endpoints continue to benefit from compression unchanged.
+
+    ``/v1/events/stream`` is the console's SSE invalidation tail; it is
+    skipped here by path as well (Starlette also excludes the
+    ``text/event-stream`` content type, so this is belt-and-braces):
+    an SSE frame must reach the client the instant it is generated.
     """
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and scope.get("path", "").startswith("/v1/mcp"):
-            await self.app(scope, receive, send)
-            return
+        if scope["type"] == "http":
+            path = scope.get("path", "")
+            if path.startswith("/v1/mcp") or path.startswith("/v1/events/stream"):
+                await self.app(scope, receive, send)
+                return
         await super().__call__(scope, receive, send)
 
 
@@ -182,6 +191,35 @@ _CONSOLE_CSP = (
 )
 
 
+# CSP header for the /console-next/* static mount (the Vite-built SPA).
+#
+# This is the STRICT policy: script-src carries neither 'unsafe-eval' nor
+# 'unsafe-inline', so the SPA gets full XSS containment for its scripts. The
+# legacy /console policy above keeps its two keywords (a vendored inline theme
+# bootstrap and html2canvas's new Function); the console-next bundle needs
+# neither, so it drops them. The remaining allowances are all non-script:
+#   * style-src 'unsafe-inline': Vite injects runtime style tags; styles are
+#     not a script-execution vector.
+#   * connect-src 'self' ws: wss:: the terminal/voice WebSocket endpoints.
+#   * img-src / media-src data: blob:: image previews and voice recording.
+#   * worker-src 'self' blob:: Web Worker syntax highlighting.
+#   * frame-src / frame-ancestors 'self': same-origin embedding only.
+_CONSOLE_NEXT_CSP = (
+    "default-src 'none'; "
+    "script-src 'self'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "font-src 'self'; "
+    "img-src 'self' data: blob:; "
+    "media-src 'self' blob:; "
+    "connect-src 'self' ws: wss:; "
+    "frame-src 'self'; "
+    "frame-ancestors 'self'; "
+    "worker-src 'self' blob:; "
+    "base-uri 'none'; "
+    "form-action 'self'"
+)
+
+
 def _install_console_csp(app: FastAPI) -> None:
     """Apply a strict CSP only to ``/console/*`` responses.
 
@@ -193,7 +231,16 @@ def _install_console_csp(app: FastAPI) -> None:
     @app.middleware("http")
     async def _console_csp(request, call_next):
         response = await _next_unless_the_client_left(request, call_next)
-        if request.url.path.startswith("/console"):
+        path = request.url.path
+        # /console-next must be tested FIRST: a bare startswith("/console")
+        # also matches "/console-next", which would hand the legacy policy
+        # (with its 'unsafe-eval'/'unsafe-inline') to the strict SPA.
+        if path == "/console-next" or path.startswith("/console-next/"):
+            # Direct assignment, not setdefault -- the policy is strict
+            # by intent; no downstream handler should be loosening it.
+            response.headers["Content-Security-Policy"] = _CONSOLE_NEXT_CSP
+            response.headers["X-Frame-Options"] = "SAMEORIGIN"
+        elif path.startswith("/console"):
             # Direct assignment, not setdefault — the policy is strict
             # by intent; no downstream handler should be loosening it.
             response.headers["Content-Security-Policy"] = _CONSOLE_CSP
@@ -396,4 +443,121 @@ def _mount_console(app: FastAPI) -> None:
         logger.info(
             "ui/ directory not found at %s; /console mount skipped",
             _UI_DIR,
+        )
+
+
+# Directory containing the console-next SPA build. Resolved at mount time
+# (not import time) because the Vite build may not exist yet in a dev tree.
+def _resolve_ui_next_dir() -> Path:
+    """Locate the console-next SPA build output.
+
+    Installed layout: the Vite build is force-included into the wheel at
+    ``primer/_ui_next`` (one dir above the ``primer/api`` package). Dev
+    layout: the ``web/dist`` build sits at the repo root (three dirs above
+    the package). Prefer the packaged copy so a ``pip install primer`` serves
+    the SPA. The base path is read from the ``primer.api.app`` module's
+    ``__file__`` when available, mirroring :func:`_resolve_ui_dir`.
+    """
+    app_mod = sys.modules.get("primer.api.app")
+    base_file = getattr(app_mod, "__file__", None) if app_mod else None
+    here = Path(base_file if base_file else __file__).resolve()
+    packaged = here.parent.parent / "_ui_next"
+    if packaged.is_dir():
+        return packaged
+    return here.parent.parent.parent / "web" / "dist"
+
+
+# File extensions that mark a /console-next path as a static asset rather than
+# an SPA history route. A missing path with one of these extensions (or under
+# ``assets/``) is a real 404; any other missing path is a client-side route
+# and falls back to index.html.
+_CONSOLE_NEXT_ASSET_EXTS = frozenset({".js", ".css", ".png", ".svg", ".woff2", ".map", ".json", ".ico"})
+
+
+def _console_next_looks_like_asset(path: str) -> bool:
+    """Whether a /console-next path names a static asset (vs an SPA route)."""
+    if path.startswith("assets/") or path.startswith("assets" + os.sep):
+        return True
+    _, ext = os.path.splitext(path)
+    return ext.lower() in _CONSOLE_NEXT_ASSET_EXTS
+
+
+class _ConsoleNextStaticFiles(StaticFiles):
+    """StaticFiles for the console-next SPA: immutable hashed assets, a
+    no-cache ``index.html``, a short cache for other root files, and SPA
+    history fallback so client-side routes survive a page reload.
+
+    Caching strategy:
+
+    * ``assets/*`` (Vite content-hashed files) → ``public, max-age=1y,
+      immutable``: the filename changes whenever the bytes do.
+    * ``index.html`` / the bare prefix → ``no-cache`` so a deploy is picked
+      up on the next navigation.
+    * other root files (``theme-init.js``, favicons, fonts) →
+      ``public, max-age=3600, must-revalidate``.
+
+    A request for a path that is not a file AND does not look like a static
+    asset is an SPA history route (e.g. ``/console-next/platform/agents/x``):
+    it is answered with ``index.html`` (``no-cache``) so the client-side
+    router renders it. A missing path that DOES look like a static asset
+    (``assets/missing.js``) is a real 404. Note: ``StaticFiles.get_response``
+    RAISES ``HTTPException(404)`` for a miss rather than returning one, so the
+    fallback hangs off the exception, not a status check.
+    """
+
+    async def get_response(self, path: str, scope):  # type: ignore[override]
+        try:
+            response = await super().get_response(path, scope)
+        except HTTPException as exc:
+            if exc.status_code != 404:
+                raise
+            if _console_next_looks_like_asset(path):
+                raise  # a genuinely missing static asset: real 404
+            index = await super().get_response("index.html", scope)
+            index.headers["Cache-Control"] = "no-cache"
+            return index
+        if response.status_code == 200:
+            # Starlette normalises a bare mount path to ``."``; cover both
+            # spellings plus the explicit ``index.html``.
+            if path in ("", ".", "index.html"):
+                response.headers["Cache-Control"] = "no-cache"
+            elif path.startswith("assets/") or path.startswith("assets" + os.sep):
+                response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            else:
+                response.headers["Cache-Control"] = "public, max-age=3600, must-revalidate"
+        return response
+
+
+def _mount_console_next(app: FastAPI, *, ui_next_dir: Path | None = None, docs_url: str = "") -> None:
+    """Expose the console-next server config and mount its SPA build.
+
+    ``GET /console-next/config.json`` returns the server-side flags (``docs_url``
+    and the running ``APP_VERSION``) as JSON with ``no-cache``; the Vite SPA
+    reads it instead of needing an inline script or a mutated JS bundle. It is
+    registered BEFORE the static mount so it wins the route match for that
+    exact path. The static mount itself is skipped (config.json still served)
+    when the build output is absent, so a dev tree without ``web/dist`` boots
+    cleanly.
+    """
+
+    @app.get("/console-next/config.json", include_in_schema=False)
+    async def _console_next_config() -> Response:
+        body = json.dumps({"docs_url": docs_url, "version": APP_VERSION})
+        return Response(
+            content=body,
+            media_type="application/json",
+            headers={"Cache-Control": "no-cache"},
+        )
+
+    target_dir = ui_next_dir if ui_next_dir is not None else _resolve_ui_next_dir()
+    if target_dir.is_dir() and (target_dir / "index.html").is_file():
+        app.mount(
+            "/console-next",
+            _ConsoleNextStaticFiles(directory=str(target_dir), html=True),
+            name="console-next",
+        )
+    else:
+        logger.info(
+            "console-next build not found at %s; /console-next static mount skipped",
+            target_dir,
         )
