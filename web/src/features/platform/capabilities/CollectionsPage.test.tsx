@@ -1,0 +1,150 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { CollectionsPage } from "./CollectionsPage";
+import { apiGet, apiPost, apiPut, apiDelete } from "@/api/client";
+
+vi.mock("@/api/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/client")>();
+  return {
+    ...actual,
+    apiGet: vi.fn(),
+    apiPost: vi.fn(),
+    apiPut: vi.fn(),
+    apiDelete: vi.fn(),
+  };
+});
+
+const mockedGet = vi.mocked(apiGet);
+const mockedPost = vi.mocked(apiPost);
+const mockedPut = vi.mocked(apiPut);
+const mockedDelete = vi.mocked(apiDelete);
+
+function renderAt(path: string) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/platform/collections/*" element={<CollectionsPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockedGet.mockImplementation(async (path: string) => {
+    if (path.includes("/documents?path=")) {
+      return { document: { title: "A" }, content: "# Hello" };
+    }
+    if (path.includes("/documents")) {
+      return {
+        documents: [{ path: "a.md", document_id: "d1", size: 10 }],
+        next_after_path: null,
+      };
+    }
+    if (path.endsWith("/search")) {
+      return { documents_total: 5, state: "disabled" };
+    }
+    if (/^\/collections\/[^/]+$/.test(path)) {
+      return { id: "col-1", description: "Docs", system: false };
+    }
+    if (path.startsWith("/collections")) {
+      return {
+        items: [{ id: "col-1", description: "Docs", system: false }],
+        total: 1,
+      };
+    }
+    return { items: [], total: 0 };
+  });
+  mockedPost.mockResolvedValue({ hits: [] });
+  mockedPut.mockResolvedValue({});
+  mockedDelete.mockResolvedValue(undefined);
+});
+
+describe("CollectionsPage list", () => {
+  it("renders the collection list with a document count", async () => {
+    renderAt("/platform/collections");
+    expect(await screen.findByText("Docs")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByText(/documents/)).toBeInTheDocument(),
+    );
+  });
+
+  it("opens the detail view when a collection is clicked", async () => {
+    renderAt("/platform/collections");
+    await userEvent.click(await screen.findByText("Docs"));
+    // The detail view renders its tabs.
+    expect(
+      await screen.findByRole("tab", { name: "Documents" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Search" })).toBeInTheDocument();
+  });
+});
+
+describe("CollectionsPage documents", () => {
+  it("adds a document", async () => {
+    renderAt("/platform/collections/col-1");
+    await userEvent.click(
+      await screen.findByRole("button", { name: /add document/i }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByLabelText(/path/i), "notes/a.md");
+    await userEvent.type(
+      within(dialog).getByLabelText(/content/i),
+      "Hello world",
+    );
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: /add document/i }),
+    );
+    await waitFor(() =>
+      expect(mockedPut).toHaveBeenCalledWith(
+        expect.stringContaining("/collections/col-1/documents?path="),
+        expect.objectContaining({ content: "Hello world" }),
+      ),
+    );
+  });
+
+  it("deletes a document after confirmation", async () => {
+    renderAt("/platform/collections/col-1");
+    await userEvent.click(await screen.findByLabelText("Delete document a.md"));
+    await userEvent.click(screen.getByRole("button", { name: /^delete$/i }));
+    await waitFor(() =>
+      expect(mockedDelete).toHaveBeenCalledWith(
+        expect.stringContaining("/collections/col-1/documents?path=a.md"),
+      ),
+    );
+  });
+});
+
+describe("CollectionsPage search", () => {
+  it("runs a search query and shows ranked hits", async () => {
+    mockedPost.mockImplementation(async (path: string) => {
+      if (path.includes("/search")) {
+        return {
+          hits: [
+            {
+              document_id: "d1",
+              path: "a.md",
+              score: 0.92,
+              text: "matching text",
+            },
+          ],
+        };
+      }
+      return { items: [] };
+    });
+    renderAt("/platform/collections/col-1");
+    await userEvent.click(await screen.findByRole("tab", { name: "Search" }));
+    await userEvent.type(screen.getByLabelText("Search query"), "hello");
+    await userEvent.click(screen.getByRole("button", { name: /^search$/i }));
+    expect(await screen.findByText("matching text")).toBeInTheDocument();
+    expect(screen.getByText("0.920")).toBeInTheDocument();
+  });
+});

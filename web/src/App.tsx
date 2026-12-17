@@ -22,9 +22,9 @@ const StudioLayout = lazy(() =>
     default: m.StudioLayout,
   })),
 );
-const PlatformPlaceholderShell = lazy(() =>
-  import("@/features/shell/PlatformPlaceholderShell").then((m) => ({
-    default: m.PlatformPlaceholderShell,
+const PlatformShell = lazy(() =>
+  import("@/features/platform/PlatformShell").then((m) => ({
+    default: m.PlatformShell,
   })),
 );
 const SystemPlaceholderShell = lazy(() =>
@@ -89,7 +89,7 @@ function ConsoleShell() {
             path="/platform/*"
             element={
               <Suspense fallback={null}>
-                <PlatformPlaceholderShell />
+                <PlatformShell />
               </Suspense>
             }
           />
