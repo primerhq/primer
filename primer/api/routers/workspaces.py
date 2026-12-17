@@ -1401,6 +1401,78 @@ async def update_workspace(
     return await write_workspace_fields(storage, row, changes)
 
 
+class WorkspaceTemplateRepointBody(BaseModel):
+    """Body of ``PUT /v1/workspaces/{id}/template``. Admin-only."""
+
+    template_id: str = Field(
+        ...,
+        min_length=1,
+        description=(
+            "Id of the WorkspaceTemplate to re-point this workspace at. The template must exist and the "
+            "caller must hold READ access on it (admins clear every gate). Re-pointing does NOT re-create "
+            "the live instance: the row records the new binding and goes back to ``pending`` so the "
+            "platform re-materialises it from the new template snapshot."
+        ),
+    )
+
+
+@workspace_router.put(
+    "/workspaces/{workspace_id}/template",
+    response_model=WorkspaceRow,
+    summary="Re-point a Workspace at another template (admin only)",
+    responses=common_responses(403, 404, 500),
+)
+@route_tool(scoped_id="workspaces_api__set_workspace_template")
+async def set_workspace_template(
+    request: Request,
+    body: WorkspaceTemplateRepointBody,
+    workspace_id: str = Path(..., description="Workspace id"),
+    storage=Depends(get_workspace_storage),
+    template_storage=Depends(get_workspace_template_storage),
+) -> WorkspaceRow:
+    """Re-point an existing workspace at another template. Admin only.
+
+    The built-in templates (``local-default``) are reserved and immutable, so a workspace created from one
+    (the default ``prime`` / ``ws-<user id>`` workspace, say) has no config-only path to a privileged
+    template. This route is that path: an admin re-points the workspace's binding at another template.
+
+    The reserved-id protections are unchanged: this route never creates, updates or deletes a template row
+    (re-pointing AT a reserved template is fine -- the protection is on the row, not on workspaces that
+    name it), and the workspace's access rules are unchanged (the route only writes the template binding).
+
+    A non-admin gets 403 ``forbidden_role``. A missing workspace or template answers 404. The row's phase
+    goes back to ``pending`` (the live instance was materialised from the old template; the platform
+    re-materialises from the new snapshot on next use), written through
+    :func:`~primer.workspace.row_writes.write_workspace_fields` so no other field is disturbed.
+    """
+    if not _caller_is_admin(request):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "error": "forbidden_role",
+                "fields": ["template_id"],
+                "message": "only an admin may re-point a workspace's template binding",
+            },
+        )
+    row = await _require_workspace(request, workspace_id, AccessLevel.FULL)
+    template = await template_storage.get(body.template_id)
+    if template is None:
+        raise NotFoundError(
+            f"WorkspaceTemplate {body.template_id!r} does not exist"
+        )
+    require(person_from_request(request), template.access, AccessLevel.READ, what=f"WorkspaceTemplate {body.template_id!r}")
+    return await write_workspace_fields(
+        storage,
+        row,
+        {
+            "template_id": template.id,
+            "template_snapshot": template,
+            "provider_id": template.provider_id,
+            "phase": "pending",
+        },
+    )
+
+
 class _ReplyBindingBody(BaseModel):
     """Body of ``PUT /v1/workspaces/{id}/reply_binding``."""
 

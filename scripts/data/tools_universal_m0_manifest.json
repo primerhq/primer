@@ -1,7 +1,7 @@
 {
   "base_commit": "fb18c24b92bec57131bc5e49959344a4d7d97960",
-  "expected_operation_count": 396,
-  "expected_path_count": 269,
+  "expected_operation_count": 397,
+  "expected_path_count": 270,
   "reviewed_gap_sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
   "reviewed_skip_sha256": "a1c05e2310663c4617787ec078285da698a905637a86f44114d3389e8aeaa171",
   "reviewed_surface_revision": "agent-memory-removed-v1",
@@ -7621,6 +7621,27 @@
     },
     {
       "aggregation_id": null,
+      "declared_generated_tool_id": "workspaces_api__set_workspace_template",
+      "method": "PUT",
+      "mount_auth": "user",
+      "operation_id": "set_workspace_template_v1_workspaces__workspace_id__template_put",
+      "path": "/v1/workspaces/{workspace_id}/template",
+      "rbac_class": "user",
+      "reason": "generated from immutable route metadata and dispatched through the REST operation",
+      "resource": "workspaces",
+      "route_source": "primer.api.routers.workspaces:set_workspace_template",
+      "skip_code": null,
+      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
+      "state": "generated",
+      "tags": [
+        "workspaces"
+      ],
+      "tool_ids": [
+        "workspaces_api__set_workspace_template"
+      ]
+    },
+    {
+      "aggregation_id": null,
       "declared_generated_tool_id": "workspaces_api__set_workspace_terminal_access",
       "method": "PUT",
       "mount_auth": "user",
@@ -12090,6 +12111,14 @@
       "exposure_reason": null,
       "required_role": "user",
       "scoped_id": "workspaces_api__set_workspace_events",
+      "toolset_id": "workspaces_api"
+    },
+    {
+      "bare_id": "set_workspace_template",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "user",
+      "scoped_id": "workspaces_api__set_workspace_template",
       "toolset_id": "workspaces_api"
     },
     {

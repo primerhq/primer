@@ -55,11 +55,15 @@ def test_baseline_pins_the_complete_reviewed_operation_universe(
     # workspaces__update_workspace, workspaces-as-pets design, Task 1): the
     # same operation and path, one tool swapped for another, so the counts
     # are unchanged.
-    assert path_count == inventory.EXPECTED_PATH_COUNT == 269
-    assert len(operations) == len(rows) == inventory.EXPECTED_OPERATION_COUNT == 396
-    assert len({row["operation_id"] for row in rows}) == 396
-    assert len({inventory._identity(row) for row in rows}) == 396
-    assert len(tools) == len({tool.scoped_id for tool in tools}) == 477
+    # 397/270/478 after the workspace template re-point route
+    # (PUT /v1/workspaces/{workspace_id}/template, admin-only): one
+    # operation, one path, one generated route tool (A1 default workspace
+    # updatable by admin).
+    assert path_count == inventory.EXPECTED_PATH_COUNT == 270
+    assert len(operations) == len(rows) == inventory.EXPECTED_OPERATION_COUNT == 397
+    assert len({row["operation_id"] for row in rows}) == 397
+    assert len({inventory._identity(row) for row in rows}) == 397
+    assert len(tools) == len({tool.scoped_id for tool in tools}) == 478
     assert {row["state"] for row in rows} == {"curated", "generated", "skip"}
     assert manifest["base_commit"] == inventory.BASE_COMMIT
 
@@ -86,7 +90,9 @@ def test_generated_and_skip_sets_are_exactly_reviewed(current_inventory) -> None
     # PATCH /v1/workspaces/{workspace_id} becomes curated onto
     # workspaces__update_workspace, so its one generated route tool leaves
     # the catalogue).
-    assert len(generated) == 239
+    # 240 after the workspace template re-point route (A1): its one generated
+    # route tool joins the catalogue.
+    assert len(generated) == 240
     # 18: 19 after the per-secret references read became a console-only skip
     # (secret references, Task 5).
     assert len(skips) == 19
@@ -170,7 +176,7 @@ def test_full_app_generated_build_is_stable_across_runtime_modes(current_invento
     api_app = create_app(AppConfig(runtime_mode=RuntimeMode.API))
     second_ids = set(api_app.state.generated_route_toolsets.providers)
     assert first_ids == second_ids
-    assert len(api_app.state.generated_route_toolsets.operations) == 239
+    assert len(api_app.state.generated_route_toolsets.operations) == 240
     assert all(
         operation.metadata.scoped_id is not None
         or (
