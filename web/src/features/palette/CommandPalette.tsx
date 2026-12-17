@@ -63,7 +63,7 @@ const catalogTypes = [
   {
     key: "approvals",
     path: "/tool_approval_policies",
-    slug: "approval-policies",
+    slug: "approvals",
     label: "Approval Policy",
   },
   { key: "secrets", path: "/secrets", slug: "secrets", label: "Secret" },
