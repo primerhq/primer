@@ -25,6 +25,15 @@ const StudioRightPanel = lazy(() =>
     default: m.StudioRightPanel,
   })),
 );
+// The session surface loads on demand: the first paint carries the shell, and
+// the session chunk (virtualized transcript, streaming store, composer) arrives
+// only when a session route is opened. Keeping it lazy is what holds the initial
+// cold-boot JS under the 140 KiB gzipped budget.
+const SessionView = lazy(() =>
+  import("./session/SessionView").then((m) => ({
+    default: m.SessionView,
+  })),
+);
 
 // The studio's three-column shell: left rail, center pane, right panel,
 // plus the optional bottom terminal drawer. Sidebars collapse in focus
@@ -88,7 +97,11 @@ export function StudioLayout() {
           <Route path="w/:wid" element={<StudioWorkspaceHome />} />
           <Route
             path="w/:wid/s/:sid"
-            element={<RouteHeader title="Session" />}
+            element={
+              <Suspense fallback={<SessionFallback />}>
+                <SessionView />
+              </Suspense>
+            }
           />
           <Route
             path="w/:wid/files/*"
@@ -247,7 +260,21 @@ function StudioWorkspaceHome() {
   return <StudioWelcome />;
 }
 
-// The clean route header + placeholder shell the session, files, wiki and
+// The calm placeholder behind the session chunk while it loads.
+function SessionFallback() {
+  return (
+    <section
+      aria-label="Loading session"
+      className="flex flex-1 flex-col gap-3 p-6"
+    >
+      <Skeleton className="h-10 w-full" />
+      <Skeleton className="h-24 w-full" />
+      <Skeleton className="h-24 w-2/3" />
+    </section>
+  );
+}
+
+// The clean route header + placeholder shell the files, wiki and
 // audit routes show until Phase 2/3 fills them in.
 function RouteHeader({ title }: { title: string }) {
   const location = useLocation();

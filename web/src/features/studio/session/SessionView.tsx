@@ -1,0 +1,293 @@
+// The session view: the surface that combines the header, banners, the
+// virtualized transcript, wait controls, the composer and the trace drawer.
+// It seeds the session store from REST, retains the workspace tap, polls the
+// pending approval/question gates, and handles a 404 (a session that no longer
+// exists) with a clean empty state.
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft } from "lucide-react";
+import { Banner, Button, EmptyState, Skeleton } from "@/components/ui";
+import { ApiError, apiGet } from "@/api/client";
+import { queryKeys } from "@/api/query-client";
+import { useAuth } from "@/features/auth/useAuth";
+import { useDialogStore } from "@/lib/ui-stores";
+import type { Access } from "@/api/types";
+import {
+  retainSessionStore,
+  releaseSessionStore,
+  getSessionStore,
+  seedSessionTail,
+  loadEarlierRecords,
+  setWorkspaceConnState,
+} from "./session-store";
+import { SessionContext } from "./session-store";
+import { retainWorkspaceTap, hubConnState } from "./tap-hub";
+import { SessionHeader, type SessionRow } from "./SessionHeader";
+import { TranscriptList } from "./TranscriptList";
+import { WaitControls } from "./WaitControls";
+import { Composer } from "./Composer";
+import { TraceDrawer } from "./TraceDrawer";
+import type { GateInfo } from "./GateCard";
+import { failureWords } from "./session-store";
+
+// The pending-gate shapes the server serves (404 = nothing pending).
+interface ApprovalPending {
+  tool_call_id: string;
+  tool_name: string;
+  arguments?: Record<string, unknown>;
+  gate_id?: string | null;
+}
+interface AskPending {
+  tool_call_id: string;
+  prompt: string;
+  gate_id?: string | null;
+  choices?: string[] | null;
+  multiple?: boolean;
+  allow_other?: boolean;
+}
+
+export function SessionView() {
+  const params = useParams();
+  const wid = params.wid ?? "";
+  const sid = params.sid ?? "";
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { isAdmin, auth } = useAuth();
+
+  const [traceOpen, setTraceOpen] = useState(false);
+  const [hasOlder, setHasOlder] = useState(false);
+
+  // The session row. A 404 is the authoritative "this session no longer
+  // exists"; anything else that fails shows an error banner.
+  const sessionQuery = useQuery({
+    queryKey: queryKeys.session(sid),
+    queryFn: ({ signal }) =>
+      apiGet<SessionRow>(`/sessions/${encodeURIComponent(sid)}`, { signal }),
+    enabled: sid !== "",
+    retry: (count, error) =>
+      !(error instanceof ApiError && error.status === 404) && count < 2,
+  });
+
+  const notFound =
+    sessionQuery.error instanceof ApiError && sessionQuery.error.status === 404;
+
+  // Write access: the row's owners plus "full" grants write; admins always
+  // write. Read-only workspaces disable every write action.
+  const accessQuery = useQuery({
+    queryKey: queryKeys.workspaceAccess(wid),
+    queryFn: ({ signal }) =>
+      apiGet<Access>(`/workspaces/${encodeURIComponent(wid)}/access`, {
+        signal,
+      }),
+    enabled: wid !== "" && !isAdmin,
+  });
+  const userId = auth?.principal?.id ?? null;
+  const canWrite =
+    isAdmin ||
+    Boolean(
+      userId != null &&
+        (accessQuery.data?.owners?.includes(userId) ||
+          accessQuery.data?.grants?.[userId] === "full"),
+    );
+
+  const session = sessionQuery.data ?? null;
+  const ended = session?.status === "ended";
+
+  // ---- the session store: seed, retain, tap ------------------------------
+  useEffect(() => {
+    if (wid === "" || sid === "") return undefined;
+    const handle = getSessionStore(wid, sid);
+    retainSessionStore(handle);
+    // Seed the connState from any already-open hub so a late store is not
+    // stuck at "connecting".
+    const hubState = hubConnState(wid);
+    if (hubState != null) setWorkspaceConnState(wid, hubState);
+    let cancelled = false;
+    void seedSessionTail(handle).then((older) => {
+      if (!cancelled) setHasOlder(older);
+    });
+    const releaseTap = retainWorkspaceTap(wid, () => undefined);
+    return () => {
+      cancelled = true;
+      releaseTap();
+      releaseSessionStore(handle);
+    };
+  }, [wid, sid]);
+
+  // ---- pending gates (approval + question) --------------------------------
+  const gatesQuery = useQuery({
+    queryKey: queryKeys.sessionGates(wid, sid),
+    queryFn: async ({ signal }) => {
+      const gates: GateInfo[] = [];
+      const approval = await apiGet<ApprovalPending | null>(
+        `/sessions/${encodeURIComponent(sid)}/tool_approval/pending`,
+        { signal },
+      ).catch((err: unknown) =>
+        err instanceof ApiError && err.status === 404
+          ? null
+          : Promise.reject(err),
+      );
+      if (approval != null) {
+        gates.push({
+          kind: "approval",
+          tool_call_id: approval.tool_call_id,
+          gate_id: approval.gate_id ?? null,
+          tool_name: approval.tool_name,
+          arguments: approval.arguments,
+        });
+      }
+      const ask = await apiGet<AskPending | null>(
+        `/sessions/${encodeURIComponent(sid)}/ask_user/pending`,
+        { signal },
+      ).catch((err: unknown) =>
+        err instanceof ApiError && err.status === 404
+          ? null
+          : Promise.reject(err),
+      );
+      if (ask != null) {
+        gates.push({
+          kind: "ask",
+          tool_call_id: ask.tool_call_id,
+          gate_id: ask.gate_id ?? null,
+          prompt: ask.prompt,
+          choices: ask.choices ?? null,
+          multiple: ask.multiple ?? false,
+          allow_other: ask.allow_other ?? true,
+        });
+      }
+      return gates;
+    },
+    enabled: sid !== "" && !ended,
+    refetchInterval: 15_000,
+  });
+  const gates = useMemo(() => gatesQuery.data ?? [], [gatesQuery.data]);
+
+  const onGateResolved = (): void => {
+    void queryClient.invalidateQueries({
+      queryKey: queryKeys.sessionGates(wid, sid),
+    });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.session(sid) });
+  };
+
+  const onLoadEarlier = async (): Promise<void> => {
+    const handle = getSessionStore(wid, sid);
+    const older = await loadEarlierRecords(handle);
+    setHasOlder(older);
+  };
+
+  // ---- 404: a session that no longer exists ------------------------------
+  if (notFound) {
+    return (
+      <div className="flex flex-1 items-center justify-center">
+        <EmptyState
+          heading="This session no longer exists"
+          guidance="It may have been deleted, or the link is out of date."
+          action={
+            <Button
+              variant="primary"
+              onClick={() => navigate(`/studio/w/${encodeURIComponent(wid)}`)}
+            >
+              <ArrowLeft aria-hidden="true" size={14} />
+              Back to workspace
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+
+  if (sessionQuery.isPending || session == null) {
+    return (
+      <div className="flex flex-1 flex-col gap-3 p-6">
+        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-24 w-full" />
+        <Skeleton className="h-24 w-2/3" />
+      </div>
+    );
+  }
+
+  const turnNo = Math.max(0, (session.turn_no ?? 1) - 1);
+
+  return (
+    <SessionContext.Provider value={{ wid, sid }}>
+      <div className="flex min-h-0 flex-1 flex-col">
+        <SessionHeader
+          session={session}
+          wid={wid}
+          sid={sid}
+          canWrite={canWrite}
+          traceOpen={traceOpen}
+          onTraceToggle={() => setTraceOpen((v) => !v)}
+        />
+
+        {ended ? <EndedBanner session={session} /> : null}
+
+        <TranscriptList
+          gates={gates}
+          canDecide={canWrite}
+          hasOlder={hasOlder}
+          onLoadEarlier={() => void onLoadEarlier()}
+          onGateResolved={onGateResolved}
+          onOpenTrace={() => setTraceOpen(true)}
+        />
+
+        <WaitControls sid={sid} session={session} canDecide={canWrite} />
+
+        <Composer
+          wid={wid}
+          sid={sid}
+          readOnly={!canWrite}
+          running={
+            session.status === "running" || session.turn_status === "running"
+          }
+          onNewSession={() =>
+            useDialogStore.getState().setSessionDialogOpen(true)
+          }
+          onToggleTrace={() => setTraceOpen((v) => !v)}
+        />
+
+        <TraceDrawer
+          open={traceOpen}
+          onClose={() => setTraceOpen(false)}
+          sid={sid}
+          turnNo={turnNo}
+        />
+      </div>
+    </SessionContext.Provider>
+  );
+}
+
+// The ended banner: plain-language reason + next-step guidance.
+function EndedBanner({ session }: { session: SessionRow }) {
+  const reason = session.ended_reason ?? null;
+  const detail = session.ended_detail ?? null;
+  if (reason == null && detail == null) return null;
+  const words = detail != null ? failureWords(detail) : null;
+  const tone =
+    reason === "failed"
+      ? "danger"
+      : reason === "cancelled"
+        ? "info"
+        : "success";
+  return (
+    <Banner
+      tone={tone}
+      title={
+        reason === "failed"
+          ? "Session ended: the turn failed"
+          : reason === "cancelled"
+            ? "Session ended"
+            : "Session completed"
+      }
+    >
+      {words != null ? (
+        <span>
+          {words.what}. {words.next}
+        </span>
+      ) : (
+        <span>{detail ?? reason}</span>
+      )}
+    </Banner>
+  );
+}
