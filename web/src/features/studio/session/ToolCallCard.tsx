@@ -36,6 +36,16 @@ function argSummary(args: unknown): string {
   return text.length > 80 ? `${text.slice(0, 77)}...` : text;
 }
 
+// A one-line preview of a result for nameless (orphaned) tool rows, so the
+// collapsed bar stays meaningful on its own.
+function resultPreview(result: unknown): string {
+  if (result == null) return "";
+  const text =
+    typeof result === "string" ? result.trim() : formatValue(result).trim();
+  if (text === "") return "";
+  return text.length > 80 ? `${text.slice(0, 77)}...` : text;
+}
+
 // Does this output look like a unified diff? (lines starting with +, -, @@)
 function looksLikeDiff(output: string): boolean {
   const lines = output.split("\n");
@@ -104,8 +114,11 @@ export const ToolCallCard = memo(function ToolCallCard({
   item: ToolItemArgs;
 }) {
   const [open, setOpen] = useState(false);
-  const name = item.name ?? "tool";
-  const summary = argSummary(item.args);
+  // A nameless row is an orphaned tool_result (its tool_call fell outside the
+  // fetched window): label it "Tool output" and preview the output instead.
+  const name = item.name ?? "Tool output";
+  const summary =
+    item.name == null ? resultPreview(item.result) : argSummary(item.args);
 
   const badge =
     item.status === "running" ? (

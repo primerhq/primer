@@ -276,7 +276,13 @@ function ItemRow({
     case "lifecycle":
       return <LifecycleDivider item={item} />;
     case "legacy":
-      return <UserTurnRow text={item.text} attachments={[]} createdAt="" />;
+      // Respect the row's role: a legacy assistant row renders as assistant
+      // prose, a legacy user row as a user bubble.
+      return item.role === "assistant" ? (
+        <AssistantTurnRow text={item.text} />
+      ) : (
+        <UserTurnRow text={item.text} attachments={[]} createdAt="" />
+      );
     default:
       return null;
   }

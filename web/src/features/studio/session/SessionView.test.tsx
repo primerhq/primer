@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SessionView } from "./SessionView";
 import { TooltipProvider } from "@/components/ui";
 import { ApiError, apiGet } from "@/api/client";
+import { resetTabsStore, useTabsStore } from "../tabs/tabs-store";
 
 vi.mock("@/api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/client")>();
@@ -83,6 +84,46 @@ describe("SessionView smoke", () => {
     expect(screen.getByTestId("session-title")).toHaveTextContent(
       "Smoke session",
     );
+  });
+
+  it("syncs the session's real name into the open tab's title", async () => {
+    // The tab opens with a generic placeholder title; once the session row
+    // loads, the tab bar must show the session's real name.
+    resetTabsStore();
+    useTabsStore.getState().openTab({
+      id: "url-session-sess-1",
+      kind: "session",
+      workspaceId: "ws-1",
+      ref: "sess-1",
+      title: "Session sess-1",
+    });
+    try {
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      render(
+        <QueryClientProvider client={client}>
+          <TooltipProvider>
+            <MemoryRouter initialEntries={["/studio/w/ws-1/s/sess-1"]}>
+              <Routes>
+                <Route path="/studio/w/:wid/s/:sid" element={<SessionView />} />
+              </Routes>
+            </MemoryRouter>
+          </TooltipProvider>
+        </QueryClientProvider>,
+      );
+      await waitFor(() =>
+        expect(screen.getByTestId("session-header")).toBeInTheDocument(),
+      );
+      await waitFor(() => {
+        const tab = useTabsStore
+          .getState()
+          .groups[0]?.tabs.find((t) => t.ref === "sess-1");
+        expect(tab?.title).toBe("Smoke session");
+      });
+    } finally {
+      resetTabsStore();
+    }
   });
 
   it("shows the empty state for a session that no longer exists (404)", async () => {

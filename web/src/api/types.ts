@@ -33,6 +33,15 @@ export interface PageResp<T> {
   next_cursor?: string | null;
 }
 
+// The approval preview the server attaches to approval rows (workspaces.py
+// _approval_preview): the tool name plus a one-line argument summary.
+export interface PendingYieldApproval {
+  tool_name?: string;
+  arguments?: string;
+  truncated?: boolean;
+  argument_keys?: string[];
+}
+
 // GET /v1/yields/pending (workspaces.py): a workspace-shaped projection of
 // everything parked on a human. kind is "approval" | "ask" | "parked".
 export interface PendingYieldItem {
@@ -43,6 +52,7 @@ export interface PendingYieldItem {
   kind: "approval" | "ask" | "parked";
   created_at?: string;
   prompt?: string;
+  approval?: PendingYieldApproval | null;
 }
 
 export interface PendingYieldsResp {

@@ -93,6 +93,67 @@ beforeEach(() => {
 });
 
 describe("StudioLeftRail", () => {
+  it("always renders the Needs you section, even when nothing is pending", async () => {
+    // The default mock answers an EMPTY pending-yields queue: the section,
+    // its calm empty line, and the New session button must all still render.
+    renderRail();
+    expect(await screen.findByText("Needs you")).toBeInTheDocument();
+    expect(screen.getByText("All caught up")).toBeInTheDocument();
+    expect(screen.getByLabelText("New session")).toBeInTheDocument();
+  });
+
+  it("does NOT paint an idle waiting session with the attention dot", async () => {
+    // Primer's real model: status "waiting" without a park is a NORMAL idle
+    // session; only parked_status means "needs attention".
+    mockedPost.mockResolvedValue({
+      items: [
+        {
+          id: "sess-idle",
+          workspace_id: "ws-alpha",
+          name: "Idle one",
+          status: "waiting",
+          turn_status: "idle",
+          created_at: "2026-01-02T00:00:00Z",
+        },
+      ],
+      total: 1,
+    });
+
+    renderRail();
+    await userEvent.click(
+      await screen.findByLabelText("Expand workspace Alpha project"),
+    );
+    const dot = await screen.findByRole("status", { name: "Idle" });
+    expect(dot.className).toContain("bg-text-muted");
+    expect(dot.className).not.toContain("bg-attention");
+  });
+
+  it("paints a parked session with the attention dot", async () => {
+    mockedPost.mockResolvedValue({
+      items: [
+        {
+          id: "sess-parked",
+          workspace_id: "ws-alpha",
+          name: "Parked one",
+          status: "waiting",
+          parked_status: "parked",
+          turn_status: "idle",
+          created_at: "2026-01-02T00:00:00Z",
+        },
+      ],
+      total: 1,
+    });
+
+    renderRail();
+    await userEvent.click(
+      await screen.findByLabelText("Expand workspace Alpha project"),
+    );
+    const dot = await screen.findByRole("status", {
+      name: "Needs attention",
+    });
+    expect(dot.className).toContain("bg-attention");
+  });
+
   it("expands a workspace's sessions WITHOUT changing the active workspace", async () => {
     mockedPost.mockResolvedValue({
       items: [
