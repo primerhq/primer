@@ -6,6 +6,7 @@ import {
   getSessionStore,
   isSessionTurnClosing,
   normalizeRecord,
+  seedSessionTail,
   sendOptimisticMessage,
   type CanonicalRecord,
 } from "./session-store";
@@ -269,6 +270,107 @@ describe("the SS_catchUp regression (zero stuck streaming parts)", () => {
       expect(state.totalRecords).toBe(1);
     } finally {
       vi.useRealTimers();
+    }
+  });
+});
+
+describe("real messages.jsonl mirror rows", () => {
+  it("normalizeRecord drops assistant and tool mirror rows, keeps user rows", () => {
+    // Assistant/tool mirror rows are ALWAYS represented chronologically by
+    // seq-numbered records: keeping them would double the transcript.
+    expect(
+      normalizeRecord({
+        role: "assistant",
+        parts: [{ type: "text", text: "I will check." }],
+      }),
+    ).toBeNull();
+    expect(
+      normalizeRecord({
+        role: "tool",
+        parts: [{ type: "text", text: "pods listed" }],
+      }),
+    ).toBeNull();
+    const user = normalizeRecord({
+      role: "user",
+      parts: [{ type: "text", text: "do it" }],
+    });
+    expect(user).not.toBeNull();
+    expect(user?.legacy).toBe(true);
+    expect(user?.role).toBe("user");
+  });
+
+  it("ignores duplicate mirror rows, keeps seq order, and appends un-persisted user rows at the tail", async () => {
+    const { wid, sid } = freshIds();
+    const handle = getSessionStore(wid, sid);
+    // A REAL mixed messages.jsonl page: user/assistant/tool mirror rows
+    // interleaved with the seq-numbered durable records, plus an un-persisted
+    // queued instruction at the end.
+    mockedGet.mockResolvedValue({
+      items: [
+        {
+          role: "user",
+          parts: [{ type: "text", text: "Check the deploy status." }],
+        },
+        {
+          seq: 1,
+          kind: "user_input",
+          created_at: "2026-01-01T00:00:00Z",
+          payload: { text: "Check the deploy status." },
+        },
+        {
+          role: "assistant",
+          parts: [{ type: "text", text: "I will check." }],
+        },
+        {
+          role: "tool",
+          parts: [{ type: "text", text: "pods listed" }],
+        },
+        {
+          seq: 2,
+          kind: "tool_call",
+          created_at: "2026-01-01T00:00:01Z",
+          payload: {
+            id: "tc-1",
+            name: "run_shell",
+            arguments: { command: "kubectl get pods" },
+          },
+        },
+        {
+          seq: 3,
+          kind: "tool_result",
+          created_at: "2026-01-01T00:00:02Z",
+          payload: { call_id: "tc-1", output: "ok", error: null },
+        },
+        {
+          seq: 4,
+          kind: "assistant_token",
+          created_at: "2026-01-01T00:00:03Z",
+          payload: { text: "Three pods are running." },
+        },
+        {
+          role: "user",
+          parts: [{ type: "text", text: "Also check the worker node." }],
+        },
+      ],
+      total: 8,
+    });
+    await seedSessionTail(handle);
+
+    const items = handle.store.getState().completedItems;
+    // 0 duplicates at the top: the assistant/tool mirrors are dropped and
+    // the user mirror deduped against the seq-1 user_input record.
+    expect(items.filter((i) => i.kind === "user")).toHaveLength(1);
+    expect(items.filter((i) => i.kind === "legacy")).toHaveLength(1);
+    // Chronological order is strict: seq 1 -> seq 2/3 -> seq 4 ...
+    expect(items[0]?.kind).toBe("user");
+    expect(items[1]?.kind).toBe("tool");
+    expect(items[2]?.kind).toBe("assistant");
+    // ... and the un-persisted queued instruction renders at the END, never
+    // at the top.
+    const last = items[items.length - 1];
+    expect(last?.kind).toBe("legacy");
+    if (last?.kind === "legacy") {
+      expect(last.text).toBe("Also check the worker node.");
     }
   });
 });

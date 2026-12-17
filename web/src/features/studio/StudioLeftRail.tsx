@@ -19,6 +19,7 @@ import { usePreferences } from "@/stores/preferences";
 import { useAuth } from "@/features/auth/useAuth";
 import { useWorkspaces } from "./use-workspaces";
 import type {
+  PendingYieldItem,
   PendingYieldsResp,
   Workspace,
   WorkspaceSession,
@@ -56,6 +57,7 @@ export function StudioLeftRail({
 
   const groups = groupWorkspaces(workspaces, userId);
   const showGroupHeaders = groups.length > 1;
+  const items = yields?.items ?? [];
   const resizing = useResizeStore((s) => s.resizing);
   const railWidth = usePreferences((s) => s.leftRailWidth);
 
@@ -73,34 +75,38 @@ export function StudioLeftRail({
       )}
       style={embedded ? undefined : { width: railWidth }}
     >
-      {/* Section 1: needs your attention. Only rendered when something is. */}
-      {yields && yields.items.length > 0 ? (
-        <section
-          aria-label="Needs your attention"
-          className="border-b border-border-subtle p-3"
-        >
-          <div className="mb-2 flex items-center gap-2">
-            <p className="text-[12px] font-semibold uppercase tracking-wide text-text-muted">
-              Needs your attention
-            </p>
-            <Badge tone="attention" className="tabular-nums">
-              {yields.total ?? yields.items.length}
-            </Badge>
-            <Tooltip content="New session" side="bottom">
-              <button
-                type="button"
-                aria-label="New session"
-                onClick={() =>
-                  useDialogStore.getState().setSessionDialogOpen(true)
-                }
-                className="ml-auto rounded-md p-1 text-text-muted hover:bg-bg-hover hover:text-text"
-              >
-                <Plus aria-hidden="true" size={14} />
-              </button>
-            </Tooltip>
-          </div>
+      {/* Section 1: needs you. ALWAYS rendered: the rail is the first place
+          a human looks, so the section (and its New session button) never
+          vanishes when the queue is empty. */}
+      <section
+        aria-label="Needs you"
+        className="border-b border-border-subtle p-3"
+      >
+        <div className="mb-2 flex items-center gap-2">
+          <p className="text-[12px] font-semibold uppercase tracking-wide text-text-muted">
+            Needs you
+          </p>
+          <Badge tone="attention" className="tabular-nums">
+            {yields?.total ?? yields?.items.length ?? 0}
+          </Badge>
+          <Tooltip content="New session" side="bottom">
+            <button
+              type="button"
+              aria-label="New session"
+              onClick={() =>
+                useDialogStore.getState().setSessionDialogOpen(true)
+              }
+              className="ml-auto rounded-md p-1 text-text-muted hover:bg-bg-hover hover:text-text"
+            >
+              <Plus aria-hidden="true" size={14} />
+            </button>
+          </Tooltip>
+        </div>
+        {items.length === 0 ? (
+          <p className="text-[12px] text-text-muted">All caught up</p>
+        ) : (
           <ul className="flex flex-col gap-1">
-            {yields.items.map((item) => (
+            {items.map((item) => (
               <li key={`${item.session_id}-${item.kind}`}>
                 <button
                   type="button"
@@ -115,10 +121,13 @@ export function StudioLeftRail({
                     {item.session_name ?? item.session_id}
                   </p>
                   <p className="text-[12px] text-attention">
-                    {item.kind === "approval"
-                      ? "Needs your approval"
-                      : "Waiting for your input"}
+                    {yieldStatusWords(item.kind)}
                   </p>
+                  {yieldPreview(item) != null ? (
+                    <p className="truncate text-[12px] text-text-muted">
+                      {yieldPreview(item)}
+                    </p>
+                  ) : null}
                   {item.workspace_name ? (
                     <p className="truncate text-[12px] text-text-muted">
                       {item.workspace_name}
@@ -128,8 +137,8 @@ export function StudioLeftRail({
               </li>
             ))}
           </ul>
-        </section>
-      ) : null}
+        )}
+      </section>
 
       {/* Section 2: the workspace tree. */}
       <section
@@ -210,6 +219,19 @@ function groupWorkspaces(
   if (shared.length > 0) groups.push(["Shared with me", shared]);
   if (pub.length > 0) groups.push(["Public", pub]);
   return groups;
+}
+
+// Plain-language status for a pending attention item.
+function yieldStatusWords(kind: PendingYieldItem["kind"]): string {
+  if (kind === "approval") return "Needs your approval";
+  if (kind === "ask") return "Waiting for your input";
+  return "Waiting to resume";
+}
+
+// The tool name (approval rows) or the prompt (ask / parked rows) preview.
+function yieldPreview(item: PendingYieldItem): string | null {
+  if (item.kind === "approval") return item.approval?.tool_name ?? null;
+  return item.prompt ?? null;
 }
 
 // One tree row: a chevron that only expands (never hijacks the active
@@ -370,6 +392,8 @@ function WorkspaceSessions({
               <StatusDot
                 status={s.status}
                 endedReason={s.ended_reason ?? null}
+                parkedStatus={s.parked_status ?? null}
+                turnStatus={s.turn_status ?? null}
               />
               <span className="min-w-0 flex-1 truncate text-[13px] text-text-secondary">
                 {s.name ?? s.id}
@@ -385,29 +409,39 @@ function WorkspaceSessions({
   );
 }
 
-// live / attention / idle / failed, from the session's own lifecycle.
+// Primer's real model: a plain idle "waiting" session is NORMAL; only a
+// park (parked_status) needs attention and only a live turn_status means
+// the session is actively running.
 function StatusDot({
   status,
   endedReason,
+  parkedStatus,
+  turnStatus,
 }: {
   status: string;
   endedReason: string | null;
+  parkedStatus: string | null;
+  turnStatus: string | null;
 }) {
-  const tone =
-    status === "running"
+  const parked = parkedStatus === "parked" || parkedStatus === "resumable";
+  const running =
+    turnStatus === "running" ||
+    turnStatus === "claimable" ||
+    turnStatus === "arming";
+  const failed = status === "ended" && endedReason === "failed";
+  const tone = parked
+    ? "bg-attention"
+    : running
       ? "bg-success"
-      : status === "waiting"
-        ? "bg-attention"
-        : status === "ended"
-          ? endedReason === "failed"
-            ? "bg-danger"
-            : "bg-text-muted"
-          : "bg-text-muted";
-  const label =
-    status === "running"
+      : failed
+        ? "bg-danger"
+        : "bg-text-muted/60";
+  const label = parked
+    ? "Needs attention"
+    : running
       ? "Running"
-      : status === "waiting"
-        ? "Waiting"
+      : failed
+        ? "Failed"
         : status === "ended"
           ? "Ended"
           : "Idle";
