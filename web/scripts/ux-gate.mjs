@@ -56,7 +56,7 @@ const VIEWPORTS = [
 ];
 const THEMES = ["dark", "light"];
 const ROUTES = [
-  { path: "/console/studio/w/ws-1/s/sess-1", ready: '[data-testid="session-header"]', name: "studio session" },
+  { path: "/console/studio/w/ws-1/s/sess-1", ready: '[data-testid="session-header"]', name: "studio session", composerInView: true },
   { path: "/console/platform/providers", ready: '[role="tablist"]', name: "platform providers" },
   { path: "/console/platform/agents", ready: 'h1:has-text("Agents")', name: "platform agents" },
   { path: "/console/system/dashboard", ready: 'h1:has-text("Dashboard")', name: "system dashboard" },
@@ -135,6 +135,12 @@ const SESSION_ROWS = [
 // A realistic multi-turn log: a user ask, an assistant reply, a tool call
 // with its result, and the closing assistant line. The session itself sits
 // on a pending tool-approval gate (served below).
+//
+// The log is padded with filler rows so the transcript is TALLER than every
+// gate viewport: that is the condition that pushed the composer off-screen
+// when the flex chain was broken (the Fix 1 regression the composer check
+// below guards).
+const FILLER_ROWS = 24;
 const MESSAGES = {
   items: [
     { seq: 1, kind: "user_input", created_at: ISO, payload: { text: "Check the deploy status and summarize." } },
@@ -142,8 +148,16 @@ const MESSAGES = {
     { seq: 3, kind: "tool_call", created_at: ISO, payload: { id: "tc-1", name: "run_shell", arguments: { command: "kubectl get pods -n prod" } } },
     { seq: 4, kind: "tool_result", created_at: ISO, payload: { call_id: "tc-1", output: "web-7f4 1/1 Running\napi-2be 1/1 Running\nworker-9c1 0/1 Pending", error: null } },
     { seq: 5, kind: "assistant_token", created_at: ISO, payload: { text: "Three pods are running; worker-9c1 is still pending." } },
+    ...Array.from({ length: FILLER_ROWS }, (_, i) => ({
+      seq: 6 + i,
+      kind: i % 2 === 0 ? "user_input" : "assistant_token",
+      created_at: ISO,
+      payload: {
+        text: `Filler row ${i + 1}: the transcript must stay taller than the viewport for this gate to mean anything.`,
+      },
+    })),
   ],
-  total: 5,
+  total: 5 + FILLER_ROWS,
 };
 
 const APPROVAL_PENDING = {
@@ -487,6 +501,42 @@ async function checkPage(page, route, viewport) {
     await page.evaluate(() => document.fonts.ready);
   } catch {
     // fonts API missing: not fatal.
+  }
+
+  // The studio session route must keep the composer inside the viewport: the
+  // transcript can grow arbitrarily, but the chatbox can NEVER be pushed off
+  // the bottom of the screen.
+  if (route.composerInView) {
+    const composer = await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="composer-input"]');
+      if (el == null) return { found: false };
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return {
+        found: true,
+        visible:
+          style.display !== "none" &&
+          style.visibility !== "hidden" &&
+          rect.width > 0 &&
+          rect.height > 0,
+        inViewport: rect.top >= 0 && rect.bottom <= window.innerHeight,
+        top: Math.round(rect.top),
+        bottom: Math.round(rect.bottom),
+        height: Math.round(rect.height),
+        innerHeight: window.innerHeight,
+      };
+    });
+    if (!composer.found) {
+      issues.push("composer-in-viewport: no composer textarea on the page");
+    } else if (!composer.visible) {
+      issues.push(
+        `composer-in-viewport: composer textarea is not visible (top ${composer.top}, bottom ${composer.bottom}, height ${composer.height})`,
+      );
+    } else if (!composer.inViewport) {
+      issues.push(
+        `composer-in-viewport: composer textarea sits outside the viewport (top ${composer.top}, bottom ${composer.bottom}, height ${composer.height}, innerHeight ${composer.innerHeight})`,
+      );
+    }
   }
 
   // Collected during load via listeners registered by the caller.

@@ -12,6 +12,7 @@ import { ApiError, apiGet } from "@/api/client";
 import { queryKeys } from "@/api/query-client";
 import { useAuth } from "@/features/auth/useAuth";
 import { useDialogStore } from "@/lib/ui-stores";
+import { useTabsStore, tabIdFor } from "../tabs/tabs-store";
 import type { Access } from "@/api/types";
 import {
   retainSessionStore,
@@ -103,6 +104,17 @@ export function SessionView({
 
   const session = sessionQuery.data ?? null;
   const ended = session?.status === "ended";
+
+  // The tab bar shows the session's real name once the row loads: the tab
+  // opened with a generic "Session <ref>" placeholder title.
+  const sessionName = session?.name ?? null;
+  useEffect(() => {
+    if (sessionName == null || sessionName === "") return;
+    const tabId = tabIdFor("session", wid, sid);
+    if (tabId != null) {
+      useTabsStore.getState().setTabTitle(tabId, sessionName);
+    }
+  }, [sessionName, wid, sid]);
 
   // ---- the session store: seed, retain, tap ------------------------------
   useEffect(() => {
@@ -221,7 +233,7 @@ export function SessionView({
 
   return (
     <SessionContext.Provider value={{ wid, sid }}>
-      <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
         <SessionHeader
           session={session}
           wid={wid}

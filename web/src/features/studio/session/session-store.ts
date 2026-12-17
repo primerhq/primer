@@ -64,9 +64,9 @@ export interface CanonicalRecord {
   nodeId: string | null;
   turnNo: number | null;
   sessionId: string | null;
-  // True for legacy {role, parts} placeholders, which carry no seq. They are
-  // kept out of recordsBySeq and surfaced ahead of the durable log until a
-  // real record for the same text lands.
+  // True for legacy {role, parts} user placeholders, which carry no seq. They
+  // are kept out of recordsBySeq and appended AFTER the durable log (never
+  // ahead of it) until a real record for the same text lands.
   legacy: boolean;
   role: "user" | "assistant" | null;
 }
@@ -86,10 +86,14 @@ function asPayload(v: unknown): Record<string, unknown> {
 export function normalizeRecord(raw: IncomingRecord): CanonicalRecord | null {
   if (!raw || typeof raw !== "object") return null;
 
-  // Legacy {role, parts}: no seq, no kind. Extract the text.
+  // Legacy {role, parts}: no seq, no kind. Only user rows survive: the
+  // assistant/tool mirror rows of a real messages.jsonl are ALWAYS
+  // represented chronologically by seq-numbered records, so keeping them
+  // here would double the transcript.
   if ("role" in raw && "parts" in raw) {
     const legacy = raw as LegacyMessage;
-    const role = legacy.role === "assistant" ? "assistant" : "user";
+    if (legacy.role !== "user") return null;
+    const role = "user" as const;
     const parts = Array.isArray(legacy.parts) ? legacy.parts : [];
     const text = parts
       .filter((p): p is { type: string; text: string } =>
@@ -337,12 +341,15 @@ export function foldTranscriptItems(
           tool.item.status = isError ? "error" : "done";
           tool.item.completedAt = rec.createdAt;
         } else {
-          // A result with no matching call still renders, in place.
+          // A result with no matching call still renders, in place. The
+          // result row may still carry the tool's name (a tail fetch can
+          // slice in the middle of a call), so read it instead of leaving
+          // the card nameless.
           out.push({
             kind: "tool",
             item: {
               id: callId ?? `result-${rec.seq}`,
-              name: null,
+              name: asString(payload.tool_name) ?? asString(payload.name),
               args: null,
               result: payload.output ?? null,
               isError,
@@ -723,19 +730,23 @@ function insertRecord(
   rec: CanonicalRecord,
 ): boolean {
   if (rec.legacy) {
-    // Legacy placeholders are deduped by text against real records and other
-    // legacy rows; a real record always wins once it exists.
-    const text = asString(rec.payload.text) ?? "";
+    // Legacy user rows are the fallback for an instruction that has not
+    // landed its seq-numbered user_input yet: dedupe by trimmed text against
+    // the user_input/steer records (a real record always wins) and against
+    // the other legacy rows. They append at the TAIL, never ahead of the
+    // durable log.
+    const text = (asString(rec.payload.text) ?? "").trim();
     if (!text) return false;
-    if (handle.recordMap.size > 0 || handle.legacyRecords.length > 0) {
-      const alreadyReal = handle.recordsBySeq.some(
-        (r) => !r.legacy && asString(r.payload.text) === text,
-      );
-      const alreadyLegacy = handle.legacyRecords.some(
-        (r) => asString(r.payload.text) === text,
-      );
-      if (alreadyReal || alreadyLegacy) return false;
-    }
+    const alreadyReal = handle.recordsBySeq.some(
+      (r) =>
+        (r.kind === "user_input" || r.kind === "steer") &&
+        (asString(r.payload.text) ?? "").trim() === text,
+    );
+    if (alreadyReal) return false;
+    const alreadyLegacy = handle.legacyRecords.some(
+      (r) => (asString(r.payload.text) ?? "").trim() === text,
+    );
+    if (alreadyLegacy) return false;
     handle.legacyRecords.push(rec);
     return true;
   }
@@ -827,12 +838,26 @@ function commitDurable(
   if (tailClosing || rowSaysIdle(handle)) {
     finalizeLingeringParts(handle);
   }
+  // Prune legacy user rows whose text has now landed as a real
+  // user_input/steer record: a batch can insert the legacy row BEFORE the
+  // real record (the order a messages.jsonl page arrives in), so the
+  // insert-time dedupe alone would miss it. The real record always wins.
+  if (handle.legacyRecords.length > 0) {
+    handle.legacyRecords = handle.legacyRecords.filter((leg) => {
+      const text = (asString(leg.payload.text) ?? "").trim();
+      return !handle.recordsBySeq.some(
+        (r) =>
+          (r.kind === "user_input" || r.kind === "steer") &&
+          (asString(r.payload.text) ?? "").trim() === text,
+      );
+    });
+  }
   const state = handle.store.getState();
   handle.store.setState({
     durableVersion: state.durableVersion + 1,
     completedItems: foldTranscriptItems([
-      ...handle.legacyRecords,
       ...handle.recordsBySeq,
+      ...handle.legacyRecords,
     ]),
     totalRecords: handle.recordsBySeq.length,
   });
