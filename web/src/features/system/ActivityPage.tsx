@@ -459,6 +459,7 @@ export function ActivityPage() {
   const [tab, setTab] = useState("events");
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
+      <h1 className="text-[18px] font-semibold text-text">Activity</h1>
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <Tab value="events">Event log</Tab>

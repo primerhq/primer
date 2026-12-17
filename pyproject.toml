@@ -114,6 +114,12 @@ packages = ["primer"]
 # docs/wiki is fetched (git-ignored) by scripts/fetch_wiki.sh; hatch_build.py
 # refuses a standard build without it and drops the entry on an editable build.
 "docs/wiki" = "primer/_docs/wiki"
+# Ship the console-next SPA build beside the package; _resolve_ui_next_dir()
+# prefers this location so an installed primer-ai serves /console-next. web/dist
+# is the Vite build output (git-ignored); hatch_build.py drops the entry on an
+# editable build and on a standard build without it, so a Python-only checkout
+# can uv sync / build before web/ has ever been built.
+"web/dist" = "primer/_ui_next"
 
 [tool.hatch.build.targets.wheel.hooks.custom]
 # hatch_build.py: an editable build drops the wiki force-include (uv sync on a
@@ -142,7 +148,7 @@ pythonpath = [".", "runtime"]
 #
 # Per-test timeout (pytest-timeout): a hung test (e.g. a leaked thread that
 # deadlocks an xdist worker) otherwise blocks the whole run indefinitely.
-# 300s is a generous ceiling — the full sweep finishes in ~2.5 min, so real
+# 300s is a generous ceiling - the full sweep finishes in ~2.5 min, so real
 # tests run well under it; the timeout only trips a genuine hang, failing it
 # loudly with a stack dump instead of stalling. The `thread` method works
 # under xdist and across threads; pytest-timeout auto-disables under a
@@ -167,18 +173,18 @@ omit = [
     "primer/test.py",
     "primer/test_compaction.py",   # hand-driven LLM probe script (research/compaction.md)
     "primer/*/test_*.py",
-    # Embedding data types — exercised once the embedder adapters and their
+    # Embedding data types - exercised once the embedder adapters and their
     # tests land in a later sub-project.
     "primer/model/embedding.py",
-    # CLI entry point — only invoked via `python -m primer.api`; needs
+    # CLI entry point - only invoked via `python -m primer.api`; needs
     # a live Postgres to run, so not covered by the unit suite.
     "primer/api/__main__.py",
-    # Typer CLI launcher — uvicorn invocation requires a live Postgres,
+    # Typer CLI launcher - uvicorn invocation requires a live Postgres,
     # so the no-cover lines are the uvicorn.run() and main() shims.
     # The pure helpers (_load_config, _apply_logging) and the command
     # functions are exercised by tests/test_cli.py via a CliRunner with
     # uvicorn patched out.
-    # Postgres scheduler — exercised by tests/scheduler/test_postgres.py
+    # Postgres scheduler - exercised by tests/scheduler/test_postgres.py
     # which gates on PRIMER_TEST_POSTGRES_URL. Without a live Postgres the
     # tests skip and this file shows ~25% coverage; same treatment as
     # the primer/storage/postgres.py family in CI-with-DSN runs.
@@ -204,7 +210,7 @@ exclude_lines = [
     "raise NotImplementedError",
     "if TYPE_CHECKING:",
 ]
-# Per-module overrides — adapter modules ramp up to 90% as they land.
+# Per-module overrides - adapter modules ramp up to 90% as they land.
 # Until primer/llm/* and primer/embedder/* contain code, the gate is
 # effectively a no-op because there are no covered statements yet.
 

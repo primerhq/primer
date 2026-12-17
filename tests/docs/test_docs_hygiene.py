@@ -52,6 +52,7 @@ SUBSYSTEM_DOCS = [
     "secrets",
     "ui-foundation",
     "ui-pages",
+    "ui-console-next",
     "modularity",
     "bootstrap-primer",
     "external-tools",
@@ -86,7 +87,7 @@ SUBSYS_HEADINGS = [
     "Historical decisions",
 ]
 
-EM_DASH = "—"
+EM_DASH = "\u2014"
 
 _PLACEHOLDER_RE = re.compile(r"\b(TBD|FIXME|XXX|\?\?\?)\b")
 _TODO_AT_LINE_START_RE = re.compile(r"^\s*TODO\b", re.MULTILINE)

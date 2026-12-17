@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { ApiError, apiGet } from "@/api/client";
 import { connectEventStream } from "@/api/event-stream";
 import { queryKeys } from "@/api/query-client";
@@ -53,11 +53,18 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const pushToast = useToastStore((s) => s.push);
 
+  // "Skip to console" on the first-run wizard: the operator walks straight
+  // into the shell and finishes setup later from System. The flag is
+  // per-session state: a session end or a logout clears it so the next
+  // sign-in meets the gate's real answer again.
+  const [setupSkipped, setSetupSkipped] = useState(false);
+
   // The session ended while the console was open (the API client's 401
   // probe confirmed it): drop every cached read, ask the gate again, and
   // say why the user is back on a sign-in screen.
   useEffect(() => {
     const onExpired = (): void => {
+      setSetupSkipped(false);
       queryClient.clear();
       void refetch();
       pushToast({
@@ -71,8 +78,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, [queryClient, refetch, pushToast]);
 
   // Ready-state side effects: the SSE stream (cleaned up on unmount), the
-  // one-time capabilities warm, and the per-user theme restore.
-  const ready = isReady(auth);
+  // one-time capabilities warm, and the per-user theme restore. A skipped
+  // setup counts as ready: the shell unlocks and the stream connects.
+  const ready = isReady(auth, setupSkipped);
   useEffect(() => {
     if (!ready) return;
     const disconnect = connectEventStream(queryClient);
@@ -158,8 +166,52 @@ export function AuthGate({ children }: { children: ReactNode }) {
     );
   }
 
-  // The gate order, in the server's own terms: no account yet -> register;
-  // no session -> login; forced rotation; restricted; first-run setup.
+  // The gate order, in the server's own terms: an authenticated session
+  // goes straight to the install's state (forced rotation, restricted,
+  // first-run setup). Auth-disabled installs are authenticated with no
+  // account yet, and the register route refuses when auth is disabled, so
+  // they must never meet the register screen. Only an unauthenticated
+  // caller is asked for an account: no account yet -> register; otherwise
+  // login. (The legacy gate orders the same way; ui/components/auth.jsx.)
+  if (auth.authenticated) {
+    if (auth.must_change_password) {
+      return (
+        <Suspense fallback={<GateFallback />}>
+          <ChangePasswordScreen onDone={() => void refetch()} />
+        </Suspense>
+      );
+    }
+    if (auth.role === "restricted") {
+      return (
+        <Suspense fallback={<GateFallback />}>
+          <RestrictedScreen
+            auth={auth}
+            onLogout={() => {
+              setSetupSkipped(false);
+              void logout();
+            }}
+          />
+        </Suspense>
+      );
+    }
+    if (!auth.setup_complete && !setupSkipped) {
+      return isAdmin ? (
+        <Suspense fallback={<GateFallback />}>
+          <SetupShell>
+            <SetupWizard
+              onComplete={() => void refetch()}
+              onSkip={() => setSetupSkipped(true)}
+            />
+          </SetupShell>
+        </Suspense>
+      ) : (
+        <Suspense fallback={<GateFallback />}>
+          <SetupWaitingScreen onDone={() => void refetch()} />
+        </Suspense>
+      );
+    }
+    return <>{children}</>;
+  }
   if (!auth.has_user) {
     return (
       <Suspense fallback={<GateFallback />}>
@@ -167,42 +219,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
       </Suspense>
     );
   }
-  if (!auth.authenticated) {
-    return (
-      <Suspense fallback={<GateFallback />}>
-        <LoginScreen onDone={() => void refetch()} />
-      </Suspense>
-    );
-  }
-  if (auth.must_change_password) {
-    return (
-      <Suspense fallback={<GateFallback />}>
-        <ChangePasswordScreen onDone={() => void refetch()} />
-      </Suspense>
-    );
-  }
-  if (auth.role === "restricted") {
-    return (
-      <Suspense fallback={<GateFallback />}>
-        <RestrictedScreen auth={auth} onLogout={() => void logout()} />
-      </Suspense>
-    );
-  }
-  if (!auth.setup_complete) {
-    return isAdmin ? (
-      <Suspense fallback={<GateFallback />}>
-        <SetupShell>
-          <SetupWizard onComplete={() => void refetch()} />
-        </SetupShell>
-      </Suspense>
-    ) : (
-      <Suspense fallback={<GateFallback />}>
-        <SetupWaitingScreen onDone={() => void refetch()} />
-      </Suspense>
-    );
-  }
-
-  return <>{children}</>;
+  return (
+    <Suspense fallback={<GateFallback />}>
+      <LoginScreen onDone={() => void refetch()} />
+    </Suspense>
+  );
 }
 
 // The setup wizard lives inside the shared auth card chrome.
@@ -230,12 +251,13 @@ function SetupShell({ children }: { children: ReactNode }) {
 }
 
 // The gate is satisfied when a session exists, no forced rotation is
-// pending, the role is not restricted, and setup is complete.
-function isReady(auth: AuthStatus | null): boolean {
+// pending, the role is not restricted, and setup is complete (or the
+// operator skipped it: the shell unlocks and setup waits for later).
+function isReady(auth: AuthStatus | null, setupSkipped = false): boolean {
   return Boolean(
     auth?.authenticated &&
       !auth.must_change_password &&
       auth.role !== "restricted" &&
-      auth.setup_complete,
+      (auth.setup_complete || setupSkipped),
   );
 }

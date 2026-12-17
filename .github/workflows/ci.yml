@@ -109,6 +109,42 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  web-console:
+    # The console-next SPA (web/): typecheck, lint, unit tests, the
+    # production build, and the real-browser UX/perf/a11y gate. The gate
+    # runs against its own mock server (web/scripts/ux-gate.mjs), so this
+    # job needs no primer server, database, or wiki fetch.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # The packageManager field in web/package.json pins the pnpm version
+      # for both corepack here and the Dockerfile's web-builder stage.
+      - name: Enable pnpm
+        run: corepack enable
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Lint
+        run: pnpm lint
+      - name: Test
+        run: pnpm test
+      - name: Build
+        run: pnpm build
+      - name: Install Chromium for the UX gate
+        # --with-deps needs the runner's passwordless sudo; playwright-core
+        # drives the install (the package ships the CLI without browsers).
+        run: npx playwright-core install chromium --with-deps
+      - name: UX / perf / a11y gate
+        run: pnpm ux:gate
+
   test:
     # Preserve the required check name. Failed, cancelled or missing producers
     # must fail this job; GitHub's default dependency skip would not suffice.

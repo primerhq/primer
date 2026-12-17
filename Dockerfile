@@ -17,6 +17,11 @@
 # and falls back to the repo-root `ui/` for an editable/dev checkout. So the
 # console works whether the package is installed editable (this image copies
 # `ui/` next to the source at /app/ui) or as a built wheel.
+#
+# The console-next SPA is built by the `web-builder` stage below (Node +
+# pnpm) and copied to /app/web/dist, where `_resolve_ui_next_dir()` finds
+# it for this editable install. The image serves /console/ and
+# /console-next/ side by side until the legacy console is retired.
 
 # ----- Tokenizer vocabularies: a tiny stage of its own -----
 # Token counting needs the tiktoken vocabularies, and tiktoken's own loader
@@ -32,6 +37,20 @@ ENV TIKTOKEN_CACHE_DIR=/opt/primer/tiktoken-cache
 COPY scripts/bake_tokenizers.py primer/llm/_tokenizer/vocab_pins.py /bake/
 RUN python3 /bake/bake_tokenizers.py \
     && python3 /bake/bake_tokenizers.py --check
+
+# ----- console-next SPA build: a Node stage of its own -----
+# The Vite build of web/ lands at /web/dist here; the final stage copies it
+# to /app/web/dist, the path `_resolve_ui_next_dir()` resolves for an
+# editable install. Built in its own stage so the final image carries no
+# Node, pnpm store, or node_modules. The lockfile goes in first so the
+# dependency install stays cached until web/pnpm-lock.yaml changes.
+FROM node:22-slim AS web-builder
+WORKDIR /web
+RUN corepack enable
+COPY web/package.json web/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY web/ ./
+RUN pnpm build
 
 FROM python:3.12-slim AS base
 
@@ -115,6 +134,10 @@ RUN git clone --depth 1 --branch "${PRIMER_WIKI_REF}" -- "${PRIMER_WIKI_REPO}" /
     && cp -R /tmp/primer-wiki/pages /app/docs/wiki \
     && rm -rf /tmp/primer-wiki
 COPY ui ./ui
+# The console-next build (see the web-builder stage above). Copied next to
+# the source because this image installs the project editable: the SPA is
+# served from the repo-root web/dist path, not from a packaged copy.
+COPY --from=web-builder /web/dist /app/web/dist
 COPY docker/primer/entrypoint.sh /usr/local/bin/primer-entrypoint.sh
 RUN chmod +x /usr/local/bin/primer-entrypoint.sh
 

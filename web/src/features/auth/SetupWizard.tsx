@@ -73,7 +73,15 @@ interface WizardError {
   detail: string;
 }
 
-export function SetupWizard({ onComplete }: { onComplete: () => void }) {
+export function SetupWizard({
+  onComplete,
+  onSkip,
+}: {
+  onComplete: () => void;
+  // "Skip to console": walk into the shell with setup unfinished.
+  // Defaults to onComplete when the caller has no separate skip path.
+  onSkip?: () => void;
+}) {
   // Where the install stands: providers and profiles are facts about the
   // server, so the wizard re-enters at whichever step is still missing.
   const resume = useQuery({
@@ -379,7 +387,7 @@ export function SetupWizard({ onComplete }: { onComplete: () => void }) {
       )}
 
       <div className="border-t border-border-subtle pt-3">
-        <Button variant="ghost" size="sm" onClick={onComplete}>
+        <Button variant="ghost" size="sm" onClick={onSkip ?? onComplete}>
           Skip to console
         </Button>
       </div>
