@@ -3,7 +3,13 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { ApiError, apiGet } from "@/api/client";
 import { connectEventStream } from "@/api/event-stream";
 import { queryKeys } from "@/api/query-client";
-import { Banner, Button, Skeleton, useToastStore } from "@/components/ui";
+import {
+  Banner,
+  BrandLogo,
+  Button,
+  Skeleton,
+  useToastStore,
+} from "@/components/ui";
 import { usePreferences } from "@/stores/preferences";
 import { useAuth } from "./useAuth";
 import type { AuthStatus, Capabilities } from "@/api/types";
@@ -231,13 +237,7 @@ function SetupShell({ children }: { children: ReactNode }) {
   return (
     <main className="flex min-h-dvh items-center justify-center bg-bg p-6">
       <div className="w-[min(92vw,440px)] rounded-lg border border-border-subtle bg-bg-elev p-6 shadow-[var(--shadow-elev)]">
-        <img
-          src="/console/brand/logo-mono.svg"
-          alt=""
-          width={32}
-          height={32}
-          className="mb-4"
-        />
+        <BrandLogo size={24} className="mb-4" />
         <h1 className="text-[18px] font-semibold text-text">
           Finish setting up this installation
         </h1>

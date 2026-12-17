@@ -25,7 +25,7 @@ export function Popover({
         <PopoverPrimitive.Content
           align={align}
           sideOffset={6}
-          className="z-[var(--z-dropdown)] max-w-[min(92vw,360px)] rounded-md border border-border-subtle bg-bg-elev p-3 shadow-[var(--shadow-elev)]"
+          className="primer-popover z-[var(--z-dropdown)] max-w-[min(92vw,360px)] rounded-md border border-border-subtle bg-bg-elev p-3 shadow-[var(--shadow-elev)]"
         >
           {children}
         </PopoverPrimitive.Content>

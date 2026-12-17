@@ -26,12 +26,12 @@ export function Dialog({
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal container={document.body}>
         <DialogPrimitive.Overlay
-          className="fixed inset-0 bg-[var(--scrim)]"
+          className="primer-scrim fixed inset-0 bg-[var(--scrim)]"
           style={{ zIndex: "var(--z-modal)" }}
         />
         <DialogPrimitive.Content
           className={cn(
-            "fixed left-1/2 top-1/2 w-[min(92vw,480px)] -translate-x-1/2 -translate-y-1/2",
+            "primer-dialog fixed left-1/2 top-1/2 w-[min(92vw,480px)] -translate-x-1/2 -translate-y-1/2",
             "rounded-lg border border-border-subtle bg-bg-elev p-5 shadow-[var(--shadow-elev)]",
             className,
           )}

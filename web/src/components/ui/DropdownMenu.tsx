@@ -40,7 +40,7 @@ export function DropdownMenu({ trigger, children }: DropdownMenuProps) {
         {trigger}
       </DropdownMenuPrimitive.Trigger>
       <DropdownMenuPrimitive.Portal container={document.body}>
-        <DropdownMenuPrimitive.Content className="z-[var(--z-dropdown)] min-w-[180px] rounded-md border border-border-subtle bg-bg-elev p-1 shadow-[var(--shadow-elev)]">
+        <DropdownMenuPrimitive.Content className="primer-popover z-[var(--z-dropdown)] min-w-[180px] rounded-md border border-border-subtle bg-bg-elev p-1 shadow-[var(--shadow-elev)]">
           {children}
         </DropdownMenuPrimitive.Content>
       </DropdownMenuPrimitive.Portal>

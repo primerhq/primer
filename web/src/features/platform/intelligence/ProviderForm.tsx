@@ -160,6 +160,7 @@ export function ProviderForm({
       open={open}
       onOpenChange={onOpenChange}
       title={row ? "Edit provider" : "Register provider"}
+      width={640}
     >
       <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
         {spec.hasLimits || spec.kindField === "provider" ? (

@@ -8,6 +8,7 @@ import {
   normalizeRecord,
   seedSessionTail,
   sendOptimisticMessage,
+  syncSessionRow,
   type CanonicalRecord,
 } from "./session-store";
 
@@ -414,5 +415,253 @@ describe("optimistic user messages", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]?.status).toBe("failed");
     expect(rows[0]?.errorMessage).toBeTruthy();
+  });
+});
+
+// ---- the live-turn indicator state (R1A Task 1) ----------------------------
+
+describe("syncSessionRow", () => {
+  it("an active row confirms the turn and stands the optimistic flag down", () => {
+    const { wid, sid } = freshIds();
+    const handle = getSessionStore(wid, sid);
+    // Start from an optimistic send so the flag is up before the row lands.
+    handle.store.setState({
+      turnActiveOptimistic: true,
+      agentPhase: "thinking",
+      turnStartedAt: "2026-01-01T00:00:00Z",
+    });
+
+    syncSessionRow(handle, {
+      status: "running",
+      turn_status: "running",
+      turn_no: 3,
+    });
+
+    const s = handle.store.getState();
+    expect(s.turnStatus).toBe("running");
+    expect(s.sessionStatus).toBe("running");
+    expect(s.turnNo).toBe(3);
+    // Server confirmed: the optimistic flag is down, phase kept (row had none).
+    expect(s.turnActiveOptimistic).toBe(false);
+    expect(s.agentPhase).toBe("thinking");
+    expect(s.turnStartedAt).toBe("2026-01-01T00:00:00Z");
+  });
+
+  it("an active row adopts the row's phase and start time", () => {
+    const { wid, sid } = freshIds();
+    const handle = getSessionStore(wid, sid);
+    syncSessionRow(handle, {
+      status: "running",
+      turn_status: "running",
+      agent_phase: "executing",
+      turn_started_at: "2026-01-01T00:00:05Z",
+      turn_no: 4,
+    });
+    const s = handle.store.getState();
+    expect(s.agentPhase).toBe("executing");
+    expect(s.turnStartedAt).toBe("2026-01-01T00:00:05Z");
+    expect(s.turnNo).toBe(4);
+  });
+
+  it("an unknown agent_phase is ignored and the previous phase kept", () => {
+    const { wid, sid } = freshIds();
+    const handle = getSessionStore(wid, sid);
+    handle.store.setState({ agentPhase: "responding" });
+    syncSessionRow(handle, {
+      status: "running",
+      turn_status: "running",
+      agent_phase: "nonsense",
+    });
+    expect(handle.store.getState().agentPhase).toBe("responding");
+  });
+
+  it("an idle row clears the whole live state and finalizes lingering parts", () => {
+    const { wid, sid } = freshIds();
+    const handle = getSessionStore(wid, sid);
+    handle.store.setState({
+      agentPhase: "thinking",
+      turnStartedAt: "2026-01-01T00:00:00Z",
+      turnActiveOptimistic: true,
+      turnStatus: "running",
+      liveParts: [
+        {
+          partId: "p1",
+          kind: "text",
+          text: "half a sentence",
+          startedAt: "2026-01-01T00:00:00Z",
+          state: "streaming",
+        },
+      ],
+    });
+
+    syncSessionRow(handle, { status: "running", turn_status: "idle" });
+
+    const s = handle.store.getState();
+    expect(s.agentPhase).toBeNull();
+    expect(s.turnStartedAt).toBeNull();
+    expect(s.turnActiveOptimistic).toBe(false);
+    expect(s.turnStatus).toBe("idle");
+    // The stuck streaming part is finalized away.
+    expect(s.liveParts).toHaveLength(0);
+  });
+
+  it("an ended row clears the live state even if turn_status still reads running", () => {
+    const { wid, sid } = freshIds();
+    const handle = getSessionStore(wid, sid);
+    handle.store.setState({ agentPhase: "responding", turnStatus: "running" });
+    syncSessionRow(handle, { status: "ended", turn_status: "running" });
+    const s = handle.store.getState();
+    expect(s.agentPhase).toBeNull();
+    expect(s.turnActiveOptimistic).toBe(false);
+    expect(s.sessionStatus).toBe("ended");
+  });
+
+  it("a redundant row does not notify subscribers (no redundant renders)", () => {
+    const { wid, sid } = freshIds();
+    const handle = getSessionStore(wid, sid);
+    syncSessionRow(handle, {
+      status: "running",
+      turn_status: "running",
+      turn_no: 1,
+    });
+    let notifications = 0;
+    const unsub = handle.store.subscribe(() => {
+      notifications += 1;
+    });
+    // The exact same row again: nothing changed, nothing notified.
+    syncSessionRow(handle, {
+      status: "running",
+      turn_status: "running",
+      turn_no: 1,
+    });
+    expect(notifications).toBe(0);
+    unsub();
+  });
+});
+
+describe("class: phase delta frames", () => {
+  it("updates agentPhase, promotes a null/idle turnStatus, and stamps start time", () => {
+    const { wid, sid } = freshIds();
+    const handle = getSessionStore(wid, sid);
+    applyFrame(handle, { class: "phase", session_id: sid, phase: "executing" });
+    const s = handle.store.getState();
+    expect(s.agentPhase).toBe("executing");
+    expect(s.turnStatus).toBe("running");
+    expect(s.turnStartedAt).not.toBeNull();
+  });
+
+  it("keeps an already-running turnStatus as-is", () => {
+    const { wid, sid } = freshIds();
+    const handle = getSessionStore(wid, sid);
+    handle.store.setState({ turnStatus: "claimable" });
+    applyFrame(handle, {
+      class: "phase",
+      session_id: sid,
+      phase: "responding",
+    });
+    expect(handle.store.getState().turnStatus).toBe("claimable");
+    expect(handle.store.getState().agentPhase).toBe("responding");
+  });
+
+  it("ignores an unknown phase value", () => {
+    const { wid, sid } = freshIds();
+    const handle = getSessionStore(wid, sid);
+    handle.store.setState({ agentPhase: "thinking" });
+    applyFrame(handle, { class: "phase", session_id: sid, phase: "bogus" });
+    expect(handle.store.getState().agentPhase).toBe("thinking");
+  });
+
+  it("fences a stale turn_no: a phase for an older turn is dropped", () => {
+    const { wid, sid } = freshIds();
+    const handle = getSessionStore(wid, sid);
+    handle.store.setState({ turnNo: 5, agentPhase: null });
+    applyFrame(handle, {
+      class: "phase",
+      session_id: sid,
+      phase: "thinking",
+      turn_no: 3,
+    });
+    // turn_no 3 < 5: stale, ignored.
+    expect(handle.store.getState().agentPhase).toBeNull();
+  });
+
+  it("accepts a phase whose turn_no matches the current turn", () => {
+    const { wid, sid } = freshIds();
+    const handle = getSessionStore(wid, sid);
+    handle.store.setState({ turnNo: 5 });
+    applyFrame(handle, {
+      class: "phase",
+      session_id: sid,
+      phase: "waiting",
+      turn_no: 5,
+    });
+    expect(handle.store.getState().agentPhase).toBe("waiting");
+    expect(handle.store.getState().turnNo).toBe(5);
+  });
+});
+
+describe("sendOptimisticMessage marks the turn active immediately", () => {
+  it("raises turnActiveOptimistic and a thinking phase before the POST resolves", async () => {
+    const { wid, sid } = freshIds();
+    const handle = getSessionStore(wid, sid);
+    mockedPost.mockResolvedValue({ dropped_attachments: null });
+
+    const promise = sendOptimisticMessage(wid, sid, { text: "hello" });
+    const s = handle.store.getState();
+    expect(s.turnActiveOptimistic).toBe(true);
+    expect(s.agentPhase).toBe("thinking");
+    expect(s.turnStartedAt).not.toBeNull();
+    await promise;
+  });
+
+  it("a failed send with nothing else in flight stands the indicator down", async () => {
+    const { wid, sid } = freshIds();
+    const handle = getSessionStore(wid, sid);
+    mockedPost.mockRejectedValue(new ApiError({ status: 500, title: "boom" }));
+    await expect(
+      sendOptimisticMessage(wid, sid, { text: "doomed" }),
+    ).rejects.toBeDefined();
+    const s = handle.store.getState();
+    expect(s.turnActiveOptimistic).toBe(false);
+    expect(s.agentPhase).toBeNull();
+  });
+
+  it("a failed send keeps the indicator up while the server still runs a turn", async () => {
+    const { wid, sid } = freshIds();
+    const handle = getSessionStore(wid, sid);
+    handle.store.setState({ turnStatus: "running" });
+    mockedPost.mockRejectedValue(new ApiError({ status: 500, title: "boom" }));
+    await expect(
+      sendOptimisticMessage(wid, sid, { text: "steer mid-turn" }),
+    ).rejects.toBeDefined();
+    const s = handle.store.getState();
+    // The server is still running the turn: the indicator must survive.
+    expect(s.turnActiveOptimistic).toBe(true);
+    expect(s.agentPhase).toBe("thinking");
+  });
+});
+
+describe("a durable terminal record clears the indicator", () => {
+  it("a turn-closing done sets turnStatus idle and clears the live state", () => {
+    const { wid, sid } = freshIds();
+    const handle = getSessionStore(wid, sid);
+    handle.store.setState({
+      agentPhase: "responding",
+      turnStartedAt: "2026-01-01T00:00:00Z",
+      turnActiveOptimistic: false,
+      turnStatus: "running",
+    });
+    applyFrame(handle, {
+      seq: 9,
+      class: "done",
+      session_id: sid,
+      ts: "2026-01-01T00:01:00Z",
+      payload: {},
+    });
+    const s = handle.store.getState();
+    expect(s.turnStatus).toBe("idle");
+    expect(s.agentPhase).toBeNull();
+    expect(s.turnStartedAt).toBeNull();
+    expect(s.turnActiveOptimistic).toBe(false);
   });
 });

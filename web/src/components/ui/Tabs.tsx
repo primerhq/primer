@@ -73,7 +73,10 @@ export function TabPanel({
   return (
     <TabsPrimitive.Content
       value={value}
-      className={cn("text-[14px] text-text outline-none", className)}
+      className={cn(
+        "primer-panel-enter text-[14px] text-text outline-none",
+        className,
+      )}
     >
       {children}
     </TabsPrimitive.Content>
