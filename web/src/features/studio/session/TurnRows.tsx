@@ -1,0 +1,305 @@
+// The transcript's row components. Each is React.memo-wrapped and reads only
+// the slice it needs, so a streaming turn re-renders ONLY <ActiveStreamingTurn
+// /> (the sole subscriber to liveParts) while completed rows stay put.
+import { memo, useMemo, useState, type ReactNode } from "react";
+import {
+  Brain,
+  ChevronRight,
+  Copy,
+  Paperclip,
+  RotateCcw,
+  X,
+} from "lucide-react";
+import { cn } from "@/lib/cn";
+import { MarkdownRenderer } from "./MarkdownRenderer";
+import { ElapsedTimer } from "./ElapsedTimer";
+import { ToolCallCard } from "./ToolCallCard";
+import type { OptimisticMessage, TranscriptItem } from "./session-store";
+import { useLiveParts } from "./session-store";
+
+// A memoized, tabular-nums timestamp for a row.
+function useTimestamp(createdAt: string): string {
+  return useMemo(() => {
+    const ms = Date.parse(createdAt);
+    if (!Number.isFinite(ms)) return "";
+    const d = new Date(ms);
+    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }, [createdAt]);
+}
+
+// ---- user row ---------------------------------------------------------------
+
+export const UserTurnRow = memo(function UserTurnRow({
+  text,
+  attachments,
+  createdAt,
+  steered,
+  optimistic,
+  onRetry,
+  onDismiss,
+}: {
+  text: string;
+  attachments: Array<{ path: string }>;
+  createdAt: string;
+  steered?: boolean;
+  optimistic?: OptimisticMessage;
+  onRetry?: () => void;
+  onDismiss?: () => void;
+}) {
+  const time = useTimestamp(createdAt);
+  return (
+    <div className="my-3 flex justify-end" data-testid="user-turn">
+      <div className="max-w-[85%] rounded-lg bg-accent-dim px-4 py-2.5">
+        <div className="prose-measure text-[15px] text-text">{text}</div>
+        {attachments.length > 0 ? (
+          <div className="mt-2 flex flex-wrap gap-1">
+            {attachments.map((a) => (
+              <span
+                key={a.path}
+                className="inline-flex items-center gap-1 rounded bg-bg-2 px-2 py-0.5 font-mono text-xs text-text-secondary"
+              >
+                <Paperclip aria-hidden="true" size={11} />
+                {a.path}
+              </span>
+            ))}
+          </div>
+        ) : null}
+        <div className="mt-1 flex items-center justify-end gap-2">
+          {steered ? (
+            <span className="text-xs text-text-muted">sent mid-turn</span>
+          ) : null}
+          {optimistic?.status === "sending" ? (
+            <span className="text-xs text-text-muted">Sending</span>
+          ) : null}
+          {optimistic?.status === "failed" ? (
+            <span className="flex items-center gap-2 text-xs text-danger">
+              <span>{optimistic.errorMessage ?? "Could not send"}</span>
+              {onRetry != null ? (
+                <button
+                  type="button"
+                  aria-label="Retry"
+                  onClick={onRetry}
+                  className="rounded p-1 hover:bg-bg-hover"
+                >
+                  <RotateCcw aria-hidden="true" size={12} />
+                </button>
+              ) : null}
+              {onDismiss != null ? (
+                <button
+                  type="button"
+                  aria-label="Dismiss"
+                  onClick={onDismiss}
+                  className="rounded p-1 hover:bg-bg-hover"
+                >
+                  <X aria-hidden="true" size={12} />
+                </button>
+              ) : null}
+            </span>
+          ) : null}
+          {time !== "" ? (
+            <span className="tabular text-xs text-text-muted">{time}</span>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+});
+
+// ---- assistant row ----------------------------------------------------------
+
+export const AssistantTurnRow = memo(function AssistantTurnRow({
+  text,
+  onOpenTrace,
+}: {
+  text: string;
+  onOpenTrace?: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  const copy = (): void => {
+    void navigator.clipboard?.writeText(text).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    });
+  };
+  return (
+    <div className="group my-3" data-testid="assistant-turn">
+      <MarkdownRenderer source={text} />
+      {/* Hover actions revealed by CSS (no mouse handlers on a static div):
+          they fade in on hover and on keyboard focus within the row. */}
+      <div className="mt-1 flex gap-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
+        <button
+          type="button"
+          aria-label="Copy message"
+          data-compact-chip
+          onClick={copy}
+          className="rounded p-1 text-text-muted hover:bg-bg-hover hover:text-text max-sm:min-h-[40px] max-sm:min-w-[40px]"
+        >
+          <Copy aria-hidden="true" size={13} />
+        </button>
+        {onOpenTrace != null ? (
+          <button
+            type="button"
+            aria-label="Open turn trace"
+            data-compact-chip
+            onClick={onOpenTrace}
+            className="rounded p-1 text-text-muted hover:bg-bg-hover hover:text-text max-sm:min-h-[40px] max-sm:min-w-[40px]"
+          >
+            <Brain aria-hidden="true" size={13} />
+          </button>
+        ) : null}
+      </div>
+      {copied ? <span className="sr-only">Copied</span> : null}
+    </div>
+  );
+});
+
+// ---- thought block (auto-collapses once finished) ---------------------------
+
+export const ThoughtBlock = memo(function ThoughtBlock({
+  text,
+  streaming,
+}: {
+  text: string;
+  streaming?: boolean;
+}) {
+  // Open while the reasoning streams; collapse once it finishes (the user can
+  // reopen it).
+  const [open, setOpen] = useState(streaming === true);
+  const [finished, setFinished] = useState(streaming !== true);
+  if (streaming === false && !finished) {
+    setFinished(true);
+    setOpen(false);
+  }
+  return (
+    <div className="my-2" data-testid="thought-block">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="flex items-center gap-1.5 text-[13px] text-text-muted hover:text-text-secondary"
+      >
+        <ChevronRight
+          aria-hidden="true"
+          size={13}
+          className={cn(
+            "transition-transform duration-150",
+            open && "rotate-90",
+          )}
+        />
+        <Brain aria-hidden="true" size={13} />
+        <span>{streaming ? "Thinking" : "Thought"}</span>
+      </button>
+      {open ? (
+        <div className="mt-1 whitespace-pre-wrap pl-6 text-[13px] text-text-muted">
+          {text}
+        </div>
+      ) : null}
+    </div>
+  );
+});
+
+// ---- lifecycle divider ------------------------------------------------------
+
+export const LifecycleDivider = memo(function LifecycleDivider({
+  item,
+}: {
+  item: Extract<TranscriptItem, { kind: "lifecycle" }>;
+}) {
+  return (
+    <div
+      className="my-3 flex items-center gap-3"
+      data-testid="lifecycle-divider"
+    >
+      <span className="h-px flex-1 bg-border-subtle" />
+      <span className="text-center text-xs text-text-muted">
+        <span className="font-medium text-text-secondary">{item.title}</span>
+        {item.detail != null ? (
+          <span className="ml-2">{item.detail}</span>
+        ) : null}
+        {item.next != null ? (
+          <span className="mt-0.5 block max-w-[60ch]">{item.next}</span>
+        ) : null}
+      </span>
+      <span className="h-px flex-1 bg-border-subtle" />
+    </div>
+  );
+});
+
+// ---- the ONE component subscribed to liveStream -----------------------------
+
+// Renders the in-flight turn: a calm 2px accent live pulse hairline on the
+// left edge, streaming reasoning, in-place streaming tool-call cards showing
+// the real tool name + an isolated ElapsedTimer, and block-memoized streaming
+// assistant prose. This is the ONLY component that reads liveParts, so 50ms
+// token deltas re-render nothing else.
+export function ActiveStreamingTurn() {
+  const liveParts = useLiveParts();
+  if (liveParts.length === 0) return null;
+
+  // Group consecutive text parts into a single prose block; reasoning and tool
+  // parts render in place.
+  const prose: string[] = [];
+  const nodes: ReactNode[] = [];
+  for (const part of liveParts) {
+    if (part.kind === "text") {
+      prose.push(part.text);
+    } else {
+      // Flush any accumulated prose before a non-text part.
+      if (prose.length > 0) {
+        nodes.push(
+          <MarkdownRenderer
+            key={`prose-${nodes.length}`}
+            source={prose.join("")}
+          />,
+        );
+        prose.length = 0;
+      }
+      if (part.kind === "reasoning") {
+        nodes.push(
+          <ThoughtBlock key={part.partId} text={part.text} streaming />,
+        );
+      } else {
+        nodes.push(
+          <div key={part.partId} className="my-1 rounded-md bg-bg-1 px-3 py-2">
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-[13px] font-medium text-text">
+                {part.toolName ?? "tool"}
+              </span>
+              <ElapsedTimer
+                startedAt={part.startedAt}
+                active={part.state === "streaming"}
+              />
+            </div>
+          </div>,
+        );
+      }
+    }
+  }
+  if (prose.length > 0) {
+    nodes.push(
+      <MarkdownRenderer
+        key={`prose-${nodes.length}`}
+        source={prose.join("")}
+      />,
+    );
+  }
+
+  return (
+    <div
+      className="relative my-3 border-l-2 border-accent pl-4"
+      style={{ animation: "primer-live-rail 2s ease-in-out infinite" }}
+      data-testid="active-streaming-turn"
+    >
+      {nodes}
+    </div>
+  );
+}
+
+// Render a completed tool item (delegated so TranscriptList stays lean).
+export function CompletedToolRow({
+  item,
+}: {
+  item: Extract<TranscriptItem, { kind: "tool" }>["item"];
+}) {
+  return <ToolCallCard item={item} />;
+}

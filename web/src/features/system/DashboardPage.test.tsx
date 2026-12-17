@@ -1,0 +1,129 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { DashboardPage } from "./DashboardPage";
+import { apiGet, apiPost, ApiError } from "@/api/client";
+import { useToastStore } from "@/components/ui";
+
+vi.mock("@/api/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/client")>();
+  return {
+    ...actual,
+    apiGet: vi.fn(),
+    apiPost: vi.fn(),
+  };
+});
+
+const mockedGet = vi.mocked(apiGet);
+const mockedPost = vi.mocked(apiPost);
+
+function renderPage() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/system/dashboard"]}>
+        <Routes>
+          <Route path="/system/dashboard" element={<DashboardPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  useToastStore.setState({ toasts: [] });
+  mockedGet.mockImplementation(async (path: string) => {
+    if (path.startsWith("/auth/status")) {
+      return {
+        has_user: true,
+        authenticated: true,
+        role: "admin",
+        username: "admin",
+        sign_in_method: "session",
+      };
+    }
+    if (path.startsWith("/health")) {
+      return {
+        status: "ok",
+        version: "1.0.1",
+        worker_pool: { in_flight: 0, capacity: 8 },
+      };
+    }
+    if (path.startsWith("/workers")) {
+      return {
+        items: [
+          {
+            id: "wrk-test",
+            host: "host-1",
+            pid: 4242,
+            label: "test-worker",
+            capacity: 8,
+            status: "active",
+            in_flight: 2,
+            last_heartbeat: new Date().toISOString(),
+          },
+        ],
+      };
+    }
+    if (path.startsWith("/yields/pending")) {
+      return { items: [{ kind: "approval" }], total: 1 };
+    }
+    if (path.startsWith("/setup/state")) {
+      return { complete: true, missing: [], predicates: [] };
+    }
+    return {};
+  });
+  mockedPost.mockResolvedValue({});
+});
+
+describe("DashboardPage", () => {
+  it("renders the four stat cards", async () => {
+    renderPage();
+    expect(await screen.findByText("Server status")).toBeInTheDocument();
+    expect(screen.getByText("Active sessions")).toBeInTheDocument();
+    expect(screen.getByText("Online workers")).toBeInTheDocument();
+    expect(screen.getByText("Pending approvals")).toBeInTheDocument();
+    // The values land asynchronously: the server status resolves to ok, and
+    // the active-sessions card eventually holds a number.
+    expect(await screen.findByText("ok")).toBeInTheDocument();
+    await waitFor(() => {
+      const activeCard = screen.getByText("Active sessions").parentElement;
+      expect(activeCard?.textContent).toMatch(/\d+/);
+    });
+  });
+
+  it("renders the worker fleet", async () => {
+    renderPage();
+    expect(await screen.findByText("test-worker")).toBeInTheDocument();
+    expect(screen.getByText("active")).toBeInTheDocument();
+    expect(screen.getByText("Drain")).toBeInTheDocument();
+  });
+
+  it("emits an error toast with requestId when Drain fails", async () => {
+    mockedPost.mockImplementation(async (path: string) => {
+      if (path.includes("/drain")) {
+        throw new ApiError({
+          status: 500,
+          extensions: { request_id: "req-abc123", message: "drain failed" },
+        });
+      }
+      return {};
+    });
+    renderPage();
+    const drainButton = await screen.findByRole("button", {
+      name: /^drain$/i,
+    });
+    await userEvent.click(drainButton);
+    await waitFor(() => {
+      const toasts = useToastStore.getState().toasts;
+      const errorToast = toasts.find((t) => t.tone === "error");
+      expect(errorToast).toBeDefined();
+      expect(errorToast?.requestId).toBe("req-abc123");
+    });
+  });
+});

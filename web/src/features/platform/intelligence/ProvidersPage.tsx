@@ -1,0 +1,344 @@
+import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { apiPost, apiPut } from "@/api/client";
+import { Badge, TabPanel, Tabs, TabsList, Tab } from "@/components/ui";
+import { DropdownMenu, DropdownMenuItem } from "@/components/ui";
+import { MoreVertical } from "lucide-react";
+import {
+  EntityListPage,
+  useBulkDelete,
+  useEntityDelete,
+  useEntityPage,
+} from "../shared";
+import { ProviderForm, type ProviderFormSpec } from "./ProviderForm";
+
+// The 11 provider backends, each with its verified base path. Agent runtimes
+// live under /llm_providers (filtered by kind); semantic search is /ssp.
+// There is no /agent_runtimes or /semantic_search_providers route.
+interface TabSpec {
+  key: string;
+  label: string;
+  spec: ProviderFormSpec;
+  /** Client-side kind filter for tabs that share /llm_providers. */
+  kindFilter?: { include?: string[]; exclude?: string[] };
+  /** Row ids the server seeds and protects: no delete offered. */
+  builtinIds: string[];
+}
+
+const TABS: TabSpec[] = [
+  {
+    key: "llm",
+    label: "LLM",
+    builtinIds: [],
+    kindFilter: { exclude: ["claude_code", "codex", "antigravity"] },
+    spec: {
+      basePath: "/llm_providers",
+      kindField: "provider",
+      kinds: [
+        "openresponses",
+        "openchat",
+        "gemini",
+        "anthropic",
+        "ollama",
+        "openrouter",
+      ],
+      hasLimits: true,
+      hasModels: false,
+      hasSpeechDefaults: false,
+      supportsDiscover: true,
+    },
+  },
+  {
+    key: "agent_runtime",
+    label: "Agent Runtimes",
+    builtinIds: [],
+    kindFilter: { include: ["claude_code", "codex", "antigravity"] },
+    spec: {
+      basePath: "/llm_providers",
+      kindField: "provider",
+      kinds: ["claude_code", "codex", "antigravity"],
+      hasLimits: true,
+      hasModels: false,
+      hasSpeechDefaults: false,
+      supportsDiscover: false,
+    },
+  },
+  {
+    key: "embedding",
+    label: "Embedding",
+    builtinIds: ["huggingface"],
+    spec: {
+      basePath: "/embedding_providers",
+      kindField: "provider",
+      kinds: ["huggingface", "openai", "gemini"],
+      hasLimits: true,
+      hasModels: true,
+      hasSpeechDefaults: false,
+      supportsDiscover: false,
+    },
+  },
+  {
+    key: "ssp",
+    label: "Semantic Search",
+    builtinIds: ["lance", "pgvector"],
+    spec: {
+      basePath: "/ssp",
+      kindField: "provider",
+      kinds: ["pgvector", "pgvectorscale", "lance"],
+      hasLimits: false,
+      hasModels: false,
+      hasSpeechDefaults: false,
+      supportsDiscover: false,
+    },
+  },
+  {
+    key: "cross_encoder",
+    label: "Cross Encoder",
+    builtinIds: ["huggingface-ce"],
+    spec: {
+      basePath: "/cross_encoder_providers",
+      kindField: "provider",
+      kinds: ["huggingface"],
+      hasLimits: true,
+      hasModels: true,
+      hasSpeechDefaults: false,
+      supportsDiscover: false,
+    },
+  },
+  {
+    key: "workspace",
+    label: "Workspace",
+    builtinIds: ["local"],
+    spec: {
+      basePath: "/workspace_providers",
+      kindField: "provider",
+      kinds: ["local", "container", "kubernetes"],
+      hasLimits: false,
+      hasModels: false,
+      hasSpeechDefaults: false,
+      supportsDiscover: false,
+    },
+  },
+  {
+    key: "web_search",
+    label: "Web Search",
+    builtinIds: ["DuckDuckGo"],
+    spec: {
+      basePath: "/web_search_providers",
+      kindField: "provider_type",
+      kinds: ["duckduckgo", "tavily", "firecrawl", "exa"],
+      hasLimits: false,
+      hasModels: false,
+      hasSpeechDefaults: false,
+      supportsDiscover: false,
+    },
+  },
+  {
+    key: "channel",
+    label: "Channels",
+    builtinIds: [],
+    spec: {
+      basePath: "/channel_providers",
+      kindField: "provider",
+      kinds: ["slack", "telegram", "discord"],
+      hasLimits: false,
+      hasModels: false,
+      hasSpeechDefaults: false,
+      supportsDiscover: false,
+    },
+  },
+  {
+    key: "artifact_storage",
+    label: "Artifact Storage",
+    builtinIds: ["artifact-storage-default"],
+    spec: {
+      basePath: "/artifact_storage_providers",
+      kindField: "provider",
+      kinds: ["db", "filesystem", "s3"],
+      hasLimits: false,
+      hasModels: false,
+      hasSpeechDefaults: false,
+      supportsDiscover: false,
+    },
+  },
+  {
+    key: "tts",
+    label: "TTS",
+    builtinIds: [],
+    spec: {
+      basePath: "/tts_providers",
+      kindField: "provider",
+      kinds: ["openai"],
+      hasLimits: true,
+      hasModels: false,
+      hasSpeechDefaults: true,
+      supportsDiscover: false,
+    },
+  },
+  {
+    key: "stt",
+    label: "ASR",
+    builtinIds: [],
+    spec: {
+      basePath: "/stt_providers",
+      kindField: "provider",
+      kinds: ["openai"],
+      hasLimits: true,
+      hasModels: false,
+      hasSpeechDefaults: true,
+      supportsDiscover: false,
+    },
+  },
+];
+
+type Row = Record<string, unknown> & { id?: string | null };
+
+export function ProvidersPage() {
+  const [activeKey, setActiveKey] = useState("llm");
+  const [search, setSearch] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<Row | null>(null);
+  const queryClient = useQueryClient();
+
+  const tab = TABS.find((t) => t.key === activeKey) ?? (TABS[0] as TabSpec);
+  const page = useEntityPage<Row>({ path: tab.spec.basePath, search, offset });
+
+  // Client-side kind filter for the two tabs that share /llm_providers.
+  const items = (page.data?.items ?? []).filter((row) => {
+    const kind = String(row[tab.spec.kindField] ?? "");
+    if (tab.kindFilter?.include) return tab.kindFilter.include.includes(kind);
+    if (tab.kindFilter?.exclude) return !tab.kindFilter.exclude.includes(kind);
+    return true;
+  });
+
+  const switchTab = (key: string) => {
+    setActiveKey(key);
+    setSearch("");
+    setOffset(0);
+  };
+
+  const saveMutation = useMutation({
+    mutationFn: (body: Record<string, unknown>) =>
+      editing
+        ? apiPut(
+            `${tab.spec.basePath}/${encodeURIComponent(String(editing.id))}`,
+            body,
+          )
+        : apiPost(tab.spec.basePath, body),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["platform", tab.spec.basePath],
+      }),
+  });
+
+  const { requestDelete, dialog } = useEntityDelete(tab.spec.basePath);
+  const bulkDelete = useBulkDelete(tab.spec.basePath);
+
+  const isBuiltin = (row: Row) =>
+    row.id != null && tab.builtinIds.includes(String(row.id));
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <Tabs
+        value={activeKey}
+        onValueChange={switchTab}
+        className="min-h-0 flex-1"
+      >
+        <TabsList className="max-w-full flex-nowrap overflow-x-auto">
+          {TABS.map((t) => (
+            <Tab key={t.key} value={t.key}>
+              {t.label}
+            </Tab>
+          ))}
+        </TabsList>
+        {/* The list panel is a real TabPanel: every tab's aria-controls
+            must reference an element that exists (axe: aria-valid-attr-
+            value), and the panel keeps the list inside the tablist's
+            controlled region. */}
+        <TabPanel value={activeKey} className="flex min-h-0 flex-1 flex-col">
+          <EntityListPage<Row>
+            title={tab.label}
+            noun={tab.label.toLowerCase()}
+            singular={tab.label.toLowerCase()}
+            total={items.length}
+            items={items}
+            getId={(row) => String(row.id ?? "")}
+            loading={page.isLoading}
+            error={page.error}
+            onRetry={() => page.refetch()}
+            onSearch={(q) => {
+              setSearch(q);
+              setOffset(0);
+            }}
+            onNew={() => {
+              setEditing(null);
+              setFormOpen(true);
+            }}
+            newLabel={`New ${tab.label.toLowerCase()}`}
+            renderRow={(row) => (
+              <div className="flex flex-col gap-0.5">
+                <span className="text-[14px] font-medium text-text">
+                  {String(row.id ?? "")}
+                </span>
+                <span className="text-[13px] text-text-secondary">
+                  {String(row[tab.spec.kindField] ?? "")}
+                </span>
+              </div>
+            )}
+            rowActions={(row) =>
+              isBuiltin(row) ? (
+                <Badge tone="neutral">built in</Badge>
+              ) : (
+                <DropdownMenu
+                  trigger={
+                    <button
+                      type="button"
+                      aria-label={`Actions for ${String(row.id ?? "")}`}
+                      className="flex items-center justify-center rounded-md p-1.5 text-text-muted hover:bg-bg-hover hover:text-text max-sm:min-h-[44px] max-sm:min-w-[44px]"
+                    >
+                      <MoreVertical aria-hidden="true" size={16} />
+                    </button>
+                  }
+                >
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      setEditing(row);
+                      setFormOpen(true);
+                    }}
+                  >
+                    Edit
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    danger
+                    onSelect={() => requestDelete(String(row.id ?? ""))}
+                  >
+                    Delete
+                  </DropdownMenuItem>
+                </DropdownMenu>
+              )
+            }
+            isSelectable={(row) => !isBuiltin(row)}
+            onDeleteSelected={bulkDelete}
+            offset={offset}
+            limit={50}
+            onPageChange={setOffset}
+            emptyHeading={`No ${tab.label.toLowerCase()} yet`}
+            emptyGuidance="Register a provider backend so agents and sessions can use it."
+          />
+        </TabPanel>
+      </Tabs>
+
+      <ProviderForm
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        spec={tab.spec}
+        row={editing}
+        onSubmit={async (body) => {
+          await saveMutation.mutateAsync(body);
+        }}
+      />
+      {dialog}
+    </div>
+  );
+}

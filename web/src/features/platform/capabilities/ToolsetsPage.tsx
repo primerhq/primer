@@ -1,0 +1,712 @@
+import { lazy, Suspense, useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocation, useNavigate } from "react-router-dom";
+import { apiDelete, apiGet, apiPost, apiPut, readRefusal } from "@/api/client";
+import {
+  Badge,
+  Button,
+  FormField,
+  Input,
+  Select,
+  Skeleton,
+  Switch,
+  Tabs,
+  TabsList,
+  Tab,
+  TabPanel,
+  Textarea,
+} from "@/components/ui";
+import { ArrowLeft } from "lucide-react";
+import {
+  EntityListPage,
+  KeyValueEditor,
+  useBulkDelete,
+  useEntityPage,
+} from "../shared";
+import type { KeyValueRow } from "../shared";
+
+interface ToolsetRow {
+  id?: string | null;
+  provider?: string;
+  config?: Record<string, unknown> | null;
+  builtin?: boolean;
+  label?: string;
+  tagline?: string;
+}
+
+interface AuthStatus {
+  toolset_id?: string;
+  mode?: string;
+  state?: string;
+  reason?: string | null;
+  expires_at?: string | null;
+  per_user?: boolean;
+}
+
+const TRANSPORTS = ["stdio", "http", "sse"] as const;
+
+// ---- list -----------------------------------------------------------------
+
+function ToolsetList() {
+  const navigate = useNavigate();
+  const [search, setSearch] = useState("");
+  const [offset, setOffset] = useState(0);
+  const page = useEntityPage<ToolsetRow>({ path: "/toolsets", search, offset });
+  const bulkDelete = useBulkDelete("/toolsets");
+
+  // Built-in toolsets: read-only, listed above the user toolsets.
+  const builtins = useQuery({
+    queryKey: ["platform", "/toolsets", "builtin"],
+    queryFn: ({ signal }) =>
+      apiGet<{ items: ToolsetRow[] }>("/toolsets/builtin", { signal }),
+  });
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
+      {builtins.data?.items?.length ? (
+        <section aria-label="Built-in toolsets" className="flex flex-col gap-1">
+          <h2 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
+            Built in
+          </h2>
+          {builtins.data.items.map((toolset) => (
+            <button
+              key={String(toolset.id ?? "")}
+              type="button"
+              className="flex items-center gap-2 rounded-md border border-border-subtle bg-bg-1 px-3 py-2 text-left hover:bg-bg-hover"
+              onClick={() =>
+                navigate(
+                  `/platform/toolsets/${encodeURIComponent(String(toolset.id ?? ""))}`,
+                )
+              }
+            >
+              <span className="text-[14px] text-text">
+                {toolset.label || toolset.id}
+              </span>
+              <Badge tone="neutral">built in</Badge>
+            </button>
+          ))}
+        </section>
+      ) : null}
+
+      <EntityListPage<ToolsetRow>
+        title="Toolsets"
+        noun="toolsets"
+        singular="toolset"
+        total={page.data?.total ?? null}
+        items={page.data?.items ?? []}
+        getId={(row) => String(row.id ?? "")}
+        loading={page.isLoading}
+        error={page.error}
+        onRetry={() => page.refetch()}
+        onSearch={(q) => {
+          setSearch(q);
+          setOffset(0);
+        }}
+        onNew={() => navigate("/platform/toolsets/new")}
+        renderRow={(row) => (
+          <button
+            type="button"
+            className="flex w-full flex-col gap-0.5 text-left max-sm:min-h-[44px]"
+            onClick={() =>
+              navigate(
+                `/platform/toolsets/${encodeURIComponent(String(row.id ?? ""))}`,
+              )
+            }
+          >
+            <span className="flex items-center gap-2">
+              <span className="text-[14px] font-medium text-text">
+                {row.id}
+              </span>
+              <Badge tone="info">{row.provider ?? "?"}</Badge>
+            </span>
+            {row.tagline ? (
+              <span className="text-[13px] text-text-secondary">
+                {row.tagline}
+              </span>
+            ) : null}
+          </button>
+        )}
+        onDeleteSelected={bulkDelete}
+        offset={offset}
+        limit={50}
+        onPageChange={setOffset}
+        emptyHeading="No toolsets yet"
+        emptyGuidance="A toolset exposes tools to agents over MCP, Python, or internally."
+      />
+    </div>
+  );
+}
+
+// ---- MCP OAuth panel ----------------------------------------------------
+
+function McpOAuthPanel({ toolsetId }: { toolsetId: string }) {
+  const queryClient = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const status = useQuery({
+    queryKey: ["platform", "/toolsets", toolsetId, "oauth"],
+    queryFn: ({ signal }) =>
+      apiGet<AuthStatus>(
+        `/toolsets/${encodeURIComponent(toolsetId)}/oauth/status`,
+        { signal },
+      ),
+  });
+
+  const connect = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      const answer = await apiPost<{ authorize_url?: string | null }>(
+        `/toolsets/${encodeURIComponent(toolsetId)}/oauth/start`,
+      );
+      if (answer.authorize_url) {
+        window.open(answer.authorize_url, "_blank", "noopener");
+      }
+      await queryClient.invalidateQueries({
+        queryKey: ["platform", "/toolsets", toolsetId, "oauth"],
+      });
+    } catch (err) {
+      setError(readRefusal(err).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const disconnect = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      await apiPost(
+        `/toolsets/${encodeURIComponent(toolsetId)}/oauth/disconnect`,
+      );
+      await queryClient.invalidateQueries({
+        queryKey: ["platform", "/toolsets", toolsetId, "oauth"],
+      });
+    } catch (err) {
+      setError(readRefusal(err).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const state = status.data?.state;
+  if (!status.data || state === "not_applicable") return null;
+
+  return (
+    <div
+      className="flex flex-col gap-2 rounded-md border border-border-subtle bg-bg-1 p-3"
+      data-testid="oauth-panel"
+    >
+      <div className="flex items-center gap-2">
+        <span className="text-[13px] font-medium text-text">Sign in</span>
+        <Badge
+          tone={
+            state === "connected"
+              ? "success"
+              : state === "error"
+                ? "danger"
+                : "warn"
+          }
+        >
+          {state === "connected"
+            ? "connected"
+            : state === "needs_sign_in"
+              ? "needs sign in"
+              : state === "error"
+                ? "error"
+                : (state ?? "unknown")}
+        </Badge>
+      </div>
+      {status.data?.reason ? (
+        <p className="text-[13px] text-text-secondary">{status.data.reason}</p>
+      ) : null}
+      {error ? (
+        <p role="alert" className="text-[13px] text-danger">
+          {error}
+        </p>
+      ) : null}
+      <div className="flex gap-2">
+        {state === "connected" ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            busy={busy}
+            onClick={disconnect}
+          >
+            Disconnect
+          </Button>
+        ) : (
+          <Button variant="primary" size="sm" busy={busy} onClick={connect}>
+            Connect
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---- detail -------------------------------------------------------------
+
+function ToolsetDetail({ id }: { id: string }) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const isNew = id === "new";
+  const [tab, setTab] = useState("config");
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const existing = useQuery({
+    queryKey: ["platform", "/toolsets", id],
+    queryFn: ({ signal }) =>
+      apiGet<ToolsetRow>(`/toolsets/${encodeURIComponent(id)}`, { signal }),
+    enabled: !isNew,
+  });
+
+  const [provider, setProvider] = useState("mcp");
+  const [transport, setTransport] = useState("stdio");
+  const [command, setCommand] = useState("");
+  const [url, setUrl] = useState("");
+  const [envRows, setEnvRows] = useState<KeyValueRow[]>([]);
+  const [headerRows, setHeaderRows] = useState<KeyValueRow[]>([]);
+  const [source, setSource] = useState("");
+  const [allowNetwork, setAllowNetwork] = useState(false);
+  const [newProvider, setNewProvider] = useState("mcp");
+
+  useEffect(() => {
+    if (isNew) return;
+    const row = existing.data;
+    if (!row) return;
+    setProvider(row.provider ?? "mcp");
+    const config = (row.config ?? {}) as Record<string, unknown>;
+    if (row.provider === "mcp") {
+      setTransport(String(config.transport ?? "stdio"));
+      const inner = (config.config ?? {}) as Record<string, unknown>;
+      if (Array.isArray(inner.command)) {
+        setCommand((inner.command as string[]).join("\n"));
+      }
+      if (typeof inner.url === "string") setUrl(inner.url);
+      setEnvRows(rowsFromRecord(inner.env));
+      setHeaderRows(rowsFromRecord(inner.headers));
+    } else if (row.provider === "python") {
+      setSource(typeof config.source === "string" ? config.source : "");
+      setEnvRows(rowsFromRecord(config.env));
+      setAllowNetwork(Boolean(config.allow_network));
+    }
+  }, [isNew, existing.data]);
+
+  const save = async () => {
+    setServerError(null);
+    setBusy(true);
+    try {
+      let config: Record<string, unknown> = {};
+      if (provider === "mcp") {
+        const inner: Record<string, unknown> =
+          transport === "stdio"
+            ? {
+                command: command
+                  .split("\n")
+                  .map((c) => c.trim())
+                  .filter(Boolean),
+              }
+            : { url: url.trim() };
+        const env = recordFromRows(envRows);
+        if (Object.keys(env).length) inner.env = env;
+        if (transport !== "stdio") {
+          const headers = recordFromRows(headerRows);
+          if (Object.keys(headers).length) inner.headers = headers;
+        }
+        config = { transport, config: inner };
+      } else if (provider === "python") {
+        config = { source, allow_network: allowNetwork };
+        const env = recordFromRows(envRows);
+        if (Object.keys(env).length) config.env = env;
+      }
+      const body: Record<string, unknown> = { provider, config };
+      if (isNew) {
+        const created = await apiPost<ToolsetRow>("/toolsets", body);
+        queryClient.invalidateQueries({ queryKey: ["platform", "/toolsets"] });
+        navigate(
+          `/platform/toolsets/${encodeURIComponent(String(created.id ?? ""))}`,
+          { replace: true },
+        );
+      } else {
+        await apiPut(`/toolsets/${encodeURIComponent(id)}`, body);
+        queryClient.invalidateQueries({ queryKey: ["platform", "/toolsets"] });
+        queryClient.invalidateQueries({
+          queryKey: ["platform", "/toolsets", id],
+        });
+      }
+    } catch (err) {
+      setServerError(readRefusal(err).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    setBusy(true);
+    try {
+      await apiDelete(`/toolsets/${encodeURIComponent(id)}`);
+      queryClient.invalidateQueries({ queryKey: ["platform", "/toolsets"] });
+      navigate("/platform/toolsets", { replace: true });
+    } catch (err) {
+      setServerError(readRefusal(err).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!isNew && existing.isLoading) {
+    return (
+      <div className="flex flex-col gap-3">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-40 w-full" />
+      </div>
+    );
+  }
+
+  const isBuiltin = Boolean(existing.data?.builtin);
+  const activeProvider = isNew ? newProvider : provider;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
+      <div className="flex items-center gap-3">
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => navigate("/platform/toolsets")}
+        >
+          <ArrowLeft aria-hidden="true" size={15} />
+          Toolsets
+        </Button>
+        <h1 className="text-[18px] font-semibold text-text">
+          {isNew ? "New toolset" : existing.data?.label || id}
+        </h1>
+        {isBuiltin ? <Badge tone="neutral">built in</Badge> : null}
+      </div>
+
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList>
+          <Tab value="config">Configuration</Tab>
+          <Tab value="tools">Tools</Tab>
+          {isNew ? null : <Tab value="sessions">Sessions</Tab>}
+        </TabsList>
+
+        <TabPanel value="config">
+          {isBuiltin ? (
+            <p className="text-[13px] text-text-secondary">
+              This toolset is built in. Its configuration is managed by the
+              platform.
+            </p>
+          ) : (
+            <div className="flex max-w-[70ch] flex-col gap-4">
+              {isNew ? (
+                <FormField label="Provider" required>
+                  <Select
+                    options={[
+                      { value: "mcp", label: "MCP" },
+                      { value: "python", label: "Python" },
+                      { value: "internal", label: "Internal" },
+                    ]}
+                    value={newProvider}
+                    onValueChange={setNewProvider}
+                    aria-label="Provider"
+                  />
+                </FormField>
+              ) : (
+                <p className="text-[13px] text-text-secondary">
+                  Provider: <span className="text-text">{provider}</span>
+                </p>
+              )}
+
+              {activeProvider === "mcp" ? (
+                <>
+                  <FormField label="Transport" required>
+                    <Select
+                      options={TRANSPORTS.map((t) => ({ value: t, label: t }))}
+                      value={transport}
+                      onValueChange={setTransport}
+                      aria-label="Transport"
+                    />
+                  </FormField>
+                  {transport === "stdio" ? (
+                    <>
+                      <FormField label="Command" help="One argument per line.">
+                        <Textarea
+                          rows={4}
+                          value={command}
+                          onChange={(e) => setCommand(e.target.value)}
+                        />
+                      </FormField>
+                      <FormField label="Environment">
+                        <KeyValueEditor
+                          rows={envRows}
+                          onChange={setEnvRows}
+                          masked
+                        />
+                      </FormField>
+                    </>
+                  ) : (
+                    <>
+                      <FormField label="URL" required>
+                        <Input
+                          value={url}
+                          onChange={(e) => setUrl(e.target.value)}
+                        />
+                      </FormField>
+                      <FormField label="Headers">
+                        <KeyValueEditor
+                          rows={headerRows}
+                          onChange={setHeaderRows}
+                        />
+                      </FormField>
+                      {!isNew ? <McpOAuthPanel toolsetId={id} /> : null}
+                    </>
+                  )}
+                </>
+              ) : null}
+
+              {activeProvider === "python" ? (
+                <>
+                  <FormField
+                    label="Source"
+                    help="Python module source for this toolset."
+                  >
+                    <Suspense fallback={<Skeleton className="h-40 w-full" />}>
+                      <PythonSourceEditor value={source} onChange={setSource} />
+                    </Suspense>
+                  </FormField>
+                  <FormField label="Environment">
+                    <KeyValueEditor
+                      rows={envRows}
+                      onChange={setEnvRows}
+                      masked
+                    />
+                  </FormField>
+                  <div className="flex items-center gap-2 text-[13px] text-text">
+                    <Switch
+                      checked={allowNetwork}
+                      onCheckedChange={setAllowNetwork}
+                      aria-label="Allow network"
+                    />
+                    <span aria-hidden="true">Allow network</span>
+                  </div>
+                </>
+              ) : null}
+
+              {activeProvider === "internal" ? (
+                <p className="text-[13px] text-text-secondary">
+                  Internal toolsets have no editable configuration.
+                </p>
+              ) : null}
+
+              {serverError ? (
+                <p role="alert" className="text-[13px] text-danger">
+                  {serverError}
+                </p>
+              ) : null}
+              <div className="flex gap-2">
+                <Button variant="primary" busy={busy} onClick={save}>
+                  {isNew ? "Create toolset" : "Save changes"}
+                </Button>
+                {isNew ? null : (
+                  <Button variant="danger" busy={busy} onClick={remove}>
+                    Delete
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+        </TabPanel>
+
+        <TabPanel value="tools">
+          <ToolsetTools id={id} isNew={isNew} />
+        </TabPanel>
+
+        {isNew ? null : (
+          <TabPanel value="sessions">
+            <ToolsetSessions id={id} />
+          </TabPanel>
+        )}
+      </Tabs>
+    </div>
+  );
+}
+
+// Lazy CodeMirror editor, loaded only when a Python toolset is open.
+const PythonSourceEditor = lazy(() =>
+  import("./PythonSourceEditor").then((m) => ({
+    default: m.PythonSourceEditor,
+  })),
+);
+
+// Convert a flat record (env, headers) into editable rows.
+function rowsFromRecord(record: unknown): KeyValueRow[] {
+  if (!record || typeof record !== "object") return [];
+  return Object.entries(record as Record<string, unknown>).map(
+    ([key, value]) => ({
+      key,
+      value: String(value),
+    }),
+  );
+}
+
+function recordFromRows(rows: KeyValueRow[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const row of rows) {
+    if (row.key.trim()) out[row.key.trim()] = row.value;
+  }
+  return out;
+}
+
+function ToolsetTools({ id, isNew }: { id: string; isNew: boolean }) {
+  const tools = useQuery({
+    queryKey: ["platform", "/toolsets", id, "tools"],
+    queryFn: ({ signal }) =>
+      apiGet<{ tools: Array<{ id?: string; description?: string }> }>(
+        `/toolsets/${encodeURIComponent(id)}/tools`,
+        { signal },
+      ),
+    enabled: !isNew,
+  });
+
+  if (isNew) {
+    return (
+      <p className="text-[13px] text-text-muted">
+        Create the toolset to see its tools.
+      </p>
+    );
+  }
+  if (tools.isLoading) {
+    return (
+      <div className="flex flex-col gap-2">
+        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-10 w-full" />
+      </div>
+    );
+  }
+  const items = tools.data?.tools ?? [];
+  if (items.length === 0) {
+    return (
+      <p className="text-[13px] text-text-muted">
+        This toolset exposes no tools.
+      </p>
+    );
+  }
+  return (
+    <ul className="flex flex-col gap-1" aria-label="Tools">
+      {items.map((tool) => (
+        <li
+          key={String(tool.id ?? "")}
+          className="rounded-md border border-border-subtle bg-bg-1 px-3 py-2"
+        >
+          <span className="text-[14px] text-text">{tool.id}</span>
+          {tool.description ? (
+            <p className="text-[13px] text-text-secondary">
+              {tool.description}
+            </p>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ToolsetSessions({ id }: { id: string }) {
+  const navigate = useNavigate();
+  const sessions = useQuery({
+    queryKey: ["platform", "/toolsets", id, "sessions"],
+    queryFn: async ({ signal }) => {
+      // Agents that expose a tool from this toolset...
+      const agents = await apiPost<{ items: Array<{ id?: string | null }> }>(
+        "/agents/find",
+        {
+          predicate: {
+            kind: "predicate",
+            left: { kind: "field", name: "tools" },
+            op: "contains",
+            right: { kind: "value", value: id },
+          },
+          page: { kind: "offset", offset: 0, length: 50 },
+        },
+        { signal },
+      );
+      const agentIds = (agents.items ?? [])
+        .map((agent) => agent.id)
+        .filter((agentId): agentId is string => Boolean(agentId));
+      if (agentIds.length === 0) return { items: [] };
+      // ...and the sessions bound to those agents.
+      return apiPost<{
+        items: Array<{
+          id?: string | null;
+          workspace_id?: string;
+          name?: string | null;
+          status?: string;
+        }>;
+      }>(
+        "/sessions/find",
+        {
+          predicate: {
+            kind: "predicate",
+            left: { kind: "field", name: "binding.agent_id" },
+            op: "in",
+            right: { kind: "value", value: agentIds },
+          },
+          page: { kind: "offset", offset: 0, length: 50 },
+          order_by: [{ field: "created_at", direction: "desc" }],
+        },
+        { signal },
+      );
+    },
+  });
+
+  if (sessions.isLoading) {
+    return (
+      <div className="flex flex-col gap-2">
+        <Skeleton className="h-12 w-full" />
+      </div>
+    );
+  }
+  const items = sessions.data?.items ?? [];
+  if (items.length === 0) {
+    return (
+      <p className="text-[13px] text-text-muted">
+        No sessions run agents that use this toolset yet.
+      </p>
+    );
+  }
+  return (
+    <ul className="flex flex-col gap-1" aria-label="Sessions">
+      {items.map((session) => (
+        <li key={String(session.id ?? "")}>
+          <button
+            type="button"
+            className="flex w-full items-center gap-2 rounded-md border border-border-subtle bg-bg-1 px-3 py-2 text-left hover:bg-bg-hover"
+            onClick={() =>
+              navigate(
+                `/studio/w/${encodeURIComponent(String(session.workspace_id ?? ""))}/s/${encodeURIComponent(String(session.id ?? ""))}`,
+              )
+            }
+          >
+            <span className="text-[14px] text-text">
+              {session.name || session.id}
+            </span>
+            {session.status ? (
+              <Badge tone="neutral">{session.status}</Badge>
+            ) : null}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function ToolsetsPage() {
+  const location = useLocation();
+  const id =
+    location.pathname.replace(/^\/platform\/toolsets\/?/, "").split("/")[0] ??
+    "";
+  if (id) return <ToolsetDetail id={id} />;
+  return <ToolsetList />;
+}

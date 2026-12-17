@@ -218,11 +218,14 @@ refactor plan - breaking the cycle is real work and is not recorded here):
   the verified patch store with rollback, the graceful self restart, the upstream
   pull request, issue and link paths, and the operator's remote-action preference.
 - [ui-foundation](subsystems/ui-foundation.md) - the shared browser substrate every
-  console surface builds on: the HTTP client, the polled-read and optimistic-write
-  hooks, the router shim over overlay state, and the shared primitives.
-- [ui-pages](subsystems/ui-pages.md) - the fresh shell: one workspace-scoped surface
-  whose navigation is a verb registry, whose documents are deep-linkable tabs, and
-  whose management surfaces are overlays re-hosting the page components.
+  console surface builds on: the typed HTTP client, the pushed event-stream
+  client, the design tokens, and the shared primitives.
+- [ui-pages](subsystems/ui-pages.md) - the console's surfaces: the app shell,
+  the studio, platform and system areas, the command palette, and the mobile
+  adaptation.
+- [ui-console-next](subsystems/ui-console-next.md) - the operator console:
+  the Vite + React + TypeScript SPA under `web/`, served at `/console`, with
+  a strict CSP, SSE push invalidation, and a real-browser quality gate.
 - [modularity](subsystems/modularity.md) - the modular-monolith contract: one wheel with
   a lean core, optional subsystems behind packaging extras, capability discovery, and the
   two boundary rules enforced by the core-install lane and the import-linter contracts.

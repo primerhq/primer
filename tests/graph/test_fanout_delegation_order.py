@@ -3,11 +3,11 @@
 ``delegate_node_id`` says which node a delegated run belongs to, but both readers still need the CALL row to nest under, and the row has to be in the log first: ``_stream_agent_node``
 only ``queue.put()``s the ``ToolCallEnd`` (the queue is unbounded), the loop dispatched the tool without waiting for the drainer, and ``run_subagent``'s recorder appends straight to
 the writer. So with a REAL ``GraphExecutor`` fan-out of two workers that both call a delegating tool under raw id ``call_0`` the log read: both runs' first records, worker 0's call, the
-rest of both runs, worker 1's call. The console put everything under worker 0's call and nothing under worker 1's; the timeline left the first records at the root.
+rest of both runs, worker 1's call. The legacy console put everything under worker 0's call and nothing under worker 1's; the timeline left the first records at the root.
 
 A graph node whose executor has a coalesce state bound (session dispatch binds one every turn) now awaits the dispatch barrier before the in-process tool loop too, as the claims path always
 did, so the drainer has written its calls before any tool runs. These cases drive the real executor, the real ``run_subagent``, the real ``DelegationRecorder`` and the real
-``translate_stream_event`` the way ``dispatch.py`` wires them, and fold the log with both readers.
+``translate_stream_event`` the way ``dispatch.py`` wires them, and fold the log with the timeline reader.
 
 The same fan-out inside one or two SUBGRAPH nodes (round 3 of #659): the child executor shares the parent's coalesce state, so its agent node awaited a barrier on the CHILD's queue, which
 resolved once the child's drainer had forwarded the events to the PARENT's queue, not once session dispatch had written them. Every case below that folds a log runs at depth 0 (flat),
@@ -20,7 +20,6 @@ import asyncio
 import contextlib
 import json
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -54,9 +53,6 @@ from primer.session.timeline import build_turn_timeline
 from primer.worker.frames import AgentResumeContext
 from tests.agent.test_delegated_runs_carry_a_run_id import _text, _world
 from tests.graph.test_fanout_broadcast_e2e import _InMemoryStorage
-from tests.ui._mini_react import mini_react_context, transpile
-
-ROOT = Path(__file__).resolve().parents[2]
 T = datetime(2026, 10, 9, 12, 0, 0, tzinfo=timezone.utc)
 
 
@@ -208,29 +204,6 @@ def _delegated(records: list[dict]) -> list[dict]:
     return [r for r in records if r["payload"].get("delegated")]
 
 
-_JS: Any = None
-
-
-def _js_children(records: list[dict]) -> dict[int, list[int]]:
-    """The console's nesting (``SH_nestWithResults`` over ``SA_toTranscript``): call seq -> the seqs of its children."""
-    ui = ROOT / "ui"
-    prelude = "\n".join([
-        (ui / "foundation" / "shell-status.js").read_text(encoding="utf-8"),
-        transpile(ui / "components" / "session-adapter.jsx"),
-        (ui / "foundation" / "shell-turns.js").read_text(encoding="utf-8"),
-    ])
-    ctx = mini_react_context("", prelude)
-    try:
-        out = ctx.eval(
-            "(function () { var n = SH_nestWithResults(SA_toTranscript(" + json.dumps(records) + ", null)); var out = {};"
-            " function walk(rows) { rows.forEach(function (r) { if (r.kind === 'tool_call') out[r.seq] = (r.children || []).map(function (k) { return k.seq; }); walk(r.children || []); }); }"
-            " walk(n.flat); return JSON.stringify(out); })()"
-        )
-        return {int(k): v for k, v in json.loads(out).items()}
-    finally:
-        ctx.close()
-
-
 _TIMELINE_KINDS = ("llm_call", "tool_call")   # what the timeline folds into its tree; the console also draws a run's text and its end
 
 
@@ -291,28 +264,6 @@ async def test_the_timeline_puts_each_run_under_its_own_nodes_call(depth: int, m
     assert folded and {s for kids in children.values() for s in kids} >= folded, "every run's llm_call and tool_call records are under some call"
 
 
-async def test_the_console_puts_each_run_under_its_own_nodes_call(depth: int, monkeypatch: pytest.MonkeyPatch) -> None:
-    records = await _records(depth, monkeypatch)
-    calls, by_seq = _calls(records), {r["seq"]: r for r in records}
-    children = _js_children(records)
-    for node, call in calls.items():
-        mine = children[call["seq"]]
-        assert mine, f"{node}: nothing nested under its call row"
-        assert {by_seq[s]["payload"].get("delegate_node_id") for s in mine} == {node}, (node, mine)
-
-
-async def test_the_two_readers_agree_on_which_run_each_call_holds(depth: int, monkeypatch: pytest.MonkeyPatch) -> None:
-    """They draw different rows of a run (the timeline folds its llm_call and tool_call records, the console its text and end), so compare the RUN each call holds."""
-    records = await _records(depth, monkeypatch)
-    py, js, by_seq = _py_children(records), _js_children(records), {r["seq"]: r for r in records}
-
-    def runs(children: list[int]) -> set[str]:
-        return {by_seq[s]["payload"]["delegate_run_id"] for s in children}
-
-    for call in _calls(records).values():
-        assert runs(py[call["seq"]]) == runs(js[call["seq"]]) and len(runs(js[call["seq"]])) == 1, (call["node_id"], py[call["seq"]], js[call["seq"]])
-
-
 @pytest.mark.parametrize("workers", [3])
 async def test_it_holds_for_more_instances(workers: int, depth: int, monkeypatch: pytest.MonkeyPatch) -> None:
     records = await _records(depth, monkeypatch, workers=workers, answers=workers)
@@ -322,17 +273,16 @@ async def test_it_holds_for_more_instances(workers: int, depth: int, monkeypatch
         assert r["seq"] > calls[r["payload"]["delegate_node_id"]]["seq"], r["seq"]
 
 
-def test_the_journeys_seed_is_read_the_same_by_both_readers() -> None:
-    """``tests/ui_e2e/_delegation_seed.build_fanout`` (what the CI-only journey opens) must say, to the timeline and to the console alike, that each run belongs under its own node's call."""
+def test_the_journeys_seed_reads_as_the_timeline_expects() -> None:
+    """``tests/ui_e2e/_delegation_seed.build_fanout`` (what the CI-only journey opens) must say, to the timeline, that each run belongs under its own node's call."""
     from tests.ui_e2e import _delegation_seed as seed
 
     seeded = seed.build_fanout()
     by_seq = {r["seq"]: r for r in seeded.records}
-    py, js = _py_children(seeded.records), _js_children(seeded.records)
+    children = _py_children(seeded.records)
     for call_seq, run in ((seeded.call_a_seq, seed.RUN_FAN_A), (seeded.call_b_seq, seed.RUN_FAN_B)):
-        for name, children in (("timeline", py), ("console", js)):
-            assert children[call_seq], f"{name}: nothing under call {call_seq}"
-            assert {by_seq[s]["payload"]["delegate_run_id"] for s in children[call_seq]} == {run}, (name, call_seq, children[call_seq])
+        assert children[call_seq], f"nothing under call {call_seq}"
+        assert {by_seq[s]["payload"]["delegate_run_id"] for s in children[call_seq]} == {run}, (call_seq, children[call_seq])
     parents_results = [r for r in seeded.records if r["kind"] == "tool_result" and not r["payload"].get("delegated")]
     assert {r["node_id"] for r in parents_results} == {"A", "B"}, "the parents' results carry their node, as production writes them"
 

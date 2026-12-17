@@ -2,8 +2,8 @@
 
 At 390x844 the session screen drew its controls at desktop density: the header overflow button 28x28, the "rewind here" and "view trace" icons
 16x16, a tool-call row 19px high, the composer's input 19px high, and the avatar initials, the usage label, the turn time and the lifecycle label
-at 8.5 to 10.5px. The mobile floor in this stylesheet is ``--tap-min`` (44px; ``scripts/audit_touch_targets.py`` holds the rules of the
-``max-width: 639px`` block to it), and 11px for text.
+at 8.5 to 10.5px. The mobile floor in this stylesheet is ``--tap-min`` (44px, the floor the ``max-width: 639px`` block holds every control to),
+and 11px for text.
 
 A real tool-calling turn is scripted through the mock LLM (the shape of ``test_trace_sidebar_journey``) so the screen has what a conversation has: a
 user message, a tool call, an answer and a turn boundary. Every visible interactive element inside the mobile chat is then measured from

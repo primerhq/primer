@@ -1,0 +1,355 @@
+// The composer. A single primary action button that morphs Send -> Stop while
+// a turn runs (no duplicate stacked interrupt buttons), an auto-growing
+// textarea driven by CSS field-sizing (no JS height recalc per keystroke), a
+// NON-hijacking "/" slash-command popover, and attachments (paperclip +
+// drag-and-drop, both disabled on read-only workspaces).
+import {
+  useRef,
+  useState,
+  type CSSProperties,
+  type DragEvent,
+  type KeyboardEvent,
+} from "react";
+import { Paperclip, Send, Square, X } from "lucide-react";
+import { Button, Tooltip, useToastStore } from "@/components/ui";
+import { apiPost, apiPut } from "@/api/client";
+import { sendOptimisticMessage } from "./session-store";
+import { cn } from "@/lib/cn";
+
+interface SlashCommand {
+  id: string;
+  label: string;
+  keywords: string[];
+}
+
+const SLASH_COMMANDS: SlashCommand[] = [
+  { id: "new", label: "New session", keywords: ["new"] },
+  { id: "compact", label: "Compact history", keywords: ["compact"] },
+  { id: "trace", label: "Toggle trace", keywords: ["trace"] },
+  { id: "stop", label: "Stop turn", keywords: ["stop"] },
+];
+
+// Does the current input open the slash popover? Only when it is "/" or a
+// prefix of a command keyword - so "/etc/hosts" never hijacks the input.
+function slashMatches(text: string): SlashCommand[] | null {
+  if (!text.startsWith("/")) return null;
+  const rest = text.slice(1).toLowerCase();
+  if (rest === "") return SLASH_COMMANDS;
+  const matches = SLASH_COMMANDS.filter((c) =>
+    c.keywords.some((k) => k.startsWith(rest)),
+  );
+  return matches.length > 0 ? matches : null;
+}
+
+interface Attachment {
+  id: string;
+  name: string;
+  path: string;
+  isImage: boolean;
+  status: "uploading" | "done" | "failed";
+}
+
+export interface ComposerProps {
+  wid: string;
+  sid: string;
+  readOnly: boolean;
+  running: boolean;
+  onNewSession: () => void;
+  onToggleTrace: () => void;
+}
+
+export function Composer({
+  wid,
+  sid,
+  readOnly,
+  running,
+  onNewSession,
+  onToggleTrace,
+}: ComposerProps) {
+  const pushToast = useToastStore((s) => s.push);
+  const [text, setText] = useState("");
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [slashOpen, setSlashOpen] = useState(false);
+  const [sending, setSending] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const uploading = attachments.some((a) => a.status === "uploading");
+  const canSend =
+    !readOnly &&
+    !sending &&
+    !uploading &&
+    (text.trim() !== "" || attachments.length > 0);
+
+  const closeSlash = (): void => setSlashOpen(false);
+
+  const runSlash = (cmd: SlashCommand): void => {
+    closeSlash();
+    setText("");
+    if (cmd.id === "new") onNewSession();
+    else if (cmd.id === "trace") onToggleTrace();
+    else if (cmd.id === "compact") {
+      void apiPost(
+        `/workspaces/${encodeURIComponent(wid)}/sessions/${encodeURIComponent(sid)}/compact`,
+        {},
+      )
+        .then(() =>
+          pushToast({ tone: "success", message: "History compacted" }),
+        )
+        .catch(() =>
+          pushToast({ tone: "error", message: "Could not compact history" }),
+        );
+    } else if (cmd.id === "stop") {
+      void apiPost(
+        `/workspaces/${encodeURIComponent(wid)}/sessions/${encodeURIComponent(sid)}/interrupt`,
+        {},
+      )
+        .then(() => pushToast({ tone: "success", message: "Turn stopped" }))
+        .catch(() =>
+          pushToast({ tone: "error", message: "Could not stop the turn" }),
+        );
+    }
+  };
+
+  const onChange = (value: string): void => {
+    setText(value);
+    // The popover opens only while the input is a command prefix; typing a
+    // non-matching path like "/etc/hosts" closes it WITHOUT touching the text.
+    setSlashOpen(slashMatches(value) != null);
+  };
+
+  const uploadFiles = (files: File[]): void => {
+    if (readOnly) return;
+    for (const file of files) {
+      const id = `att-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const path = `uploads/${id}-${file.name}`;
+      const isImage = file.type.startsWith("image/");
+      setAttachments((prev) => [
+        ...prev,
+        { id, name: file.name, path, isImage, status: "uploading" },
+      ]);
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = typeof reader.result === "string" ? reader.result : "";
+        const b64 = result.split(",")[1] ?? "";
+        void apiPut(
+          `/workspaces/${encodeURIComponent(wid)}/files?path=${encodeURIComponent(path)}`,
+          { content: b64, encoding: "base64" },
+        )
+          .then(() =>
+            setAttachments((prev) =>
+              prev.map((a) => (a.id === id ? { ...a, status: "done" } : a)),
+            ),
+          )
+          .catch(() => {
+            setAttachments((prev) =>
+              prev.map((a) => (a.id === id ? { ...a, status: "failed" } : a)),
+            );
+            pushToast({
+              tone: "error",
+              message: `Attach failed: ${file.name}`,
+            });
+          });
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const doSend = async (steerText: string): Promise<void> => {
+    if (sending) return;
+    setSending(true);
+    const readyAttachments = attachments
+      .filter((a) => a.status === "done")
+      .map((a) => ({ path: a.path }));
+    try {
+      const res = await sendOptimisticMessage(wid, sid, {
+        text: steerText,
+        attachments: readyAttachments,
+      });
+      const dropped = res.dropped_attachments;
+      if (Array.isArray(dropped) && dropped.length > 0) {
+        pushToast({
+          tone: "info",
+          message: `${dropped.length} attachment${dropped.length > 1 ? "s" : ""} could not be read by the model`,
+        });
+      }
+      setText("");
+      setAttachments([]);
+      closeSlash();
+    } catch {
+      // sendOptimisticMessage already marked the row failed with Retry/Dismiss.
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
+    if (slashOpen && e.key === "Escape") {
+      e.preventDefault();
+      closeSlash();
+      return;
+    }
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      if (canSend) void doSend(text);
+    }
+  };
+
+  const onDrop = (e: DragEvent<HTMLDivElement>): void => {
+    e.preventDefault();
+    if (readOnly) return;
+    const files = Array.from(e.dataTransfer.files);
+    if (files.length > 0) uploadFiles(files);
+  };
+
+  const primaryLabel = running ? "Stop" : "Send";
+
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: a drag-and-drop zone needs drop handlers on its container; no semantic element models one
+    <div
+      className="shrink-0 border-t border-border-subtle p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={onDrop}
+      data-testid="composer"
+    >
+      {slashOpen ? (
+        <div
+          className="mb-2 rounded-md border border-border-subtle bg-bg-elev p-1"
+          data-testid="slash-popover"
+        >
+          {(slashMatches(text) ?? []).map((cmd) => (
+            <button
+              key={cmd.id}
+              type="button"
+              onClick={() => runSlash(cmd)}
+              className="block min-h-[44px] w-full rounded px-3 py-1.5 text-left text-[13px] text-text hover:bg-bg-hover sm:min-h-0"
+            >
+              {cmd.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {attachments.length > 0 ? (
+        <div className="mb-2 flex flex-wrap gap-1">
+          {attachments.map((a) => (
+            <span
+              key={a.id}
+              className="inline-flex items-center gap-1 rounded bg-bg-2 px-2 py-0.5 font-mono text-xs text-text-secondary"
+            >
+              {a.isImage ? "Image · Vision" : `File · ${a.path}`}
+              {a.status === "uploading" ? (
+                <span className="text-text-muted">uploading</span>
+              ) : null}
+              {a.status === "failed" ? (
+                <span className="text-danger">failed</span>
+              ) : null}
+              <button
+                type="button"
+                aria-label={`Remove ${a.name}`}
+                onClick={() =>
+                  setAttachments((prev) => prev.filter((x) => x.id !== a.id))
+                }
+                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded p-0.5 hover:bg-bg-hover sm:min-h-0 sm:min-w-0"
+              >
+                <X aria-hidden="true" size={11} />
+              </button>
+            </span>
+          ))}
+        </div>
+      ) : null}
+
+      <div className="flex items-end gap-2">
+        <button
+          type="button"
+          aria-label="Attach files"
+          disabled={readOnly}
+          onClick={() => fileInputRef.current?.click()}
+          className={cn(
+            "flex items-center justify-center rounded-md p-2 text-text-muted hover:bg-bg-hover hover:text-text max-sm:min-h-[44px] max-sm:min-w-[44px]",
+            readOnly && "cursor-not-allowed opacity-50",
+          )}
+          data-testid="attach-button"
+        >
+          <Paperclip aria-hidden="true" size={16} />
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          hidden
+          onChange={(e) => {
+            const files = Array.from(e.target.files ?? []);
+            if (files.length > 0) uploadFiles(files);
+            e.target.value = "";
+          }}
+        />
+        <textarea
+          ref={textareaRef}
+          value={text}
+          disabled={readOnly}
+          aria-label="Message"
+          placeholder={
+            readOnly ? "This workspace is read-only" : "Send a message"
+          }
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={onKeyDown}
+          rows={1}
+          className={cn(
+            "min-w-0 flex-1 resize-none rounded-md border border-border-control bg-bg-2 px-3 py-2 text-[14px] text-text placeholder:text-text-muted",
+            "max-h-[176px] min-h-[38px] overflow-y-auto",
+            readOnly && "cursor-not-allowed opacity-60",
+          )}
+          style={{ fieldSizing: "content" } as CSSProperties}
+          data-testid="composer-input"
+        />
+        {running && text.trim() !== "" ? (
+          <Tooltip content="Runs after the current step">
+            <Button
+              variant="secondary"
+              size="md"
+              busy={sending}
+              onClick={() => void doSend(text)}
+              data-testid="queue-followup"
+            >
+              Queue follow-up
+            </Button>
+          </Tooltip>
+        ) : null}
+        <Button
+          variant="primary"
+          size="md"
+          busy={sending}
+          blocked={readOnly || (!running && !canSend)}
+          onClick={() => {
+            if (running) {
+              void apiPost(
+                `/workspaces/${encodeURIComponent(wid)}/sessions/${encodeURIComponent(sid)}/interrupt`,
+                {},
+              )
+                .then(() =>
+                  pushToast({ tone: "success", message: "Turn stopped" }),
+                )
+                .catch(() =>
+                  pushToast({
+                    tone: "error",
+                    message: "Could not stop the turn",
+                  }),
+                );
+            } else if (canSend) {
+              void doSend(text);
+            }
+          }}
+          data-testid="composer-primary"
+        >
+          {running ? (
+            <Square aria-hidden="true" size={14} />
+          ) : (
+            <Send aria-hidden="true" size={14} />
+          )}
+          {primaryLabel}
+        </Button>
+      </div>
+    </div>
+  );
+}

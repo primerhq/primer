@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.vite/
+coverage/
+
+# The repo-root .gitignore has a Python `lib/` rule that would otherwise
+# swallow this directory; re-include it so the console's lib helpers are
+# tracked like the rest of src/.
+!src/lib/
+!src/lib/**

@@ -275,10 +275,11 @@ async def _login_cookie(app) -> str:
 
 
 class _Frame:
-    __slots__ = ("id", "data")
+    __slots__ = ("id", "event", "data")
 
-    def __init__(self, frame_id: str | None, data: dict | None) -> None:
+    def __init__(self, frame_id: str | None, data: dict | None, event: str | None = None) -> None:
         self.id = frame_id
+        self.event = event
         self.data = data
 
 
@@ -382,9 +383,10 @@ class _SSEConnection:
     async def read_frames(self, *, count: int, timeout: float = _FRAME_TIMEOUT) -> list[_Frame]:
         frames: list[_Frame] = []
         cur_id: str | None = None
+        cur_event: str | None = None
 
         async def _collect() -> None:
-            nonlocal cur_id
+            nonlocal cur_id, cur_event
             while len(frames) < count:
                 # Drain complete lines already buffered.
                 while "\n" in self._buf:
@@ -395,10 +397,14 @@ class _SSEConnection:
                     if line.startswith("id:"):
                         cur_id = line[len("id:"):].strip()
                         continue
+                    if line.startswith("event:"):
+                        cur_event = line[len("event:"):].strip()
+                        continue
                     if line.startswith("data:"):
                         payload = line[len("data:"):].strip()
-                        frames.append(_Frame(cur_id, json.loads(payload)))
+                        frames.append(_Frame(cur_id, json.loads(payload), cur_event))
                         cur_id = None
+                        cur_event = None
                         if len(frames) >= count:
                             return
                     # blank separator: ignore

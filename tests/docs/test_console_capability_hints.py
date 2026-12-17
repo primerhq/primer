@@ -1,7 +1,7 @@
 """The console's provider-type -> extra map may name only live extras.
 
 S9 section 4 lists "console hints" as a swept artifact. The map is plain
-JS, so this reads it as text rather than importing it.
+TSX, so this reads it as text rather than importing it.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from pathlib import Path
 from primer.common.optional import EXTRA_MODULES
 
 REPO = Path(__file__).resolve().parents[2]
-CAPS_JS = REPO / "ui" / "foundation" / "capabilities.js"
+CAPS_TSX = REPO / "web" / "src" / "features" / "platform" / "shared" / "CapabilityBanner.tsx"
 CI_YML = REPO / ".github" / "workflows" / "ci.yml"
 
 _SYNC_COMMENT_ANCHOR = "--all-extras so the test env has every optional backend"
@@ -23,8 +23,8 @@ _EXTRA = r"[a-z][a-z0-9_]*"
 
 
 def _mapped_extras() -> set[str]:
-    text = CAPS_JS.read_text(encoding="utf-8")
-    block = text.split("EXTRA_FOR_PROVIDER_TYPE = {", 1)[1].split("};", 1)[0]
+    text = CAPS_TSX.read_text(encoding="utf-8")
+    block = text.split("EXTRA_FOR_PROVIDER_TYPE", 1)[1].split("{", 1)[1].split("};", 1)[0]
     return set(re.findall(rf":\s*'({_EXTRA})'", block)) | set(
         re.findall(rf':\s*"({_EXTRA})"', block)
     )
