@@ -73,7 +73,7 @@ export function FilesPanel({ workspaceId }: { workspaceId: string }) {
     mutationFn: (name: string) =>
       apiPut(
         `/workspaces/${encodeURIComponent(workspaceId)}/files?path=${encodeURIComponent(joinPath(path, name))}`,
-        { content: "", encoding: "utf-8" },
+        { content: "", encoding: "text" },
       ),
     onSuccess: () => {
       invalidate();

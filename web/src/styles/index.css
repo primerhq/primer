@@ -80,6 +80,12 @@ body {
   }
 }
 
+/* A running graph node's outline breathes on the same pulse; the motion
+   stands down under prefers-reduced-motion via the global rule below. */
+.graph-running {
+  animation: primer-live-rail 1.6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

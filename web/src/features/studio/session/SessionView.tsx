@@ -47,10 +47,20 @@ interface AskPending {
   allow_other?: boolean;
 }
 
-export function SessionView() {
+export interface SessionViewProps {
+  // Optional overrides: the tab host renders sessions outside a route with
+  // :sid params (split groups, deep links). Route params remain the fallback.
+  wid?: string;
+  sid?: string;
+}
+
+export function SessionView({
+  wid: widProp,
+  sid: sidProp,
+}: SessionViewProps = {}) {
   const params = useParams();
-  const wid = params.wid ?? "";
-  const sid = params.sid ?? "";
+  const wid = widProp ?? params.wid ?? "";
+  const sid = sidProp ?? params.sid ?? "";
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { isAdmin, auth } = useAuth();

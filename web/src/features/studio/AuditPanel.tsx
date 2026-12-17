@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { History } from "lucide-react";
+import { History, ScrollText } from "lucide-react";
 import { apiPost } from "@/api/client";
 import { useFallbackPollMs } from "@/api/event-stream";
 import { queryKeys } from "@/api/query-client";
@@ -71,7 +71,7 @@ export function AuditPanel({ workspaceId }: { workspaceId: string }) {
       ) : (
         <ul className="flex flex-col gap-0.5">
           {items.map((s) => (
-            <li key={s.id ?? ""}>
+            <li key={s.id ?? ""} className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={() =>
@@ -79,7 +79,7 @@ export function AuditPanel({ workspaceId }: { workspaceId: string }) {
                     `/studio/w/${encodeURIComponent(workspaceId)}/s/${encodeURIComponent(s.id ?? "")}`,
                   )
                 }
-                className="flex w-full flex-col gap-0.5 rounded-md px-2 py-1.5 text-left hover:bg-bg-hover"
+                className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-md px-2 py-1.5 text-left hover:bg-bg-hover"
               >
                 <span className="truncate text-[13px] text-text">
                   {s.name ?? s.id}
@@ -90,6 +90,18 @@ export function AuditPanel({ workspaceId }: { workspaceId: string }) {
                     {relativeTime(s.last_turn_at ?? s.created_at)}
                   </span>
                 </span>
+              </button>
+              <button
+                type="button"
+                aria-label={`View audit log for ${s.name ?? s.id ?? "session"}`}
+                onClick={() =>
+                  navigate(
+                    `/studio/w/${encodeURIComponent(workspaceId)}/audit/${encodeURIComponent(s.id ?? "")}`,
+                  )
+                }
+                className="shrink-0 rounded-md p-1.5 text-text-muted hover:bg-bg-hover hover:text-text"
+              >
+                <ScrollText aria-hidden="true" size={14} />
               </button>
             </li>
           ))}
