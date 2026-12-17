@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiGet, apiPost, apiPut, readRefusal } from "@/api/client";
 import {
   Badge,
+  Banner,
   Button,
   DropdownMenu,
   DropdownMenuItem,
@@ -275,6 +276,15 @@ function TemplateForm({
       width={480}
     >
       <div className="flex flex-col gap-4">
+        <Banner tone="warn" title="Admin-only fields">
+          Only an admin can set or change these fields, and only an admin can
+          edit or delete a template that has any of them set. Users can still
+          create workspaces from such a template and run their own commands next
+          to its mounts, secrets and service account, so do not put
+          host-privileged mounts, secrets or a service account with real
+          permissions in a template ordinary users may use. Kubernetes overlays
+          must also stay on the server's allowlist.
+        </Banner>
         <FormField label="Description" required>
           <Input
             value={description}

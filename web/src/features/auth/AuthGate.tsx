@@ -232,7 +232,7 @@ function SetupShell({ children }: { children: ReactNode }) {
     <main className="flex min-h-dvh items-center justify-center bg-bg p-6">
       <div className="w-[min(92vw,440px)] rounded-lg border border-border-subtle bg-bg-elev p-6 shadow-[var(--shadow-elev)]">
         <img
-          src="/console-next/brand/logo-mono.svg"
+          src="/console/brand/logo-mono.svg"
           alt=""
           width={32}
           height={32}

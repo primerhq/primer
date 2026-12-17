@@ -9,12 +9,12 @@ yet in a fresh checkout:
   ships without the wiki); an editable build drops the entry, since an editable
   install resolves the wiki from the checkout at runtime (``resolve_wiki_dir()``),
   so a fresh clone can ``uv sync`` before the fetch.
-* the console-next SPA build (``web/dist``), produced by ``pnpm build`` in
-  ``web/``. A standard build ships it as ``primer/_ui_next`` when it exists and
+* the console SPA build (``web/dist``), produced by ``pnpm build`` in
+  ``web/``. A standard build ships it as ``primer/_ui_dist`` when it exists and
   silently drops the entry when it does not (a Python-only dev environment has
-  no Node toolchain, and ``_resolve_ui_next_dir()`` simply skips the mount);
+  no Node toolchain, and ``_resolve_console_dist_dir()`` simply skips the mount);
   an editable build always drops the entry, mirroring the wiki: the dev server
-  and dev checkouts serve ``/console-next`` from the repo-root ``web/dist``
+  and dev checkouts serve ``/console`` from the repo-root ``web/dist``
   path, not from a copied tree.
 """
 
@@ -35,7 +35,7 @@ class OptionalTreeForceIncludeHook(BuildHookInterface):
         wiki = os.path.abspath(os.path.join(self.root, WIKI_SOURCE))
         web_dist = os.path.abspath(os.path.join(self.root, WEB_DIST_SOURCE))
         if version == "editable":
-            # Keep the map non-empty (the ui console): an empty
+            # Keep the map non-empty (the canvas frame source): an empty
             # force_include_editable falls back to the pyproject map, which
             # still names the wiki and the SPA build.
             build_data["force_include_editable"] = {
@@ -52,7 +52,7 @@ class OptionalTreeForceIncludeHook(BuildHookInterface):
             )
         if web_dist in forced and not os.path.isdir(web_dist):
             # No web/dist (a Python-only environment): drop the entry
-            # instead of failing; the wheel simply has no /console-next
+            # instead of failing; the wheel simply has no /console
             # mount. The standard builder reads the force-include map from
             # the build config (not from build_data), so the entry comes
             # out of the config itself. The config object is constructed

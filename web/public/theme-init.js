@@ -1,5 +1,5 @@
 // Set the theme before first paint. Plain ES5, loaded as an external script
-// (zero inline scripts: the /console-next CSP enforces script-src 'self').
+// (zero inline scripts: the /console CSP enforces script-src 'self').
 (function () {
   var theme = null;
   try {

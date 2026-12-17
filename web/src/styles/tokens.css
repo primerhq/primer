@@ -2,20 +2,19 @@
    and 500 ONLY -- never request faux-bold 600 for mono. */
 @font-face {
   font-family: "IBM Plex Sans";
-  src: url("/console-next/fonts/IBMPlexSans-VF-latin.woff2") format("woff2");
+  src: url("/console/fonts/IBMPlexSans-VF-latin.woff2") format("woff2");
   font-weight: 100 700;
   font-display: swap;
 }
 @font-face {
   font-family: "IBM Plex Mono";
-  src: url("/console-next/fonts/IBMPlexMono-Regular-latin.woff2")
-    format("woff2");
+  src: url("/console/fonts/IBMPlexMono-Regular-latin.woff2") format("woff2");
   font-weight: 400;
   font-display: swap;
 }
 @font-face {
   font-family: "IBM Plex Mono";
-  src: url("/console-next/fonts/IBMPlexMono-Medium-latin.woff2") format("woff2");
+  src: url("/console/fonts/IBMPlexMono-Medium-latin.woff2") format("woff2");
   font-weight: 500;
   font-display: swap;
 }

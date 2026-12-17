@@ -21,7 +21,7 @@ _SITES = (
     "primer/workspace/template_privilege.py",
     "docs/dev/subsystems/workspaces.md",
     "docs/wiki/workspaces/templates.md",
-    "ui/components/workspaces/templates.jsx",
+    "web/src/features/platform/capabilities/TemplatesPage.tsx",
 )
 
 
