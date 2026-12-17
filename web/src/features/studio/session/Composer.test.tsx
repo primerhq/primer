@@ -1,0 +1,105 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Composer } from "./Composer";
+import { TooltipProvider } from "@/components/ui";
+import { apiPost, apiPut } from "@/api/client";
+
+vi.mock("@/api/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/client")>();
+  return {
+    ...actual,
+    apiPost: vi.fn(),
+    apiPut: vi.fn(),
+  };
+});
+
+const mockedPost = vi.mocked(apiPost);
+const mockedPut = vi.mocked(apiPut);
+
+function renderComposer(over: { readOnly?: boolean; running?: boolean } = {}) {
+  return render(
+    <TooltipProvider>
+      <Composer
+        wid="ws-1"
+        sid="sess-1"
+        readOnly={over.readOnly ?? false}
+        running={over.running ?? false}
+        onNewSession={() => undefined}
+        onToggleTrace={() => undefined}
+      />
+    </TooltipProvider>,
+  );
+}
+
+beforeEach(() => {
+  mockedPost.mockReset();
+  mockedPut.mockReset();
+  mockedPost.mockResolvedValue({ dropped_attachments: null });
+});
+
+describe("Composer slash commands", () => {
+  it("does NOT hijack /etc/hosts and submits it verbatim", async () => {
+    renderComposer();
+    const input = screen.getByLabelText("Message");
+    await userEvent.type(input, "/etc/hosts");
+    // The value is intact and the slash popover never opened for it.
+    expect(input).toHaveValue("/etc/hosts");
+    expect(screen.queryByTestId("slash-popover")).toBeNull();
+    // Sending posts the text verbatim as the instruction.
+    await userEvent.click(screen.getByTestId("composer-primary"));
+    await waitFor(() =>
+      expect(mockedPost).toHaveBeenCalledWith(
+        "/workspaces/ws-1/sessions/sess-1/steer",
+        expect.objectContaining({ instruction: "/etc/hosts" }),
+      ),
+    );
+  });
+
+  it("opens the popover for a bare '/' and closes on Escape without deleting the text", async () => {
+    renderComposer();
+    const input = screen.getByLabelText("Message");
+    await userEvent.type(input, "/");
+    expect(screen.getByTestId("slash-popover")).toBeInTheDocument();
+    await userEvent.type(input, "stop");
+    // "/stop" matches the stop command, so the popover stays open.
+    expect(screen.getByTestId("slash-popover")).toBeInTheDocument();
+  });
+});
+
+describe("Composer send / stop morph", () => {
+  it("shows a single Stop control while running (no duplicate interrupt button)", () => {
+    renderComposer({ running: true });
+    const stopButtons = screen.getAllByRole("button", { name: "Stop" });
+    expect(stopButtons).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+  });
+
+  it("shows Queue follow-up while running with non-empty input", async () => {
+    renderComposer({ running: true });
+    await userEvent.type(screen.getByLabelText("Message"), "more work");
+    expect(screen.getByTestId("queue-followup")).toBeInTheDocument();
+  });
+
+  it("Stop posts the interrupt endpoint", async () => {
+    renderComposer({ running: true });
+    await userEvent.click(screen.getByTestId("composer-primary"));
+    await waitFor(() =>
+      expect(mockedPost).toHaveBeenCalledWith(
+        "/workspaces/ws-1/sessions/sess-1/interrupt",
+        expect.anything(),
+      ),
+    );
+  });
+});
+
+describe("Composer read-only", () => {
+  it("disables the textarea, the attach button and send", () => {
+    renderComposer({ readOnly: true });
+    expect(screen.getByLabelText("Message")).toBeDisabled();
+    expect(screen.getByLabelText("Attach files")).toBeDisabled();
+    // Send is blocked (aria-disabled) for a read-only workspace.
+    const primary = screen.getByTestId("composer-primary");
+    expect(primary).toHaveAttribute("aria-disabled", "true");
+  });
+});

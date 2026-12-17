@@ -1,0 +1,581 @@
+// Block-memoized, zero-XSS Markdown renderer. No dangerouslySetInnerHTML and
+// no innerHTML wiping: every node is a React element, so a completed block's
+// DOM is never touched and the user's text selection survives streaming.
+//
+// The source is split into top-level blocks; each block is wrapped in
+// React.memo keyed by its index, with its content passed as primitive props.
+// While a turn streams, only the LAST (still-growing) block's props change, so
+// completed earlier blocks do not re-render.
+//
+// The inline parser respects word boundaries around `_` (my_var_name is never
+// mangled into italics), allows only http:/https:/mailto: links (javascript:
+// URLs are neutralized), and fenced code blocks get a lightweight keyword /
+// string / comment / number tokenizer (no heavy syntax-highlight bundle).
+
+import { memo, useState, type ReactNode } from "react";
+import { Check, Copy } from "lucide-react";
+import { cn } from "@/lib/cn";
+
+// ---- block splitting --------------------------------------------------------
+
+type BlockType =
+  | "fenced-code"
+  | "heading"
+  | "blockquote"
+  | "list"
+  | "table"
+  | "hr"
+  | "paragraph";
+
+interface Block {
+  type: BlockType;
+  text: string;
+  lang?: string;
+}
+
+const HR_RE = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
+const FENCE_RE = /^\s{0,3}(`{3,}|~{3,})\s*([\w+-]*)\s*$/;
+const HEADING_RE = /^\s{0,3}(#{1,6})\s+(.*)$/;
+const QUOTE_RE = /^\s{0,3}>/;
+const LIST_RE = /^\s{0,3}([-*+]|\d+[.)])\s+/;
+const TABLE_RE = /^\s*\|?/;
+
+// Split the source into top-level blocks. A line-based scan groups consecutive
+// lines of the same construct; fenced code consumes until its closing fence.
+export function splitBlocks(source: string): Block[] {
+  const lines = source.split("\n");
+  const blocks: Block[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+    if (line == null) {
+      i += 1;
+      continue;
+    }
+
+    // Blank line: skip (block separator).
+    if (line.trim() === "") {
+      i += 1;
+      continue;
+    }
+
+    // Fenced code block.
+    const fence = FENCE_RE.exec(line);
+    if (fence != null) {
+      const marker = fence[1] as string;
+      const lang = fence[2] || undefined;
+      const fenceChar = marker as string;
+      const closeRe = new RegExp(
+        `^\\s{0,3}\\${fenceChar[0] as string}{${fenceChar.length},}\\s*$`,
+      );
+      const body: string[] = [];
+      i += 1;
+      while (i < lines.length) {
+        const cur = lines[i];
+        if (cur != null && closeRe.test(cur)) {
+          i += 1;
+          break;
+        }
+        body.push(cur ?? "");
+        i += 1;
+      }
+      blocks.push({ type: "fenced-code", text: body.join("\n"), lang });
+      continue;
+    }
+
+    // Horizontal rule.
+    if (HR_RE.test(line)) {
+      blocks.push({ type: "hr", text: line });
+      i += 1;
+      continue;
+    }
+
+    // Heading.
+    const heading = HEADING_RE.exec(line);
+    if (heading != null) {
+      blocks.push({ type: "heading", text: (heading[2] as string).trim() });
+      i += 1;
+      continue;
+    }
+
+    // Blockquote: consume consecutive quote lines.
+    if (QUOTE_RE.test(line)) {
+      const body: string[] = [];
+      while (i < lines.length) {
+        const cur = lines[i];
+        if (cur == null || !QUOTE_RE.test(cur)) break;
+        body.push(cur.replace(/^\s{0,3}>\s?/, ""));
+        i += 1;
+      }
+      blocks.push({ type: "blockquote", text: body.join("\n") });
+      continue;
+    }
+
+    // List: consume consecutive list items (and their indented continuations).
+    if (LIST_RE.test(line)) {
+      const body: string[] = [];
+      while (i < lines.length) {
+        const cur = lines[i];
+        if (cur == null) break;
+        if (LIST_RE.test(cur)) {
+          body.push(cur.replace(LIST_RE, ""));
+          i += 1;
+        } else if (/^\s{2,}/.test(cur) && body.length > 0) {
+          const last = body[body.length - 1];
+          body[body.length - 1] = `${last ?? ""} ${cur.trim()}`;
+          i += 1;
+        } else {
+          break;
+        }
+      }
+      blocks.push({ type: "list", text: body.join("\n") });
+      continue;
+    }
+
+    // Table: a pipe row followed by a delimiter row (only dashes/colons/pipes).
+    if (TABLE_RE.test(line) && line.includes("|")) {
+      const next = lines[i + 1];
+      if (next != null && /^[\s:|-]+$/.test(next) && next.includes("-")) {
+        const body: string[] = [line, next];
+        i += 2;
+        while (i < lines.length) {
+          const cur = lines[i];
+          if (cur == null || !cur.includes("|")) break;
+          body.push(cur);
+          i += 1;
+        }
+        blocks.push({ type: "table", text: body.join("\n") });
+        continue;
+      }
+    }
+
+    // Paragraph: consume consecutive plain lines.
+    const body: string[] = [line];
+    i += 1;
+    while (i < lines.length) {
+      const cur = lines[i];
+      if (
+        cur == null ||
+        cur.trim() === "" ||
+        FENCE_RE.test(cur) ||
+        HR_RE.test(cur) ||
+        HEADING_RE.test(cur) ||
+        QUOTE_RE.test(cur) ||
+        LIST_RE.test(cur)
+      ) {
+        break;
+      }
+      body.push(cur);
+      i += 1;
+    }
+    blocks.push({ type: "paragraph", text: body.join("\n") });
+  }
+
+  return blocks;
+}
+
+// ---- inline parsing ---------------------------------------------------------
+
+const SAFE_URL_RE = /^(https?:|mailto:)/i;
+const WORD_CHAR_RE = /[A-Za-z0-9_]/;
+
+// Render inline markdown into React nodes. Handles `code`, **bold**, *italic*,
+// _italic_ (word-boundary only), ~~strike~~ and [links](safe-url). No HTML is
+// ever injected; a javascript: URL degrades to plain text.
+export function renderInline(text: string): ReactNode[] {
+  const nodes: ReactNode[] = [];
+  let literal = "";
+  let key = 0;
+
+  const flush = (): void => {
+    if (literal !== "") {
+      nodes.push(literal);
+      literal = "";
+    }
+  };
+
+  let i = 0;
+  const n = text.length;
+  while (i < n) {
+    const ch = text[i];
+
+    // Inline code: `...`
+    if (ch === "`") {
+      const end = text.indexOf("`", i + 1);
+      if (end > i + 1) {
+        flush();
+        nodes.push(
+          <code
+            key={key++}
+            className="rounded bg-bg-2 px-1 py-0.5 font-mono text-[13px]"
+          >
+            {text.slice(i + 1, end)}
+          </code>,
+        );
+        i = end + 1;
+        continue;
+      }
+    }
+
+    // Bold: **...**
+    if (ch === "*" && text[i + 1] === "*") {
+      const end = text.indexOf("**", i + 2);
+      if (end > i + 2) {
+        flush();
+        nodes.push(
+          <strong key={key++}>{renderInline(text.slice(i + 2, end))}</strong>,
+        );
+        i = end + 2;
+        continue;
+      }
+    }
+
+    // Strikethrough: ~~...~~
+    if (ch === "~" && text[i + 1] === "~") {
+      const end = text.indexOf("~~", i + 2);
+      if (end > i + 2) {
+        flush();
+        nodes.push(
+          <del key={key++}>{renderInline(text.slice(i + 2, end))}</del>,
+        );
+        i = end + 2;
+        continue;
+      }
+    }
+
+    // Italic: *...*
+    if (ch === "*") {
+      const end = text.indexOf("*", i + 1);
+      if (end > i + 1 && text[end + 1] !== "*") {
+        flush();
+        nodes.push(<em key={key++}>{renderInline(text.slice(i + 1, end))}</em>);
+        i = end + 1;
+        continue;
+      }
+    }
+
+    // Italic: _..._ but ONLY at word boundaries, so my_var_name stays literal.
+    if (ch === "_") {
+      const prev = i > 0 ? text[i - 1] : undefined;
+      const boundaryBefore = prev == null || !WORD_CHAR_RE.test(prev);
+      if (boundaryBefore) {
+        // Find a closing _ whose following char is not a word char.
+        let j = i + 1;
+        let closed = -1;
+        while (j < n) {
+          if (text[j] === "_") {
+            const after = j + 1 < n ? text[j + 1] : undefined;
+            if (after == null || !WORD_CHAR_RE.test(after)) {
+              closed = j;
+              break;
+            }
+          }
+          j += 1;
+        }
+        if (closed > i + 1) {
+          flush();
+          nodes.push(
+            <em key={key++}>{renderInline(text.slice(i + 1, closed))}</em>,
+          );
+          i = closed + 1;
+          continue;
+        }
+      }
+    }
+
+    // Link: [text](url) - only http/https/mailto survive.
+    if (ch === "[") {
+      const closeBracket = text.indexOf("]", i + 1);
+      if (closeBracket > i && text[closeBracket + 1] === "(") {
+        const closeParen = text.indexOf(")", closeBracket + 2);
+        if (closeParen > closeBracket + 2) {
+          const label = text.slice(i + 1, closeBracket);
+          const url = text.slice(closeBracket + 2, closeParen).trim();
+          if (SAFE_URL_RE.test(url)) {
+            flush();
+            nodes.push(
+              <a
+                key={key++}
+                href={url}
+                target="_blank"
+                rel="noreferrer"
+                className="text-accent underline"
+              >
+                {renderInline(label)}
+              </a>,
+            );
+            i = closeParen + 1;
+            continue;
+          }
+          // Unsafe URL (javascript:, data:, ...): render the label as text.
+        }
+      }
+    }
+
+    literal += ch;
+    i += 1;
+  }
+
+  flush();
+  return nodes;
+}
+
+// ---- lightweight code tokenizer ---------------------------------------------
+
+const KEYWORDS = new Set([
+  "abstract",
+  "and",
+  "as",
+  "async",
+  "await",
+  "break",
+  "case",
+  "catch",
+  "class",
+  "const",
+  "continue",
+  "def",
+  "del",
+  "do",
+  "else",
+  "elseif",
+  "end",
+  "enum",
+  "except",
+  "export",
+  "extends",
+  "false",
+  "finally",
+  "for",
+  "from",
+  "function",
+  "if",
+  "import",
+  "in",
+  "is",
+  "let",
+  "loop",
+  "match",
+  "mod",
+  "module",
+  "new",
+  "not",
+  "or",
+  "pass",
+  "print",
+  "raise",
+  "return",
+  "select",
+  "self",
+  "then",
+  "true",
+  "try",
+  "var",
+  "while",
+  "with",
+  "yield",
+]);
+
+type TokenKind = "plain" | "string" | "comment" | "number" | "keyword";
+
+const TOKEN_RE =
+  /('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`)|(\/\/[^\n]*|#[^\n]*)|(\/\*[\s\S]*?\*\/)|(\b\d+(?:\.\d+)?\b)|([A-Za-z_]\w*)/g;
+
+const TOKEN_CLASS: Record<TokenKind, string> = {
+  plain: "",
+  string: "text-success",
+  comment: "text-text-muted italic",
+  number: "text-info",
+  keyword: "text-accent",
+};
+
+function tokenizeCode(code: string): ReactNode[] {
+  const nodes: ReactNode[] = [];
+  let last = 0;
+  let key = 0;
+  TOKEN_RE.lastIndex = 0;
+  for (;;) {
+    const m = TOKEN_RE.exec(code);
+    if (m == null) break;
+    if (m.index > last) nodes.push(code.slice(last, m.index));
+    const [full, str, lineComment, blockComment, num, ident] = m;
+    let kind: TokenKind = "plain";
+    if (str != null) kind = "string";
+    else if (lineComment != null || blockComment != null) kind = "comment";
+    else if (num != null) kind = "number";
+    else if (ident != null && KEYWORDS.has(ident)) kind = "keyword";
+    const cls = TOKEN_CLASS[kind];
+    nodes.push(
+      <span key={key++} className={cls || undefined}>
+        {full}
+      </span>,
+    );
+    last = m.index + full.length;
+  }
+  if (last < code.length) nodes.push(code.slice(last));
+  return nodes;
+}
+
+// ---- the code block component (copy button + language label) ----------------
+
+function CodeBlock({ code, lang }: { code: string; lang?: string }): ReactNode {
+  const [copied, setCopied] = useState(false);
+
+  const copy = (): void => {
+    void navigator.clipboard?.writeText(code).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    });
+  };
+
+  return (
+    <div className="my-3 overflow-hidden rounded-md border border-border-subtle bg-bg-1">
+      <div className="flex items-center justify-between border-b border-border-subtle px-3 py-1.5">
+        <span className="font-mono text-xs text-text-muted">
+          {lang ?? "code"}
+        </span>
+        <button
+          type="button"
+          aria-label="Copy code"
+          onClick={copy}
+          className="rounded p-1 text-text-muted hover:bg-bg-hover hover:text-text"
+        >
+          {copied ? (
+            <Check aria-hidden="true" size={14} />
+          ) : (
+            <Copy aria-hidden="true" size={14} />
+          )}
+        </button>
+      </div>
+      <pre className="overflow-x-auto p-3 font-mono text-xs leading-relaxed">
+        <code>{tokenizeCode(code)}</code>
+      </pre>
+    </div>
+  );
+}
+
+// ---- the memoized block -----------------------------------------------------
+
+// React.memo: when streaming appends to the last block, earlier blocks keep
+// identical primitive props and do NOT re-render (their DOM and text selection
+// are preserved).
+export const MarkdownBlock = memo(function MarkdownBlock({
+  type,
+  text,
+  lang,
+}: {
+  type: BlockType;
+  text: string;
+  lang?: string;
+}) {
+  switch (type) {
+    case "fenced-code":
+      return <CodeBlock code={text} lang={lang} />;
+    case "heading":
+      return (
+        <p className="my-2 text-[15px] font-semibold text-text">
+          {renderInline(text)}
+        </p>
+      );
+    case "blockquote":
+      return (
+        <blockquote className="my-2 border-l-2 border-border-control pl-3 text-text-secondary">
+          {renderInline(text)}
+        </blockquote>
+      );
+    case "list":
+      return (
+        <ul className="my-2 list-disc space-y-1 pl-5">
+          {text.split("\n").map((item, idx) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: one stable block's items, never reorder
+            <li key={idx}>{renderInline(item)}</li>
+          ))}
+        </ul>
+      );
+    case "table":
+      return <TableBlock text={text} />;
+    case "hr":
+      return <hr className="my-3 border-border-subtle" />;
+    default:
+      return <p className="my-2">{renderInline(text)}</p>;
+  }
+});
+
+function TableBlock({ text }: { text: string }): ReactNode {
+  const rows = text.split("\n").filter((r) => r.trim() !== "");
+  const parseRow = (row: string): string[] =>
+    row
+      .replace(/^\s*\|/, "")
+      .replace(/\|\s*$/, "")
+      .split("|")
+      .map((c) => c.trim());
+  const header = rows.length > 0 ? parseRow(rows[0] as string) : [];
+  const bodyRows = rows.slice(2);
+  return (
+    <div className="my-3 overflow-x-auto">
+      <table className="border-collapse text-[14px]">
+        <thead>
+          <tr>
+            {header
+              .map((cell, i) => ({ cell, key: `h-${i}` }))
+              .map(({ cell, key }) => (
+                <th
+                  key={key}
+                  className="border-b border-border-control px-3 py-1.5 text-left font-medium"
+                >
+                  {renderInline(cell)}
+                </th>
+              ))}
+          </tr>
+        </thead>
+        <tbody>
+          {bodyRows.map((row, rIdx) => {
+            const cells = parseRow(row);
+            return (
+              // biome-ignore lint/suspicious/noArrayIndexKey: rows of one stable table
+              <tr key={rIdx}>
+                {cells
+                  .map((cell, cIdx) => ({ cell, key: `c-${cIdx}` }))
+                  .map(({ cell, key }) => (
+                    <td
+                      key={key}
+                      className="border-b border-border-subtle px-3 py-1.5"
+                    >
+                      {renderInline(cell)}
+                    </td>
+                  ))}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// ---- the public renderer ----------------------------------------------------
+
+export function MarkdownRenderer({
+  source,
+  className,
+}: {
+  source: string;
+  className?: string;
+}) {
+  const blocks = splitBlocks(source);
+  return (
+    <div className={cn("prose-measure", className)}>
+      {blocks
+        .map((block, i) => ({ block, key: `blk-${i}` }))
+        .map(({ block, key }) => (
+          <MarkdownBlock
+            key={key}
+            type={block.type}
+            text={block.text}
+            lang={block.lang}
+          />
+        ))}
+    </div>
+  );
+}
