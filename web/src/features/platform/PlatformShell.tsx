@@ -87,6 +87,31 @@ const TemplatesPage = lazy(() =>
     default: m.TemplatesPage,
   })),
 );
+const ChannelsPage = lazy(() =>
+  import("./connections/ChannelsPage").then((m) => ({
+    default: m.ChannelsPage,
+  })),
+);
+const TriggersPage = lazy(() =>
+  import("./connections/TriggersPage").then((m) => ({
+    default: m.TriggersPage,
+  })),
+);
+const WebSettingsPage = lazy(() =>
+  import("./connections/WebSettingsPage").then((m) => ({
+    default: m.WebSettingsPage,
+  })),
+);
+const ApprovalsPage = lazy(() =>
+  import("./governance/ApprovalsPage").then((m) => ({
+    default: m.ApprovalsPage,
+  })),
+);
+const SecretsPage = lazy(() =>
+  import("./governance/SecretsPage").then((m) => ({
+    default: m.SecretsPage,
+  })),
+);
 
 function PageFallback() {
   return (
@@ -99,19 +124,6 @@ function PageFallback() {
       <Skeleton className="h-4 w-96" />
       <Skeleton className="h-24 w-full" />
     </section>
-  );
-}
-
-// The clean route-aware scaffold for surfaces that land in a later phase.
-function PlatformScaffold({ title }: { title: string }) {
-  return (
-    <div className="flex max-w-[60ch] flex-col gap-2">
-      <h1 className="text-[18px] font-semibold text-text">{title}</h1>
-      <p className="text-[14px] text-text-secondary">
-        This surface is being rebuilt for the new console. The classic console
-        keeps working until it lands here.
-      </p>
-    </div>
   );
 }
 
@@ -172,23 +184,11 @@ export function PlatformShell() {
               <Route path="tools/*" element={<ToolsPage />} />
               <Route path="collections/*" element={<CollectionsPage />} />
               <Route path="templates/*" element={<TemplatesPage />} />
-              <Route
-                path="channels"
-                element={<PlatformScaffold title="Channels" />}
-              />
-              <Route
-                path="triggers"
-                element={<PlatformScaffold title="Triggers" />}
-              />
-              <Route path="web" element={<PlatformScaffold title="Web" />} />
-              <Route
-                path="approvals"
-                element={<PlatformScaffold title="Approvals" />}
-              />
-              <Route
-                path="secrets"
-                element={<PlatformScaffold title="Secrets" />}
-              />
+              <Route path="channels/*" element={<ChannelsPage />} />
+              <Route path="triggers/*" element={<TriggersPage />} />
+              <Route path="web" element={<WebSettingsPage />} />
+              <Route path="approvals" element={<ApprovalsPage />} />
+              <Route path="secrets" element={<SecretsPage />} />
               <Route
                 path="*"
                 element={<Navigate to="/platform/providers" replace />}

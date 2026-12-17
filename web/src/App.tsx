@@ -27,9 +27,9 @@ const PlatformShell = lazy(() =>
     default: m.PlatformShell,
   })),
 );
-const SystemPlaceholderShell = lazy(() =>
-  import("@/features/shell/SystemPlaceholderShell").then((m) => ({
-    default: m.SystemPlaceholderShell,
+const SystemShell = lazy(() =>
+  import("@/features/system/SystemShell").then((m) => ({
+    default: m.SystemShell,
   })),
 );
 const CreateSessionDialog = lazy(() =>
@@ -97,7 +97,7 @@ function ConsoleShell() {
             path="/system/*"
             element={
               <Suspense fallback={null}>
-                <SystemPlaceholderShell />
+                <SystemShell />
               </Suspense>
             }
           />
