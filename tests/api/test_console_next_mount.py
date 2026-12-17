@@ -18,6 +18,8 @@ Builds a minimal FastAPI app with the production installers
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from fastapi import FastAPI, Response
 from httpx import ASGITransport, AsyncClient
@@ -29,6 +31,10 @@ from primer.api._app_middleware import (
     _mount_console_next,
 )
 from primer.api.version import APP_VERSION
+
+# The real Vite build output of web/, resolved the way the dev layout does
+# (the packaged primer/_ui_next copy does not exist in a source checkout).
+WEB_DIST = Path(__file__).resolve().parents[2] / "web" / "dist"
 
 
 @pytest.fixture
@@ -113,3 +119,46 @@ async def test_config_json_serves_the_server_config(app) -> None:
         assert resp.status_code == 200, resp.text
         assert resp.headers["cache-control"] == "no-cache"
         assert resp.json() == {"docs_url": "https://docs.example", "version": APP_VERSION}
+
+
+# ---- the REAL build output --------------------------------------------------
+#
+# The fixtures above pin the mount contract against a synthetic directory.
+# These tests mount whatever web/dist actually contains (default resolution,
+# the same path the dev server serves) so a stale or mis-built SPA fails the
+# suite, not just a synthetic one. They skip cleanly while web/dist does not
+# exist yet: a Python-only checkout has no Node toolchain.
+
+
+@pytest.fixture
+async def built_app() -> FastAPI:
+    if not (WEB_DIST / "index.html").is_file():
+        pytest.skip("web/dist is not built; run pnpm build inside web/")
+    _app = FastAPI()
+    _install_console_csp(_app)
+    _mount_console_next(_app)
+    return _app
+
+
+async def test_built_spa_serves_its_real_index_under_the_strict_csp(built_app) -> None:
+    async with AsyncClient(transport=ASGITransport(app=built_app), base_url="http://test") as c:
+        resp = await c.get("/console-next/")
+        assert resp.status_code == 200, resp.text
+        # The bytes served are the bytes built, verbatim.
+        assert resp.text == (WEB_DIST / "index.html").read_text(encoding="utf-8")
+        assert resp.headers["cache-control"] == "no-cache"
+        csp = resp.headers["content-security-policy"]
+        assert csp == _CONSOLE_NEXT_CSP
+        script_src = _csp_directive(csp, "script-src")
+        assert script_src == "script-src 'self'"
+
+
+async def test_built_assets_carry_the_immutable_header(built_app) -> None:
+    assets = sorted((WEB_DIST / "assets").glob("*.js"))
+    if not assets:
+        pytest.skip("web/dist has no built JS assets")
+    name = assets[0].name
+    async with AsyncClient(transport=ASGITransport(app=built_app), base_url="http://test") as c:
+        resp = await c.get(f"/console-next/assets/{name}")
+        assert resp.status_code == 200, resp.text
+        assert resp.headers["cache-control"] == "public, max-age=31536000, immutable"

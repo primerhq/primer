@@ -65,6 +65,9 @@ export function ToolsPage() {
   if (catalogue.isLoading) {
     return (
       <div className="flex flex-col gap-2" data-testid="tools-loading">
+        {/* The heading carries every state: a screen-reader landmark must
+            not appear and disappear while the catalogue loads. */}
+        <h1 className="text-[18px] font-semibold text-text">Tools</h1>
         <Skeleton className="h-8 w-64" />
         <Skeleton className="h-40 w-full" />
       </div>

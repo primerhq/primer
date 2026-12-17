@@ -42,6 +42,12 @@ progress.md
 # Mockup screenshots - not needed in the image; the UI is JS/CSS/HTML
 ui/*.png
 
+# console-next workspace: the web-builder stage installs dependencies and
+# builds the SPA itself; a host node_modules or a stale dist would only
+# bloat the build context.
+web/node_modules
+web/dist
+
 # Claude / agent harness state
 .claude
 

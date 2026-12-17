@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthGate } from "./AuthGate";
 import { useToastStore } from "@/components/ui";
@@ -40,6 +41,10 @@ function renderGate(auth: AuthStatus) {
         extras: {},
         speech: { stt_configured: false, tts_configured: false },
       };
+    // The setup wizard's resume reads: an empty install answers with
+    // empty pages, which keeps the wizard on its first step.
+    if (path.startsWith("/llm_providers")) return { items: [] };
+    if (path.startsWith("/model_profiles")) return { items: [] };
     throw new Error(`unexpected apiGet ${path}`);
   });
   const client = new QueryClient({
@@ -98,6 +103,34 @@ describe("AuthGate", () => {
 
   it("renders children when the gate is satisfied", async () => {
     renderGate(fixture({ authenticated: true, role: "admin" }));
+    expect(await screen.findByText("console-ready")).toBeInTheDocument();
+  });
+
+  it("never shows the register screen to an authenticated install without an account", async () => {
+    // The auth-disabled shape: authenticated with no account yet. The
+    // register route refuses when auth is disabled, so the gate must not
+    // dead-end the install on it (the legacy gate orders the same way).
+    renderGate(
+      fixture({
+        has_user: false,
+        authenticated: true,
+        role: "admin",
+      }),
+    );
+    expect(await screen.findByText("console-ready")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Create your operator account"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("enters the console when the admin skips first-run setup", async () => {
+    renderGate(
+      fixture({ authenticated: true, role: "admin", setup_complete: false }),
+    );
+    // The wizard holds the gate until the operator skips it.
+    const skip = await screen.findByRole("button", { name: "Skip to console" });
+    expect(screen.queryByText("console-ready")).not.toBeInTheDocument();
+    await userEvent.click(skip);
     expect(await screen.findByText("console-ready")).toBeInTheDocument();
   });
 

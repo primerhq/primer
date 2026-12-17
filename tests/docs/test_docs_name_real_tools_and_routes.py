@@ -229,7 +229,10 @@ _METHODS = ("get", "post", "put", "patch", "delete")
 # Documents that describe intent, not the contract.
 _NOT_A_CONTRACT = ("docs/dev/vision/",)
 # ``POST /v1/mcp`` is a mount outside the OpenAPI schema; ``/v1/_test/*`` exists only when the test-endpoints switch is on.
-_OUTSIDE_THE_SCHEMA = {("POST", "/v1/mcp")}
+# ``GET /v1/events/stream`` exists but stays out of the schema on purpose: it
+# is an open-ended SSE tail for the console, not a request/response operation
+# (include_in_schema=False in primer/api/routers/events.py).
+_OUTSIDE_THE_SCHEMA = {("POST", "/v1/mcp"), ("GET", "/v1/events/stream")}
 _OUTSIDE_THE_SCHEMA_PREFIXES = ("/v1/_test/",)
 
 

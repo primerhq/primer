@@ -223,6 +223,10 @@ refactor plan - breaking the cycle is real work and is not recorded here):
 - [ui-pages](subsystems/ui-pages.md) - the fresh shell: one workspace-scoped surface
   whose navigation is a verb registry, whose documents are deep-linkable tabs, and
   whose management surfaces are overlays re-hosting the page components.
+- [ui-console-next](subsystems/ui-console-next.md) - the next-generation operator
+  console: the Vite + React + TypeScript SPA under `web/`, served at
+  `/console-next/` beside the legacy console, with a strict CSP, SSE push
+  invalidation, and a real-browser quality gate.
 - [modularity](subsystems/modularity.md) - the modular-monolith contract: one wheel with
   a lean core, optional subsystems behind packaging extras, capability discovery, and the
   two boundary rules enforced by the core-install lane and the import-linter contracts.
