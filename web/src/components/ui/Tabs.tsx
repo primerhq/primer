@@ -51,7 +51,7 @@ export function Tab({
     <TabsPrimitive.Trigger
       value={value}
       className={cn(
-        "-mb-px border-b-2 border-transparent px-3 py-2 text-[13px] text-text-secondary",
+        "-mb-px border-b-2 border-transparent px-3 py-2 text-[13px] text-text-secondary max-sm:min-h-[44px]",
         "transition-colors duration-150 ease-out hover:text-text",
         "data-[state=active]:border-accent data-[state=active]:text-text",
       )}

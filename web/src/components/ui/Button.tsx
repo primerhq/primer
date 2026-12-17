@@ -23,10 +23,10 @@ const VARIANTS: Record<Variant, string> = {
 };
 
 const SIZES: Record<Size, string> = {
-  sm: "h-8 px-3 text-[13px]",
-  md: "h-9 px-4 text-[14px]",
+  sm: "h-8 px-3 text-[13px] max-sm:min-h-[44px] max-sm:min-w-[44px]",
+  md: "h-9 px-4 text-[14px] max-sm:min-h-[44px] max-sm:min-w-[44px]",
   // 36px on pointer, 44px (tap minimum) below the 640px touch breakpoint.
-  icon: "h-11 w-11 sm:h-9 sm:w-9",
+  icon: "h-[44px] w-[44px] sm:h-9 sm:w-9",
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(

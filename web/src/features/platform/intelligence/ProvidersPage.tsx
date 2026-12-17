@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiPost, apiPut } from "@/api/client";
-import { Badge, Tabs, TabsList, Tab } from "@/components/ui";
+import { Badge, TabPanel, Tabs, TabsList, Tab } from "@/components/ui";
 import { DropdownMenu, DropdownMenuItem } from "@/components/ui";
 import { MoreVertical } from "lucide-react";
 import {
@@ -239,86 +239,95 @@ export function ProvidersPage() {
     row.id != null && tab.builtinIds.includes(String(row.id));
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4">
-      <Tabs value={activeKey} onValueChange={switchTab}>
-        <TabsList className="flex-wrap">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <Tabs
+        value={activeKey}
+        onValueChange={switchTab}
+        className="min-h-0 flex-1"
+      >
+        <TabsList className="max-w-full flex-nowrap overflow-x-auto">
           {TABS.map((t) => (
             <Tab key={t.key} value={t.key}>
               {t.label}
             </Tab>
           ))}
         </TabsList>
-      </Tabs>
-
-      <EntityListPage<Row>
-        title={tab.label}
-        noun={tab.label.toLowerCase()}
-        singular={tab.label.toLowerCase()}
-        total={items.length}
-        items={items}
-        getId={(row) => String(row.id ?? "")}
-        loading={page.isLoading}
-        error={page.error}
-        onRetry={() => page.refetch()}
-        onSearch={(q) => {
-          setSearch(q);
-          setOffset(0);
-        }}
-        onNew={() => {
-          setEditing(null);
-          setFormOpen(true);
-        }}
-        newLabel={`New ${tab.label.toLowerCase()}`}
-        renderRow={(row) => (
-          <div className="flex flex-col gap-0.5">
-            <span className="text-[14px] font-medium text-text">
-              {String(row.id ?? "")}
-            </span>
-            <span className="text-[13px] text-text-secondary">
-              {String(row[tab.spec.kindField] ?? "")}
-            </span>
-          </div>
-        )}
-        rowActions={(row) =>
-          isBuiltin(row) ? (
-            <Badge tone="neutral">built in</Badge>
-          ) : (
-            <DropdownMenu
-              trigger={
-                <button
-                  type="button"
-                  aria-label={`Actions for ${String(row.id ?? "")}`}
-                  className="rounded-md p-1.5 text-text-muted hover:bg-bg-hover hover:text-text"
+        {/* The list panel is a real TabPanel: every tab's aria-controls
+            must reference an element that exists (axe: aria-valid-attr-
+            value), and the panel keeps the list inside the tablist's
+            controlled region. */}
+        <TabPanel value={activeKey} className="flex min-h-0 flex-1 flex-col">
+          <EntityListPage<Row>
+            title={tab.label}
+            noun={tab.label.toLowerCase()}
+            singular={tab.label.toLowerCase()}
+            total={items.length}
+            items={items}
+            getId={(row) => String(row.id ?? "")}
+            loading={page.isLoading}
+            error={page.error}
+            onRetry={() => page.refetch()}
+            onSearch={(q) => {
+              setSearch(q);
+              setOffset(0);
+            }}
+            onNew={() => {
+              setEditing(null);
+              setFormOpen(true);
+            }}
+            newLabel={`New ${tab.label.toLowerCase()}`}
+            renderRow={(row) => (
+              <div className="flex flex-col gap-0.5">
+                <span className="text-[14px] font-medium text-text">
+                  {String(row.id ?? "")}
+                </span>
+                <span className="text-[13px] text-text-secondary">
+                  {String(row[tab.spec.kindField] ?? "")}
+                </span>
+              </div>
+            )}
+            rowActions={(row) =>
+              isBuiltin(row) ? (
+                <Badge tone="neutral">built in</Badge>
+              ) : (
+                <DropdownMenu
+                  trigger={
+                    <button
+                      type="button"
+                      aria-label={`Actions for ${String(row.id ?? "")}`}
+                      className="flex items-center justify-center rounded-md p-1.5 text-text-muted hover:bg-bg-hover hover:text-text max-sm:min-h-[44px] max-sm:min-w-[44px]"
+                    >
+                      <MoreVertical aria-hidden="true" size={16} />
+                    </button>
+                  }
                 >
-                  <MoreVertical aria-hidden="true" size={16} />
-                </button>
-              }
-            >
-              <DropdownMenuItem
-                onSelect={() => {
-                  setEditing(row);
-                  setFormOpen(true);
-                }}
-              >
-                Edit
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                danger
-                onSelect={() => requestDelete(String(row.id ?? ""))}
-              >
-                Delete
-              </DropdownMenuItem>
-            </DropdownMenu>
-          )
-        }
-        isSelectable={(row) => !isBuiltin(row)}
-        onDeleteSelected={bulkDelete}
-        offset={offset}
-        limit={50}
-        onPageChange={setOffset}
-        emptyHeading={`No ${tab.label.toLowerCase()} yet`}
-        emptyGuidance="Register a provider backend so agents and sessions can use it."
-      />
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      setEditing(row);
+                      setFormOpen(true);
+                    }}
+                  >
+                    Edit
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    danger
+                    onSelect={() => requestDelete(String(row.id ?? ""))}
+                  >
+                    Delete
+                  </DropdownMenuItem>
+                </DropdownMenu>
+              )
+            }
+            isSelectable={(row) => !isBuiltin(row)}
+            onDeleteSelected={bulkDelete}
+            offset={offset}
+            limit={50}
+            onPageChange={setOffset}
+            emptyHeading={`No ${tab.label.toLowerCase()} yet`}
+            emptyGuidance="Register a provider backend so agents and sessions can use it."
+          />
+        </TabPanel>
+      </Tabs>
 
       <ProviderForm
         open={formOpen}

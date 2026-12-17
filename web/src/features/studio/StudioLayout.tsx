@@ -1,15 +1,15 @@
-import { lazy, Suspense, useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef } from "react";
 import {
   Link,
   Route,
   Routes,
   useLocation,
   useNavigate,
-  useParams,
 } from "react-router-dom";
 import { MessageSquare, Rocket } from "lucide-react";
-import { Skeleton } from "@/components/ui";
+import { Sheet, Skeleton } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { useViewport } from "@/lib/use-viewport";
 import { useDialogStore, useResizeStore } from "@/lib/ui-stores";
 import { usePreferences } from "@/stores/preferences";
 import { useWorkspaces } from "./use-workspaces";
@@ -42,10 +42,18 @@ const TerminalDrawer = lazy(() =>
 // plus the optional bottom terminal drawer. Sidebars collapse in focus
 // mode; splitters drag with clean pointer-event cleanup.
 export function StudioLayout() {
-  const { wid: urlWid } = useParams();
+  const location = useLocation();
   const navigate = useNavigate();
   const activeWorkspaceId = usePreferences((s) => s.activeWorkspaceId);
   const { data: workspacePage } = useWorkspaces();
+
+  // The workspace id lives INSIDE the outer /studio/* splat, not in a named
+  // param at this level: "w/ws-1/s/sess-1" -> "ws-1". Reading useParams()
+  // here would always miss it and clobber every deep link.
+  const urlWid = useMemo(() => {
+    const match = /^\/studio\/w\/([^/]+)/.exec(location.pathname);
+    return match != null ? match[1] : null;
+  }, [location.pathname]);
 
   // Resolve the workspace: the URL wins; otherwise the active workspace,
   // otherwise the first available one, synced into the URL with replace
@@ -66,6 +74,7 @@ export function StudioLayout() {
   const terminalOpen = usePreferences((s) => s.terminalOpen);
   const terminalHeight = usePreferences((s) => s.terminalHeight);
   const resizing = useResizeStore((s) => s.resizing);
+  const { isMobile } = useViewport();
 
   const showLeft = leftRailOpen && !focusMode;
   const showRight = rightPanelOpen && !focusMode;
@@ -73,7 +82,7 @@ export function StudioLayout() {
 
   return (
     <div className="flex min-h-0 flex-1">
-      {showLeft ? (
+      {!isMobile && showLeft ? (
         <Suspense
           fallback={
             <Skeleton className="h-full w-[260px] shrink-0 rounded-none" />
@@ -82,7 +91,7 @@ export function StudioLayout() {
           <StudioLeftRail />
         </Suspense>
       ) : null}
-      {showLeft ? (
+      {!isMobile && showLeft ? (
         <Splitter
           side="left"
           resizing={resizing}
@@ -112,7 +121,7 @@ export function StudioLayout() {
           <Route path="*" element={<StudioWelcome />} />
         </Routes>
 
-        {terminalOpen && panelWid != null ? (
+        {terminalOpen && panelWid != null && !isMobile ? (
           <Suspense
             fallback={
               <section
@@ -129,7 +138,7 @@ export function StudioLayout() {
         ) : null}
       </main>
 
-      {showRight ? (
+      {!isMobile && showRight ? (
         <Splitter
           side="right"
           resizing={resizing}
@@ -142,7 +151,7 @@ export function StudioLayout() {
           }
         />
       ) : null}
-      {showRight && panelWid ? (
+      {!isMobile && showRight && panelWid ? (
         <Suspense
           fallback={
             <Skeleton className="h-full w-[260px] shrink-0 rounded-none" />
@@ -150,6 +159,37 @@ export function StudioLayout() {
         >
           <StudioRightPanel workspaceId={panelWid} />
         </Suspense>
+      ) : null}
+      {isMobile ? (
+        <>
+          {/* On phones the sidebars never sit inline: they open as full
+              Sheets with scrim, Close, Escape dismiss and focus trap. */}
+          <Sheet
+            open={showLeft}
+            onOpenChange={(open) =>
+              usePreferences.getState().setLeftRailOpen(open)
+            }
+            title="Spaces"
+            description="Workspaces and their sessions"
+          >
+            <Suspense fallback={<Skeleton className="h-40 w-full" />}>
+              <StudioLeftRail embedded />
+            </Suspense>
+          </Sheet>
+          <Sheet
+            open={showRight}
+            onOpenChange={(open) =>
+              usePreferences.getState().setRightPanelOpen(open)
+            }
+            title="Files and audit"
+          >
+            {panelWid != null ? (
+              <Suspense fallback={<Skeleton className="h-40 w-full" />}>
+                <StudioRightPanel embedded workspaceId={panelWid} />
+              </Suspense>
+            ) : null}
+          </Sheet>
+        </>
       ) : null}
     </div>
   );

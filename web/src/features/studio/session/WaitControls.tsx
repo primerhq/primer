@@ -174,7 +174,7 @@ export function WaitControls({ sid, session, canDecide }: WaitControlsProps) {
             <button
               type="button"
               onClick={cancelYield}
-              className="rounded-md border border-border-control bg-bg-2 px-3 py-1 text-[13px] text-text hover:bg-bg-hover"
+              className="min-h-[44px] rounded-md border border-border-control bg-bg-2 px-3 py-1 text-[13px] text-text hover:bg-bg-hover sm:min-h-0"
               data-testid="stop-waiting"
             >
               Stop waiting
@@ -202,7 +202,7 @@ export function WaitControls({ sid, session, canDecide }: WaitControlsProps) {
             onClick={() => {
               if (w.id != null) cancelWait(w.id);
             }}
-            className="rounded-md border border-border-control bg-bg-2 px-3 py-1 text-[13px] text-text hover:bg-bg-hover"
+            className="min-h-[44px] rounded-md border border-border-control bg-bg-2 px-3 py-1 text-[13px] text-text hover:bg-bg-hover sm:min-h-0"
           >
             Stop waiting
           </button>

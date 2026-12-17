@@ -207,7 +207,7 @@ export function Composer({
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: a drag-and-drop zone needs drop handlers on its container; no semantic element models one
     <div
-      className="shrink-0 border-t border-border-subtle p-3"
+      className="shrink-0 border-t border-border-subtle p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
       onDragOver={(e) => e.preventDefault()}
       onDrop={onDrop}
       data-testid="composer"
@@ -222,7 +222,7 @@ export function Composer({
               key={cmd.id}
               type="button"
               onClick={() => runSlash(cmd)}
-              className="block w-full rounded px-3 py-1.5 text-left text-[13px] text-text hover:bg-bg-hover"
+              className="block min-h-[44px] w-full rounded px-3 py-1.5 text-left text-[13px] text-text hover:bg-bg-hover sm:min-h-0"
             >
               {cmd.label}
             </button>
@@ -250,7 +250,7 @@ export function Composer({
                 onClick={() =>
                   setAttachments((prev) => prev.filter((x) => x.id !== a.id))
                 }
-                className="rounded p-0.5 hover:bg-bg-hover"
+                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded p-0.5 hover:bg-bg-hover sm:min-h-0 sm:min-w-0"
               >
                 <X aria-hidden="true" size={11} />
               </button>
@@ -266,7 +266,7 @@ export function Composer({
           disabled={readOnly}
           onClick={() => fileInputRef.current?.click()}
           className={cn(
-            "rounded-md p-2 text-text-muted hover:bg-bg-hover hover:text-text",
+            "flex items-center justify-center rounded-md p-2 text-text-muted hover:bg-bg-hover hover:text-text max-sm:min-h-[44px] max-sm:min-w-[44px]",
             readOnly && "cursor-not-allowed opacity-50",
           )}
           data-testid="attach-button"

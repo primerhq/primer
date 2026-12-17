@@ -169,7 +169,7 @@ export function DashboardPage() {
       </div>
 
       <section className="rounded-lg border border-border-subtle bg-bg-elev p-4">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-[15px] font-semibold text-text">Worker fleet</h2>
           <Button
             variant="secondary"
@@ -187,59 +187,63 @@ export function DashboardPage() {
             No workers registered.
           </p>
         ) : (
-          <table className="mt-3 w-full text-left text-[13px]">
-            <thead>
-              <tr className="text-text-muted">
-                <th className="pb-2 font-medium">Worker</th>
-                <th className="pb-2 font-medium">Status</th>
-                <th className="pb-2 font-medium">In flight</th>
-                <th className="pb-2 font-medium">Heartbeat</th>
-                <th className="pb-2 font-medium">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {workerItems.map((w) => (
-                <tr
-                  key={String(w.id ?? "")}
-                  className="border-t border-border-subtle"
-                >
-                  <td className="py-2 font-mono text-[12px] text-text">
-                    {w.label || w.id}
-                    {w.pid != null ? (
-                      <span className="ml-1 text-text-muted">pid {w.pid}</span>
-                    ) : null}
-                  </td>
-                  <td className="py-2">
-                    <Badge tone={WORKER_TONE[w.status ?? ""] ?? "neutral"}>
-                      {w.status}
-                    </Badge>
-                  </td>
-                  <td className="tabular-nums py-2 text-text">
-                    {typeof w.in_flight === "number" ? w.in_flight : "?"}
-                  </td>
-                  <td className="tabular-nums py-2 text-text-muted">
-                    {relativeTime(w.last_heartbeat)}
-                  </td>
-                  <td className="py-2">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={w.status === "dead"}
-                      busy={drainBusyId === w.id}
-                      onClick={() => void drain(String(w.id ?? ""))}
-                    >
-                      Drain
-                    </Button>
-                  </td>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-left text-[13px]">
+              <thead>
+                <tr className="text-text-muted">
+                  <th className="pb-2 font-medium">Worker</th>
+                  <th className="pb-2 font-medium">Status</th>
+                  <th className="pb-2 font-medium">In flight</th>
+                  <th className="pb-2 font-medium">Heartbeat</th>
+                  <th className="pb-2 font-medium">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {workerItems.map((w) => (
+                  <tr
+                    key={String(w.id ?? "")}
+                    className="border-t border-border-subtle"
+                  >
+                    <td className="py-2 font-mono text-[12px] text-text">
+                      {w.label || w.id}
+                      {w.pid != null ? (
+                        <span className="ml-1 text-text-muted">
+                          pid {w.pid}
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className="py-2">
+                      <Badge tone={WORKER_TONE[w.status ?? ""] ?? "neutral"}>
+                        {w.status}
+                      </Badge>
+                    </td>
+                    <td className="tabular-nums py-2 text-text">
+                      {typeof w.in_flight === "number" ? w.in_flight : "?"}
+                    </td>
+                    <td className="tabular-nums py-2 text-text-muted">
+                      {relativeTime(w.last_heartbeat)}
+                    </td>
+                    <td className="py-2">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={w.status === "dead"}
+                        busy={drainBusyId === w.id}
+                        onClick={() => void drain(String(w.id ?? ""))}
+                      >
+                        Drain
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
 
       <section className="rounded-lg border border-border-subtle bg-bg-elev p-4">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-[15px] font-semibold text-text">Setup health</h2>
           <div className="flex gap-2">
             <Button

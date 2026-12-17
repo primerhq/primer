@@ -9,6 +9,7 @@ import {
 import { Skeleton } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/features/auth/useAuth";
+import { SectionSwitcher } from "@/features/shell/SectionSwitcher";
 
 // Every System page is lazy-loaded so the cold-boot entry bundle stays
 // small; the fallback is a skeleton, never a bare "Loading..." string.
@@ -94,12 +95,20 @@ export function SystemShell() {
   const activeSlug =
     location.pathname.replace(/^\/system\/?/, "").split("/")[0] ?? "";
   const landing = isAdmin ? "/system/dashboard" : "/system/profile";
+  const groups = isAdmin
+    ? CLUSTERS
+    : [
+        {
+          title: "Account",
+          items: [{ slug: "profile", label: "Profile" }],
+        },
+      ];
 
   return (
     <div className="flex min-h-0 flex-1">
       <nav
         aria-label="System"
-        className="w-[240px] shrink-0 overflow-y-auto border-r border-border-subtle bg-bg-1 p-3"
+        className="hidden w-[240px] shrink-0 overflow-y-auto border-r border-border-subtle bg-bg-1 p-3 md:block"
       >
         {isAdmin ? (
           CLUSTERS.map((cluster) => (
@@ -137,29 +146,37 @@ export function SystemShell() {
           </div>
         )}
       </nav>
-      <main className="min-w-0 flex-1 overflow-y-auto p-6">
-        <Suspense fallback={<PageFallback />}>
-          <Routes>
-            <Route index element={<Navigate to={landing} replace />} />
-            <Route path="profile" element={<ProfilePage />} />
-            {isAdmin ? (
-              <>
-                <Route path="dashboard" element={<DashboardPage />} />
-                <Route path="activity" element={<ActivityPage />} />
-                <Route path="selfrepair" element={<SelfRepairPage />} />
-                <Route path="users" element={<UsersPage />} />
-                <Route path="api-keys" element={<ApiKeysPage />} />
-                <Route path="sso" element={<SsoPage />} />
-                <Route path="mcp" element={<McpPage />} />
-                <Route
-                  path="internal-collections"
-                  element={<InternalCollectionsPage />}
-                />
-              </>
-            ) : null}
-            <Route path="*" element={<Navigate to={landing} replace />} />
-          </Routes>
-        </Suspense>
+      <main className="flex min-w-0 flex-1 flex-col">
+        <SectionSwitcher
+          ariaLabel="System"
+          groups={groups}
+          activeSlug={activeSlug}
+          basePath="/system"
+        />
+        <div className="min-h-0 flex-1 overflow-y-auto p-6">
+          <Suspense fallback={<PageFallback />}>
+            <Routes>
+              <Route index element={<Navigate to={landing} replace />} />
+              <Route path="profile" element={<ProfilePage />} />
+              {isAdmin ? (
+                <>
+                  <Route path="dashboard" element={<DashboardPage />} />
+                  <Route path="activity" element={<ActivityPage />} />
+                  <Route path="selfrepair" element={<SelfRepairPage />} />
+                  <Route path="users" element={<UsersPage />} />
+                  <Route path="api-keys" element={<ApiKeysPage />} />
+                  <Route path="sso" element={<SsoPage />} />
+                  <Route path="mcp" element={<McpPage />} />
+                  <Route
+                    path="internal-collections"
+                    element={<InternalCollectionsPage />}
+                  />
+                </>
+              ) : null}
+              <Route path="*" element={<Navigate to={landing} replace />} />
+            </Routes>
+          </Suspense>
+        </div>
       </main>
     </div>
   );

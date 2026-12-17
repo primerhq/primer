@@ -34,7 +34,7 @@ export function Topbar({ studio }: { studio: boolean }) {
     /Mac|iPhone|iPad/.test(navigator.userAgent);
 
   return (
-    <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border-subtle bg-bg-1 px-2">
+    <header className="flex h-[44px] shrink-0 items-center gap-2 border-b border-border-subtle bg-bg-1 px-2 sm:h-11">
       {studio ? (
         <>
           <Tooltip content="Toggle workspace sidebar" side="bottom">
@@ -56,18 +56,26 @@ export function Topbar({ studio }: { studio: boolean }) {
         <span className="w-2" />
       )}
 
-      <div className="mx-auto">
+      <div className="mx-auto min-w-0">
         <button
           type="button"
-          aria-label="Open command palette"
           aria-haspopup="dialog"
           aria-expanded={paletteOpen}
           onClick={() => usePaletteStore.getState().setOpen(true)}
-          className="flex h-8 items-center gap-2 rounded-md border border-border-control bg-bg-2 px-3 text-[13px] text-text-muted hover:bg-bg-hover hover:text-text"
+          className="flex h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-md border border-border-control bg-bg-2 px-3 text-[13px] text-text-muted hover:bg-bg-hover hover:text-text sm:h-8 sm:min-w-0"
         >
+          {/* The sr-only label keeps the name present when the visible
+              text is hidden below 640px; at >= 640px the accessible name
+              contains the visible text, so axe's label-content-name rule
+              is satisfied at every width. */}
+          <span className="sr-only">Open command palette</span>
           <Search aria-hidden="true" size={14} />
-          <span>Search sessions, files, platform...</span>
-          <Kbd className="ml-2">{macKeys ? "⌘K" : "Ctrl K"}</Kbd>
+          <span className="hidden sm:inline">
+            Search sessions, files, platform...
+          </span>
+          <Kbd className="ml-2 hidden sm:inline-flex">
+            {macKeys ? "⌘K" : "Ctrl K"}
+          </Kbd>
         </button>
       </div>
 
@@ -82,6 +90,7 @@ export function Topbar({ studio }: { studio: boolean }) {
               size="icon"
               aria-label={focusMode ? "Exit focus mode" : "Enter focus mode"}
               aria-pressed={focusMode}
+              className="max-md:hidden"
               onClick={() => usePreferences.getState().toggleFocusMode()}
             >
               {focusMode ? (
@@ -97,6 +106,7 @@ export function Topbar({ studio }: { studio: boolean }) {
               size="icon"
               aria-label="Toggle terminal"
               aria-pressed={terminalOpen}
+              className="max-md:hidden"
               onClick={() =>
                 usePreferences.getState().setTerminalOpen(!terminalOpen)
               }

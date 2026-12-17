@@ -48,6 +48,14 @@ const CommandPalette = lazy(() =>
   })),
 );
 
+// The mobile bottom navigation loads on demand: desktop cold boot pays
+// zero bytes for it, and phones get the thumb-zone bar a moment later.
+const MobileBottomNavLazy = lazy(() =>
+  import("@/features/shell/MobileBottomNav").then((m) => ({
+    default: m.MobileBottomNav,
+  })),
+);
+
 // The calm placeholder behind the studio layout chunk.
 function StudioFallback() {
   return (
@@ -64,45 +72,41 @@ function StudioFallback() {
 
 // The authenticated chrome: activity rail, topbar, and the routed area.
 // Global shortcuts are registered here once, with the studio flag gating
-// the studio-only bindings.
+// the studio-only bindings. The area shells render directly: a nested
+// <Routes> here would match the REMAINDER of the outer /studio/* splat,
+// not the absolute paths, so conditional rendering is the correct shape.
 function ConsoleShell() {
   const { isAdmin } = useAuth();
   const location = useLocation();
   const studio = location.pathname.startsWith("/studio");
+  const platform = location.pathname.startsWith("/platform");
   useGlobalShortcuts(studio);
 
   return (
     <div className="flex h-dvh overflow-hidden bg-bg text-text">
       <ActivityBar isAdmin={isAdmin} />
-      <div className="flex min-w-0 flex-1 flex-col">
+      {/* The bottom padding reserves the fixed mobile nav's thumb-zone
+          height (plus the safe area) so content never hides under it;
+          desktop pays nothing. */}
+      <div className="flex min-w-0 flex-1 flex-col pb-[calc(56px+env(safe-area-inset-bottom))] md:pb-0">
         <Topbar studio={studio} />
-        <Routes>
-          <Route
-            path="/studio/*"
-            element={
-              <Suspense fallback={<StudioFallback />}>
-                <StudioLayout />
-              </Suspense>
-            }
-          />
-          <Route
-            path="/platform/*"
-            element={
-              <Suspense fallback={null}>
-                <PlatformShell />
-              </Suspense>
-            }
-          />
-          <Route
-            path="/system/*"
-            element={
-              <Suspense fallback={null}>
-                <SystemShell />
-              </Suspense>
-            }
-          />
-        </Routes>
+        {studio ? (
+          <Suspense fallback={<StudioFallback />}>
+            <StudioLayout />
+          </Suspense>
+        ) : platform ? (
+          <Suspense fallback={null}>
+            <PlatformShell />
+          </Suspense>
+        ) : (
+          <Suspense fallback={null}>
+            <SystemShell />
+          </Suspense>
+        )}
       </div>
+      <Suspense fallback={null}>
+        <MobileBottomNavLazy />
+      </Suspense>
     </div>
   );
 }
