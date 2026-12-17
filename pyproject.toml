@@ -105,21 +105,21 @@ packages = ["primer"]
 # nothing docs-related under primer/ left to exclude from the wheel.
 
 [tool.hatch.build.targets.wheel.force-include]
-# Ship the operator-console source inside the wheel. The repo-root `ui/`
-# tree is mapped to `primer/_ui` so an installed `primer-ai` serves the
-# console without a separate checkout; `_resolve_ui_dir()` prefers it.
-"ui" = "primer/_ui"
+# Ship the canvas frame source inside the wheel. The repo-root `ui/canvas`
+# tree is mapped to `primer/_ui/canvas` so an installed `primer-ai` serves
+# the canvas frame without a separate checkout; `_resolve_ui_dir()` prefers it.
+"ui/canvas" = "primer/_ui/canvas"
 # Ship the platform wiki beside the package; resolve_wiki_dir() prefers this
 # location so an installed primer-ai seeds the same sources without a checkout.
 # docs/wiki is fetched (git-ignored) by scripts/fetch_wiki.sh; hatch_build.py
 # refuses a standard build without it and drops the entry on an editable build.
 "docs/wiki" = "primer/_docs/wiki"
-# Ship the console-next SPA build beside the package; _resolve_ui_next_dir()
-# prefers this location so an installed primer-ai serves /console-next. web/dist
+# Ship the console SPA build beside the package; _resolve_console_dist_dir()
+# prefers this location so an installed primer-ai serves /console. web/dist
 # is the Vite build output (git-ignored); hatch_build.py drops the entry on an
 # editable build and on a standard build without it, so a Python-only checkout
 # can uv sync / build before web/ has ever been built.
-"web/dist" = "primer/_ui_next"
+"web/dist" = "primer/_ui_dist"
 
 [tool.hatch.build.targets.wheel.hooks.custom]
 # hatch_build.py: an editable build drops the wiki force-include (uv sync on a

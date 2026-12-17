@@ -31,9 +31,9 @@ const JS_BUDGET_KIB = 140; // warn above this
 const JS_FAIL_KIB = 145; // fail above this
 const CSS_BUDGET_KIB = 25; // fail above this
 
-// The EXACT policy the primer API serves for /console-next (copied from
-// primer/api/_app_middleware.py _CONSOLE_NEXT_CSP).
-const CONSOLE_NEXT_CSP = [
+// The EXACT policy the primer API serves for /console (copied from
+// primer/api/_app_middleware.py _CONSOLE_CSP).
+const CONSOLE_CSP = [
   "default-src 'none';",
   "script-src 'self';",
   "style-src 'self' 'unsafe-inline';",
@@ -56,10 +56,10 @@ const VIEWPORTS = [
 ];
 const THEMES = ["dark", "light"];
 const ROUTES = [
-  { path: "/console-next/studio/w/ws-1/s/sess-1", ready: '[data-testid="session-header"]', name: "studio session" },
-  { path: "/console-next/platform/providers", ready: '[role="tablist"]', name: "platform providers" },
-  { path: "/console-next/platform/agents", ready: 'h1:has-text("Agents")', name: "platform agents" },
-  { path: "/console-next/system/dashboard", ready: 'h1:has-text("Dashboard")', name: "system dashboard" },
+  { path: "/console/studio/w/ws-1/s/sess-1", ready: '[data-testid="session-header"]', name: "studio session" },
+  { path: "/console/platform/providers", ready: '[role="tablist"]', name: "platform providers" },
+  { path: "/console/platform/agents", ready: 'h1:has-text("Agents")', name: "platform agents" },
+  { path: "/console/system/dashboard", ready: 'h1:has-text("Dashboard")', name: "system dashboard" },
 ];
 
 // ---- the mocked API (authenticated admin, realistic data) --------------------
@@ -300,7 +300,7 @@ function startMockServer() {
       return;
     }
 
-    if (pathname === "/console-next/config.json") {
+    if (pathname === "/console/config.json") {
       sendJson(res, 200, CONSOLE_CONFIG);
       return;
     }
@@ -321,9 +321,9 @@ function startMockServer() {
       return;
     }
 
-    if (pathname.startsWith("/console-next")) {
+    if (pathname.startsWith("/console")) {
       // Static files first; anything else is an SPA route -> index.html.
-      const relative = pathname.slice("/console-next".length) || "/";
+      const relative = pathname.slice("/console".length) || "/";
       const candidate = path.normalize(path.join(DIST, relative));
       if (!candidate.startsWith(DIST)) {
         sendJson(res, 400, { title: "Bad path", status: 400 });
@@ -336,7 +336,7 @@ function startMockServer() {
           "Content-Type": MIME[ext] ?? "application/octet-stream",
           "Content-Length": stat.size,
           "Cache-Control": "no-store",
-          "Content-Security-Policy": CONSOLE_NEXT_CSP,
+          "Content-Security-Policy": CONSOLE_CSP,
           "X-Frame-Options": "SAMEORIGIN",
         });
         res.end(readFileSync(candidate));
@@ -352,7 +352,7 @@ function startMockServer() {
         "Content-Type": MIME[".html"],
         "Content-Length": html.length,
         "Cache-Control": "no-store",
-        "Content-Security-Policy": CONSOLE_NEXT_CSP,
+        "Content-Security-Policy": CONSOLE_CSP,
         "X-Frame-Options": "SAMEORIGIN",
       });
       res.end(html);
@@ -416,7 +416,7 @@ function bundleBudget() {
   let jsBytes = 0;
   let cssBytes = 0;
   for (const ref of refs) {
-    const file = path.join(DIST, ref.replace(/^\/console-next\//, ""));
+    const file = path.join(DIST, ref.replace(/^\/console\//, ""));
     if (!existsSync(file)) {
       failures.push(`index.html references a missing asset: ${ref}`);
       continue;

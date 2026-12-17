@@ -82,21 +82,18 @@ from primer.api._app_mcp import (
     _start_mcp_mount,
 )
 from primer.api._app_middleware import (
-    _CachingStaticFiles,
     _CONSOLE_CSP,
-    _CONSOLE_NEXT_CSP,
+    _ConsoleStaticFiles,
     _GZipExceptMcp,
     _UI_DIR,
+    _resolve_console_dist_dir,
     _resolve_ui_dir,
-    _resolve_ui_next_dir,
     _install_auth_middleware,
     _install_console_csp,
-    _install_jsx_bundle,
     _install_request_id,
     _install_root_redirect,
     _install_security_headers,
     _mount_console,
-    _mount_console_next,
     _mount_metrics,
 )
 from primer.api._app_routes import _mount_routers
@@ -146,14 +143,9 @@ def create_app(config: AppConfig) -> FastAPI:
     _install_request_id(app)
     _install_auth_middleware(app)
     _mount_routers(app, runtime_mode=config.runtime_mode)
-    # JSX bundle route MUST be registered before the /console static
-    # mount so it wins the route match for /console/_app.js.
-    _install_jsx_bundle(app, docs_url=config.docs_url)
-    _mount_console(app)
-    # The console-next SPA is mounted in parallel with the legacy /console;
-    # its config.json route must be registered before the static mount so it
-    # wins the match for /console-next/config.json.
-    _mount_console_next(app, docs_url=config.docs_url)
+    # The console SPA: its config.json route must be registered before the
+    # static mount so it wins the match for /console/config.json.
+    _mount_console(app, docs_url=config.docs_url)
     _mount_metrics(app, config)
     _install_root_redirect(app)
     register_error_handlers(app)

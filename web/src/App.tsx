@@ -111,7 +111,7 @@ function ConsoleShell() {
   );
 }
 
-// The SPA router. basename matches the server's /console-next mount; the
+// The SPA router. basename matches the server's /console mount; the
 // gate wraps the routes so the auth screen replaces the whole app. The
 // dialogs and palette live INSIDE the gate: mounted outside it they would
 // fire their first reads (GET /v1/workspaces) before login and Ctrl+K
@@ -119,7 +119,7 @@ function ConsoleShell() {
 // stays outside so login and session-expired toasts remain visible.
 export function App() {
   return (
-    <BrowserRouter basename="/console-next">
+    <BrowserRouter basename="/console">
       <AuthGate>
         <Routes>
           <Route path="/" element={<Navigate to="/studio" replace />} />

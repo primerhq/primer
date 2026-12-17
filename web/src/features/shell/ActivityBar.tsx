@@ -55,12 +55,7 @@ export function ActivityBar({ isAdmin }: { isAdmin: boolean }) {
         aria-label="Primer home"
         className="rounded-md p-1.5 hover:bg-bg-hover"
       >
-        <img
-          src="/console-next/brand/logo-mono.svg"
-          alt=""
-          width={24}
-          height={24}
-        />
+        <img src="/console/brand/logo-mono.svg" alt="" width={24} height={24} />
       </NavLink>
 
       <NavIcon to="/studio" label="Studio" Icon={MessageSquare} />

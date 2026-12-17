@@ -110,7 +110,7 @@ jobs:
           retention-days: 7
 
   web-console:
-    # The console-next SPA (web/): typecheck, lint, unit tests, the
+    # The console SPA (web/): typecheck, lint, unit tests, the
     # production build, and the real-browser UX/perf/a11y gate. The gate
     # runs against its own mock server (web/scripts/ux-gate.mjs), so this
     # job needs no primer server, database, or wiki fetch.

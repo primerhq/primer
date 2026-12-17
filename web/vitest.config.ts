@@ -13,5 +13,7 @@ export default defineConfig({
     environment: "happy-dom",
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
+    // Host RAM limit: never spawn a large worker pool.
+    maxWorkers: 2,
   },
 });

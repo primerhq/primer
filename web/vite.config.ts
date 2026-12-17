@@ -4,7 +4,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 export default defineConfig({
-  base: "/console-next/",
+  base: "/console/",
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
@@ -15,7 +15,7 @@ export default defineConfig({
     proxy: {
       "/v1": { target: "http://127.0.0.1:9000", changeOrigin: false, ws: true },
       "/canvas": { target: "http://127.0.0.1:9000", changeOrigin: false },
-      "/console-next/config.json": { target: "http://127.0.0.1:9000", changeOrigin: false },
+      "/console/config.json": { target: "http://127.0.0.1:9000", changeOrigin: false },
     },
   },
   build: {

@@ -216,12 +216,6 @@ export function CommandPalette() {
         run: () => prefs.setThemeChoice(choice),
       });
     }
-    actions.push({
-      key: "action-classic",
-      group: "Actions",
-      label: "Open classic console",
-      run: () => window.location.assign("/console/"),
-    });
     out.push(...actions.filter((a) => matches(a.label)));
 
     // Sessions.

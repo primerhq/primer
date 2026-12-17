@@ -47,7 +47,7 @@ files a task touches (never `git add -A`).
 ## 2. Project setup and structure
 
 - **Stack:** Python 3.12, `uv`, FastAPI, asyncio, Postgres + pgvector, a
-  vanilla-React (JSX, no build step) console.
+  Vite + React 19 + TypeScript console (`web/`, built to `web/dist`).
 - **Setup:** `uv sync --all-extras` (the optional backends - huggingface,
   lance, channels, docker, kubernetes, s3 - live behind extras; the dev
   and test env needs them all); Postgres via `docker compose up -d postgres`; run with
@@ -62,8 +62,12 @@ files a task touches (never `git add -A`).
     `model`, `agent`, `session`, `canvas`, `knowledge`, `speech`, `worker`, `claim`,
     `graph`, `workspace`, `channel`, `toolset`, `llm`, `embedder`, `vector`,
     `trigger`, `bus`, `mcp`, `storage`, `bootstrap`, and more.
-  - `ui/` - the workspace shell (JSX components, `window`-exported
-    surfaces, one URL grammar; no page router).
+  - `web/` - the operator console: a Vite + React 19 + TypeScript SPA,
+    built to `web/dist` and served at `/console` (one URL grammar, real
+    routes; no runtime transpile).
+  - `ui/canvas/` - the canvas frame source, served at `GET /canvas/frame`
+    and checked with `py-mini-racer` (the only piece of the legacy `ui/`
+    tree that survives).
   - `tests/` - `tests/<subsystem>/` unit tests, `tests/e2e/` end-to-end against
     a live server, `tests/ui_e2e/` Playwright, `tests/distributed/`,
     `tests/docs/` hygiene.
@@ -117,8 +121,8 @@ checklist.
 1. **Backend** - models in `primer/model/`, storage wiring, REST routes under
    `primer/api/routers/` following the rest-api conventions, RFC7807 errors,
    observability hooks.
-2. **UI** - implement or update the surface in the workspace shell
-   (`ui/components/shell/`): the panel or overlay, its command-palette
+2. **UI** - implement or update the surface in the app shell
+   (`web/src/features/`): the panel or overlay, its command-palette
    verb, URL state, mobile adaptation, loading/error/empty states, and
    toasts. A backend feature with no shell surface is incomplete.
 3. **System tools** - if the change adds new functionality, expose it as new

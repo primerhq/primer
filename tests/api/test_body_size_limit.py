@@ -128,9 +128,8 @@ def test_the_defaults_are_sane_and_configurable(monkeypatch: pytest.MonkeyPatch)
     assert AppConfig().limits.max_body_bytes == 1234
 
 
-async def test_create_app_installs_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_create_app_installs_the_limit() -> None:
     """The production factory refuses an oversized body before any route runs."""
-    monkeypatch.setattr("primer.api.app._install_jsx_bundle", lambda *a, **k: None)
     app = create_app(AppConfig(limits=RequestLimitsConfig(max_body_bytes=10)))
     async with await _client(app) as c:
         r = await c.post("/v1/collections/c1/import", content=b"x" * 11)

@@ -2,8 +2,9 @@
 
 * The renderer never parses an agent's (or the console's) string as HTML in the outer frame, and runs no string as code: agent HTML exists
   only as an Html element's ``srcdoc``, which is written once, from ``CV.htmlSrcdoc``.
-* No file under ``ui/`` gives a frame ``allow-same-origin`` (one pre-existing docs test page, which frames the console's own bundle and no
-  agent content, is named below with its reason).
+* No file under ``ui/`` gives a frame ``allow-same-origin`` (the one
+  exemption the legacy tree carried, ``docs-embed-directive-test.html``, was
+  deleted with the legacy ``ui/`` tree at the 6B cutover, so the set is empty).
 * Every attribute the renderer writes is a literal name from a short list (never an ``on*`` handler, ``href``, ``src``, ``srcdoc`` or
   ``style``); a media ``src`` is only ever a URL ``CV.mediaDecision`` returned; no ``<style>``, ``<script>`` or ``<link>`` is created and
   no CSS text is written in the outer frame (the theme goes through ``CV.themeCss``'s rules, one ``setProperty`` per variable).
@@ -27,10 +28,12 @@ UI = Path(__file__).resolve().parents[2] / "ui"
 RENDERER = UI / "canvas" / "renderer.js"
 BOOTSTRAP = UI / "canvas" / "html-bootstrap.js"
 
-#: A page that is not the canvas: the docs embed directive's test harness frames the console's own bundle (same-origin console code
-#: and fixtures, never agent content) and needs ``allow-same-origin`` for it. Named so the exemption is seen, and checked below so it
-#: cannot outlive the line it excuses.
-SAME_ORIGIN_EXEMPT = {"docs-embed-directive-test.html": 'sandbox="allow-scripts allow-same-origin"'}
+#: A page that is not the canvas may be named here with its reason. The one
+#: exemption the legacy tree carried (docs-embed-directive-test.html, which
+#: framed the console's own bundle and fixtures) was deleted with the legacy
+#: ui/ tree at the 6B cutover, so the set is empty: no file under ui/ may
+#: grant allow-same-origin.
+SAME_ORIGIN_EXEMPT: dict[str, str] = {}
 
 #: The attributes the renderer may write.
 ALLOWED_ATTRIBUTES = {"type", "data-cv-id", "data-cv", "sandbox", "title", "aria-busy", "aria-disabled", "aria-label", "inert"}

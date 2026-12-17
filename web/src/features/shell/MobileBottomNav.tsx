@@ -248,12 +248,6 @@ function MoreList({ onDone }: { onDone: () => void }) {
         </p>
         <ThemeSwitcher />
       </div>
-      <a
-        href="/console/"
-        className="flex min-h-[44px] items-center rounded-md px-3 text-[14px] text-text-secondary hover:bg-bg-hover hover:text-text"
-      >
-        Classic console
-      </a>
       <button
         type="button"
         className="flex min-h-[44px] w-full items-center rounded-md px-3 text-left text-[14px] text-danger hover:bg-bg-hover"

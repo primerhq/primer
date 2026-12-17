@@ -274,7 +274,7 @@ export function resolvePath(path: string): string {
   }
   if (
     path.startsWith("/v1/") ||
-    path.startsWith("/console-next/") ||
+    path.startsWith("/console/") ||
     path.startsWith("/canvas/")
   ) {
     return path;
@@ -458,5 +458,5 @@ export interface ConsoleConfig {
 }
 
 export function fetchConsoleConfig(): Promise<ConsoleConfig> {
-  return apiFetch<ConsoleConfig>("GET", "/console-next/config.json");
+  return apiFetch<ConsoleConfig>("GET", "/console/config.json");
 }

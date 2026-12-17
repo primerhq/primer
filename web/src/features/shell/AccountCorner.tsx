@@ -5,8 +5,7 @@ import { ThemeSwitcher } from "./ThemeSwitcher";
 
 // The avatar popover: who you are, the theme control, and the account
 // exits. Lazy-loaded: the radix popover machinery rides this chunk, not
-// the first paint. "Classic console" stays reachable during the
-// strangler rollout.
+// the first paint.
 export function AccountCorner({
   username,
   role,
@@ -49,13 +48,6 @@ export function AccountCorner({
         >
           Profile
         </Link>
-        <a
-          href="/console/"
-          role="menuitem"
-          className="rounded-md px-2 py-1.5 text-[13px] text-text hover:bg-bg-hover"
-        >
-          Classic console
-        </a>
         <Button
           variant="ghost"
           size="sm"
