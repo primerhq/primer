@@ -68,12 +68,18 @@ UNSUPPORTED_RESOURCE_OVERRIDES: dict[str, frozenset[str]] = {
     "local": frozenset({"cpu_cores", "memory_bytes", "disk_bytes"}),
     "container": frozenset({"disk_bytes"}),
     "kubernetes": frozenset(),
+    # A remote (relay) workspace's size is decided by the relay's local
+    # substrate (its host, container runtime or cluster), which the
+    # platform cannot see; every override is refused here so a size is
+    # never silently ignored.
+    "remote": frozenset({"cpu_cores", "memory_bytes", "disk_bytes"}),
 }
 
 #: The sentence each refusing kind gives for every field it refuses (shown to a person, so it says what to do).
 _SENTENCES: dict[str, str] = {
     "local": "A Local workspace runs on the server itself and cannot be sized. Remove this override.",
     "container": "Docker cannot limit a workspace's disk. Remove this override.",
+    "remote": "A Remote workspace's size is set by the relay's local substrate; the platform cannot size it. Remove this override.",
 }
 
 

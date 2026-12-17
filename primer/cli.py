@@ -262,6 +262,78 @@ def run_worker(
     _run_uvicorn(cfg)
 
 
+@app.command("relay")
+def run_relay(
+    relay_id: str = typer.Option(  # noqa: B008
+        ..., "--relay-id",
+        help="The relay's stable id; the platform pins it.",
+    ),
+    mode: str = typer.Option(  # noqa: B008
+        "host", "--mode",
+        help="Local mode: host (directories), container (runtime socket) or kubernetes.",
+    ),
+    root: str = typer.Option(  # noqa: B008
+        "~/.primer/relay-workspaces", "--root",
+        help="Host-mode root directory (host mode only).",
+    ),
+    socket_path: str | None = typer.Option(  # noqa: B008
+        None, "--socket",
+        help="Container runtime socket path (container mode only).",
+    ),
+    namespace: str = typer.Option(  # noqa: B008
+        "default", "--namespace",
+        help="Kubernetes namespace (kubernetes mode only).",
+    ),
+    host: str = typer.Option(  # noqa: B008
+        "127.0.0.1", "--host",
+        help="Address the relay's mTLS endpoint binds.",
+    ),
+    port: int = typer.Option(  # noqa: B008
+        8443, "--port",
+        help="Port the relay's mTLS endpoint binds.",
+    ),
+    server_cert: Path = typer.Option(  # noqa: B008
+        ..., "--server-cert", exists=True, dir_okay=False, readable=True,
+        help="PEM certificate the relay presents (mutual TLS).",
+    ),
+    server_key: Path = typer.Option(  # noqa: B008
+        ..., "--server-key", exists=True, dir_okay=False, readable=True,
+        help="PEM key the relay's certificate pairs with.",
+    ),
+    client_ca: Path | None = typer.Option(  # noqa: B008
+        None, "--client-ca", exists=True, dir_okay=False, readable=True,
+        help="PEM CA the platform's client certificate chains to (pinning).",
+    ),
+) -> None:
+    """Run the relay: launch workspaces on this machine over mutual TLS.
+
+    The relay registers with Primer and materialises workspaces locally in
+    one of three modes: ``host`` (directories under ``--root``),
+    ``container`` (a runtime socket) or ``kubernetes`` (a namespace).
+    Mutual TLS is required: the relay presents ``--server-cert`` /
+    ``--server-key`` and verifies the platform's client certificate
+    (pinned to ``--client-ca`` when given).
+    """
+    from primer.relay.modes import build_mode
+    from primer.relay.server import serve
+
+    local_mode = build_mode({
+        "kind": mode,
+        "root": root,
+        "socket": socket_path,
+        "namespace": namespace,
+    })
+    serve(
+        relay_id=relay_id,
+        mode=local_mode,
+        host=host,
+        port=port,
+        server_cert=str(server_cert),
+        server_key=str(server_key),
+        client_ca=str(client_ca) if client_ca else None,
+    )
+
+
 @app.command("init")
 def run_init(
     config: Path | None = typer.Option(  # noqa: B008
