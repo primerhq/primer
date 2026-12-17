@@ -42,6 +42,8 @@ def provider_choice(row: WorkspaceProvider) -> WorkspaceProviderChoice:
         )
     if kind == "kubernetes":
         return WorkspaceProviderChoice(id=row.id, kind="kubernetes", label="Kubernetes")
+    if kind == "remote":
+        return WorkspaceProviderChoice(id=row.id, kind="remote", label="Remote")
     return WorkspaceProviderChoice(id=row.id, kind="local", label="Local")
 
 

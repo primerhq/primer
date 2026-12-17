@@ -1284,6 +1284,7 @@ class WorkspaceProviderType(str, Enum):
     LOCAL = "local"
     CONTAINER = "container"
     KUBERNETES = "kubernetes"
+    REMOTE = "remote"
 
 
 class LocalWorkspaceConfig(BaseModel):
@@ -1628,8 +1629,121 @@ class KubernetesWorkspaceConfig(BaseModel):
     )
 
 
+# ---- Remote (relay) provider configs -------------------------------------
+
+
+class RemoteConnectionDirect(BaseModel):
+    """Platform reaches the relay directly over the network.
+
+    The relay is a standalone process on a remote machine; the platform
+    dials its endpoint. ``relay_id`` pins WHICH relay this connection is
+    for: the relay presents the same id when it registers, and a mismatch
+    refuses the handshake (the relay could be any process holding the
+    client cert otherwise).
+    """
+
+    kind: Literal["direct"] = "direct"
+    url: str = Field(
+        ...,
+        description=(
+            "https:// URL of the relay's mTLS endpoint, e.g. "
+            "https://relay.example.com:8443."
+        ),
+    )
+    relay_id: str = Field(
+        ...,
+        min_length=1,
+        description=(
+            "The relay's stable id. The relay presents this id when it "
+            "registers; a connection whose presented id differs is refused."
+        ),
+    )
+    tls_ca: str | None = Field(
+        default=None,
+        description=(
+            "PEM CA cert the relay's certificate chains to. None = the "
+            "system trust store."
+        ),
+    )
+    tls_cert: str | None = Field(
+        default=None,
+        description="PEM client cert for mutual TLS (the relay verifies it).",
+    )
+    tls_key: ReferenceAwareSecret | None = Field(
+        default=None,
+        description="PEM client key for mutual TLS (may be a ${secret:NAME} reference).",
+    )
+
+
+class RemoteConnectionRelay(BaseModel):
+    """The relay dials the platform; the platform reaches workspaces through it.
+
+    For networks where the platform is reachable but the relay is not (NAT,
+    firewalls): the relay registers outbound over mTLS and the platform
+    dispatches workspace operations back over that registration. ``relay_id``
+    pins which registration a connection belongs to.
+    """
+
+    kind: Literal["relay"] = "relay"
+    platform_url: str = Field(
+        ...,
+        description=(
+            "https:// URL of the Primer platform the relay registers with."
+        ),
+    )
+    relay_id: str = Field(
+        ...,
+        min_length=1,
+        description=(
+            "The relay's stable id. The relay presents this id when it "
+            "registers; a connection whose presented id differs is refused."
+        ),
+    )
+    tls_ca: str | None = Field(
+        default=None,
+        description=(
+            "PEM CA cert the platform's certificate chains to. None = the "
+            "system trust store."
+        ),
+    )
+    tls_cert: str | None = Field(
+        default=None,
+        description="PEM client cert for mutual TLS (the platform verifies it).",
+    )
+    tls_key: ReferenceAwareSecret | None = Field(
+        default=None,
+        description="PEM client key for mutual TLS (may be a ${secret:NAME} reference).",
+    )
+
+
+RemoteConnectionConfig = Annotated[
+    RemoteConnectionDirect | RemoteConnectionRelay,
+    Field(discriminator="kind"),
+]
+
+
+class RemoteWorkspaceConfig(BaseModel):
+    """Remote provider — workspaces launched through a relay process over mutual TLS.
+
+    The relay is a standalone process (``primer relay``) running on a remote
+    Windows/Linux/macOS machine. It registers with Primer over mTLS and
+    launches workspaces locally in one of three modes: host directories,
+    a container runtime socket, or Kubernetes (see
+    :mod:`primer.relay`). The platform-side backend speaks the relay
+    protocol (JSON over the relay's mTLS endpoint) and never touches the
+    remote machine directly.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["remote"] = "remote"
+    connection: RemoteConnectionConfig = Field(
+        ...,
+        description="How the platform reaches (or is reached by) the relay.",
+    )
+
+
 WorkspaceProviderConfig = Annotated[
-    LocalWorkspaceConfig | ContainerWorkspaceConfig | KubernetesWorkspaceConfig,
+    LocalWorkspaceConfig | ContainerWorkspaceConfig | KubernetesWorkspaceConfig | RemoteWorkspaceConfig,
     Field(discriminator="kind"),
 ]
 
@@ -1672,6 +1786,7 @@ class WorkspaceProvider(Grantable, Identifiable):
             WorkspaceProviderType.LOCAL: "local",
             WorkspaceProviderType.CONTAINER: "container",
             WorkspaceProviderType.KUBERNETES: "kubernetes",
+            WorkspaceProviderType.REMOTE: "remote",
         }[self.provider]
         if self.config.kind != expected_kind:
             raise ValueError(
@@ -1691,14 +1806,14 @@ class WorkspaceProviderChoice(BaseModel):
     """
 
     id: str = Field(..., description="The provider's id: what a template's ``provider_id`` holds.")
-    kind: Literal["local", "container", "kubernetes"] = Field(
+    kind: Literal["local", "container", "kubernetes", "remote"] = Field(
         ..., description="The provider's backend kind, the value of ``WorkspaceProvider.provider``.",
     )
     label: str = Field(
         ...,
         description=(
-            "What a person calls it: ``Local``, ``Docker``, ``Podman``, ``containerd`` (a container provider by its runtime) "
-            "or ``Kubernetes``."
+            "What a person calls it: ``Local``, ``Docker``, ``Podman``, ``containerd`` (a container provider by its runtime), "
+            "``Kubernetes`` or ``Remote`` (a relay)."
         ),
     )
     default_image: str | None = Field(

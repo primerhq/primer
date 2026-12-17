@@ -100,6 +100,16 @@ class WorkspaceBackendFactory:
                 config.config,
                 subprocess_timeout_seconds=subprocess_timeout_seconds,
             )
+        if config.provider == WorkspaceProviderType.REMOTE:
+            from primer.model.workspace import RemoteWorkspaceConfig
+            from primer.workspace.relay.backend import (
+                RelayWorkspaceBackend,
+            )
+            if not isinstance(config.config, RemoteWorkspaceConfig):
+                raise ConfigError(
+                    "provider='remote' requires a RemoteWorkspaceConfig"
+                )
+            return RelayWorkspaceBackend(config.config)
         raise ConfigError(
             f"no backend wired for WorkspaceProviderType {config.provider!r}"
         )
