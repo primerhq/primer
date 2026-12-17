@@ -560,6 +560,17 @@ export interface OptimisticMessage {
 
 export type ConnState = "connecting" | "live" | "error";
 
+// The finer-grained sub-state of an in-flight turn, mirrored from the
+// session row's agent_phase (and the tap's phase delta frames).
+export type AgentPhase = "thinking" | "responding" | "executing" | "waiting";
+
+const AGENT_PHASES: ReadonlySet<string> = new Set([
+  "thinking",
+  "responding",
+  "executing",
+  "waiting",
+]);
+
 export interface SessionStoreState {
   durableVersion: number;
   completedItems: TranscriptItem[];
@@ -568,6 +579,17 @@ export interface SessionStoreState {
   connState: ConnState;
   turnStatus: string | null;
   sessionStatus: string | null;
+  // The live turn's sub-state: null when no turn is in flight. Driven by the
+  // session row (syncSessionRow) and the tap's phase frames.
+  agentPhase: AgentPhase | null;
+  // When the current turn started (ISO), null when idle. Drives the
+  // elapsed clock in the activity indicator.
+  turnStartedAt: string | null;
+  // The turn number the live state belongs to; fences stale phase writes.
+  turnNo: number | null;
+  // True between an optimistic send and the server confirming the turn is
+  // active: the activity indicator shows while the POST is still in flight.
+  turnActiveOptimistic: boolean;
   hasOlder: boolean;
   totalRecords: number;
 }
@@ -619,6 +641,10 @@ function initialState(): SessionStoreState {
     connState: "connecting",
     turnStatus: null,
     sessionStatus: null,
+    agentPhase: null,
+    turnStartedAt: null,
+    turnNo: null,
+    turnActiveOptimistic: false,
     hasOlder: false,
     totalRecords: 0,
   };
@@ -837,6 +863,17 @@ function commitDurable(
   const tailClosing = last != null && isSessionTurnClosing(last);
   if (tailClosing || rowSaysIdle(handle)) {
     finalizeLingeringParts(handle);
+    // The turn is over: clear the live indicator state too. A durable
+    // terminal record flips turnStatus to idle so the indicator disappears
+    // the moment the done/cancelled/error record lands, even before the next
+    // session row read.
+    const clear: Partial<SessionStoreState> = {
+      agentPhase: null,
+      turnStartedAt: null,
+      turnActiveOptimistic: false,
+    };
+    if (tailClosing) clear.turnStatus = "idle";
+    handle.store.setState(clear);
   }
   // Prune legacy user rows whose text has now landed as a real
   // user_input/steer record: a batch can insert the legacy row BEFORE the
@@ -881,6 +918,65 @@ function applyDurableRecord(
 function rowSaysIdle(handle: SessionStoreHandle): boolean {
   const s = handle.store.getState();
   return s.turnStatus === "idle" || s.sessionStatus === "ended";
+}
+
+// The fields of a session row the live indicator reads. Loose on purpose:
+// callers pass whatever slice of the REST row they hold.
+export interface SessionRowSync {
+  status?: string | null;
+  turn_status?: string | null;
+  agent_phase?: string | null;
+  turn_started_at?: string | null;
+  turn_no?: number | null;
+}
+
+// Sync the store's live-turn fields from a session row. The row is the
+// server's authoritative view: an active row confirms the turn (clearing any
+// optimistic flag), an idle/ended row clears the whole live state, and a
+// redundant row (nothing changed) does not notify subscribers at all.
+export function syncSessionRow(
+  handle: SessionStoreHandle,
+  row: SessionRowSync,
+): void {
+  const state = handle.store.getState();
+  const turnStatus = row.turn_status ?? null;
+  const sessionStatus = row.status ?? null;
+  const turnNo = typeof row.turn_no === "number" ? row.turn_no : state.turnNo;
+  const activeFromRow =
+    sessionStatus !== "ended" &&
+    (turnStatus === "running" ||
+      turnStatus === "claimable" ||
+      turnStatus === "arming");
+  const idleFromRow = sessionStatus === "ended" || turnStatus === "idle";
+
+  const patch: Partial<SessionStoreState> = {};
+  if (idleFromRow) {
+    patch.agentPhase = null;
+    patch.turnStartedAt = null;
+    patch.turnActiveOptimistic = false;
+  } else if (activeFromRow) {
+    // The server confirmed the turn: the optimistic flag stands down. An
+    // unknown or absent phase keeps the last one we saw.
+    patch.agentPhase =
+      typeof row.agent_phase === "string" && AGENT_PHASES.has(row.agent_phase)
+        ? (row.agent_phase as AgentPhase)
+        : state.agentPhase;
+    patch.turnStartedAt =
+      row.turn_started_at ?? state.turnStartedAt ?? new Date().toISOString();
+    patch.turnActiveOptimistic = false;
+  }
+  patch.turnStatus = turnStatus;
+  patch.sessionStatus = sessionStatus;
+  patch.turnNo = turnNo;
+
+  const changed = (Object.keys(patch) as Array<keyof SessionStoreState>).some(
+    (key) => patch[key] !== state[key],
+  );
+  if (!changed) return;
+  handle.store.setState(patch);
+  if (idleFromRow && handle.store.getState().liveParts.length > 0) {
+    finalizeLingeringParts(handle);
+  }
 }
 
 // ---- delta frames (the ephemeral hot path) ---------------------------------
@@ -935,6 +1031,20 @@ function applyDeltaFrame(
 ): void {
   const cls = frame.class;
   const partId = typeof frame.part_id === "string" ? frame.part_id : null;
+
+  // Any live-turn frame stamps the turn's start time once: the indicator's
+  // elapsed clock needs it even before the first token lands.
+  if (
+    cls === "part_start" ||
+    cls === "text_delta" ||
+    cls === "reasoning_delta" ||
+    cls === "tool_input_delta"
+  ) {
+    const s = handle.store.getState();
+    if (s.turnStartedAt == null) {
+      handle.store.setState({ turnStartedAt: new Date().toISOString() });
+    }
+  }
 
   if (cls === "part_start") {
     if (partId != null && !handle.finalizedPartIds.has(partId)) {
@@ -1007,9 +1117,40 @@ function applyDeltaFrame(
     return;
   }
 
-  // phase / canvas frames are turn/session-scoped signals; the session view
-  // refetches on them. We surface nothing here beyond a no-op (the canvas and
-  // phase panels own those reads).
+  if (cls === "phase") {
+    // The turn's sub-state. Ignore unknown values, and fence stale writes:
+    // a phase for a turn that already ended must not resurrect the indicator.
+    const phase = frame.phase;
+    if (typeof phase !== "string" || !AGENT_PHASES.has(phase)) return;
+    const state = handle.store.getState();
+    const frameTurnNo =
+      typeof frame.turn_no === "number" ? frame.turn_no : null;
+    if (
+      frameTurnNo != null &&
+      state.turnNo != null &&
+      frameTurnNo < state.turnNo
+    ) {
+      return;
+    }
+    const patch: Partial<SessionStoreState> = {
+      agentPhase: phase as AgentPhase,
+      turnStatus:
+        state.turnStatus === "idle" || state.turnStatus == null
+          ? "running"
+          : state.turnStatus,
+      turnStartedAt: state.turnStartedAt ?? new Date().toISOString(),
+      turnNo: frameTurnNo ?? state.turnNo,
+    };
+    const changed = (Object.keys(patch) as Array<keyof SessionStoreState>).some(
+      (key) => patch[key] !== state[key],
+    );
+    if (changed) handle.store.setState(patch);
+    return;
+  }
+
+  // canvas frames are session-scoped signals; the session view refetches on
+  // them. We surface nothing here beyond a no-op (the canvas panel owns
+  // those reads).
 }
 
 // ---- the single frame entry point (the hub routes here) --------------------
@@ -1106,6 +1247,11 @@ export async function sendOptimisticMessage(
   };
   handle.store.setState((s) => ({
     optimisticMessages: [...s.optimisticMessages, row],
+    // The turn is logically active from the moment the user sends, even
+    // before the server confirms it: show the activity indicator at once.
+    turnActiveOptimistic: true,
+    turnStartedAt: s.turnStartedAt ?? new Date().toISOString(),
+    agentPhase: s.agentPhase ?? "thinking",
   }));
   handle.optimisticAfterSeq = Math.max(
     handle.optimisticAfterSeq,
@@ -1126,13 +1272,22 @@ export async function sendOptimisticMessage(
   } catch (err) {
     const message =
       err instanceof ApiError ? (err.detail ?? err.message) : "Could not send";
-    handle.store.setState((s) => ({
-      optimisticMessages: s.optimisticMessages.map((m) =>
+    handle.store.setState((s) => {
+      const optimisticMessages = s.optimisticMessages.map((m) =>
         m.clientId === clientId
           ? { ...m, status: "failed" as const, errorMessage: message }
           : m,
-      ),
-    }));
+      );
+      const patch: Partial<SessionStoreState> = { optimisticMessages };
+      // Nothing else is in flight and the server never saw the turn: stand
+      // the indicator down.
+      const anySending = optimisticMessages.some((m) => m.status === "sending");
+      if (!anySending && s.turnStatus !== "running") {
+        patch.turnActiveOptimistic = false;
+        patch.agentPhase = null;
+      }
+      return patch;
+    });
     throw err;
   }
 }
@@ -1389,4 +1544,34 @@ export function useLiveParts(): LivePart[] {
 export function useOptimisticMessages(): OptimisticMessage[] {
   const handle = useSessionHandle();
   return useSessionStoreState(handle, (s) => s.optimisticMessages);
+}
+
+// Primitive-slice hooks for the live indicator. Each reads ONE primitive via
+// its own useStore call (never a freshly allocated object), so
+// useSyncExternalStore never loops. Safe outside a SessionContext: the hook
+// falls back to the stable no-op store.
+
+export function useTurnStatus(): string | null {
+  const handle = useSessionHandle();
+  return useSessionStoreState(handle, (s) => s.turnStatus);
+}
+
+export function useSessionStatus(): string | null {
+  const handle = useSessionHandle();
+  return useSessionStoreState(handle, (s) => s.sessionStatus);
+}
+
+export function useAgentPhase(): AgentPhase | null {
+  const handle = useSessionHandle();
+  return useSessionStoreState(handle, (s) => s.agentPhase);
+}
+
+export function useTurnStartedAt(): string | null {
+  const handle = useSessionHandle();
+  return useSessionStoreState(handle, (s) => s.turnStartedAt);
+}
+
+export function useTurnActiveOptimistic(): boolean {
+  const handle = useSessionHandle();
+  return useSessionStoreState(handle, (s) => s.turnActiveOptimistic);
 }

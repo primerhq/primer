@@ -91,6 +91,114 @@ body {
   animation: primer-live-rail 1.6s ease-in-out infinite;
 }
 
+/* Restrained GPU-composited entrance motion: transform and opacity ONLY,
+   eased out, 120-200ms. Every rule stands down under prefers-reduced-motion
+   via the global rule below. */
+@keyframes primer-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes primer-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes primer-sheet-in-right {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes primer-sheet-in-left {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes primer-sheet-in-up {
+  from {
+    transform: translateY(28px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes primer-pop-in {
+  from {
+    transform: scale(0.97);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes primer-panel-in {
+  from {
+    transform: translateY(4px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+/* Radix sets data-state="open" on the overlay/content of every portal it
+   renders (Tooltip uses its delayed/instant open states too). The Dialog's
+   centering translate is Tailwind v4's separate `translate` property, so
+   these transform keyframes compose with it instead of fighting it. */
+.primer-scrim[data-state="open"] {
+  animation: primer-fade-in 150ms var(--ease-out);
+}
+
+.primer-dialog[data-state="open"] {
+  animation: primer-pop-in 160ms var(--ease-out);
+}
+
+.primer-popover[data-state="open"],
+.primer-popover[data-state="instant-open"],
+.primer-popover[data-state="delayed-open"] {
+  animation: primer-pop-in 120ms var(--ease-out);
+}
+
+.primer-panel-enter {
+  animation: primer-panel-in 150ms var(--ease-out);
+}
+
+.primer-sheet-right[data-state="open"],
+.primer-sheet-left[data-state="open"] {
+  animation: primer-sheet-in-up 180ms var(--ease-out);
+}
+
+@media (min-width: 640px) {
+  .primer-sheet-right[data-state="open"] {
+    animation: primer-sheet-in-right 200ms var(--ease-out);
+  }
+  .primer-sheet-left[data-state="open"] {
+    animation: primer-sheet-in-left 200ms var(--ease-out);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

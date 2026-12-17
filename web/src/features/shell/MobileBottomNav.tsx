@@ -130,7 +130,7 @@ function NavButton({
       {badge != null && badge > 0 ? (
         <span
           aria-hidden="true"
-          className="tabular absolute right-[18%] top-0.5 rounded-full bg-attention px-1.5 text-[11px] font-semibold leading-4 text-attention-fg"
+          className="tabular absolute right-[18%] top-0.5 rounded-full bg-attention px-1.5 text-[12px] font-semibold leading-4 text-attention-fg"
         >
           {badge}
         </span>

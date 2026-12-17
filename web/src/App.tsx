@@ -88,7 +88,7 @@ function ConsoleShell() {
       {/* The bottom padding reserves the fixed mobile nav's thumb-zone
           height (plus the safe area) so content never hides under it;
           desktop pays nothing. */}
-      <div className="flex min-w-0 flex-1 flex-col pb-[calc(56px+env(safe-area-inset-bottom))] md:pb-0">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col pb-[calc(56px+env(safe-area-inset-bottom))] md:pb-0">
         <Topbar studio={studio} />
         {studio ? (
           <Suspense fallback={<StudioFallback />}>

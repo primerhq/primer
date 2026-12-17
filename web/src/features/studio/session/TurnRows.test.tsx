@@ -1,0 +1,118 @@
+// The live turn indicator: ActiveStreamingTurn must render the calm status
+// bar during the window between Send and the first streamed token (queued /
+// arming / thinking / executing), with NO live parts at all, and stand down
+// the moment the row says idle.
+import { render, screen } from "@testing-library/react";
+import { ActiveStreamingTurn } from "./TurnRows";
+import { getSessionStore, SessionContext } from "./session-store";
+
+// A fresh (wid, sid) per test so the module-level store registry never leaks.
+let n = 0;
+function freshIds(): { wid: string; sid: string } {
+  n += 1;
+  return { wid: `ws-${n}`, sid: `sess-${n}` };
+}
+
+function renderIndicator(wid: string, sid: string) {
+  return render(
+    <SessionContext.Provider value={{ wid, sid }}>
+      <ActiveStreamingTurn />
+    </SessionContext.Provider>,
+  );
+}
+
+describe("ActiveStreamingTurn live indicator", () => {
+  it("shows a Thinking indicator with no live parts while the turn runs", () => {
+    const { wid, sid } = freshIds();
+    getSessionStore(wid, sid).store.setState({
+      turnStatus: "running",
+      sessionStatus: "running",
+      agentPhase: "thinking",
+    });
+    renderIndicator(wid, sid);
+    const indicator = screen.getByTestId("turn-activity-indicator");
+    expect(indicator).toHaveAttribute("role", "status");
+    expect(indicator).toHaveTextContent("Thinking...");
+    // The streaming container itself is present too.
+    expect(screen.getByTestId("active-streaming-turn")).toBeInTheDocument();
+  });
+
+  it("shows Queued while an optimistic send is in flight with no phase yet", () => {
+    const { wid, sid } = freshIds();
+    getSessionStore(wid, sid).store.setState({
+      turnStatus: "idle",
+      sessionStatus: "created",
+      turnActiveOptimistic: true,
+      agentPhase: null,
+    });
+    renderIndicator(wid, sid);
+    // No phase yet and nothing confirmed by the server: the message is
+    // queued, not being processed.
+    expect(screen.getByTestId("turn-activity-indicator")).toHaveTextContent(
+      "Queued...",
+    );
+  });
+
+  it("shows Queued for an arming or claimable turn", () => {
+    const { wid, sid } = freshIds();
+    getSessionStore(wid, sid).store.setState({
+      turnStatus: "claimable",
+      sessionStatus: "created",
+    });
+    renderIndicator(wid, sid);
+    expect(screen.getByTestId("turn-activity-indicator")).toHaveTextContent(
+      "Queued...",
+    );
+  });
+
+  it("shows Running tool while the agent executes a tool call", () => {
+    const { wid, sid } = freshIds();
+    getSessionStore(wid, sid).store.setState({
+      turnStatus: "running",
+      sessionStatus: "running",
+      agentPhase: "executing",
+    });
+    renderIndicator(wid, sid);
+    expect(screen.getByTestId("turn-activity-indicator")).toHaveTextContent(
+      "Running tool...",
+    );
+  });
+
+  it("shows a Working indicator for a running turn with no phase yet", () => {
+    const { wid, sid } = freshIds();
+    getSessionStore(wid, sid).store.setState({
+      turnStatus: "running",
+      sessionStatus: "running",
+    });
+    renderIndicator(wid, sid);
+    expect(screen.getByTestId("turn-activity-indicator")).toHaveTextContent(
+      "Working...",
+    );
+  });
+
+  it("disappears entirely when the row says idle and nothing is streaming", () => {
+    const { wid, sid } = freshIds();
+    getSessionStore(wid, sid).store.setState({
+      turnStatus: "idle",
+      sessionStatus: "running",
+      agentPhase: null,
+      turnActiveOptimistic: false,
+    });
+    renderIndicator(wid, sid);
+    expect(
+      screen.queryByTestId("turn-activity-indicator"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId("active-streaming-turn")).toBeNull();
+  });
+
+  it("disappears when the session has ended", () => {
+    const { wid, sid } = freshIds();
+    getSessionStore(wid, sid).store.setState({
+      turnStatus: "running",
+      sessionStatus: "ended",
+      agentPhase: "thinking",
+    });
+    renderIndicator(wid, sid);
+    expect(screen.queryByTestId("active-streaming-turn")).toBeNull();
+  });
+});

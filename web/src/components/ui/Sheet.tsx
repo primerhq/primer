@@ -24,7 +24,7 @@ export function Sheet({
   title,
   description,
   side = "right",
-  width = 420,
+  width = 560,
   children,
 }: SheetProps) {
   const desktopPosition =
@@ -35,7 +35,7 @@ export function Sheet({
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal container={document.body}>
         <DialogPrimitive.Overlay
-          className="fixed inset-0 bg-[var(--scrim)]"
+          className="primer-scrim fixed inset-0 bg-[var(--scrim)]"
           style={{ zIndex: "var(--z-modal)" }}
         />
         <DialogPrimitive.Content
@@ -43,8 +43,9 @@ export function Sheet({
             // Mobile: bottom sheet.
             "fixed inset-x-0 bottom-0 max-h-[85dvh] overflow-y-auto rounded-t-xl",
             "border border-border-subtle bg-bg-elev p-5 shadow-[var(--shadow-elev)]",
-            // Desktop: side drawer.
-            "sm:inset-x-auto sm:bottom-0 sm:top-0 sm:max-h-none sm:overflow-y-auto sm:rounded-none sm:border-y-0 sm:w-[var(--sheet-w)]",
+            // Desktop: side drawer, width capped cleanly on small laptops.
+            "sm:inset-x-auto sm:bottom-0 sm:top-0 sm:max-h-none sm:max-w-[92vw] sm:overflow-y-auto sm:rounded-none sm:border-y-0 sm:w-[var(--sheet-w)]",
+            side === "left" ? "primer-sheet-left" : "primer-sheet-right",
             desktopPosition,
           )}
           style={

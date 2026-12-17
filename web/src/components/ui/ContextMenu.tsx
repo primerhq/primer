@@ -14,7 +14,7 @@ export function ContextMenu({ children, menu }: ContextMenuProps) {
         {children}
       </ContextMenuPrimitive.Trigger>
       <ContextMenuPrimitive.Portal container={document.body}>
-        <ContextMenuPrimitive.Content className="z-[var(--z-dropdown)] min-w-[180px] rounded-md border border-border-subtle bg-bg-elev p-1 shadow-[var(--shadow-elev)]">
+        <ContextMenuPrimitive.Content className="primer-popover z-[var(--z-dropdown)] min-w-[180px] rounded-md border border-border-subtle bg-bg-elev p-1 shadow-[var(--shadow-elev)]">
           {menu}
         </ContextMenuPrimitive.Content>
       </ContextMenuPrimitive.Portal>

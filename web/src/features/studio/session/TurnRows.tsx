@@ -15,7 +15,14 @@ import { MarkdownRenderer } from "./MarkdownRenderer";
 import { ElapsedTimer } from "./ElapsedTimer";
 import { ToolCallCard } from "./ToolCallCard";
 import type { OptimisticMessage, TranscriptItem } from "./session-store";
-import { useLiveParts } from "./session-store";
+import {
+  useAgentPhase,
+  useLiveParts,
+  useSessionStatus,
+  useTurnActiveOptimistic,
+  useTurnStartedAt,
+  useTurnStatus,
+} from "./session-store";
 
 // A memoized, tabular-nums timestamp for a row.
 function useTimestamp(createdAt: string): string {
@@ -232,9 +239,28 @@ export const LifecycleDivider = memo(function LifecycleDivider({
 // the real tool name + an isolated ElapsedTimer, and block-memoized streaming
 // assistant prose. This is the ONLY component that reads liveParts, so 50ms
 // token deltas re-render nothing else.
+//
+// It ALSO renders while the turn is active but nothing has streamed yet (the
+// queued/arming/thinking window between Send and the first token): the calm
+// status bar keeps the transcript honest during that gap. The pulse animates
+// the rail + status dot ONLY; the prose text never pulses.
 export function ActiveStreamingTurn() {
   const liveParts = useLiveParts();
-  if (liveParts.length === 0) return null;
+  const turnStatus = useTurnStatus();
+  const sessionStatus = useSessionStatus();
+  const agentPhase = useAgentPhase();
+  const turnStartedAt = useTurnStartedAt();
+  const turnActiveOptimistic = useTurnActiveOptimistic();
+
+  const isActive =
+    sessionStatus !== "ended" &&
+    (turnActiveOptimistic ||
+      turnStatus === "running" ||
+      turnStatus === "claimable" ||
+      turnStatus === "arming" ||
+      agentPhase != null);
+
+  if (!isActive && liveParts.length === 0) return null;
 
   // Group consecutive text parts into a single prose block; reasoning and tool
   // parts render in place.
@@ -284,13 +310,52 @@ export function ActiveStreamingTurn() {
     );
   }
 
+  // Plain-language status label for the calm live bar.
+  const phaseLabel =
+    agentPhase === "thinking"
+      ? "Thinking"
+      : agentPhase === "executing"
+        ? "Running tool"
+        : agentPhase === "responding"
+          ? "Responding"
+          : agentPhase === "waiting"
+            ? "Waiting"
+            : turnActiveOptimistic ||
+                turnStatus === "arming" ||
+                turnStatus === "claimable"
+              ? "Queued"
+              : "Working";
+
   return (
-    <div
-      className="relative my-3 border-l-2 border-accent pl-4"
-      style={{ animation: "primer-live-rail 2s ease-in-out infinite" }}
-      data-testid="active-streaming-turn"
-    >
+    <div className="relative my-3 pl-4" data-testid="active-streaming-turn">
+      {/* The pulse lives on the rail and the status dot ONLY: animating the
+          prose container's opacity would dim the text itself. */}
+      <span
+        aria-hidden="true"
+        className="absolute inset-y-0 left-0 w-0.5 rounded-full bg-accent"
+        style={{ animation: "primer-live-rail 1.8s ease-in-out infinite" }}
+      />
       {nodes}
+      {isActive ? (
+        <div
+          className="mt-2 flex items-center gap-2"
+          data-testid="turn-activity-indicator"
+          role="status"
+          aria-live="polite"
+        >
+          <span
+            aria-hidden="true"
+            className="h-2 w-2 shrink-0 rounded-full bg-accent"
+            style={{ animation: "primer-live-rail 1.4s ease-in-out infinite" }}
+          />
+          <span className="text-[13px] font-medium text-text-secondary">
+            {phaseLabel}...
+          </span>
+          {turnStartedAt != null ? (
+            <ElapsedTimer startedAt={turnStartedAt} active />
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

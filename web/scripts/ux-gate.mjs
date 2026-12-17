@@ -653,6 +653,63 @@ async function checkPage(page, route, viewport) {
   return issues;
 }
 
+// ---- the Select-above-Sheet interaction check ------------------------------
+
+// The real-browser proof of the portal z-index fix: a Select opened inside a
+// Sheet (a modal) must render ABOVE the modal scrim and stay clickable. Runs
+// once, desktop dark, on the platform providers route.
+async function checkSelectAboveSheet(browser, baseUrl) {
+  const issues = [];
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    colorScheme: "dark",
+  });
+  const page = await context.newPage();
+  page.on("console", (msg) => {
+    if (msg.type() === "error") issues.push(`console.error: ${msg.text()}`);
+  });
+  page.on("pageerror", (err) => issues.push(`pageerror: ${err.message}`));
+  try {
+    await page.goto(`${baseUrl}/console/platform/providers`, {
+      waitUntil: "domcontentloaded",
+      timeout: 30_000,
+    });
+    await page.waitForSelector('[role="tablist"]', {
+      timeout: 12_000,
+      state: "attached",
+    });
+    // Open the register-provider Sheet.
+    await page.getByRole("button", { name: "New llm" }).click();
+    const trigger = page.locator('[aria-label="Provider backend"]');
+    await trigger.click();
+    // The dropdown must appear (visible = above the Sheet, hit-testable).
+    const option = page.locator('[role="option"]', { hasText: "openchat" });
+    await option.waitFor({ state: "visible", timeout: 5_000 });
+    await option.click();
+    // The trigger must now read the picked backend.
+    const triggerText = ((await trigger.textContent()) ?? "").trim();
+    if (!triggerText.includes("openchat")) {
+      issues.push(
+        `select-above-sheet: trigger reads "${triggerText}" after picking openchat`,
+      );
+    }
+    // Escape closes the Sheet again.
+    await page.keyboard.press("Escape");
+    await page
+      .waitForSelector('[role="dialog"]', { state: "detached", timeout: 5_000 })
+      .catch(() =>
+        issues.push("select-above-sheet: Escape did not close the Sheet"),
+      );
+  } catch (err) {
+    issues.push(
+      `select-above-sheet: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  } finally {
+    await context.close();
+  }
+  return issues;
+}
+
 // ---- main ---------------------------------------------------------------------
 
 async function main() {
@@ -769,6 +826,21 @@ async function main() {
         }
         await context.close();
       }
+    }
+
+    // The Select-above-Sheet check rides the same server + browser.
+    const selectIssues = await checkSelectAboveSheet(browser, baseUrl);
+    if (selectIssues.length === 0) {
+      rows.push("select-above-sheet 1440x900 dark               PASS");
+    } else {
+      rows.push(
+        `select-above-sheet 1440x900 dark          FAIL (${selectIssues.length})`,
+      );
+      for (const issue of selectIssues) {
+        console.log(`  select-above-sheet: ${issue}`);
+      }
+      totalIssues += selectIssues.length;
+      failures.push(...selectIssues.map((i) => `select-above-sheet: ${i}`));
     }
   } finally {
     await browser.close();

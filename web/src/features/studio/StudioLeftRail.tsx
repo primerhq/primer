@@ -86,7 +86,10 @@ export function StudioLeftRail({
           <p className="text-[12px] font-semibold uppercase tracking-wide text-text-muted">
             Needs you
           </p>
-          <Badge tone="attention" className="tabular-nums">
+          <Badge
+            tone={items.length > 0 ? "attention" : "neutral"}
+            className="tabular-nums"
+          >
             {yields?.total ?? yields?.items.length ?? 0}
           </Badge>
           <Tooltip content="New session" side="bottom">

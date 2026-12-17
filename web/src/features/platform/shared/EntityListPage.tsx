@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { cn } from "@/lib/cn";
 
 export interface EntityListPageProps<T> {
   title: string;
@@ -41,6 +42,9 @@ export interface EntityListPageProps<T> {
   renderRow: (item: T) => ReactNode;
   /** Optional per-row trailing actions (menu), rendered before the checkbox. */
   rowActions?: (item: T) => ReactNode;
+  /** Optional row click (e.g. open the edit form). Checkbox and rowActions
+      clicks stop propagation so they never trigger it. */
+  onRowClick?: (item: T) => void;
   /** Whether a row may be selected for bulk delete; defaults to all. */
   isSelectable?: (item: T) => boolean;
   /** Bulk delete; may throw to show an inline refusal in the confirm dialog. */
@@ -75,6 +79,7 @@ export function EntityListPage<T>({
   newLabel,
   renderRow,
   rowActions,
+  onRowClick,
   isSelectable,
   onDeleteSelected,
   offset,
@@ -242,17 +247,41 @@ export function EntityListPage<T>({
               return (
                 <li
                   key={id}
-                  className="flex items-center gap-3 rounded-md border border-border-subtle bg-bg-1 px-3 py-2.5"
+                  className={cn(
+                    "flex items-center gap-3 rounded-md border border-border-subtle bg-bg-1 px-3 py-2.5",
+                    "transition-colors duration-150 hover:border-border-control hover:bg-bg-hover/50",
+                    onRowClick != null && "cursor-pointer",
+                  )}
+                  tabIndex={onRowClick != null ? 0 : undefined}
+                  onClick={
+                    onRowClick != null ? () => onRowClick(item) : undefined
+                  }
+                  onKeyDown={
+                    onRowClick != null
+                      ? (e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            onRowClick(item);
+                          }
+                        }
+                      : undefined
+                  }
                 >
                   {canSelect && onDeleteSelected ? (
-                    <Checkbox
-                      checked={selected.has(id)}
-                      onCheckedChange={() => toggle(id)}
-                      aria-label={`Select ${id}`}
-                    />
+                    <span role="none" onClick={(e) => e.stopPropagation()}>
+                      <Checkbox
+                        checked={selected.has(id)}
+                        onCheckedChange={() => toggle(id)}
+                        aria-label={`Select ${id}`}
+                      />
+                    </span>
                   ) : null}
                   <div className="min-w-0 flex-1">{renderRow(item)}</div>
-                  {rowActions ? rowActions(item) : null}
+                  {rowActions != null ? (
+                    <span role="none" onClick={(e) => e.stopPropagation()}>
+                      {rowActions(item)}
+                    </span>
+                  ) : null}
                 </li>
               );
             })}
@@ -300,7 +329,8 @@ export function EntityListPage<T>({
 
       {selected.size > 0 && onDeleteSelected ? (
         <div
-          className="sticky bottom-4 z-10 mx-auto flex items-center gap-3 rounded-lg border border-border-subtle bg-bg-elev px-4 py-2.5 shadow-[var(--shadow-elev)]"
+          className="primer-popover sticky bottom-4 z-10 mx-auto flex items-center gap-3 rounded-lg border border-border-subtle bg-bg-elev px-4 py-2.5 shadow-[var(--shadow-elev)]"
+          data-state="open"
           data-testid="bulk-bar"
         >
           <span className="text-[13px] text-text">

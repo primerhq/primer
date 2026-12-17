@@ -21,6 +21,7 @@ import {
   seedSessionTail,
   loadEarlierRecords,
   setWorkspaceConnState,
+  syncSessionRow,
 } from "./session-store";
 import { SessionContext } from "./session-store";
 import { retainWorkspaceTap, hubConnState } from "./tap-hub";
@@ -104,6 +105,23 @@ export function SessionView({
 
   const session = sessionQuery.data ?? null;
   const ended = session?.status === "ended";
+
+  // Mirror the row's live-turn fields into the session store so the
+  // activity indicator (ActiveStreamingTurn) can read them: the row is the
+  // server's authoritative view of the turn's status, phase and start time.
+  useEffect(() => {
+    if (session == null) return;
+    syncSessionRow(getSessionStore(wid, sid), session);
+  }, [
+    wid,
+    sid,
+    session,
+    session?.status,
+    session?.turn_status,
+    session?.agent_phase,
+    session?.turn_started_at,
+    session?.turn_no,
+  ]);
 
   // The tab bar shows the session's real name once the row loads: the tab
   // opened with a generic "Session <ref>" placeholder title.
@@ -261,7 +279,10 @@ export function SessionView({
           sid={sid}
           readOnly={!canWrite}
           running={
-            session.status === "running" || session.turn_status === "running"
+            session.turn_status === "running" ||
+            session.turn_status === "claimable" ||
+            session.turn_status === "arming" ||
+            session.status === "running"
           }
           onNewSession={() =>
             useDialogStore.getState().setSessionDialogOpen(true)

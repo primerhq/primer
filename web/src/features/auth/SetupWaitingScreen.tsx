@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { apiGet } from "@/api/client";
-import { Skeleton } from "@/components/ui";
+import { BrandLogo, Skeleton } from "@/components/ui";
 import type { AuthStatus } from "@/api/types";
 
 // Shown to a non-admin while the installation is still being set up by
@@ -37,13 +37,7 @@ export function SetupWaitingScreen({ onDone }: { onDone: () => void }) {
   return (
     <main className="flex min-h-dvh items-center justify-center bg-bg p-6">
       <div className="w-[min(92vw,400px)] rounded-lg border border-border-subtle bg-bg-elev p-6 shadow-[var(--shadow-elev)]">
-        <img
-          src="/console/brand/logo-mono.svg"
-          alt=""
-          width={32}
-          height={32}
-          className="mb-4"
-        />
+        <BrandLogo size={28} className="mb-4" />
         <h1 className="text-[18px] font-semibold text-text">
           Your installation is being set up
         </h1>
