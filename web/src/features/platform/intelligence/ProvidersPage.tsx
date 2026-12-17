@@ -276,16 +276,39 @@ export function ProvidersPage() {
               setFormOpen(true);
             }}
             newLabel={`New ${tab.label.toLowerCase()}`}
-            renderRow={(row) => (
-              <div className="flex flex-col gap-0.5">
-                <span className="text-[14px] font-medium text-text">
-                  {String(row.id ?? "")}
-                </span>
-                <span className="text-[13px] text-text-secondary">
-                  {String(row[tab.spec.kindField] ?? "")}
-                </span>
-              </div>
-            )}
+            onRowClick={(row) => {
+              if (isBuiltin(row)) return;
+              setEditing(row);
+              setFormOpen(true);
+            }}
+            renderRow={(row) => {
+              const config = (row.config ?? {}) as Record<string, unknown>;
+              const url = typeof config.url === "string" ? config.url : null;
+              const models = Array.isArray(row.models) ? row.models : [];
+              return (
+                <div className="flex flex-col gap-0.5">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[14px] font-medium text-text">
+                      {String(row.id ?? "")}
+                    </span>
+                    <Badge tone="neutral">
+                      {String(row[tab.spec.kindField] ?? "")}
+                    </Badge>
+                  </div>
+                  {url != null ? (
+                    <span className="font-mono text-[12px] text-text-muted">
+                      {url}
+                    </span>
+                  ) : null}
+                  {models.length > 0 ? (
+                    <span className="text-[12px] text-text-muted">
+                      <span className="tabular-nums">{models.length}</span>{" "}
+                      model{models.length === 1 ? "" : "s"}
+                    </span>
+                  ) : null}
+                </div>
+              );
+            }}
             rowActions={(row) =>
               isBuiltin(row) ? (
                 <Badge tone="neutral">built in</Badge>

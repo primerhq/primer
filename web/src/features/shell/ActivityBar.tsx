@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { fetchConsoleConfig } from "@/api/client";
 import { useEventStreamStore } from "@/api/event-stream";
-import { Tooltip } from "@/components/ui";
+import { BrandLogo, Tooltip } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/features/auth/useAuth";
 
@@ -55,7 +55,7 @@ export function ActivityBar({ isAdmin }: { isAdmin: boolean }) {
         aria-label="Primer home"
         className="rounded-md p-1.5 hover:bg-bg-hover"
       >
-        <img src="/console/brand/logo-mono.svg" alt="" width={24} height={24} />
+        <BrandLogo size={24} />
       </NavLink>
 
       <NavIcon to="/studio" label="Studio" Icon={MessageSquare} />

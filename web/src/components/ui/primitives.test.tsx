@@ -1,6 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import { BrandLogo } from "@/components/ui/BrandLogo";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { FormField } from "@/components/ui/FormField";
@@ -159,5 +160,34 @@ describe("ToastHost", () => {
 
     await user.click(screen.getByRole("button", { name: /dismiss/i }));
     expect(screen.queryByText("Workspace delete failed")).toBeNull();
+  });
+});
+
+describe("BrandLogo", () => {
+  test("is decorative by default: aria-hidden, no role or label", () => {
+    const { container } = render(<BrandLogo />);
+    const svg = container.querySelector("svg");
+    expect(svg).not.toBeNull();
+    expect(svg).toHaveAttribute("aria-hidden", "true");
+    expect(svg).not.toHaveAttribute("role");
+    expect(svg).not.toHaveAttribute("aria-label");
+  });
+
+  test("decorative={false} exposes role=img and the Primer label", () => {
+    render(<BrandLogo decorative={false} />);
+    expect(screen.getByRole("img", { name: "Primer" })).toBeInTheDocument();
+  });
+
+  test("renders the five diamond facets from theme tokens", () => {
+    const { container } = render(<BrandLogo size={32} />);
+    const svg = container.querySelector("svg");
+    expect(svg).toHaveAttribute("width", "32");
+    expect(svg).toHaveAttribute("height", "32");
+    const polygons = svg?.querySelectorAll("polygon");
+    expect(polygons).toHaveLength(5);
+    // The bottom diamond carries the accent; the rest read --text.
+    const fills = Array.from(polygons ?? []).map((p) => p.getAttribute("fill"));
+    expect(fills).toContain("var(--accent)");
+    expect(fills.filter((f) => f === "var(--text)")).toHaveLength(4);
   });
 });

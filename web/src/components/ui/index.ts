@@ -25,5 +25,6 @@ export { Tabs, TabsList, Tab, TabPanel, type TabsProps } from "./Tabs";
 export { Badge, type BadgeTone } from "./Badge";
 export { Skeleton } from "./Skeleton";
 export { Banner, type BannerProps, type BannerTone } from "./Banner";
+export { BrandLogo, type BrandLogoProps } from "./BrandLogo";
 export { EmptyState, type EmptyStateProps } from "./EmptyState";
 export { ToastHost, useToastStore, type Toast, type ToastTone } from "./Toast";

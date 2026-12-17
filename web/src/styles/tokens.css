@@ -29,13 +29,16 @@
   --r-lg: 12px;
   --tap-min: 44px;
   --prose-measure: 68ch;
-  /* Explicit z-index scale (never ad-hoc numbers!) */
+  /* Explicit z-index scale (never ad-hoc numbers!). Portaled overlays
+     (Select/Dropdown/Popover/Tooltip/ContextMenu) sit ABOVE modals so a
+     dropdown opened inside a Sheet or Dialog is never trapped behind its
+     scrim; toasts sit above everything. */
   --z-base: 1;
   --z-sticky: 10;
-  --z-dropdown: 30;
-  --z-overlay: 50;
-  --z-modal: 60;
-  --z-toast: 80;
+  --z-overlay: 40;
+  --z-modal: 50;
+  --z-dropdown: 70;
+  --z-toast: 90;
 }
 
 /* Dark: botanical-graphite identity, Primer signal green accent, amber
