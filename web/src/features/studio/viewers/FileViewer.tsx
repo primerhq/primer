@@ -1,0 +1,551 @@
+// The file viewer: a lazy CodeMirror 6 editor for text files, an image
+// preview for images, and a calm binary info card for everything else.
+// Read-only workspaces get a strictly read-only editor (EditorState.readOnly,
+// Save hidden, a quiet "Read-only" badge). Markdown files get a Code |
+// Preview toggle. Saves carry the read's etag (a 412 means the file changed
+// on disk); dirty state syncs into the tabs store (which also promotes the
+// tab: an edit is never ephemeral).
+import { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { EditorState, type Extension } from "@codemirror/state";
+import { EditorView, keymap, lineNumbers } from "@codemirror/view";
+import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import {
+  syntaxHighlighting,
+  defaultHighlightStyle,
+} from "@codemirror/language";
+import { javascript } from "@codemirror/lang-javascript";
+import { python } from "@codemirror/lang-python";
+import { json } from "@codemirror/lang-json";
+import { markdown } from "@codemirror/lang-markdown";
+import { css } from "@codemirror/lang-css";
+import { html } from "@codemirror/lang-html";
+import { sql } from "@codemirror/lang-sql";
+import { yaml } from "@codemirror/lang-yaml";
+import {
+  Badge,
+  Banner,
+  Button,
+  Skeleton,
+  useToastStore,
+} from "@/components/ui";
+import { ApiError, apiGet, apiPut, readRefusal } from "@/api/client";
+import { useAuth } from "@/features/auth/useAuth";
+import { MarkdownRenderer } from "../session/MarkdownRenderer";
+import { useTabsStore, tabIdFor } from "../tabs/tabs-store";
+import type { Access } from "@/api/types";
+
+interface FileReadResponse {
+  path: string;
+  encoding: "text" | "base64";
+  content: string;
+  size_bytes: number;
+  mtime?: number | null;
+  mtime_iso?: string | null;
+  etag?: string | null;
+}
+
+interface FileContent {
+  mode: "text" | "image" | "binary";
+  content: string;
+  sizeBytes: number;
+  etag: string | null;
+}
+
+const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "gif", "webp"]);
+const IMAGE_MIME: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+};
+const MD_EXTS = new Set(["md", "markdown"]);
+
+function extOf(path: string): string {
+  const dot = path.lastIndexOf(".");
+  return dot < 0 ? "" : path.slice(dot + 1).toLowerCase();
+}
+
+function languageExtension(ext: string): Extension | null {
+  switch (ext) {
+    case "ts":
+    case "tsx":
+    case "js":
+    case "jsx":
+    case "mjs":
+    case "cjs":
+      return javascript({
+        typescript: ext === "ts" || ext === "tsx" || ext === "mjs",
+        jsx: ext === "tsx" || ext === "jsx",
+      });
+    case "py":
+      return python();
+    case "json":
+      return json();
+    case "md":
+    case "markdown":
+      return markdown();
+    case "css":
+      return css();
+    case "html":
+      return html();
+    case "sql":
+      return sql();
+    case "yml":
+    case "yaml":
+      return yaml();
+    default:
+      return null;
+  }
+}
+
+// The editor theme rides the app's own OKLCH tokens; the CSS variables
+// resolve per data-theme, so one theme serves light and dark alike.
+const editorTheme = EditorView.theme({
+  "&": {
+    backgroundColor: "var(--bg)",
+    color: "var(--text)",
+    height: "100%",
+    fontFamily: "var(--font-mono)",
+    fontSize: "13px",
+  },
+  ".cm-content": {
+    caretColor: "var(--accent)",
+    fontFamily: "var(--font-mono)",
+  },
+  ".cm-cursor": { borderLeftColor: "var(--accent)" },
+  ".cm-gutters": {
+    backgroundColor: "var(--bg-1)",
+    color: "var(--text-muted)",
+    border: "none",
+  },
+  ".cm-activeLine": { backgroundColor: "var(--accent-dim)" },
+  ".cm-activeLineGutter": { backgroundColor: "var(--accent-dim)" },
+  ".cm-selectionBackground": { backgroundColor: "var(--accent-dim)" },
+  "&.cm-focused .cm-selectionBackground": {
+    backgroundColor: "var(--accent-dim)",
+  },
+  "&.cm-focused": { outline: "none" },
+});
+
+export interface FileViewerProps {
+  wid: string;
+  path: string;
+}
+
+export function FileViewer({ wid, path }: FileViewerProps) {
+  const { isAdmin, auth } = useAuth();
+  const ext = extOf(path);
+  const isImage = IMAGE_EXTS.has(ext);
+
+  // Write access, the same rule the files panel uses: owners plus "full"
+  // grants write; admins always write.
+  const accessQuery = useQuery({
+    queryKey: ["workspaces", wid, "access"],
+    queryFn: ({ signal }) =>
+      apiGet<Access>(`/workspaces/${encodeURIComponent(wid)}/access`, {
+        signal,
+      }),
+    enabled: !isAdmin,
+  });
+  const userId = auth?.principal?.id ?? null;
+  const canWrite =
+    isAdmin ||
+    Boolean(
+      userId != null &&
+        (accessQuery.data?.owners?.includes(userId) ||
+          accessQuery.data?.grants?.[userId] === "full"),
+    );
+
+  // The read: images always go base64; text files try UTF-8 and fall back to
+  // base64 when the server answers 400 (the bytes are not valid UTF-8).
+  const contentQuery = useQuery({
+    queryKey: ["file-content", wid, path, isImage ? "base64" : "text"],
+    queryFn: async ({ signal }): Promise<FileContent> => {
+      const base = `/workspaces/${encodeURIComponent(wid)}/files/read?path=${encodeURIComponent(path)}`;
+      const toContent = (
+        d: FileReadResponse,
+        mode: FileContent["mode"],
+      ): FileContent => ({
+        mode,
+        content: d.content,
+        sizeBytes: d.size_bytes,
+        etag: d.etag ?? null,
+      });
+      if (isImage) {
+        return toContent(
+          await apiGet<FileReadResponse>(`${base}&encoding=base64`, { signal }),
+          "image",
+        );
+      }
+      try {
+        return toContent(
+          await apiGet<FileReadResponse>(base, { signal }),
+          "text",
+        );
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 400) {
+          return toContent(
+            await apiGet<FileReadResponse>(`${base}&encoding=base64`, {
+              signal,
+            }),
+            "binary",
+          );
+        }
+        throw err;
+      }
+    },
+  });
+
+  const data = contentQuery.data ?? null;
+  const downloadUrl = `/v1/workspaces/${encodeURIComponent(wid)}/files/download?path=${encodeURIComponent(path)}`;
+
+  if (contentQuery.isPending) {
+    return (
+      <div className="flex flex-col gap-2 p-4" data-testid="file-loading">
+        <Skeleton className="h-5 w-1/3" />
+        <Skeleton className="h-4 w-full" />
+        <Skeleton className="h-4 w-full" />
+        <Skeleton className="h-4 w-2/3" />
+        <Skeleton className="h-4 w-full" />
+        <Skeleton className="h-4 w-1/2" />
+      </div>
+    );
+  }
+  if (contentQuery.error != null || data == null) {
+    return (
+      <div className="p-4">
+        <Banner
+          tone="danger"
+          title="Could not read the file"
+          onRetry={() => void contentQuery.refetch()}
+        >
+          {readRefusal(contentQuery.error).message}
+        </Banner>
+      </div>
+    );
+  }
+
+  if (data.mode === "image") {
+    return (
+      <div className="flex h-full flex-col gap-3 overflow-auto p-4">
+        <div className="flex items-center gap-2">
+          <span className="truncate font-mono text-[13px] text-text-secondary">
+            {path}
+          </span>
+          <span className="text-[12px] tabular-nums text-text-muted">
+            {formatBytes(data.sizeBytes)}
+          </span>
+          <a
+            href={downloadUrl}
+            download
+            className="ml-auto rounded-md border border-border-control px-3 py-1 text-[13px] text-text-secondary hover:bg-bg-hover"
+          >
+            Download
+          </a>
+        </div>
+        <img
+          src={`data:${IMAGE_MIME[ext] ?? "image/png"};base64,${data.content}`}
+          alt={path}
+          className="max-w-full rounded-md border border-border-subtle"
+          data-testid="file-image"
+        />
+      </div>
+    );
+  }
+
+  if (data.mode === "binary") {
+    return (
+      <div className="flex h-full items-center justify-center p-6">
+        <div className="max-w-[420px] rounded-lg border border-border-subtle bg-bg-elev p-6 text-center">
+          <p className="text-[15px] font-medium text-text">Binary file</p>
+          <p className="mt-2 text-[13px] text-text-secondary">
+            {path} is not text, so there is nothing to edit here.
+          </p>
+          <p className="mt-1 text-[13px] tabular-nums text-text-muted">
+            {formatBytes(data.sizeBytes)}
+          </p>
+          <a
+            href={downloadUrl}
+            download
+            className="mt-4 inline-block rounded-md bg-accent px-4 py-2 text-[13px] font-medium text-accent-fg hover:bg-accent-hover"
+          >
+            Download
+          </a>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <TextEditor
+      wid={wid}
+      path={path}
+      initial={data}
+      canWrite={canWrite}
+      isMd={MD_EXTS.has(ext)}
+      downloadUrl={downloadUrl}
+    />
+  );
+}
+
+// ---- the editable text surface ------------------------------------------------
+
+function TextEditor({
+  wid,
+  path,
+  initial,
+  canWrite,
+  isMd,
+  downloadUrl,
+}: {
+  wid: string;
+  path: string;
+  initial: FileContent;
+  canWrite: boolean;
+  isMd: boolean;
+  downloadUrl: string;
+}) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<EditorView | null>(null);
+  const savedRef = useRef<string>(initial.content);
+  const etagRef = useRef<string | null>(initial.etag);
+  const dirtyRef = useRef(false);
+  const loadedKeyRef = useRef<string | null>(null);
+  // The save shortcut binding captures this ref's CURRENT function, so the
+  // keymap never rides a stale closure.
+  const saveRef = useRef<() => void>(() => undefined);
+  const [dirty, setDirty] = useState(false);
+  const [mdView, setMdView] = useState<"code" | "preview">("code");
+  const [docText, setDocText] = useState(initial.content);
+  const [conflict, setConflict] = useState(false);
+  const queryClient = useQueryClient();
+  const pushToast = useToastStore((s) => s.push);
+
+  const saveMutation = useMutation({
+    mutationFn: async (content: string) => {
+      const url = `/workspaces/${encodeURIComponent(wid)}/files?path=${encodeURIComponent(path)}${
+        etagRef.current != null
+          ? `&etag=${encodeURIComponent(etagRef.current)}`
+          : ""
+      }`;
+      await apiPut(url, { content, encoding: "text" });
+    },
+    onSuccess: () => {
+      const view = viewRef.current;
+      if (view != null) savedRef.current = view.state.doc.toString();
+      dirtyRef.current = false;
+      setDirty(false);
+      setConflict(false);
+      const tabId = tabIdFor("file", wid, path);
+      if (tabId != null) useTabsStore.getState().setTabDirty(tabId, false);
+      void queryClient.invalidateQueries({
+        queryKey: ["file-content", wid, path],
+      });
+      void queryClient.invalidateQueries({ queryKey: ["files", wid] });
+      pushToast({ tone: "success", message: "File saved" });
+    },
+    onError: (err: unknown) => {
+      if (err instanceof ApiError && err.status === 412) {
+        setConflict(true);
+      } else {
+        pushToast({ tone: "error", message: readRefusal(err).message });
+      }
+    },
+  });
+
+  const save = (): void => {
+    const view = viewRef.current;
+    if (view == null || !canWrite || saveMutation.isPending) return;
+    saveMutation.mutate(view.state.doc.toString());
+  };
+  saveRef.current = save;
+
+  const revert = (): void => {
+    const view = viewRef.current;
+    if (view == null) return;
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: savedRef.current },
+    });
+  };
+
+  // Mount/rebuild the editor per file identity (path + write mode). A refetch
+  // that lands new content for the SAME clean file adopts it silently; a
+  // dirty buffer is kept (the etag save discipline owns the conflict).
+  const mountKey = `${wid}:${path}:${canWrite ? "w" : "r"}`;
+  useEffect(() => {
+    const host = hostRef.current;
+    if (host == null) return undefined;
+    if (loadedKeyRef.current === mountKey && viewRef.current != null) {
+      if (!dirtyRef.current) {
+        viewRef.current.dispatch({
+          changes: {
+            from: 0,
+            to: viewRef.current.state.doc.length,
+            insert: initial.content,
+          },
+        });
+        savedRef.current = initial.content;
+        etagRef.current = initial.etag;
+      }
+      return undefined;
+    }
+    loadedKeyRef.current = mountKey;
+    savedRef.current = initial.content;
+    etagRef.current = initial.etag;
+    dirtyRef.current = false;
+    setDirty(false);
+    viewRef.current?.destroy();
+    const lang = languageExtension(extOf(path));
+    const extensions: Extension[] = [
+      lineNumbers(),
+      history(),
+      keymap.of([
+        {
+          key: "Mod-s",
+          preventDefault: true,
+          run: () => {
+            saveRef.current();
+            return true;
+          },
+        },
+        ...defaultKeymap,
+        ...historyKeymap,
+      ]),
+      syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+      editorTheme,
+      EditorView.lineWrapping,
+      EditorView.updateListener.of((update) => {
+        if (!update.docChanged) return;
+        const text = update.state.doc.toString();
+        setDocText(text);
+        const isDirty = text !== savedRef.current;
+        if (isDirty !== dirtyRef.current) {
+          dirtyRef.current = isDirty;
+          setDirty(isDirty);
+          const tabId = tabIdFor("file", wid, path);
+          if (tabId != null)
+            useTabsStore.getState().setTabDirty(tabId, isDirty);
+        }
+      }),
+    ];
+    if (lang != null) extensions.push(lang);
+    if (!canWrite) extensions.push(EditorState.readOnly.of(true));
+    const view = new EditorView({
+      state: EditorState.create({ doc: initial.content, extensions }),
+      parent: host,
+    });
+    viewRef.current = view;
+    return undefined;
+  }, [mountKey, initial.content, initial.etag, path, wid, canWrite]);
+
+  // Destroy whatever view is alive on unmount, whenever that happens.
+  useEffect(
+    () => () => {
+      viewRef.current?.destroy();
+      viewRef.current = null;
+    },
+    [],
+  );
+
+  return (
+    <div className="flex h-full min-h-0 flex-col" data-testid="file-editor">
+      <div className="flex shrink-0 items-center gap-2 border-b border-border-subtle px-3 py-2">
+        <span className="truncate font-mono text-[13px] text-text-secondary">
+          {path}
+        </span>
+        {!canWrite ? <Badge tone="neutral">Read-only</Badge> : null}
+        {isMd ? (
+          <fieldset
+            aria-label="Markdown view"
+            className="m-0 flex min-w-0 overflow-hidden rounded-md border border-border-control p-0"
+          >
+            {(["code", "preview"] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={mdView === mode}
+                onClick={() => setMdView(mode)}
+                className={
+                  mdView === mode
+                    ? "bg-accent-dim px-3 py-1 text-[12px] text-accent"
+                    : "px-3 py-1 text-[12px] text-text-muted hover:bg-bg-hover"
+                }
+              >
+                {mode === "code" ? "Code" : "Preview"}
+              </button>
+            ))}
+          </fieldset>
+        ) : null}
+        <span className="flex-1" />
+        <a
+          href={downloadUrl}
+          download
+          className="rounded-md px-2 py-1 text-[13px] text-text-secondary hover:bg-bg-hover"
+        >
+          Download
+        </a>
+        {canWrite ? (
+          <>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={revert}
+              disabled={!dirty}
+              data-testid="file-revert"
+            >
+              Revert
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              busy={saveMutation.isPending}
+              blocked={!dirty}
+              onClick={save}
+              data-testid="file-save"
+            >
+              Save
+            </Button>
+          </>
+        ) : null}
+      </div>
+      {conflict ? (
+        <div className="p-3 pb-0">
+          <Banner
+            tone="warn"
+            title="Changed on disk"
+            onRetry={() => {
+              setConflict(false);
+              void queryClient.invalidateQueries({
+                queryKey: ["file-content", wid, path],
+              });
+            }}
+          >
+            The file changed on disk since this buffer was read. Reload to see
+            the current version, or keep editing and save again.
+          </Banner>
+        </div>
+      ) : null}
+      <div className="min-h-0 flex-1">
+        <div
+          ref={hostRef}
+          className="h-full"
+          data-testid="cm-host"
+          hidden={isMd && mdView === "preview"}
+        />
+        {isMd && mdView === "preview" ? (
+          <div className="h-full overflow-auto p-4" data-testid="md-preview">
+            <MarkdownRenderer source={docText} />
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}

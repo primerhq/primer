@@ -7,7 +7,7 @@ import {
   useNavigate,
   useParams,
 } from "react-router-dom";
-import { MessageSquare, Rocket, X } from "lucide-react";
+import { MessageSquare, Rocket } from "lucide-react";
 import { Skeleton } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { useDialogStore, useResizeStore } from "@/lib/ui-stores";
@@ -25,13 +25,16 @@ const StudioRightPanel = lazy(() =>
     default: m.StudioRightPanel,
   })),
 );
-// The session surface loads on demand: the first paint carries the shell, and
-// the session chunk (virtualized transcript, streaming store, composer) arrives
-// only when a session route is opened. Keeping it lazy is what holds the initial
-// cold-boot JS under the 140 KiB gzipped budget.
-const SessionView = lazy(() =>
-  import("./session/SessionView").then((m) => ({
-    default: m.SessionView,
+// The tab host (and every viewer behind it: CodeMirror, xterm, Mermaid,
+// canvas, graph) loads on demand: the first paint carries the shell only.
+const TabGroupsHost = lazy(() =>
+  import("./tabs/TabGroupsHost").then((m) => ({ default: m.TabGroupsHost })),
+);
+// The terminal drawer loads ONLY when it is open: cold boot carries zero
+// bytes of xterm.
+const TerminalDrawer = lazy(() =>
+  import("./terminal/TerminalDrawer").then((m) => ({
+    default: m.TerminalDrawer,
   })),
 );
 
@@ -95,27 +98,35 @@ export function StudioLayout() {
         <Routes>
           <Route index element={<StudioWelcome />} />
           <Route path="w/:wid" element={<StudioWorkspaceHome />} />
+          {/* Every document route (session, files, wiki, audit, diff, canvas,
+              graph) renders inside the tab host, which syncs the URL with
+              the tabs store. */}
           <Route
-            path="w/:wid/s/:sid"
+            path="w/:wid/*"
             element={
               <Suspense fallback={<SessionFallback />}>
-                <SessionView />
+                <TabGroupsHost />
               </Suspense>
             }
-          />
-          <Route
-            path="w/:wid/files/*"
-            element={<RouteHeader title="Files" />}
-          />
-          <Route path="w/:wid/wiki/*" element={<RouteHeader title="Wiki" />} />
-          <Route
-            path="w/:wid/audit/:sid"
-            element={<RouteHeader title="Audit" />}
           />
           <Route path="*" element={<StudioWelcome />} />
         </Routes>
 
-        {terminalOpen ? <TerminalDrawer height={terminalHeight} /> : null}
+        {terminalOpen && panelWid != null ? (
+          <Suspense
+            fallback={
+              <section
+                aria-label="Loading terminal"
+                className="shrink-0 border-t border-border-subtle bg-bg-1"
+                style={{ height: terminalHeight }}
+              >
+                <Skeleton className="h-full w-full rounded-none" />
+              </section>
+            }
+          >
+            <TerminalDrawer workspaceId={panelWid} />
+          </Suspense>
+        ) : null}
       </main>
 
       {showRight ? (
@@ -260,71 +271,16 @@ function StudioWorkspaceHome() {
   return <StudioWelcome />;
 }
 
-// The calm placeholder behind the session chunk while it loads.
+// The calm placeholder behind the tab host chunk while it loads.
 function SessionFallback() {
   return (
     <section
-      aria-label="Loading session"
+      aria-label="Loading documents"
       className="flex flex-1 flex-col gap-3 p-6"
     >
       <Skeleton className="h-10 w-full" />
       <Skeleton className="h-24 w-full" />
       <Skeleton className="h-24 w-2/3" />
-    </section>
-  );
-}
-
-// The clean route header + placeholder shell the files, wiki and
-// audit routes show until Phase 2/3 fills them in.
-function RouteHeader({ title }: { title: string }) {
-  const location = useLocation();
-  return (
-    <div className="flex flex-1 flex-col">
-      <header className="flex h-10 shrink-0 items-center gap-2 border-b border-border-subtle px-4">
-        <h1 className="text-[14px] font-medium text-text">{title}</h1>
-        <span className="truncate text-[12px] text-text-muted">
-          {location.pathname}
-        </span>
-      </header>
-      <div className="flex flex-1 items-center justify-center p-8">
-        <p className="max-w-[48ch] text-center text-[14px] text-text-secondary">
-          The {title.toLowerCase()} surface arrives in the next milestone. The
-          classic console keeps working until it lands here.
-        </p>
-      </div>
-    </div>
-  );
-}
-
-// The bottom terminal drawer frame. data-terminal-root marks it for the
-// global-shortcut focus guard; Phase 2 mounts the real terminal inside.
-function TerminalDrawer({ height }: { height: number }) {
-  const setTerminalOpen = usePreferences((s) => s.setTerminalOpen);
-  return (
-    <section
-      aria-label="Terminal"
-      data-terminal-root
-      className="flex shrink-0 flex-col border-t border-border-subtle bg-bg-1"
-      style={{ height }}
-    >
-      <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border-subtle px-3">
-        <span className="text-[12px] font-medium text-text-muted">
-          Terminal
-        </span>
-        <button
-          type="button"
-          aria-label="Close terminal"
-          onClick={() => setTerminalOpen(false)}
-          className="ml-auto rounded-md p-1 text-text-muted hover:bg-bg-hover hover:text-text"
-        >
-          <X aria-hidden="true" size={14} />
-        </button>
-      </div>
-      <div className="min-h-0 flex-1 p-3">
-        <p className="text-[13px] text-text-muted">
-          The integrated terminal arrives in the next milestone.
-        </p>
-      </div>
     </section>
   );
 }

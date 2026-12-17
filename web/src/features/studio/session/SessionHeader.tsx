@@ -8,9 +8,16 @@
 //  4. Controls: a Trace drawer toggle and an overflow menu (Pause session,
 //     Compact history, End session, Open audit, Copy session ID).
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, MoreHorizontal, Pencil, X } from "lucide-react";
+import {
+  Activity,
+  MoreHorizontal,
+  Palette,
+  Pencil,
+  Workflow,
+  X,
+} from "lucide-react";
 import {
   Badge,
   Button,
@@ -72,6 +79,7 @@ export function SessionHeader({
   const pushToast = useToastStore((s) => s.push);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const location = useLocation();
   const { isAdmin, auth } = useAuth();
 
   // ---- inline rename -------------------------------------------------------
@@ -327,6 +335,48 @@ export function SessionHeader({
       ) : null}
 
       {/* 4. Controls */}
+      <Button
+        variant={
+          location.pathname.includes(`/canvas/${encodeURIComponent(sid)}`)
+            ? "primary"
+            : "ghost"
+        }
+        size="icon"
+        aria-label="Open canvas"
+        aria-pressed={location.pathname.includes(
+          `/canvas/${encodeURIComponent(sid)}`,
+        )}
+        onClick={() =>
+          navigate(
+            `/studio/w/${encodeURIComponent(wid)}/canvas/${encodeURIComponent(sid)}`,
+          )
+        }
+        data-testid="canvas-toggle"
+      >
+        <Palette aria-hidden="true" size={16} />
+      </Button>
+      {isGraph ? (
+        <Button
+          variant={
+            location.pathname.includes(`/graph/${encodeURIComponent(sid)}`)
+              ? "primary"
+              : "ghost"
+          }
+          size="icon"
+          aria-label="Open graph"
+          aria-pressed={location.pathname.includes(
+            `/graph/${encodeURIComponent(sid)}`,
+          )}
+          onClick={() =>
+            navigate(
+              `/studio/w/${encodeURIComponent(wid)}/graph/${encodeURIComponent(sid)}`,
+            )
+          }
+          data-testid="graph-toggle"
+        >
+          <Workflow aria-hidden="true" size={16} />
+        </Button>
+      ) : null}
       <Button
         variant={traceOpen ? "primary" : "ghost"}
         size="icon"
