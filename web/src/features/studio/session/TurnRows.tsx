@@ -130,8 +130,9 @@ export const AssistantTurnRow = memo(function AssistantTurnRow({
         <button
           type="button"
           aria-label="Copy message"
+          data-compact-chip
           onClick={copy}
-          className="rounded p-1 text-text-muted hover:bg-bg-hover hover:text-text"
+          className="rounded p-1 text-text-muted hover:bg-bg-hover hover:text-text max-sm:min-h-[40px] max-sm:min-w-[40px]"
         >
           <Copy aria-hidden="true" size={13} />
         </button>
@@ -139,8 +140,9 @@ export const AssistantTurnRow = memo(function AssistantTurnRow({
           <button
             type="button"
             aria-label="Open turn trace"
+            data-compact-chip
             onClick={onOpenTrace}
-            className="rounded p-1 text-text-muted hover:bg-bg-hover hover:text-text"
+            className="rounded p-1 text-text-muted hover:bg-bg-hover hover:text-text max-sm:min-h-[40px] max-sm:min-w-[40px]"
           >
             <Brain aria-hidden="true" size={13} />
           </button>

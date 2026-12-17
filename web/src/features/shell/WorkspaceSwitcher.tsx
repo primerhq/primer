@@ -24,7 +24,7 @@ export function WorkspaceSwitcher() {
           variant="ghost"
           size="sm"
           aria-haspopup="menu"
-          className="max-w-[220px]"
+          className="max-w-[220px] max-sm:max-w-[96px]"
         >
           <span className="truncate">{activeName}</span>
           <ChevronDown aria-hidden="true" size={13} />

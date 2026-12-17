@@ -26,8 +26,13 @@ import type {
 
 // The studio's left rail: what needs a human, then the workspace tree.
 // Expanding a tree row NEVER changes the active workspace: the two live
-// in separate store fields on purpose.
-export function StudioLeftRail() {
+// in separate store fields on purpose. `embedded` drops the fixed width
+// and border for use inside a mobile Sheet.
+export function StudioLeftRail({
+  embedded = false,
+}: {
+  embedded?: boolean;
+} = {}) {
   const navigate = useNavigate();
   const pushToast = useToastStore((s) => s.push);
   const { auth } = useAuth();
@@ -51,16 +56,22 @@ export function StudioLeftRail() {
 
   const groups = groupWorkspaces(workspaces, userId);
   const showGroupHeaders = groups.length > 1;
+  const resizing = useResizeStore((s) => s.resizing);
+  const railWidth = usePreferences((s) => s.leftRailWidth);
 
   return (
     <aside
       aria-label="Workspace sidebar"
       className={cn(
-        "flex shrink-0 flex-col overflow-y-auto border-r border-border-subtle bg-bg-1",
-        !useResizeStore((s) => s.resizing) &&
-          "transition-[width] duration-150 ease-out",
+        "flex flex-col overflow-y-auto",
+        embedded
+          ? "w-full"
+          : cn(
+              "shrink-0 border-r border-border-subtle bg-bg-1",
+              !resizing && "transition-[width] duration-150 ease-out",
+            ),
       )}
-      style={{ width: usePreferences((s) => s.leftRailWidth) }}
+      style={embedded ? undefined : { width: railWidth }}
     >
       {/* Section 1: needs your attention. Only rendered when something is. */}
       {yields && yields.items.length > 0 ? (

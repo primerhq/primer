@@ -106,7 +106,7 @@ function ToolsetList() {
         renderRow={(row) => (
           <button
             type="button"
-            className="flex w-full flex-col gap-0.5 text-left"
+            className="flex w-full flex-col gap-0.5 text-left max-sm:min-h-[44px]"
             onClick={() =>
               navigate(
                 `/platform/toolsets/${encodeURIComponent(String(row.id ?? ""))}`,

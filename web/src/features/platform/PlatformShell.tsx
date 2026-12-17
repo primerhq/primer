@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { NavLink } from "react-router-dom";
 import { Skeleton } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { SectionSwitcher } from "@/features/shell/SectionSwitcher";
 
 // The Platform area: a clean 4-group, 13-item sidebar. Every surface is
 // lazy-loaded so the cold-boot entry bundle stays small; the fallback is
@@ -140,7 +141,7 @@ export function PlatformShell() {
     <div className="flex min-h-0 flex-1">
       <nav
         aria-label="Platform"
-        className="w-[240px] shrink-0 overflow-y-auto border-r border-border-subtle bg-bg-1 p-3"
+        className="hidden w-[240px] shrink-0 overflow-y-auto border-r border-border-subtle bg-bg-1 p-3 md:block"
       >
         {GROUPS.map((group) => (
           <div key={group.title} className="mb-4">
@@ -163,39 +164,47 @@ export function PlatformShell() {
           </div>
         ))}
       </nav>
-      <main className="min-w-0 flex-1 overflow-y-auto p-6">
-        {redirectTarget ? (
-          <Navigate
-            to={`/platform/${redirectTarget}${remainder ? `/${remainder}` : ""}`}
-            replace
-          />
-        ) : (
-          <Suspense fallback={<PageFallback />}>
-            <Routes>
-              <Route
-                index
-                element={<Navigate to="/platform/providers" replace />}
-              />
-              <Route path="providers/*" element={<ProvidersPage />} />
-              <Route path="profiles/*" element={<ProfilesPage />} />
-              <Route path="agents/*" element={<AgentsPage />} />
-              <Route path="graphs/*" element={<GraphsPage />} />
-              <Route path="toolsets/*" element={<ToolsetsPage />} />
-              <Route path="tools/*" element={<ToolsPage />} />
-              <Route path="collections/*" element={<CollectionsPage />} />
-              <Route path="templates/*" element={<TemplatesPage />} />
-              <Route path="channels/*" element={<ChannelsPage />} />
-              <Route path="triggers/*" element={<TriggersPage />} />
-              <Route path="web" element={<WebSettingsPage />} />
-              <Route path="approvals" element={<ApprovalsPage />} />
-              <Route path="secrets" element={<SecretsPage />} />
-              <Route
-                path="*"
-                element={<Navigate to="/platform/providers" replace />}
-              />
-            </Routes>
-          </Suspense>
-        )}
+      <main className="flex min-w-0 flex-1 flex-col">
+        <SectionSwitcher
+          ariaLabel="Platform"
+          groups={GROUPS}
+          activeSlug={activeSlug}
+          basePath="/platform"
+        />
+        <div className="min-h-0 flex-1 overflow-y-auto p-6">
+          {redirectTarget ? (
+            <Navigate
+              to={`/platform/${redirectTarget}${remainder ? `/${remainder}` : ""}`}
+              replace
+            />
+          ) : (
+            <Suspense fallback={<PageFallback />}>
+              <Routes>
+                <Route
+                  index
+                  element={<Navigate to="/platform/providers" replace />}
+                />
+                <Route path="providers/*" element={<ProvidersPage />} />
+                <Route path="profiles/*" element={<ProfilesPage />} />
+                <Route path="agents/*" element={<AgentsPage />} />
+                <Route path="graphs/*" element={<GraphsPage />} />
+                <Route path="toolsets/*" element={<ToolsetsPage />} />
+                <Route path="tools/*" element={<ToolsPage />} />
+                <Route path="collections/*" element={<CollectionsPage />} />
+                <Route path="templates/*" element={<TemplatesPage />} />
+                <Route path="channels/*" element={<ChannelsPage />} />
+                <Route path="triggers/*" element={<TriggersPage />} />
+                <Route path="web" element={<WebSettingsPage />} />
+                <Route path="approvals" element={<ApprovalsPage />} />
+                <Route path="secrets" element={<SecretsPage />} />
+                <Route
+                  path="*"
+                  element={<Navigate to="/platform/providers" replace />}
+                />
+              </Routes>
+            </Suspense>
+          )}
+        </div>
       </main>
     </div>
   );

@@ -39,11 +39,16 @@
 
 html {
   font-size: 14px;
+  /* Safety net: the document never scrolls sideways. Every real layout
+     overflow is still fixed at the component level; this only catches the
+     last pixel. */
+  overflow-x: clip;
 }
 
 body {
   margin: 0;
   min-height: 100dvh;
+  overflow-x: clip;
   font-family: var(--font-ui);
   font-size: 14px;
   line-height: 1.45;

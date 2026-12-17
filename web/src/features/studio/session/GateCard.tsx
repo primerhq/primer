@@ -239,7 +239,7 @@ export function GateCard({
                     )
                   }
                   className={cn(
-                    "rounded-md border px-3 py-1.5 text-[13px]",
+                    "min-h-[44px] rounded-md border px-3 py-1.5 text-[13px] sm:min-h-0",
                     isOn
                       ? "border-accent-border bg-accent-dim text-accent"
                       : "border-border-control bg-bg-2 text-text hover:bg-bg-hover",

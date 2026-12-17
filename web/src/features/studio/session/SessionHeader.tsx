@@ -195,7 +195,7 @@ export function SessionHeader({
 
   return (
     <header
-      className="flex h-12 shrink-0 items-center gap-2 border-b border-border-subtle px-4"
+      className="flex h-[48px] shrink-0 items-center gap-1.5 border-b border-border-subtle px-2 sm:h-12 sm:gap-2 sm:px-4"
       data-testid="session-header"
     >
       {/* 1. Inline rename */}
@@ -216,11 +216,16 @@ export function SessionHeader({
       ) : (
         <button
           type="button"
-          aria-label={canWrite ? "Rename session" : "Session name"}
           onClick={startRename}
-          className="group flex items-center gap-1.5 truncate text-[15px] font-medium text-text"
+          className="group flex min-w-0 max-sm:min-h-[44px] max-sm:max-w-[32vw] items-center gap-1.5 truncate text-[15px] font-medium text-text"
           data-testid="session-title"
         >
+          {/* The sr-only label keeps the accessible name describing the
+              action; the visible title rides inside it, so axe's
+              label-content-name rule is satisfied. */}
+          <span className="sr-only">
+            {canWrite ? "Rename session" : "Session name"}
+          </span>
           <span className="truncate">{title}</span>
           {canWrite ? (
             <Pencil
@@ -243,14 +248,17 @@ export function SessionHeader({
           <button
             type="button"
             aria-label="Change agent or model"
-            className="flex items-center gap-1"
+            className="flex items-center gap-1 max-sm:min-h-[44px] max-sm:min-w-[44px] max-sm:justify-center"
             data-testid="binding-trigger"
           >
             <Badge tone="neutral">{isGraph ? "graph" : "agent"}</Badge>
           </button>
         }
       >
-        <div className="w-[280px]" data-testid="binding-popover">
+        <div
+          className="w-[280px] max-w-[calc(100vw-16px)]"
+          data-testid="binding-popover"
+        >
           <div className="flex items-center justify-between">
             <p className="text-[13px] font-medium text-text">Agent and model</p>
             <button
@@ -322,11 +330,11 @@ export function SessionHeader({
         </div>
       </Popover>
 
-      {/* 3. Context usage pill */}
+      {/* 3. Context usage pill (desktop only: it is secondary metadata) */}
       {usage.label !== "" ? (
         <Tooltip content={`Context used: ${usage.pct}%`}>
           <span
-            className="tabular rounded-full bg-bg-2 px-2 py-0.5 font-mono text-xs text-text-secondary"
+            className="tabular max-sm:hidden rounded-full bg-bg-2 px-2 py-0.5 font-mono text-xs text-text-secondary"
             data-testid="usage-pill"
           >
             {usage.label}
@@ -346,6 +354,7 @@ export function SessionHeader({
         aria-pressed={location.pathname.includes(
           `/canvas/${encodeURIComponent(sid)}`,
         )}
+        className="max-sm:hidden"
         onClick={() =>
           navigate(
             `/studio/w/${encodeURIComponent(wid)}/canvas/${encodeURIComponent(sid)}`,
@@ -367,6 +376,7 @@ export function SessionHeader({
           aria-pressed={location.pathname.includes(
             `/graph/${encodeURIComponent(sid)}`,
           )}
+          className="max-sm:hidden"
           onClick={() =>
             navigate(
               `/studio/w/${encodeURIComponent(wid)}/graph/${encodeURIComponent(sid)}`,
@@ -393,13 +403,33 @@ export function SessionHeader({
           <button
             type="button"
             aria-label="More session actions"
-            className="rounded p-1.5 text-text-muted hover:bg-bg-hover hover:text-text"
+            className="flex items-center justify-center rounded p-1.5 text-text-muted hover:bg-bg-hover hover:text-text max-sm:min-h-[44px] max-sm:min-w-[44px]"
             data-testid="overflow-menu"
           >
             <MoreHorizontal aria-hidden="true" size={16} />
           </button>
         }
       >
+        <DropdownMenuItem
+          onSelect={() =>
+            navigate(
+              `/studio/w/${encodeURIComponent(wid)}/canvas/${encodeURIComponent(sid)}`,
+            )
+          }
+        >
+          Open canvas
+        </DropdownMenuItem>
+        {isGraph ? (
+          <DropdownMenuItem
+            onSelect={() =>
+              navigate(
+                `/studio/w/${encodeURIComponent(wid)}/graph/${encodeURIComponent(sid)}`,
+              )
+            }
+          >
+            Open graph
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem
           onSelect={() =>
             void act(

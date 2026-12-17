@@ -130,7 +130,7 @@ export const ToolCallCard = memo(function ToolCallCard({
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center gap-2 px-3 py-2 text-left"
+        className="flex min-h-[44px] w-full items-center gap-2 px-3 py-2 text-left sm:min-h-0"
       >
         <ChevronRight
           aria-hidden="true"

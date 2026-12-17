@@ -69,7 +69,7 @@ export function Sheet({
           <div className="mt-3">{children}</div>
           <DialogPrimitive.Close
             aria-label="Close"
-            className="absolute right-3 top-3 rounded-md p-1 text-text-muted hover:bg-bg-hover hover:text-text"
+            className="absolute right-2 top-2 flex h-[44px] w-[44px] items-center justify-center rounded-md text-text-muted hover:bg-bg-hover hover:text-text"
           >
             <X aria-hidden="true" size={16} />
           </DialogPrimitive.Close>

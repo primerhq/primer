@@ -48,7 +48,7 @@ export function ActivityBar({ isAdmin }: { isAdmin: boolean }) {
   return (
     <nav
       aria-label="Primary"
-      className="flex w-12 shrink-0 flex-col items-center gap-1 border-r border-border-subtle bg-bg-1 py-2"
+      className="hidden w-12 shrink-0 flex-col items-center gap-1 border-r border-border-subtle bg-bg-1 py-2 md:flex"
     >
       <NavLink
         to="/studio"
