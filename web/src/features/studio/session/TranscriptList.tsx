@@ -160,6 +160,7 @@ export function TranscriptList({
         return (
           <GateCard
             gate={row.gate}
+            sessionId={sessionIds?.sid ?? ""}
             canDecide={canDecide}
             onResolved={onGateResolved}
           />
