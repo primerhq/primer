@@ -20,7 +20,7 @@ import {
   Tooltip,
   useToastStore,
 } from "@/components/ui";
-import { apiGet, apiPost, apiPut, ApiError, readRefusal } from "@/api/client";
+import { apiGet, apiPatch, apiPost, ApiError, readRefusal } from "@/api/client";
 import { queryKeys } from "@/api/query-client";
 import { useAuth } from "@/features/auth/useAuth";
 import type { Agent, ModelProfile, WorkspaceSession } from "@/api/types";
@@ -94,7 +94,7 @@ export function SessionHeader({
     setRenaming(false);
     if (name === (session.name ?? "")) return;
     try {
-      await apiPut(
+      await apiPatch(
         `/workspaces/${encodeURIComponent(wid)}/sessions/${encodeURIComponent(sid)}`,
         {
           name: name === "" ? null : name,

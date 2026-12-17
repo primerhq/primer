@@ -60,11 +60,19 @@ function argsPreview(args: unknown): string {
 
 export interface GateCardProps {
   gate: GateInfo;
+  // The SESSION id the respond routes take (the gate's tool_call_id is only
+  // a body field, never the path).
+  sessionId: string;
   canDecide: boolean;
   onResolved: () => void;
 }
 
-export function GateCard({ gate, canDecide, onResolved }: GateCardProps) {
+export function GateCard({
+  gate,
+  sessionId,
+  canDecide,
+  onResolved,
+}: GateCardProps) {
   const [mode, setMode] = useState<Mode>("idle");
   const [feedback, setFeedback] = useState("");
   const [answer, setAnswer] = useState("");
@@ -73,8 +81,6 @@ export function GateCard({ gate, canDecide, onResolved }: GateCardProps) {
   const [error, setError] = useState<string | null>(null);
   // A synchronous guard against double-clicks (state updates are async).
   const busyRef = useRef(false);
-
-  const sid = gate.tool_call_id;
 
   // ---- approval gate -------------------------------------------------------
 
@@ -88,7 +94,7 @@ export function GateCard({ gate, canDecide, onResolved }: GateCardProps) {
     setError(null);
     try {
       await apiPost(
-        `/sessions/${encodeURIComponent(sid)}/tool_approval/respond`,
+        `/sessions/${encodeURIComponent(sessionId)}/tool_approval/respond`,
         {
           tool_call_id: gate.tool_call_id,
           decision,
@@ -119,27 +125,32 @@ export function GateCard({ gate, canDecide, onResolved }: GateCardProps) {
 
   // ---- question gate -------------------------------------------------------
 
+  // A choice-only answer (no free text) is a valid submission: the guard
+  // requires a selection OR typed text, never both. The choices shape the
+  // backend validates is {choices: [...], other: <text> | null}.
+  const hasChoices = gate.kind === "ask" && (gate.choices?.length ?? 0) > 0;
+  const hasTypedText = answer.trim() !== "";
+  const canSubmitAnswer = hasChoices
+    ? selected.length > 0 || hasTypedText
+    : hasTypedText;
+
   const submitAnswer = async (): Promise<void> => {
-    if (busyRef.current || answer.trim() === "") return;
+    if (busyRef.current || !canSubmitAnswer) return;
     busyRef.current = true;
     setMode("submitting");
     setError(null);
-    const hasChoices =
-      Array.isArray(gate.kind === "ask" ? gate.choices : null) &&
-      (gate.kind === "ask" ? gate.choices : null) != null &&
-      (gate.kind === "ask" ? (gate.choices as string[]).length : 0) > 0;
     const response = hasChoices
-      ? {
-          choices: selected,
-          other: answer.trim() === "" ? null : answer.trim(),
-        }
+      ? { choices: selected, other: hasTypedText ? answer.trim() : null }
       : answer.trim();
     try {
-      await apiPost(`/sessions/${encodeURIComponent(sid)}/ask_user/respond`, {
-        tool_call_id: gate.tool_call_id,
-        response,
-        gate_id: gate.gate_id ?? undefined,
-      });
+      await apiPost(
+        `/sessions/${encodeURIComponent(sessionId)}/ask_user/respond`,
+        {
+          tool_call_id: gate.tool_call_id,
+          response,
+          gate_id: gate.gate_id ?? undefined,
+        },
+      );
       setResolvedLabel("Answered");
       setMode("resolved");
       onResolved();
@@ -256,6 +267,7 @@ export function GateCard({ gate, canDecide, onResolved }: GateCardProps) {
             variant="primary"
             size="sm"
             busy={submitting}
+            blocked={!canSubmitAnswer}
             onClick={() => void submitAnswer()}
           >
             Send answer

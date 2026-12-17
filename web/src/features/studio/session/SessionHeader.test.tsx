@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SessionHeader, type SessionRow } from "./SessionHeader";
 import { TooltipProvider } from "@/components/ui";
-import { apiGet, apiPost } from "@/api/client";
+import { apiGet, apiPatch, apiPost } from "@/api/client";
 
 vi.mock("@/api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/client")>();
@@ -13,11 +13,13 @@ vi.mock("@/api/client", async (importOriginal) => {
     ...actual,
     apiGet: vi.fn(),
     apiPost: vi.fn(),
+    apiPatch: vi.fn(),
   };
 });
 
 const mockedGet = vi.mocked(apiGet);
 const mockedPost = vi.mocked(apiPost);
+const mockedPatch = vi.mocked(apiPatch);
 
 // A minimal session row: the header only reads name/binding/usage/status.
 const session = {
@@ -60,6 +62,7 @@ function renderHeader() {
 beforeEach(() => {
   mockedGet.mockReset();
   mockedPost.mockReset();
+  mockedPatch.mockReset();
   mockedGet.mockImplementation(async (path: string) => {
     if (path === "/auth/status") {
       return {
@@ -78,6 +81,35 @@ beforeEach(() => {
     return {};
   });
   mockedPost.mockResolvedValue({});
+});
+
+describe("SessionHeader inline rename", () => {
+  it("renames via PATCH /workspaces/{wid}/sessions/{sid} (never PUT)", async () => {
+    mockedPatch.mockResolvedValue({});
+    renderHeader();
+    await userEvent.click(screen.getByTestId("session-title"));
+    const input = screen.getByTestId("rename-input");
+    await userEvent.clear(input);
+    await userEvent.type(input, "Renamed session");
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(mockedPatch).toHaveBeenCalledWith(
+        "/workspaces/ws-1/sessions/sess-1",
+        { name: "Renamed session" },
+      ),
+    );
+    expect(screen.queryByTestId("rename-input")).toBeNull();
+  });
+
+  it("does not call the rename route when the name is unchanged", async () => {
+    renderHeader();
+    await userEvent.click(screen.getByTestId("session-title"));
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(screen.queryByTestId("rename-input")).toBeNull(),
+    );
+    expect(mockedPatch).not.toHaveBeenCalled();
+  });
 });
 
 describe("SessionHeader agent/model popover", () => {
