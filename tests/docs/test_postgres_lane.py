@@ -168,8 +168,6 @@ def test_every_lane_file_entry_is_a_real_gated_file():
 # matches at least one file (a test pins that, so a dead entry cannot linger).
 _PORT_DEFAULT_ALLOWED = (
     "tests/e2e/",
-    "tests/ui_e2e/test_approvals_journey.py",
-    "tests/ui_e2e/test_session_waits_journey.py",
     "tests/distributed/",
 )
 
