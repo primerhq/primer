@@ -95,20 +95,54 @@ function TemplateList() {
           setEditing(null);
           setFormOpen(true);
         }}
-        renderRow={(row) => (
-          <div className="flex flex-col gap-0.5">
-            <span className="flex items-center gap-2">
-              <span className="text-[14px] font-medium text-text">
-                {row.description || row.id}
+        columns={[
+          {
+            key: "template",
+            header: "Template",
+            render: (row) => (
+              <span className="flex flex-col gap-0.5">
+                <span className="flex items-center gap-2">
+                  <span className="text-[14px] font-medium text-text">
+                    {row.id}
+                  </span>
+                  {isReserved(row) ? (
+                    <Badge tone="neutral">read-only</Badge>
+                  ) : null}
+                </span>
+                {row.description ? (
+                  <span className="line-clamp-1 text-[13px] text-text-secondary">
+                    {row.description}
+                  </span>
+                ) : null}
               </span>
-              {isReserved(row) ? <Badge tone="neutral">read-only</Badge> : null}
-            </span>
-            <span className="text-[13px] text-text-secondary">
-              {row.provider_id ?? "?"}
-              {row.backend?.kind ? ` · ${row.backend.kind}` : ""}
-            </span>
-          </div>
-        )}
+            ),
+          },
+          {
+            key: "provider",
+            header: "Provider",
+            render: (row) => (
+              <span className="text-[13px] text-text-secondary">
+                {row.provider_id ?? "?"}
+              </span>
+            ),
+          },
+          {
+            key: "backend",
+            header: "Backend",
+            hideOnMobile: true,
+            render: (row) =>
+              row.backend?.kind ? (
+                <Badge tone="neutral">{row.backend.kind}</Badge>
+              ) : (
+                <span className="text-[13px] text-text-muted">-</span>
+              ),
+          },
+        ]}
+        onRowClick={(row) => {
+          if (isReserved(row)) return;
+          setEditing(row);
+          setFormOpen(true);
+        }}
         rowActions={(row) =>
           isReserved(row) ? (
             <Badge tone="neutral">built in</Badge>

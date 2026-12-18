@@ -31,14 +31,14 @@ export function Switch({ className, ...rest }: SwitchProps) {
         className={cn(
           "relative flex h-[22px] w-[38px] items-center rounded-full",
           "border border-border-control bg-bg-2",
-          "transition-colors duration-150 ease-out",
+          "transition-colors duration-150 ease-[var(--ease-pop)]",
           "group-data-[state=checked]:border-accent group-data-[state=checked]:bg-accent",
         )}
       >
         <SwitchPrimitive.Thumb
           className={cn(
             "pointer-events-none block h-[16px] w-[16px] rounded-full bg-bg-elev shadow-[var(--shadow-sm)]",
-            "transition-transform duration-150 ease-out",
+            "transition-transform duration-150 ease-[var(--ease-pop)]",
             "data-[state=checked]:translate-x-[18px] data-[state=unchecked]:translate-x-[2px]",
           )}
         />

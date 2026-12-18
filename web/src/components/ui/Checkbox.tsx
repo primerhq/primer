@@ -34,7 +34,7 @@ export function Checkbox({ className, checked, ...rest }: CheckboxProps) {
         className={cn(
           "flex h-[18px] w-[18px] items-center justify-center rounded-[5px]",
           "border border-border-control bg-bg-1 text-accent-fg",
-          "transition-colors duration-150 ease-out",
+          "transition-colors duration-150 ease-[var(--ease-pop)]",
           "group-data-[state=checked]:border-accent group-data-[state=checked]:bg-accent",
           "group-data-[state=indeterminate]:border-accent group-data-[state=indeterminate]:bg-accent",
         )}

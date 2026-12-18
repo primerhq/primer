@@ -148,3 +148,50 @@ describe("CollectionsPage search", () => {
     expect(screen.getByText("0.920")).toBeInTheDocument();
   });
 });
+
+describe("CollectionsPage document tree", () => {
+  it("renders nested folder paths as a collapsible tree and opens files inline", async () => {
+    mockedGet.mockImplementation(async (path: string) => {
+      if (path.includes("/documents?path=")) {
+        if (path.includes("api")) {
+          return { document: {}, content: "# API content" };
+        }
+        return { document: { title: "Intro" }, content: "# Intro content" };
+      }
+      if (path.includes("/documents")) {
+        return {
+          documents: [
+            { path: "guides/intro.md", document_id: "d1", size: 20 },
+            { path: "guides/api.md", document_id: "d2", size: 30 },
+            { path: "readme.md", document_id: "d3", size: 15 },
+          ],
+          next_after_path: null,
+        };
+      }
+      if (/^\/collections\/[^/]+$/.test(path)) {
+        return { id: "col-1", description: "Docs", system: false };
+      }
+      return { items: [], total: 0 };
+    });
+    renderAt("/platform/collections/col-1");
+
+    // The nested "guides" folder renders (expanded by default), with its
+    // files and the root-level file all visible.
+    expect(await screen.findByText("guides")).toBeInTheDocument();
+    expect(screen.getByText("intro.md")).toBeInTheDocument();
+    expect(screen.getByText("api.md")).toBeInTheDocument();
+    expect(screen.getByText("readme.md")).toBeInTheDocument();
+
+    // The first document auto-opens inline in the reader pane.
+    expect(await screen.findByText("Intro content")).toBeInTheDocument();
+
+    // Clicking another file opens it inline.
+    await userEvent.click(screen.getByText("api.md"));
+    expect(await screen.findByText("API content")).toBeInTheDocument();
+
+    // The folder collapses when clicked, hiding its files.
+    await userEvent.click(screen.getByText("guides"));
+    expect(screen.queryByText("intro.md")).toBeNull();
+    expect(screen.queryByText("api.md")).toBeNull();
+  });
+});

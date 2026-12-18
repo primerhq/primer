@@ -4,6 +4,7 @@ import { apiDelete, apiGet, apiPost, readRefusal } from "@/api/client";
 import { Badge, Button, Dialog, FormField, Input } from "@/components/ui";
 import { Copy } from "lucide-react";
 import { EntityListPage } from "@/features/platform/shared";
+import { formatFullDate, formatRelativeDate } from "@/lib/format-date";
 
 interface TokenRow {
   id?: string;
@@ -203,9 +204,24 @@ export function ApiKeysPage() {
               )}
             </span>
             <span className="tabular-nums text-[13px] text-text-muted">
-              created {row.created_at}
-              {row.last_used_at ? ` - last used ${row.last_used_at}` : ""}
-              {row.expires_at ? ` - expires ${row.expires_at}` : ""}
+              created{" "}
+              <span title={formatFullDate(row.created_at)}>
+                {formatRelativeDate(row.created_at)}
+              </span>
+              {row.last_used_at ? (
+                <>
+                  {" - last used "}
+                  <span title={formatFullDate(row.last_used_at)}>
+                    {formatRelativeDate(row.last_used_at)}
+                  </span>
+                </>
+              ) : null}
+              {row.expires_at ? (
+                <>
+                  {" - expires "}
+                  <span>{formatFullDate(row.expires_at)}</span>
+                </>
+              ) : null}
             </span>
           </div>
         )}

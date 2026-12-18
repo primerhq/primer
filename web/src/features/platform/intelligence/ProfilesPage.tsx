@@ -330,8 +330,15 @@ export function ProfilesPage() {
             key: "profile",
             header: "Profile",
             render: (row) => (
-              <span className="text-[14px] font-medium text-text">
-                {row.description || row.id}
+              <span className="flex flex-col gap-0.5">
+                <span className="text-[14px] font-medium text-text">
+                  {row.id}
+                </span>
+                {row.description ? (
+                  <span className="line-clamp-1 text-[13px] text-text-secondary">
+                    {row.description}
+                  </span>
+                ) : null}
               </span>
             ),
           },

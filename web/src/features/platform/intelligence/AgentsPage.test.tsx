@@ -94,6 +94,35 @@ describe("AgentsPage list", () => {
     renderAt("/platform/agents");
     expect(await screen.findByText("Support agent")).toBeInTheDocument();
   });
+
+  it("shows the agent id as the primary label with the description as a subtitle", async () => {
+    renderAt("/platform/agents");
+    // The id is the bold primary label...
+    expect(await screen.findByText("agent-1")).toBeInTheDocument();
+    // ...and the description renders underneath as a muted subtitle.
+    expect(screen.getByText("Support agent")).toBeInTheDocument();
+  });
+
+  it("marks the primer agent as default", async () => {
+    mockedGet.mockImplementation(async (path: string) => {
+      if (path.startsWith("/agents")) {
+        return {
+          items: [
+            {
+              id: "primer",
+              description: "Default agent",
+              model: { profile_id: "prof-1" },
+            },
+          ],
+          total: 1,
+        };
+      }
+      return { items: [], total: 0 };
+    });
+    renderAt("/platform/agents");
+    expect(await screen.findByText("primer")).toBeInTheDocument();
+    expect(screen.getByText("default")).toBeInTheDocument();
+  });
 });
 
 describe("AgentsPage detail form", () => {

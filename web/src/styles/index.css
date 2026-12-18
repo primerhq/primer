@@ -168,34 +168,35 @@ body {
    centering translate is Tailwind v4's separate `translate` property, so
    these transform keyframes compose with it instead of fighting it. */
 .primer-scrim[data-state="open"] {
-  animation: primer-fade-in 150ms var(--ease-out);
+  animation: primer-fade-in 150ms var(--ease-enter);
 }
 
 .primer-dialog[data-state="open"] {
-  animation: primer-pop-in 160ms var(--ease-out);
+  animation: primer-pop-in 160ms var(--ease-enter);
 }
 
 .primer-popover[data-state="open"],
 .primer-popover[data-state="instant-open"],
 .primer-popover[data-state="delayed-open"] {
-  animation: primer-pop-in 120ms var(--ease-out);
+  animation: primer-pop-in 120ms var(--ease-pop);
 }
 
+/* Tab content reveal: the swap curve (a crisp cross-fade, no overshoot). */
 .primer-panel-enter {
-  animation: primer-panel-in 150ms var(--ease-out);
+  animation: primer-panel-in 150ms var(--ease-swap);
 }
 
 .primer-sheet-right[data-state="open"],
 .primer-sheet-left[data-state="open"] {
-  animation: primer-sheet-in-up 180ms var(--ease-out);
+  animation: primer-sheet-in-up 180ms var(--ease-sheet);
 }
 
 @media (min-width: 640px) {
   .primer-sheet-right[data-state="open"] {
-    animation: primer-sheet-in-right 200ms var(--ease-out);
+    animation: primer-sheet-in-right 200ms var(--ease-sheet);
   }
   .primer-sheet-left[data-state="open"] {
-    animation: primer-sheet-in-left 200ms var(--ease-out);
+    animation: primer-sheet-in-left 200ms var(--ease-sheet);
   }
 }
 
