@@ -185,8 +185,7 @@ export function ProviderForm({
     (activeMeta?.limits === true || spec.hasLimits) &&
     (types == null || activeMeta?.limits !== false);
   const showDiscover =
-    (activeMeta?.discoverable === true || spec.supportsDiscover) &&
-    types == null;
+    types != null ? activeMeta?.discoverable === true : spec.supportsDiscover;
 
   // The reset signature: the sheet-open event plus the row and spec. The
   // dynamic field lists DERIVE from the selected kind, so depending on them
@@ -202,6 +201,18 @@ export function ProviderForm({
     }
     const signature = `${resetSignature}:${spec.basePath}`;
     if (lastResetRef.current === signature) return;
+    // In edit mode on a types-backed tab, wait for _types to settle
+    // before hydrating: the unmapped-key computation needs the real
+    // field list, and hydrating before it lands would dump every config
+    // key into the advanced JSON pane.
+    if (
+      row != null &&
+      spec.hasTypesEndpoint === true &&
+      types == null &&
+      typesQuery.status !== "error"
+    ) {
+      return;
+    }
     lastResetRef.current = signature;
     setServerError(null);
     setTestVerdict(null);
@@ -213,57 +224,107 @@ export function ProviderForm({
     if (row) {
       const config = (row.config ?? {}) as Record<string, unknown>;
       const limits = (row.limits ?? null) as Record<string, unknown> | null;
+      // Hydrate against the row's OWN kind metadata, not the memoized
+      // configFields/rowFields: those derive from the form's current
+      // kind, which is still unset on the first hydration pass and would
+      // count every config key as unmapped.
+      const rowKind = String(row[spec.kindField] ?? "");
+      const rowMeta = types != null ? (types[rowKind] ?? null) : null;
+      const rowConfigFields = (rowMeta?.config_fields ?? []).map(
+        normalizeField,
+      );
+      const rowRowFields = (rowMeta?.row_fields ?? []).map(normalizeField);
       const fields: Record<string, string | boolean> = {};
       for (const [key, value] of Object.entries(config)) {
-        if (typeof value === "string" || typeof value === "boolean") {
-          fields[key] = value;
+        if (
+          typeof value === "string" ||
+          typeof value === "boolean" ||
+          typeof value === "number"
+        ) {
+          fields[key] = String(value);
         }
       }
-      // Unmapped config keys (anything the typed fields do not cover) go
-      // into the advanced JSON pane, which auto-opens for them.
-      const known = new Set([...configFields, ...rowFields].map((f) => f.key));
+      // The row_fields entries hydrate from the top level of the row.
+      for (const field of rowRowFields) {
+        const value = row[field.key];
+        if (field.type === "model_list") {
+          if (Array.isArray(value)) {
+            fields[field.key] = value
+              .map((m) =>
+                typeof m === "object" && m !== null
+                  ? String((m as Record<string, unknown>).name ?? "")
+                  : String(m),
+              )
+              .filter(Boolean)
+              .join(", ");
+          }
+        } else if (
+          typeof value === "string" ||
+          typeof value === "boolean" ||
+          typeof value === "number"
+        ) {
+          fields[field.key] = String(value);
+        }
+      }
+      // The limits block hydrates into the typed limit inputs, never the
+      // advanced JSON pane.
+      if (limits != null) {
+        for (const key of [
+          "max_concurrency",
+          "request_timeout_seconds",
+          "connect_timeout_seconds",
+          "total_timeout_seconds",
+          "retry_backoff_seconds",
+          "retry_backoff_max_seconds",
+        ]) {
+          const value = limits[key];
+          if (typeof value === "number") fields[key] = String(value);
+        }
+        if (typeof limits.max_retries === "number") {
+          fields.connection_attempts = String(limits.max_retries + 1);
+        }
+      }
+      // Only genuinely unmapped config keys go into the advanced JSON pane,
+      // which auto-opens for them.
+      const known = new Set([
+        ...rowConfigFields.map((f) => f.key),
+        ...rowRowFields.map((f) => f.key),
+        ...Object.keys(LIMIT_KEYS),
+        ...Object.keys(ROW_LEVEL_KEYS),
+      ]);
       const extra: Record<string, unknown> = {};
       for (const [key, value] of Object.entries(config)) {
         if (!known.has(key)) extra[key] = value;
       }
-      const limitsJson: Record<string, unknown> = {};
-      if (limits != null) {
-        for (const [key, value] of Object.entries(limits)) {
-          if (key === "max_retries" && typeof value === "number") {
-            limitsJson.connection_attempts = value + 1;
-            continue;
-          }
-          limitsJson[key] = value;
-        }
-      }
       const advanced =
-        Object.keys(extra).length > 0 || Object.keys(limitsJson).length > 0
-          ? JSON.stringify(
-              {
-                ...extra,
-                ...(Object.keys(limitsJson).length > 0
-                  ? { limits: limitsJson }
-                  : {}),
-              },
-              null,
-              2,
-            )
-          : "";
+        Object.keys(extra).length > 0 ? JSON.stringify(extra, null, 2) : "";
       if (advanced !== "") setAdvancedOpen(true);
       form.reset({
         id: typeof row.id === "string" ? row.id : "",
-        kind: String(row[spec.kindField] ?? ""),
+        kind: rowKind,
         fields,
         configJson: advanced,
       });
+      createdLimitsRef.current = false;
     } else {
+      const fields: Record<string, string | boolean> = {};
+      if (spec.hasLimits) {
+        fields.max_concurrency = "4";
+        fields.connection_attempts = "4";
+      }
+      createdLimitsRef.current = spec.hasLimits;
       form.reset({
         kind: spec.kinds[0] ?? "",
-        fields: {},
+        fields,
         configJson: "",
       });
     }
-  }, [open, row, resetSignature, spec, form, configFields, rowFields]);
+  }, [open, row, resetSignature, spec, form, types, typesQuery.status]);
+
+  // The create-mode limit defaults must survive the _types-lands re-seed
+  // below: that effect rewrites `fields` wholesale when the sheet opened
+  // before _types had loaded, which would wipe the seeded values.
+  const createdLimitsRef = useRef(false);
 
   // When _types lands after the sheet opened, re-seed the dynamic fields
   // so their defaults and descriptors are live (create mode only; an edit
@@ -273,6 +334,10 @@ export function ProviderForm({
     const meta = types[form.getValues("kind") ?? ""];
     if (meta == null) return;
     const fields: Record<string, string | boolean> = {};
+    if (createdLimitsRef.current) {
+      fields.max_concurrency = "4";
+      fields.connection_attempts = "4";
+    }
     for (const entry of [
       ...(meta.config_fields ?? []),
       ...(meta.row_fields ?? []),
@@ -304,7 +369,10 @@ export function ProviderForm({
       const values = form.getValues();
       const resp = await apiPost<{ models: Array<{ name: string }> }>(
         "/llm_providers/_discover_models",
-        { provider: values.kind, config: buildConfig(values) },
+        {
+          provider: values.kind,
+          config: buildConfig(values, configFields, rowFields),
+        },
       );
       setDiscovered(resp.models.map((m) => m.name));
     } catch (err) {
@@ -323,7 +391,7 @@ export function ProviderForm({
       const values = form.getValues();
       const resp = await apiPost<{ ok: boolean; error?: string }>(
         `${spec.basePath}/_test`,
-        buildBody(spec, values),
+        buildBody(spec, values, configFields, rowFields),
       );
       setTestVerdict(
         resp.ok
@@ -344,7 +412,7 @@ export function ProviderForm({
     setHfCheckBusy(true);
     try {
       const values = form.getValues();
-      const config = buildConfig(values);
+      const config = buildConfig(values, configFields, rowFields);
       const modelsField = [...configFields, ...rowFields].find(
         (f) => f.type === "model_list",
       );
@@ -384,7 +452,7 @@ export function ProviderForm({
     setServerError(null);
     setBusy(true);
     try {
-      await onSubmit(buildBody(spec, values));
+      await onSubmit(buildBody(spec, values, configFields, rowFields));
       onOpenChange(false);
     } catch (err) {
       setServerError(readRefusal(err).message);
@@ -833,9 +901,33 @@ export function ProviderForm({
   );
 }
 
+// The keys the typed limits block owns: they belong in body.limits, never
+// in body.config.
+const LIMIT_KEYS: Record<string, true> = {
+  max_concurrency: true,
+  request_timeout_seconds: true,
+  connect_timeout_seconds: true,
+  total_timeout_seconds: true,
+  connection_attempts: true,
+  retry_backoff_seconds: true,
+  retry_backoff_max_seconds: true,
+};
+
 // Build the config object: parsed advanced JSON first, then the typed
-// field values overlay it (secrets and empty values never overwrite).
-function buildConfig(values: FormValues): Record<string, unknown> {
+// field values overlay it (secrets and empty values never overwrite). The
+// limits keys and the row-field keys are skipped so they never leak into
+// body.config.
+function buildConfig(
+  values: FormValues,
+  configFields: FieldDesc[],
+  rowFields: FieldDesc[],
+): Record<string, unknown> {
+  const rowFieldKeys = new Set(rowFields.map((f) => f.key));
+  const numericKeys = new Set(
+    [...configFields, ...rowFields]
+      .filter((f) => f.type === "number" || f.type === "integer")
+      .map((f) => f.key),
+  );
   let config: Record<string, unknown> = {};
   if (values.configJson?.trim()) {
     try {
@@ -847,10 +939,21 @@ function buildConfig(values: FormValues): Record<string, unknown> {
     }
   }
   for (const [key, value] of Object.entries(values.fields ?? {})) {
+    if (
+      LIMIT_KEYS[key] === true ||
+      rowFieldKeys.has(key) ||
+      ROW_LEVEL_KEYS[key] === true
+    ) {
+      continue;
+    }
     if (typeof value === "boolean") {
       config[key] = value;
     } else if (typeof value === "string" && value.trim() !== "") {
-      config[key] = value.trim();
+      config[key] = numericKeys.has(key)
+        ? Number.isFinite(Number(value))
+          ? Number(value)
+          : value.trim()
+        : value.trim();
     }
   }
   return config;
@@ -860,12 +963,15 @@ function buildConfig(values: FormValues): Record<string, unknown> {
 function buildBody(
   spec: ProviderFormSpec,
   values: FormValues,
+  configFields: FieldDesc[],
+  rowFields: FieldDesc[],
 ): Record<string, unknown> {
-  const config = buildConfig(values);
+  const config = buildConfig(values, configFields, rowFields);
 
   const body: Record<string, unknown> = { config };
   if (values.id?.trim()) body.id = values.id.trim();
   body[spec.kindField] = values.kind;
+  applyRowFields(body, spec, values, rowFields);
 
   // The advanced JSON pane may carry a limits block verbatim; typed limit
   // fields overlay it so the operator never has to hand-write JSON.
@@ -911,3 +1017,74 @@ function buildBody(
   }
   return body;
 }
+
+// Populate the top-level body fields from the row_fields metadata and the
+// form values: model lists become name objects, numbers coerce, booleans
+// stay boolean, everything else emits the non-empty trimmed string.
+function applyRowFields(
+  body: Record<string, unknown>,
+  spec: ProviderFormSpec,
+  values: FormValues,
+  rowFields: FieldDesc[],
+): void {
+  const seen = new Set<string>();
+  const emit = (field: FieldDesc) => {
+    const raw = values.fields?.[field.key];
+    seen.add(field.key);
+    if (field.type === "model_list" || field.key === "models") {
+      const names =
+        typeof raw === "string"
+          ? raw
+              .split(/[\n,]/)
+              .map((s) => s.trim())
+              .filter(Boolean)
+              .map((name) => ({ name }))
+          : [];
+      if (names.length > 0) body[field.key] = names;
+      return;
+    }
+    if (typeof raw === "boolean") {
+      body[field.key] = raw;
+      return;
+    }
+    if (typeof raw === "string") {
+      if (
+        (field.type === "number" || field.type === "integer") &&
+        raw.trim() !== ""
+      ) {
+        const n = Number(raw);
+        if (Number.isFinite(n)) body[field.key] = n;
+        return;
+      }
+      if (raw.trim() !== "") body[field.key] = raw.trim();
+    }
+  };
+  for (const field of rowFields) emit(field);
+  // The spec's fallback row fields: the models list and the speech
+  // defaults ride on the top level even when _types names no field for
+  // them.
+  if (spec.hasModels && !seen.has("models")) {
+    const raw = values.fields?.models;
+    if (typeof raw === "string" && raw.trim() !== "") {
+      body.models = raw
+        .split(/[\n,]/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .map((name) => ({ name }));
+    }
+  }
+  if (spec.hasSpeechDefaults) {
+    for (const key of ["default_model", "default_voice"]) {
+      if (seen.has(key)) continue;
+      const raw = values.fields?.[key];
+      if (typeof raw === "string" && raw.trim() !== "") body[key] = raw.trim();
+    }
+  }
+}
+
+// The row-level keys the body may carry beyond config and limits.
+const ROW_LEVEL_KEYS: Record<string, true> = {
+  models: true,
+  default_model: true,
+  default_voice: true,
+};

@@ -31,14 +31,23 @@ export function FormField({
     [help ? helpId : null, error ? errorId : null].filter(Boolean).join(" ") ||
     undefined;
 
-  const control = cloneElement(
-    children as React.ReactElement<Record<string, unknown>>,
-    {
-      id: fieldId,
-      ...(describedBy ? { "aria-describedby": describedBy } : {}),
-      ...(error ? { "aria-invalid": true } : {}),
-    },
-  );
+  // cloneElement takes ONE element: when a field renders more than one
+  // child (the model_list field adds a conditional block), children is
+  // an array and cloneElement(array) yields a typeless element that
+  // crashes React. Clone the first element child and render the rest.
+  const childList = Array.isArray(children) ? children : [children];
+  const [controlChild, ...restChildren] = childList;
+  const control =
+    controlChild != null
+      ? cloneElement(
+          controlChild as React.ReactElement<Record<string, unknown>>,
+          {
+            id: fieldId,
+            ...(describedBy ? { "aria-describedby": describedBy } : {}),
+            ...(error ? { "aria-invalid": true } : {}),
+          },
+        )
+      : null;
 
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
@@ -47,6 +56,7 @@ export function FormField({
         {required ? <span aria-hidden="true"> *</span> : null}
       </label>
       {control}
+      {restChildren}
       {help ? (
         <p id={helpId} className="text-[12px] text-text-muted">
           {help}
