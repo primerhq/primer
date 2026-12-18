@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { useQuery } from "@tanstack/react-query";
 import {
   Badge,
   Button,
@@ -9,9 +10,10 @@ import {
   Input,
   Select,
   Sheet,
+  Switch,
   Textarea,
 } from "@/components/ui";
-import { apiPost, readRefusal } from "@/api/client";
+import { apiGet, apiPost, readRefusal } from "@/api/client";
 import { CapabilityBanner } from "../shared/CapabilityBanner";
 import { FormSection } from "../shared/FormSection";
 import { SecretRefInput } from "../shared/SecretRefInput";
@@ -22,7 +24,7 @@ export interface ProviderFormSpec {
   basePath: string;
   /** The body field naming the provider backend: "provider" or "provider_type". */
   kindField: "provider" | "provider_type";
-  /** Selectable provider backend values. */
+  /** Selectable provider backend values (fallback when _types is absent). */
   kinds: string[];
   /** Whether the row carries a `limits` block. */
   hasLimits: boolean;
@@ -32,19 +34,65 @@ export interface ProviderFormSpec {
   hasSpeechDefaults: boolean;
   /** Whether a "Test & discover models" action is offered (LLM only). */
   supportsDiscover: boolean;
+  /** Whether GET {basePath}/_types serves the field metadata. */
+  hasTypesEndpoint?: boolean;
+  /** Whether POST {basePath}/_test probes the draft connection. */
+  supportsTest?: boolean;
+  /** Kinds the _types endpoint serves even when the tab filters them out. */
+  fallbackKinds?: string[];
+  /** Client-side kind filter for tabs that share a base path. */
+  kindFilter?: { include?: string[]; exclude?: string[] };
+}
+
+// ---- the _types metadata shape the server serves --------------------------------
+
+export interface FieldDesc {
+  key: string;
+  label?: string;
+  /** "url" | "password" | "enum" | "text" | "number" | "integer" |
+   *  "boolean" | "model_list"; anything else renders as a text input. */
+  type?: string;
+  required?: boolean;
+  help?: string;
+  options?: string[];
+  placeholder?: string;
+}
+
+export interface ProviderTypeMeta {
+  label?: string;
+  config_fields?: Array<string | FieldDesc>;
+  row_fields?: Array<string | FieldDesc>;
+  discoverable?: boolean;
+  limits?: boolean;
+}
+
+// Normalize a bare string in config_fields/row_fields into a descriptor:
+// the older helpers served plain names; the newer ones serve dicts.
+function normalizeField(entry: string | FieldDesc): FieldDesc {
+  if (typeof entry === "string") {
+    return {
+      key: entry,
+      label: entry.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
+      type: "text",
+    };
+  }
+  return entry;
+}
+
+// A field that carries a credential renders through the masked reference
+// input no matter what type the server called it.
+const SECRET_KEY_RE = /api_key|token|secret|password/i;
+
+function isSecretField(field: FieldDesc): boolean {
+  return field.type === "password" || SECRET_KEY_RE.test(field.key);
 }
 
 const schema = z.object({
   id: z.string().optional(),
   kind: z.string().min(1, "Pick a provider backend"),
-  url: z.string().optional(),
-  apiKey: z.string().optional(),
-  models: z.string().optional(),
-  defaultModel: z.string().optional(),
-  defaultVoice: z.string().optional(),
-  maxConcurrency: z.string().optional(),
-  requestTimeout: z.string().optional(),
   configJson: z.string().optional(),
+  // Dynamic field values live here: field key -> current value.
+  fields: z.record(z.string(), z.union([z.string(), z.boolean()])).optional(),
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -59,8 +107,10 @@ export interface ProviderFormProps {
 }
 
 // The ONE register/edit form for every provider backend: id, backend
-// select, base URL + API key conveniences, limits, per-type defaults, and
-// a raw JSON fallback for backend-specific options. A refusal renders
+// select, the dynamic config/row fields from the server's _types
+// metadata (with a Base URL + API key fallback for tabs that serve no
+// _types), the full limits block, a live connection test, and a raw
+// JSON fallback for backend-specific options. A refusal renders
 // inline and the operator's input is preserved (nothing is dismissed).
 export function ProviderForm({
   open,
@@ -78,52 +128,172 @@ export function ProviderForm({
   const [discoverBusy, setDiscoverBusy] = useState(false);
   const [discovered, setDiscovered] = useState<string[] | null>(null);
   const [discoverError, setDiscoverError] = useState<string | null>(null);
+  const [testBusy, setTestBusy] = useState(false);
+  const [testVerdict, setTestVerdict] = useState<string | null>(null);
+  const [testError, setTestError] = useState<string | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [hfCheckBusy, setHfCheckBusy] = useState(false);
+  const [hfCheck, setHfCheck] = useState<string | null>(null);
 
-  // Populate defaults when the sheet opens for create or edit.
+  // The server's field metadata for this backend: one entry per provider
+  // kind. Fetched only while the sheet is open on a tab that serves it;
+  // staleTime keeps it off the network between opens.
+  const typesQuery = useQuery({
+    queryKey: ["platform", "provider-types", spec.basePath],
+    queryFn: ({ signal }) =>
+      apiGet<Record<string, ProviderTypeMeta>>(`${spec.basePath}/_types`, {
+        signal,
+      }),
+    enabled: open && spec.hasTypesEndpoint === true,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+
+  const types = typesQuery.data ?? null;
+  const selectedKind = form.watch("kind");
+  const activeMeta: ProviderTypeMeta | null =
+    types != null && selectedKind != null
+      ? (types[selectedKind] ?? null)
+      : null;
+
+  // The selectable kinds: the _types keys (filtered by the tab's include/
+  // exclude list) when it loaded, else the spec's static kinds.
+  const availableKinds: string[] = (() => {
+    if (types == null) return spec.kinds;
+    const keys = Object.keys(types);
+    if (spec.kindFilter?.include != null) {
+      const kept = keys.filter((k) => spec.kindFilter?.include?.includes(k));
+      if (kept.length > 0) return kept;
+    }
+    if (spec.kindFilter?.exclude != null) {
+      const kept = keys.filter((k) => !spec.kindFilter?.exclude?.includes(k));
+      if (kept.length > 0) return kept;
+    }
+    return keys.length > 0 ? keys : (spec.fallbackKinds ?? spec.kinds);
+  })();
+
+  const configFields = useMemo(
+    () => (activeMeta?.config_fields ?? []).map(normalizeField),
+    [activeMeta],
+  );
+  const rowFields = useMemo(
+    () => (activeMeta?.row_fields ?? []).map(normalizeField),
+    [activeMeta],
+  );
+  const hasDynamicFields = configFields.length > 0 || rowFields.length > 0;
+  const showLimits =
+    (activeMeta?.limits === true || spec.hasLimits) &&
+    (types == null || activeMeta?.limits !== false);
+  const showDiscover =
+    (activeMeta?.discoverable === true || spec.supportsDiscover) &&
+    types == null;
+
+  // The reset signature: the sheet-open event plus the row and spec. The
+  // dynamic field lists DERIVE from the selected kind, so depending on them
+  // would re-run the reset on every kind change and snap the select back
+  // to its first option; the signature only changes when the sheet opens
+  // for a different row (or none).
+  const resetSignature = row != null ? `row:${String(row.id ?? "")}` : "create";
+  const lastResetRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      lastResetRef.current = null;
+      return;
+    }
+    const signature = `${resetSignature}:${spec.basePath}`;
+    if (lastResetRef.current === signature) return;
+    lastResetRef.current = signature;
     setServerError(null);
+    setTestVerdict(null);
+    setTestError(null);
+    setDiscovered(null);
+    setDiscoverError(null);
+    setHfCheck(null);
+    setAdvancedOpen(false);
     if (row) {
       const config = (row.config ?? {}) as Record<string, unknown>;
+      const limits = (row.limits ?? null) as Record<string, unknown> | null;
+      const fields: Record<string, string | boolean> = {};
+      for (const [key, value] of Object.entries(config)) {
+        if (typeof value === "string" || typeof value === "boolean") {
+          fields[key] = value;
+        }
+      }
+      // Unmapped config keys (anything the typed fields do not cover) go
+      // into the advanced JSON pane, which auto-opens for them.
+      const known = new Set([...configFields, ...rowFields].map((f) => f.key));
+      const extra: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(config)) {
+        if (!known.has(key)) extra[key] = value;
+      }
+      const limitsJson: Record<string, unknown> = {};
+      if (limits != null) {
+        for (const [key, value] of Object.entries(limits)) {
+          if (key === "max_retries" && typeof value === "number") {
+            limitsJson.connection_attempts = value + 1;
+            continue;
+          }
+          limitsJson[key] = value;
+        }
+      }
+      const advanced =
+        Object.keys(extra).length > 0 || Object.keys(limitsJson).length > 0
+          ? JSON.stringify(
+              {
+                ...extra,
+                ...(Object.keys(limitsJson).length > 0
+                  ? { limits: limitsJson }
+                  : {}),
+              },
+              null,
+              2,
+            )
+          : "";
+      if (advanced !== "") setAdvancedOpen(true);
       form.reset({
         id: typeof row.id === "string" ? row.id : "",
         kind: String(row[spec.kindField] ?? ""),
-        url: typeof config.url === "string" ? config.url : "",
-        apiKey: typeof config.api_key === "string" ? config.api_key : "",
-        models: Array.isArray(row.models)
-          ? (row.models as Array<{ name?: string }>)
-              .map((m) => m.name ?? "")
-              .join(", ")
-          : "",
-        defaultModel:
-          typeof row.default_model === "string" ? row.default_model : "",
-        defaultVoice:
-          typeof row.default_voice === "string" ? row.default_voice : "",
-        maxConcurrency:
-          row.limits &&
-          typeof (row.limits as { max_concurrency?: unknown })
-            .max_concurrency === "number"
-            ? String(
-                (row.limits as { max_concurrency: number }).max_concurrency,
-              )
-            : "",
-        requestTimeout:
-          row.limits &&
-          (row.limits as { request_timeout_seconds?: unknown })
-            .request_timeout_seconds != null
-            ? String(
-                (row.limits as { request_timeout_seconds: number })
-                  .request_timeout_seconds,
-              )
-            : "",
-        configJson: JSON.stringify(config, null, 2),
+        fields,
+        configJson: advanced,
       });
     } else {
-      form.reset({ kind: spec.kinds[0] ?? "" });
+      form.reset({
+        kind: spec.kinds[0] ?? "",
+        fields: {},
+        configJson: "",
+      });
     }
-  }, [open, row, form, spec]);
+  }, [open, row, resetSignature, spec, form, configFields, rowFields]);
 
-  const selectedKind = form.watch("kind");
+  // When _types lands after the sheet opened, re-seed the dynamic fields
+  // so their defaults and descriptors are live (create mode only; an edit
+  // keeps what the row already holds).
+  useEffect(() => {
+    if (!open || row != null || types == null) return;
+    const meta = types[form.getValues("kind") ?? ""];
+    if (meta == null) return;
+    const fields: Record<string, string | boolean> = {};
+    for (const entry of [
+      ...(meta.config_fields ?? []),
+      ...(meta.row_fields ?? []),
+    ]) {
+      const field = normalizeField(entry);
+      if (field.type === "boolean") fields[field.key] = false;
+    }
+    form.setValue("fields", fields, { shouldValidate: false });
+  }, [types, open, row, form]);
+
+  const fieldValue = (key: string): string | boolean =>
+    form.watch("fields")?.[key] ?? "";
+
+  const setFieldValue = (key: string, value: string | boolean): void => {
+    const current = form.getValues("fields") ?? {};
+    form.setValue(
+      "fields",
+      { ...current, [key]: value },
+      { shouldValidate: false },
+    );
+  };
 
   // Test & discover: probe the draft connection for its model inventory.
   const discover = async () => {
@@ -144,6 +314,72 @@ export function ProviderForm({
     }
   };
 
+  // Test connection: probe the draft with the tab's own _test route.
+  const testConnection = async () => {
+    setTestError(null);
+    setTestVerdict(null);
+    setTestBusy(true);
+    try {
+      const values = form.getValues();
+      const resp = await apiPost<{ ok: boolean; error?: string }>(
+        `${spec.basePath}/_test`,
+        buildBody(spec, values),
+      );
+      setTestVerdict(
+        resp.ok
+          ? "Connection OK."
+          : `Connection failed: ${resp.error ?? "unknown error"}`,
+      );
+    } catch (err) {
+      setTestError(readRefusal(err).message);
+    } finally {
+      setTestBusy(false);
+    }
+  };
+
+  // HuggingFace model check: ask the Hub whether each named model exists
+  // and whether the token can pull it.
+  const checkHfModels = async () => {
+    setHfCheck(null);
+    setHfCheckBusy(true);
+    try {
+      const values = form.getValues();
+      const config = buildConfig(values);
+      const modelsField = [...configFields, ...rowFields].find(
+        (f) => f.type === "model_list",
+      );
+      const raw =
+        modelsField != null
+          ? String(values.fields?.[modelsField.key] ?? "")
+          : String(values.fields?.models ?? "");
+      const names = raw
+        .split(",")
+        .map((m) => m.trim())
+        .filter(Boolean);
+      if (names.length === 0) {
+        setHfCheck("Name at least one model first.");
+        return;
+      }
+      const token = String(config.token ?? config.api_key ?? "");
+      const resp = await apiPost<{
+        models: Array<{ name: string; ok: boolean; status: string }>;
+      }>("/huggingface/_check_models", {
+        models: names,
+        ...(token !== "" ? { token } : {}),
+      });
+      const bad = resp.models.filter((m) => !m.ok);
+      setHfCheck(
+        bad.length === 0
+          ? `All ${resp.models.length} model(s) check out.`
+          : bad.map((m) => `${m.name}: ${m.status}`).join("; "),
+      );
+    } catch (err) {
+      setHfCheck(readRefusal(err).message);
+    } finally {
+      setHfCheckBusy(false);
+    }
+  };
+
   const submit = form.handleSubmit(async (values) => {
     setServerError(null);
     setBusy(true);
@@ -156,6 +392,134 @@ export function ProviderForm({
       setBusy(false);
     }
   });
+
+  const renderField = (field: FieldDesc) => {
+    const value = fieldValue(field.key);
+    const label = field.label ?? field.key;
+    if (isSecretField(field)) {
+      return (
+        <FormField
+          key={field.key}
+          label={label}
+          required={field.required === true}
+          help={field.help}
+        >
+          <SecretRefInput
+            aria-label={label}
+            value={typeof value === "string" ? value : ""}
+            onChange={(v) => setFieldValue(field.key, v)}
+            placeholder={field.placeholder}
+          />
+        </FormField>
+      );
+    }
+    if (
+      field.type === "enum" &&
+      field.options != null &&
+      field.options.length > 0
+    ) {
+      return (
+        <FormField
+          key={field.key}
+          label={label}
+          required={field.required === true}
+          help={field.help}
+        >
+          <Select
+            options={field.options.map((o) => ({ value: o, label: o }))}
+            value={typeof value === "string" ? value : ""}
+            onValueChange={(v) => setFieldValue(field.key, v)}
+            aria-label={label}
+          />
+        </FormField>
+      );
+    }
+    if (field.type === "boolean") {
+      return (
+        <div key={field.key} className="flex items-center gap-2">
+          <Switch
+            checked={value === true}
+            onCheckedChange={(checked) => setFieldValue(field.key, checked)}
+            aria-label={label}
+          />
+          <span className="text-[13px] text-text">{label}</span>
+        </div>
+      );
+    }
+    if (field.type === "number" || field.type === "integer") {
+      return (
+        <FormField
+          key={field.key}
+          label={label}
+          required={field.required === true}
+          help={field.help}
+        >
+          <Input
+            type="number"
+            placeholder={field.placeholder}
+            value={typeof value === "string" ? value : ""}
+            onChange={(e) => setFieldValue(field.key, e.target.value)}
+            aria-label={label}
+          />
+        </FormField>
+      );
+    }
+    if (field.type === "model_list") {
+      return (
+        <FormField
+          key={field.key}
+          label={label}
+          required={field.required === true}
+          help={field.help}
+        >
+          <Input
+            placeholder="model-a, model-b"
+            value={typeof value === "string" ? value : ""}
+            onChange={(e) => setFieldValue(field.key, e.target.value)}
+            aria-label={label}
+          />
+          {selectedKind === "huggingface" ? (
+            <div className="mt-1.5 flex flex-col gap-1">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                busy={hfCheckBusy}
+                onClick={() => void checkHfModels()}
+              >
+                Check HuggingFace models
+              </Button>
+              {hfCheck != null ? (
+                <p className="text-[12px] text-text-muted">{hfCheck}</p>
+              ) : null}
+            </div>
+          ) : null}
+        </FormField>
+      );
+    }
+    // url / text / fallback.
+    return (
+      <FormField
+        key={field.key}
+        label={label}
+        required={field.required === true}
+        help={field.help}
+      >
+        <Input
+          type={field.type === "url" ? "url" : "text"}
+          placeholder={field.placeholder}
+          value={typeof value === "string" ? value : ""}
+          onChange={(e) => setFieldValue(field.key, e.target.value)}
+          aria-label={label}
+        />
+      </FormField>
+    );
+  };
+
+  const limitValue = (key: string): string =>
+    typeof (form.watch("fields")?.[key] ?? "") === "string"
+      ? String(form.watch("fields")?.[key] ?? "")
+      : "";
 
   return (
     <Sheet
@@ -205,7 +569,10 @@ export function ProviderForm({
             error={form.formState.errors.kind?.message}
           >
             <Select
-              options={spec.kinds.map((k) => ({ value: k, label: k }))}
+              options={availableKinds.map((k) => ({
+                value: k,
+                label: types?.[k]?.label ?? k,
+              }))}
               value={selectedKind}
               onValueChange={(v) =>
                 form.setValue("kind", v, { shouldValidate: true })
@@ -214,90 +581,228 @@ export function ProviderForm({
               aria-label="Provider backend"
             />
           </FormField>
-          {spec.hasModels ? (
-            <FormField label="Models" help="Comma-separated model names.">
-              <Input
-                placeholder="model-a, model-b"
-                {...form.register("models")}
-              />
-            </FormField>
-          ) : null}
-          {spec.hasSpeechDefaults ? (
-            <FormField label="Default model">
-              <Input {...form.register("defaultModel")} />
-            </FormField>
-          ) : null}
-          {spec.hasSpeechDefaults ? (
-            <FormField label="Default voice">
-              <Input {...form.register("defaultVoice")} />
-            </FormField>
-          ) : null}
         </FormSection>
         <FormSection
-          title="Connection"
+          title="Connection & Configuration"
           description="How the platform reaches this backend."
         >
-          <FormField
-            label="Base URL"
-            help="For backends that connect over HTTP."
-          >
-            <Input placeholder="http://..." {...form.register("url")} />
-          </FormField>
-          <FormField
-            label="API key"
-            help="May be a $&#123;secret:NAME&#125; reference."
-          >
-            <SecretRefInput
-              aria-label="API key"
-              value={form.watch("apiKey") ?? ""}
-              onChange={(v) =>
-                form.setValue("apiKey", v, { shouldValidate: true })
-              }
-            />
-          </FormField>
+          {hasDynamicFields ? (
+            <>
+              {configFields.map(renderField)}
+              {rowFields.map(renderField)}
+            </>
+          ) : (
+            <>
+              <FormField
+                label="Base URL"
+                help="For backends that connect over HTTP."
+              >
+                <Input
+                  placeholder="http://..."
+                  value={
+                    typeof fieldValue("url") === "string"
+                      ? String(fieldValue("url"))
+                      : ""
+                  }
+                  onChange={(e) => setFieldValue("url", e.target.value)}
+                  aria-label="Base URL"
+                />
+              </FormField>
+              <FormField
+                label="API key"
+                help="May be a $&#123;secret:NAME&#125; reference."
+              >
+                <SecretRefInput
+                  aria-label="API key"
+                  value={
+                    typeof fieldValue("api_key") === "string"
+                      ? String(fieldValue("api_key"))
+                      : ""
+                  }
+                  onChange={(v) => setFieldValue("api_key", v)}
+                />
+              </FormField>
+            </>
+          )}
         </FormSection>
-        {spec.hasLimits ? (
-          <FormSection title="Limits & Timeouts">
+        {showLimits ? (
+          <FormSection
+            title="Limits & Retry Policy"
+            description="Rate limits and retry policy for calls to this provider."
+            columns={2}
+          >
             <FormField label="Max concurrency">
-              <Input type="number" {...form.register("maxConcurrency")} />
+              <Input
+                type="number"
+                min={1}
+                placeholder="4"
+                value={limitValue("max_concurrency")}
+                onChange={(e) =>
+                  setFieldValue("max_concurrency", e.target.value)
+                }
+                aria-label="Max concurrency"
+              />
             </FormField>
-            <FormField label="Request timeout (s)">
-              <Input type="number" {...form.register("requestTimeout")} />
+            <FormField
+              label="Stream stall timeout (s)"
+              help="Per-event inactivity timeout while streaming."
+            >
+              <Input
+                type="number"
+                placeholder="300"
+                value={limitValue("request_timeout_seconds")}
+                onChange={(e) =>
+                  setFieldValue("request_timeout_seconds", e.target.value)
+                }
+                aria-label="Stream stall timeout"
+              />
+            </FormField>
+            <FormField
+              label="Connect timeout (s)"
+              help="Time to open the stream; blank means no limit."
+            >
+              <Input
+                type="number"
+                placeholder="No limit"
+                value={limitValue("connect_timeout_seconds")}
+                onChange={(e) =>
+                  setFieldValue("connect_timeout_seconds", e.target.value)
+                }
+                aria-label="Connect timeout"
+              />
+            </FormField>
+            <FormField
+              label="Total timeout (s)"
+              help="Wall-clock ceiling for one generation; blank means no limit."
+            >
+              <Input
+                type="number"
+                placeholder="No limit"
+                value={limitValue("total_timeout_seconds")}
+                onChange={(e) =>
+                  setFieldValue("total_timeout_seconds", e.target.value)
+                }
+                aria-label="Total timeout"
+              />
+            </FormField>
+            <FormField
+              label="Connection attempts"
+              help="Initial attempt plus retries; 4 means 3 retries."
+            >
+              <Input
+                type="number"
+                min={1}
+                placeholder="4"
+                value={limitValue("connection_attempts")}
+                onChange={(e) =>
+                  setFieldValue("connection_attempts", e.target.value)
+                }
+                aria-label="Connection attempts"
+              />
+            </FormField>
+            <FormField label="Retry backoff (s)">
+              <Input
+                type="number"
+                placeholder="1"
+                value={limitValue("retry_backoff_seconds")}
+                onChange={(e) =>
+                  setFieldValue("retry_backoff_seconds", e.target.value)
+                }
+                aria-label="Retry backoff"
+              />
+            </FormField>
+            <FormField label="Max backoff (s)">
+              <Input
+                type="number"
+                placeholder="16"
+                value={limitValue("retry_backoff_max_seconds")}
+                onChange={(e) =>
+                  setFieldValue("retry_backoff_max_seconds", e.target.value)
+                }
+                aria-label="Max backoff"
+              />
             </FormField>
           </FormSection>
         ) : null}
-        <FormSection
-          title="Advanced Options"
-          description="Backend-specific JSON merged over the fields above."
-        >
-          <FormField
-            label="Backend-specific options (JSON)"
-            error={form.formState.errors.configJson?.message}
+        <div className="rounded-lg border border-border-subtle bg-bg-1/50">
+          <button
+            type="button"
+            aria-expanded={advancedOpen}
+            onClick={() => setAdvancedOpen((v) => !v)}
+            className="flex w-full items-center justify-between px-4 py-3 text-[13px] font-semibold text-text"
           >
-            <Textarea
-              rows={6}
-              className="font-mono text-[13px]"
-              {...form.register("configJson")}
-            />
-          </FormField>
-          {spec.supportsDiscover ? (
+            Advanced options (JSON)
+            <span aria-hidden="true" className="text-text-muted">
+              {advancedOpen ? "Hide" : "Show"}
+            </span>
+          </button>
+          {advancedOpen ? (
+            <div className="border-t border-border-subtle p-4">
+              <FormField
+                label="Backend-specific options (JSON)"
+                help="Merged under the typed fields above; also carries the limits block when you edit an existing row."
+                error={form.formState.errors.configJson?.message}
+              >
+                <Textarea
+                  rows={6}
+                  className="font-mono text-[13px]"
+                  {...form.register("configJson")}
+                />
+              </FormField>
+            </div>
+          ) : null}
+        </div>
+        <div className="flex flex-col gap-2">
+          {spec.supportsTest === true ? (
+            <div>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                busy={testBusy}
+                onClick={() => void testConnection()}
+              >
+                Test connection
+              </Button>
+            </div>
+          ) : null}
+          {testError != null ? (
+            <p role="alert" className="text-[13px] text-danger">
+              {testError}
+            </p>
+          ) : null}
+          {testVerdict != null ? (
+            <p
+              role="status"
+              className={
+                testVerdict.startsWith("Connection OK")
+                  ? "text-[13px] text-success"
+                  : "text-[13px] text-danger"
+              }
+              data-testid="test-verdict"
+            >
+              {testVerdict}
+            </p>
+          ) : null}
+          {showDiscover ? (
             <div className="flex flex-col gap-2">
               <div>
                 <Button
+                  type="button"
                   variant="secondary"
                   size="sm"
                   busy={discoverBusy}
-                  onClick={discover}
+                  onClick={() => void discover()}
                 >
                   Test &amp; discover models
                 </Button>
               </div>
-              {discoverError ? (
+              {discoverError != null ? (
                 <p role="alert" className="text-[13px] text-danger">
                   {discoverError}
                 </p>
               ) : null}
-              {discovered ? (
+              {discovered != null ? (
                 <div
                   className="flex flex-wrap gap-1"
                   data-testid="discovered-models"
@@ -317,8 +822,8 @@ export function ProviderForm({
               ) : null}
             </div>
           ) : null}
-        </FormSection>
-        {serverError ? (
+        </div>
+        {serverError != null ? (
           <p role="alert" className="text-[13px] text-danger">
             {serverError}
           </p>
@@ -328,15 +833,26 @@ export function ProviderForm({
   );
 }
 
-// Build the config object: parsed JSON first, then the URL/API-key fields
-// overlay it.
+// Build the config object: parsed advanced JSON first, then the typed
+// field values overlay it (secrets and empty values never overwrite).
 function buildConfig(values: FormValues): Record<string, unknown> {
   let config: Record<string, unknown> = {};
   if (values.configJson?.trim()) {
-    config = JSON.parse(values.configJson) as Record<string, unknown>;
+    try {
+      const parsed = JSON.parse(values.configJson) as Record<string, unknown>;
+      const { limits: _limits, ...rest } = parsed;
+      config = rest;
+    } catch {
+      // A half-typed JSON blob is ignored here; the submit path reports it.
+    }
   }
-  if (values.url?.trim()) config.url = values.url.trim();
-  if (values.apiKey?.trim()) config.api_key = values.apiKey.trim();
+  for (const [key, value] of Object.entries(values.fields ?? {})) {
+    if (typeof value === "boolean") {
+      config[key] = value;
+    } else if (typeof value === "string" && value.trim() !== "") {
+      config[key] = value.trim();
+    }
+  }
   return config;
 }
 
@@ -351,26 +867,47 @@ function buildBody(
   if (values.id?.trim()) body.id = values.id.trim();
   body[spec.kindField] = values.kind;
 
-  if (spec.hasModels) {
-    body.models = (values.models ?? "")
-      .split(",")
-      .map((m) => m.trim())
-      .filter(Boolean)
-      .map((name) => ({ name }));
+  // The advanced JSON pane may carry a limits block verbatim; typed limit
+  // fields overlay it so the operator never has to hand-write JSON.
+  let limits: Record<string, unknown> = {};
+  if (values.configJson?.trim()) {
+    try {
+      const parsed = JSON.parse(values.configJson) as { limits?: unknown };
+      if (parsed.limits != null && typeof parsed.limits === "object") {
+        limits = { ...(parsed.limits as Record<string, unknown>) };
+      }
+    } catch {
+      // Ignored here: an invalid blob surfaces on submit.
+    }
   }
-  if (spec.hasSpeechDefaults) {
-    if (values.defaultModel?.trim())
-      body.default_model = values.defaultModel.trim();
-    if (values.defaultVoice?.trim())
-      body.default_voice = values.defaultVoice.trim();
+  const readNum = (key: string): number | null => {
+    const raw = values.fields?.[key];
+    if (typeof raw !== "string" || raw.trim() === "") return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;
+  };
+  const attempts = readNum("connection_attempts");
+  if (attempts != null) {
+    limits.max_retries = Math.max(0, Math.floor(attempts) - 1);
   }
-  if (spec.hasLimits) {
-    const limits: Record<string, unknown> = {};
-    if (values.maxConcurrency?.trim())
-      limits.max_concurrency = Number(values.maxConcurrency);
-    if (values.requestTimeout?.trim())
-      limits.request_timeout_seconds = Number(values.requestTimeout);
-    if (Object.keys(limits).length > 0) body.limits = limits;
+  for (const key of [
+    "max_concurrency",
+    "request_timeout_seconds",
+    "connect_timeout_seconds",
+    "total_timeout_seconds",
+    "retry_backoff_seconds",
+    "retry_backoff_max_seconds",
+  ]) {
+    const n = readNum(key);
+    if (n != null) limits[key] = n;
+  }
+  delete limits.connection_attempts;
+
+  if (spec.hasLimits || limits.max_concurrency != null) {
+    // max_concurrency is required on every model-family provider row:
+    // always emit a numeric value >= 1 so the create never 422s.
+    if (limits.max_concurrency == null) limits.max_concurrency = 4;
+    body.limits = limits;
   }
   return body;
 }

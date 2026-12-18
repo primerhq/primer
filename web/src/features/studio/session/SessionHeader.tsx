@@ -334,7 +334,7 @@ export function SessionHeader({
       {usage.label !== "" ? (
         <Tooltip content={`Context used: ${usage.pct}%`}>
           <span
-            className="tabular max-sm:hidden rounded-full bg-bg-2 px-2 py-0.5 font-mono text-xs text-text-secondary"
+            className="max-sm:hidden rounded-full border border-border-subtle bg-bg-2 px-2 py-0.5 font-mono text-[12px] tracking-[0.04em] tabular-nums text-text-secondary"
             data-testid="usage-pill"
           >
             {usage.label}
