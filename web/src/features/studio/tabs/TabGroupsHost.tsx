@@ -131,6 +131,10 @@ export function TabGroupsHost() {
   const openTab = useTabsStore((s) => s.openTab);
   const closeTab = useTabsStore((s) => s.closeTab);
   const setActiveTab = useTabsStore((s) => s.setActiveTab);
+  const focusedGroupId = useTabsStore((s) => s.focusedGroupId);
+  const focusGroup = useTabsStore((s) => s.focusGroup);
+  const splitRight = useTabsStore((s) => s.splitRight);
+  const closeSplit = useTabsStore((s) => s.closeSplit);
 
   // URL -> store: the pathname's document route opens (or activates) its tab
   // in the primary group. openTab is idempotent for an identity already
@@ -148,7 +152,11 @@ export function TabGroupsHost() {
       ref: route.ref,
       title: titleForDoc(route),
     };
-    openTab(tab, { promote: false });
+    // Every route open is a REAL tab: clicking a session, file, wiki, diff,
+    // audit, canvas or graph opens it alongside the existing tabs instead of
+    // replacing a preview. The store stays idempotent for an identity
+    // already open (activate, never duplicate), so no loop.
+    openTab(tab, { promote: true });
   }, [route, wid, openTab]);
 
   const primary = groups[0];
@@ -224,17 +232,26 @@ export function TabGroupsHost() {
     paneStyle?: React.CSSProperties,
   ): React.ReactNode => {
     const active = group.tabs.find((t) => t.id === group.activeTabId) ?? null;
+    const isSplit = groups.length > 1;
     return (
       <section
         key={key}
         aria-label={key === "primary" ? "Documents" : "Split documents"}
         className="flex min-h-0 min-w-0 flex-1 flex-col"
         style={paneStyle}
+        onPointerDown={() => {
+          if (isSplit) focusGroup(group.id);
+        }}
       >
         <TabBar
           group={group}
           onActivate={(tab) => activate(group, tab)}
           onClose={(tab) => close(group, tab)}
+          isSplit={isSplit}
+          isSecondary={key === "secondary"}
+          isFocused={isSplit && focusedGroupId === group.id}
+          onSplitRight={(tabId) => splitRight(group.id, tabId)}
+          onCloseSplit={closeSplit}
         />
         <div className="flex min-h-0 flex-1 flex-col">
           {active == null ? (
