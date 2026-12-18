@@ -11,7 +11,6 @@ RAW_PARK_HELPERS = {
     "tests/e2e/test_multi_cycle_resume_stability_journey.py": "_inject_approval_park",
     "tests/e2e/test_watcher_predicate_workers.py": "_inject_park",
     "tests/e2e/test_pause_while_parked_resume_cycle_journey.py": "_inject_running_ask_user_park",
-    "tests/ui_e2e/test_approvals_journey.py": "_inject_approval_park_async",
 }
 
 
