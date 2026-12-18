@@ -100,4 +100,37 @@ describe("EntityListPage", () => {
     await userEvent.click(screen.getByLabelText("Select all rows"));
     expect(screen.getByTestId("bulk-bar").textContent).toContain("2 selected");
   });
+
+  it("renders structured columns without renderRow", async () => {
+    renderList({
+      renderRow: undefined,
+      columns: [
+        {
+          key: "label",
+          header: "Label",
+          render: (row) => <span>{row.label}</span>,
+        },
+        {
+          key: "id",
+          header: "ID",
+          render: (row) => <span>{row.id}</span>,
+        },
+      ],
+    });
+    // The column header bar and each cell render; the list keeps its label.
+    expect(screen.getByText("Label")).toBeInTheDocument();
+    expect(screen.getByText("ID")).toBeInTheDocument();
+    expect(screen.getByText("Alpha")).toBeInTheDocument();
+    expect(screen.getByText("Beta")).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "things" })).toBeInTheDocument();
+  });
+
+  it("clears the search box with the clear button", async () => {
+    const onSearch = vi.fn();
+    renderList({ onSearch });
+    const search = screen.getByLabelText("Search things");
+    await userEvent.type(search, "abc");
+    await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(search).toHaveValue("");
+  });
 });

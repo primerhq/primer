@@ -13,11 +13,14 @@ export interface SheetProps {
   /** Drawer width on desktop (px). Ignored on mobile. */
   width?: number;
   children?: ReactNode;
+  /** Optional sticky action bar at the bottom (Cancel / Save and the like). */
+  footer?: ReactNode;
 }
 
 // Radix Dialog, responsive: a slide-over drawer on >= 640px, a true bottom
 // sheet below it (rounded top, 85dvh cap, drag handle, scrim, Close,
-// Escape, focus trap -- Radix provides the last three).
+// Escape, focus trap -- Radix provides the last three). Three zones: a
+// sticky header, a scrollable body, and an optional sticky footer.
 export function Sheet({
   open,
   onOpenChange,
@@ -26,6 +29,7 @@ export function Sheet({
   side = "right",
   width = 560,
   children,
+  footer,
 }: SheetProps) {
   const desktopPosition =
     side === "right"
@@ -40,11 +44,12 @@ export function Sheet({
         />
         <DialogPrimitive.Content
           className={cn(
-            // Mobile: bottom sheet.
-            "fixed inset-x-0 bottom-0 max-h-[85dvh] overflow-y-auto rounded-t-xl",
-            "border border-border-subtle bg-bg-elev p-5 shadow-[var(--shadow-elev)]",
+            // Mobile: bottom sheet, a flex column so header and footer stay
+            // put while only the body scrolls.
+            "fixed inset-x-0 bottom-0 flex max-h-[85dvh] flex-col overflow-hidden rounded-t-xl",
+            "border border-border-subtle bg-bg-elev shadow-[var(--shadow-elev)]",
             // Desktop: side drawer, width capped cleanly on small laptops.
-            "sm:inset-x-auto sm:bottom-0 sm:top-0 sm:max-h-none sm:max-w-[92vw] sm:overflow-y-auto sm:rounded-none sm:border-y-0 sm:w-[var(--sheet-w)]",
+            "sm:inset-x-auto sm:bottom-0 sm:top-0 sm:max-h-none sm:max-w-[92vw] sm:rounded-none sm:border-y-0 sm:w-[var(--sheet-w)]",
             side === "left" ? "primer-sheet-left" : "primer-sheet-right",
             desktopPosition,
           )}
@@ -55,25 +60,34 @@ export function Sheet({
             } as React.CSSProperties
           }
         >
-          <div
-            aria-hidden="true"
-            className="mx-auto mb-3 h-1 w-10 rounded-full bg-border-control sm:hidden"
-          />
-          <DialogPrimitive.Title className="text-[15px] font-semibold text-text">
-            {title}
-          </DialogPrimitive.Title>
-          {description ? (
-            <DialogPrimitive.Description className="mt-1 text-[13px] text-text-secondary">
-              {description}
-            </DialogPrimitive.Description>
+          <div className="relative shrink-0 border-b border-border-subtle px-6 py-4 pr-12">
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-3 h-1 w-10 rounded-full bg-border-control sm:hidden"
+            />
+            <DialogPrimitive.Title className="text-[15px] font-semibold text-text">
+              {title}
+            </DialogPrimitive.Title>
+            {description ? (
+              <DialogPrimitive.Description className="mt-1 text-[13px] text-text-secondary">
+                {description}
+              </DialogPrimitive.Description>
+            ) : null}
+            <DialogPrimitive.Close
+              aria-label="Close"
+              className="absolute right-3 top-3 flex h-[44px] w-[44px] items-center justify-center rounded-md text-text-muted hover:bg-bg-hover hover:text-text"
+            >
+              <X aria-hidden="true" size={16} />
+            </DialogPrimitive.Close>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+            {children}
+          </div>
+          {footer != null ? (
+            <div className="shrink-0 border-t border-border-subtle bg-bg-1/90 px-6 py-3.5">
+              {footer}
+            </div>
           ) : null}
-          <div className="mt-3">{children}</div>
-          <DialogPrimitive.Close
-            aria-label="Close"
-            className="absolute right-2 top-2 flex h-[44px] w-[44px] items-center justify-center rounded-md text-text-muted hover:bg-bg-hover hover:text-text"
-          >
-            <X aria-hidden="true" size={16} />
-          </DialogPrimitive.Close>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

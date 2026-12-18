@@ -13,6 +13,8 @@ import {
 } from "@/components/ui";
 import { apiPost, readRefusal } from "@/api/client";
 import { CapabilityBanner } from "../shared/CapabilityBanner";
+import { FormSection } from "../shared/FormSection";
+import { SecretRefInput } from "../shared/SecretRefInput";
 
 // Per-tab descriptor the form needs to build a valid create/update body.
 export interface ProviderFormSpec {
@@ -161,126 +163,7 @@ export function ProviderForm({
       onOpenChange={onOpenChange}
       title={row ? "Edit provider" : "Register provider"}
       width={640}
-    >
-      <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
-        {spec.hasLimits || spec.kindField === "provider" ? (
-          <CapabilityBanner providerType={selectedKind} />
-        ) : null}
-        <FormField
-          label="ID"
-          help="Optional. The server assigns one when left blank."
-        >
-          <Input placeholder="auto" {...form.register("id")} />
-        </FormField>
-        <FormField
-          label="Provider backend"
-          required
-          error={form.formState.errors.kind?.message}
-        >
-          <Select
-            options={spec.kinds.map((k) => ({ value: k, label: k }))}
-            value={selectedKind}
-            onValueChange={(v) =>
-              form.setValue("kind", v, { shouldValidate: true })
-            }
-            placeholder="Select a backend"
-            aria-label="Provider backend"
-          />
-        </FormField>
-        <FormField label="Base URL" help="For backends that connect over HTTP.">
-          <Input placeholder="http://..." {...form.register("url")} />
-        </FormField>
-        <FormField
-          label="API key"
-          help="May be a $&#123;secret:NAME&#125; reference."
-        >
-          <Input
-            type="password"
-            autoComplete="off"
-            {...form.register("apiKey")}
-          />
-        </FormField>
-        {spec.hasModels ? (
-          <FormField label="Models" help="Comma-separated model names.">
-            <Input
-              placeholder="model-a, model-b"
-              {...form.register("models")}
-            />
-          </FormField>
-        ) : null}
-        {spec.hasSpeechDefaults ? (
-          <FormField label="Default model">
-            <Input {...form.register("defaultModel")} />
-          </FormField>
-        ) : null}
-        {spec.hasSpeechDefaults ? (
-          <FormField label="Default voice">
-            <Input {...form.register("defaultVoice")} />
-          </FormField>
-        ) : null}
-        {spec.hasLimits ? (
-          <div className="grid grid-cols-2 gap-3">
-            <FormField label="Max concurrency">
-              <Input type="number" {...form.register("maxConcurrency")} />
-            </FormField>
-            <FormField label="Request timeout (s)">
-              <Input type="number" {...form.register("requestTimeout")} />
-            </FormField>
-          </div>
-        ) : null}
-        <FormField
-          label="Backend-specific options (JSON)"
-          help="Merged over the fields above. Use this for options unique to this backend."
-          error={form.formState.errors.configJson?.message}
-        >
-          <Textarea
-            rows={6}
-            className="font-mono text-[13px]"
-            {...form.register("configJson")}
-          />
-        </FormField>
-        {spec.supportsDiscover ? (
-          <div className="flex flex-col gap-2">
-            <div>
-              <Button
-                variant="secondary"
-                size="sm"
-                busy={discoverBusy}
-                onClick={discover}
-              >
-                Test &amp; discover models
-              </Button>
-            </div>
-            {discoverError ? (
-              <p role="alert" className="text-[13px] text-danger">
-                {discoverError}
-              </p>
-            ) : null}
-            {discovered ? (
-              <div
-                className="flex flex-wrap gap-1"
-                data-testid="discovered-models"
-              >
-                {discovered.length === 0 ? (
-                  <span className="text-[13px] text-text-muted">
-                    No models found.
-                  </span>
-                ) : (
-                  discovered.map((name) => (
-                    <Badge key={name} tone="info">
-                      {name}
-                    </Badge>
-                  ))
-                )}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-        {serverError ? (
-          <p role="alert" className="text-[13px] text-danger">
-            {serverError}
-          </p>
-        ) : null}
+      footer={
         <div className="flex justify-end gap-2">
           <Button
             variant="ghost"
@@ -289,10 +172,157 @@ export function ProviderForm({
           >
             Cancel
           </Button>
-          <Button type="submit" variant="primary" busy={busy}>
+          <Button
+            type="submit"
+            form="provider-form"
+            variant="primary"
+            busy={busy}
+          >
             {row ? "Save changes" : "Register"}
           </Button>
         </div>
+      }
+    >
+      <form
+        id="provider-form"
+        onSubmit={submit}
+        className="flex flex-col gap-4"
+        noValidate
+      >
+        {spec.hasLimits || spec.kindField === "provider" ? (
+          <CapabilityBanner providerType={selectedKind} />
+        ) : null}
+        <FormSection title="Identity & Backend">
+          <FormField
+            label="ID"
+            help="Optional. The server assigns one when left blank."
+          >
+            <Input placeholder="auto" {...form.register("id")} />
+          </FormField>
+          <FormField
+            label="Provider backend"
+            required
+            error={form.formState.errors.kind?.message}
+          >
+            <Select
+              options={spec.kinds.map((k) => ({ value: k, label: k }))}
+              value={selectedKind}
+              onValueChange={(v) =>
+                form.setValue("kind", v, { shouldValidate: true })
+              }
+              placeholder="Select a backend"
+              aria-label="Provider backend"
+            />
+          </FormField>
+          {spec.hasModels ? (
+            <FormField label="Models" help="Comma-separated model names.">
+              <Input
+                placeholder="model-a, model-b"
+                {...form.register("models")}
+              />
+            </FormField>
+          ) : null}
+          {spec.hasSpeechDefaults ? (
+            <FormField label="Default model">
+              <Input {...form.register("defaultModel")} />
+            </FormField>
+          ) : null}
+          {spec.hasSpeechDefaults ? (
+            <FormField label="Default voice">
+              <Input {...form.register("defaultVoice")} />
+            </FormField>
+          ) : null}
+        </FormSection>
+        <FormSection
+          title="Connection"
+          description="How the platform reaches this backend."
+        >
+          <FormField
+            label="Base URL"
+            help="For backends that connect over HTTP."
+          >
+            <Input placeholder="http://..." {...form.register("url")} />
+          </FormField>
+          <FormField
+            label="API key"
+            help="May be a $&#123;secret:NAME&#125; reference."
+          >
+            <SecretRefInput
+              aria-label="API key"
+              value={form.watch("apiKey") ?? ""}
+              onChange={(v) =>
+                form.setValue("apiKey", v, { shouldValidate: true })
+              }
+            />
+          </FormField>
+        </FormSection>
+        {spec.hasLimits ? (
+          <FormSection title="Limits & Timeouts">
+            <FormField label="Max concurrency">
+              <Input type="number" {...form.register("maxConcurrency")} />
+            </FormField>
+            <FormField label="Request timeout (s)">
+              <Input type="number" {...form.register("requestTimeout")} />
+            </FormField>
+          </FormSection>
+        ) : null}
+        <FormSection
+          title="Advanced Options"
+          description="Backend-specific JSON merged over the fields above."
+        >
+          <FormField
+            label="Backend-specific options (JSON)"
+            error={form.formState.errors.configJson?.message}
+          >
+            <Textarea
+              rows={6}
+              className="font-mono text-[13px]"
+              {...form.register("configJson")}
+            />
+          </FormField>
+          {spec.supportsDiscover ? (
+            <div className="flex flex-col gap-2">
+              <div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  busy={discoverBusy}
+                  onClick={discover}
+                >
+                  Test &amp; discover models
+                </Button>
+              </div>
+              {discoverError ? (
+                <p role="alert" className="text-[13px] text-danger">
+                  {discoverError}
+                </p>
+              ) : null}
+              {discovered ? (
+                <div
+                  className="flex flex-wrap gap-1"
+                  data-testid="discovered-models"
+                >
+                  {discovered.length === 0 ? (
+                    <span className="text-[13px] text-text-muted">
+                      No models found.
+                    </span>
+                  ) : (
+                    discovered.map((name) => (
+                      <Badge key={name} tone="info">
+                        {name}
+                      </Badge>
+                    ))
+                  )}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </FormSection>
+        {serverError ? (
+          <p role="alert" className="text-[13px] text-danger">
+            {serverError}
+          </p>
+        ) : null}
       </form>
     </Sheet>
   );

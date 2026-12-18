@@ -1076,6 +1076,84 @@ async def _log_identity(workspace, slot: str, *siblings: str) -> tuple[list[Segm
     return [SegmentInfo(n, name, entries[name].size_bytes) for n, name in found], tuple((f, entries[f].size_bytes, entries[f].modified_at) for f in files)
 
 
+async def _load_session_timeline_sources(workspace, sess: WorkspaceSession, session_id: str):
+    """The parsed turn windows and turn-log envelopes of ``session_id``'s log, kept per log identity.
+
+    The parsed sources are cached under the usage totals' key (every segment of the message log, the turn log,
+    ``last_seq`` and ``turn_no``), so the next turn of the same session reads and parses nothing. A workspace that cannot stat a file is
+    never cached: the full read and parse, uncached.
+    """
+    slot = f"{getattr(workspace, 'state_path', '.state')}/sessions/{session_id}"
+
+    async def _lines(rel: str, log: SessionLog | None = None) -> list[str]:
+        raw = await _read_log_bytes(
+            workspace, rel, workspace_id=sess.workspace_id, session_id=session_id, log=log,
+        )
+        return raw.decode("utf-8", errors="replace").splitlines()
+
+    key = None
+    try:
+        _, identity = await _log_identity(workspace, slot, "turns.jsonl")
+        key = (sess.workspace_id, session_id, sess.last_seq, sess.turn_no, identity)
+    except Exception:  # noqa: BLE001 - no identity, no cache (a missing turns.jsonl lands here too: read below, uncached)
+        key = None
+    sources = TIMELINE_CACHE.get(key) if key is not None else None
+    if sources is None:
+        sources = parse_sources(await _lines(slot, session_log_for(workspace, session_id)), await _lines(f"{slot}/turns.jsonl"))
+        if key is not None:
+            TIMELINE_CACHE.put(key, sources)
+    return sources
+
+
+def _num(value: Any) -> float | int:
+    """``value`` when it is a real number, else 0 (a missing token count or wait is not a failure)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0
+    return value
+
+
+def _summarize_timeline(timeline: dict[str, Any]) -> dict[str, Any]:
+    """The headline counts of one turn's timeline tree: model and tool call counts, error count, token totals and the summed wait."""
+    llm_calls = 0
+    tool_calls = 0
+    error_count = 0
+    input_tokens = 0
+    output_tokens = 0
+
+    def walk(nodes: list[dict[str, Any]]) -> None:
+        nonlocal llm_calls, tool_calls, error_count, input_tokens, output_tokens
+        for node in nodes:
+            kind = node.get("kind")
+            if kind == "llm_call":
+                llm_calls += 1
+                input_tokens += _num(node.get("input_tokens"))
+                output_tokens += _num(node.get("output_tokens"))
+            elif kind == "tool_call":
+                tool_calls += 1
+                if node.get("status") == "error":
+                    error_count += 1
+            elif kind == "error":
+                error_count += 1
+            walk(node.get("children") or [])
+
+    walk(timeline.get("children") or [])
+    wait_ms = sum(_num(wait.get("ms")) for wait in timeline.get("waits") or [])
+    return {
+        "turn_no": timeline["turn_no"],
+        "terminal_seq": timeline.get("terminal_seq"),
+        "status": timeline.get("status"),
+        "started_at": timeline.get("started_at"),
+        "ended_at": timeline.get("ended_at"),
+        "duration_ms": timeline.get("duration_ms"),
+        "llm_calls": llm_calls,
+        "tool_calls": tool_calls,
+        "error_count": error_count,
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "wait_ms": wait_ms,
+    }
+
+
 async def _session_usage_totals(
     session: WorkspaceSession, workspace_registry,
 ) -> dict[str, int] | None:
@@ -1681,6 +1759,47 @@ async def get_session_messages(
 
 
 @top_session_router.get(
+    "/sessions/{session_id}/turns",
+    summary="List turn execution summaries for a session",
+    responses=common_responses(404, 500, 503),
+    # A console-facing summary list, not an agent tool: it stays out of the
+    # OpenAPI surface (and the generated route toolsets + frozen M0 manifest)
+    # the same way GET /v1/events/stream does.
+    include_in_schema=False,
+)
+async def list_session_turns(
+    request: Request,
+    session_id: str = Path(..., description="Session id"),
+    sessions=Depends(get_session_storage),
+    storage_provider=Depends(get_storage_provider),
+    workspace_registry=Depends(get_workspace_registry),
+) -> dict:
+    """One summary per turn window: status, timing, model and tool call counts, token totals and waits.
+
+    Pure derivation over the same parsed sources as ``get_session_turn_timeline``: a client can size the turn
+    list before fetching a single timeline. Access (P2 Task 3): the session inherits its workspace's access; a
+    stranger answers the session's missing-row text.
+    """
+    sess = await require_session(storage_provider, person_from_request(request), session_id, AccessLevel.READ)
+    workspace = await workspace_registry.get_workspace(sess.workspace_id)
+    if workspace is None:
+        raise NotFoundError(
+            f"Workspace {sess.workspace_id!r} for session {session_id!r} "
+            "is unavailable"
+        )
+    sources = await _load_session_timeline_sources(workspace, sess, session_id)
+    windows = sources[0]
+    turns = [
+        _summarize_timeline(timeline)
+        for timeline in (
+            build_turn_timeline_from(sources, i) for i in range(len(windows))
+        )
+        if timeline is not None
+    ]
+    return {"session_id": session_id, "total_turns": len(windows), "turns": turns}
+
+
+@top_session_router.get(
     "/sessions/{session_id}/turns/{turn_no}/timeline",
     summary="Derive one turn's execution timeline",
     responses=common_responses(404, 500, 503),
@@ -1718,33 +1837,13 @@ async def get_session_turn_timeline(
             f"Workspace {sess.workspace_id!r} for session {session_id!r} "
             "is unavailable"
         )
-    slot = f"{getattr(workspace, 'state_path', '.state')}/sessions/{session_id}"
-
-    async def _lines(rel: str, log: SessionLog | None = None) -> list[str]:
-        raw = await _read_log_bytes(
-            workspace, rel, workspace_id=sess.workspace_id, session_id=session_id, log=log,
-        )
-        return raw.decode("utf-8", errors="replace").splitlines()
-
-    # The parsed windows and envelopes are kept per log identity (the key of the usage totals: every segment of the message log, and the turn
-    # log), so the next turn of the same session reads and parses nothing. A workspace that cannot stat a file is never cached.
-    key = None
-    try:
-        _, identity = await _log_identity(workspace, slot, "turns.jsonl")
-        key = (sess.workspace_id, session_id, sess.last_seq, sess.turn_no, identity)
-    except Exception:  # noqa: BLE001 - no identity, no cache (a missing turns.jsonl lands here too: read below, uncached)
-        key = None
-    sources = TIMELINE_CACHE.get(key) if key is not None else None
-    if sources is None:
-        sources = parse_sources(await _lines(slot, session_log_for(workspace, session_id)), await _lines(f"{slot}/turns.jsonl"))
-        if key is not None:
-            TIMELINE_CACHE.put(key, sources)
+    sources = await _load_session_timeline_sources(workspace, sess, session_id)
     timeline = build_turn_timeline_from(sources, turn_no)
     if timeline is None:
         raise NotFoundError(
             f"Session {session_id!r} has no turn {turn_no}"
         )
-    return {"session_id": session_id, **timeline}
+    return {"session_id": session_id, "total_turns": len(sources[0]), **timeline}
 
 
 __all__ = [
@@ -1755,6 +1854,7 @@ __all__ = [
     "find_sessions",
     "get_session_by_id",
     "get_session_turn_timeline",
+    "list_session_turns",
     "list_sessions",
     "nested_session_router",
     "pause_session",

@@ -68,6 +68,10 @@ export function SessionView({
   const { isAdmin, auth } = useAuth();
 
   const [traceOpen, setTraceOpen] = useState(false);
+  // The turn the trace drawer is pinned to: null lets the drawer pick the
+  // latest active turn on its own. An assistant row's trace icon pins one
+  // turn; the header (and composer) toggle always lets the drawer choose.
+  const [traceTurnNo, setTraceTurnNo] = useState<number | null>(null);
   const [hasOlder, setHasOlder] = useState(false);
 
   // The session row. A 404 is the authoritative "this session no longer
@@ -105,6 +109,12 @@ export function SessionView({
 
   const session = sessionQuery.data ?? null;
   const ended = session?.status === "ended";
+  const sessionRunning =
+    session != null &&
+    (session.turn_status === "running" ||
+      session.turn_status === "claimable" ||
+      session.turn_status === "arming" ||
+      session.status === "running");
 
   // Mirror the row's live-turn fields into the session store so the
   // activity indicator (ActiveStreamingTurn) can read them: the row is the
@@ -247,8 +257,6 @@ export function SessionView({
     );
   }
 
-  const turnNo = Math.max(0, (session.turn_no ?? 1) - 1);
-
   return (
     <SessionContext.Provider value={{ wid, sid }}>
       <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
@@ -258,7 +266,10 @@ export function SessionView({
           sid={sid}
           canWrite={canWrite}
           traceOpen={traceOpen}
-          onTraceToggle={() => setTraceOpen((v) => !v)}
+          onTraceToggle={() => {
+            setTraceTurnNo(null);
+            setTraceOpen((v) => !v);
+          }}
         />
 
         {ended ? <EndedBanner session={session} /> : null}
@@ -269,7 +280,10 @@ export function SessionView({
           hasOlder={hasOlder}
           onLoadEarlier={() => void onLoadEarlier()}
           onGateResolved={onGateResolved}
-          onOpenTrace={() => setTraceOpen(true)}
+          onOpenTrace={(turnNo) => {
+            setTraceTurnNo(turnNo ?? null);
+            setTraceOpen(true);
+          }}
         />
 
         <WaitControls sid={sid} session={session} canDecide={canWrite} />
@@ -278,23 +292,22 @@ export function SessionView({
           wid={wid}
           sid={sid}
           readOnly={!canWrite}
-          running={
-            session.turn_status === "running" ||
-            session.turn_status === "claimable" ||
-            session.turn_status === "arming" ||
-            session.status === "running"
-          }
+          running={sessionRunning}
           onNewSession={() =>
             useDialogStore.getState().setSessionDialogOpen(true)
           }
-          onToggleTrace={() => setTraceOpen((v) => !v)}
+          onToggleTrace={() => {
+            setTraceTurnNo(null);
+            setTraceOpen((v) => !v);
+          }}
         />
 
         <TraceDrawer
           open={traceOpen}
           onClose={() => setTraceOpen(false)}
           sid={sid}
-          turnNo={turnNo}
+          initialTurnNo={traceTurnNo}
+          sessionRunning={sessionRunning}
         />
       </div>
     </SessionContext.Provider>

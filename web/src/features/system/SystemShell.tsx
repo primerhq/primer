@@ -6,6 +6,18 @@ import {
   NavLink,
   useLocation,
 } from "react-router-dom";
+import {
+  Activity,
+  Boxes,
+  Gauge,
+  HeartPulse,
+  KeyRound,
+  Plug,
+  ShieldCheck,
+  User,
+  Users,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { Skeleton } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/features/auth/useAuth";
@@ -47,30 +59,34 @@ const ProfilePage = lazy(() =>
 // away from anything here.
 const CLUSTERS: Array<{
   title: string;
-  items: Array<{ slug: string; label: string }>;
+  items: Array<{ slug: string; label: string; icon: LucideIcon }>;
 }> = [
   {
     title: "Operations",
     items: [
-      { slug: "dashboard", label: "Dashboard" },
-      { slug: "activity", label: "Activity" },
-      { slug: "selfrepair", label: "Self-repair" },
+      { slug: "dashboard", label: "Dashboard", icon: Gauge },
+      { slug: "activity", label: "Activity", icon: Activity },
+      { slug: "selfrepair", label: "Self-repair", icon: HeartPulse },
     ],
   },
   {
     title: "Access",
     items: [
-      { slug: "users", label: "Users" },
-      { slug: "api-keys", label: "API keys" },
-      { slug: "sso", label: "SSO" },
+      { slug: "users", label: "Users", icon: Users },
+      { slug: "api-keys", label: "API keys", icon: KeyRound },
+      { slug: "sso", label: "SSO", icon: ShieldCheck },
     ],
   },
   {
     title: "Services",
     items: [
-      { slug: "mcp", label: "MCP server" },
-      { slug: "internal-collections", label: "Internal collections" },
-      { slug: "profile", label: "Profile" },
+      { slug: "mcp", label: "MCP server", icon: Plug },
+      {
+        slug: "internal-collections",
+        label: "Internal collections",
+        icon: Boxes,
+      },
+      { slug: "profile", label: "Profile", icon: User },
     ],
   },
 ];
@@ -100,7 +116,7 @@ export function SystemShell() {
     : [
         {
           title: "Account",
-          items: [{ slug: "profile", label: "Profile" }],
+          items: [{ slug: "profile", label: "Profile", icon: User }],
         },
       ];
 
@@ -122,10 +138,21 @@ export function SystemShell() {
                   to={`/system/${item.slug}`}
                   aria-current={activeSlug === item.slug ? "page" : undefined}
                   className={cn(
-                    "block rounded-md px-2 py-1.5 text-[13px] text-text-secondary hover:bg-bg-hover hover:text-text",
+                    "relative flex items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-text-secondary transition-colors duration-150 hover:bg-bg-hover hover:text-text",
                     activeSlug === item.slug && "bg-accent-dim text-accent",
                   )}
                 >
+                  {activeSlug === item.slug ? (
+                    <span
+                      aria-hidden="true"
+                      className="absolute left-0 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-accent"
+                    />
+                  ) : null}
+                  <item.icon
+                    aria-hidden="true"
+                    size={15}
+                    className="shrink-0"
+                  />
                   {item.label}
                 </NavLink>
               ))}
@@ -137,10 +164,17 @@ export function SystemShell() {
               to="/system/profile"
               aria-current={activeSlug === "profile" ? "page" : undefined}
               className={cn(
-                "block rounded-md px-2 py-1.5 text-[13px] text-text-secondary hover:bg-bg-hover hover:text-text",
+                "relative flex items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-text-secondary transition-colors duration-150 hover:bg-bg-hover hover:text-text",
                 activeSlug === "profile" && "bg-accent-dim text-accent",
               )}
             >
+              {activeSlug === "profile" ? (
+                <span
+                  aria-hidden="true"
+                  className="absolute left-0 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-accent"
+                />
+              ) : null}
+              <User aria-hidden="true" size={15} className="shrink-0" />
               Profile
             </NavLink>
           </div>
@@ -154,28 +188,30 @@ export function SystemShell() {
           basePath="/system"
         />
         <div className="min-h-0 flex-1 overflow-y-auto p-6">
-          <Suspense fallback={<PageFallback />}>
-            <Routes>
-              <Route index element={<Navigate to={landing} replace />} />
-              <Route path="profile" element={<ProfilePage />} />
-              {isAdmin ? (
-                <>
-                  <Route path="dashboard" element={<DashboardPage />} />
-                  <Route path="activity" element={<ActivityPage />} />
-                  <Route path="selfrepair" element={<SelfRepairPage />} />
-                  <Route path="users" element={<UsersPage />} />
-                  <Route path="api-keys" element={<ApiKeysPage />} />
-                  <Route path="sso" element={<SsoPage />} />
-                  <Route path="mcp" element={<McpPage />} />
-                  <Route
-                    path="internal-collections"
-                    element={<InternalCollectionsPage />}
-                  />
-                </>
-              ) : null}
-              <Route path="*" element={<Navigate to={landing} replace />} />
-            </Routes>
-          </Suspense>
+          <div className="mx-auto flex min-h-0 w-full max-w-[1380px] flex-1 flex-col">
+            <Suspense fallback={<PageFallback />}>
+              <Routes>
+                <Route index element={<Navigate to={landing} replace />} />
+                <Route path="profile" element={<ProfilePage />} />
+                {isAdmin ? (
+                  <>
+                    <Route path="dashboard" element={<DashboardPage />} />
+                    <Route path="activity" element={<ActivityPage />} />
+                    <Route path="selfrepair" element={<SelfRepairPage />} />
+                    <Route path="users" element={<UsersPage />} />
+                    <Route path="api-keys" element={<ApiKeysPage />} />
+                    <Route path="sso" element={<SsoPage />} />
+                    <Route path="mcp" element={<McpPage />} />
+                    <Route
+                      path="internal-collections"
+                      element={<InternalCollectionsPage />}
+                    />
+                  </>
+                ) : null}
+                <Route path="*" element={<Navigate to={landing} replace />} />
+              </Routes>
+            </Suspense>
+          </div>
         </div>
       </main>
     </div>
