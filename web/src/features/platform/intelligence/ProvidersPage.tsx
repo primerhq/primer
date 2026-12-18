@@ -2,8 +2,8 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiPost, apiPut } from "@/api/client";
 import { Badge, TabPanel, Tabs, TabsList, Tab } from "@/components/ui";
-import { DropdownMenu, DropdownMenuItem } from "@/components/ui";
-import { MoreVertical } from "lucide-react";
+import { Button, DropdownMenu, DropdownMenuItem } from "@/components/ui";
+import { MoreVertical, Pencil } from "lucide-react";
 import {
   EntityListPage,
   useBulkDelete,
@@ -281,64 +281,105 @@ export function ProvidersPage() {
               setEditing(row);
               setFormOpen(true);
             }}
-            renderRow={(row) => {
-              const config = (row.config ?? {}) as Record<string, unknown>;
-              const url = typeof config.url === "string" ? config.url : null;
-              const models = Array.isArray(row.models) ? row.models : [];
-              return (
-                <div className="flex flex-col gap-0.5">
-                  <div className="flex items-center gap-2">
+            columns={[
+              {
+                key: "provider",
+                header: "Provider",
+                render: (row) => (
+                  <div className="flex flex-col gap-0.5">
                     <span className="text-[14px] font-medium text-text">
                       {String(row.id ?? "")}
                     </span>
-                    <Badge tone="neutral">
-                      {String(row[tab.spec.kindField] ?? "")}
-                    </Badge>
+                    {typeof row.description === "string" &&
+                    row.description !== "" ? (
+                      <span className="font-mono text-[12px] text-text-muted">
+                        {row.description}
+                      </span>
+                    ) : null}
                   </div>
-                  {url != null ? (
-                    <span className="font-mono text-[12px] text-text-muted">
-                      {url}
-                    </span>
-                  ) : null}
-                  {models.length > 0 ? (
-                    <span className="text-[12px] text-text-muted">
-                      <span className="tabular-nums">{models.length}</span>{" "}
-                      model{models.length === 1 ? "" : "s"}
-                    </span>
-                  ) : null}
-                </div>
-              );
-            }}
+                ),
+              },
+              {
+                key: "backend",
+                header: "Backend",
+                width: "120px",
+                render: (row) => (
+                  <Badge tone="neutral">
+                    {String(row[tab.spec.kindField] ?? "")}
+                  </Badge>
+                ),
+              },
+              {
+                key: "details",
+                header: "Endpoint / Details",
+                render: (row) => {
+                  const config = (row.config ?? {}) as Record<string, unknown>;
+                  const url =
+                    typeof config.url === "string" ? config.url : null;
+                  const models = Array.isArray(row.models) ? row.models : [];
+                  if (url != null) {
+                    return (
+                      <span className="font-mono text-[12px] text-text-muted">
+                        {url}
+                      </span>
+                    );
+                  }
+                  if (models.length > 0) {
+                    return (
+                      <span className="text-[12px] text-text-muted">
+                        <span className="tabular-nums">{models.length}</span>{" "}
+                        model{models.length === 1 ? "" : "s"}
+                      </span>
+                    );
+                  }
+                  return <span className="text-[12px] text-text-muted">-</span>;
+                },
+              },
+            ]}
             rowActions={(row) =>
               isBuiltin(row) ? (
                 <Badge tone="neutral">built in</Badge>
               ) : (
-                <DropdownMenu
-                  trigger={
-                    <button
-                      type="button"
-                      aria-label={`Actions for ${String(row.id ?? "")}`}
-                      className="flex items-center justify-center rounded-md p-1.5 text-text-muted hover:bg-bg-hover hover:text-text max-sm:min-h-[44px] max-sm:min-w-[44px]"
-                    >
-                      <MoreVertical aria-hidden="true" size={16} />
-                    </button>
-                  }
-                >
-                  <DropdownMenuItem
-                    onSelect={() => {
+                <div className="flex items-center gap-1">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`Edit ${String(row.id ?? "")}`}
+                    onClick={() => {
                       setEditing(row);
                       setFormOpen(true);
                     }}
                   >
+                    <Pencil aria-hidden="true" size={14} />
                     Edit
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    danger
-                    onSelect={() => requestDelete(String(row.id ?? ""))}
+                  </Button>
+                  <DropdownMenu
+                    trigger={
+                      <button
+                        type="button"
+                        aria-label={`Actions for ${String(row.id ?? "")}`}
+                        className="flex items-center justify-center rounded-md p-1.5 text-text-muted hover:bg-bg-hover hover:text-text max-sm:min-h-[44px] max-sm:min-w-[44px]"
+                      >
+                        <MoreVertical aria-hidden="true" size={16} />
+                      </button>
+                    }
                   >
-                    Delete
-                  </DropdownMenuItem>
-                </DropdownMenu>
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        setEditing(row);
+                        setFormOpen(true);
+                      }}
+                    >
+                      Edit
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      danger
+                      onSelect={() => requestDelete(String(row.id ?? ""))}
+                    >
+                      Delete
+                    </DropdownMenuItem>
+                  </DropdownMenu>
+                </div>
               )
             }
             isSelectable={(row) => !isBuiltin(row)}

@@ -78,26 +78,46 @@ function AgentList() {
           setOffset(0);
         }}
         onNew={() => navigate("/platform/agents/new")}
-        renderRow={(row) => (
-          <button
-            type="button"
-            className="flex w-full flex-col gap-0.5 text-left max-sm:min-h-[44px]"
-            onClick={() =>
-              navigate(
-                `/platform/agents/${encodeURIComponent(String(row.id ?? ""))}`,
-              )
-            }
-          >
-            <span className="text-[14px] font-medium text-text">
-              {row.description || row.id}
-            </span>
-            <span className="text-[13px] text-text-secondary">
-              {row.model?.profile_id
-                ? `model: ${row.model.profile_id}`
-                : "no model set"}
-            </span>
-          </button>
-        )}
+        onRowClick={(row) =>
+          navigate(
+            `/platform/agents/${encodeURIComponent(String(row.id ?? ""))}`,
+          )
+        }
+        columns={[
+          {
+            key: "agent",
+            header: "Agent",
+            render: (row) => (
+              <span className="text-[14px] font-medium text-text">
+                {row.description || row.id}
+              </span>
+            ),
+          },
+          {
+            key: "profile",
+            header: "Model Profile",
+            render: (row) =>
+              row.model?.profile_id ? (
+                <span className="text-[13px] text-text-secondary">
+                  {row.model.profile_id}
+                </span>
+              ) : (
+                <span className="text-[13px] text-text-muted">
+                  no model set
+                </span>
+              ),
+          },
+          {
+            key: "tools",
+            header: "Tools",
+            hideOnMobile: true,
+            render: (row) => (
+              <span className="tabular-nums text-[13px] text-text-secondary">
+                {row.tools?.length ?? 0}
+              </span>
+            ),
+          },
+        ]}
         onDeleteSelected={bulkDelete}
         offset={offset}
         limit={50}

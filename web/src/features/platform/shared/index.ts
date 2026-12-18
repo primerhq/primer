@@ -1,5 +1,10 @@
 export { EntityListPage, type EntityListPageProps } from "./EntityListPage";
 export { ConfirmDialog, type ConfirmDialogProps } from "./ConfirmDialog";
+export { FormSection, type FormSectionProps } from "./FormSection";
+export {
+  SecretRefInput,
+  type SecretRefInputProps,
+} from "./SecretRefInput";
 export {
   KeyValueEditor,
   type KeyValueEditorProps,

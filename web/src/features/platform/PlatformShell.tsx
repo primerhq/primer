@@ -1,6 +1,22 @@
 import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { NavLink } from "react-router-dom";
+import {
+  BookOpen,
+  Bot,
+  Boxes,
+  Globe,
+  Hammer,
+  KeyRound,
+  MessageSquare,
+  Plug,
+  ShieldCheck,
+  Sliders,
+  Workflow,
+  Wrench,
+  Zap,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { Skeleton } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { SectionSwitcher } from "@/features/shell/SectionSwitcher";
@@ -10,39 +26,39 @@ import { SectionSwitcher } from "@/features/shell/SectionSwitcher";
 // a skeleton, never a bare "Loading..." string.
 const GROUPS: Array<{
   title: string;
-  items: Array<{ slug: string; label: string }>;
+  items: Array<{ slug: string; label: string; icon: LucideIcon }>;
 }> = [
   {
     title: "Intelligence",
     items: [
-      { slug: "providers", label: "Providers" },
-      { slug: "profiles", label: "LLM Profiles" },
-      { slug: "agents", label: "Agents" },
-      { slug: "graphs", label: "Graphs" },
+      { slug: "providers", label: "Providers", icon: Plug },
+      { slug: "profiles", label: "LLM Profiles", icon: Sliders },
+      { slug: "agents", label: "Agents", icon: Bot },
+      { slug: "graphs", label: "Graphs", icon: Workflow },
     ],
   },
   {
     title: "Capabilities",
     items: [
-      { slug: "toolsets", label: "Toolsets" },
-      { slug: "tools", label: "Tools" },
-      { slug: "collections", label: "Collections" },
-      { slug: "templates", label: "Workspace Templates" },
+      { slug: "toolsets", label: "Toolsets", icon: Wrench },
+      { slug: "tools", label: "Tools", icon: Hammer },
+      { slug: "collections", label: "Collections", icon: Boxes },
+      { slug: "templates", label: "Workspace Templates", icon: BookOpen },
     ],
   },
   {
     title: "Connections",
     items: [
-      { slug: "channels", label: "Channels" },
-      { slug: "triggers", label: "Triggers" },
-      { slug: "web", label: "Web" },
+      { slug: "channels", label: "Channels", icon: MessageSquare },
+      { slug: "triggers", label: "Triggers", icon: Zap },
+      { slug: "web", label: "Web", icon: Globe },
     ],
   },
   {
     title: "Governance",
     items: [
-      { slug: "approvals", label: "Approvals" },
-      { slug: "secrets", label: "Secrets" },
+      { slug: "approvals", label: "Approvals", icon: ShieldCheck },
+      { slug: "secrets", label: "Secrets", icon: KeyRound },
     ],
   },
 ];
@@ -154,10 +170,17 @@ export function PlatformShell() {
                 to={`/platform/${item.slug}`}
                 aria-current={activeSlug === item.slug ? "page" : undefined}
                 className={cn(
-                  "block rounded-md px-2 py-1.5 text-[13px] text-text-secondary hover:bg-bg-hover hover:text-text",
+                  "relative flex items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-text-secondary transition-colors duration-150 hover:bg-bg-hover hover:text-text",
                   activeSlug === item.slug && "bg-accent-dim text-accent",
                 )}
               >
+                {activeSlug === item.slug ? (
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-0 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-accent"
+                  />
+                ) : null}
+                <item.icon aria-hidden="true" size={15} className="shrink-0" />
                 {item.label}
               </NavLink>
             ))}
@@ -172,38 +195,40 @@ export function PlatformShell() {
           basePath="/platform"
         />
         <div className="min-h-0 flex-1 overflow-y-auto p-6">
-          {redirectTarget ? (
-            <Navigate
-              to={`/platform/${redirectTarget}${remainder ? `/${remainder}` : ""}`}
-              replace
-            />
-          ) : (
-            <Suspense fallback={<PageFallback />}>
-              <Routes>
-                <Route
-                  index
-                  element={<Navigate to="/platform/providers" replace />}
-                />
-                <Route path="providers/*" element={<ProvidersPage />} />
-                <Route path="profiles/*" element={<ProfilesPage />} />
-                <Route path="agents/*" element={<AgentsPage />} />
-                <Route path="graphs/*" element={<GraphsPage />} />
-                <Route path="toolsets/*" element={<ToolsetsPage />} />
-                <Route path="tools/*" element={<ToolsPage />} />
-                <Route path="collections/*" element={<CollectionsPage />} />
-                <Route path="templates/*" element={<TemplatesPage />} />
-                <Route path="channels/*" element={<ChannelsPage />} />
-                <Route path="triggers/*" element={<TriggersPage />} />
-                <Route path="web" element={<WebSettingsPage />} />
-                <Route path="approvals" element={<ApprovalsPage />} />
-                <Route path="secrets" element={<SecretsPage />} />
-                <Route
-                  path="*"
-                  element={<Navigate to="/platform/providers" replace />}
-                />
-              </Routes>
-            </Suspense>
-          )}
+          <div className="mx-auto flex min-h-0 w-full max-w-[1380px] flex-1 flex-col">
+            {redirectTarget ? (
+              <Navigate
+                to={`/platform/${redirectTarget}${remainder ? `/${remainder}` : ""}`}
+                replace
+              />
+            ) : (
+              <Suspense fallback={<PageFallback />}>
+                <Routes>
+                  <Route
+                    index
+                    element={<Navigate to="/platform/providers" replace />}
+                  />
+                  <Route path="providers/*" element={<ProvidersPage />} />
+                  <Route path="profiles/*" element={<ProfilesPage />} />
+                  <Route path="agents/*" element={<AgentsPage />} />
+                  <Route path="graphs/*" element={<GraphsPage />} />
+                  <Route path="toolsets/*" element={<ToolsetsPage />} />
+                  <Route path="tools/*" element={<ToolsPage />} />
+                  <Route path="collections/*" element={<CollectionsPage />} />
+                  <Route path="templates/*" element={<TemplatesPage />} />
+                  <Route path="channels/*" element={<ChannelsPage />} />
+                  <Route path="triggers/*" element={<TriggersPage />} />
+                  <Route path="web" element={<WebSettingsPage />} />
+                  <Route path="approvals" element={<ApprovalsPage />} />
+                  <Route path="secrets" element={<SecretsPage />} />
+                  <Route
+                    path="*"
+                    element={<Navigate to="/platform/providers" replace />}
+                  />
+                </Routes>
+              </Suspense>
+            )}
+          </div>
         </div>
       </main>
     </div>

@@ -241,6 +241,11 @@ export function foldTranscriptItems(
   const out: TranscriptItem[] = [];
   // tool_call id -> index in `out`, so a tool_result can close it in place.
   const toolIndex = new Map<string, number>();
+  // The 0-based window ordinal the backend's TurnWindowScanner would file
+  // records under: every terminal that closes the session's turn opens the
+  // next window. Assistant prose is stamped with it so a turn's trace icon
+  // can address that turn.
+  let windowIndex = 0;
 
   for (const rec of records) {
     if (rec.legacy) {
@@ -306,7 +311,7 @@ export function foldTranscriptItems(
             seq: rec.seq,
             text,
             createdAt: rec.createdAt,
-            turnNo: null,
+            turnNo: windowIndex,
           });
         }
         break;
@@ -476,6 +481,7 @@ export function foldTranscriptItems(
         // trace-only or structural; the transcript does not show them.
         break;
     }
+    if (isSessionTurnClosing(rec)) windowIndex += 1;
   }
 
   return out;
