@@ -4,6 +4,7 @@ import { apiGet, apiPut, apiPost } from "@/api/client";
 import { Badge, Button, FormField, Select, Skeleton } from "@/components/ui";
 import { ConfirmDialog } from "@/features/platform/shared";
 import { notifyError, notifySuccess } from "@/lib/notify";
+import { formatFullDate, formatRelativeDate } from "@/lib/format-date";
 
 interface InstallationFacts {
   version?: string;
@@ -219,7 +220,10 @@ export function SelfRepairPage() {
                     </Badge>
                   </span>
                   <span className="tabular-nums text-[13px] text-text-muted">
-                    {patch.version} - {patch.created_at}
+                    {patch.version} -{" "}
+                    <span title={formatFullDate(patch.created_at)}>
+                      {formatRelativeDate(patch.created_at)}
+                    </span>
                   </span>
                 </div>
                 {patch.state === "live" ? (

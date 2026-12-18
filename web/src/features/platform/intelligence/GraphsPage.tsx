@@ -70,24 +70,55 @@ function GraphList() {
           setOffset(0);
         }}
         onNew={() => navigate("/platform/graphs/new")}
-        renderRow={(row) => (
-          <button
-            type="button"
-            className="flex w-full flex-col gap-0.5 text-left"
-            onClick={() =>
-              navigate(
-                `/platform/graphs/${encodeURIComponent(String(row.id ?? ""))}`,
-              )
-            }
-          >
-            <span className="text-[14px] font-medium text-text">
-              {row.description || row.id}
-            </span>
-            <span className="text-[13px] text-text-muted">
-              {row.nodes?.length ?? 0} nodes · {row.edges?.length ?? 0} edges
-            </span>
-          </button>
-        )}
+        columns={[
+          {
+            key: "graph",
+            header: "Graph",
+            render: (row) => (
+              <span className="flex flex-col gap-0.5">
+                <span className="text-[14px] font-medium text-text">
+                  {row.id}
+                </span>
+                {row.description ? (
+                  <span className="line-clamp-1 text-[13px] text-text-secondary">
+                    {row.description}
+                  </span>
+                ) : null}
+              </span>
+            ),
+          },
+          {
+            key: "topology",
+            header: "Topology",
+            render: (row) => (
+              <span className="tabular-nums text-[13px] text-text-secondary">
+                {row.nodes?.length ?? 0} nodes · {row.edges?.length ?? 0} edges
+              </span>
+            ),
+          },
+          {
+            key: "entry",
+            header: "Entry",
+            hideOnMobile: true,
+            render: (row) => {
+              const nodes = row.nodes ?? [];
+              const entry =
+                nodes.find((n) => n.kind === "begin")?.id ?? nodes[0]?.id;
+              return entry ? (
+                <span className="inline-block rounded-md border border-border-subtle bg-bg-2 px-2 py-0.5 font-mono text-[12px] text-text-secondary">
+                  {entry}
+                </span>
+              ) : (
+                <span className="text-[13px] text-text-muted">-</span>
+              );
+            },
+          },
+        ]}
+        onRowClick={(row) =>
+          navigate(
+            `/platform/graphs/${encodeURIComponent(String(row.id ?? ""))}`,
+          )
+        }
         onDeleteSelected={bulkDelete}
         offset={offset}
         limit={50}
@@ -409,9 +440,16 @@ function GraphDetail({ id }: { id: string }) {
           <ArrowLeft aria-hidden="true" size={15} />
           Graphs
         </Button>
-        <h1 className="text-[18px] font-semibold text-text">
-          {isNew ? "New graph" : existing.data?.description || id}
-        </h1>
+        <div className="flex min-w-0 flex-col">
+          <h1 className="text-[18px] font-semibold text-text">
+            {isNew ? "New graph" : id}
+          </h1>
+          {!isNew && existing.data?.description ? (
+            <span className="line-clamp-1 text-[13px] text-text-secondary">
+              {existing.data.description}
+            </span>
+          ) : null}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">

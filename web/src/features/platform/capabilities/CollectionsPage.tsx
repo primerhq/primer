@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   useInfiniteQuery,
   useQueries,
@@ -13,7 +13,6 @@ import {
   Dialog,
   FormField,
   Input,
-  Sheet,
   Skeleton,
   Tabs,
   TabsList,
@@ -21,7 +20,21 @@ import {
   TabPanel,
   Textarea,
 } from "@/components/ui";
-import { ArrowLeft, Plus, Trash2 } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  FileText,
+  Folder,
+  FolderOpen,
+  Pencil,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-react";
+import { cn } from "@/lib/cn";
 import { EntityListPage, useBulkDelete, useEntityPage } from "../shared";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { MarkdownRenderer } from "@/features/studio/session/MarkdownRenderer";
@@ -61,12 +74,13 @@ function CollectionList() {
   const items = page.data?.items ?? [];
   const bulkDelete = useBulkDelete("/collections");
 
-  // Document counts come from the search-status endpoint, one per visible row.
+  // Document counts and search state come from the search-status endpoint,
+  // one per visible row.
   const counts = useQueries({
     queries: items.map((collection) => ({
       queryKey: ["platform", "collection-count", String(collection.id ?? "")],
       queryFn: ({ signal }: { signal?: AbortSignal }) =>
-        apiGet<{ documents_total?: number }>(
+        apiGet<{ documents_total?: number; state?: string }>(
           `/collections/${encodeURIComponent(String(collection.id ?? ""))}/search`,
           { signal },
         ),
@@ -74,11 +88,11 @@ function CollectionList() {
     })),
   });
   const countById = new Map<string, number | undefined>();
+  const searchStateById = new Map<string, string | undefined>();
   items.forEach((collection, i) => {
-    countById.set(
-      String(collection.id ?? ""),
-      counts[i]?.data?.documents_total,
-    );
+    const id = String(collection.id ?? "");
+    countById.set(id, counts[i]?.data?.documents_total);
+    searchStateById.set(id, counts[i]?.data?.state);
   });
 
   return (
@@ -97,33 +111,58 @@ function CollectionList() {
         setOffset(0);
       }}
       onNew={() => navigate("/platform/collections/new")}
-      renderRow={(row) => (
-        <button
-          type="button"
-          className="flex w-full flex-col gap-0.5 text-left"
-          onClick={() =>
-            navigate(
-              `/platform/collections/${encodeURIComponent(String(row.id ?? ""))}`,
-            )
-          }
-        >
-          <span className="flex items-center gap-2">
-            <span className="text-[14px] font-medium text-text">
-              {row.description || row.id}
+      columns={[
+        {
+          key: "collection",
+          header: "Collection",
+          render: (row) => (
+            <span className="flex flex-col gap-0.5">
+              <span className="flex items-center gap-2">
+                <span className="text-[14px] font-medium text-text">
+                  {row.id}
+                </span>
+                {row.system ? <Badge tone="neutral">system</Badge> : null}
+                {row.search?.state && row.search.state !== "disabled" ? (
+                  <Badge tone="info">search</Badge>
+                ) : null}
+              </span>
+              {row.description ? (
+                <span className="line-clamp-1 text-[13px] text-text-secondary">
+                  {row.description}
+                </span>
+              ) : null}
             </span>
-            {row.system ? <Badge tone="neutral">system</Badge> : null}
-            {row.search?.state && row.search.state !== "disabled" ? (
-              <Badge tone="info">search</Badge>
-            ) : null}
-          </span>
-          <span className="text-[13px] text-text-muted">
-            <span className="tabular-nums">
-              {countById.get(String(row.id ?? "")) ?? "?"}
-            </span>{" "}
-            documents
-          </span>
-        </button>
-      )}
+          ),
+        },
+        {
+          key: "documents",
+          header: "Documents",
+          render: (row) => (
+            <span className="tabular-nums text-[13px] text-text-secondary">
+              {countById.get(String(row.id ?? "")) ?? "?"} documents
+            </span>
+          ),
+        },
+        {
+          key: "search",
+          header: "Search",
+          hideOnMobile: true,
+          render: (row) => {
+            const state =
+              searchStateById.get(String(row.id ?? "")) ?? row.search?.state;
+            return state && state !== "disabled" ? (
+              <Badge tone="success">enabled</Badge>
+            ) : (
+              <Badge tone="neutral">disabled</Badge>
+            );
+          },
+        },
+      ]}
+      onRowClick={(row) =>
+        navigate(
+          `/platform/collections/${encodeURIComponent(String(row.id ?? ""))}`,
+        )
+      }
       isSelectable={(row) => !row.system}
       onDeleteSelected={bulkDelete}
       offset={offset}
@@ -228,9 +267,16 @@ function CollectionDetail({ id }: { id: string }) {
           <ArrowLeft aria-hidden="true" size={15} />
           Collections
         </Button>
-        <h1 className="text-[18px] font-semibold text-text">
-          {isNew ? "New collection" : existing.data?.description || id}
-        </h1>
+        <div className="flex min-w-0 flex-col">
+          <h1 className="text-[18px] font-semibold text-text">
+            {isNew ? "New collection" : id}
+          </h1>
+          {!isNew && existing.data?.description ? (
+            <span className="line-clamp-1 text-[13px] text-text-secondary">
+              {existing.data.description}
+            </span>
+          ) : null}
+        </div>
         {isSystem ? <Badge tone="neutral">system</Badge> : null}
       </div>
 
@@ -299,6 +345,222 @@ function CollectionDetail({ id }: { id: string }) {
 
 // Keep the settings description in sync with the loaded row.
 
+// A node in the document tree: a folder (with children) or a file (with a
+// path and byte size).
+interface DocTreeNode {
+  key: string;
+  name: string;
+  kind: "folder" | "file";
+  path?: string;
+  size?: number;
+  children?: DocTreeNode[];
+}
+
+// Turn flat slash-separated document paths into a sorted folder/file tree:
+// folders first (alphabetically), then files (alphabetically), recursively.
+export function buildDocTree(docs: DocumentRow[]): DocTreeNode[] {
+  const root: DocTreeNode = { key: "", name: "", kind: "folder", children: [] };
+  for (const doc of docs) {
+    const path = doc.path;
+    if (!path) continue;
+    const segments = path.split("/").filter((s) => s.length > 0);
+    if (segments.length === 0) continue;
+    let node = root;
+    for (let i = 0; i < segments.length - 1; i++) {
+      const name = segments[i];
+      if (name == null) continue;
+      if (node.children == null) node.children = [];
+      const children = node.children;
+      let folder = children.find((c) => c.kind === "folder" && c.name === name);
+      if (folder == null) {
+        folder = {
+          key: `folder:${segments.slice(0, i + 1).join("/")}`,
+          name,
+          kind: "folder",
+          children: [],
+        };
+        children.push(folder);
+      }
+      node = folder;
+    }
+    const fileName = segments[segments.length - 1];
+    if (fileName == null) continue;
+    if (node.children == null) node.children = [];
+    node.children.push({
+      key: `file:${path}`,
+      name: fileName,
+      kind: "file",
+      path,
+      size: doc.size,
+    });
+  }
+  const sortTree = (node: DocTreeNode) => {
+    if (node.children == null) return;
+    node.children.sort((a, b) => {
+      if (a.kind !== b.kind) return a.kind === "folder" ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+    for (const child of node.children) sortTree(child);
+  };
+  sortTree(root);
+  return root.children ?? [];
+}
+
+// A human-readable byte size: "10 B", "1.2 KB", "3.4 MB".
+function formatBytes(size?: number): string {
+  if (size == null) return "";
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  if (size < 1024 * 1024 * 1024)
+    return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(size / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+}
+
+// Code files render as monospace text; everything else renders as Markdown.
+const CODE_EXTENSIONS = ["json", "yaml", "yml", "toml", "py", "ts", "js"];
+
+function isCodeFile(path: string): boolean {
+  const base = path.split("/").pop() ?? path;
+  const dot = base.lastIndexOf(".");
+  const ext = dot >= 0 ? base.slice(dot + 1).toLowerCase() : "";
+  return CODE_EXTENSIONS.includes(ext);
+}
+
+// One level of the explorer tree. Folders toggle open/closed; files select on
+// click and offer a delete button (when writable). Rendered recursively.
+function ExplorerTree({
+  nodes,
+  depth,
+  selectedPath,
+  filtering,
+  collapsed,
+  onToggleFolder,
+  onSelect,
+  onRequestDelete,
+  readOnly,
+}: {
+  nodes: DocTreeNode[];
+  depth: number;
+  selectedPath: string | null;
+  filtering: boolean;
+  collapsed: Set<string>;
+  onToggleFolder: (key: string) => void;
+  onSelect: (path: string) => void;
+  onRequestDelete: (path: string) => void;
+  readOnly: boolean;
+}) {
+  const indent = { paddingLeft: `${8 + depth * 16}px` };
+  return (
+    <ul className="flex flex-col">
+      {nodes.map((node) => {
+        if (node.kind === "folder") {
+          const open = filtering || !collapsed.has(node.key);
+          const fileCount = (node.children ?? []).filter(
+            (c) => c.kind === "file",
+          ).length;
+          return (
+            <li key={node.key}>
+              <button
+                type="button"
+                aria-expanded={open}
+                style={indent}
+                className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[13px] text-text hover:bg-bg-hover"
+                onClick={() => onToggleFolder(node.key)}
+              >
+                {open ? (
+                  <ChevronDown
+                    aria-hidden="true"
+                    size={14}
+                    className="shrink-0 text-text-muted"
+                  />
+                ) : (
+                  <ChevronRight
+                    aria-hidden="true"
+                    size={14}
+                    className="shrink-0 text-text-muted"
+                  />
+                )}
+                {open ? (
+                  <FolderOpen
+                    aria-hidden="true"
+                    size={14}
+                    className="shrink-0 text-text-muted"
+                  />
+                ) : (
+                  <Folder
+                    aria-hidden="true"
+                    size={14}
+                    className="shrink-0 text-text-muted"
+                  />
+                )}
+                <span className="truncate">{node.name}</span>
+                <span className="ml-auto shrink-0 rounded-full bg-bg-2 px-1.5 text-[12px] tabular-nums text-text-muted">
+                  {fileCount}
+                </span>
+              </button>
+              {open && node.children != null ? (
+                <ExplorerTree
+                  nodes={node.children}
+                  depth={depth + 1}
+                  selectedPath={selectedPath}
+                  filtering={filtering}
+                  collapsed={collapsed}
+                  onToggleFolder={onToggleFolder}
+                  onSelect={onSelect}
+                  onRequestDelete={onRequestDelete}
+                  readOnly={readOnly}
+                />
+              ) : null}
+            </li>
+          );
+        }
+        const path = node.path ?? "";
+        const isSelected = selectedPath === path;
+        return (
+          <li key={node.key} className="flex items-center gap-1" style={indent}>
+            <button
+              type="button"
+              title={path}
+              className={cn(
+                "flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 py-1 text-left text-[13px]",
+                isSelected
+                  ? "bg-accent-dim font-medium text-accent"
+                  : "text-text hover:bg-bg-hover",
+              )}
+              onClick={() => onSelect(path)}
+            >
+              <FileText
+                aria-hidden="true"
+                size={14}
+                className="shrink-0 text-text-muted"
+              />
+              <span className="truncate">{node.name}</span>
+              {node.size != null ? (
+                <span className="ml-auto shrink-0 tabular-nums text-[12px] text-text-muted">
+                  {formatBytes(node.size)}
+                </span>
+              ) : null}
+            </button>
+            {readOnly ? null : (
+              <button
+                type="button"
+                aria-label={`Delete document ${path}`}
+                className="shrink-0 rounded-md p-1 text-text-muted hover:bg-bg-hover hover:text-danger"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRequestDelete(path);
+                }}
+              >
+                <Trash2 aria-hidden="true" size={14} />
+              </button>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function DocumentsTab({
   collectionId,
   readOnly,
@@ -307,10 +569,12 @@ function DocumentsTab({
   readOnly: boolean;
 }) {
   const [addOpen, setAddOpen] = useState(false);
-  const [previewPath, setPreviewPath] = useState<string | null>(null);
+  const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [deletePath, setDeletePath] = useState<string | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<unknown>(null);
+  const [filter, setFilter] = useState("");
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 
   // The documents endpoint is cursor-paginated (after_path), so use the
   // infinite-query "load more" pattern rather than offset paging.
@@ -327,7 +591,39 @@ function DocumentsTab({
     getNextPageParam: (lastPage) => lastPage.next_after_path ?? undefined,
   });
 
-  const docs = list.data?.pages.flatMap((page) => page.documents ?? []) ?? [];
+  const docs = useMemo(
+    () => list.data?.pages.flatMap((page) => page.documents ?? []) ?? [],
+    [list.data],
+  );
+
+  // Auto-select the first document once loaded and nothing is selected.
+  useEffect(() => {
+    if (selectedPath != null || list.isLoading || docs.length === 0) return;
+    const first = docs[0]?.path;
+    if (first != null) setSelectedPath(first);
+  }, [selectedPath, list.isLoading, docs]);
+
+  const needle = filter.trim().toLowerCase();
+  const tree = useMemo(
+    () =>
+      buildDocTree(
+        needle
+          ? docs.filter((doc) =>
+              (doc.path ?? "").toLowerCase().includes(needle),
+            )
+          : docs,
+      ),
+    [docs, needle],
+  );
+
+  const toggleFolder = (key: string) => {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
 
   const confirmDelete = async () => {
     if (deletePath == null) return;
@@ -337,6 +633,7 @@ function DocumentsTab({
       await apiDelete(
         `/collections/${encodeURIComponent(collectionId)}/documents?path=${encodeURIComponent(deletePath)}`,
       );
+      if (selectedPath === deletePath) setSelectedPath(null);
       setDeletePath(null);
       await list.refetch();
     } catch (err) {
@@ -346,85 +643,111 @@ function DocumentsTab({
     }
   };
 
-  if (list.isLoading) {
-    return (
-      <div className="flex flex-col gap-2">
-        <Skeleton className="h-10 w-full" />
-        <Skeleton className="h-10 w-full" />
-      </div>
-    );
-  }
-
   return (
-    <div className="flex flex-col gap-3">
-      {!readOnly ? (
-        <div>
-          <Button variant="primary" size="sm" onClick={() => setAddOpen(true)}>
-            <Plus aria-hidden="true" size={14} />
-            Add document
-          </Button>
-        </div>
-      ) : null}
-      {docs.length === 0 ? (
-        <p className="text-[13px] text-text-muted">
-          This collection has no documents.
-        </p>
-      ) : (
-        <ul className="flex flex-col gap-1" aria-label="Documents">
-          {docs.map((doc) => (
-            <li
-              key={String(doc.path ?? "")}
-              className="flex items-center gap-2 rounded-md border border-border-subtle bg-bg-1 px-3 py-2"
-            >
+    <div className="grid min-h-[520px] grid-cols-1 overflow-hidden rounded-xl border border-border-subtle bg-bg-1/75 shadow-[inset_0_1px_0_oklch(1_0_0/0.06),var(--shadow-sm)] md:grid-cols-[290px_1fr]">
+      {/* Left: the file explorer tree. */}
+      <div className="flex flex-col border-b border-border-subtle bg-bg-1 md:border-b-0 md:border-r">
+        <div className="flex items-center gap-2 border-b border-border-subtle px-3 py-2.5">
+          <div className="relative min-w-0 flex-1">
+            <Input
+              type="search"
+              aria-label="Filter files"
+              placeholder="Filter files..."
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              className="h-8 pr-8 text-[13px]"
+            />
+            {filter ? (
               <button
                 type="button"
-                className="flex-1 text-left text-[14px] text-text hover:underline"
-                onClick={() => setPreviewPath(String(doc.path ?? ""))}
+                aria-label="Clear filter"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-text-muted hover:bg-bg-hover hover:text-text"
+                onClick={() => setFilter("")}
               >
-                {doc.path}
+                <X aria-hidden="true" size={13} />
               </button>
-              {doc.size != null ? (
-                <span className="tabular-nums text-[12px] text-text-muted">
-                  {doc.size} B
-                </span>
-              ) : null}
-              {readOnly ? null : (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Delete document ${doc.path ?? ""}`}
-                  onClick={() => setDeletePath(String(doc.path ?? ""))}
-                >
-                  <Trash2 aria-hidden="true" size={14} />
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {list.hasNextPage ? (
-        <div>
-          <Button
-            variant="secondary"
-            size="sm"
-            busy={list.isFetchingNextPage}
-            onClick={() => list.fetchNextPage()}
-          >
-            Load more
-          </Button>
+            ) : null}
+          </div>
+          {readOnly ? null : (
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => setAddOpen(true)}
+            >
+              <Plus aria-hidden="true" size={14} />
+              Add document
+            </Button>
+          )}
         </div>
-      ) : null}
+        <section className="flex-1 overflow-y-auto p-2" aria-label="Documents">
+          {list.isLoading ? (
+            <div className="flex flex-col gap-2 p-1">
+              <Skeleton className="h-7 w-full" />
+              <Skeleton className="h-7 w-full" />
+              <Skeleton className="h-7 w-full" />
+            </div>
+          ) : docs.length === 0 ? (
+            <p className="px-2 py-1 text-[13px] text-text-muted">
+              This collection has no documents.
+            </p>
+          ) : tree.length === 0 ? (
+            <p className="px-2 py-1 text-[13px] text-text-muted">
+              No files match "{filter.trim()}".
+            </p>
+          ) : (
+            <ExplorerTree
+              nodes={tree}
+              depth={0}
+              selectedPath={selectedPath}
+              filtering={needle !== ""}
+              collapsed={collapsed}
+              onToggleFolder={toggleFolder}
+              onSelect={setSelectedPath}
+              onRequestDelete={setDeletePath}
+              readOnly={readOnly}
+            />
+          )}
+        </section>
+        {list.hasNextPage ? (
+          <div className="border-t border-border-subtle p-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              busy={list.isFetchingNextPage}
+              onClick={() => list.fetchNextPage()}
+            >
+              Load more
+            </Button>
+          </div>
+        ) : null}
+      </div>
+
+      {/* Right: the inline reader / editor. */}
+      <div className="flex min-w-0 flex-col bg-bg">
+        {selectedPath == null ? (
+          <div className="flex flex-1 items-center justify-center p-6">
+            <p className="text-[13px] text-text-muted">
+              Select a file from the explorer to view its contents.
+            </p>
+          </div>
+        ) : (
+          <DocumentReader
+            key={selectedPath}
+            collectionId={collectionId}
+            path={selectedPath}
+            size={docs.find((d) => d.path === selectedPath)?.size}
+            readOnly={readOnly}
+            onRequestDelete={setDeletePath}
+            onContentSaved={() => void list.refetch()}
+          />
+        )}
+      </div>
 
       <AddDocumentDialog
         open={addOpen}
         onOpenChange={setAddOpen}
         collectionId={collectionId}
         onAdded={() => list.refetch()}
-      />
-      <DocumentPreview
-        collectionId={collectionId}
-        path={previewPath}
-        onClose={() => setPreviewPath(null)}
       />
       <ConfirmDialog
         open={deletePath != null}
@@ -530,50 +853,178 @@ function AddDocumentDialog({
   );
 }
 
-function DocumentPreview({
+// The right-hand pane: reads the selected document inline, offers copy-path,
+// and (when writable) an inline edit mode and a delete action.
+function DocumentReader({
   collectionId,
   path,
-  onClose,
+  size,
+  readOnly,
+  onRequestDelete,
+  onContentSaved,
 }: {
   collectionId: string;
-  path: string | null;
-  onClose: () => void;
+  path: string;
+  size?: number;
+  readOnly: boolean;
+  onRequestDelete: (path: string) => void;
+  onContentSaved: () => void;
 }) {
-  const doc = useQuery({
-    queryKey: [
-      "platform",
-      "/collections",
-      collectionId,
-      "document",
-      path ?? "",
-    ],
+  const content = useQuery({
+    queryKey: ["platform", "/collections", collectionId, "document", path],
     queryFn: ({ signal }) =>
       apiGet<{ document?: { title?: string }; content?: string }>(
-        `/collections/${encodeURIComponent(collectionId)}/documents?path=${encodeURIComponent(path ?? "")}`,
+        `/collections/${encodeURIComponent(collectionId)}/documents?path=${encodeURIComponent(path)}`,
         { signal },
       ),
-    enabled: path != null,
   });
 
+  const [editing, setEditing] = useState(false);
+  const [editContent, setEditContent] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
+  const [saveBusy, setSaveBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  // The reader is keyed by path in the parent, so a new selection remounts it
+  // with fresh editor/copy state; no effect needed here.
+  const startEdit = () => {
+    setEditContent(content.data?.content ?? "");
+    setEditError(null);
+    setEditing(true);
+  };
+
+  const cancelEdit = () => {
+    setEditing(false);
+    setEditError(null);
+  };
+
+  const saveEdit = async () => {
+    setSaveBusy(true);
+    setEditError(null);
+    try {
+      await apiPut(
+        `/collections/${encodeURIComponent(collectionId)}/documents?path=${encodeURIComponent(path)}`,
+        { content: editContent },
+      );
+      setEditing(false);
+      await content.refetch();
+      onContentSaved();
+    } catch (err) {
+      setEditError(readRefusal(err).message);
+    } finally {
+      setSaveBusy(false);
+    }
+  };
+
+  const copyPath = async () => {
+    await navigator.clipboard.writeText(path);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1500);
+  };
+
   return (
-    <Sheet
-      open={path != null}
-      onOpenChange={(open) => !open && onClose()}
-      title={path ?? ""}
-      width={560}
-    >
-      {doc.isLoading ? (
-        <Skeleton className="h-40 w-full" />
-      ) : doc.data?.content != null ? (
-        <div data-testid="document-preview">
-          <MarkdownRenderer source={doc.data.content} />
+    <>
+      <div className="flex items-center justify-between gap-3 border-b border-border-subtle bg-bg-1/50 px-5 py-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            className="truncate font-mono text-[13px] text-text"
+            title={path}
+          >
+            {path}
+          </span>
+          {content.data?.document?.title ? (
+            <Badge tone="neutral">{content.data.document.title}</Badge>
+          ) : null}
+          {size != null ? (
+            <span className="shrink-0 tabular-nums text-[12px] text-text-muted">
+              {formatBytes(size)}
+            </span>
+          ) : null}
         </div>
-      ) : (
-        <p className="text-[13px] text-text-muted">
-          Could not load the document.
-        </p>
-      )}
-    </Sheet>
+        <div className="flex shrink-0 items-center gap-1">
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Copy path"
+            onClick={() => void copyPath()}
+          >
+            {copied ? (
+              <Check aria-hidden="true" size={15} className="text-success" />
+            ) : (
+              <Copy aria-hidden="true" size={15} />
+            )}
+          </Button>
+          {readOnly ? null : (
+            <>
+              {editing ? null : (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Edit file"
+                  onClick={startEdit}
+                >
+                  <Pencil aria-hidden="true" size={15} />
+                </Button>
+              )}
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Delete file"
+                onClick={() => onRequestDelete(path)}
+              >
+                <Trash2 aria-hidden="true" size={15} />
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+      <div className="flex-1 overflow-y-auto px-6 py-5">
+        {content.isLoading ? (
+          <Skeleton className="h-40 w-full" />
+        ) : editing ? (
+          <div className="flex h-full flex-col gap-3">
+            <Textarea
+              value={editContent}
+              onChange={(e) => setEditContent(e.target.value)}
+              aria-label="Document content"
+              className="min-h-[320px] flex-1 font-mono text-[13px]"
+            />
+            {editError ? (
+              <p role="alert" className="text-[13px] text-danger">
+                {editError}
+              </p>
+            ) : null}
+            <div className="flex gap-2">
+              <Button
+                variant="primary"
+                size="sm"
+                busy={saveBusy}
+                onClick={() => void saveEdit()}
+              >
+                Save
+              </Button>
+              <Button variant="ghost" size="sm" onClick={cancelEdit}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : content.data?.content != null ? (
+          isCodeFile(path) ? (
+            <pre className="whitespace-pre-wrap break-words font-mono text-[13px] text-text-secondary">
+              {content.data.content}
+            </pre>
+          ) : (
+            <div data-testid="document-preview">
+              <MarkdownRenderer source={content.data.content} />
+            </div>
+          )
+        ) : (
+          <p className="text-[13px] text-text-muted">
+            Could not load the document.
+          </p>
+        )}
+      </div>
+    </>
   );
 }
 

@@ -11,6 +11,7 @@ import {
 } from "@/components/ui";
 import { Copy } from "lucide-react";
 import { notifyError, notifySuccess } from "@/lib/notify";
+import { formatFullDate, formatRelativeDate } from "@/lib/format-date";
 
 interface ExposureRow {
   id?: string;
@@ -212,8 +213,11 @@ export function McpPage() {
               </Button>
             </div>
             {exposure.data?.updated_at ? (
-              <p className="text-[12px] text-text-muted">
-                Last updated {exposure.data.updated_at}
+              <p
+                className="text-[12px] text-text-muted"
+                title={formatFullDate(exposure.data.updated_at)}
+              >
+                Last updated {formatRelativeDate(exposure.data.updated_at)}
               </p>
             ) : null}
           </div>

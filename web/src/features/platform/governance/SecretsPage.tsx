@@ -1,8 +1,16 @@
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { apiPost, apiPut, readRefusal } from "@/api/client";
-import { Badge, Button, FormField, Input, Sheet } from "@/components/ui";
-import { Copy, Eye, EyeOff } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { apiGet, apiPost, apiPut, readRefusal } from "@/api/client";
+import {
+  Button,
+  FormField,
+  Input,
+  Popover,
+  Sheet,
+  Skeleton,
+  Tooltip,
+} from "@/components/ui";
+import { Check, Copy, Eye, EyeOff, KeyRound, Link2 } from "lucide-react";
 import {
   EntityListPage,
   FormSection,
@@ -10,6 +18,7 @@ import {
   useEntityPage,
 } from "../shared";
 import { notifySuccess } from "@/lib/notify";
+import { formatFullDate, formatRelativeDate } from "@/lib/format-date";
 
 interface SecretRow {
   id?: string | null;
@@ -164,6 +173,91 @@ function SecretForm({
   );
 }
 
+// A copyable `${secret:NAME}` reference pill: clicking copies the token and
+// flashes a green check for 1.5s.
+function ReferenceToken({ name }: { name?: string }) {
+  const [copied, setCopied] = useState(false);
+  const token = `\${secret:${name ?? ""}}`;
+  const copy = async () => {
+    await navigator.clipboard.writeText(token);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1500);
+  };
+  return (
+    <button
+      type="button"
+      aria-label={`Copy reference for ${name ?? ""}`}
+      className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-border-subtle bg-bg-2 px-2 py-1 font-mono text-[12px] text-text-secondary transition-colors duration-150 hover:bg-bg-hover"
+      onClick={() => void copy()}
+    >
+      <span className="truncate">{token}</span>
+      {copied ? (
+        <Check aria-hidden="true" size={13} className="shrink-0 text-success" />
+      ) : (
+        <Copy aria-hidden="true" size={13} className="shrink-0" />
+      )}
+    </button>
+  );
+}
+
+// The "Used by" popover: lists the rows that reference this secret (fetched
+// when opened), or a calm empty note. The references read is keyed by the row
+// id (the storage key the endpoint resolves).
+function UsedByButton({ secretId }: { secretId: string }) {
+  const [open, setOpen] = useState(false);
+  const refs = useQuery({
+    queryKey: ["platform", "/secrets", secretId, "references"],
+    queryFn: ({ signal }) =>
+      apiGet<Array<{ kind?: string; id?: string; field?: string }>>(
+        `/secrets/${encodeURIComponent(secretId)}/references`,
+        { signal },
+      ),
+    enabled: open,
+  });
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      trigger={
+        <Button variant="secondary" size="sm">
+          <Link2 aria-hidden="true" size={14} />
+          Used by
+        </Button>
+      }
+    >
+      <div className="w-60">
+        <p className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-text-muted">
+          Referenced by
+        </p>
+        {refs.isLoading ? (
+          <Skeleton className="h-10 w-full" />
+        ) : refs.error ? (
+          <p className="text-[13px] text-danger">Could not load references.</p>
+        ) : (refs.data?.length ?? 0) === 0 ? (
+          <p className="text-[13px] text-text-muted">
+            Not referenced by any provider or toolset
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-1">
+            {(refs.data ?? []).map((ref) => (
+              <li key={`${ref.kind ?? ""}:${ref.id ?? ""}:${ref.field ?? ""}`}>
+                <span className="font-mono text-[13px] text-text">
+                  {ref.id ?? ref.field ?? ""}
+                </span>
+                {ref.kind ? (
+                  <span className="ml-1 text-[12px] text-text-muted">
+                    ({ref.kind})
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Popover>
+  );
+}
+
 export function SecretsPage() {
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
@@ -199,16 +293,19 @@ export function SecretsPage() {
             header: "Secret Name",
             render: (row) => (
               <span className="flex items-center gap-2">
-                <span className="text-[14px] font-medium text-text">
-                  {row.name}
+                <KeyRound
+                  aria-hidden="true"
+                  size={15}
+                  className="shrink-0 text-text-muted"
+                />
+                <span className="flex flex-col">
+                  <span className="text-[14px] font-medium text-text">
+                    {row.name}
+                  </span>
+                  <span className="font-mono text-[12px] text-text-muted">
+                    {row.fingerprint ?? "sealed"}
+                  </span>
                 </span>
-                {row.fingerprint ? (
-                  <Badge tone="neutral">
-                    <span className="font-mono">{row.fingerprint}</span>
-                  </Badge>
-                ) : (
-                  <Badge tone="neutral">sealed</Badge>
-                )}
               </span>
             ),
           },
@@ -216,49 +313,41 @@ export function SecretsPage() {
             key: "reference",
             header: "Reference Token",
             hideOnMobile: true,
-            render: (row) => (
-              <span className="flex items-center gap-1">
-                <code className="rounded bg-bg-2 px-1.5 py-0.5 font-mono text-[12px] text-text-secondary">
-                  {`\${secret:${row.name ?? ""}}`}
-                </code>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Copy reference for ${row.name ?? ""}`}
-                  onClick={() =>
-                    void navigator.clipboard.writeText(
-                      `\${secret:${row.name ?? ""}}`,
-                    )
-                  }
-                >
-                  <Copy aria-hidden="true" size={14} />
-                </Button>
-              </span>
-            ),
+            render: (row) => <ReferenceToken name={row.name} />,
           },
           {
             key: "updated",
             header: "Updated",
             align: "right",
             hideOnMobile: true,
-            render: (row) => (
-              <span className="tabular-nums text-[13px] text-text-muted">
-                {row.updated_at ?? "-"}
-              </span>
-            ),
+            render: (row) =>
+              row.updated_at ? (
+                <Tooltip content={formatFullDate(row.updated_at)}>
+                  <span className="tabular-nums text-[13px] text-text-muted">
+                    {formatRelativeDate(row.updated_at)}
+                  </span>
+                </Tooltip>
+              ) : (
+                <span className="tabular-nums text-[13px] text-text-muted">
+                  -
+                </span>
+              ),
           },
         ]}
         rowActions={(row) => (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setEditing(row);
-              setFormOpen(true);
-            }}
-          >
-            Rotate
-          </Button>
+          <span className="flex items-center gap-1">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setEditing(row);
+                setFormOpen(true);
+              }}
+            >
+              Rotate
+            </Button>
+            <UsedByButton secretId={String(row.id ?? "")} />
+          </span>
         )}
         onDeleteSelected={bulkDelete}
         offset={offset}

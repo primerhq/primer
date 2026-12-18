@@ -91,3 +91,39 @@ describe("ToolsPage", () => {
     expect(screen.getByTestId("tool-schema")).toBeInTheDocument();
   });
 });
+
+describe("ToolsPage accordions", () => {
+  it("opens only the first group for a large catalogue and expands/collapses on demand", async () => {
+    const items = ["alpha", "beta", "gamma"].map((name) => ({
+      id: name,
+      label: name,
+      builtin: true,
+      available: true,
+      tools: Array.from({ length: 10 }, (_, i) => ({
+        id: `${name}-tool-${i}`,
+        description: `Tool ${i} of ${name}`,
+        input_schema: { type: "object" },
+      })),
+    }));
+    mockedGet.mockResolvedValue({ items });
+    renderPage();
+
+    // 30 tools (> 25) with no filter: only the first group is open, so its
+    // tools render and the other groups' tools stay collapsed.
+    expect(await screen.findByText("alpha-tool-0")).toBeInTheDocument();
+    expect(screen.queryByText("beta-tool-0")).toBeNull();
+    expect(screen.queryByText("gamma-tool-0")).toBeNull();
+
+    // Expand all reveals every group's tools.
+    await userEvent.click(screen.getByRole("button", { name: /expand all/i }));
+    expect(screen.getByText("beta-tool-0")).toBeInTheDocument();
+    expect(screen.getByText("gamma-tool-0")).toBeInTheDocument();
+
+    // Collapse all hides them again.
+    await userEvent.click(
+      screen.getByRole("button", { name: /collapse all/i }),
+    );
+    expect(screen.queryByText("beta-tool-0")).toBeNull();
+    expect(screen.queryByText("alpha-tool-0")).toBeNull();
+  });
+});
