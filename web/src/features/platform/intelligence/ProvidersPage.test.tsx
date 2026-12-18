@@ -335,11 +335,11 @@ describe("dynamic _types and _test provider forms", () => {
     await waitFor(() =>
       expect(screen.getByLabelText("Base URL")).toBeInTheDocument(),
     );
-    await userEvent.type(
-      screen.getByLabelText("Base URL"),
-      "https://x.invalid/v1",
-    );
+    // The create form seeds the limit inputs with "4"; clear them first
+    // so the typed values replace the defaults.
+    await userEvent.clear(screen.getByLabelText("Max concurrency"));
     await userEvent.type(screen.getByLabelText("Max concurrency"), "2");
+    await userEvent.clear(screen.getByLabelText("Connection attempts"));
     await userEvent.type(screen.getByLabelText("Connection attempts"), "5");
     await userEvent.click(screen.getByRole("button", { name: /^register$/i }));
     await waitFor(() =>
@@ -364,6 +364,131 @@ describe("dynamic _types and _test provider forms", () => {
         expect.anything(),
       ),
     );
+  });
+
+  it("keeps limits and row fields out of body.config on submit", async () => {
+    // The _types metadata reports a numeric config field and a models
+    // row field; neither may leak into the config object.
+    mockedGet.mockImplementation(async (path: string) => {
+      if (path.endsWith("/_types")) {
+        return {
+          openresponses: {
+            label: "OpenAI Responses API (openresponses)",
+            config_fields: [
+              { key: "url", label: "Base URL", type: "url", required: true },
+              { key: "temperature", label: "Temperature", type: "number" },
+            ],
+            row_fields: [
+              { key: "models", label: "Models", type: "model_list" },
+            ],
+            discoverable: true,
+            limits: true,
+          },
+        };
+      }
+      if (path.startsWith("/capabilities")) {
+        return { version: "1", extras: {}, speech: {} };
+      }
+      if (path.startsWith("/llm_providers")) {
+        return { kind: "offset", offset: 0, length: 0, total: 0, items: [] };
+      }
+      return { items: [], total: 0 };
+    });
+    renderPage();
+    // Two "New LLM" buttons exist (the page-level one and the sheet's);
+    // click the last one so the sheet opens.
+    const newButtons = await screen.findAllByRole("button", {
+      name: /new llm/i,
+    });
+    await userEvent.click(newButtons[newButtons.length - 1] as HTMLElement);
+    await waitFor(() =>
+      expect(screen.getByLabelText("Base URL")).toBeInTheDocument(),
+    );
+    await userEvent.type(
+      screen.getByLabelText("Base URL"),
+      "https://x.invalid/v1",
+    );
+    await userEvent.type(screen.getByLabelText("Temperature"), "0.7");
+    await userEvent.type(screen.getByLabelText("Models"), "gpt-test");
+    await userEvent.click(screen.getByRole("button", { name: /^register$/i }));
+    await waitFor(() =>
+      expect(mockedPost).toHaveBeenCalledWith(
+        "/llm_providers",
+        expect.objectContaining({
+          config: expect.objectContaining({
+            url: "https://x.invalid/v1",
+            temperature: 0.7,
+          }),
+          models: [{ name: "gpt-test" }],
+          limits: expect.objectContaining({ max_concurrency: 4 }),
+        }),
+      ),
+    );
+    const [, body] = mockedPost.mock.calls.find(
+      (call) => call[0] === "/llm_providers",
+    ) as [string, Record<string, unknown>];
+    expect(body.config).not.toHaveProperty("max_concurrency");
+    expect(body.config).not.toHaveProperty("connection_attempts");
+    expect(body.config).not.toHaveProperty("models");
+    expect(body.config).not.toHaveProperty("default_model");
+  });
+
+  it("shows the discover action when _types reports discoverable", async () => {
+    renderPage();
+    const newButtons = await screen.findAllByRole("button", {
+      name: /new llm/i,
+    });
+    await userEvent.click(newButtons[newButtons.length - 1] as HTMLElement);
+    await waitFor(() =>
+      expect(screen.getByLabelText("Base URL")).toBeInTheDocument(),
+    );
+    // _types has loaded and reports discoverable: true for this backend.
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: /test & discover models/i }),
+      ).toBeInTheDocument(),
+    );
+  });
+
+  it("hydrates limits into the typed inputs on edit without opening Advanced JSON", async () => {
+    mockedGet.mockImplementation(async (path: string) => {
+      if (path.endsWith("/_types")) return LLM_TYPES;
+      if (path.startsWith("/capabilities")) {
+        return { version: "1", extras: {}, speech: {} };
+      }
+      if (path.startsWith("/llm_providers")) {
+        return {
+          kind: "offset",
+          offset: 0,
+          length: 1,
+          total: 1,
+          items: [
+            {
+              id: "prov-1",
+              provider: "openresponses",
+              config: { url: "https://x.invalid/v1" },
+              limits: { max_concurrency: 2, max_retries: 4 },
+            },
+          ],
+        };
+      }
+      return { items: [], total: 0 };
+    });
+    renderPage();
+    await userEvent.click(await screen.findByLabelText("Edit prov-1"));
+    await waitFor(() =>
+      expect(screen.getByLabelText("Max concurrency")).toHaveValue(2),
+    );
+    expect(screen.getByLabelText("Connection attempts")).toHaveValue(5);
+    // The limits block lives in the typed inputs, so the advanced pane
+    // stays closed and carries no JSON.
+    expect(
+      screen.queryByRole("button", { name: /advanced options/i }),
+    ).toBeInTheDocument();
+    const advanced = screen.getByRole("button", {
+      name: /advanced options/i,
+    });
+    expect(advanced).toHaveAttribute("aria-expanded", "false");
   });
 });
 
@@ -406,7 +531,66 @@ describe("active config bars", () => {
     await waitFor(() =>
       expect(mockedPut).toHaveBeenCalledWith(
         "/speech_active_config",
-        expect.objectContaining({ tts_provider_id: "tts-1" }),
+        // The whole singleton is replaced: the untouched stt field is
+        // preserved from the current read, never wiped.
+        expect.objectContaining({
+          tts_provider_id: "tts-1",
+          stt_provider_id: null,
+          tts_voice: "alloy",
+        }),
+      ),
+    );
+  });
+
+  it("never renders an empty-value option in the active selects", async () => {
+    mockedGet.mockImplementation(async (path: string) => {
+      if (path === "/speech_active_config") {
+        return {
+          stt_provider_id: "stt-1",
+          tts_provider_id: null,
+          tts_voice: null,
+        };
+      }
+      if (path.startsWith("/stt_providers")) {
+        return {
+          kind: "offset",
+          offset: 0,
+          length: 1,
+          total: 1,
+          items: [{ id: "stt-1", provider: "openai" }],
+        };
+      }
+      if (path.startsWith("/capabilities")) {
+        return { version: "1", extras: {}, speech: {} };
+      }
+      return { items: [], total: 0 };
+    });
+    renderPage();
+    await userEvent.click(screen.getByRole("tab", { name: "ASR" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("active-speech-bar")).toBeInTheDocument(),
+    );
+    // Radix forbids an empty-string item value: open the select and
+    // assert every rendered option carries a non-empty label and the
+    // "None" sentinel option exists alongside the providers.
+    const trigger = screen.getByRole("combobox", {
+      name: "Active STT provider",
+    });
+    await userEvent.click(trigger);
+    const options = await screen.findAllByRole("option");
+    expect(options.length).toBeGreaterThan(1);
+    for (const option of options) {
+      expect(option.textContent?.trim() ?? "").not.toBe("");
+    }
+    expect(screen.getByRole("option", { name: "None" })).toBeInTheDocument();
+    // The "None" option exists and selects cleanly.
+    await userEvent.click(screen.getByRole("option", { name: "None" }));
+    await waitFor(() => expect(mockedPut).not.toHaveBeenCalled());
+    await userEvent.click(screen.getByRole("button", { name: /^save$/i }));
+    await waitFor(() =>
+      expect(mockedPut).toHaveBeenCalledWith(
+        "/speech_active_config",
+        expect.objectContaining({ stt_provider_id: null }),
       ),
     );
   });

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Input, Select } from "@/components/ui";
 import { apiGet, apiPut } from "@/api/client";
 import { notifyError, notifySuccess } from "@/lib/notify";
@@ -20,6 +20,11 @@ interface ArtifactActiveConfig {
   provider_id?: string | null;
 }
 
+// Radix Select rejects an empty-string item value at runtime; the "None"
+// option carries this sentinel instead, and the saved payload maps it
+// back to null.
+const NONE_VALUE = "__none__";
+
 function optionsFor(items: Row[]): Array<{ value: string; label: string }> {
   return items
     .map((row) => String(row.id ?? ""))
@@ -34,7 +39,11 @@ function withActive(
   options: Array<{ value: string; label: string }>,
   activeId: string,
 ): Array<{ value: string; label: string }> {
-  if (activeId === "" || options.some((o) => o.value === activeId)) {
+  if (
+    activeId === "" ||
+    activeId === NONE_VALUE ||
+    options.some((o) => o.value === activeId)
+  ) {
     return options;
   }
   return [{ value: activeId, label: activeId }, ...options];
@@ -49,6 +58,7 @@ export function ActiveSpeechBar({
   mode: "tts" | "stt";
   providers: Row[];
 }) {
+  const queryClient = useQueryClient();
   const activeQuery = useQuery({
     queryKey: ["platform", "speech-active-config"],
     queryFn: ({ signal }) =>
@@ -56,30 +66,52 @@ export function ActiveSpeechBar({
     staleTime: 30_000,
     retry: false,
   });
-  const [providerId, setProviderId] = useState("");
+  const [providerId, setProviderId] = useState(NONE_VALUE);
   const [voice, setVoice] = useState("");
 
   useEffect(() => {
     const row = activeQuery.data;
     if (row == null) return;
-    setProviderId(
+    const active =
       mode === "tts"
         ? (row.tts_provider_id ?? "")
-        : (row.stt_provider_id ?? ""),
-    );
+        : (row.stt_provider_id ?? "");
+    setProviderId(active === "" || active == null ? NONE_VALUE : active);
     if (mode === "tts") setVoice(row.tts_voice ?? "");
   }, [activeQuery.data, mode]);
 
   const save = useMutation({
-    mutationFn: () =>
-      apiPut<SpeechActiveConfig>("/speech_active_config", {
-        ...(mode === "tts"
-          ? { tts_provider_id: providerId === "" ? null : providerId }
-          : { stt_provider_id: providerId === "" ? null : providerId }),
-        ...(mode === "tts" ? { tts_voice: voice === "" ? null : voice } : {}),
-      }),
+    mutationFn: () => {
+      // PUT replaces the whole singleton: preserve the untouched fields
+      // from the current read so saving one mode never wipes the other.
+      const current = activeQuery.data;
+      const payload: SpeechActiveConfig = {
+        stt_provider_id:
+          mode === "stt"
+            ? providerId === NONE_VALUE
+              ? null
+              : providerId
+            : (current?.stt_provider_id ?? null),
+        tts_provider_id:
+          mode === "tts"
+            ? providerId === NONE_VALUE
+              ? null
+              : providerId
+            : (current?.tts_provider_id ?? null),
+        tts_voice:
+          mode === "tts"
+            ? voice.trim() === ""
+              ? null
+              : voice.trim()
+            : (current?.tts_voice ?? null),
+      };
+      return apiPut<SpeechActiveConfig>("/speech_active_config", payload);
+    },
     onSuccess: () => {
       notifySuccess("Active speech config saved");
+      queryClient.invalidateQueries({
+        queryKey: ["platform", "speech-active-config"],
+      });
     },
     onError: (err: unknown) => {
       notifyError(err, "Could not save the active speech config");
@@ -99,7 +131,7 @@ export function ActiveSpeechBar({
         </p>
         <Select
           options={[
-            { value: "", label: "None" },
+            { value: NONE_VALUE, label: "None" },
             ...withActive(optionsFor(providers), providerId),
           ]}
           value={providerId}
@@ -137,6 +169,7 @@ export function ActiveSpeechBar({
 // The artifact-store active bar: reads and saves the
 // artifact_storage_active_config singleton (the provider_id for new writes).
 export function ActiveArtifactStoreBar({ providers }: { providers: Row[] }) {
+  const queryClient = useQueryClient();
   const activeQuery = useQuery({
     queryKey: ["platform", "artifact-active-config"],
     queryFn: ({ signal }) =>
@@ -146,21 +179,25 @@ export function ActiveArtifactStoreBar({ providers }: { providers: Row[] }) {
     staleTime: 30_000,
     retry: false,
   });
-  const [providerId, setProviderId] = useState("");
+  const [providerId, setProviderId] = useState(NONE_VALUE);
 
   useEffect(() => {
     const row = activeQuery.data;
     if (row == null) return;
-    setProviderId(row.provider_id ?? "");
+    const active = row.provider_id ?? "";
+    setProviderId(active === "" || active == null ? NONE_VALUE : active);
   }, [activeQuery.data]);
 
   const save = useMutation({
     mutationFn: () =>
       apiPut<ArtifactActiveConfig>("/artifact_storage_active_config", {
-        provider_id: providerId,
+        provider_id: providerId === NONE_VALUE ? null : providerId,
       }),
     onSuccess: () => {
       notifySuccess("Active artifact store saved");
+      queryClient.invalidateQueries({
+        queryKey: ["platform", "artifact-active-config"],
+      });
     },
     onError: (err: unknown) => {
       notifyError(err, "Could not save the active artifact store");
