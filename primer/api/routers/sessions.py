@@ -1843,7 +1843,7 @@ async def get_session_turn_timeline(
         raise NotFoundError(
             f"Session {session_id!r} has no turn {turn_no}"
         )
-    return {"session_id": session_id, "total_turns": len(sources[0]), **timeline}
+    return {"session_id": session_id, **timeline}
 
 
 __all__ = [

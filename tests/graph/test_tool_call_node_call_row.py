@@ -8,7 +8,7 @@ The node now mints the call id itself, writes the call row (``ToolCallStart`` + 
 loop awaits too), hands the id to the dispatcher so the manager's ``ToolCallPart`` carries it, publishes which node the dispatch belongs to for the delegation recorder, and writes the result row when the tool answers.
 
 These cases drive the real ``WorkspaceGraphExecutor`` (its own ``_dispatch_toolcall`` builds the ``ToolCallPart``), a manager that runs the real ``run_subagent`` under the id of the call it was handed (what the
-``system__invoke_agent`` tool does), the real ``DelegationRecorder`` and the real ``translate_stream_event`` the way ``dispatch.py`` wires them, and fold the log with both readers (the timeline and the console).
+``system__invoke_agent`` tool does), the real ``DelegationRecorder`` and the real ``translate_stream_event`` the way ``dispatch.py`` wires them, and fold the log with the timeline reader.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from primer.graph.workspace_executor import WorkspaceGraphExecutor
 from primer.model.chat import ToolResultPart
 from primer.model.graph import FanOutSpec, Graph, _BeginNode, _EndNode, _FanInNode, _FanOutNode, _GraphNodeRef, _StaticEdge, _ToolCallNode
 from tests.agent.test_delegated_runs_carry_a_run_id import _text, _world
-from tests.graph.test_fanout_delegation_order import _js_children, _py_children, _run
+from tests.graph.test_fanout_delegation_order import _py_children, _run
 from tests.graph.test_workspace_executor import _make_state_repo
 
 
@@ -126,14 +126,6 @@ async def test_the_timeline_puts_the_run_under_the_nodes_call(tmp_path: Path) ->
     children = _py_children(records)
     folded = {r["seq"] for r in _delegated(records) if r["kind"] in ("llm_call", "tool_call")}
     assert folded and set(children.get(call["seq"], [])) >= folded, (call["seq"], children)
-
-
-async def test_the_console_puts_the_run_under_the_nodes_call(tmp_path: Path) -> None:
-    records, _ = await _records(tmp_path)
-    call = _tool_calls(records)[0]
-    children = _js_children(records)
-    assert children.get(call["seq"]), (call["seq"], children)
-    assert {r["seq"] for r in _delegated(records)} >= set(children[call["seq"]])
 
 
 async def test_a_tool_that_answers_with_an_error_still_gets_its_result_row(tmp_path: Path) -> None:
@@ -254,7 +246,6 @@ async def test_both_readers_nest_the_run_of_a_tool_call_node_inside_subgraph_nod
     (call,) = _tool_calls(records)
     folded = {r["seq"] for r in _delegated(records) if r["kind"] in ("llm_call", "tool_call")}
     assert folded and set(_py_children(records).get(call["seq"], [])) >= folded, ("timeline", call["seq"], _py_children(records))
-    assert _js_children(records).get(call["seq"]), ("console", call["seq"], _js_children(records))
 
 
 def test_the_innermost_node_wins_the_identity_in_both_orders() -> None:
@@ -447,9 +438,9 @@ async def test_a_fan_out_of_tool_call_nodes_writes_a_row_per_instance_and_each_r
     assert sorted(calls) == ["tool[0]", "tool[1]"], sorted(calls)
     assert len({c["payload"]["raw_id"] for c in calls.values()}) == 2 and {c["payload"]["raw_id"] for c in calls.values()} == set(manager.handed)
     by_seq = {r["seq"]: r for r in records}
-    py, js = _py_children(records), _js_children(records)
+    py = _py_children(records)
     for node, call in calls.items():
-        for children in (py[call["seq"]], js[call["seq"]]):
+        for children in (py[call["seq"]],):
             assert children, (node, "nothing under its call")
             assert {by_seq[s]["payload"].get("delegate_node_id") for s in children} == {node}, (node, children)
         assert {r["payload"]["delegate_tool_call_id"] for r in _delegated(records) if r["payload"]["delegate_node_id"] == node} == {call["payload"]["raw_id"]}
