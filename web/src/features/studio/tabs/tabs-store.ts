@@ -1,9 +1,9 @@
 // The document tab store: at most TWO side-by-side groups (a full-width
 // group, or a split pair). Tabs are identified by (kind, workspaceId, ref):
 // opening the same identity twice activates the existing tab instead of
-// creating a duplicate. Preview tabs (opened by a single click) are replaced
-// by the next preview open and persist once promoted (double-click, an edit,
-// or an explicit promote). Persisted under `primer.next.tabs` so a reload
+// creating a duplicate. Promoted tabs persist; a preview open replaces the
+// group's other preview tab (the single-click-follows-you behavior), and a
+// promoted open never evicts. Persisted under `primer.next.tabs` so a reload
 // restores the open documents.
 import { create } from "zustand";
 
@@ -75,6 +75,17 @@ function pruneEmptyGroups(groups: TabGroup[]): TabGroup[] {
   return out.slice(0, MAX_GROUPS);
 }
 
+// Keep focusedGroupId pointed at a group that still exists; fall back to the
+// first group when it does not (a split that closed, or a reset).
+function clampFocused(
+  focused: string | null,
+  groups: TabGroup[],
+): string | null {
+  if (groups.length <= 1) return null;
+  if (focused != null && groups.some((g) => g.id === focused)) return focused;
+  return groups[0]?.id ?? null;
+}
+
 function readStored(): TabGroup[] | null {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -114,6 +125,9 @@ function initialGroups(): TabGroup[] {
 
 interface TabsState {
   groups: TabGroup[];
+  /** The group whose tab bar carries the split/focus highlight, or null
+   *  when the layout is a single full-width group. */
+  focusedGroupId: string | null;
 
   openTab: (tab: TabItem, opts?: OpenTabOptions) => void;
   promoteTab: (groupId: string, tabId: string) => void;
@@ -123,10 +137,13 @@ interface TabsState {
   setTabDirty: (tabId: string, dirty: boolean) => void;
   setTabTitle: (tabId: string, title: string) => void;
   splitRight: (groupId: string, tabId: string) => void;
+  focusGroup: (groupId: string) => void;
+  closeSplit: () => void;
 }
 
 export const useTabsStore = create<TabsState>((set) => ({
   groups: initialGroups(),
+  focusedGroupId: null,
 
   openTab: (tab, opts) => {
     set((state) => {
@@ -171,7 +188,11 @@ export const useTabsStore = create<TabsState>((set) => ({
             activeTabId: moved.id,
           };
         });
-        return { groups: pruneEmptyGroups(groups) };
+        groups = pruneEmptyGroups(groups);
+        return {
+          groups,
+          focusedGroupId: clampFocused(targetGroupId, groups),
+        };
       }
 
       // A new identity. A preview open replaces the group's existing preview
@@ -189,6 +210,7 @@ export const useTabsStore = create<TabsState>((set) => ({
               activeTabId: tab.id,
             },
           ],
+          focusedGroupId: null,
         };
       }
       const groups = state.groups.map((g) => {
@@ -201,7 +223,11 @@ export const useTabsStore = create<TabsState>((set) => ({
           : [...tabs, { ...tab, preview: asPreview }];
         return { ...g, tabs: kept, activeTabId: tab.id };
       });
-      return { groups: pruneEmptyGroups(groups) };
+      const pruned = pruneEmptyGroups(groups);
+      return {
+        groups: pruned,
+        focusedGroupId: clampFocused(targetGroupId, pruned),
+      };
     });
   },
 
@@ -235,7 +261,11 @@ export const useTabsStore = create<TabsState>((set) => ({
         }
         return { ...g, tabs, activeTabId };
       });
-      return { groups: pruneEmptyGroups(groups) };
+      const pruned = pruneEmptyGroups(groups);
+      return {
+        groups: pruned,
+        focusedGroupId: clampFocused(state.focusedGroupId, pruned),
+      };
     });
   },
 
@@ -254,11 +284,16 @@ export const useTabsStore = create<TabsState>((set) => ({
   },
 
   setActiveTab: (groupId, tabId) => {
-    set((state) => ({
-      groups: state.groups.map((g) =>
+    set((state) => {
+      const groups = state.groups.map((g) =>
         g.id === groupId ? { ...g, activeTabId: tabId } : g,
-      ),
-    }));
+      );
+      return {
+        groups,
+        focusedGroupId:
+          state.groups.length > 1 ? groupId : clampFocused(null, groups),
+      };
+    });
   },
 
   setTabDirty: (tabId, dirty) => {
@@ -329,7 +364,45 @@ export const useTabsStore = create<TabsState>((set) => ({
           { id: targetId, tabs: [copy], activeTabId: copy.id },
         ];
       }
-      return { groups: pruneEmptyGroups(groups) };
+      groups = pruneEmptyGroups(groups);
+      // The freshly split group becomes the focused one: the split is an
+      // explicit act on it, and its tab bar shows the focus highlight.
+      return { groups, focusedGroupId: targetId };
+    });
+  },
+
+  focusGroup: (groupId) => {
+    set((state) => ({
+      focusedGroupId: state.groups.some((g) => g.id === groupId)
+        ? groupId
+        : clampFocused(state.focusedGroupId, state.groups),
+    }));
+  },
+
+  // Merge the second group back into the first: tabs from groups[1] join
+  // groups[0] without duplicates (identity-checked), groups[0].activeTabId
+  // stays intact, and the second group drops.
+  closeSplit: () => {
+    set((state) => {
+      if (state.groups.length < 2) {
+        return { groups: state.groups, focusedGroupId: null };
+      }
+      const [first, second] = state.groups;
+      if (first == null || second == null) {
+        return { groups: state.groups, focusedGroupId: null };
+      }
+      const merged = [
+        {
+          ...first,
+          tabs: [
+            ...first.tabs,
+            ...second.tabs.filter(
+              (t) => !first.tabs.some((o) => sameIdentity(o, t)),
+            ),
+          ],
+        },
+      ];
+      return { groups: merged, focusedGroupId: null };
     });
   },
 }));
@@ -366,5 +439,6 @@ export function tabIdFor(
 export function resetTabsStore(): void {
   useTabsStore.setState({
     groups: [{ id: "g1", tabs: [], activeTabId: null }],
+    focusedGroupId: null,
   });
 }

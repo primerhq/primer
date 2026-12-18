@@ -8,7 +8,12 @@
 //     every (viewport, theme, route) combination is checked for page
 //     errors, console errors (including CSP violations), failed or >= 400
 //     requests, horizontal overflow, CLS, mobile touch targets and input
-//     font sizes, and axe-core WCAG 2.x AA violations.
+//     font sizes, axe-core WCAG 2.x AA violations, and a dark first-paint
+//     ground check (the document root and body never compute to pure white
+//     on the dark theme). Two interaction checks ride the same server:
+//     Select-above-Sheet, and a prefers-reduced-motion check on the
+//     platform providers route (content stays visible, animations stand
+//     down).
 //
 // Usage: node scripts/ux-gate.mjs [--url <live-base-url>]
 // With --url the gate runs against a live server instead of starting its
@@ -217,6 +222,14 @@ const PROVIDERS = {
 
 const HEALTH = { status: "healthy", version: "0.5.0", worker_pool: { in_flight: 1, capacity: 8 } };
 
+// Per-lane task counters: the dashboard's fleet telemetry cards read them.
+const WORKERS_STATS = {
+  items: [
+    { worker: "worker-a", kind: "claim", status: "ok", tasks: 12, duration_sum_seconds: 3.4, duration_count: 12 },
+    { worker: "worker-a", kind: "embed", status: "ok", tasks: 5, duration_sum_seconds: 1.0, duration_count: 5 },
+  ],
+};
+
 const WORKERS = {
   items: [
     { id: "w-1", host: "host-a", pid: 101, label: "worker-a", capacity: 4, status: "active", in_flight: 1, last_heartbeat: ISO },
@@ -272,8 +285,31 @@ const API_ROUTES = {
   "GET /v1/model_profiles/choices": { items: [{ id: "profile-main", description: "Main profile" }], total: 1 },
   "GET /v1/health": HEALTH,
   "GET /v1/workers": WORKERS,
+  "GET /v1/workers/stats": WORKERS_STATS,
   "GET /v1/setup/state": SETUP_STATE,
   "GET /v1/llm_providers": PROVIDERS,
+  "GET /v1/llm_providers/_types": {
+    openresponses: {
+      label: "OpenResponses",
+      config_fields: [
+        { key: "url", label: "Base URL", type: "url", required: true },
+        { key: "api_key", label: "API key (optional)", type: "password" },
+      ],
+      row_fields: [],
+      discoverable: true,
+      limits: true,
+    },
+    openchat: {
+      label: "OpenAI-compatible Chat Completions (openchat)",
+      config_fields: [
+        { key: "url", label: "Base URL", type: "url", required: true },
+        { key: "api_key", label: "API key (optional)", type: "password" },
+      ],
+      row_fields: [],
+      discoverable: true,
+      limits: true,
+    },
+  },
   "GET /v1/embedding_providers": { items: [{ id: "huggingface", provider: "huggingface" }], total: 1 },
   "GET /v1/ssp": { items: [{ id: "pgvector", provider: "pgvectorscale" }], total: 1 },
   "GET /v1/cross_encoder_providers": { items: [{ id: "huggingface-ce", provider: "huggingface" }], total: 1 },
@@ -513,7 +549,7 @@ function axeSourceRef() {
   return axeSourceCache;
 }
 
-async function checkPage(page, route, viewport) {
+async function checkPage(page, route, viewport, theme) {
   const issues = [];
   const isPhone = viewport.width === 390;
 
@@ -584,6 +620,22 @@ async function checkPage(page, route, viewport) {
   const cls = await page.evaluate(() => window.__cls ?? 0);
   if (cls > 0.1) {
     issues.push(`CLS ${cls.toFixed(3)} exceeds 0.1`);
+  }
+
+  // Dark first-paint ground check: on the dark theme the document root and
+  // the body must never compute to pure white (a white flash before the
+  // theme tokens land is the regression this guards).
+  if (theme === "dark") {
+    const paint = await page.evaluate(() => ({
+      html: getComputedStyle(document.documentElement).backgroundColor,
+      body: getComputedStyle(document.body).backgroundColor,
+    }));
+    if (paint.html === "rgb(255, 255, 255)") {
+      issues.push("first-paint: documentElement computes to pure white on dark theme");
+    }
+    if (paint.body === "rgb(255, 255, 255)") {
+      issues.push("first-paint: body computes to pure white on dark theme");
+    }
   }
 
   if (isPhone) {
@@ -710,14 +762,30 @@ async function checkSelectAboveSheet(browser, baseUrl) {
     const trigger = page.locator('[aria-label="Provider backend"]');
     await trigger.click();
     // The dropdown must appear (visible = above the Sheet, hit-testable).
-    const option = page.locator('[role="option"]', { hasText: "openchat" });
+    // Pick the "Chat Completions" backend by its label: the z-index proof
+    // is the option being visible and clickable above the Sheet scrim, and
+    // the trigger reading the label afterwards proves the pick landed.
+    const option = page.locator('[role="option"]', {
+      hasText: "Chat Completions",
+    });
     await option.waitFor({ state: "visible", timeout: 5_000 });
     await option.click();
-    // The trigger must now read the picked backend.
+    await page
+      .waitForFunction(
+        () =>
+          (
+            document.querySelector('[aria-label="Provider backend"]')
+              ?.textContent ?? ""
+          ).includes("Chat Completions"),
+        { timeout: 5_000 },
+      )
+      .catch(() =>
+        issues.push("select-above-sheet: the picked backend never reached the trigger"),
+      );
     const triggerText = ((await trigger.textContent()) ?? "").trim();
-    if (!triggerText.includes("openchat")) {
+    if (!triggerText.includes("Chat Completions")) {
       issues.push(
-        `select-above-sheet: trigger reads "${triggerText}" after picking openchat`,
+        `select-above-sheet: trigger reads "${triggerText}" after picking the Chat Completions backend`,
       );
     }
     // Escape closes the Sheet again.
@@ -730,6 +798,85 @@ async function checkSelectAboveSheet(browser, baseUrl) {
   } catch (err) {
     issues.push(
       `select-above-sheet: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  } finally {
+    await context.close();
+  }
+  return issues;
+}
+
+
+// ---- the prefers-reduced-motion check --------------------------------------
+
+// Under prefers-reduced-motion: reduce the page must still show its content
+// (the h1 and the main content at full opacity) and every animation must
+// stand down (animation-duration at or below 0.01s). Runs once, desktop
+// dark 1440x900, on the platform providers route.
+async function checkReducedMotion(browser, baseUrl) {
+  const issues = [];
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    colorScheme: "dark",
+    reducedMotion: "reduce",
+  });
+  const page = await context.newPage();
+  page.on("console", (msg) => {
+    if (msg.type() === "error") issues.push(`console.error: ${msg.text()}`);
+  });
+  page.on("pageerror", (err) => issues.push(`pageerror: ${err.message}`));
+  try {
+    await page.goto(`${baseUrl}/console/platform/providers`, {
+      waitUntil: "domcontentloaded",
+      timeout: 30_000,
+    });
+    await page.waitForSelector('[role="tablist"]', {
+      timeout: 12_000,
+      state: "attached",
+    });
+    await page.waitForTimeout(600);
+    const report = await page.evaluate(() => {
+      const h1 = document.querySelector("h1");
+      const main = document.querySelector("main");
+      const opacityOf = (el) =>
+        el == null ? 0 : Number(getComputedStyle(el).opacity);
+      let maxDuration = 0;
+      for (const el of document.querySelectorAll("*")) {
+        const style = getComputedStyle(el);
+        const raw = style.animationDuration ?? "0s";
+        for (const part of raw.split(",")) {
+          const trimmed = part.trim();
+          const seconds = trimmed.endsWith("ms")
+            ? parseFloat(trimmed) / 1000
+            : parseFloat(trimmed);
+          if (Number.isFinite(seconds) && seconds > maxDuration) {
+            maxDuration = seconds;
+          }
+        }
+      }
+      return {
+        h1Opacity: opacityOf(h1),
+        mainOpacity: opacityOf(main),
+        maxDuration,
+      };
+    });
+    if (report.h1Opacity < 0.99) {
+      issues.push(
+        `reduced-motion: h1 opacity ${report.h1Opacity} < 0.99 under prefers-reduced-motion`,
+      );
+    }
+    if (report.mainOpacity < 0.99) {
+      issues.push(
+        `reduced-motion: main opacity ${report.mainOpacity} < 0.99 under prefers-reduced-motion`,
+      );
+    }
+    if (report.maxDuration > 0.01) {
+      issues.push(
+        `reduced-motion: an animation still runs ${report.maxDuration}s under prefers-reduced-motion`,
+      );
+    }
+  } catch (err) {
+    issues.push(
+      `reduced-motion: ${err instanceof Error ? err.message : String(err)}`,
     );
   } finally {
     await context.close();
@@ -833,7 +980,7 @@ async function main() {
               waitUntil: "domcontentloaded",
               timeout: 30_000,
             });
-            issues = await checkPage(page, route, viewport);
+            issues = await checkPage(page, route, viewport, theme);
           } catch (err) {
             issues = [`navigation failed: ${err instanceof Error ? err.message : String(err)}`];
           }
@@ -868,6 +1015,21 @@ async function main() {
       }
       totalIssues += selectIssues.length;
       failures.push(...selectIssues.map((i) => `select-above-sheet: ${i}`));
+    }
+
+    // The reduced-motion check rides the same server + browser.
+    const motionIssues = await checkReducedMotion(browser, baseUrl);
+    if (motionIssues.length === 0) {
+      rows.push("reduced-motion 1440x900 dark               PASS");
+    } else {
+      rows.push(
+        `reduced-motion 1440x900 dark          FAIL (${motionIssues.length})`,
+      );
+      for (const issue of motionIssues) {
+        console.log(`  reduced-motion: ${issue}`);
+      }
+      totalIssues += motionIssues.length;
+      failures.push(...motionIssues.map((i) => `reduced-motion: ${i}`));
     }
   } finally {
     await browser.close();

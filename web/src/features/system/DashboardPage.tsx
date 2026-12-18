@@ -29,6 +29,16 @@ interface PendingYield {
   kind?: string;
 }
 
+// One per-lane task counter row from GET /workers/stats.
+interface WorkerStatsRow {
+  worker?: string;
+  kind?: string;
+  status?: string;
+  tasks?: number;
+  duration_sum_seconds?: number;
+  duration_count?: number;
+}
+
 interface SetupState {
   complete?: boolean;
   missing?: string[];
@@ -45,6 +55,22 @@ const WORKER_TONE: Record<string, "success" | "warn" | "danger" | "neutral"> = {
   draining: "warn",
   dead: "danger",
 };
+
+// Mean task duration across the lanes, in milliseconds, as a readable
+// string. Lanes without a completed task contribute nothing.
+function meanDuration(rows: WorkerStatsRow[]): string {
+  let total = 0;
+  let count = 0;
+  for (const row of rows) {
+    if (typeof row.duration_count === "number" && row.duration_count > 0) {
+      total += row.duration_sum_seconds ?? 0;
+      count += row.duration_count;
+    }
+  }
+  if (count === 0) return "-";
+  const ms = (total / count) * 1000;
+  return ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${ms.toFixed(0)} ms`;
+}
 
 export function DashboardPage() {
   const queryClient = useQueryClient();
@@ -74,6 +100,16 @@ export function DashboardPage() {
     // Read-only on load: never refetch on window focus, only on demand.
     refetchOnWindowFocus: false,
   });
+  // Fleet telemetry: per-lane task counters. A deployment without the
+  // route (an older server, or a read refusal) answers 404/500: the cards
+  // stay silent instead of failing the page.
+  const workerStats = useQuery({
+    queryKey: ["system", "workers-stats"],
+    queryFn: ({ signal }) =>
+      apiGet<{ items: WorkerStatsRow[] }>("/workers/stats", { signal }),
+    retry: false,
+    refetchInterval: pollMs,
+  });
 
   const workerItems = workers.data?.items ?? [];
   const liveWorkers = workerItems.filter((w) => w.status !== "dead");
@@ -84,6 +120,14 @@ export function DashboardPage() {
   const pendingApprovals = (pending.data?.items ?? []).filter(
     (item) => item.kind === "approval",
   ).length;
+
+  // Fleet telemetry from /workers/stats: total tasks, in-flight, capacity.
+  const statsRows = workerStats.data?.items ?? [];
+  const totalTasks = statsRows.reduce((sum, row) => sum + (row.tasks ?? 0), 0);
+  const capacity = liveWorkers.reduce(
+    (sum, w) => sum + (typeof w.capacity === "number" ? w.capacity : 0),
+    0,
+  );
 
   const [drainBusyId, setDrainBusyId] = useState<string | null>(null);
   const [removeOpen, setRemoveOpen] = useState(false);
@@ -167,6 +211,41 @@ export function DashboardPage() {
           </div>
         ))}
       </div>
+
+      {workerStats.isLoading || statsRows.length > 0 ? (
+        <div
+          // The cards arrive with the /workers/stats read: below the sm
+          // breakpoint they reserve their three-card height from first
+          // paint, so their arrival shifts nothing (the gate's CLS check).
+          className="grid min-h-[336px] grid-cols-1 gap-3 sm:min-h-0 sm:grid-cols-3"
+          data-testid="fleet-telemetry"
+        >
+          <div className="rounded-lg border border-border-subtle bg-bg-elev p-4 shadow-[inset_0_1px_0_oklch(1_0_0/0.06)]">
+            <p className="text-[12px] uppercase tracking-wide text-text-muted">
+              Fleet tasks
+            </p>
+            <p className="mt-1 font-mono text-[18px] tabular-nums text-text">
+              {totalTasks.toLocaleString()}
+            </p>
+          </div>
+          <div className="rounded-lg border border-border-subtle bg-bg-elev p-4 shadow-[inset_0_1px_0_oklch(1_0_0/0.06)]">
+            <p className="text-[12px] uppercase tracking-wide text-text-muted">
+              In flight
+            </p>
+            <p className="mt-1 font-mono text-[18px] tabular-nums text-text">
+              {activeSessions} / {capacity || "?"}
+            </p>
+          </div>
+          <div className="rounded-lg border border-border-subtle bg-bg-elev p-4 shadow-[inset_0_1px_0_oklch(1_0_0/0.06)]">
+            <p className="text-[12px] uppercase tracking-wide text-text-muted">
+              Mean task duration
+            </p>
+            <p className="mt-1 font-mono text-[18px] tabular-nums text-text">
+              {meanDuration(statsRows)}
+            </p>
+          </div>
+        </div>
+      ) : null}
 
       <section className="rounded-lg border border-border-subtle bg-bg-elev p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">

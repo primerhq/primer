@@ -11,8 +11,10 @@ import {
   useEntityPage,
 } from "../shared";
 import { ProviderForm, type ProviderFormSpec } from "./ProviderForm";
+import { ActiveArtifactStoreBar, ActiveSpeechBar } from "./ActiveConfigBars";
+import { notifyError, notifySuccess } from "@/lib/notify";
 
-// The 11 provider backends, each with its verified base path. Agent runtimes
+// The 12 provider backends, each with its verified base path. Agent runtimes
 // live under /llm_providers (filtered by kind); semantic search is /ssp.
 // There is no /agent_runtimes or /semantic_search_providers route.
 interface TabSpec {
@@ -23,6 +25,12 @@ interface TabSpec {
   kindFilter?: { include?: string[]; exclude?: string[] };
   /** Row ids the server seeds and protects: no delete offered. */
   builtinIds: string[];
+  /** The tab serves GET {basePath}/_types field metadata. */
+  hasTypesEndpoint?: boolean;
+  /** The tab serves POST {basePath}/_test draft connection probes. */
+  supportsTest?: boolean;
+  /** The tab serves POST {basePath}/{id}/invalidate cache invalidation. */
+  supportsInvalidate?: boolean;
 }
 
 const TABS: TabSpec[] = [
@@ -46,7 +54,12 @@ const TABS: TabSpec[] = [
       hasModels: false,
       hasSpeechDefaults: false,
       supportsDiscover: true,
+      hasTypesEndpoint: true,
+      supportsTest: false,
     },
+    hasTypesEndpoint: true,
+    supportsTest: false,
+    supportsInvalidate: true,
   },
   {
     key: "agent_runtime",
@@ -61,7 +74,12 @@ const TABS: TabSpec[] = [
       hasModels: false,
       hasSpeechDefaults: false,
       supportsDiscover: false,
+      hasTypesEndpoint: true,
+      supportsTest: false,
     },
+    hasTypesEndpoint: true,
+    supportsTest: false,
+    supportsInvalidate: true,
   },
   {
     key: "embedding",
@@ -75,7 +93,12 @@ const TABS: TabSpec[] = [
       hasModels: true,
       hasSpeechDefaults: false,
       supportsDiscover: false,
+      hasTypesEndpoint: true,
+      supportsTest: true,
     },
+    hasTypesEndpoint: true,
+    supportsTest: true,
+    supportsInvalidate: true,
   },
   {
     key: "ssp",
@@ -89,7 +112,12 @@ const TABS: TabSpec[] = [
       hasModels: false,
       hasSpeechDefaults: false,
       supportsDiscover: false,
+      hasTypesEndpoint: true,
+      supportsTest: true,
     },
+    hasTypesEndpoint: true,
+    supportsTest: true,
+    supportsInvalidate: true,
   },
   {
     key: "cross_encoder",
@@ -103,7 +131,12 @@ const TABS: TabSpec[] = [
       hasModels: true,
       hasSpeechDefaults: false,
       supportsDiscover: false,
+      hasTypesEndpoint: true,
+      supportsTest: true,
     },
+    hasTypesEndpoint: true,
+    supportsTest: true,
+    supportsInvalidate: true,
   },
   {
     key: "workspace",
@@ -117,7 +150,12 @@ const TABS: TabSpec[] = [
       hasModels: false,
       hasSpeechDefaults: false,
       supportsDiscover: false,
+      hasTypesEndpoint: false,
+      supportsTest: false,
     },
+    hasTypesEndpoint: false,
+    supportsTest: false,
+    supportsInvalidate: false,
   },
   {
     key: "web_search",
@@ -131,7 +169,34 @@ const TABS: TabSpec[] = [
       hasModels: false,
       hasSpeechDefaults: false,
       supportsDiscover: false,
+      hasTypesEndpoint: true,
+      supportsTest: true,
     },
+    hasTypesEndpoint: true,
+    supportsTest: true,
+    supportsInvalidate: false,
+  },
+  {
+    key: "web_fetch",
+    label: "Web Fetch",
+    // The server seeds and protects "local" (the in-process httpx fetch);
+    // "httpx" is the spec's name for that built-in and stays protected too.
+    builtinIds: ["httpx", "local"],
+    spec: {
+      basePath: "/web_fetch_providers",
+      kindField: "provider_type",
+      kinds: ["local", "jina", "firecrawl", "exa"],
+      hasLimits: false,
+      hasModels: false,
+      hasSpeechDefaults: false,
+      supportsDiscover: false,
+      hasTypesEndpoint: true,
+      supportsTest: true,
+      fallbackKinds: ["httpx", "firecrawl", "jina"],
+    },
+    hasTypesEndpoint: true,
+    supportsTest: true,
+    supportsInvalidate: false,
   },
   {
     key: "channel",
@@ -145,7 +210,12 @@ const TABS: TabSpec[] = [
       hasModels: false,
       hasSpeechDefaults: false,
       supportsDiscover: false,
+      hasTypesEndpoint: false,
+      supportsTest: false,
     },
+    hasTypesEndpoint: false,
+    supportsTest: false,
+    supportsInvalidate: false,
   },
   {
     key: "artifact_storage",
@@ -159,7 +229,12 @@ const TABS: TabSpec[] = [
       hasModels: false,
       hasSpeechDefaults: false,
       supportsDiscover: false,
+      hasTypesEndpoint: true,
+      supportsTest: true,
     },
+    hasTypesEndpoint: true,
+    supportsTest: true,
+    supportsInvalidate: false,
   },
   {
     key: "tts",
@@ -173,7 +248,12 @@ const TABS: TabSpec[] = [
       hasModels: false,
       hasSpeechDefaults: true,
       supportsDiscover: false,
+      hasTypesEndpoint: true,
+      supportsTest: true,
     },
+    hasTypesEndpoint: true,
+    supportsTest: true,
+    supportsInvalidate: false,
   },
   {
     key: "stt",
@@ -187,7 +267,12 @@ const TABS: TabSpec[] = [
       hasModels: false,
       hasSpeechDefaults: true,
       supportsDiscover: false,
+      hasTypesEndpoint: true,
+      supportsTest: true,
     },
+    hasTypesEndpoint: true,
+    supportsTest: true,
+    supportsInvalidate: false,
   },
 ];
 
@@ -234,6 +319,22 @@ export function ProvidersPage() {
 
   const { requestDelete, dialog } = useEntityDelete(tab.spec.basePath);
   const bulkDelete = useBulkDelete(tab.spec.basePath);
+
+  // Cache invalidation: drops the cached adapter so the next call rebuilds
+  // it from the stored row (the row-menu "Invalidate cache" item).
+  const invalidateMutation = useMutation({
+    mutationFn: (id: string) =>
+      apiPost(`${tab.spec.basePath}/${encodeURIComponent(id)}/invalidate`, {}),
+    onSuccess: () => {
+      notifySuccess("Provider cache invalidated");
+      queryClient.invalidateQueries({
+        queryKey: ["platform", tab.spec.basePath],
+      });
+    },
+    onError: (err: unknown) => {
+      notifyError(err, "Could not invalidate the provider cache");
+    },
+  });
 
   const isBuiltin = (row: Row) =>
     row.id != null && tab.builtinIds.includes(String(row.id));
@@ -372,6 +473,15 @@ export function ProvidersPage() {
                     >
                       Edit
                     </DropdownMenuItem>
+                    {tab.supportsInvalidate === true ? (
+                      <DropdownMenuItem
+                        onSelect={() =>
+                          invalidateMutation.mutate(String(row.id ?? ""))
+                        }
+                      >
+                        Invalidate cache
+                      </DropdownMenuItem>
+                    ) : null}
                     <DropdownMenuItem
                       danger
                       onSelect={() => requestDelete(String(row.id ?? ""))}
@@ -389,6 +499,16 @@ export function ProvidersPage() {
             onPageChange={setOffset}
             emptyHeading={`No ${tab.label.toLowerCase()} yet`}
             emptyGuidance="Register a provider backend so agents and sessions can use it."
+            topSlot={
+              tab.key === "tts" || tab.key === "stt" ? (
+                <ActiveSpeechBar
+                  mode={tab.key === "tts" ? "tts" : "stt"}
+                  providers={items}
+                />
+              ) : tab.key === "artifact_storage" ? (
+                <ActiveArtifactStoreBar providers={items} />
+              ) : null
+            }
           />
         </TabPanel>
       </Tabs>
