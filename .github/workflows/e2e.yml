@@ -122,6 +122,15 @@ jobs:
             kubernetes:
               enabled: false
           YAML
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build web console
+        working-directory: web
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm build
       - name: Pull Docker Hub images through mirror.gcr.io
         # Docker Hub rate-limits unauthenticated pulls ("toomanyrequests: You
         # have reached your unauthenticated pull rate limit") and a shared
@@ -447,6 +456,15 @@ jobs:
           uv pip install --no-deps ./runtime
       - name: Install Playwright chromium
         run: uv run playwright install --with-deps chromium
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build web console
+        working-directory: web
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm build
       - name: Pull Docker Hub images through mirror.gcr.io
         # Same step as in the e2e job above (see the comment there): the
         # bring-up below pulls pgvector/pgvector from Docker Hub.

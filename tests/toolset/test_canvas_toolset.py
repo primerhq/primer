@@ -755,5 +755,5 @@ async def test_the_tool_catalog_lists_the_canvas_tools():               # the wi
 
 
 def test_the_console_names_the_canvas_toolset_last():
-    source = (Path(__file__).resolve().parents[2] / "ui" / "components" / "toolsets.jsx").read_text(encoding="utf-8")
-    assert re.search(r'const TS_BUILTIN_RESERVED_IDS = \[[^\]]*, "canvas", "diagnostics"\];', source)
+    source = (Path(__file__).resolve().parents[2] / "web" / "src" / "features" / "platform" / "capabilities" / "ToolsetsPage.tsx").read_text(encoding="utf-8")
+    assert re.search(r'const CORE_TOOLSET_IDS = \[[^\]]*"canvas",\s*"diagnostics",?\s*\];', source)
