@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { NavLink } from "react-router-dom";
+import type { LucideIcon } from "lucide-react";
 import { Button, Sheet } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
@@ -9,7 +10,7 @@ export interface SectionSwitcherProps {
   /** The sheet title shown above the grouped links. */
   groups: Array<{
     title: string;
-    items: Array<{ slug: string; label: string }>;
+    items: Array<{ slug: string; label: string; icon?: LucideIcon }>;
   }>;
   /** The currently active section slug ("" when nothing matches). */
   activeSlug: string;
@@ -61,11 +62,18 @@ export function SectionSwitcher({
                   onClick={() => setOpen(false)}
                   className={({ isActive }) =>
                     cn(
-                      "flex min-h-[44px] items-center rounded-md px-3 text-[14px] text-text-secondary hover:bg-bg-hover hover:text-text",
+                      "flex min-h-[44px] items-center gap-2 rounded-md px-3 text-[14px] text-text-secondary transition-colors duration-150 hover:bg-bg-hover hover:text-text",
                       isActive && "bg-accent-dim text-accent",
                     )
                   }
                 >
+                  {item.icon != null ? (
+                    <item.icon
+                      aria-hidden="true"
+                      size={15}
+                      className="shrink-0"
+                    />
+                  ) : null}
                   {item.label}
                 </NavLink>
               ))}

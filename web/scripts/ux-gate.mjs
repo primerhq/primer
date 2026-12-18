@@ -167,6 +167,31 @@ const APPROVAL_PENDING = {
   gate_id: "gate-1",
 };
 
+// The turn summaries the trace drawer's turn navigator reads, and the tree
+// of the newest populated turn: one model call and one tool round-trip in
+// turn 0, a plain model call in turn 1.
+const TURN_SUMMARIES = {
+  session_id: "sess-1",
+  total_turns: 2,
+  turns: [
+    { turn_no: 0, terminal_seq: 4, status: "completed", started_at: ISO, ended_at: ISO, duration_ms: 4200, llm_calls: 1, tool_calls: 1, error_count: 0, input_tokens: 4200, output_tokens: 350, wait_ms: 0 },
+    { turn_no: 1, terminal_seq: 5, status: "completed", started_at: ISO, ended_at: ISO, duration_ms: 1800, llm_calls: 1, tool_calls: 0, error_count: 0, input_tokens: 0, output_tokens: 0, wait_ms: 0 },
+  ],
+};
+
+const TIMELINE_MOCK = {
+  turn_no: 1,
+  terminal_seq: 5,
+  status: "completed",
+  started_at: ISO,
+  ended_at: ISO,
+  duration_ms: 1800,
+  waits: [],
+  children: [
+    { kind: "llm_call", seq: 2, ts: ISO, model: "gpt-test", profile_id: "profile-main", provider_id: "provider-openai", input_tokens: 4200, output_tokens: 350, duration_ms: 1500, status: "ok", children: [] },
+  ],
+};
+
 const YIELDS = {
   items: [
     { workspace_id: "ws-1", workspace_name: "Alpha", session_id: "sess-1", session_name: "Deploy check", kind: "approval", created_at: ISO },
@@ -235,6 +260,8 @@ const API_ROUTES = {
   "GET /v1/sessions/sess-1/tool_approval/pending": APPROVAL_PENDING,
   "GET /v1/sessions/sess-1/ask_user/pending": null,
   "GET /v1/sessions/sess-1/waits": { items: [], total: 0 },
+  "GET /v1/sessions/sess-1/turns": TURN_SUMMARIES,
+  "GET /v1/sessions/sess-1/turns/1/timeline": TIMELINE_MOCK,
   "GET /v1/yields/pending": YIELDS,
   "GET /v1/workspaces/ws-1/access": ACCESS,
   "GET /v1/workspaces/ws-1/files": FILES,

@@ -52,7 +52,8 @@ export interface TranscriptListProps {
   hasOlder: boolean;
   onLoadEarlier: () => void;
   onGateResolved: () => void;
-  onOpenTrace?: () => void;
+  /** Opens the trace drawer, optionally pinned to one turn's ordinal. */
+  onOpenTrace?: (turnNo?: number) => void;
 }
 
 export function TranscriptList({
@@ -255,7 +256,7 @@ function ItemRow({
   onOpenTrace,
 }: {
   item: TranscriptItem;
-  onOpenTrace?: () => void;
+  onOpenTrace?: (turnNo?: number) => void;
 }) {
   switch (item.kind) {
     case "user":
@@ -268,7 +269,16 @@ function ItemRow({
         />
       );
     case "assistant":
-      return <AssistantTurnRow text={item.text} onOpenTrace={onOpenTrace} />;
+      return (
+        <AssistantTurnRow
+          text={item.text}
+          onOpenTrace={
+            onOpenTrace != null
+              ? () => onOpenTrace(item.turnNo ?? undefined)
+              : undefined
+          }
+        />
+      );
     case "thought":
       return <ThoughtBlock text={item.text} />;
     case "tool":

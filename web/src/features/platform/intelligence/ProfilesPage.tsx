@@ -16,6 +16,7 @@ import {
 import { MoreVertical } from "lucide-react";
 import {
   EntityListPage,
+  FormSection,
   useBulkDelete,
   useEntityDelete,
   useEntityPage,
@@ -152,89 +153,7 @@ function ProfileForm({
       open={open}
       onOpenChange={onOpenChange}
       title={row ? "Edit profile" : "New profile"}
-    >
-      <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
-        <FormField
-          label="ID"
-          help="Optional. The server assigns one when left blank."
-        >
-          <Input placeholder="auto" {...form.register("id")} />
-        </FormField>
-        <FormField
-          label="Description"
-          required
-          error={form.formState.errors.description?.message}
-        >
-          <Input {...form.register("description")} />
-        </FormField>
-        <FormField
-          label="Provider"
-          required
-          error={form.formState.errors.provider_id?.message}
-        >
-          <Select
-            options={(providers.data?.items ?? [])
-              .filter((p) => p.id)
-              .map((p) => ({ value: String(p.id), label: String(p.id) }))}
-            value={selectedProvider}
-            onValueChange={(v) =>
-              form.setValue("provider_id", v, { shouldValidate: true })
-            }
-            placeholder="Select a provider"
-            aria-label="Provider"
-          />
-        </FormField>
-        <FormField
-          label="Model"
-          required
-          error={form.formState.errors.model_name?.message}
-        >
-          <Input placeholder="gpt-4o-mini" {...form.register("model_name")} />
-        </FormField>
-        {discovered.data?.models?.length ? (
-          <div
-            className="flex flex-wrap gap-1"
-            data-testid="discovered-profile-models"
-          >
-            {discovered.data.models.map((m) => {
-              const name = m.name;
-              if (!name) return null;
-              return (
-                <button
-                  key={name}
-                  type="button"
-                  className="rounded-full border border-border-control bg-bg-2 px-2 py-0.5 text-[12px] text-text-secondary hover:bg-bg-hover"
-                  onClick={() =>
-                    form.setValue("model_name", name, { shouldValidate: true })
-                  }
-                >
-                  {name}
-                </button>
-              );
-            })}
-          </div>
-        ) : null}
-        <FormField
-          label="Context window"
-          required
-          help="Maximum tokens the model accepts in a request."
-          error={form.formState.errors.context_length?.message}
-        >
-          <Input type="number" {...form.register("context_length")} />
-        </FormField>
-        <FormField label="Reasoning" help="Reasoning effort for this profile.">
-          <Select
-            options={REASONING_LEVELS.map((r) => ({ value: r, label: r }))}
-            value={form.watch("reasoning")}
-            onValueChange={(v) => form.setValue("reasoning", v)}
-            aria-label="Reasoning"
-          />
-        </FormField>
-        {serverError ? (
-          <p role="alert" className="text-[13px] text-danger">
-            {serverError}
-          </p>
-        ) : null}
+      footer={
         <div className="flex justify-end gap-2">
           <Button
             variant="ghost"
@@ -243,10 +162,116 @@ function ProfileForm({
           >
             Cancel
           </Button>
-          <Button type="submit" variant="primary" busy={busy}>
+          <Button
+            type="submit"
+            form="profile-form"
+            variant="primary"
+            busy={busy}
+          >
             {row ? "Save changes" : "Create profile"}
           </Button>
         </div>
+      }
+    >
+      <form
+        id="profile-form"
+        onSubmit={submit}
+        className="flex flex-col gap-4"
+        noValidate
+      >
+        <FormSection title="Identity">
+          <FormField
+            label="ID"
+            help="Optional. The server assigns one when left blank."
+          >
+            <Input placeholder="auto" {...form.register("id")} />
+          </FormField>
+          <FormField
+            label="Description"
+            required
+            error={form.formState.errors.description?.message}
+          >
+            <Input {...form.register("description")} />
+          </FormField>
+        </FormSection>
+        <FormSection
+          title="Model"
+          description="The provider and model this profile names."
+        >
+          <FormField
+            label="Provider"
+            required
+            error={form.formState.errors.provider_id?.message}
+          >
+            <Select
+              options={(providers.data?.items ?? [])
+                .filter((p) => p.id)
+                .map((p) => ({ value: String(p.id), label: String(p.id) }))}
+              value={selectedProvider}
+              onValueChange={(v) =>
+                form.setValue("provider_id", v, { shouldValidate: true })
+              }
+              placeholder="Select a provider"
+              aria-label="Provider"
+            />
+          </FormField>
+          {discovered.data?.models?.length ? (
+            <div
+              className="flex flex-wrap gap-1"
+              data-testid="discovered-profile-models"
+            >
+              {discovered.data.models.map((m) => {
+                const name = m.name;
+                if (!name) return null;
+                return (
+                  <button
+                    key={name}
+                    type="button"
+                    className="rounded-full border border-border-control bg-bg-2 px-2 py-0.5 text-[12px] text-text-secondary hover:bg-bg-hover"
+                    onClick={() =>
+                      form.setValue("model_name", name, {
+                        shouldValidate: true,
+                      })
+                    }
+                  >
+                    {name}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+          <FormField
+            label="Model"
+            required
+            error={form.formState.errors.model_name?.message}
+          >
+            <Input placeholder="gpt-4o-mini" {...form.register("model_name")} />
+          </FormField>
+          <FormField
+            label="Context window"
+            required
+            help="Maximum tokens the model accepts in a request."
+            error={form.formState.errors.context_length?.message}
+          >
+            <Input type="number" {...form.register("context_length")} />
+          </FormField>
+          <FormField
+            label="Reasoning"
+            help="Reasoning effort for this profile."
+          >
+            <Select
+              options={REASONING_LEVELS.map((r) => ({ value: r, label: r }))}
+              value={form.watch("reasoning")}
+              onValueChange={(v) => form.setValue("reasoning", v)}
+              aria-label="Reasoning"
+            />
+          </FormField>
+        </FormSection>
+        {serverError ? (
+          <p role="alert" className="text-[13px] text-danger">
+            {serverError}
+          </p>
+        ) : null}
       </form>
     </Sheet>
   );
@@ -300,25 +325,50 @@ export function ProfilesPage() {
           setEditing(null);
           setFormOpen(true);
         }}
-        renderRow={(row) => (
-          <div className="flex flex-col gap-0.5">
-            <span className="text-[14px] font-medium text-text">
-              {row.description || row.id}
-            </span>
-            <span className="text-[13px] text-text-secondary">
-              {row.provider_id ?? "?"} · {row.model_name ?? "?"}
-              {row.context_length != null ? (
-                <>
-                  {" · "}
-                  <span className="tabular-nums">
-                    {row.context_length.toLocaleString()}
-                  </span>{" "}
-                  tokens
-                </>
-              ) : null}
-            </span>
-          </div>
-        )}
+        columns={[
+          {
+            key: "profile",
+            header: "Profile",
+            render: (row) => (
+              <span className="text-[14px] font-medium text-text">
+                {row.description || row.id}
+              </span>
+            ),
+          },
+          {
+            key: "provider-model",
+            header: "Provider / Model",
+            render: (row) => (
+              <span className="text-[13px] text-text-secondary">
+                {row.provider_id ?? "?"} · {row.model_name ?? "?"}
+              </span>
+            ),
+          },
+          {
+            key: "context",
+            header: "Context",
+            align: "right",
+            hideOnMobile: true,
+            render: (row) =>
+              row.context_length != null ? (
+                <span className="tabular-nums text-[13px] text-text-secondary">
+                  {row.context_length.toLocaleString()}
+                </span>
+              ) : (
+                <span className="text-[13px] text-text-muted">-</span>
+              ),
+          },
+          {
+            key: "reasoning",
+            header: "Reasoning",
+            hideOnMobile: true,
+            render: (row) => (
+              <span className="text-[13px] text-text-muted">
+                {row.config?.reasoning ?? "off"}
+              </span>
+            ),
+          },
+        ]}
         rowActions={(row) => (
           <DropdownMenu
             trigger={
