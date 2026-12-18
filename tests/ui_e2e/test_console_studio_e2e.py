@@ -16,6 +16,9 @@ import pytest
 
 _RENDER_TIMEOUT_MS = 30_000
 
+# These two endpoints intentionally return 404 when no gate is pending.
+_EXPECTED_GATE_404 = ("/tool_approval/pending", "/ask_user/pending")
+
 
 @pytest.fixture(scope="module")
 def console_root_url(base_url: str) -> str:
@@ -89,8 +92,17 @@ def test_studio_session_composer_tabs_and_trace(
     page.keyboard.press("Escape")
     dialog.wait_for(state="hidden", timeout=10_000)
 
-    assert_no_console_errors_fn(console_messages)
-    assert not failed_requests, (
+    # Filter out expected 404s for gate polling when no gate is pending.
+    unexpected_failures = [
+        r for r in failed_requests
+        if not (
+            r.get("status") == 404
+            and any(path in r.get("url", "") for path in _EXPECTED_GATE_404)
+        )
+    ]
+
+    assert_no_console_errors_fn(console_messages, ignore_patterns=[r"status of 404"])
+    assert not unexpected_failures, (
         "the console made failing requests:\n"
-        + "\n".join(f"  {r['status'] or r['failure']} {r['url']}" for r in failed_requests)
+        + "\n".join(f"  {r['status'] or r['failure']} {r['url']}" for r in unexpected_failures)
     )
