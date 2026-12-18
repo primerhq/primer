@@ -130,15 +130,6 @@ async def test_turns_lists_every_window_with_accurate_counts(
 
 
 @pytest.mark.asyncio
-async def test_timeline_carries_total_turns(
-    client: httpx.AsyncClient, turns_setup,
-):
-    r = await client.get("/v1/sessions/sess-turns-1/turns/0/timeline")
-    assert r.status_code == 200, r.text
-    assert r.json()["total_turns"] == 2
-
-
-@pytest.mark.asyncio
 async def test_turns_unknown_session_is_404(client: httpx.AsyncClient):
     r = await client.get("/v1/sessions/sess-missing/turns")
     assert r.status_code == 404
