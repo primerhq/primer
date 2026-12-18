@@ -88,8 +88,20 @@ function AgentList() {
             key: "agent",
             header: "Agent",
             render: (row) => (
-              <span className="text-[14px] font-medium text-text">
-                {row.description || row.id}
+              <span className="flex flex-col gap-0.5">
+                <span className="flex items-center gap-2">
+                  <span className="text-[14px] font-medium text-text">
+                    {row.id}
+                  </span>
+                  {row.id === "primer" ? (
+                    <Badge tone="accent">default</Badge>
+                  ) : null}
+                </span>
+                {row.description ? (
+                  <span className="line-clamp-1 text-[13px] text-text-secondary">
+                    {row.description}
+                  </span>
+                ) : null}
               </span>
             ),
           },
@@ -311,9 +323,16 @@ function AgentDetail({ id }: { id: string }) {
           <ArrowLeft aria-hidden="true" size={15} />
           Agents
         </Button>
-        <h1 className="text-[18px] font-semibold text-text">
-          {isNew ? "New agent" : existing.data?.description || id}
-        </h1>
+        <div className="flex min-w-0 flex-col">
+          <h1 className="text-[18px] font-semibold text-text">
+            {isNew ? "New agent" : id}
+          </h1>
+          {!isNew && existing.data?.description ? (
+            <span className="line-clamp-1 text-[13px] text-text-secondary">
+              {existing.data.description}
+            </span>
+          ) : null}
+        </div>
       </div>
 
       <Tabs value={tab} onValueChange={setTab}>

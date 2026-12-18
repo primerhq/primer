@@ -304,7 +304,7 @@ function SubscriptionsTab() {
           <div className="flex w-full flex-col gap-0.5">
             <span className="flex items-center gap-2">
               <span className="text-[14px] font-medium text-text">
-                {row.description || row.id}
+                {row.id}
               </span>
               {row.managed_by === "system" ? (
                 <Badge tone="neutral">system-managed</Badge>
@@ -315,12 +315,11 @@ function SubscriptionsTab() {
                 <Badge tone="success">active</Badge>
               )}
             </span>
-            <span className="text-[13px] text-text-muted">
-              {row.sink?.kind ?? "sink"}
-              {row.filter?.event_types?.length
-                ? ` - ${row.filter.event_types.join(", ")}`
-                : ""}
-            </span>
+            {row.description ? (
+              <span className="line-clamp-1 text-[13px] text-text-secondary">
+                {row.description}
+              </span>
+            ) : null}
           </div>
         )}
         rowActions={(row) => (

@@ -47,6 +47,9 @@ export interface EntityListPageProps<T> {
   searchPlaceholder?: string;
   /** Optional filter/tab slot rendered in the header. */
   filters?: ReactNode;
+  /** Hide the header's title, count badge and "New" button (when the page
+      renders its own always-visible header). Search and filters still show. */
+  hideTitle?: boolean;
   /** Optional content rendered between the header and the list. */
   topSlot?: ReactNode;
   /** Primary "+ New ..." action; omit to hide. */
@@ -93,6 +96,7 @@ export function EntityListPage<T>({
   onSearch,
   searchPlaceholder,
   filters,
+  hideTitle,
   topSlot,
   onNew,
   newLabel,
@@ -191,50 +195,57 @@ export function EntityListPage<T>({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
-      <header className="flex flex-wrap items-center gap-3">
-        <h1 className="text-[18px] font-semibold text-text">{title}</h1>
-        {total != null ? (
-          <Badge tone="neutral">
-            <span className="tabular-nums">{total}</span> {noun}
-          </Badge>
-        ) : null}
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          {onSearch ? (
-            <div className="relative">
-              <Search
-                aria-hidden="true"
-                size={14}
-                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted"
-              />
-              <input
-                type="search"
-                aria-label={`Search ${noun}`}
-                placeholder={searchPlaceholder ?? `Search ${noun}...`}
-                value={searchText}
-                onChange={(e) => setSearchText(e.target.value)}
-                className="h-9 w-56 rounded-md border border-border-control bg-bg-1 pl-8 pr-8 text-[14px] text-text placeholder:text-text-muted"
-              />
-              {searchText.length > 0 ? (
-                <button
-                  type="button"
-                  aria-label="Clear search"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-text-muted hover:bg-bg-hover hover:text-text"
-                  onClick={() => setSearchText("")}
-                >
-                  <X aria-hidden="true" size={14} />
-                </button>
+      {hideTitle && !onSearch && filters == null ? null : (
+        <header className="flex flex-wrap items-center gap-3">
+          {hideTitle ? null : (
+            <>
+              <h1 className="text-[18px] font-semibold text-text">{title}</h1>
+              {total != null ? (
+                <Badge tone="neutral">
+                  <span className="tabular-nums">{total}</span>{" "}
+                  {total === 1 ? singular : noun}
+                </Badge>
               ) : null}
-            </div>
-          ) : null}
-          {filters}
-          {onNew ? (
-            <Button variant="primary" onClick={onNew}>
-              <Plus aria-hidden="true" size={15} />
-              {newLabel ?? `New ${singular}`}
-            </Button>
-          ) : null}
-        </div>
-      </header>
+            </>
+          )}
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {onSearch ? (
+              <div className="relative">
+                <Search
+                  aria-hidden="true"
+                  size={14}
+                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted"
+                />
+                <input
+                  type="search"
+                  aria-label={`Search ${noun}`}
+                  placeholder={searchPlaceholder ?? `Search ${noun}...`}
+                  value={searchText}
+                  onChange={(e) => setSearchText(e.target.value)}
+                  className="h-9 w-56 rounded-md border border-border-control bg-bg-1 pl-8 pr-8 text-[14px] text-text placeholder:text-text-muted"
+                />
+                {searchText.length > 0 ? (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-text-muted hover:bg-bg-hover hover:text-text"
+                    onClick={() => setSearchText("")}
+                  >
+                    <X aria-hidden="true" size={14} />
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+            {filters}
+            {hideTitle ? null : onNew ? (
+              <Button variant="primary" onClick={onNew}>
+                <Plus aria-hidden="true" size={15} />
+                {newLabel ?? `New ${singular}`}
+              </Button>
+            ) : null}
+          </div>
+        </header>
+      )}
 
       {topSlot}
 
@@ -269,7 +280,7 @@ export function EntityListPage<T>({
       ) : null}
 
       {items.length > 0 ? (
-        <div className="overflow-hidden rounded-xl border border-border-subtle bg-bg-1/75 shadow-[var(--shadow-sm)]">
+        <div className="overflow-hidden rounded-xl border border-border-subtle bg-bg-1/75 shadow-[inset_0_1px_0_oklch(1_0_0/0.06),var(--shadow-sm)]">
           <div className="flex items-center gap-3 border-b border-border-subtle bg-bg-2/70 px-4 py-2.5">
             {selectable.length > 0 ? (
               <span role="none" className="shrink-0">

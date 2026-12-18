@@ -16,7 +16,14 @@ import {
   TabPanel,
   Textarea,
 } from "@/components/ui";
-import { ArrowLeft } from "lucide-react";
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronRight,
+  Plus,
+  Wrench,
+  X,
+} from "lucide-react";
 import {
   EntityListPage,
   KeyValueEditor,
@@ -47,92 +54,340 @@ const TRANSPORTS = ["stdio", "http", "sse"] as const;
 
 // ---- list -----------------------------------------------------------------
 
+// The core platform toolsets, rendered as a card grid in the "Built in" tab;
+// every other built-in item is an API route toolset (a collapsible section).
+const CORE_TOOLSET_IDS = [
+  "system",
+  "workspaces",
+  "collections",
+  "misc",
+  "web",
+  "trigger",
+  "workspace_ext",
+  "crud",
+  "canvas",
+  "diagnostics",
+];
+
+function isCoreToolset(toolset: ToolsetRow): boolean {
+  return CORE_TOOLSET_IDS.includes(String(toolset.id ?? ""));
+}
+
 function ToolsetList() {
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
+  const [tab, setTab] = useState("custom");
   const page = useEntityPage<ToolsetRow>({ path: "/toolsets", search, offset });
   const bulkDelete = useBulkDelete("/toolsets");
 
-  // Built-in toolsets: read-only, listed above the user toolsets.
+  // Built-in toolsets: read-only, shown in the "Built in" tab.
   const builtins = useQuery({
     queryKey: ["platform", "/toolsets", "builtin"],
     queryFn: ({ signal }) =>
       apiGet<{ items: ToolsetRow[] }>("/toolsets/builtin", { signal }),
   });
 
+  const total = page.data?.total ?? null;
+  const builtinItems = builtins.data?.items ?? [];
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
-      {builtins.data?.items?.length ? (
-        <section aria-label="Built-in toolsets" className="flex flex-col gap-1">
-          <h2 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
-            Built in
-          </h2>
-          {builtins.data.items.map((toolset) => (
-            <button
-              key={String(toolset.id ?? "")}
-              type="button"
-              className="flex items-center gap-2 rounded-md border border-border-subtle bg-bg-1 px-3 py-2 text-left hover:bg-bg-hover"
-              onClick={() =>
-                navigate(
-                  `/platform/toolsets/${encodeURIComponent(String(toolset.id ?? ""))}`,
-                )
-              }
-            >
-              <span className="text-[14px] text-text">
-                {toolset.label || toolset.id}
-              </span>
-              <Badge tone="neutral">built in</Badge>
-            </button>
-          ))}
-        </section>
-      ) : null}
+      {/* The top page header: always visible above the tabs. */}
+      <header className="flex flex-wrap items-center gap-3">
+        <h1 className="text-[18px] font-semibold text-text">Toolsets</h1>
+        {total != null ? (
+          <Badge tone="neutral">
+            <span className="tabular-nums">{total}</span>{" "}
+            {total === 1 ? "toolset" : "toolsets"}
+          </Badge>
+        ) : null}
+        <div className="ml-auto">
+          <Button
+            variant="primary"
+            onClick={() => navigate("/platform/toolsets/new")}
+          >
+            <Plus aria-hidden="true" size={15} />
+            New toolset
+          </Button>
+        </div>
+      </header>
 
-      <EntityListPage<ToolsetRow>
-        title="Toolsets"
-        noun="toolsets"
-        singular="toolset"
-        total={page.data?.total ?? null}
-        items={page.data?.items ?? []}
-        getId={(row) => String(row.id ?? "")}
-        loading={page.isLoading}
-        error={page.error}
-        onRetry={() => page.refetch()}
-        onSearch={(q) => {
-          setSearch(q);
-          setOffset(0);
-        }}
-        onNew={() => navigate("/platform/toolsets/new")}
-        renderRow={(row) => (
-          <button
-            type="button"
-            className="flex w-full flex-col gap-0.5 text-left max-sm:min-h-[44px]"
-            onClick={() =>
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList>
+          <Tab value="custom">
+            Custom{" "}
+            {total != null ? (
+              <Badge tone="neutral">
+                <span className="tabular-nums">{total}</span>
+              </Badge>
+            ) : null}
+          </Tab>
+          <Tab value="builtin">
+            Built in{" "}
+            <Badge tone="neutral">
+              <span className="tabular-nums">{builtinItems.length}</span>
+            </Badge>
+          </Tab>
+        </TabsList>
+
+        <TabPanel value="custom">
+          <EntityListPage<ToolsetRow>
+            title="Toolsets"
+            noun="toolsets"
+            singular="toolset"
+            total={total}
+            items={page.data?.items ?? []}
+            getId={(row) => String(row.id ?? "")}
+            loading={page.isLoading}
+            error={page.error}
+            onRetry={() => page.refetch()}
+            onSearch={(q) => {
+              setSearch(q);
+              setOffset(0);
+            }}
+            hideTitle
+            columns={[
+              {
+                key: "toolset",
+                header: "Toolset",
+                render: (row) => (
+                  <span className="flex flex-col gap-0.5">
+                    <span className="text-[14px] font-medium text-text">
+                      {row.id}
+                    </span>
+                    {row.tagline ? (
+                      <span className="line-clamp-1 text-[13px] text-text-secondary">
+                        {row.tagline}
+                      </span>
+                    ) : null}
+                  </span>
+                ),
+              },
+              {
+                key: "provider",
+                header: "Provider",
+                render: (row) => (
+                  <Badge tone="info">{row.provider ?? "?"}</Badge>
+                ),
+              },
+              {
+                key: "transport",
+                header: "Transport / Details",
+                hideOnMobile: true,
+                render: (row) => {
+                  const config = (row.config ?? {}) as Record<string, unknown>;
+                  const transport =
+                    typeof config.transport === "string"
+                      ? config.transport
+                      : null;
+                  if (transport) {
+                    return <Badge tone="neutral">{transport}</Badge>;
+                  }
+                  const inner = (config.config ?? {}) as Record<
+                    string,
+                    unknown
+                  >;
+                  const command = Array.isArray(inner.command)
+                    ? (inner.command as string[]).join(" ")
+                    : null;
+                  const url = typeof inner.url === "string" ? inner.url : null;
+                  const preview = command ?? url;
+                  return preview ? (
+                    <span className="block truncate font-mono text-[12px] text-text-muted">
+                      {preview}
+                    </span>
+                  ) : (
+                    <span className="text-[13px] text-text-muted">-</span>
+                  );
+                },
+              },
+            ]}
+            onRowClick={(row) =>
               navigate(
                 `/platform/toolsets/${encodeURIComponent(String(row.id ?? ""))}`,
               )
             }
+            onDeleteSelected={bulkDelete}
+            offset={offset}
+            limit={50}
+            onPageChange={setOffset}
+            emptyHeading="No toolsets yet"
+            emptyGuidance="A toolset exposes tools to agents over MCP, Python, or internally."
+          />
+        </TabPanel>
+
+        <TabPanel value="builtin">
+          <BuiltInToolsets items={builtinItems} loading={builtins.isLoading} />
+        </TabPanel>
+      </Tabs>
+    </div>
+  );
+}
+
+// One built-in toolset card. Core cards get a "core" badge and a two-line
+// tagline; API route cards get a "route" badge and a one-line tagline.
+function BuiltinCard({
+  toolset,
+  core,
+}: {
+  toolset: ToolsetRow;
+  core?: boolean;
+}) {
+  const navigate = useNavigate();
+  const id = String(toolset.id ?? "");
+  return (
+    <button
+      type="button"
+      className="rounded-xl border border-border-subtle bg-bg-1/75 p-4 text-left shadow-[inset_0_1px_0_oklch(1_0_0/0.06)] transition-colors duration-150 hover:border-border-control hover:bg-bg-hover/50"
+      onClick={() => navigate(`/platform/toolsets/${encodeURIComponent(id)}`)}
+    >
+      <span className="flex items-center gap-2">
+        <Wrench
+          aria-hidden="true"
+          size={16}
+          className="shrink-0 text-text-muted"
+        />
+        <span className="text-[14px] font-medium text-text">
+          {toolset.label || toolset.id}
+        </span>
+        <Badge tone="neutral">{core ? "core" : "route"}</Badge>
+      </span>
+      {toolset.tagline ? (
+        <span
+          className={
+            core
+              ? "mt-1.5 line-clamp-2 block text-[13px] text-text-secondary"
+              : "mt-1.5 line-clamp-1 block text-[13px] text-text-secondary"
+          }
+        >
+          {toolset.tagline}
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
+// The "Built in" tab: a clearable search over the built-in toolsets, split
+// into the core platform grid and a collapsible API route section.
+function BuiltInToolsets({
+  items,
+  loading,
+}: {
+  items: ToolsetRow[];
+  loading: boolean;
+}) {
+  const [filter, setFilter] = useState("");
+  const [apiOpen, setApiOpen] = useState(false);
+
+  const needle = filter.trim().toLowerCase();
+  const filtered = needle
+    ? items.filter((t) => {
+        const id = String(t.id ?? "").toLowerCase();
+        const label = String(t.label ?? "").toLowerCase();
+        const tagline = String(t.tagline ?? "").toLowerCase();
+        return (
+          id.includes(needle) ||
+          label.includes(needle) ||
+          tagline.includes(needle)
+        );
+      })
+    : items;
+
+  const core = filtered.filter(isCoreToolset);
+  const apiRoutes = filtered.filter((t) => !isCoreToolset(t));
+
+  // The API route section expands automatically while searching.
+  const showApi = needle !== "" || apiOpen;
+
+  if (loading) {
+    return (
+      <div className="flex flex-col gap-2">
+        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-10 w-full" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="relative max-w-md">
+        <input
+          type="search"
+          aria-label="Filter built-in toolsets"
+          placeholder="Filter built-in toolsets..."
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          className="h-9 w-full rounded-md border border-border-control bg-bg-1 px-3 pr-8 text-[14px] text-text placeholder:text-text-muted"
+        />
+        {filter ? (
+          <button
+            type="button"
+            aria-label="Clear built-in filter"
+            className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-text-muted hover:bg-bg-hover hover:text-text"
+            onClick={() => setFilter("")}
           >
-            <span className="flex items-center gap-2">
-              <span className="text-[14px] font-medium text-text">
-                {row.id}
-              </span>
-              <Badge tone="info">{row.provider ?? "?"}</Badge>
-            </span>
-            {row.tagline ? (
-              <span className="text-[13px] text-text-secondary">
-                {row.tagline}
-              </span>
-            ) : null}
+            <X aria-hidden="true" size={14} />
           </button>
+        ) : null}
+      </div>
+
+      <section
+        aria-label="Core platform toolsets"
+        className="flex flex-col gap-2"
+      >
+        <h2 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
+          Core platform toolsets
+        </h2>
+        {core.length === 0 ? (
+          <p className="text-[13px] text-text-muted">
+            No core toolsets match your filter.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {core.map((toolset) => (
+              <BuiltinCard
+                key={String(toolset.id ?? "")}
+                toolset={toolset}
+                core
+              />
+            ))}
+          </div>
         )}
-        onDeleteSelected={bulkDelete}
-        offset={offset}
-        limit={50}
-        onPageChange={setOffset}
-        emptyHeading="No toolsets yet"
-        emptyGuidance="A toolset exposes tools to agents over MCP, Python, or internally."
-      />
+      </section>
+
+      {apiRoutes.length > 0 ? (
+        <section
+          aria-label="API route toolsets"
+          className="flex flex-col gap-2"
+        >
+          <button
+            type="button"
+            aria-expanded={showApi}
+            className="flex items-center gap-1.5 self-start text-text-muted hover:text-text"
+            onClick={() => setApiOpen((v) => !v)}
+          >
+            {showApi ? (
+              <ChevronDown aria-hidden="true" size={16} />
+            ) : (
+              <ChevronRight aria-hidden="true" size={16} />
+            )}
+            <span className="text-[13px] font-semibold uppercase tracking-wide">
+              API route toolsets
+            </span>
+            <Badge tone="neutral">
+              <span className="tabular-nums">{apiRoutes.length}</span>
+            </Badge>
+          </button>
+          {showApi ? (
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {apiRoutes.map((toolset) => (
+                <BuiltinCard key={String(toolset.id ?? "")} toolset={toolset} />
+              ))}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
     </div>
   );
 }
