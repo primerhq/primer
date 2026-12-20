@@ -1,6 +1,7 @@
 {
   "name": "primer-console",
   "private": true,
+  "license": "SEE LICENSE IN ../LICENSE",
   "type": "module",
   "packageManager": "pnpm@10.34.10",
   "scripts": {

@@ -20,4 +20,4 @@ primer-runtime   # starts the WS server (default port 5959)
 
 ## License
 
-Apache-2.0. See the main repository for the full text.
+MIT + NO CLAUDE License (MITNC-1.0). See [LICENSE](https://github.com/primerhq/primer/blob/main/LICENSE) in the main repository for the full text.

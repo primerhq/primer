@@ -3,6 +3,8 @@ name = "primer-runtime"
 version = "1.0.1"
 description = "Workspace runtime server - persistent in-container WS process"
 readme = "README.md"
+license = "LicenseRef-MITNC-1.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "aiohttp>=3.11",
@@ -18,7 +20,7 @@ primer-runtime = "primer_runtime.server:main"
 
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
