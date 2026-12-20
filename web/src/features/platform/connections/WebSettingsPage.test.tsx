@@ -43,7 +43,13 @@ beforeEach(() => {
       return { id: "wf", config: { mode: "single", provider_id: "p1" } };
     }
     if (path.startsWith("/web_search_providers")) {
-      return { items: [{ id: "p1", provider_type: "exa" }], total: 1 };
+      return {
+        items: [
+          { id: "p1", provider_type: "exa" },
+          { id: "p2", provider_type: "tavily" },
+        ],
+        total: 2,
+      };
     }
     if (path.startsWith("/web_fetch_providers")) {
       return { items: [{ id: "p1", provider_type: "jina" }], total: 1 };
@@ -109,5 +115,51 @@ describe("WebSettingsPage", () => {
     await waitFor(() => expect(textarea).toHaveValue("10.0.0.0/8"));
     expect(within(section).queryByText(/unsaved changes/i)).toBeNull();
     expect(mockedPut).not.toHaveBeenCalled();
+  });
+
+  it("shows fallback priorities and saves providers in their selected order", async () => {
+    renderPage();
+    const mode = await screen.findByLabelText("Web search mode");
+    await userEvent.click(mode);
+    await userEvent.click(
+      await screen.findByRole("option", {
+        name: "Aggregated (fallback order)",
+      }),
+    );
+
+    const first = await screen.findByLabelText("exa - p1");
+    const second = screen.getByLabelText("tavily - p2");
+    const firstRow = first.closest("label") as HTMLElement;
+    const secondRow = second.closest("label") as HTMLElement;
+
+    await userEvent.click(first);
+    expect(within(firstRow).getByText("#1")).toBeInTheDocument();
+    expect(within(secondRow).getByText("Off")).toBeInTheDocument();
+
+    await userEvent.click(second);
+    expect(within(firstRow).getByText("#1")).toBeInTheDocument();
+    expect(within(secondRow).getByText("#2")).toBeInTheDocument();
+
+    await userEvent.click(first);
+    expect(within(firstRow).getByText("Off")).toBeInTheDocument();
+    expect(within(secondRow).getByText("#1")).toBeInTheDocument();
+
+    await userEvent.click(first);
+    expect(within(firstRow).getByText("#2")).toBeInTheDocument();
+    expect(within(secondRow).getByText("#1")).toBeInTheDocument();
+
+    const section = first.closest("section") as HTMLElement;
+    const saveButton = within(section).getByRole("button", {
+      name: /^save$/i,
+    });
+    expect(saveButton).toBeEnabled();
+    expect(mockedPut).not.toHaveBeenCalled();
+
+    await userEvent.click(saveButton);
+    await waitFor(() => {
+      expect(mockedPut).toHaveBeenCalledWith("/web_search_active_config", {
+        config: { mode: "aggregated", provider_ids: ["p2", "p1"] },
+      });
+    });
   });
 });

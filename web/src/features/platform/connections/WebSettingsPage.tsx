@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Download, Globe, Search, ShieldCheck } from "lucide-react";
 import { apiGet, apiPut, readRefusal } from "@/api/client";
 import {
   Badge,
@@ -21,6 +22,11 @@ interface ActiveConfig {
   config?: Record<string, unknown>;
 }
 
+interface ProviderListOption {
+  value: string;
+  label: string;
+}
+
 // The shared footer: a dirty indicator plus explicit Save / Revert. Nothing
 // is written until Save is pressed, so there is no auto-save to undo.
 function SaveRevertBar({
@@ -35,22 +41,106 @@ function SaveRevertBar({
   onRevert: () => void;
 }) {
   return (
-    <div className="mt-4 flex items-center gap-2 border-t border-border-subtle pt-3">
-      {dirty ? <Badge tone="warn">Unsaved changes</Badge> : null}
-      <div className="ml-auto flex gap-2">
-        <Button variant="ghost" size="sm" disabled={!dirty} onClick={onRevert}>
-          Revert
-        </Button>
-        <Button
-          variant="primary"
-          size="sm"
-          busy={busy}
-          disabled={!dirty}
-          onClick={onSave}
-        >
-          Save
-        </Button>
+    <div className="mt-5">
+      <div className="mt-auto flex items-center gap-2 border-t border-border-subtle pt-4">
+        {dirty ? <Badge tone="warn">Unsaved changes</Badge> : null}
+        <div className="ml-auto flex gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={!dirty}
+            onClick={onRevert}
+          >
+            Revert
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            busy={busy}
+            disabled={!dirty}
+            onClick={onSave}
+          >
+            Save
+          </Button>
+        </div>
       </div>
+    </div>
+  );
+}
+
+function ProviderFallbackList({
+  options,
+  providerIds,
+  onChange,
+  emptyMessage,
+}: {
+  options: ProviderListOption[];
+  providerIds: string[];
+  onChange: (providerIds: string[]) => void;
+  emptyMessage: string;
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-[13px] font-medium text-text">
+          Providers (in order)
+        </p>
+        <span className="shrink-0 text-[12px] text-text-muted">
+          {providerIds.length} active
+        </span>
+      </div>
+      {options.length === 0 ? (
+        <div className="rounded-lg border border-border-subtle bg-bg-1 px-3 py-4 text-[13px] text-text-muted">
+          {emptyMessage}
+        </div>
+      ) : (
+        <div className="divide-y divide-border-subtle overflow-hidden rounded-lg border border-border-subtle bg-bg-1">
+          {options.map((opt) => {
+            const selected = providerIds.includes(opt.value);
+            const orderIndex = providerIds.indexOf(opt.value);
+            return (
+              <label
+                key={opt.value}
+                className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2.5 text-[13px] transition-colors hover:bg-bg-hover"
+              >
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <input
+                    type="checkbox"
+                    aria-label={opt.label}
+                    checked={selected}
+                    onChange={(e) =>
+                      onChange(
+                        e.target.checked
+                          ? [...providerIds, opt.value]
+                          : providerIds.filter((id) => id !== opt.value),
+                      )
+                    }
+                    className="h-4 w-4 shrink-0 rounded accent-[var(--accent)]"
+                  />
+                  <span
+                    className={
+                      selected
+                        ? "min-w-0 break-words font-medium text-text"
+                        : "min-w-0 break-words text-text-secondary"
+                    }
+                  >
+                    {opt.label}
+                  </span>
+                </span>
+                {selected ? (
+                  <span className="shrink-0 rounded border border-accent/30 bg-accent-dim px-1.5 py-0.5 font-mono text-[11px] text-accent tabular-nums">
+                    #{orderIndex + 1}
+                  </span>
+                ) : (
+                  <span className="shrink-0 text-[11px] text-text-muted">
+                    Off
+                  </span>
+                )}
+              </label>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -130,7 +220,9 @@ function WebSearchSection() {
     }
   };
 
-  if (config.isLoading) return <Skeleton className="h-40 w-full" />;
+  if (config.isLoading) {
+    return <Skeleton className="h-64 w-full rounded-xl" />;
+  }
   if (config.error) {
     return (
       <p role="alert" className="text-[13px] text-danger">
@@ -148,14 +240,29 @@ function WebSearchSection() {
   }));
 
   return (
-    <section className="rounded-lg border border-border-subtle bg-bg-elev p-4">
-      <h2 className="text-[15px] font-semibold text-text">
-        Web search provider
-      </h2>
-      <p className="mt-1 text-[13px] text-text-secondary">
-        Which provider answers web search calls.
-      </p>
-      <div className="mt-3 flex flex-col gap-3">
+    <section className="flex h-full flex-col rounded-xl border border-border-subtle bg-bg-elev p-5 shadow-[var(--shadow-sm)]">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-3">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-bg-2/80 text-text-secondary">
+            <Search aria-hidden="true" size={16} />
+          </span>
+          <div className="min-w-0">
+            <h2 className="text-[15px] font-semibold text-text">
+              Web search provider
+            </h2>
+            <p className="mt-0.5 text-[13px] text-text-secondary">
+              Which provider answers web search calls.
+            </p>
+          </div>
+        </div>
+        <Badge
+          tone={mode === "aggregated" ? "info" : "neutral"}
+          className="shrink-0"
+        >
+          {mode === "aggregated" ? "Fallback chain" : "Single"}
+        </Badge>
+      </div>
+      <div className="mt-4 flex flex-1 flex-col gap-4">
         <FormField label="Mode">
           <Select
             aria-label="Web search mode"
@@ -178,37 +285,12 @@ function WebSearchSection() {
             />
           </FormField>
         ) : (
-          <div className="flex flex-col gap-1">
-            <p className="text-[13px] font-medium text-text">
-              Providers (in order)
-            </p>
-            {options.length === 0 ? (
-              <p className="text-[13px] text-text-muted">
-                No web search providers configured.
-              </p>
-            ) : (
-              options.map((opt) => (
-                <label
-                  key={opt.value}
-                  className="flex items-center gap-2 text-[13px] text-text"
-                >
-                  <input
-                    type="checkbox"
-                    aria-label={opt.label}
-                    checked={providerIds.includes(opt.value)}
-                    onChange={(e) =>
-                      setProviderIds((prev) =>
-                        e.target.checked
-                          ? [...prev, opt.value]
-                          : prev.filter((id) => id !== opt.value),
-                      )
-                    }
-                  />
-                  {opt.label}
-                </label>
-              ))
-            )}
-          </div>
+          <ProviderFallbackList
+            options={options}
+            providerIds={providerIds}
+            onChange={setProviderIds}
+            emptyMessage="No web search providers configured."
+          />
         )}
         {error ? (
           <p role="alert" className="text-[13px] text-danger">
@@ -258,6 +340,7 @@ function WebFetchSection() {
   const [providerId, setProviderId] = useState("");
   const [providerIds, setProviderIds] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const cfg = config.data?.config;
@@ -290,6 +373,7 @@ function WebFetchSection() {
       });
 
   const save = async () => {
+    setError(null);
     setBusy(true);
     const nextConfig =
       mode === "aggregated"
@@ -303,12 +387,15 @@ function WebFetchSection() {
       });
     } catch (err) {
       notifyError(err, "Could not save web fetch settings");
+      setError(readRefusal(err, "Could not save").message);
     } finally {
       setBusy(false);
     }
   };
 
-  if (config.isLoading) return <Skeleton className="h-40 w-full" />;
+  if (config.isLoading) {
+    return <Skeleton className="h-64 w-full rounded-xl" />;
+  }
   if (config.error) {
     return (
       <p role="alert" className="text-[13px] text-danger">
@@ -323,14 +410,29 @@ function WebFetchSection() {
   }));
 
   return (
-    <section className="rounded-lg border border-border-subtle bg-bg-elev p-4">
-      <h2 className="text-[15px] font-semibold text-text">
-        Web fetch provider
-      </h2>
-      <p className="mt-1 text-[13px] text-text-secondary">
-        Which provider fetches page content for the agent.
-      </p>
-      <div className="mt-3 flex flex-col gap-3">
+    <section className="flex h-full flex-col rounded-xl border border-border-subtle bg-bg-elev p-5 shadow-[var(--shadow-sm)]">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-3">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-bg-2/80 text-text-secondary">
+            <Download aria-hidden="true" size={16} />
+          </span>
+          <div className="min-w-0">
+            <h2 className="text-[15px] font-semibold text-text">
+              Web fetch provider
+            </h2>
+            <p className="mt-0.5 text-[13px] text-text-secondary">
+              Which provider fetches page content for the agent.
+            </p>
+          </div>
+        </div>
+        <Badge
+          tone={mode === "aggregated" ? "info" : "neutral"}
+          className="shrink-0"
+        >
+          {mode === "aggregated" ? "Fallback chain" : "Single"}
+        </Badge>
+      </div>
+      <div className="mt-4 flex flex-1 flex-col gap-4">
         <FormField label="Mode">
           <Select
             aria-label="Web fetch mode"
@@ -353,32 +455,18 @@ function WebFetchSection() {
             />
           </FormField>
         ) : (
-          <div className="flex flex-col gap-1">
-            <p className="text-[13px] font-medium text-text">
-              Providers (in order)
-            </p>
-            {options.map((opt) => (
-              <label
-                key={opt.value}
-                className="flex items-center gap-2 text-[13px] text-text"
-              >
-                <input
-                  type="checkbox"
-                  aria-label={opt.label}
-                  checked={providerIds.includes(opt.value)}
-                  onChange={(e) =>
-                    setProviderIds((prev) =>
-                      e.target.checked
-                        ? [...prev, opt.value]
-                        : prev.filter((id) => id !== opt.value),
-                    )
-                  }
-                />
-                {opt.label}
-              </label>
-            ))}
-          </div>
+          <ProviderFallbackList
+            options={options}
+            providerIds={providerIds}
+            onChange={setProviderIds}
+            emptyMessage="No web fetch providers configured."
+          />
         )}
+        {error ? (
+          <p role="alert" className="text-[13px] text-danger">
+            {error}
+          </p>
+        ) : null}
       </div>
       <SaveRevertBar
         dirty={dirty}
@@ -414,6 +502,7 @@ function EgressSection() {
   });
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (policy.data) setText(policy.data.allow.join("\n"));
@@ -428,6 +517,7 @@ function EgressSection() {
     JSON.stringify(allow) !== JSON.stringify(policy.data.allow);
 
   const save = async () => {
+    setError(null);
     setBusy(true);
     try {
       await apiPut("/egress_policy", { allow });
@@ -437,12 +527,15 @@ function EgressSection() {
       });
     } catch (err) {
       notifyError(err, "Could not save the egress allowlist");
+      setError(readRefusal(err, "Could not save").message);
     } finally {
       setBusy(false);
     }
   };
 
-  if (policy.isLoading) return <Skeleton className="h-40 w-full" />;
+  if (policy.isLoading) {
+    return <Skeleton className="h-64 w-full rounded-xl" />;
+  }
   if (policy.error) {
     return (
       <p role="alert" className="text-[13px] text-danger">
@@ -452,26 +545,70 @@ function EgressSection() {
   }
 
   return (
-    <section className="rounded-lg border border-border-subtle bg-bg-elev p-4">
-      <h2 className="text-[15px] font-semibold text-text">Egress allowlist</h2>
-      <p className="mt-1 text-[13px] text-text-secondary">
-        Internal targets the agent web tools may reach. One CIDR, IP, or host
-        name per line.
-      </p>
-      <div className="mt-3">
-        <Textarea
-          aria-label="Egress allowlist"
-          rows={6}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder={"10.20.0.0/16\nregistry.internal"}
-        />
+    <section className="rounded-xl border border-border-subtle bg-bg-elev p-5 shadow-[var(--shadow-sm)]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="flex flex-col gap-4 lg:col-span-5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-bg-2/80 text-text-secondary">
+              <ShieldCheck aria-hidden="true" size={16} />
+            </span>
+            <h2 className="text-[15px] font-semibold text-text">
+              Egress allowlist
+            </h2>
+            <Badge tone="neutral">
+              {allow.length} {allow.length === 1 ? "rule" : "rules"}
+            </Badge>
+          </div>
+          <p className="text-[13px] text-text-secondary">
+            Internal targets the agent web tools may reach. One CIDR, IP, or
+            host name per line.
+          </p>
+          {allow.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5">
+              {[...new Set(allow)].map((entry) => (
+                <span
+                  key={entry}
+                  className="max-w-full break-all rounded-md border border-border-subtle bg-bg-1 px-2 py-0.5 font-mono text-[12px] text-text-secondary"
+                >
+                  {entry}
+                </span>
+              ))}
+            </div>
+          ) : null}
+          {policy.data && policy.data.baseline.length > 0 ? (
+            <div className="rounded-lg border border-border-subtle bg-bg-1 px-3 py-2 text-[12px] text-text-muted">
+              <span className="break-words">
+                Deployment baseline (read-only):{" "}
+                {policy.data.baseline.join(", ")}
+              </span>
+            </div>
+          ) : null}
+          <p className="font-mono text-[11px] leading-relaxed text-text-muted">
+            Examples: 10.20.0.0/16, 100.64.0.0/10, registry.internal
+          </p>
+        </div>
+        <div className="flex flex-col lg:col-span-7">
+          <p
+            aria-hidden="true"
+            className="mb-1.5 font-mono text-[11px] uppercase tracking-wider text-text-muted"
+          >
+            Allowed targets
+          </p>
+          <Textarea
+            aria-label="Egress allowlist"
+            rows={7}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={"10.20.0.0/16\nregistry.internal"}
+            className="min-h-[168px] font-mono text-[13px] leading-relaxed"
+          />
+          {error ? (
+            <p role="alert" className="mt-2 text-[13px] text-danger">
+              {error}
+            </p>
+          ) : null}
+        </div>
       </div>
-      {policy.data && policy.data.baseline.length > 0 ? (
-        <p className="mt-2 text-[12px] text-text-muted">
-          Deployment baseline (read-only): {policy.data.baseline.join(", ")}
-        </p>
-      ) : null}
       <SaveRevertBar
         dirty={dirty}
         busy={busy}
@@ -484,16 +621,25 @@ function EgressSection() {
 
 export function WebSettingsPage() {
   return (
-    <div className="flex max-w-[70ch] flex-col gap-5">
-      <div>
-        <h1 className="text-[18px] font-semibold text-text">Web</h1>
-        <p className="mt-1 text-[14px] text-text-secondary">
+    <div className="flex w-full flex-col gap-6">
+      <div className="flex flex-col gap-1 border-b border-border-subtle pb-4">
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-bg-1 text-accent">
+            <Globe aria-hidden="true" size={16} />
+          </span>
+          <h1 className="text-[20px] font-semibold tracking-tight text-text">
+            Web
+          </h1>
+        </div>
+        <p className="text-[13px] text-text-secondary">
           Web search, web fetch, and outbound network settings. Changes apply
           when you save.
         </p>
       </div>
-      <WebSearchSection />
-      <WebFetchSection />
+      <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-2">
+        <WebSearchSection />
+        <WebFetchSection />
+      </div>
       <EgressSection />
     </div>
   );
