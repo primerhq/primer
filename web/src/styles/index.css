@@ -200,6 +200,316 @@ body {
   }
 }
 
+/* Auth stage: architectural texture and motion share the live Primer tokens.
+   The loading shells use the same CSS-only background, while AuthStage stays
+   inside the lazy auth chunks. */
+.primer-auth-stage {
+  --auth-orb-a: color-mix(in oklch, var(--accent) 22%, transparent);
+  --auth-orb-b: color-mix(in oklch, var(--accent) 13%, transparent);
+  --auth-spotlight: color-mix(in oklch, var(--accent) 13%, transparent);
+  --auth-lattice-opacity: 0.72;
+  --auth-dots-opacity: 0.34;
+  --auth-trace-peak: 0.68;
+}
+
+:root[data-theme="light"] .primer-auth-stage {
+  --auth-orb-a: color-mix(in oklch, var(--accent) 13%, transparent);
+  --auth-orb-b: color-mix(in oklch, var(--accent) 8%, transparent);
+  --auth-spotlight: color-mix(in oklch, var(--accent) 9%, transparent);
+  --auth-lattice-opacity: 0.85;
+  --auth-dots-opacity: 0.28;
+  --auth-trace-peak: 0.52;
+}
+
+.primer-auth-stage-bg {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(
+      circle at 50% 0%,
+      color-mix(in oklch, var(--accent) 8%, transparent),
+      transparent 62%
+    ),
+    radial-gradient(
+      circle,
+      color-mix(in oklch, var(--border-control) 32%, transparent) 0.75px,
+      transparent 0.75px
+    );
+  background-size:
+    auto,
+    32px 32px;
+}
+
+.primer-auth-orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(80px);
+  will-change: transform;
+}
+
+.primer-auth-orb-a {
+  top: -22%;
+  left: -14%;
+  width: 640px;
+  height: 640px;
+  background: radial-gradient(circle, var(--auth-orb-a), transparent 68%);
+  animation: primer-auth-orb-drift-a 22s ease-in-out infinite alternate;
+}
+
+.primer-auth-orb-b {
+  right: -16%;
+  bottom: -22%;
+  width: 680px;
+  height: 680px;
+  background: radial-gradient(circle, var(--auth-orb-b), transparent 68%);
+  animation: primer-auth-orb-drift-b 28s ease-in-out infinite alternate;
+}
+
+.primer-auth-spotlight {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    520px circle at var(--auth-mx, 50%) var(--auth-my, 44%),
+    var(--auth-spotlight),
+    transparent 68%
+  );
+}
+
+.primer-auth-dots {
+  position: absolute;
+  inset: 0;
+  opacity: var(--auth-dots-opacity);
+  background-image: radial-gradient(
+    circle,
+    var(--border-control) 0.75px,
+    transparent 0.75px
+  );
+  background-size: 32px 32px;
+  mask-image: radial-gradient(
+    ellipse 82% 76% at 50% 48%,
+    var(--text) 20%,
+    transparent 92%
+  );
+}
+
+.primer-auth-lattice-mask {
+  position: absolute;
+  inset: 0;
+  opacity: var(--auth-lattice-opacity);
+  mask-image: radial-gradient(
+    ellipse 80% 74% at 50% 48%,
+    var(--text) 32%,
+    transparent 95%
+  );
+}
+
+.primer-auth-trace {
+  stroke-dasharray: 18 110;
+  stroke-dashoffset: 118;
+  opacity: 0;
+  animation: primer-auth-trace-flow 9s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.primer-auth-trace-1 {
+  animation-duration: 9s;
+  animation-delay: 0s;
+}
+
+.primer-auth-trace-2 {
+  animation-duration: 11s;
+  animation-delay: 1.4s;
+}
+
+.primer-auth-trace-3 {
+  animation-duration: 10s;
+  animation-delay: 2.2s;
+}
+
+.primer-auth-trace-4 {
+  animation-duration: 12s;
+  animation-delay: 0.8s;
+}
+
+.primer-auth-trace-5 {
+  animation-duration: 9.5s;
+  animation-delay: 3.1s;
+}
+
+.primer-auth-trace-6 {
+  animation-duration: 10.5s;
+  animation-delay: 4.4s;
+}
+
+.primer-auth-node {
+  opacity: 0.45;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: primer-auth-node-pulse 4.8s ease-in-out infinite;
+}
+
+.primer-auth-node-1 {
+  animation-delay: 0s;
+}
+
+.primer-auth-node-2 {
+  animation-delay: 0.7s;
+}
+
+.primer-auth-node-3 {
+  animation-delay: 1.4s;
+}
+
+.primer-auth-node-4 {
+  animation-delay: 2.1s;
+}
+
+.primer-auth-card {
+  animation: primer-auth-card-in 380ms var(--ease-enter) both;
+}
+
+.primer-auth-card-sheen {
+  background: linear-gradient(
+    90deg,
+    transparent 8%,
+    var(--accent-border) 50%,
+    transparent 92%
+  );
+  transform-origin: center;
+  animation: primer-auth-sheen 700ms var(--ease-enter) 120ms both;
+}
+
+.primer-auth-card-glow {
+  background: radial-gradient(
+    ellipse at center,
+    color-mix(in oklch, var(--accent) 16%, transparent),
+    transparent 72%
+  );
+}
+
+.primer-auth-stagger-1 {
+  animation: primer-auth-item-in 300ms var(--ease-enter) 70ms both;
+}
+
+.primer-auth-stagger-2 {
+  animation: primer-auth-item-in 300ms var(--ease-enter) 130ms both;
+}
+
+.primer-auth-stagger-3 {
+  animation: primer-auth-item-in 300ms var(--ease-enter) 190ms both;
+}
+
+.primer-auth-logo polygon:nth-of-type(4) {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: primer-auth-logo-beacon 3.6s ease-in-out infinite;
+}
+
+.primer-auth-shake {
+  animation: primer-auth-shake 260ms var(--ease-out);
+}
+
+@keyframes primer-auth-orb-drift-a {
+  from {
+    transform: translate3d(-4%, -3%, 0) scale(1);
+  }
+  to {
+    transform: translate3d(10%, 8%, 0) scale(1.08);
+  }
+}
+
+@keyframes primer-auth-orb-drift-b {
+  from {
+    transform: translate3d(4%, 3%, 0) scale(1.04);
+  }
+  to {
+    transform: translate3d(-10%, -8%, 0) scale(1);
+  }
+}
+
+@keyframes primer-auth-trace-flow {
+  0% {
+    stroke-dashoffset: 118;
+    opacity: 0;
+  }
+  15%,
+  75% {
+    opacity: var(--auth-trace-peak);
+  }
+  100% {
+    stroke-dashoffset: -110;
+    opacity: 0;
+  }
+}
+
+@keyframes primer-auth-node-pulse {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: scale(0.75);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.25);
+  }
+}
+
+@keyframes primer-auth-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes primer-auth-sheen {
+  from {
+    opacity: 0;
+    transform: scaleX(0.25);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes primer-auth-item-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes primer-auth-logo-beacon {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.92);
+  }
+}
+
+@keyframes primer-auth-shake {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  25% {
+    transform: translate3d(-3px, 0, 0);
+  }
+  75% {
+    transform: translate3d(3px, 0, 0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -208,6 +518,25 @@ body {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  .primer-auth-orb,
+  .primer-auth-trace,
+  .primer-auth-node,
+  .primer-auth-card,
+  .primer-auth-card-sheen,
+  .primer-auth-stagger-1,
+  .primer-auth-stagger-2,
+  .primer-auth-stagger-3,
+  .primer-auth-shake,
+  .primer-auth-logo polygon {
+    animation: none !important;
+  }
+
+  .primer-auth-trace {
+    opacity: 0.22;
+    stroke-dasharray: none;
+    stroke-dashoffset: 0;
   }
 }
 
