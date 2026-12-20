@@ -1,11 +1,20 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { forwardRef, useState, type ReactNode } from "react";
+import { Eye, EyeOff } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { apiGet, apiPost, readRefusal } from "@/api/client";
 import { queryKeys } from "@/api/query-client";
-import { BrandLogo, Button, FormField, Input } from "@/components/ui";
+import {
+  BrandLogo,
+  Button,
+  FormField,
+  Input,
+  type InputProps,
+} from "@/components/ui";
+import { cn } from "@/lib/cn";
+import { AuthStage } from "./AuthStage";
 import type { AuthStatus, SsoProvider } from "@/api/types";
 
 // The centered card every auth screen lives in: brand, heading, one line
@@ -14,22 +23,69 @@ export function AuthCard({
   heading,
   guidance,
   children,
+  maxWidth,
 }: {
   heading: string;
   guidance: ReactNode;
   children: ReactNode;
+  maxWidth?: "416px" | "440px";
 }) {
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-bg p-6">
-      <div className="w-[min(92vw,400px)] rounded-lg border border-border-subtle bg-bg-elev p-6 shadow-[var(--shadow-elev)]">
-        <BrandLogo size={28} className="mb-4" />
-        <h1 className="text-[18px] font-semibold text-text">{heading}</h1>
-        <p className="mt-1 text-[13px] text-text-secondary">{guidance}</p>
-        <div className="mt-5">{children}</div>
+    <AuthStage maxWidth={maxWidth}>
+      <div className="primer-auth-stagger-1 mb-5 flex items-center gap-2.5">
+        <span className="flex h-9 w-9 items-center justify-center rounded-lg border border-border-subtle bg-bg-2/80 shadow-[var(--shadow-sm)]">
+          <BrandLogo size={22} className="primer-auth-logo" />
+        </span>
+        <span className="flex flex-col">
+          <span className="text-[14px] font-semibold tracking-tight text-text">
+            Primer
+          </span>
+          <span className="font-mono text-[10px] tracking-[0.08em] text-text-muted uppercase">
+            Control Plane
+          </span>
+        </span>
       </div>
-    </main>
+      <div className="primer-auth-stagger-1">
+        <h1 className="text-[20px] font-semibold tracking-tight text-text">
+          {heading}
+        </h1>
+        <p className="mt-1 text-[13px] leading-relaxed text-text-secondary">
+          {guidance}
+        </p>
+      </div>
+      <div className="primer-auth-stagger-2 mt-6">{children}</div>
+    </AuthStage>
   );
 }
+
+const PasswordInput = forwardRef<HTMLInputElement, InputProps>(
+  function PasswordInput({ className, ...rest }, ref) {
+    const [visible, setVisible] = useState(false);
+    return (
+      <div className="relative">
+        <Input
+          ref={ref}
+          {...rest}
+          type={visible ? "text" : "password"}
+          className={cn("pr-10", className)}
+        />
+        <button
+          type="button"
+          onClick={() => setVisible((value) => !value)}
+          aria-label={visible ? "Hide password" : "Show password"}
+          aria-pressed={visible}
+          className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-md text-text-muted transition-colors hover:text-text"
+        >
+          {visible ? (
+            <EyeOff size={15} aria-hidden="true" />
+          ) : (
+            <Eye size={15} aria-hidden="true" />
+          )}
+        </button>
+      </div>
+    );
+  },
+);
 
 // Server rules mirrored client-side so a bad value is named next to its
 // field before a request, not as a banner after one (parity: ui/auth.jsx).
@@ -100,8 +156,7 @@ export function RegisterScreen({ onDone }: { onDone: () => void }) {
           required
           error={form.formState.errors.password?.message}
         >
-          <Input
-            type="password"
+          <PasswordInput
             autoComplete="new-password"
             {...form.register("password")}
           />
@@ -111,18 +166,25 @@ export function RegisterScreen({ onDone }: { onDone: () => void }) {
           required
           error={form.formState.errors.confirm?.message}
         >
-          <Input
-            type="password"
+          <PasswordInput
             autoComplete="new-password"
             {...form.register("confirm")}
           />
         </FormField>
         {serverError ? (
-          <p role="alert" className="text-[13px] text-danger">
+          <div
+            role="alert"
+            className="primer-auth-shake rounded-md border border-danger/30 bg-danger-dim px-3 py-2 text-[13px] text-danger"
+          >
             {serverError}
-          </p>
+          </div>
         ) : null}
-        <Button type="submit" variant="primary" busy={busy}>
+        <Button
+          type="submit"
+          variant="primary"
+          busy={busy}
+          className="mt-1 w-full"
+        >
           Create account
         </Button>
       </form>
@@ -182,23 +244,30 @@ export function LoginScreen({ onDone }: { onDone: () => void }) {
           required
           error={form.formState.errors.password?.message}
         >
-          <Input
-            type="password"
+          <PasswordInput
             autoComplete="current-password"
             {...form.register("password")}
           />
         </FormField>
         {serverError ? (
-          <p role="alert" className="text-[13px] text-danger">
+          <div
+            role="alert"
+            className="primer-auth-shake rounded-md border border-danger/30 bg-danger-dim px-3 py-2 text-[13px] text-danger"
+          >
             {serverError}
-          </p>
+          </div>
         ) : null}
-        <Button type="submit" variant="primary" busy={busy}>
+        <Button
+          type="submit"
+          variant="primary"
+          busy={busy}
+          className="mt-1 w-full"
+        >
           Sign in
         </Button>
       </form>
       {providers.length > 0 ? (
-        <div className="mt-5 flex flex-col gap-2 border-t border-border-subtle pt-4">
+        <div className="primer-auth-stagger-3 mt-5 flex flex-col gap-2 border-t border-border-subtle pt-4">
           <p className="text-[12px] text-text-muted">
             Or continue with single sign-on
           </p>
@@ -268,8 +337,7 @@ export function ChangePasswordScreen({ onDone }: { onDone: () => void }) {
           required
           error={form.formState.errors.current?.message}
         >
-          <Input
-            type="password"
+          <PasswordInput
             autoComplete="current-password"
             {...form.register("current")}
           />
@@ -279,8 +347,7 @@ export function ChangePasswordScreen({ onDone }: { onDone: () => void }) {
           required
           error={form.formState.errors.next?.message}
         >
-          <Input
-            type="password"
+          <PasswordInput
             autoComplete="new-password"
             {...form.register("next")}
           />
@@ -290,18 +357,25 @@ export function ChangePasswordScreen({ onDone }: { onDone: () => void }) {
           required
           error={form.formState.errors.confirm?.message}
         >
-          <Input
-            type="password"
+          <PasswordInput
             autoComplete="new-password"
             {...form.register("confirm")}
           />
         </FormField>
         {serverError ? (
-          <p role="alert" className="text-[13px] text-danger">
+          <div
+            role="alert"
+            className="primer-auth-shake rounded-md border border-danger/30 bg-danger-dim px-3 py-2 text-[13px] text-danger"
+          >
             {serverError}
-          </p>
+          </div>
         ) : null}
-        <Button type="submit" variant="primary" busy={busy}>
+        <Button
+          type="submit"
+          variant="primary"
+          busy={busy}
+          className="mt-1 w-full"
+        >
           Change password
         </Button>
       </form>

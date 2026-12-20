@@ -3,13 +3,7 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { ApiError, apiGet } from "@/api/client";
 import { connectEventStream } from "@/api/event-stream";
 import { queryKeys } from "@/api/query-client";
-import {
-  Banner,
-  BrandLogo,
-  Button,
-  Skeleton,
-  useToastStore,
-} from "@/components/ui";
+import { Banner, Button, Skeleton, useToastStore } from "@/components/ui";
 import { usePreferences } from "@/stores/preferences";
 import { useAuth } from "./useAuth";
 import type { AuthStatus, Capabilities } from "@/api/types";
@@ -40,7 +34,7 @@ const SetupWaitingScreen = lazy(() =>
 // The calm centered shell every gate screen waits behind its chunk.
 function GateFallback() {
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-bg p-6">
+    <main className="primer-auth-stage-bg flex min-h-dvh items-center justify-center bg-bg p-6">
       <div className="flex w-[min(92vw,400px)] flex-col gap-3 rounded-lg border border-border-subtle bg-bg-elev p-6">
         <Skeleton className="h-5 w-3/4" />
         <Skeleton className="h-4 w-full" />
@@ -109,7 +103,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (isLoading) {
     // Calm centered shell while the gate reads: no spinner flash.
     return (
-      <main className="flex min-h-dvh items-center justify-center bg-bg p-6">
+      <main className="primer-auth-stage-bg flex min-h-dvh items-center justify-center bg-bg p-6">
         <div className="flex w-[min(92vw,400px)] flex-col gap-3">
           <Skeleton className="h-8 w-8 rounded-lg" />
           <Skeleton className="h-5 w-3/4" />
@@ -126,7 +120,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     const retryable =
       status === 0 || status >= 500 || status === 408 || status === 429;
     return (
-      <main className="flex min-h-dvh items-center justify-center bg-bg p-6">
+      <main className="primer-auth-stage-bg flex min-h-dvh items-center justify-center bg-bg p-6">
         <div className="w-[min(92vw,440px)]">
           <Banner
             tone="danger"
@@ -154,7 +148,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (!auth) {
     // The query resolved to nothing: treat as the unreachable case.
     return (
-      <main className="flex min-h-dvh items-center justify-center bg-bg p-6">
+      <main className="primer-auth-stage-bg flex min-h-dvh items-center justify-center bg-bg p-6">
         <div className="w-[min(92vw,400px)] rounded-lg border border-border-subtle bg-bg-elev p-6 shadow-[var(--shadow-elev)]">
           <h1 className="text-[18px] font-semibold text-text">
             Cannot reach the server
@@ -203,12 +197,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
     if (!auth.setup_complete && !setupSkipped) {
       return isAdmin ? (
         <Suspense fallback={<GateFallback />}>
-          <SetupShell>
-            <SetupWizard
-              onComplete={() => void refetch()}
-              onSkip={() => setSetupSkipped(true)}
-            />
-          </SetupShell>
+          <SetupWizard
+            onComplete={() => void refetch()}
+            onSkip={() => setSetupSkipped(true)}
+          />
         </Suspense>
       ) : (
         <Suspense fallback={<GateFallback />}>
@@ -229,24 +221,6 @@ export function AuthGate({ children }: { children: ReactNode }) {
     <Suspense fallback={<GateFallback />}>
       <LoginScreen onDone={() => void refetch()} />
     </Suspense>
-  );
-}
-
-// The setup wizard lives inside the shared auth card chrome.
-function SetupShell({ children }: { children: ReactNode }) {
-  return (
-    <main className="flex min-h-dvh items-center justify-center bg-bg p-6">
-      <div className="w-[min(92vw,440px)] rounded-lg border border-border-subtle bg-bg-elev p-6 shadow-[var(--shadow-elev)]">
-        <BrandLogo size={24} className="mb-4" />
-        <h1 className="text-[18px] font-semibold text-text">
-          Finish setting up this installation
-        </h1>
-        <p className="mt-1 text-[13px] text-text-secondary">
-          Two short steps stand between you and the console.
-        </p>
-        <div className="mt-5">{children}</div>
-      </div>
-    </main>
   );
 }
 

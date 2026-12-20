@@ -16,6 +16,7 @@ import type {
   ModelProfile,
   PageResp,
 } from "@/api/types";
+import { AuthCard } from "./AuthScreens";
 
 // Provider types the wizard offers, with the fields each one needs. The
 // rest (claude_code, codex, antigravity, openresponses) stay in the
@@ -73,15 +74,26 @@ interface WizardError {
   detail: string;
 }
 
-export function SetupWizard({
-  onComplete,
-  onSkip,
-}: {
+interface SetupWizardProps {
   onComplete: () => void;
   // "Skip to console": walk into the shell with setup unfinished.
   // Defaults to onComplete when the caller has no separate skip path.
   onSkip?: () => void;
-}) {
+}
+
+export function SetupWizard(props: SetupWizardProps) {
+  return (
+    <AuthCard
+      maxWidth="440px"
+      heading="Finish setting up this installation"
+      guidance="Two short steps stand between you and the console."
+    >
+      <SetupWizardContent {...props} />
+    </AuthCard>
+  );
+}
+
+function SetupWizardContent({ onComplete, onSkip }: SetupWizardProps) {
   // Where the install stands: providers and profiles are facts about the
   // server, so the wizard re-enters at whichever step is still missing.
   const resume = useQuery({
