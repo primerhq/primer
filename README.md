@@ -70,4 +70,4 @@ Report vulnerabilities through the policy in [SECURITY.md](https://github.com/pr
 
 ## License
 
-Apache 2.0, see [LICENSE](https://github.com/primerhq/primer/blob/main/LICENSE).
+MIT + NO CLAUDE License (MITNC-1.0), see [LICENSE](https://github.com/primerhq/primer/blob/main/LICENSE).
