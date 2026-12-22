@@ -23,6 +23,7 @@ import pytest
 
 import primer.workspace.local.confine as confine
 from primer.api.config import AppConfig
+from primer.common import hardening
 from primer.model.providers.storage import (
     PostgresConfig,
     SqliteConfig,
@@ -164,6 +165,19 @@ def test_macos_profile_order_and_rules(macos_env):
         for op in ("file-read*", "file-write*"):
             deny_pos = profile.index(f"(deny {op} (literal \"{lit}\"))")
             assert deny_pos > max(workspace_allows + root_allows)
+
+
+def test_macos_profile_closes_the_process_info_read_right_after_sysctl_read(macos_env):
+    """The shared process-info rules ride immediately after the existing
+    ``(allow sysctl-read)``, in order (last-match-wins)."""
+    policy, ws_link, *_ = macos_env
+    argv = confine.confine(
+        "echo hi", workspace_root=ws_link, policy=policy, shell=True
+    )
+    profile = argv[2]
+    anchor = "(allow sysctl-read)"
+    expected = anchor + "".join(hardening.MACOS_PROCESS_INFO_RULES)
+    assert expected in profile
 
 
 def test_bwrap_argv_layers_and_flags(tmp_path):
