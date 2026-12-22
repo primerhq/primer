@@ -19,6 +19,8 @@ import { usePreferences } from "@/stores/preferences";
 import { useWorkspaces } from "./use-workspaces";
 import type { CatalogRow, PageResp, WorkspaceSession } from "@/api/types";
 
+const DEFAULT_BINDING = "__default__";
+
 const schema = z.object({
   workspaceId: z.string(),
   binding: z.string(),
@@ -59,12 +61,14 @@ export function CreateSessionDialog() {
     resolver: zodResolver(schema),
     defaultValues: {
       workspaceId: "",
-      binding: "",
+      binding: DEFAULT_BINDING,
       title: "",
       message: "",
       startPaused: false,
     },
   });
+
+  const hasInitialMessage = form.watch("message").trim().length > 0;
 
   const submit = form.handleSubmit(async (values) => {
     const workspaceId = values.workspaceId || activeWorkspaceId || "";
@@ -72,25 +76,29 @@ export function CreateSessionDialog() {
       form.setError("workspaceId", { message: "Choose a workspace" });
       return;
     }
-    const binding = values.binding.startsWith("agent:")
-      ? {
-          kind: "agent" as const,
-          agent_id: values.binding.slice("agent:".length),
-        }
-      : values.binding.startsWith("graph:")
-        ? {
-            kind: "graph" as const,
-            graph_id: values.binding.slice("graph:".length),
-          }
-        : undefined;
+    const initialInstructions = values.message.trim() || null;
+    const binding =
+      values.binding === DEFAULT_BINDING || values.binding === ""
+        ? undefined
+        : values.binding.startsWith("agent:")
+          ? {
+              kind: "agent" as const,
+              agent_id: values.binding.slice("agent:".length),
+            }
+          : values.binding.startsWith("graph:")
+            ? {
+                kind: "graph" as const,
+                graph_id: values.binding.slice("graph:".length),
+              }
+            : undefined;
     try {
       const created = await apiPost<WorkspaceSession>(
         `/workspaces/${encodeURIComponent(workspaceId)}/sessions`,
         {
           binding: binding ?? null,
           name: values.title.trim() || null,
-          initial_instructions: values.message.trim() || null,
-          auto_start: !values.startPaused,
+          initial_instructions: initialInstructions,
+          auto_start: Boolean(initialInstructions) && !values.startPaused,
           report_back: false,
         },
       );
@@ -111,15 +119,21 @@ export function CreateSessionDialog() {
   });
 
   const bindingOptions = [
-    { value: "", label: "System default agent" },
-    ...(agents.data?.items ?? []).map((a) => ({
-      value: `agent:${a.id ?? ""}`,
-      label: a.description || a.id || "agent",
-    })),
-    ...(graphs.data?.items ?? []).map((g) => ({
-      value: `graph:${g.id ?? ""}`,
-      label: g.description || g.id || "graph",
-    })),
+    { value: DEFAULT_BINDING, label: "System default agent" },
+    ...(agents.data?.items ?? [])
+      .filter((a) => Boolean(a.id))
+      .map((a) => ({
+        value: `agent:${a.id ?? ""}`,
+        label: a.name?.trim() || a.id || "agent",
+        description: a.description?.trim() || undefined,
+      })),
+    ...(graphs.data?.items ?? [])
+      .filter((g) => Boolean(g.id))
+      .map((g) => ({
+        value: `graph:${g.id ?? ""}`,
+        label: g.name?.trim() || g.id || "graph",
+        description: g.description?.trim() || undefined,
+      })),
   ];
 
   return (
@@ -171,11 +185,20 @@ export function CreateSessionDialog() {
             id="start-paused"
             checked={form.watch("startPaused")}
             onCheckedChange={(v) => form.setValue("startPaused", v === true)}
+            disabled={!hasInitialMessage}
           />
-          <label htmlFor="start-paused" className="text-[13px] text-text">
+          <label
+            htmlFor="start-paused"
+            className={`text-[13px] ${hasInitialMessage ? "text-text" : "text-text-muted"}`}
+          >
             Start paused
           </label>
         </div>
+        {!hasInitialMessage ? (
+          <p className="text-[12px] text-text-muted">
+            Sessions without an initial message stay idle until you send one.
+          </p>
+        ) : null}
         {form.formState.errors.root?.message ? (
           <p role="alert" className="text-[13px] text-danger">
             {form.formState.errors.root?.message}

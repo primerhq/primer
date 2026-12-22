@@ -252,8 +252,9 @@ export function CommandPalette() {
     // Platform catalog.
     catalogTypes.forEach((type, i) => {
       for (const row of catalogQueries[i]?.data?.items ?? []) {
-        const label = row.description || row.name || row.id || type.label;
-        if (!matches(label)) continue;
+        const label =
+          row.name?.trim() || row.id || row.description || type.label;
+        if (!matches(label) && !matches(row.description ?? "")) continue;
         out.push({
           key: `${type.key}-${row.id ?? label}`,
           group: "Platform",
