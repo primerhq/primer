@@ -34,9 +34,12 @@ export function CreateWorkspaceDialog() {
   const templates = useQuery({
     queryKey: queryKeys.templates,
     queryFn: ({ signal }) =>
-      apiGet<PageResp<WorkspaceTemplate>>("/workspace_templates?limit=50", {
-        signal,
-      }),
+      apiGet<PageResp<WorkspaceTemplate & { name?: string | null }>>(
+        "/workspace_templates?limit=50",
+        {
+          signal,
+        },
+      ),
     staleTime: 60_000,
     enabled: open,
   });
@@ -96,7 +99,8 @@ export function CreateWorkspaceDialog() {
               }
               options={(templates.data?.items ?? []).map((t) => ({
                 value: t.id ?? "",
-                label: t.description || t.id || "template",
+                label: t.name?.trim() || t.id || "template",
+                description: t.description?.trim() || undefined,
               }))}
               placeholder="Choose a template"
             />

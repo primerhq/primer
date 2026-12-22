@@ -1,10 +1,12 @@
 import * as SelectPrimitive from "@radix-ui/react-select";
+import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import { Check, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 export interface SelectOption {
   value: string;
   label: string;
+  description?: string;
 }
 
 export interface SelectProps {
@@ -13,6 +15,7 @@ export interface SelectProps {
   options: SelectOption[];
   placeholder?: string;
   disabled?: boolean;
+  id?: string;
   "aria-label"?: string;
   className?: string;
 }
@@ -27,6 +30,40 @@ export function Select({
   className,
   ...rest
 }: SelectProps) {
+  const hasDescriptions = options.some((o) => Boolean(o.description?.trim()));
+  const optionItems = options.map((opt) => {
+    const item = (
+      <SelectPrimitive.Item
+        key={opt.value}
+        value={opt.value}
+        className="relative flex cursor-pointer select-none items-center rounded-sm py-2 pl-8 pr-3 text-[13px] text-text outline-none data-[highlighted]:bg-bg-hover"
+      >
+        <SelectPrimitive.ItemIndicator className="absolute left-2">
+          <Check aria-hidden="true" size={13} />
+        </SelectPrimitive.ItemIndicator>
+        <SelectPrimitive.ItemText>{opt.label}</SelectPrimitive.ItemText>
+      </SelectPrimitive.Item>
+    );
+    if (!opt.description?.trim()) return item;
+    return (
+      <TooltipPrimitive.Root key={opt.value}>
+        <TooltipPrimitive.Trigger asChild>{item}</TooltipPrimitive.Trigger>
+        <TooltipPrimitive.Portal container={document.body}>
+          <TooltipPrimitive.Content
+            side="right"
+            align="center"
+            sideOffset={8}
+            collisionPadding={12}
+            className="primer-popover pointer-events-none z-[calc(var(--z-dropdown)+10)] max-w-[300px] rounded-md border border-border-subtle bg-bg-elev px-3 py-2 text-[12px] leading-relaxed text-text-secondary shadow-[var(--shadow-elev)]"
+          >
+            {opt.description}
+            <TooltipPrimitive.Arrow className="fill-bg-elev" />
+          </TooltipPrimitive.Content>
+        </TooltipPrimitive.Portal>
+      </TooltipPrimitive.Root>
+    );
+  });
+
   return (
     <SelectPrimitive.Root
       value={value}
@@ -34,6 +71,7 @@ export function Select({
       disabled={disabled}
     >
       <SelectPrimitive.Trigger
+        id={rest.id}
         aria-label={rest["aria-label"]}
         className={cn(
           "flex h-9 w-full items-center justify-between gap-2 rounded-md border border-border-control bg-bg-1 px-3 text-[14px] text-text",
@@ -53,18 +91,16 @@ export function Select({
           className="primer-popover z-[var(--z-dropdown)] max-h-[300px] min-w-[var(--radix-select-trigger-width)] overflow-y-auto rounded-md border border-border-subtle bg-bg-elev p-1 shadow-[var(--shadow-elev)]"
         >
           <SelectPrimitive.Viewport>
-            {options.map((opt) => (
-              <SelectPrimitive.Item
-                key={opt.value}
-                value={opt.value}
-                className="relative flex cursor-pointer select-none items-center rounded-sm py-2 pl-8 pr-3 text-[13px] text-text outline-none data-[highlighted]:bg-bg-hover"
+            {hasDescriptions ? (
+              <TooltipPrimitive.Provider
+                delayDuration={150}
+                skipDelayDuration={0}
               >
-                <SelectPrimitive.ItemIndicator className="absolute left-2">
-                  <Check aria-hidden="true" size={13} />
-                </SelectPrimitive.ItemIndicator>
-                <SelectPrimitive.ItemText>{opt.label}</SelectPrimitive.ItemText>
-              </SelectPrimitive.Item>
-            ))}
+                {optionItems}
+              </TooltipPrimitive.Provider>
+            ) : (
+              optionItems
+            )}
           </SelectPrimitive.Viewport>
         </SelectPrimitive.Content>
       </SelectPrimitive.Portal>

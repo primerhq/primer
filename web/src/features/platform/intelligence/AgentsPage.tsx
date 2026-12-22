@@ -176,10 +176,9 @@ function AgentDetail({ id }: { id: string }) {
   const profiles = useQuery({
     queryKey: ["platform", "/model_profiles", "choices"],
     queryFn: ({ signal }) =>
-      apiGet<{ items: Array<{ id?: string; description?: string }> }>(
-        "/model_profiles/choices?limit=200",
-        { signal },
-      ),
+      apiGet<{
+        items: Array<{ id?: string; name?: string; description?: string }>;
+      }>("/model_profiles/choices?limit=200", { signal }),
   });
 
   // Tool catalogue for the checklist.
@@ -366,9 +365,8 @@ function AgentDetail({ id }: { id: string }) {
                   .filter((p) => p.id)
                   .map((p) => ({
                     value: String(p.id),
-                    label: p.description
-                      ? `${p.id} - ${p.description}`
-                      : String(p.id),
+                    label: p.name?.trim() || String(p.id),
+                    description: p.description?.trim() || undefined,
                   }))}
                 value={form.watch("profileId")}
                 onValueChange={(v) =>

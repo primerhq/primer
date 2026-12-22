@@ -30,7 +30,7 @@ import {
 import { apiGet, apiPatch, apiPost, ApiError, readRefusal } from "@/api/client";
 import { queryKeys } from "@/api/query-client";
 import { useAuth } from "@/features/auth/useAuth";
-import type { Agent, ModelProfile, WorkspaceSession } from "@/api/types";
+import type { CatalogRow, WorkspaceSession } from "@/api/types";
 
 // The session-detail row shape the header reads (usage + context_length ride
 // on SessionDetail).
@@ -123,13 +123,14 @@ export function SessionHeader({
 
   const agentsQuery = useQuery({
     queryKey: queryKeys.agents,
-    queryFn: ({ signal }) => apiGet<{ items: Agent[] }>("/agents", { signal }),
+    queryFn: ({ signal }) =>
+      apiGet<{ items: CatalogRow[] }>("/agents", { signal }),
     enabled: bindingOpen && isAdminUser,
   });
   const profilesQuery = useQuery({
     queryKey: queryKeys.profiles,
     queryFn: ({ signal }) =>
-      apiGet<{ items: ModelProfile[] }>("/model_profiles/choices", { signal }),
+      apiGet<{ items: CatalogRow[] }>("/model_profiles/choices", { signal }),
     enabled: bindingOpen,
   });
 
@@ -286,8 +287,12 @@ export function SessionHeader({
                 className="mt-1 w-full rounded border border-border-control bg-bg-2 px-2 py-1.5 text-[13px] text-text"
               >
                 {(agentsQuery.data?.items ?? []).map((a) => (
-                  <option key={a.id ?? ""} value={a.id ?? ""}>
-                    {a.description ?? a.id ?? ""}
+                  <option
+                    key={a.id ?? ""}
+                    value={a.id ?? ""}
+                    title={a.description?.trim() || undefined}
+                  >
+                    {a.name?.trim() || a.id || ""}
                   </option>
                 ))}
               </select>
@@ -303,8 +308,12 @@ export function SessionHeader({
             >
               <option value="">Session default</option>
               {(profilesQuery.data?.items ?? []).map((p) => (
-                <option key={p.id ?? ""} value={p.id ?? ""}>
-                  {p.description ?? p.id ?? ""}
+                <option
+                  key={p.id ?? ""}
+                  value={p.id ?? ""}
+                  title={p.description?.trim() || undefined}
+                >
+                  {p.name?.trim() || p.id || ""}
                 </option>
               ))}
             </select>
