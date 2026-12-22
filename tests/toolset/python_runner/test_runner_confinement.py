@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
 import subprocess
 import sys
 import sysconfig
+import tempfile
 
 import pytest
 
@@ -28,6 +30,11 @@ def _kernel_landlock_abi() -> int:
 
 
 LANDLOCK = pytest.mark.skipif(_kernel_landlock_abi() < 1, reason="this kernel has no Landlock")
+
+SANDBOX_EXEC = pytest.mark.skipif(
+    runners_mod.detect_local_isolation() != IsolationLevel.SANDBOX_EXEC,
+    reason="this host has no sandbox-exec confinement",
+)
 
 
 def _req(module: str, args: dict | None = None) -> dict:
@@ -96,6 +103,27 @@ async def test_each_call_gets_its_own_scratch_dir_that_is_removed_after():
     second = await _run(module)
     assert first["cwd"] != second["cwd"] and first["tmp"] == first["cwd"]
     assert not os.path.exists(first["cwd"])
+
+
+@SANDBOX_EXEC
+async def test_a_tool_cannot_write_outside_its_scratch_dir():
+    outside = tempfile.mkdtemp()
+    try:
+        module = (
+            "import os\n"
+            "def run(outside):\n"
+            "    path = os.path.join(outside, 'evil.txt')\n"
+            "    try:\n"
+            "        open(path, 'w').write('x')\n"
+            "        return 'allowed'\n"
+            "    except PermissionError:\n"
+            "        return 'denied'\n"
+        )
+        value = await _run(module, {"outside": outside})
+        assert value == "denied"
+        assert not os.path.exists(os.path.join(outside, "evil.txt"))
+    finally:
+        shutil.rmtree(outside)
 
 
 @LANDLOCK

@@ -65,6 +65,18 @@ and network reach as the primer process itself.
 The console labels this level explicitly rather than showing a generic
 "sandboxed" badge, because that badge would be untrue here.
 
+### What `sandbox-exec` does not cover
+
+The memory rlimit is not enforced on macOS. The shim's `_apply_limits` calls
+`resource.setrlimit(RLIMIT_AS, ...)` the same way on every platform, but on
+macOS that call itself raises `ValueError` (the current limit cannot be
+lowered to any finite value there), and the shim swallows that error the same
+way it swallows any other rlimit it cannot set. A tool that allocates past
+the configured `address_space_bytes` is not stopped by this mechanism on a
+Mac; it is stopped only where the timeout or the caller's own judgment ends
+the call. CPU, file size, descriptor and core-dump limits are unaffected and
+still apply.
+
 ### What holds at every level
 
 Primer's own packages are never importable from a tool. The local runner
