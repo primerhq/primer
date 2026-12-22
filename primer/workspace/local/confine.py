@@ -30,6 +30,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from primer.common import hardening
 from primer.model.providers.storage import StorageProviderType
 from primer.model.workspace import LocalTemplateConfig
 
@@ -324,6 +325,7 @@ def _macos_profile(root: Path, policy: ConfinePolicy) -> str:
         "(allow process-exec)",
         "(allow process-fork)",
         "(allow sysctl-read)",
+        *hardening.MACOS_PROCESS_INFO_RULES,
         # Broad read: without it the dynamic loader cannot read its own
         # libraries and the command aborts at start (the python runner's
         # profile carries the same rule).

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import http.server
+import os
 import shutil
 import subprocess
 import sys
@@ -304,6 +305,123 @@ async def test_macos_ps_cannot_list_processes(live) -> None:
     env, _ = live
     result = await _exec(env, "ps aux")
     assert result.metadata["exit_code"] != 0, result.output
+
+
+# ---- the environment-read gap (spec 2026-12-22-macos-sandbox-environment-read) -----
+
+
+# A throwaway probe: reads a target pid's argv and environment through the
+# given KERN_PROCARGS sysctl (the read path this fix closes), and prints
+# only yes/no for whether a given needle appears, never the raw buffer.
+_READ_MARKER = '''
+import ctypes, ctypes.util, sys
+
+CTL_KERN = 1
+
+def read_procargs(pid, kern_id):
+    libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
+    mib = (ctypes.c_int * 3)(CTL_KERN, kern_id, pid)
+    size = ctypes.c_size_t(0)
+    rc = libc.sysctl(mib, 3, None, ctypes.byref(size), None, 0)
+    if rc != 0 or size.value == 0:
+        return None
+    buf = ctypes.create_string_buffer(size.value)
+    rc = libc.sysctl(mib, 3, buf, ctypes.byref(size), None, 0)
+    if rc != 0:
+        return None
+    return buf.raw[: size.value]
+
+pid = int(sys.argv[1])
+kern_id = int(sys.argv[2])
+needle = sys.argv[3].encode()
+raw = read_procargs(pid, kern_id)
+print("yes" if raw and needle in raw else "no")
+'''
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "kern_id", [49, 38], ids=["kern_procargs2", "kern_procargs_no_2"]
+)
+async def test_macos_cannot_read_another_programs_environment(live, kern_id) -> None:
+    """Spec 5.2: a made-up marker in a throwaway program's own environment is
+    readable unsandboxed (the control, so the test cannot pass by accident)
+    but not from a confined command. Tried against both the current
+    (``KERN_PROCARGS2``, 49) and the older, deprecated (``KERN_PROCARGS``, no
+    "2", 38) system values."""
+    if sys.platform != "darwin":
+        pytest.skip("the KERN_PROCARGS read is a macOS-specific probe")
+    env, _ = live
+    marker_name = "PRIMER_SANDBOX_LIVE_TEST_MARKER"
+    marker_value = f"sentinel-{os.getpid()}-{id(env)}-{kern_id}"
+    needle = f"{marker_name}={marker_value}"
+    target = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        env={**os.environ, marker_name: marker_value},
+    )
+    try:
+        (env.root / "read_marker.py").write_text(_READ_MARKER)
+        control = subprocess.run(
+            [sys.executable, str(env.root / "read_marker.py"), str(target.pid), str(kern_id), needle],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        assert control.stdout.strip() == "yes", (
+            f"the control read itself failed for kern_id={kern_id}: "
+            f"stdout={control.stdout!r} stderr={control.stderr!r}"
+        )
+        result = await _exec(
+            env, f'"{sys.executable}" read_marker.py {target.pid} {kern_id} "{needle}"'
+        )
+        assert result.metadata["exit_code"] == 0, result.output
+        # Exec's foreground output is "<exit code>\n<stdout>\n<stderr>".
+        stdout_line = result.output.split("\n", 1)[1].splitlines()[0]
+        assert stdout_line == "no", "a confined command could read another program's environment"
+    finally:
+        target.terminate()
+        target.wait(timeout=5)
+
+
+@pytest.mark.asyncio
+async def test_macos_lsof_still_lists_the_commands_own_files(live) -> None:
+    """Spec 5.2: the same-sandbox allow keeps ``lsof`` working on the
+    command's own shell. No pipe: a piped ``head`` would mask ``lsof``'s own
+    exit code, and the FD column must actually show the shell's own
+    ``cwd`` entry, not just any zero exit."""
+    if sys.platform != "darwin":
+        pytest.skip("lsof-on-self is a macOS-specific probe")
+    env, _ = live
+    result = await _exec(env, "lsof -p $$")
+    assert result.metadata["exit_code"] == 0, result.output
+    lines = result.output.split("\n", 1)[1].splitlines()
+    assert any("cwd" in line.split() for line in lines), result.output
+
+
+@pytest.mark.asyncio
+async def test_linux_the_proc_environ_attempt_finds_nothing(live) -> None:
+    """Spec 5.2: on Linux the same attempt through ``/proc`` finds nothing;
+    a confined command already has its own PID namespace there. The
+    unsandboxed control reads ``/proc/<pid>/environ`` directly first, so the
+    test cannot pass by accident if ``/proc`` or the marker setup is wrong."""
+    if sys.platform != "linux":
+        pytest.skip("this is a Linux-specific control")
+    env, _ = live
+    marker_name = "PRIMER_SANDBOX_LIVE_TEST_MARKER"
+    marker_value = f"sentinel-{os.getpid()}"
+    needle = f"{marker_name}={marker_value}".encode()
+    target = subprocess.Popen(
+        ["sleep", "60"],
+        env={**os.environ, marker_name: marker_value},
+    )
+    try:
+        control = Path(f"/proc/{target.pid}/environ").read_bytes()
+        assert needle in control, "the control read itself failed"
+        result = await _exec(env, f"grep -a {marker_name} /proc/{target.pid}/environ")
+        assert result.metadata["exit_code"] != 0, result.output
+    finally:
+        target.terminate()
+        target.wait(timeout=5)
 
 
 # ---- Review Focus 3: the timeout kills the whole sandboxed tree -------------------
