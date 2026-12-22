@@ -355,3 +355,33 @@ jobs:
           tests/api/test_health.py tests/api/test_capabilities.py
           tests/common/test_optional.py tests/workspace/test_factory_guards.py
           "tests/llm/_tokenizer/test_hf.py" tests/model/test_envelope.py
+
+  macos-sandbox:
+    # The local workspace and python-runner confinement both resolve to a
+    # different mechanism on macOS (sandbox-exec) than on Linux (Landlock /
+    # seccomp / bwrap), and nothing else in this workflow runs on macOS, so
+    # the sandbox-exec path has no coverage without this job.
+    name: macOS sandbox
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "latest"
+      - name: Sync (core, no extras)
+        run: uv sync
+      - name: Confirm this runner actually has sandbox-exec confinement
+        # A skip is silent: the two suites below both skip their whole module
+        # on an UNAVAILABLE level, so this step fails loudly first rather than
+        # letting the job go green on a runner that cannot sandbox at all.
+        run: |
+          sandbox-exec -p '(version 1)(allow default)' /bin/echo ok
+          uv run python -c "from primer.workspace.local.confine import _detect_level, ExecIsolation; from primer.toolset.python_runner.runners import detect_local_isolation, IsolationLevel; assert _detect_level() is ExecIsolation.SANDBOX_EXEC, _detect_level(); assert detect_local_isolation() is IsolationLevel.SANDBOX_EXEC, detect_local_isolation()"
+      - name: Workspace and python-runner tests
+        run: >-
+          uv run pytest -o addopts= -n 0 -p no:cacheprovider -q
+          tests/workspace/test_confine.py
+          tests/workspace/test_sandbox_live.py
+          tests/workspace/test_sandbox_live_real_home.py
+          tests/toolset/python_runner
