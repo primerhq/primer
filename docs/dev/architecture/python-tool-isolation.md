@@ -136,3 +136,15 @@ and `TMPDIR`, removed after the call); nothing else, and no `execute` anywhere. 
 cannot attach to it. Where Landlock is missing the tool still runs, the badge says what the host really has, and startup logs a WARNING. If the
 kernel reported Landlock but the shim cannot apply it, the call fails with `RunnerError` instead of running unconfined under a false claim.
 `os.access(path, W_OK)` is not mediated by Landlock, so a tool sees `True` for a path it still cannot write; the write itself is refused.
+
+### The macOS equivalent
+
+`make_non_dumpable` is Linux-only; on macOS the sandbox profile closes the
+matching read path instead, with the same shared constant the workspace
+sandbox uses: `MACOS_PROCESS_INFO_RULES` in `primer/common/hardening.py`,
+spliced into `_MACOS_SANDBOX_PROFILE` right after its own `sysctl-read`
+rule. Without it a tool at this level could read any other program's
+environment and arguments on the Mac, primer's own included, through
+`KERN_PROCARGS2`/`KERN_PROCARGS` and process-info-pidinfo; the same-sandbox
+allow in that constant keeps process introspection working for the tool's
+own children.

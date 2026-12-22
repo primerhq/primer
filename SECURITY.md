@@ -22,5 +22,6 @@ disclosure and will credit reporters who wish to be named once a fix ships.
 
 ## Supported versions
 
-Primer is pre-1.0 and under active development. Security fixes target the
-`main` branch; there is no long-term-support branch yet.
+Security fixes target the `main` branch and the latest tagged release.
+There is no separate long-term-support branch; upgrade to the latest release
+to pick up a fix.

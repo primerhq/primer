@@ -32,6 +32,7 @@ from abc import ABC, abstractmethod
 from enum import Enum
 from typing import Any
 
+from primer.common import hardening
 from primer.common.process_group import NEW_SESSION, kill_process_group
 from primer.toolset.python_runner._shim import SHIM_SOURCE
 from primer.toolset.python_runner.protocol import ShimResponse, parse_response
@@ -52,7 +53,8 @@ _MACOS_SANDBOX_PROFILE = (
     "(allow process-exec)"
     "(allow process-fork)"
     "(allow sysctl-read)"
-    "(allow file-read*)"
+    + "".join(hardening.MACOS_PROCESS_INFO_RULES)
+    + "(allow file-read*)"
     "(deny network*)"
 )
 

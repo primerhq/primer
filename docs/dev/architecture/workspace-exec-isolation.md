@@ -141,8 +141,17 @@ bwrap cannot deny; it can only choose what to mount (allow-by-mount).
   config denies are literal-file rules on macOS only: bwrap cannot hide a
   single file without a parent-level mount, so a `config_path` or `db_file`
   outside the user's home stays readable there.
-- macOS: the per-port deny covers loopback ports; the process list is
-  unreadable (`ps` fails).
+- macOS: the per-port deny covers loopback ports. `ps` itself cannot exec at
+  all inside the sandbox (unrelated to the rules below; it fails the same
+  way today). The two rules in `MACOS_PROCESS_INFO_RULES`
+  (`primer/common/hardening.py`) block the read paths that would otherwise
+  hand a confined command another program's environment variables and
+  arguments (`KERN_PROCARGS2`/`KERN_PROCARGS` and process-info-pidinfo),
+  including primer's own secrets and any other program on the Mac, such as
+  Node or a plain Python process; the same-sandbox allow keeps that lookup
+  working for a command's own children, which `lsof` needs. A command can
+  still learn that another program is running, by its name, just not read
+  its data.
 - Outbound network in general is NOT denied on either platform (decision 4
   of the design spec): the sandbox is a file and host boundary, not a
   network policy. An egress policy is a different mechanism.
@@ -244,8 +253,11 @@ marks a template privileged.
   the platform cannot run it): a confined command writes its workspace, runs
   `git` and `python`, reaches a loopback server it started, and cannot read
   the config, the database, `~/.ssh` or another workspace; a privileged
-  command reads those; on macOS the server port refuses connections and
-  `ps` fails; on Linux the exec timeout kills the whole sandboxed tree.
+  command reads those; on macOS the server port refuses connections,
+  `ps` fails, a made-up marker in another program's environment is
+  unreadable while `lsof` still works on the command's own shell; on Linux
+  the same environment-read attempt through `/proc` finds nothing, and the
+  exec timeout kills the whole sandboxed tree.
 - `tests/workspace/test_sandbox_live_real_home.py` - the real home's
   toolchain layout (each probe skipped where the host lacks the toolchain):
   a uv-managed python and a pyenv build run `import sqlite3` confined (the

@@ -13,6 +13,7 @@ import sysconfig
 
 import pytest
 
+from primer.common import hardening
 from primer.toolset.python_runner import runners as runners_mod
 from primer.toolset.python_runner.protocol import build_request
 from primer.toolset.python_runner.runners import IsolationLevel, LocalHardenedRunner
@@ -28,6 +29,11 @@ def _kernel_landlock_abi() -> int:
 
 
 LANDLOCK = pytest.mark.skipif(_kernel_landlock_abi() < 1, reason="this kernel has no Landlock")
+
+SANDBOX_EXEC = pytest.mark.skipif(
+    runners_mod.detect_local_isolation() != IsolationLevel.SANDBOX_EXEC,
+    reason="this host has no sandbox-exec confinement",
+)
 
 
 def _req(module: str, args: dict | None = None) -> dict:
@@ -96,6 +102,72 @@ async def test_each_call_gets_its_own_scratch_dir_that_is_removed_after():
     second = await _run(module)
     assert first["cwd"] != second["cwd"] and first["tmp"] == first["cwd"]
     assert not os.path.exists(first["cwd"])
+
+
+def test_the_profile_closes_the_process_info_read_right_after_sysctl_read():
+    """The shared process-info rules ride immediately after the profile's
+    existing ``(allow sysctl-read)``, in order (last-match-wins)."""
+    profile = runners_mod._MACOS_SANDBOX_PROFILE
+    anchor = "(allow sysctl-read)"
+    expected = anchor + "".join(hardening.MACOS_PROCESS_INFO_RULES)
+    assert expected in profile
+
+
+# A throwaway probe tool: reads a target pid's argv and environment through
+# the given KERN_PROCARGS sysctl (the read path this fix closes), and
+# returns only whether a given needle appears, never the raw buffer.
+_READ_MARKER_TOOL = (
+    "import ctypes, ctypes.util\n"
+    "\n"
+    "CTL_KERN = 1\n"
+    "\n"
+    "def read_procargs(pid, kern_id):\n"
+    "    libc = ctypes.CDLL(ctypes.util.find_library('c'), use_errno=True)\n"
+    "    mib = (ctypes.c_int * 3)(CTL_KERN, kern_id, pid)\n"
+    "    size = ctypes.c_size_t(0)\n"
+    "    rc = libc.sysctl(mib, 3, None, ctypes.byref(size), None, 0)\n"
+    "    if rc != 0 or size.value == 0:\n"
+    "        return None\n"
+    "    buf = ctypes.create_string_buffer(size.value)\n"
+    "    rc = libc.sysctl(mib, 3, buf, ctypes.byref(size), None, 0)\n"
+    "    if rc != 0:\n"
+    "        return None\n"
+    "    return buf.raw[: size.value]\n"
+    "\n"
+    "def run(pid, kern_id, needle):\n"
+    "    raw = read_procargs(pid, kern_id)\n"
+    "    return bool(raw and needle.encode() in raw)\n"
+)
+
+
+@SANDBOX_EXEC
+@pytest.mark.parametrize(
+    "kern_id", [49, 38], ids=["kern_procargs2", "kern_procargs_no_2"]
+)
+async def test_a_python_tool_cannot_read_another_programs_environment(kern_id):
+    """Spec 5.2: the same made-up marker, read unsandboxed first (the
+    control) then attempted from inside a confined python tool call. Tried
+    against both the current (``KERN_PROCARGS2``, 49) and the older,
+    deprecated (``KERN_PROCARGS``, no "2", 38) system values."""
+    marker_name = "PRIMER_SANDBOX_LIVE_TEST_MARKER"
+    marker_value = f"sentinel-{os.getpid()}-{kern_id}"
+    needle = f"{marker_name}={marker_value}"
+    target = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        env={**os.environ, marker_name: marker_value},
+    )
+    try:
+        control_ns: dict = {}
+        exec(compile(_READ_MARKER_TOOL, "<control>", "exec"), control_ns)
+        assert control_ns["run"](target.pid, kern_id, needle) is True, (
+            f"the control read itself failed for kern_id={kern_id}"
+        )
+
+        value = await _run(_READ_MARKER_TOOL, {"pid": target.pid, "kern_id": kern_id, "needle": needle})
+        assert value is False, "a confined python tool could read another program's environment"
+    finally:
+        target.terminate()
+        target.wait(timeout=5)
 
 
 @LANDLOCK
