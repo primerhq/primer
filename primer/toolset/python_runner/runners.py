@@ -46,15 +46,34 @@ _BASE_ENV = {"PATH": "/usr/bin:/bin"}
 STDOUT_CAP_BYTES = 16 * 1024 * 1024
 STDERR_TAIL_BYTES = 64 * 1024
 
-_MACOS_SANDBOX_PROFILE = (
-    "(version 1)"
-    "(deny default)"
-    "(allow process-exec)"
-    "(allow process-fork)"
-    "(allow sysctl-read)"
-    "(allow file-read*)"
-    "(deny network*)"
-)
+def _escape_sbpl_literal(value: str) -> str:
+    """Escape a string for a seatbelt profile string literal (a backslash, then a double quote)."""
+    return value.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _macos_sandbox_profile(scratch: str) -> str:
+    """A seatbelt profile scoped to one call's scratch dir.
+
+    Write access is limited to the resolved scratch dir and ``/dev/null``
+    (a shell redirect like ``cmd > /dev/null`` otherwise dies with EPERM);
+    every other write stays denied by the default. ``scratch`` is resolved
+    before it is quoted in: seatbelt matches a ``subpath`` rule against the
+    RESOLVED target, and this host's temp dir is itself a symlink (``/var``
+    into ``/private/var``), so an unresolved path would not match what the
+    tool actually writes to.
+    """
+    resolved = _escape_sbpl_literal(os.path.realpath(scratch))
+    return (
+        "(version 1)"
+        "(deny default)"
+        "(allow process-exec)"
+        "(allow process-fork)"
+        "(allow sysctl-read)"
+        "(allow file-read*)"
+        f'(allow file-write* (subpath "{resolved}"))'
+        '(allow file-write* (literal "/dev/null"))'
+        "(deny network*)"
+    )
 
 
 class IsolationLevel(str, Enum):
@@ -244,18 +263,21 @@ class LocalHardenedRunner(Runner):
     def isolation_level(self) -> IsolationLevel:
         return self._level
 
-    def _argv(self) -> list[str]:
+    def _argv(self, scratch: str) -> list[str]:
         base = [sys.executable, "-I", "-S", "-c", SHIM_SOURCE]
         if self._level is IsolationLevel.SANDBOX_EXEC:
-            return ["sandbox-exec", "-p", _MACOS_SANDBOX_PROFILE, *base]
+            return ["sandbox-exec", "-p", _macos_sandbox_profile(scratch), *base]
         return base
 
     async def run(
         self, request: dict[str, Any], *, timeout_seconds: float
     ) -> ShimResponse:
         # One scratch dir per call: the tool's cwd and TMPDIR, the only place Landlock lets it write.
+        # Resolved once here, so TMPDIR, cwd and the sandbox profile all agree on the same string;
+        # left raw, a host whose temp dir is itself a symlink (this Mac's /var into /private/var)
+        # would report a getcwd() that disagrees with TMPDIR.
         with tempfile.TemporaryDirectory(prefix="primer-tool-") as scratch:
-            return await self._run_in(scratch, request, timeout_seconds)
+            return await self._run_in(os.path.realpath(scratch), request, timeout_seconds)
 
     async def _run_in(
         self, scratch: str, request: dict[str, Any], timeout_seconds: float
@@ -267,7 +289,7 @@ class LocalHardenedRunner(Runner):
         # Its own session, so a timeout or a cancel kills the shim's whole process group (primer.common.process_group):
         # anything the shim started goes with it. A process the tool deliberately detached (setsid) does not.
         proc = await asyncio.create_subprocess_exec(
-            *self._argv(),
+            *self._argv(scratch),
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
