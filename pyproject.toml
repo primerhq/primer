@@ -282,6 +282,10 @@ commit_author = "github-actions[bot] <41898282+github-actions[bot]@users.noreply
 [tool.semantic_release.branches.main]
 match = "main"
 
+# Patch releases of 1.0, cut from its tag instead of main.
+[tool.semantic_release.branches."1.0"]
+match = "release/1\\.0"
+
 
 
 [dependency-groups]
