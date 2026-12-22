@@ -92,7 +92,7 @@ def _kill(*pids: int | None) -> None:
 
 def _shell_as_the_shim(monkeypatch, script: str) -> None:
     """Run ``script`` where the shim would run: same spawn, same pipes, same kill paths, but a process that forks."""
-    monkeypatch.setattr(LocalHardenedRunner, "_argv", lambda self: ["/bin/sh", "-c", script])
+    monkeypatch.setattr(LocalHardenedRunner, "_argv", lambda self, scratch: ["/bin/sh", "-c", script])
 
 
 async def test_a_cancel_kills_the_shim_and_returns_promptly(tmp_path: Path) -> None:
