@@ -130,8 +130,10 @@ a one-line reason; it may not simply be omitted.
   assertions twice. Local `make cov` seeds coverage in docs and appends the
   narrowed sweep. CI runs docs once alongside four independent unit shards,
   then combines all five raw coverage databases before enforcing the same
-  80% gate in the required `test` job. `postgres` and `core-install` remain
-  separate. The e2e live-server lane is now three parallel whole-file shards
+  80% gate in the required `test` job. `postgres`, `core-install` and
+  `macos-sandbox` (the workspace and python-runner confinement suites, on a
+  macOS runner since sandbox-exec has no Linux equivalent) remain separate.
+  The e2e live-server lane is now three parallel whole-file shards
   on the same shard plugin (its own `e2e_module_timings.json` baseline; the
   W7 lifecycle files are pinned to shard 0 so their evidence steps colocate
   with the tests), gated by an `e2e (live server)` aggregate that needs all
