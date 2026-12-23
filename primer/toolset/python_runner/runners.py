@@ -69,7 +69,8 @@ def _macos_sandbox_profile(scratch: str) -> str:
         "(deny default)"
         "(allow process-exec)"
         "(allow process-fork)"
-        "(allow sysctl-read)"
+        + hardening.MACOS_OWN_SIGNALS_RULE
+        + "(allow sysctl-read)"
         + "".join(hardening.MACOS_PROCESS_INFO_RULES)
         + "(allow file-read*)"
         f'(allow file-write* (subpath "{resolved}"))'

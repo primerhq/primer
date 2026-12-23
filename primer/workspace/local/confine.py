@@ -324,6 +324,7 @@ def _macos_profile(root: Path, policy: ConfinePolicy) -> str:
         # -- system allows --
         "(allow process-exec)",
         "(allow process-fork)",
+        hardening.MACOS_OWN_SIGNALS_RULE,
         "(allow sysctl-read)",
         *hardening.MACOS_PROCESS_INFO_RULES,
         # Broad read: without it the dynamic loader cannot read its own
