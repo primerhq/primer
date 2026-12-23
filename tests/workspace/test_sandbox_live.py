@@ -431,7 +431,12 @@ async def test_linux_the_proc_environ_attempt_finds_nothing(live) -> None:
         env={**os.environ, marker_name: marker_value},
     )
     try:
-        control = Path(f"/proc/{target.pid}/environ").read_bytes()
+        # A program just started shows an empty environment for a moment.
+        for _ in range(500):
+            control = Path(f"/proc/{target.pid}/environ").read_bytes()
+            if needle in control:
+                break
+            await asyncio.sleep(0.01)
         assert needle in control, "the control read itself failed"
         result = await _exec(env, f"grep -a {marker_name} /proc/{target.pid}/environ")
         assert result.metadata["exit_code"] != 0, result.output
