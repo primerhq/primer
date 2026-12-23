@@ -73,10 +73,13 @@ def _incluster_base_url() -> str:
 
 
 def _kubeconfig_path() -> str:
-    explicit = os.environ.get("KUBECONFIG")
-    if explicit:
-        return explicit
-    return str(Path.home() / ".kube" / "config")
+    """The kubeconfig path for the k8s targets, read ONLY from ``PRIMER_TEST_K8S_KUBECONFIG``.
+
+    No fallback to ``KUBECONFIG`` or ``~/.kube/config``: without the setting the k8s targets skip (the callers below
+    check this before they build a provider), so the tests never contact whatever cluster the machine's default
+    Kubernetes settings name.
+    """
+    return os.environ.get("PRIMER_TEST_K8S_KUBECONFIG", "")
 
 
 async def _authenticate(client: httpx.AsyncClient) -> None:
@@ -269,6 +272,12 @@ async def platform_client(
         pytest.skip(
             f"target {target.name!r} requires capability {target.requires!r} "
             f"(testconfig workspace_backends), which is not available"
+        )
+
+    if target.provider == "kubernetes" and not os.environ.get("PRIMER_TEST_K8S_KUBECONFIG"):
+        pytest.skip(
+            "PRIMER_TEST_K8S_KUBECONFIG is not set: this target contacts a real cluster and reads its kubeconfig "
+            "path only from that variable, with no fallback to KUBECONFIG or ~/.kube/config"
         )
 
     base_url = _base_url_for(target)
@@ -859,6 +868,11 @@ async def _build_for(
         pytest.skip(
             f"target {target.name!r} requires capability {target.requires!r}, "
             f"which is not available"
+        )
+    if target.provider == "kubernetes" and not os.environ.get("PRIMER_TEST_K8S_KUBECONFIG"):
+        pytest.skip(
+            "PRIMER_TEST_K8S_KUBECONFIG is not set: this target contacts a real cluster and reads its kubeconfig "
+            "path only from that variable, with no fallback to KUBECONFIG or ~/.kube/config"
         )
     base_url = _base_url_for(target)
     if target.platform == "incluster":

@@ -39,12 +39,14 @@ def _k8s_runtime_image(tag: str) -> str:
 
 
 def _kubectl_json(kind: str, name: str, namespace: str) -> dict | None:
-    """``kubectl get <kind> <name> -o json`` parsed, or None when kubectl is missing or the object is not there."""
-    if shutil.which("kubectl") is None:
+    """``kubectl get <kind> <name> -o json`` parsed, or None when kubectl is missing, the object is not there, or
+    ``PRIMER_TEST_K8S_KUBECONFIG`` is not set (kubectl would ask the default cluster)."""
+    kubeconfig = os.environ.get("PRIMER_TEST_K8S_KUBECONFIG")
+    if not kubeconfig or shutil.which("kubectl") is None:
         return None
     try:
         out = subprocess.run(
-            ["kubectl", "get", kind, name, "-n", namespace, "-o", "json"],
+            ["kubectl", "--kubeconfig", kubeconfig, "get", kind, name, "-n", namespace, "-o", "json"],
             capture_output=True, text=True, timeout=30, check=False,
         )
     except (OSError, subprocess.SubprocessError):

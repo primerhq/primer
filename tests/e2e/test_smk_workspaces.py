@@ -563,11 +563,17 @@ def _kubectl_names(kind: str, name: str, namespace: str) -> list[str]:
     Used to assert the K8s backend leaves no Secret/Service/StatefulSet/PVC
     behind after a workspace is destroyed. Mirrors ``_docker_names`` for the
     container backend. Returns [] when kubectl is unavailable or errors so a
-    missing CLI does not masquerade as a leak.
+    missing CLI does not masquerade as a leak, and without
+    PRIMER_TEST_K8S_KUBECONFIG: kubectl would ask the default cluster.
     """
+    import os
+
+    kubeconfig = os.environ.get("PRIMER_TEST_K8S_KUBECONFIG")
+    if not kubeconfig:
+        return []
     try:
         out = subprocess.run(
-            ["kubectl", "get", kind, "-n", namespace,
+            ["kubectl", "--kubeconfig", kubeconfig, "get", kind, "-n", namespace,
              "-o", "jsonpath={.items[*].metadata.name}"],
             capture_output=True, text=True, timeout=30, check=False,
         )
@@ -863,7 +869,14 @@ async def test_kubernetes_backend_gateway(authed_client, unique_suffix):
     runtime_image = _k8s_runtime_image("1.0")
     gateway_port = int(os.environ.get("PRIMER_K8S_GATEWAY_PORT", "32045"))
     ws_domain = os.environ.get("PRIMER_K8S_WS_DOMAIN", "ws.local")
-    kubeconfig = os.environ.get("KUBECONFIG") or os.path.expanduser("~/.kube/config")
+    # The kubeconfig path comes only from this setting, with no fallback to KUBECONFIG or ~/.kube/config, so the test
+    # never contacts whatever cluster the machine's default Kubernetes settings name.
+    kubeconfig = os.environ.get("PRIMER_TEST_K8S_KUBECONFIG")
+    if not kubeconfig:
+        pytest.skip(
+            "PRIMER_TEST_K8S_KUBECONFIG is not set: this test contacts a real cluster and reads its kubeconfig path "
+            "only from that variable, with no fallback to KUBECONFIG or ~/.kube/config"
+        )
 
     wp = f"wpkg-{unique_suffix}"
     tpl = f"tplkg-{unique_suffix}"
