@@ -184,9 +184,11 @@ def test_the_httpx2_family_is_quieted_like_httpx() -> None:
         assert logging.getLogger(name).level >= logging.INFO, name
 
 
-def test_the_websockets_librarys_frame_dumps_are_dropped(stream) -> None:
+def test_the_websockets_librarys_frame_dumps_are_dropped(stream, monkeypatch) -> None:
     """uvicorn hands the websockets library its own logger, and at debug level the library prints every frame: what is
     typed into a terminal, the environment values sent to a remote machine."""
+    # An earlier test in this process that built a uvicorn.Config has left uvicorn's own handler, which does not propagate.
+    monkeypatch.setattr(logging.getLogger("uvicorn"), "propagate", True)
     server_log = logging.getLogger("uvicorn.error")
     level = server_log.level
     server_log.setLevel(logging.DEBUG)
