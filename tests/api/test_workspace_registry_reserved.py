@@ -37,6 +37,9 @@ class _Backend:
     async def aclose(self) -> None:
         return
 
+    async def check_reachable(self) -> None:
+        return
+
     async def destroy(self, workspace_id: str) -> None:
         self.destroyed.append(workspace_id)
 

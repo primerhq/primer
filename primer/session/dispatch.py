@@ -114,8 +114,9 @@ logger = logging.getLogger(__name__)
 @runtime_checkable
 class _NamesWhyItEndedTheTurn(Protocol):
     """An exception that says, in one code, why it ended the turn: ``TurnStreamFailure`` (the LLM stream itself
-    failed) and ``ContextOverflowUnrecoverable`` (the prompt cannot fit). Dispatch records the code as the
-    session's ``ended_detail``; any other exception leaves it unset."""
+    failed), ``ContextOverflowUnrecoverable`` (the prompt cannot fit), ``WorkspaceUnreachableError`` and
+    ``MachineOfflineError`` (the workspace could not be reached). Dispatch records the code as the session's
+    ``ended_detail``; any other exception leaves it unset."""
 
     @property
     def ended_detail_code(self) -> str: ...

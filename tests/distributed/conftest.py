@@ -30,6 +30,7 @@ import pytest
 import pytest_asyncio
 
 from tests.distributed.cluster import TestCluster
+from tests.pg_gate import postgres_url
 
 
 # ---------------------------------------------------------------------------
@@ -39,12 +40,16 @@ from tests.distributed.cluster import TestCluster
 
 @pytest.fixture(scope="session")
 def postgres_container() -> str:  # type: ignore[return]
-    """Boot a Postgres 16 container; yield the connection URL.
+    """The database of ``PRIMER_TEST_POSTGRES_URL`` when it is set, else a Postgres 16 container booted for the run.
 
     Session-scoped so the ~3 second container start-up cost is paid once.
     Skips the test session gracefully when testcontainers or Docker are
     unavailable.
     """
+    given = postgres_url()
+    if given:
+        yield given
+        return
     try:
         from testcontainers.postgres import PostgresContainer  # noqa: PLC0415
     except ImportError:

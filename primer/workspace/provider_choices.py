@@ -13,10 +13,12 @@ template names no image, and the form pre-fills it (design 20 Q6). Local and Kub
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 
 from primer.access.person import Person
 from primer.access.policy import visible_predicate
+from primer.model.runner import RunnerMachine
 from primer.model.storage import CursorPage, OrderBy
 from primer.model.workspace import (
     DOCKER_RUNTIME_IMAGE,
@@ -32,8 +34,15 @@ _PAGE = 200
 _CONTAINER_LABELS = {"docker": "Docker", "podman": "Podman", "containerd": "containerd"}
 
 
-def provider_choice(row: WorkspaceProvider) -> WorkspaceProviderChoice:
-    """The choice a provider row is listed as: its id, its backend kind, what a person calls it, and the image it pre-fills."""
+def provider_choice(
+    row: WorkspaceProvider, machine: "RunnerMachine | None" = None, *, now: datetime | None = None,
+) -> WorkspaceProviderChoice:
+    """The choice a provider row is listed as: its id, its backend kind, what a person calls it, and the image it pre-fills.
+
+    ``machine`` is the row's matching :class:`~primer.model.runner.RunnerMachine` (spec 5.1), read by whichever
+    caller loaded it; ``None`` (a remote machine that has never joined, or a caller that has not looked one up
+    yet) answers ``machine_kinds=None, online=False`` rather than raising. Ignored for every kind but ``remote``.
+    """
     kind = row.provider.value
     if kind == "container":
         runtime = row.config.runtime
@@ -42,15 +51,28 @@ def provider_choice(row: WorkspaceProvider) -> WorkspaceProviderChoice:
         )
     if kind == "kubernetes":
         return WorkspaceProviderChoice(id=row.id, kind="kubernetes", label="Kubernetes")
+    if kind == "remote":
+        machine_kinds = list(machine.report.kinds) if machine is not None and machine.report is not None else None
+        online = machine.online(now or datetime.now(timezone.utc)) if machine is not None else False
+        return WorkspaceProviderChoice(
+            id=row.id, kind="remote", label="Remote machine", machine_kinds=machine_kinds, online=online,
+        )
     return WorkspaceProviderChoice(id=row.id, kind="local", label="Local")
 
 
-async def list_provider_choices(storage: Any, person: Person | None = None) -> WorkspaceProviderChoices:
+async def list_provider_choices(
+    storage: Any, person: Person | None = None, *, machine_storage: Any = None,
+) -> WorkspaceProviderChoices:
     """Every provider in ``storage`` as a choice, sorted by id.
 
     The rows are read a page at a time by cursor, so a provider deleted between two pages cannot move another across the boundary
     (an offset walk would skip it), and sorted here as well, so the order does not depend on the backend's collation. A ``person`` is offered
     the providers they may use (a use grant, or public; admins all), filtered in the storage query.
+
+    ``machine_storage`` is the ``Storage[RunnerMachine]`` handle (from the same ``StorageProvider``), read in ONE
+    query for all remote providers (not per provider), so a remote choice carries the machine's real online state
+    and kinds: a non-admin sees whether the machine they were granted is online and which kinds it offers before
+    they pick it. ``None`` (a caller that has not looked one up) answers ``machine_kinds=None, online=False``.
     """
     visible = visible_predicate(person) if person is not None else None
     rows: list[WorkspaceProvider] = []
@@ -63,7 +85,34 @@ async def list_provider_choices(storage: Any, person: Person | None = None) -> W
         if page.next_cursor is None:
             break
         cursor = page.next_cursor
-    return WorkspaceProviderChoices(items=sorted((provider_choice(row) for row in rows), key=lambda choice: choice.id))
+    machines = await _machines_by_provider(machine_storage, [row.id for row in rows if row.provider.value == "remote"])
+    now = datetime.now(timezone.utc)
+    return WorkspaceProviderChoices(
+        items=sorted(
+            (provider_choice(row, machines.get(row.id), now=now) for row in rows),
+            key=lambda choice: choice.id,
+        )
+    )
+
+
+async def _machines_by_provider(machine_storage: Any, provider_ids: list[str]) -> dict[str, RunnerMachine]:
+    """The ``RunnerMachine`` rows of the given providers, in one query for all of them (never per provider)."""
+    if not provider_ids or machine_storage is None:
+        return {}
+    from primer.model.storage import FieldRef, Op, Predicate, Value
+
+    predicate = Predicate(left=FieldRef(name="id"), op=Op.IN, right=Value(value=list(provider_ids)))
+    out: dict[str, RunnerMachine] = {}
+    cursor: str | None = None
+    while True:
+        page = await machine_storage.find(
+            predicate, CursorPage(cursor=cursor, length=_PAGE), order_by=[OrderBy(field="id", direction="asc")]
+        )
+        out.update({row.id: row for row in page.items})
+        if page.next_cursor is None:
+            break
+        cursor = page.next_cursor
+    return out
 
 
 __all__ = ["list_provider_choices", "provider_choice"]

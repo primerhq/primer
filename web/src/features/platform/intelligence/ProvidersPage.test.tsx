@@ -492,6 +492,132 @@ describe("dynamic _types and _test provider forms", () => {
   });
 });
 
+describe("remote machine provider", () => {
+  const ACCESS = {
+    owners: [],
+    grants: { "user-2": "read" },
+    public: false,
+    public_tools: [],
+    members: ["u:user-2"],
+    rev: 3,
+  };
+
+  function listRows(rows: Array<Record<string, unknown>>) {
+    mockedGet.mockImplementation(async (path: string) => {
+      if (path.startsWith("/capabilities")) {
+        return { version: "1", extras: {}, speech: {} };
+      }
+      if (path.startsWith("/workspace_providers")) {
+        return {
+          kind: "offset",
+          offset: 0,
+          length: rows.length,
+          total: rows.length,
+          items: rows,
+        };
+      }
+      return { items: [], total: 0 };
+    });
+  }
+
+  async function openCreate() {
+    renderPage();
+    await userEvent.click(screen.getByRole("tab", { name: "Workspace" }));
+    const newButtons = await screen.findAllByRole("button", {
+      name: /new workspace/i,
+    });
+    await userEvent.click(newButtons[newButtons.length - 1] as HTMLElement);
+  }
+
+  async function pickKind(name: string) {
+    await userEvent.click(
+      screen.getByRole("combobox", { name: "Provider backend" }),
+    );
+    await userEvent.click(await screen.findByRole("option", { name }));
+  }
+
+  it("registers a machine from its name alone", async () => {
+    await openCreate();
+    await pickKind("Remote machine");
+    expect(screen.queryByLabelText("Base URL")).toBeNull();
+    expect(screen.queryByLabelText("API key")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /advanced options/i }),
+    ).toBeNull();
+
+    await userEvent.type(screen.getByLabelText("Machine name"), " office-pc ");
+    await userEvent.click(screen.getByRole("button", { name: /^register$/i }));
+
+    await waitFor(() => expect(mockedPost).toHaveBeenCalled());
+    expect(mockedPost.mock.calls[0]).toEqual([
+      "/workspace_providers",
+      {
+        provider: "remote",
+        config: { kind: "remote", machine_name: "office-pc" },
+      },
+    ]);
+  });
+
+  it("does not register a machine without a name", async () => {
+    await openCreate();
+    await pickKind("Remote machine");
+    await userEvent.click(screen.getByRole("button", { name: /^register$/i }));
+
+    expect(await screen.findByText("Name the machine")).toBeInTheDocument();
+    expect(mockedPost).not.toHaveBeenCalled();
+  });
+
+  it("leaves the machine name behind when another backend is picked", async () => {
+    await openCreate();
+    await pickKind("Remote machine");
+    await userEvent.type(screen.getByLabelText("Machine name"), "office-pc");
+    await pickKind("container");
+    await userEvent.click(screen.getByRole("button", { name: /^register$/i }));
+
+    await waitFor(() => expect(mockedPost).toHaveBeenCalled());
+    const [, body] = mockedPost.mock.calls[0] as [
+      string,
+      { provider: string; config: Record<string, unknown> },
+    ];
+    expect(body.provider).toBe("container");
+    expect(body.config).not.toHaveProperty("machine_name");
+  });
+
+  it("sends every field the row holds when an edit is saved", async () => {
+    const config = {
+      kind: "remote",
+      machine_name: "office-pc",
+      // Stands for a setting this form has no field for.
+      later_setting: "kept",
+    };
+    const row = {
+      id: "wp-1",
+      provider: "remote",
+      config,
+      access: ACCESS,
+      secret_referrer: null,
+    };
+    listRows([row]);
+    renderPage();
+    await userEvent.click(screen.getByRole("tab", { name: "Workspace" }));
+    await userEvent.click(await screen.findByLabelText("Edit wp-1"));
+    const name = await screen.findByLabelText("Machine name");
+    expect(name).toHaveValue("office-pc");
+
+    await userEvent.clear(name);
+    await userEvent.type(name, "lab-pc");
+    await userEvent.click(
+      screen.getByRole("button", { name: /save changes/i }),
+    );
+
+    await waitFor(() => expect(mockedPut).toHaveBeenCalled());
+    expect(mockedPut.mock.calls[0]).toEqual([
+      "/workspace_providers/wp-1",
+      { ...row, config: { ...config, machine_name: "lab-pc" } },
+    ]);
+  });
+});
+
 describe("active config bars", () => {
   it("the TTS tab reads and saves /speech_active_config", async () => {
     mockedGet.mockImplementation(async (path: string) => {

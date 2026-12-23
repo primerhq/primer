@@ -229,6 +229,9 @@ class _FakeBackend:
         self._workspaces: dict[str, _FakeWorkspace] = {}
         self._counter = 0
 
+    async def check_reachable(self):
+        return
+
     async def initialize(self):
         return
 

@@ -43,7 +43,7 @@ from primer.model.except_ import (
 from primer.model.payload_too_large import PayloadTooLargeError
 from primer.model.mcp_oauth import McpSignInRequiredError
 from primer.model.problem_details import ProblemDetails
-from primer.model.workspace_refusal import WorkspaceRefusedError
+from primer.model.workspace_refusal import MachineOfflineError, WorkspaceRefusedError
 
 
 logger = logging.getLogger(__name__)
@@ -71,6 +71,10 @@ _PRIMER_ERROR_MAP: list[tuple[type[PrimerError], int, str, str]] = [
     # Access-control 403: insufficient level on a readable row (no level at all is NotFoundError). Dispatch is by MRO, so this
     # wins over the PrimerError catch-all below; the type matches the 403s the guards raise as bare HTTPExceptions.
     (AccessDeniedError, 403, "/errors/forbidden", "Forbidden"),
+    # A remote workspace's machine is offline (spec 2026-12-22-remote-workspace-provider-design, 5.9): a
+    # MachineOfflineError IS a WorkspaceRefusedError, so it needs its own, more specific entry before its
+    # parent's, or MRO dispatch would resolve it to the 409 below instead of the 503 the spec requires.
+    (MachineOfflineError, 503, "/errors/machine-offline", "Machine Offline"),
     # A refused local workspace is a 409 with its own type URI, so the console can tell "move this workspace
     # to a docker or kubernetes provider" from any other conflict (ticket 01a1072f).
     (WorkspaceRefusedError, 409, "/errors/workspace-refused", "Workspace Refused"),

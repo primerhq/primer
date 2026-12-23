@@ -108,8 +108,11 @@ async def test_a_user_run_gets_the_same_choices_as_the_route(world) -> None:
 
     assert not is_error, answer
     assert answer["items"] == [
-        {"id": "dock", "kind": "container", "label": "Docker", "default_image": "primer/workspace-runtime:1.1"},
-        {"id": "k3s", "kind": "kubernetes", "label": "Kubernetes", "default_image": None},
+        {
+            "id": "dock", "kind": "container", "label": "Docker", "default_image": "primer/workspace-runtime:1.1",
+            "machine_kinds": None, "online": None,
+        },
+        {"id": "k3s", "kind": "kubernetes", "label": "Kubernetes", "default_image": None, "machine_kinds": None, "online": None},
     ]
 
 

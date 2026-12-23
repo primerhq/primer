@@ -12,6 +12,10 @@ import { cn } from "@/lib/cn";
 import { useViewport } from "@/lib/use-viewport";
 import { useDialogStore, useResizeStore } from "@/lib/ui-stores";
 import { usePreferences } from "@/stores/preferences";
+import {
+  MachineOfflineBanner,
+  useOfflineMachine,
+} from "./MachineOfflineBanner";
 import { useWorkspaces } from "./use-workspaces";
 
 // The collapsible panels load on demand: they are off by default on
@@ -104,6 +108,9 @@ export function StudioLayout() {
       ) : null}
 
       <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        {urlWid != null ? (
+          <MachineOfflineBanner key={urlWid} workspaceId={urlWid} />
+        ) : null}
         <Routes>
           <Route index element={<StudioWelcome />} />
           <Route path="w/:wid" element={<StudioWorkspaceHome />} />
@@ -251,18 +258,29 @@ function Splitter({
 function StudioWelcome() {
   const location = useLocation();
   const inWorkspace = location.pathname.startsWith("/studio/w/");
+  const offline = useOfflineMachine(
+    /^\/studio\/w\/([^/]+)/.exec(location.pathname)?.[1] ?? null,
+  );
+  const [title, hint] = !inWorkspace
+    ? [
+        "Welcome to Primer",
+        "Sessions are workstreams that run inside workspaces. Start with one.",
+      ]
+    : offline != null
+      ? [
+          "This workspace is offline",
+          "Its machine has to reconnect first. You can pick another workspace from the sidebar.",
+        ]
+      : [
+          "This workspace is ready",
+          "Start a session here, or pick another workspace from the sidebar.",
+        ];
 
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-6 p-8">
       <div className="max-w-[52ch] text-center">
-        <h1 className="text-[20px] font-semibold text-text">
-          {inWorkspace ? "This workspace is ready" : "Welcome to Primer"}
-        </h1>
-        <p className="mt-2 text-[14px] text-text-secondary">
-          {inWorkspace
-            ? "Start a session here, or pick another workspace from the sidebar."
-            : "Sessions are workstreams that run inside workspaces. Start with one."}
-        </p>
+        <h1 className="text-[20px] font-semibold text-text">{title}</h1>
+        <p className="mt-2 text-[14px] text-text-secondary">{hint}</p>
       </div>
       <div className="flex flex-wrap justify-center gap-3">
         <button

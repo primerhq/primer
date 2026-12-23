@@ -101,7 +101,7 @@ class _RecordingShim:
 
     instances: list[_RecordingShim] = []
 
-    def __init__(self, workspace_registry: Any) -> None:
+    def __init__(self, workspace_registry: Any, *, waits_for_machine: bool = False) -> None:
         self.lines: dict[str, bytearray] = defaultdict(bytearray)
         _RecordingShim.instances.append(self)
 

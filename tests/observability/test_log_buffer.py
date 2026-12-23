@@ -109,6 +109,42 @@ def test_planted_secret_is_redacted() -> None:
     assert "[REDACTED]" in message
 
 
+def _through_a_logger(log) -> list[dict]:
+    """Run ``log(logger)`` with a buffer as the logger's only handler; what the buffer kept."""
+    buffer = LogBuffer(maxlen=10)
+    logger = logging.getLogger("primer.test.exceptions")
+    logger.addHandler(buffer)
+    logger.propagate = False
+    try:
+        log(logger)
+    finally:
+        logger.removeHandler(buffer)
+        logger.propagate = True
+    return buffer.records()
+
+
+def test_a_logged_exception_is_kept_with_its_traceback_redacted(capsys) -> None:
+    token = "dummytoken123456"
+
+    def log(logger: logging.Logger) -> None:
+        try:
+            raise ValueError(f"upstream said Bearer {token}")
+        except ValueError:
+            logger.exception("the turn failed")
+
+    (stored,) = _through_a_logger(log)
+    assert stored["message"] == "the turn failed"
+    assert "Traceback (most recent call last)" in stored["exception"] and "ValueError" in stored["exception"]
+    assert token not in stored["exception"] and "[REDACTED]" in stored["exception"]
+    assert "Logging error" not in capsys.readouterr().err  # what handleError prints
+
+
+def test_exc_info_with_no_exception_adds_no_traceback(capsys) -> None:
+    (stored,) = _through_a_logger(lambda logger: logger.warning("nothing was raised", exc_info=True))
+    assert "exception" not in stored
+    assert "Logging error" not in capsys.readouterr().err
+
+
 def test_session_id_is_stamped() -> None:
     buffer = LogBuffer(maxlen=10)
     buffer.addFilter(SessionIdFilter())

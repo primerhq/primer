@@ -40,6 +40,8 @@ from primer.workspace.session_reconcile import reconcile_sessions_to_workspace_l
 
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from primer.api.registries.workspace_registry import WorkspaceRegistry
     from primer.int.storage_provider import StorageProvider
 
@@ -86,8 +88,13 @@ class WorkspaceProbeTask:
         registry: "WorkspaceRegistry",
         interval_seconds: float = 30.0,
         start_delay_seconds: float | None = None,
+        on_remote_answered: "Callable[[str], Awaitable[object]] | None" = None,
     ) -> None:
         self._sp = storage_provider
+        # Called with the id of each workspace on a REMOTE provider that answered its ping: what was paused while it
+        # could not be used can go on (a machine that stayed connected through a Docker restart never reconnects).
+        self._on_remote_answered = on_remote_answered
+        self._remote_provider_ids: frozenset[str] = frozenset()
         self._registry = registry
         self._interval = interval_seconds
         # A freshly-started process (e.g. the replacement pod in a rolling
@@ -149,7 +156,11 @@ class WorkspaceProbeTask:
         back to storage.
         """
         storage = self._sp.get_storage(WorkspaceRow)
-        local_provider_ids = await self._local_provider_ids()
+        kinds = await self._provider_kinds()
+        local_provider_ids = None if kinds is None else {i for i, k in kinds.items() if k == WorkspaceProviderType.LOCAL}
+        self._remote_provider_ids = frozenset(
+            i for i, k in (kinds or {}).items() if k == WorkspaceProviderType.REMOTE
+        )
         local_count = 0
 
         offset = 0
@@ -175,20 +186,20 @@ class WorkspaceProbeTask:
         if local_provider_ids is not None:
             self.local_workspace_count = local_count
 
-    async def _local_provider_ids(self) -> set[str] | None:
-        """Ids of the providers of kind ``local``, or None when they could not be listed (the census keeps its last
-        value then; a failed listing must never break the probe's real job)."""
+    async def _provider_kinds(self) -> "dict[str, WorkspaceProviderType] | None":
+        """Every provider's kind by id, or None when they could not be listed (the census keeps its last value then,
+        and no remote workspace is resumed this tick; a failed listing must never break the probe's real job)."""
         try:
-            ids: set[str] = set()
+            kinds: dict[str, WorkspaceProviderType] = {}
             offset = 0
             while True:
                 page = await self._sp.get_storage(WorkspaceProvider).list(
                     OffsetPage(offset=offset, length=_LIST_PAGE_SIZE)
                 )
                 items = list(page.items)
-                ids.update(p.id for p in items if p.provider == WorkspaceProviderType.LOCAL)
+                kinds.update((p.id, p.provider) for p in items)
                 if len(items) < _LIST_PAGE_SIZE:
-                    return ids
+                    return kinds
                 offset += _LIST_PAGE_SIZE
         except Exception:  # noqa: BLE001 -- best-effort census
             logger.warning("workspace probe: could not list the workspace providers for the census", exc_info=True)
@@ -211,6 +222,14 @@ class WorkspaceProbeTask:
                 await self._probe_one(storage, row)
 
         await asyncio.gather(*(_bounded(row) for row in rows))
+
+    async def _tell_remote_answered(self, workspace_id: str) -> None:
+        if self._on_remote_answered is None:
+            return
+        try:
+            await self._on_remote_answered(workspace_id)
+        except Exception as exc:  # noqa: BLE001 -- the workspace answered: this is not a miss
+            logger.warning("workspace probe: could not resume the sessions of %s: %s", workspace_id, exc, exc_info=True)
 
     async def _fail_a_stale_mark(self, storage: Any, ws: Any) -> None:
         """Fail a ``terminating`` row whose mark is older than :data:`_TERMINATING_STALE_AFTER` (review W52).
@@ -251,12 +270,16 @@ class WorkspaceProbeTask:
             # The deployment refuses this workspace's provider (a local one where the topology forbids it,
             # ticket 01a1072f). The workspace is intact, so this is neither a hit nor a miss: counting it would
             # flip the row to failed and end every open session on it workspace_lost, which is permanent.
-            # Leave the row and its streaks exactly as they are.
+            # Leave the row as it is. Its misses are forgotten, so those from before and after an outage do not add up.
+            self._miss_counts.pop(ws.id, None)
             return
         except TimeoutError:
             fail_reason = f"the runtime did not answer within {timeout:g}s"
         except Exception as exc:  # noqa: BLE001 -- treat as a miss
             fail_reason = f"{type(exc).__name__}: {exc}"
+
+        if ok and ws.provider_id in self._remote_provider_ids:
+            await self._tell_remote_answered(ws.id)
 
         now = datetime.now(timezone.utc)
         updates: dict[str, Any] = {"last_probe_at": now, "last_probe_ok": ok}

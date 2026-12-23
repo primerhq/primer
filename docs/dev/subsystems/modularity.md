@@ -47,6 +47,7 @@ The extra to marker-module map, mirroring `EXTRA_MODULES` in
 | `docker` | the container workspace backend | `aiodocker` |
 | `channels` | Slack, Telegram and Discord adapters | `slack_bolt`, `telegram`, `discord` |
 | `s3` | the S3 artifact store | `aiobotocore` |
+| `runner` | the machine-side `primer-runner` program, installed on a joined machine, not a server feature | `aiodocker` |
 
 `channels` is the one extra with several markers. It counts as installed
 only when all three import, because a partial install is not the channels

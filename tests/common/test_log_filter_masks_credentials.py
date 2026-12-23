@@ -14,6 +14,7 @@ import json
 import logging
 
 import pytest
+from websockets.protocol import Protocol, Side, State
 
 from primer.common.log import configure_logging
 
@@ -181,3 +182,19 @@ def test_the_httpx2_family_is_quieted_like_httpx() -> None:
     configure_logging(level=logging.DEBUG)
     for name in ("httpx", "httpcore", "httpx2", "httpcore2"):
         assert logging.getLogger(name).level >= logging.INFO, name
+
+
+def test_the_websockets_librarys_frame_dumps_are_dropped(stream) -> None:
+    """uvicorn hands the websockets library its own logger, and at debug level the library prints every frame: what is
+    typed into a terminal, the environment values sent to a remote machine."""
+    server_log = logging.getLogger("uvicorn.error")
+    level = server_log.level
+    server_log.setLevel(logging.DEBUG)
+    try:
+        Protocol(Side.SERVER, state=State.OPEN, logger=server_log).send_text(b'{"env": {"A": "made-up-env-value"}}')
+        server_log.debug("an ordinary debug line")
+    finally:
+        server_log.setLevel(level)
+    out = stream.getvalue()
+    assert "an ordinary debug line" in out, "debug lines of this logger do reach the handler"
+    assert "made-up-env-value" not in out

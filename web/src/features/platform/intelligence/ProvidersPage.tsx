@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiPost, apiPut } from "@/api/client";
 import { Badge, TabPanel, Tabs, TabsList, Tab } from "@/components/ui";
@@ -11,6 +12,7 @@ import {
   useEntityPage,
 } from "../shared";
 import { ProviderForm, type ProviderFormSpec } from "./ProviderForm";
+import { JoinDialog, MachineSheet } from "./RemoteMachine";
 import { ActiveArtifactStoreBar, ActiveSpeechBar } from "./ActiveConfigBars";
 import { notifyError, notifySuccess } from "@/lib/notify";
 
@@ -145,7 +147,7 @@ const TABS: TabSpec[] = [
     spec: {
       basePath: "/workspace_providers",
       kindField: "provider",
-      kinds: ["local", "container", "kubernetes"],
+      kinds: ["local", "container", "kubernetes", "remote"],
       hasLimits: false,
       hasModels: false,
       hasSpeechDefaults: false,
@@ -279,7 +281,17 @@ const TABS: TabSpec[] = [
 type Row = Record<string, unknown> & { id?: string | null };
 
 export function ProvidersPage() {
-  const [activeKey, setActiveKey] = useState("llm");
+  const navigate = useNavigate();
+  // A machine's page has its own address, under the Workspace tab.
+  const machineId =
+    /\/platform\/providers\/machines\/([^/]+)/.exec(
+      useLocation().pathname,
+    )?.[1] ?? null;
+  const [activeKey, setActiveKey] = useState(
+    machineId != null ? "workspace" : "llm",
+  );
+  // The provider whose join dialog is open.
+  const [joining, setJoining] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
   const [formOpen, setFormOpen] = useState(false);
@@ -338,6 +350,11 @@ export function ProvidersPage() {
 
   const isBuiltin = (row: Row) =>
     row.id != null && tab.builtinIds.includes(String(row.id));
+  const isMachine = (row: Row) => row.provider === "remote";
+  const openMachine = (row: Row) =>
+    navigate(
+      `/platform/providers/machines/${encodeURIComponent(String(row.id))}`,
+    );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -379,6 +396,10 @@ export function ProvidersPage() {
             newLabel={`New ${tab.label.toLowerCase()}`}
             onRowClick={(row) => {
               if (isBuiltin(row)) return;
+              if (isMachine(row)) {
+                openMachine(row);
+                return;
+              }
               setEditing(row);
               setFormOpen(true);
             }}
@@ -418,6 +439,13 @@ export function ProvidersPage() {
                   const url =
                     typeof config.url === "string" ? config.url : null;
                   const models = Array.isArray(row.models) ? row.models : [];
+                  if (isMachine(row)) {
+                    return (
+                      <span className="text-[12px] text-text-muted">
+                        {String(config.machine_name ?? "")}
+                      </span>
+                    );
+                  }
                   if (url != null) {
                     return (
                       <span className="font-mono text-[12px] text-text-muted">
@@ -442,6 +470,16 @@ export function ProvidersPage() {
                 <Badge tone="neutral">built in</Badge>
               ) : (
                 <div className="flex items-center gap-1">
+                  {isMachine(row) ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Open machine ${String(row.id ?? "")}`}
+                      onClick={() => openMachine(row)}
+                    >
+                      Machine
+                    </Button>
+                  ) : null}
                   <Button
                     variant="ghost"
                     size="sm"
@@ -519,9 +557,28 @@ export function ProvidersPage() {
         spec={tab.spec}
         row={editing}
         onSubmit={async (body) => {
-          await saveMutation.mutateAsync(body);
+          const saved = (await saveMutation.mutateAsync(body)) as Row;
+          // A new machine is no use until it joins: show how, at once.
+          if (editing == null && saved.provider === "remote") {
+            setJoining(String(saved.id));
+          }
         }}
       />
+      {machineId != null ? (
+        <MachineSheet
+          key={`machine:${machineId}`}
+          providerId={decodeURIComponent(machineId)}
+          onClose={() => navigate("/platform/providers")}
+          onJoinToken={() => setJoining(decodeURIComponent(machineId))}
+        />
+      ) : null}
+      {joining != null ? (
+        <JoinDialog
+          key={`join:${joining}`}
+          providerId={joining}
+          onClose={() => setJoining(null)}
+        />
+      ) : null}
       {dialog}
     </div>
   );

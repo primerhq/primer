@@ -72,8 +72,10 @@ def test_every_manifest_curated_operation_is_annotated(built_app, manifest_rows)
     # system tool), 134 after the four secrets CRUD verbs, 137 after the
     # three self-repair routes curated onto the diagnostics tools, 138 after
     # PATCH /v1/workspaces/{workspace_id} became curated onto
-    # workspaces__update_workspace (workspaces-as-pets design, Task 1).
-    assert len(curated) == 138
+    # workspaces__update_workspace (workspaces-as-pets design, Task 1), 139
+    # after the remote-machine status route became curated onto
+    # workspaces__get_remote_machine (remote workspace provider, Task 9).
+    assert len(curated) == 139
     for row in curated:
         metadata = metadata_by.get((row["method"], row["path"]))
         assert metadata is not None, (

@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from primer.model.except_ import NotFoundError
+from primer.model.workspace_refusal import MachineOfflineError
 from primer.model.storage import FieldRef, OffsetPage, Op, OrderBy, Predicate, Value
 from primer.model.workspace_session import SessionStatus, WorkspaceSession
 
@@ -116,6 +117,7 @@ async def sweep_ended_sessions(
     """Delete up to ``batch`` ENDED sessions whose ``ended_at`` is older than ``retention_days``; the number deleted. ``None`` (the default) deletes nothing.
 
     Read oldest first, so a page whose first row is inside the window ends the scan; a row with no ``ended_at`` is never eligible and is skipped.
+    A session on an offline machine is skipped too, and the next sweep tries it again: deleting its row would leave its messages on the machine.
     """
     if retention_days is None:
         return 0
@@ -136,6 +138,12 @@ async def sweep_ended_sessions(
                 continue
             if row.ended_at >= cutoff:
                 return deleted
+            if workspace_registry is not None:
+                try:
+                    await workspace_registry.check_reachable(row.workspace_id)
+                except MachineOfflineError:
+                    skipped += 1
+                    continue
             await _resolve_external_calls(storage_provider, row.id, "session expired")
             await delete_session_rows(storage_provider, row.id, workspace_registry=workspace_registry, workspace_id=row.workspace_id)
             deleted += 1
@@ -143,7 +151,7 @@ async def sweep_ended_sessions(
                 return deleted
         if len(page.items) < _PAGE:
             break
-        offset = skipped            # what was deleted shifts the next page up; only the rows kept (no ended_at) stay in front of it
+        offset += skipped            # what was deleted shifts the next page up; only the rows kept stay in front of it
     return deleted
 
 

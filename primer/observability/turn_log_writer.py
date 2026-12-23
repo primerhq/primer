@@ -49,6 +49,7 @@ from primer.model.except_ import (
     ServerError,
     UnsupportedContentError,
     ValidationError,
+    WorkspaceUnreachableError,
 )
 from primer.model.problem_details import ProblemDetails
 from primer.model.turn_log import (
@@ -84,6 +85,7 @@ _PRIMER_ERROR_MAP: list[tuple[type[PrimerError], int, str, str]] = [
         "Provider Server Error"),
     (ProviderError, 502, "/errors/provider-error", "Provider Error"),
     (NetworkError, 504, "/errors/network-error", "Network Error"),
+    (WorkspaceUnreachableError, 503, "/errors/workspace-unreachable", "Workspace Unreachable"),
     (ContextOverflowUnrecoverable, 413, "/errors/context-overflow-unrecoverable",
         "Context Overflow Unrecoverable"),
     (ConfigError, 503, "/errors/service-unavailable",

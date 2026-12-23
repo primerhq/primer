@@ -10,6 +10,7 @@ stream's own fatal Error, and the classified error an adapter RAISES before a st
 
 from __future__ import annotations
 
+import asyncio
 import shutil
 from datetime import datetime, timezone
 
@@ -30,6 +31,8 @@ from primer.model.workspace_session import (
 from primer.session.dispatch import SessionDispatchDeps, run_one_session_turn
 from primer.session.enqueue import SessionWakeDeps, wake_session
 from primer.session.pending_messages import store_pending_steer
+from primer.workspace.runtime.runtime_client import ConnectionLost, RuntimeClient
+from tests.agent.test_overflow_replay_characterisation import _call
 from tests.agent.test_workspace_executor import _agent, _build_session, _FakeLLM, _model
 from tests.session.test_dispatch import (  # noqa: F401  (fixtures are used by name)
     FakeWorkspaceIO,
@@ -218,5 +221,53 @@ async def test_a_follow_up_queued_while_the_turn_failed_is_delivered_not_lost(tm
         assert SessionMessageKind.USER_INPUT.value in lines and "FOLLOW-UP typed during the turn" in lines, (
             "the follow-up was never written as the user's next message"
         )
+    finally:
+        await backend.aclose()
+
+
+class _FailsAfterOneRound(_FakeLLM):
+    """Runs one tool, then fails; ``link_down`` is set as the second model call starts."""
+
+    def __init__(self, link_down: asyncio.Event) -> None:
+        super().__init__(scripts=[_call("call_a"), [Error(code="server_error", message="the turn failed", fatal=True)]])
+        self._link_down = link_down
+
+    def stream(self, **kwargs):
+        if self._cursor == 1:
+            self._link_down.set()
+        return super().stream(**kwargs)
+
+
+@pytest.mark.asyncio
+async def test_a_turn_that_failed_with_the_link_down_still_ends(tmp_path, fake_storage_provider, fake_event_bus):
+    """Closing a failed turn's generator writes the tool rounds it ran, through the workspace handle the turn holds.
+    With the link down that write gives up at the client's limit; without one it held the session's task, and a
+    shutdown with it, until the drain limit."""
+    backend, workspace, row = await _start(tmp_path, fake_storage_provider)
+    link_down = asyncio.Event()
+    gave_up: list[ConnectionLost] = []
+    lost = RuntimeClient(url="ws://made-up/", token="t", connect_wait_s=0.2)  # never connects
+    slot = await workspace.get_session(row.id)
+    commit = slot.commit_state
+
+    async def commit_over_the_link(**kwargs):
+        if link_down.is_set():
+            try:
+                await lost.delete("messages.jsonl")  # any request: it waits for the connection
+            except ConnectionLost as exc:
+                gave_up.append(exc)
+                raise
+        return await commit(**kwargs)
+
+    slot.commit_state = commit_over_the_link
+    try:
+        async with asyncio.timeout(15):
+            await run_one_session_turn(
+                _make_lease(row.id), _deps(workspace, _FailsAfterOneRound(link_down), fake_storage_provider, fake_event_bus),
+            )
+
+        assert gave_up and "did not come back" in str(gave_up[0]), "the failed turn's rounds were not written over the link"
+        failed = await fake_storage_provider.get_storage(WorkspaceSession).get(row.id)
+        assert failed.last_turn_error is not None
     finally:
         await backend.aclose()

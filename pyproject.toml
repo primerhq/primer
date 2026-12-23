@@ -64,6 +64,8 @@ lance = ["lancedb>=0.33.0"]
 kubernetes = ["kubernetes-asyncio>=36.1.0"]
 # Container (Docker / Podman) workspace backend.
 docker = ["aiodocker>=0.27.0"]
+# The program that runs on a remote machine (primer-runner), with its Docker workspaces.
+runner = ["primer-ai[docker]"]
 # Slack / Telegram / Discord channels.
 channels = [
     "discord.py>=2.7.1",
@@ -83,6 +85,7 @@ full = ["primer-ai[huggingface,lance,kubernetes,docker,channels,s3]"]
 
 [project.scripts]
 primer = "primer.cli:app"
+primer-runner = "primer.runner.cli:app"
 
 
 

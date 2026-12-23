@@ -479,6 +479,9 @@ def _re_attach_registry(sp, captured: list) -> WorkspaceRegistry:
         def __init__(self, _provider) -> None:
             pass
 
+        async def check_reachable(self):
+            return
+
         async def initialize(self) -> None:
             return None
 

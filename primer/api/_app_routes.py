@@ -16,6 +16,7 @@ from primer.api.routers import (
     health,
     internal_collections,
     knowledge,
+    machines as machines_router,
     providers,
     sessions as sessions_router,
     waits as waits_router,
@@ -89,6 +90,9 @@ def _mount_routers(
     # requests made from the sandboxed (opaque-origin) frame carry none, so a file URL is its own credential. Never in WORKER (returned above).
     from primer.api.routers.canvas import canvas_public_router
     app.include_router(canvas_public_router)
+    # The remote machines' routes: each checks its own credential (join token, machine key or signed ticket), so no auth dependency.
+    from primer.api.routers.runners import runners_router
+    app.include_router(runners_router, prefix=prefix)
 
     # RBAC role gates (§6.2), applied at include-router time:
     #   admin_dep -> require_admin (role == "admin")            provider/
@@ -293,6 +297,9 @@ def _mount_routers(
     # /workspace_providers/_choices would otherwise be read by GET /{id}.
     app.include_router(workspaces_router.provider_choices_router, prefix=prefix, dependencies=user_dep)
     app.include_router(workspaces_router.provider_router, prefix=prefix, dependencies=admin_dep)
+    # The remote machine's admin routes (join token, status, disconnect): the same admin tier as the provider CRUD,
+    # and after it so the provider rows exist first.
+    app.include_router(machines_router.machines_router, prefix=prefix, dependencies=admin_dep)
     # The template access sub-resource is mounted before the CRUD router (route-order rule in _crud.py).
     app.include_router(workspaces_router.workspace_template_access_router, prefix=prefix, dependencies=user_dep)
     app.include_router(workspaces_router.template_router, prefix=prefix, dependencies=user_dep)

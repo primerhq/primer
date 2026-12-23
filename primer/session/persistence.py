@@ -113,6 +113,11 @@ def configure_write_timeout(seconds: float) -> None:
         raise ValueError(f"the message write timeout must be a finite number of seconds above zero, got {seconds!r}")
     _WRITE_TIMEOUT_S = float(seconds)
 
+
+def write_timeout_seconds() -> float:
+    """The write bound in force, for a caller that waits inside a write and must be done before it."""
+    return _WRITE_TIMEOUT_S
+
 # Strong references to the appends in flight (see ``WorkspaceMessageWriter._do_flush``): the loop keeps only weak ones to its
 # tasks, and an append whose flushing task was cancelled has nobody else holding it.
 _APPENDS: set[asyncio.Task[None]] = set()

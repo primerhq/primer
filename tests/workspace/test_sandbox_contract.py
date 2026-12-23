@@ -14,6 +14,10 @@ Current fixtures
   that speaks to an in-process ``aiohttp`` test server running the actual
   ``primer_runtime.server`` code against a ``tmp_path``.  No Docker required.
 
+* ``remote_sandbox`` -- the same, reached as a workspace on a remote machine
+  is: ``RuntimeClient(dial=...)`` over a ``PieceSocket``, and the runner's own
+  stream code joining its other end to the runtime.
+
 Adding a new implementation
 ---------------------------
 1. Add a new entry to ``_SANDBOX_FACTORIES`` at the bottom of this module that
@@ -32,9 +36,12 @@ from typing import Protocol
 import aiohttp
 import pytest
 import pytest_asyncio
+from aiohttp import web
 from aiohttp.test_utils import TestServer
 
 from primer.int.sandbox import FileStat, Sandbox, SandboxInspectInfo
+from primer.runner import streams
+from primer.workspace.remote.pieces import PieceSocket
 from primer.workspace.runtime.runtime_client import RuntimeClient
 from primer.workspace.runtime.ws_sandbox import WSSandbox
 from primer.workspace.sandbox.fake import FakeSandbox
@@ -104,12 +111,59 @@ async def _make_ws_sandbox(tmp_path: Path) -> AsyncIterator[Sandbox]:
 
 
 # ---------------------------------------------------------------------------
+# A workspace on a remote machine -- the same server, over a machine link
+# ---------------------------------------------------------------------------
+
+
+async def _make_remote_sandbox(tmp_path: Path) -> AsyncIterator[Sandbox]:
+    """Yield a WSSandbox whose client reaches the runtime over pieces, as through primer to a runner."""
+    from primer_runtime.server import build_app  # type: ignore[import-untyped]
+
+    token = "contract-test-token"
+    workspace_root = str(tmp_path / "workspace")
+    Path(workspace_root).mkdir(parents=True, exist_ok=True)
+    runtime_server = TestServer(build_app(token=token, workspace_root=workspace_root))
+    await runtime_server.start_server()
+    runtime_url = str(runtime_server.make_url("/")).replace("http://", "ws://")
+    session = aiohttp.ClientSession()
+
+    async def runner_end(request: web.Request) -> web.WebSocketResponse:
+        primer_side = web.WebSocketResponse(max_msg_size=4 * 1024 * 1024)
+        await primer_side.prepare(request)
+        async with session.ws_connect(
+            runtime_url, headers={"Authorization": f"Bearer {token}"}, max_msg_size=256 * 1024 * 1024
+        ) as runtime:
+            await streams._join(runtime, primer_side)  # noqa: SLF001 - the runner's own code
+        return primer_side
+
+    app = web.Application()
+    app.router.add_get("/", runner_end)
+    link_server = TestServer(app)
+    await link_server.start_server()
+
+    async def dial() -> PieceSocket:
+        return PieceSocket(await session.ws_connect(link_server.make_url("/"), max_msg_size=4 * 1024 * 1024))
+
+    client = RuntimeClient(url="remote://remote-1/ws-contract", token="", dial=dial)
+    await client.connect()
+    sandbox: Sandbox = WSSandbox(runtime_client=client, container_id="remote-contract", workspace_root=workspace_root)
+    try:
+        yield sandbox
+    finally:
+        await client.aclose()
+        await link_server.close()
+        await session.close()
+        await runtime_server.close()
+
+
+# ---------------------------------------------------------------------------
 # Registry of all sandbox implementations to test
 # ---------------------------------------------------------------------------
 
 _SANDBOX_FACTORIES: dict[str, SandboxFactory] = {
     "fake_sandbox": _make_fake_sandbox,  # type: ignore[dict-item]
     "ws_sandbox": _make_ws_sandbox,  # type: ignore[dict-item]
+    "remote_sandbox": _make_remote_sandbox,  # type: ignore[dict-item]
 }
 
 

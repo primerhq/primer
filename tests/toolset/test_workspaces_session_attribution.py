@@ -68,6 +68,9 @@ class _StubBackend:
     def __init__(self, _provider) -> None:
         self._workspaces: dict[str, Any] = {}
 
+    async def check_reachable(self):
+        return
+
     async def initialize(self):
         return
 

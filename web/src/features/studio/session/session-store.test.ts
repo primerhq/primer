@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   applyFrame,
   catchUpSession,
+  failureWords,
   foldTranscriptItems,
   getSessionStore,
   isSessionTurnClosing,
@@ -663,5 +664,12 @@ describe("a durable terminal record clears the indicator", () => {
     expect(s.agentPhase).toBeNull();
     expect(s.turnStartedAt).toBeNull();
     expect(s.turnActiveOptimistic).toBe(false);
+  });
+});
+
+describe("failureWords", () => {
+  it("words a turn that ended because its workspace could not be reached", () => {
+    expect(failureWords("machine_offline")?.what).toContain("machine");
+    expect(failureWords("workspace_unreachable")?.what).toContain("workspace");
   });
 });

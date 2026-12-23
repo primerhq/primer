@@ -20,9 +20,10 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import uuid
 from dataclasses import dataclass, field
-from typing import Any
+from typing import IO, Any
 from collections.abc import Callable
 from urllib.parse import urlparse
 
@@ -43,11 +44,22 @@ class ProcessHandle:
     pid: int
     port: int | None    # HTTP port (None for workers)
     popen: subprocess.Popen
+    output: IO[bytes]   # stdout and stderr together
 
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+_TAIL_LINES = 60  # of each process's output, printed at stop so that a failing test shows it
+
+
+def _spawn(args: list[str], env: dict[str, str]) -> tuple[subprocess.Popen, IO[bytes]]:
+    """Start a process with its output in a file. Never a pipe: nothing reads while the cluster runs, and a process whose
+    pipe is full blocks in ``write()``, which looks like a server that hangs."""
+    output = tempfile.TemporaryFile()
+    return subprocess.Popen(args, env=env, stdout=output, stderr=subprocess.STDOUT), output
 
 
 def _parse_postgres_url(url: str) -> dict[str, Any]:
@@ -207,17 +219,13 @@ class TestCluster:
                 "PRIMER_RUNTIME_MODE": "api",
                 "PRIMER_OWNER_ID_PREFIX": owner_prefix,
             }
-            proc = subprocess.Popen(
-                [sys.executable, "-m", "primer", "api", "--no-worker"],
-                env=env,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-            )
+            proc, output = _spawn([sys.executable, "-m", "primer", "api", "--no-worker"], env)
             handle = ProcessHandle(
                 name=f"api-{i}",
                 pid=proc.pid,
                 port=port,
                 popen=proc,
+                output=output,
             )
             self._api_handles.append(handle)
 
@@ -234,17 +242,13 @@ class TestCluster:
                     self._start_port + self._api_count + i
                 ),
             }
-            proc = subprocess.Popen(
-                [sys.executable, "-m", "primer", "worker"],
-                env=env,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-            )
+            proc, output = _spawn([sys.executable, "-m", "primer", "worker"], env)
             handle = ProcessHandle(
                 name=f"worker-{i}",
                 pid=proc.pid,
                 port=self._start_port + self._api_count + i,
                 popen=proc,
+                output=output,
             )
             self._worker_handles.append(handle)
 
@@ -296,17 +300,18 @@ class TestCluster:
         self._collect_logs(all_handles)
 
     def _collect_logs(self, handles: list[ProcessHandle]) -> None:
-        """Read stdout/stderr from each handle; warn via pytest if non-zero exit."""
+        """Read each handle's output; fail with it if a process exited with an error."""
         for handle in handles:
             proc = handle.popen
-            # Communicate (non-blocking at this point — process is dead).
             try:
-                stdout, stderr = proc.communicate(timeout=2)
+                proc.wait(timeout=2)
             except subprocess.TimeoutExpired:
                 proc.kill()
-                stdout, stderr = proc.communicate()
-            stdout_text = (stdout or b"").decode(errors="replace")
-            stderr_text = (stderr or b"").decode(errors="replace")
+                proc.wait()
+            handle.output.seek(0)  # read only now: the child writes through the same file offset
+            text = handle.output.read().decode(errors="replace")
+            print(f"--- {handle.name} (rc={proc.returncode}), its last lines ---")
+            print("\n".join(text.splitlines()[-_TAIL_LINES:]))
 
             # rc=0 → clean exit; rc=-15 (SIGTERM) → expected kill; None → still running
             _clean_codes = {0, -int(signal.SIGTERM), -int(signal.SIGKILL)}
@@ -317,10 +322,8 @@ class TestCluster:
                     f"[TestCluster] {handle.name} exited with"
                     f" rc={proc.returncode}",
                 ]
-                if stdout_text.strip():
-                    lines.append(f"--- stdout ---\n{stdout_text}")
-                if stderr_text.strip():
-                    lines.append(f"--- stderr ---\n{stderr_text}")
+                if text.strip():
+                    lines.append(f"--- output ---\n{text}")
                 pytest.fail("\n".join(lines), pytrace=False)
 
     # ------------------------------------------------------------------

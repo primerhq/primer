@@ -300,6 +300,9 @@ class _StubBackend:
     def __init__(self, _provider) -> None:
         self._workspaces: dict[str, Any] = {}
 
+    async def check_reachable(self):
+        return
+
     async def initialize(self):
         return
 
@@ -431,10 +434,12 @@ class TestCatalog:
         # find_sessions (pivot P2) = 31, plus list_workspace_provider_choices
         # (platform revamp 2026-10, plan 08 task 7) = 32, plus list_my_sessions
         # and message_session (pivot P3) = 34, plus update_workspace
-        # (workspaces-as-pets design, task 1) = 35.
-        assert len(names) == 35
+        # (workspaces-as-pets design, task 1) = 35, plus get_remote_machine
+        # (remote workspace provider, task 9) = 36.
+        assert len(names) == 36
         assert "read_workspace_session_messages" in names
         assert "list_workspace_provider_choices" in names
+        assert "get_remote_machine" in names
         assert "create_workspace_session" in names
         assert "interrupt_workspace_session" in names
         assert "cancel_workspace_session" in names

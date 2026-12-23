@@ -86,6 +86,9 @@ class FakeRegistry:
     def is_being_destroyed(self, workspace_id: str) -> bool:
         return workspace_id in self.destroying
 
+    async def check_reachable(self, workspace_id: str) -> None:
+        return
+
     async def get_workspace(self, workspace_id: str) -> FakeWorkspace:
         if workspace_id in self.removed:
             raise NotFoundError(f"Workspace {workspace_id!r} does not exist")

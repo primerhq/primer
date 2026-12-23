@@ -7,6 +7,10 @@ export interface SelectOption {
   value: string;
   label: string;
   description?: string;
+  /** A choice that is shown but cannot be picked. */
+  disabled?: boolean;
+  /** A visible second line, such as why the choice is disabled. */
+  hint?: string;
 }
 
 export interface SelectProps {
@@ -36,12 +40,18 @@ export function Select({
       <SelectPrimitive.Item
         key={opt.value}
         value={opt.value}
-        className="relative flex cursor-pointer select-none items-center rounded-sm py-2 pl-8 pr-3 text-[13px] text-text outline-none data-[highlighted]:bg-bg-hover"
+        disabled={opt.disabled}
+        className="relative flex cursor-pointer select-none flex-col items-start rounded-sm py-2 pl-8 pr-3 text-[13px] text-text outline-none data-[disabled]:cursor-default data-[highlighted]:bg-bg-hover data-[disabled]:text-text-muted"
       >
         <SelectPrimitive.ItemIndicator className="absolute left-2">
           <Check aria-hidden="true" size={13} />
         </SelectPrimitive.ItemIndicator>
         <SelectPrimitive.ItemText>{opt.label}</SelectPrimitive.ItemText>
+        {opt.hint ? (
+          <span className="max-w-[280px] text-[12px] text-text-muted">
+            {opt.hint}
+          </span>
+        ) : null}
       </SelectPrimitive.Item>
     );
     if (!opt.description?.trim()) return item;

@@ -88,6 +88,9 @@ class _FakeBackend:
     def __init__(self, _provider: Any) -> None:
         self._workspaces: dict[str, _FakeWorkspace] = {}
 
+    async def check_reachable(self):
+        return
+
     async def initialize(self) -> None:
         return
 

@@ -3502,9 +3502,11 @@ export interface paths {
          * List workspace providers by id, kind and label (any signed-in user)
          * @description The workspace providers the caller may use (a use grant, or public; an admin all of them) as ``{id, kind, label, default_image}``, sorted by id.
          *
-         *     ``kind`` is ``local``, ``container`` or ``kubernetes``. ``label`` is what a person calls it (``Local``, ``Docker``, ``Podman``,
-         *     ``containerd`` or ``Kubernetes``). ``default_image`` is the image a container provider runs when a template names none, and ``null``
-         *     for the other kinds. The provider's configuration is never part of the answer.
+         *     ``kind`` is ``local``, ``container``, ``kubernetes`` or ``remote``. ``label`` is what a person calls it (``Local``, ``Docker``, ``Podman``,
+         *     ``containerd``, ``Kubernetes`` or ``Remote machine``). ``default_image`` is the image a container provider runs when a template names none, and ``null``
+         *     for the other kinds. A remote provider's choice also carries the machine's ``online`` state and ``machine_kinds`` (read from its
+         *     ``RunnerMachine`` row), so a non-admin can tell whether the machine they were granted is up before picking it. The provider's
+         *     configuration is never part of the answer.
          */
         get: operations["list_workspace_provider_choices_v1_workspace_providers__choices_get"];
         put?: never;
@@ -3564,6 +3566,89 @@ export interface paths {
         /** Find WorkspaceProvider with predicate */
         post: operations["_find_v1_workspace_providers_find_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace_providers/{provider_id}/join_token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a new one-time join token for a remote machine (admin only)
+         * @description A new join token, shown once.
+         *
+         *     The current public key is removed and the live connection dropped (4410), so a machine that has already joined
+         *     goes offline until it joins again with the new token: an admin who suspects a leaked key gets the result they
+         *     expect. A second call replaces the first token. The token is never logged and never an error.
+         *
+         *     The write is fenced on the token hash just read (a concurrent join that cleared it, or another token creation,
+         *     is refused rather than clobbered); the fenced write is retried a few times, and a token is returned only once
+         *     its hash is confirmed stored, so a token that was never stored is never handed out.
+         */
+        post: operations["create_join_token_v1_workspace_providers__provider_id__join_token_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace_providers/{provider_id}/machine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a remote machine's status, report and leftovers (admin only)
+         * @description The machine's status: ``never_joined``, ``online`` or ``offline``, with its last report and leftovers.
+         *
+         *     Nothing secret: no token hash, no public key, no owner URL, no connection id.
+         */
+        get: operations["get_machine_v1_workspace_providers__provider_id__machine_get"];
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect a remote machine: remove its key and token (admin only)
+         * @description Remove the machine's key and token, and drop its live connection (4410).
+         *
+         *     The disconnect wins over a join in progress: the write is fenced on the token hash just read and retried, so
+         *     a key that joins between the read and the write is cleared too; when the race is never won the route answers
+         *     409 and drops nothing. The row stays (its last seen and report are not lost, so a disconnected machine does
+         *     not read as one that never joined); the machine can join again with a new token. Only deleting the provider
+         *     deletes the row.
+         */
+        delete: operations["delete_machine_v1_workspace_providers__provider_id__machine_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace_providers/{provider_id}/machine/leftovers/{workspace_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a leftover workspace on a remote machine (admin only)
+         * @description Destroy on the machine a workspace the machine reports and primer has no row for.
+         *
+         *     409 when primer has the workspace, or the machine made it in the last 10 minutes (a create still running has no
+         *     row yet); 503 while the machine is offline; 404 when the machine does not report the id.
+         */
+        delete: operations["delete_leftover_v1_workspace_providers__provider_id__machine_leftovers__workspace_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3708,6 +3793,8 @@ export interface paths {
         /**
          * Destroy Workspace
          * @description Destroy the workspace and everything in it. The default workspace (prime) is refused: 403 ``reserved_workspace``.
+         *
+         *     A workspace on an offline machine answers 503 ``machine-offline`` and nothing changes; ``forget`` drops it anyway.
          *
          *     The caller must own the workspace (P2 Task 2, replacing the old session-rank scan): a stranger answers the missing-row text, a
          *     non-owner a 403, and nothing is torn down while the gate refuses.
@@ -3928,9 +4015,11 @@ export interface paths {
          *     wait for the worker to land in ENDED first. Pass ``?force=true``
          *     to override (e.g. when the worker is provably dead).
          *
-         *     The on-disk slot cleanup is best-effort: if the workspace is
-         *     unreachable (e.g. its backing storage was wiped), the row is
-         *     still removed.
+         *     A workspace on an offline machine answers 503 ``machine-offline`` and
+         *     nothing changes: a session whose messages stay on the machine is not
+         *     deleted. Otherwise the on-disk slot cleanup is best-effort: if the
+         *     workspace is unreachable (e.g. its backing storage was wiped), the row
+         *     is still removed.
          *
          *     404 as the session's missing-row text when the caller is a stranger to
          *     the session's workspace, and 403 when the caller holds a level below
@@ -9029,6 +9118,23 @@ export interface components {
             api_key?: string | null;
         };
         /**
+         * JoinTokenResponse
+         * @description Body of ``POST .../join_token``: the token once, and when it expires.
+         */
+        JoinTokenResponse: {
+            /**
+             * Token
+             * @description The one-time join token. Shown once; only its hash is stored.
+             */
+            token: string;
+            /**
+             * Expires At
+             * Format: date-time
+             * @description When the token stops working.
+             */
+            expires_at: string;
+        };
+        /**
          * JsonPathBranch
          * @description One branch of a JsonPathRouter.
          *
@@ -9799,6 +9905,57 @@ export interface components {
              * @default true
              */
             remember: boolean;
+        };
+        /**
+         * MachineKind
+         * @description One backend kind as a remote machine's own runner reports it (spec 5.1, part of ``RunnerReport.kinds``).
+         *
+         *     Untrusted input: the runner is a separate process on someone else's machine, so every field is validated and
+         *     ``reason`` is capped rather than shown verbatim without a bound.
+         */
+        MachineKind: {
+            /**
+             * Kind
+             * @description Which of the three workspace kinds this is, matching WorkspaceProviderType's non-remote values.
+             * @enum {string}
+             */
+            kind: "local" | "container" | "kubernetes";
+            /**
+             * Available
+             * @description Whether the machine's policy and host let this kind run right now.
+             */
+            available: boolean;
+            /**
+             * Reason
+             * @description Why this kind is unavailable, shown to a person choosing a template; null when available.
+             */
+            reason?: string | null;
+        };
+        /**
+         * MachineResponse
+         * @description Body of ``GET .../machine``: the machine's status, report and leftovers. Nothing secret.
+         */
+        MachineResponse: {
+            /**
+             * Status
+             * @description ``never_joined``, ``online`` or ``offline``.
+             * @enum {string}
+             */
+            status: "never_joined" | "online" | "offline";
+            /**
+             * Machine Name
+             * @description What a person calls this machine.
+             */
+            machine_name: string;
+            /** Last Seen At */
+            last_seen_at?: string | null;
+            /** @description The runner's latest self-report, as sent. */
+            report?: components["schemas"]["RunnerReport"] | null;
+            /**
+             * Leftovers
+             * @description Ids the report carries without a workspace row on this provider and that the machine's own clock says are older than ten minutes.
+             */
+            leftovers?: string[];
         };
         /**
          * MainSessionOut
@@ -11430,6 +11587,26 @@ export interface components {
          */
         RemoteAction: "ask" | "fork_pull_request" | "issue" | "none";
         /**
+         * RemoteWorkspaceConfig
+         * @description Remote provider -- a machine running ``primer-runner`` (spec 2026-12-22-remote-workspace-provider-design, 5.1).
+         *
+         *     Nothing secret and nothing about the connection: the join token, the runner's public key and the live
+         *     connection state live on the separate :class:`~primer.model.runner.RunnerMachine` row instead, so saving this
+         *     provider's form (name, grants) can never wipe the machine's credentials.
+         */
+        RemoteWorkspaceConfig: {
+            /**
+             * @description Discriminator tag identifying this as remote-machine config. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            kind: "remote";
+            /**
+             * Machine Name
+             * @description What a person calls this machine, shown in the console and in MachineOfflineError.
+             */
+            machine_name: string;
+        };
+        /**
          * RequiredApprovalConfig
          * @description ``type=required`` -- gate trips unconditionally.
          */
@@ -11515,6 +11692,35 @@ export interface components {
          * @enum {string}
          */
         RoutingStrategy: "sequential" | "round_robin";
+        /**
+         * RunnerReport
+         * @description What a runner says about itself, sent on connect and whenever it changes (spec 5.3).
+         *
+         *     Untrusted: the runner is a separate process on someone else's machine. An unknown field, an over-long string
+         *     or an over-long list is refused rather than silently truncated or dropped.
+         */
+        RunnerReport: {
+            /** Runner Version */
+            runner_version: string;
+            /** Os */
+            os: string;
+            /** Arch */
+            arch: string;
+            /** Sandbox */
+            sandbox?: string | null;
+            /** Kinds */
+            kinds?: components["schemas"]["MachineKind"][];
+            /**
+             * Workspace Ids
+             * @description Ids of the workspaces this runner made, for the leftover sweep (spec 5.6).
+             */
+            workspace_ids?: string[];
+            /**
+             * Recent Workspace Ids
+             * @description The subset of ``workspace_ids`` the runner made within the last 10 minutes, by its own clock (spec 5.12). A create still running has no workspace row on primer yet, so the machine's own age is the only signal that a leftover is fresh; primer subtracts these ids from the leftovers instead of guessing.
+             */
+            recent_workspace_ids?: string[];
+        };
         /**
          * S3ArtifactConfig
          * @description Config for an S3 / S3-compatible artifact store.
@@ -13918,7 +14124,7 @@ export interface components {
              * Config
              * @description Backend-specific connection settings; must match ``provider``.
              */
-            config: components["schemas"]["LocalWorkspaceConfig"] | components["schemas"]["ContainerWorkspaceConfig"] | components["schemas"]["KubernetesWorkspaceConfig"];
+            config: components["schemas"]["LocalWorkspaceConfig"] | components["schemas"]["ContainerWorkspaceConfig"] | components["schemas"]["KubernetesWorkspaceConfig"] | components["schemas"]["RemoteWorkspaceConfig"];
             /**
              * Secret Referrer
              * @description The user id of the person who last wrote a ${secret:NAME} reference into this row (spec 5.3). Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
@@ -13945,10 +14151,10 @@ export interface components {
              * @description The provider's backend kind, the value of ``WorkspaceProvider.provider``.
              * @enum {string}
              */
-            kind: "local" | "container" | "kubernetes";
+            kind: "local" | "container" | "kubernetes" | "remote";
             /**
              * Label
-             * @description What a person calls it: ``Local``, ``Docker``, ``Podman``, ``containerd`` (a container provider by its runtime) or ``Kubernetes``.
+             * @description What a person calls it: ``Local``, ``Docker``, ``Podman``, ``containerd`` (a container provider by its runtime), ``Kubernetes`` or ``Remote machine``.
              */
             label: string;
             /**
@@ -13956,6 +14162,16 @@ export interface components {
              * @description The image a container provider's template runs when it names none (the primer workspace runtime image); ``null`` for a provider kind that has no image to pre-fill.
              */
             default_image?: string | null;
+            /**
+             * Machine Kinds
+             * @description Remote provider only: the kinds its runner currently offers, from its latest report, each with its reason when unavailable. ``null`` for every other kind, and for a remote machine that has never joined.
+             */
+            machine_kinds?: components["schemas"]["MachineKind"][] | null;
+            /**
+             * Online
+             * @description Remote provider only: whether the machine is online right now (RunnerMachine.online). ``null`` for every other kind.
+             */
+            online?: boolean | null;
         };
         /**
          * WorkspaceProviderChoices
@@ -13976,7 +14192,7 @@ export interface components {
          *     must remain stable across releases.
          * @enum {string}
          */
-        WorkspaceProviderType: "local" | "container" | "kubernetes";
+        WorkspaceProviderType: "local" | "container" | "kubernetes" | "remote";
         /**
          * WorkspaceResourceOverrides
          * @description A per-workspace size, chosen at create (platform revamp 2026-10, design 14.3).
@@ -15903,7 +16119,7 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
-            /** @description Workspace Unreachable */
+            /** @description Machine Offline */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -15976,7 +16192,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Workspace Unreachable */
+            /** @description Machine Offline */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -18824,7 +19040,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Workspace Unreachable */
+            /** @description Machine Offline */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -18894,7 +19110,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Workspace Unreachable */
+            /** @description Machine Offline */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -22847,7 +23063,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Workspace Unreachable */
+            /** @description Machine Offline */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -23241,7 +23457,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Workspace Unreachable */
+            /** @description Machine Offline */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -24504,7 +24720,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Workspace Unreachable */
+            /** @description Machine Offline */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -24557,7 +24773,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Workspace Unreachable */
+            /** @description Machine Offline */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -25668,7 +25884,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Workspace Unreachable */
+            /** @description Machine Offline */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -25738,7 +25954,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Workspace Unreachable */
+            /** @description Machine Offline */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -25871,7 +26087,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Workspace Unreachable */
+            /** @description Machine Offline */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -27386,7 +27602,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Workspace Unreachable */
+            /** @description Machine Offline */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -27799,7 +28015,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Workspace Unreachable */
+            /** @description Machine Offline */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -28749,6 +28965,227 @@ export interface operations {
             };
         };
     };
+    create_join_token_v1_workspace_providers__provider_id__join_token_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JoinTokenResponse"];
+                };
+            };
+            /** @description Model Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    get_machine_v1_workspace_providers__provider_id__machine_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MachineResponse"];
+                };
+            };
+            /** @description Model Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    delete_machine_v1_workspace_providers__provider_id__machine_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Model Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    delete_leftover_v1_workspace_providers__provider_id__machine_leftovers__workspace_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Model Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Workspace Refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Machine Offline */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     _get_access_v1_workspace_templates__entity_id__access_get: {
         parameters: {
             query?: never;
@@ -29622,7 +30059,10 @@ export interface operations {
     };
     delete_workspace_v1_workspaces__workspace_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Drop the workspace of an offline machine and leave its files on that machine. */
+                forget?: boolean;
+            };
             header?: never;
             path: {
                 /** @description Workspace id */
@@ -29670,6 +30110,16 @@ export interface operations {
             };
             /** @description Internal Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Machine Offline */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -30231,7 +30681,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Workspace Unreachable */
+            /** @description Machine Offline */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -30414,6 +30864,16 @@ export interface operations {
             };
             /** @description Internal Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Machine Offline */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -32179,7 +32639,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Workspace Unreachable */
+            /** @description Machine Offline */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -32619,7 +33079,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Workspace Unreachable */
+            /** @description Machine Offline */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -32691,7 +33151,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Workspace Unreachable */
+            /** @description Machine Offline */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -32757,7 +33217,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Workspace Unreachable */
+            /** @description Machine Offline */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -36816,7 +37276,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Workspace Unreachable */
+            /** @description Machine Offline */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -36903,7 +37363,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Workspace Unreachable */
+            /** @description Machine Offline */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -36977,7 +37437,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Workspace Unreachable */
+            /** @description Machine Offline */
             503: {
                 headers: {
                     [name: string]: unknown;

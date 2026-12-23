@@ -232,7 +232,16 @@ _NOT_A_CONTRACT = ("docs/dev/vision/",)
 # ``GET /v1/events/stream`` exists but stays out of the schema on purpose: it
 # is an open-ended SSE tail for the console, not a request/response operation
 # (include_in_schema=False in primer/api/routers/events.py).
-_OUTSIDE_THE_SCHEMA = {("POST", "/v1/mcp"), ("GET", "/v1/events/stream")}
+# The remote machine's own routes carry their own credential (a join token, the
+# machine's key, or a signed internal ticket), not a login cookie or an API
+# token, and are not request/response operations in the OpenAPI contract
+# (include_in_schema=False in primer/api/routers/runners.py).
+_OUTSIDE_THE_SCHEMA = {
+    ("POST", "/v1/mcp"),
+    ("GET", "/v1/events/stream"),
+    ("POST", "/v1/runners/join"),
+    ("POST", "/v1/internal/runners/{}/calls"),
+}
 _OUTSIDE_THE_SCHEMA_PREFIXES = ("/v1/_test/",)
 
 

@@ -186,6 +186,9 @@ class _Backend:
         self.destroyed: list[str] = []
         self.gets: list[str] = []
 
+    async def check_reachable(self):
+        return
+
     async def initialize(self) -> None:
         self.initialised = True
 

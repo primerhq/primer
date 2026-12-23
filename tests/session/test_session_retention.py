@@ -3,12 +3,15 @@ sessions past `session_retention_days` in bounded batches."""
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from primer.api.config import AppConfig
 from primer.model.canvas import SessionCanvas
+from primer.model.except_ import NotFoundError
+from primer.model.workspace_refusal import MachineOfflineError
 from primer.model.provider import SqliteConfig
 from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
 from primer.storage.sqlite import SqliteStorageProvider
@@ -121,6 +124,7 @@ async def test_destroy_ends_the_sessions_then_deletes_them_and_the_row(sp, monke
 
     class _Backend:
         async def initialize(self) -> None: ...
+        async def check_reachable(self) -> None: ...
         async def destroy(self, workspace_id: str) -> None: ...
         async def aclose(self) -> None: ...
 
@@ -140,3 +144,41 @@ async def test_destroy_ends_the_sessions_then_deletes_them_and_the_row(sp, monke
     assert reconciled == ["ended:workspace_lost"]              # ended with the same reason as before ...
     assert await _ids(sp) == set()                             # ... then deleted with the workspace
     assert await sp.get_storage(Workspace).get("ws-gone") is None
+
+
+class _Machines:
+    """A workspace registry stand-in: the workspaces on an offline machine cannot be reached."""
+
+    def __init__(self, *offline: str) -> None:
+        self.offline = set(offline)
+
+    async def check_reachable(self, workspace_id: str) -> None:
+        await asyncio.sleep(0)  # yields, so a sweep that never ends can still be timed out
+        if workspace_id in self.offline:
+            raise MachineOfflineError("mac-mini", last_seen_at=None)
+
+    async def get_workspace(self, workspace_id: str):
+        raise NotFoundError(f"workspace {workspace_id!r} not found")
+
+
+async def test_the_sweep_keeps_sessions_on_an_offline_machine_for_a_later_sweep(sp):
+    from primer.session.purge import sweep_ended_sessions
+
+    # More than two pages of kept rows: a sweep that reads a page of them again never ends.
+    for n in range(250):
+        await _session(sp, f"away-{n}", workspace="ws-away", ended_days_ago=60)
+    for n in range(3):
+        await _session(sp, f"here-{n}", workspace="ws-here")
+    machines = _Machines("ws-away")
+
+    def sweep():
+        return asyncio.wait_for(sweep_ended_sessions(sp, retention_days=30, batch=1000, workspace_registry=machines), 30)
+
+    assert await sweep() == 3
+    assert await sp.get_storage(WorkspaceSession).get("here-0") is None
+    assert await sp.get_storage(WorkspaceSession).get("away-249") is not None
+
+    machines.offline.clear()
+
+    assert await sweep() == 250
+    assert await _ids(sp) == set()

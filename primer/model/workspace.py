@@ -17,6 +17,8 @@ Models exported:
   :class:`KubernetesTemplateConfig`.
 * :class:`WorkspaceProviderChoice` / :class:`WorkspaceProviderChoices` -- the id, kind
   and label of a provider, which any signed-in user may list (the provider row is admin-only).
+* :class:`RemoteWorkspaceConfig` -- a provider backed by a machine running ``primer-runner``,
+  and :class:`MachineKind` -- one backend kind as that runner reports it.
 * :class:`FileEntry` -- user-facing file listing entry returned from
   :meth:`Workspace.list_files`.
 * ``WORKSPACE_ID_PATTERN`` -- the one rule for caller-supplied workspace ids.
@@ -1284,6 +1286,7 @@ class WorkspaceProviderType(str, Enum):
     LOCAL = "local"
     CONTAINER = "container"
     KUBERNETES = "kubernetes"
+    REMOTE = "remote"
 
 
 class LocalWorkspaceConfig(BaseModel):
@@ -1628,8 +1631,48 @@ class KubernetesWorkspaceConfig(BaseModel):
     )
 
 
+class RemoteWorkspaceConfig(BaseModel):
+    """Remote provider -- a machine running ``primer-runner`` (spec 2026-12-22-remote-workspace-provider-design, 5.1).
+
+    Nothing secret and nothing about the connection: the join token, the runner's public key and the live
+    connection state live on the separate :class:`~primer.model.runner.RunnerMachine` row instead, so saving this
+    provider's form (name, grants) can never wipe the machine's credentials.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["remote"] = Field(
+        default="remote",
+        description="Discriminator tag identifying this as remote-machine config.",
+    )
+    machine_name: str = Field(
+        ...,
+        min_length=1,
+        max_length=80,
+        description="What a person calls this machine, shown in the console and in MachineOfflineError.",
+    )
+
+
+class MachineKind(BaseModel):
+    """One backend kind as a remote machine's own runner reports it (spec 5.1, part of ``RunnerReport.kinds``).
+
+    Untrusted input: the runner is a separate process on someone else's machine, so every field is validated and
+    ``reason`` is capped rather than shown verbatim without a bound.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["local", "container", "kubernetes"] = Field(
+        ..., description="Which of the three workspace kinds this is, matching WorkspaceProviderType's non-remote values.",
+    )
+    available: bool = Field(..., description="Whether the machine's policy and host let this kind run right now.")
+    reason: str | None = Field(
+        default=None,
+        max_length=300,
+        description="Why this kind is unavailable, shown to a person choosing a template; null when available.",
+    )
+
+
 WorkspaceProviderConfig = Annotated[
-    LocalWorkspaceConfig | ContainerWorkspaceConfig | KubernetesWorkspaceConfig,
+    LocalWorkspaceConfig | ContainerWorkspaceConfig | KubernetesWorkspaceConfig | RemoteWorkspaceConfig,
     Field(discriminator="kind"),
 ]
 
@@ -1672,6 +1715,7 @@ class WorkspaceProvider(Grantable, Identifiable):
             WorkspaceProviderType.LOCAL: "local",
             WorkspaceProviderType.CONTAINER: "container",
             WorkspaceProviderType.KUBERNETES: "kubernetes",
+            WorkspaceProviderType.REMOTE: "remote",
         }[self.provider]
         if self.config.kind != expected_kind:
             raise ValueError(
@@ -1691,14 +1735,14 @@ class WorkspaceProviderChoice(BaseModel):
     """
 
     id: str = Field(..., description="The provider's id: what a template's ``provider_id`` holds.")
-    kind: Literal["local", "container", "kubernetes"] = Field(
+    kind: Literal["local", "container", "kubernetes", "remote"] = Field(
         ..., description="The provider's backend kind, the value of ``WorkspaceProvider.provider``.",
     )
     label: str = Field(
         ...,
         description=(
-            "What a person calls it: ``Local``, ``Docker``, ``Podman``, ``containerd`` (a container provider by its runtime) "
-            "or ``Kubernetes``."
+            "What a person calls it: ``Local``, ``Docker``, ``Podman``, ``containerd`` (a container provider by its runtime), "
+            "``Kubernetes`` or ``Remote machine``."
         ),
     )
     default_image: str | None = Field(
@@ -1706,6 +1750,20 @@ class WorkspaceProviderChoice(BaseModel):
         description=(
             "The image a container provider's template runs when it names none (the primer workspace runtime image); "
             "``null`` for a provider kind that has no image to pre-fill."
+        ),
+    )
+    machine_kinds: list[MachineKind] | None = Field(
+        default=None,
+        description=(
+            "Remote provider only: the kinds its runner currently offers, from its latest report, each with its "
+            "reason when unavailable. ``null`` for every other kind, and for a remote machine that has never joined."
+        ),
+    )
+    online: bool | None = Field(
+        default=None,
+        description=(
+            "Remote provider only: whether the machine is online right now (RunnerMachine.online). ``null`` for "
+            "every other kind."
         ),
     )
 
@@ -2013,8 +2071,10 @@ __all__ = [
     "MAX_WORKSPACE_CPU_CORES",
     "MAX_WORKSPACE_DISK_BYTES",
     "MAX_WORKSPACE_MEMORY_BYTES",
+    "MachineKind",
     "Op",
     "PodmanRuntimeConfig",
+    "RemoteWorkspaceConfig",
     "ResourceLimits",
     "VolumeMount",
     "Workspace",

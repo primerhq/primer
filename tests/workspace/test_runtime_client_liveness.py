@@ -187,6 +187,21 @@ async def test_a_silent_runtime_is_reconnected_after_three_unanswered_heartbeats
         await runner.cleanup()
 
 
+async def test_three_heartbeats_that_cannot_be_sent_force_a_reconnect(monkeypatch) -> None:
+    """A socket that refuses every send but still reads as open counts as three missed heartbeats."""
+
+    class _Refusing(_FakeWs):
+        async def send_str(self, text: str) -> None:
+            raise ConnectionResetError("Cannot write to closing transport")
+
+    monkeypatch.setattr(RuntimeClient, "_HEARTBEAT_INTERVAL_S", 0.01)
+    client, ws = RuntimeClient(url="ws://x/", token="t"), _Refusing()
+    client._ws = ws  # type: ignore[assignment]
+    client._connected.set()
+    await asyncio.wait_for(client._heartbeat_loop(), timeout=5)  # it returns once it has closed the socket
+    assert ws.closed
+
+
 # ---- W55j: an idle stream is not polled -------------------------------------------------------------------------------------------
 
 

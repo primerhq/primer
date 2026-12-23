@@ -654,7 +654,7 @@ class SandboxStateRepo:
         if not isinstance(self._sandbox, _StateCapableSandbox):
             return []
         sandbox = self._state_sandbox()
-        from primer.workspace.runtime.runtime_client import RuntimeError
+        from primer.workspace.runtime.runtime_client import ConnectionLost, RuntimeError
         from primer.workspace.runtime.protocol import ErrorCode
 
         include_files = with_files and _parse_version(sandbox.protocol_version) >= (1, 6)
@@ -665,6 +665,8 @@ class SandboxStateRepo:
                 limit=limit,
                 **({"with_files": True} if include_files else {}),
             )
+        except ConnectionLost:
+            raise  # an unreachable workspace (503), not a request the runtime refused
         except RuntimeError as exc:
             if exc.code == ErrorCode.EPROTOCOL:
                 raise ValidationError(str(exc)) from exc
@@ -677,7 +679,7 @@ class SandboxStateRepo:
 
     async def show_commit(self, sha: str) -> dict:
         """Inspect a state commit through the version-gated runtime transport."""
-        from primer.workspace.runtime.runtime_client import RuntimeError
+        from primer.workspace.runtime.runtime_client import ConnectionLost, RuntimeError
         from primer.workspace.runtime.protocol import ErrorCode
 
         _validate_sha(sha)
@@ -686,6 +688,8 @@ class SandboxStateRepo:
             raise NotImplementedError("State commit diffs require runtime protocol 1.6 or newer")
         try:
             return await show(sha)
+        except ConnectionLost:
+            raise
         except RuntimeError as exc:
             if exc.code == ErrorCode.ENOENT:
                 raise FileNotFoundError(str(exc)) from exc

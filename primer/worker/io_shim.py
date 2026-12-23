@@ -12,11 +12,19 @@ Re-exported from ``primer.worker.pool`` so existing importers
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
+from datetime import UTC, datetime
 
 from primer.model.except_ import NotFoundError, PrimerError
+from primer.model.runner import ONLINE_WITHIN, RECONNECT_WAIT_SECONDS
+from primer.model.workspace_refusal import MachineOfflineError
+from primer.session.persistence import write_timeout_seconds
 
 logger = logging.getLogger(__name__)
+
+_RECONNECT_ASK_SECONDS = 1.0
 
 
 class _WorkspaceIOShim:
@@ -39,15 +47,46 @@ class _WorkspaceIOShim:
     before the first write.
     """
 
-    def __init__(self, workspace_registry) -> None:
+    def __init__(self, workspace_registry, *, waits_for_machine: bool = False) -> None:
         self._registry = workspace_registry
+        #: Whether a call waits for a machine whose link has just dropped. Only the shim of a running turn does: the
+        #: API builds this shim for a person's request too, which is answered at once.
+        self.waits_for_machine = waits_for_machine
         # session_id -> workspace_id mapping; populated via register_session()
         # from the _build_session_executor path before any append is called.
         self._session_to_workspace: dict[str, str] = {}
+        #: The outage already being waited for: the machine's ``last_seen_at``, and when the wait for it ends.
+        self._outage: tuple[datetime, float] | None = None
 
     def register_session(self, session_id: str, workspace_id: str) -> None:
         """Pre-register the workspace_id for a session (called by the pool)."""
         self._session_to_workspace[session_id] = workspace_id
+
+    async def _workspace(self, workspace_id: str):
+        """``get_workspace``, waiting a moment for a machine that was seen just now.
+
+        A turn must not lose its session to a link that is back in a second or two. A machine that has been away for
+        longer than it takes to count as offline is answered at once, so a turn does not wait at each record.
+
+        One outage is waited for once: the steps of a turn's exit meet it one after another, and a wait at each held a
+        shutdown for minutes. The wait is counted from the first call that met the outage, also when that caller gave
+        up on it sooner. A machine that came back and dropped again has a newer ``last_seen_at``.
+        """
+        while True:
+            try:
+                return await self._registry.get_workspace(workspace_id)
+            except MachineOfflineError as exc:
+                seen = exc.last_seen_at
+                if not self.waits_for_machine or seen is None or datetime.now(UTC) - seen > ONLINE_WITHIN:
+                    raise
+                if self._outage is None or self._outage[0] != seen:
+                    # Done well before the message writer gives up on the write this is part of, so the caller hears
+                    # that the machine is offline and not that a write timed out.
+                    wait = min(RECONNECT_WAIT_SECONDS, write_timeout_seconds() * 2 / 3)
+                    self._outage = (seen, time.monotonic() + wait)
+                if time.monotonic() >= self._outage[1]:
+                    raise
+            await asyncio.sleep(_RECONNECT_ASK_SECONDS)
 
     async def append_message_line(self, session_id: str, line: bytes) -> None:
         """Append ``line`` to the session's ``messages.jsonl`` via the workspace runtime."""
@@ -68,7 +107,7 @@ class _WorkspaceIOShim:
             )
             return
 
-        workspace = await self._registry.get_workspace(workspace_id)
+        workspace = await self._workspace(workspace_id)
         if workspace is None:
             logger.warning(
                 "_WorkspaceIOShim: workspace %r not found for session %s; "
@@ -108,7 +147,7 @@ class _WorkspaceIOShim:
                 len(line), workspace_id,
             )
             return
-        workspace = await self._registry.get_workspace(workspace_id)
+        workspace = await self._workspace(workspace_id)
         if workspace is None:
             logger.warning(
                 "_WorkspaceIOShim: workspace %r not found; "
@@ -150,7 +189,7 @@ class _WorkspaceIOShim:
         """
         if self._registry is None:
             return b""
-        workspace = await self._registry.get_workspace(workspace_id)
+        workspace = await self._workspace(workspace_id)
         if workspace is None:
             # Deliberately NOT NotFoundError: the writer treats that as an
             # absent file.
@@ -174,7 +213,7 @@ class _WorkspaceIOShim:
     async def _state_target(self, workspace_id: str, state_relative_path: str):
         if self._registry is None:
             return None, ""
-        workspace = await self._registry.get_workspace(workspace_id)
+        workspace = await self._workspace(workspace_id)
         if workspace is None:
             raise PrimerError(f"workspace {workspace_id!r} could not be resolved while reading {state_relative_path!r}")
         return workspace, f"{getattr(workspace, 'state_path', '.state')}/{state_relative_path}"
@@ -228,7 +267,7 @@ class _WorkspaceIOShim:
         """
         if self._registry is None:
             return b"", True
-        workspace = await self._registry.get_workspace(workspace_id)
+        workspace = await self._workspace(workspace_id)
         if workspace is None:
             raise PrimerError(
                 f"workspace {workspace_id!r} could not be resolved while reading {state_relative_path!r}"

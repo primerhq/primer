@@ -34,6 +34,7 @@ import base64
 import json
 import logging
 import logging.handlers
+import os
 import re
 import sys
 from datetime import datetime, timezone
@@ -267,6 +268,22 @@ class _UrlSecretFilter(logging.Filter):
 
 _URL_SECRET_FILTER = _UrlSecretFilter()
 
+
+class _NoFrameDumps(logging.Filter):
+    """Drop the websockets library's DEBUG lines.
+
+    uvicorn gives that library its own logger, and at DEBUG it prints every frame and handshake line: what is typed
+    into a terminal, a workspace's environment values sent to a remote machine.
+    """
+
+    _LIBRARY = f"{os.sep}websockets{os.sep}"
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return record.levelno > logging.DEBUG or self._LIBRARY not in record.pathname
+
+
+_NO_FRAME_DUMPS = _NoFrameDumps()
+
 # Loggers that write through their own handlers (propagate=False under
 # uvicorn's logging config), so the root handler's filter never sees
 # their records: the filter goes on the logger itself.
@@ -391,6 +408,7 @@ def configure_logging(
         logger_ = logging.getLogger(name)
         if _URL_SECRET_FILTER not in logger_.filters:
             logger_.addFilter(_URL_SECRET_FILTER)
+    logging.getLogger("uvicorn.error").addFilter(_NO_FRAME_DUMPS)  # addFilter adds one filter once
     root.setLevel(level)
 
     # Per-library noise floors: even at DEBUG, these libraries produce

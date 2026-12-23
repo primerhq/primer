@@ -6,6 +6,8 @@ runtime, and so :mod:`primer.model.except_` (a CRLF file) stays untouched.
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from primer.model.except_ import ConflictError, PrimerError
 
 
@@ -55,6 +57,67 @@ class WorkspaceRefusedError(ConflictError):
         return extensions
 
 
+class MachineOfflineError(WorkspaceRefusedError):
+    """A remote workspace was asked for while its machine is offline, or cannot do it now (Docker stopped or switched off
+    on it: ``reason``) (spec 2026-12-22-remote-workspace-provider-design, 5.9).
+
+    A ``WorkspaceRefusedError`` too (never ``workspace_lost``: the workspace is intact on the machine and becomes
+    usable again once the machine reconnects), but it needs its own entry in the API's error map and answers 503,
+    not its parent's 409, so a client can tell "retry later" from "move this workspace to another provider". The
+    remote backend's methods raise it directly, never ``get_backend``, because ``WorkspaceRegistry.destroy`` would
+    read a refusal there as "drop the row".
+    """
+
+    #: A turn this ends records it on the session row: its error record cannot be written, being on the machine.
+    ended_detail_code = "machine_offline"
+
+    def __init__(
+        self,
+        machine_name: str,
+        *,
+        last_seen_at: datetime | None,
+        provider_id: str | None = None,
+        workspace_id: str | None = None,
+        reason: str | None = None,
+    ) -> None:
+        if reason is None:
+            last_seen = last_seen_at.isoformat() if last_seen_at is not None else "never"
+            message = f"machine {machine_name!r} is offline (last seen {last_seen})"
+        else:
+            # The machine may well be online: what it was asked for cannot be done now.
+            message = f"machine {machine_name!r} cannot be used now: {reason}"
+        super().__init__(message, provider_id=provider_id, workspace_id=workspace_id)
+        self.machine_name = machine_name
+        self.last_seen_at = last_seen_at
+        self.reason = reason
+
+    def for_workspace(self, workspace_id: str) -> "MachineOfflineError":
+        """The same refusal, naming the workspace the caller was resolving.
+
+        Overridden so the result is still a ``MachineOfflineError``: the inherited method
+        (:meth:`WorkspaceRefusedError.for_workspace`) builds the base class, which would lose
+        the type the 503 error-map entry dispatches on and silently turn this into a 409.
+        """
+        clone = MachineOfflineError(
+            self.machine_name,
+            last_seen_at=self.last_seen_at,
+            provider_id=self.provider_id,
+            workspace_id=workspace_id,
+            reason=self.reason,
+        )
+        clone.message = f"workspace {workspace_id!r}: {self.message}"
+        return clone
+
+    @property
+    def problem_extensions(self) -> dict[str, object]:
+        extensions = dict(super().problem_extensions)
+        extensions["machine_name"] = self.machine_name
+        extensions["last_seen_at"] = self.last_seen_at.isoformat() if self.last_seen_at is not None else None
+        if self.reason is not None:
+            extensions["reason"] = self.reason
+        return extensions
+
+
 class ReservedWorkspaceError(PrimerError):
     """The default workspace (prime) was asked to be deleted.
 
@@ -101,4 +164,10 @@ class WorkspaceNotImplementedError(PrimerError):
         self.provider_id = provider_id
 
 
-__all__ = ["AGENT_SANDBOX_NOT_IMPLEMENTED", "ReservedWorkspaceError", "WorkspaceNotImplementedError", "WorkspaceRefusedError"]
+__all__ = [
+    "AGENT_SANDBOX_NOT_IMPLEMENTED",
+    "MachineOfflineError",
+    "ReservedWorkspaceError",
+    "WorkspaceNotImplementedError",
+    "WorkspaceRefusedError",
+]

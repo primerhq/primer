@@ -123,6 +123,39 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(args={"id": "nope"}, returns="error not-found: WorkspaceProvider 'nope' does not exist"),
         ),
     ),
+    "get_remote_machine": ToolDoc(
+        purpose="Read whether a remote workspace machine is online and what it reports.",
+        when=(
+            "Use when a workspace on a remote machine does not answer, or before you make one there; not for a "
+            "provider of another kind (use ``get_workspace_provider``) and not for a join token, which an admin "
+            "makes in the console. Admins only."
+        ),
+        returns=(
+            "{status, machine_name, last_seen_at, report}. ``status`` is ``never_joined``, ``online`` or ``offline``. "
+            "``report`` holds the runner's version, the OS, the kinds of workspace the machine can run (each with the "
+            "reason when it cannot) and the ids of its workspaces. A machine that never joined has only ``status`` and "
+            "``machine_name``."
+        ),
+        errors=(
+            ToolErrorDoc(type="validation-error", meaning="the id argument is missing or empty"),
+            ToolErrorDoc(type="forbidden", meaning="you are not an admin"),
+            ToolErrorDoc(type="not-found", meaning="no provider with that id, or it is not a remote machine"),
+            ToolErrorDoc(type="storage-error", meaning="a storage failure while reading"),
+        ),
+        examples=(
+            ToolExample(
+                args={"id": "office-pc"},
+                returns=(
+                    '{"status": "online", "machine_name": "office-pc", '
+                    '"last_seen_at": "2026-12-23T09:00:00+00:00", "report": {...}}'
+                ),
+            ),
+            ToolExample(
+                args={"id": "local"},
+                returns="error not-found: workspace provider 'local' is not a remote machine",
+            ),
+        ),
+    ),
     "create_workspace_provider": ToolDoc(
         purpose="Create a new WorkspaceProvider.",
         when=(
@@ -339,15 +372,17 @@ DOCS: dict[str, ToolDoc] = {
             "is down during it included): the workspace then reads ``phase=failed`` "
             "with a ``failure_reason`` that says the delete did not finish, its open "
             "sessions are ended ``workspace_lost``, and you delete it again to finish. "
-            "Only when its backend cannot be resolved at all is nothing torn down; the "
-            "phase it had is then put back."
+            "Only when its backend cannot be resolved at all, or its machine is offline, "
+            "is nothing torn down; the phase it had is then put back. An offline machine "
+            "answers ``type=backend-error`` naming it, and ``forget: true`` then drops the "
+            "workspace and leaves the files on the machine."
         ),
         returns="{deleted: true, id: ...}",
         errors=(
             ToolErrorDoc(type="validation-error", meaning="the id argument is missing or empty"),
             ToolErrorDoc(type="forbidden", meaning="you hold below owner, or it is the default workspace (prime)"),
             ToolErrorDoc(type="not-found", meaning="no such workspace, or you hold no level on it"),
-            ToolErrorDoc(type="backend-error", meaning="the backend teardown failed part way (the workspace then reads phase=failed)"),
+            ToolErrorDoc(type="backend-error", meaning="the teardown failed part way (phase=failed), or the machine is offline (nothing changed)"),
         ),
         examples=(
             ToolExample(args={"id": "ws-1"}, returns="{deleted: true, id: 'ws-1'}"),

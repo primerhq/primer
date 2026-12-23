@@ -35,7 +35,12 @@ from primer.int.coordinator import InvalidationTopic
 from primer.model.access import Access
 from primer.model.common import dump_for_storage
 from primer.model.except_ import ConflictError, ConfigError, NotFoundError, ValidationError
-from primer.model.workspace_refusal import ReservedWorkspaceError, WorkspaceNotImplementedError, WorkspaceRefusedError
+from primer.model.workspace_refusal import (
+    MachineOfflineError,
+    ReservedWorkspaceError,
+    WorkspaceNotImplementedError,
+    WorkspaceRefusedError,
+)
 from primer.model.workspace import WORKSPACE_ID_PATTERN, Workspace as WorkspaceRow
 from primer.model.workspace import (
     ContainerTemplateConfig,
@@ -70,6 +75,7 @@ if TYPE_CHECKING:
     from primer.int.secret_provider import SecretProvider
     from primer.int.storage_provider import StorageProvider
     from primer.int.workspace import Workspace, WorkspaceBackend
+    from primer.workspace.factory import RemoteDeps
 
 
 logger = logging.getLogger(__name__)
@@ -129,8 +135,9 @@ def new_workspace_row(
 
 def _make_default_factory(
     subprocess_timeout_seconds: float = 120.0,
+    remote: "RemoteDeps | None" = None,
 ) -> "Callable[[WorkspaceProvider], WorkspaceBackend]":
-    """Return a backend factory that threads the subprocess deadline through.
+    """Return a backend factory that threads the subprocess deadline and the remote machines' link through.
     The k8s default-deny egress opt-in is the provider's own config field,
     so nothing else is captured."""
     def _factory(provider: WorkspaceProvider) -> "WorkspaceBackend":  # pragma: no cover
@@ -138,6 +145,7 @@ def _make_default_factory(
         return WorkspaceBackendFactory.create(
             provider,
             subprocess_timeout_seconds=subprocess_timeout_seconds,
+            remote=remote,
         )
     return _factory
 
@@ -168,6 +176,7 @@ class WorkspaceRegistry(BusInvalidated):
         subprocess_timeout_seconds: float = 120.0,
         secret_provider: "SecretProvider | None" = None,
         local_policy: LocalWorkspacePolicy | None = None,
+        remote: "RemoteDeps | None" = None,
     ) -> None:
         self._sp = storage_provider
         self._secret_provider = secret_provider
@@ -177,7 +186,7 @@ class WorkspaceRegistry(BusInvalidated):
         # If a custom factory is supplied, use it as-is; otherwise build a
         # default factory that captures the configured subprocess timeout.
         self._factory = factory or _make_default_factory(
-            subprocess_timeout_seconds
+            subprocess_timeout_seconds, remote
         )
         self._cache: dict[str, "WorkspaceBackend"] = {}
         self._lock = asyncio.Lock()
@@ -497,7 +506,13 @@ class WorkspaceRegistry(BusInvalidated):
                 ) from exc
         refuse_oversized_template_sizes(template, overrides)
         if provider is not None and asks_for_a_size(overrides):
-            refuse_unsupported_resource_overrides(provider.config.kind, overrides)
+            # A remote provider accepts templates of all three kinds (spec
+            # 2026-12-22-remote-workspace-provider-design, 5.6), so the rule that applies is the
+            # TEMPLATE's backend kind, not the provider's own "remote" kind.
+            size_rule_kind = (
+                template.backend.kind if provider.config.kind == "remote" else provider.config.kind
+            )
+            refuse_unsupported_resource_overrides(size_rule_kind, overrides)
         # Spec 2.4: a template or override env value may be ${secret:NAME};
         # resolved for the creator, now that every other refusal of this
         # request has passed. The durable row keeps the placeholder (a
@@ -631,8 +646,12 @@ class WorkspaceRegistry(BusInvalidated):
             raise
         return row
 
-    async def destroy(self, workspace_id: str) -> None:
+    async def destroy(self, workspace_id: str, *, forget: bool = False) -> None:
         """Destroy the live workspace AND drop the persisted row.
+
+        A workspace on an offline machine, or on one that cannot use its kind now (Docker stopped), cannot be destroyed:
+        :class:`MachineOfflineError` comes out and the row and its sessions are as they were. ``forget`` drops the row and its sessions
+        anyway and leaves the files on the machine; when the machine can delete it, ``forget`` changes nothing.
 
         Refuses the default workspace (prime) and every user's default workspace with :class:`ReservedWorkspaceError`, as the FIRST thing it does: before the row is
         read, before any backend is built or called, before a session is touched. This is the one funnel every workspace delete passes
@@ -663,10 +682,11 @@ class WorkspaceRegistry(BusInvalidated):
         (:func:`primer.workspace.session_factory.start_workspace_session`; review of #874, D1). The fence is process-local, and a start already
         past its check when the mark is set can still write its row.
 
-        Who may delete is decided before this call (owner on the workspace, access-control P2). Once the workspace is marked as being destroyed,
-        and before the backend is reached, the row's ``phase`` is written ``terminating`` (ticket 01a16d72 ruling 3; nothing wrote it before), so a
+        Who may delete is decided before this call (owner on the workspace, access-control P2). Once the workspace is marked as being destroyed
+        (:meth:`is_being_destroyed`), the backend is first asked whether it can be reached (``check_reachable``), so an offline machine leaves the
+        row untouched. Then the row's ``phase`` is written ``terminating`` (ticket 01a16d72 ruling 3; nothing wrote it before), so a
         reader sees the delete in progress: the probe skips the row and the reply-binding route refuses it. A refused delete (the default
-        workspace, an unknown id) never writes it. If the destroy then fails,
+        workspace, an unknown id, an offline machine) never writes it. If the destroy then fails,
         the row must not stay ``terminating``, which nothing would ever move again (:meth:`_after_a_failed_destroy`).
         """
         if workspace_id == await resolve_default_workspace_id(self._sp) or await is_user_default_workspace(self._sp, workspace_id):
@@ -675,11 +695,12 @@ class WorkspaceRegistry(BusInvalidated):
         # From here to the row delete the runtime may be gone while the row still says the workspace exists: see is_being_destroyed.
         self._destroying[workspace_id] = self._destroying.get(workspace_id, 0) + 1
         try:
+            forgotten = await self._forgets_an_offline_machine(row, forget=forget)
             marked_from = await self._mark_terminating(workspace_id)
             teardown_started = False
             try:
                 try:
-                    backend = await self.get_backend(row.provider_id)
+                    backend = None if forgotten else await self.get_backend(row.provider_id)
                 except WorkspaceRefusedError:
                     # An explicit destroy is how an operator abandons a workspace this deployment refuses
                     # (ticket 01a1072f). The backend is not reachable by policy, so only the row goes (and its
@@ -699,6 +720,13 @@ class WorkspaceRegistry(BusInvalidated):
                     # the row so callers can re-materialise without a stale
                     # collision.
                     pass
+                except MachineOfflineError as exc:
+                    if not forget:
+                        raise
+                    logger.warning(
+                        "WorkspaceRegistry: forgetting workspace %s, which its machine cannot delete (%s); its files are "
+                        "left there", workspace_id, exc.message,
+                    )
 
                 await reconcile_sessions_to_workspace_lost(self._sp, workspace_id)
                 # The ended sessions go with their workspace: orphans their owner could never reach (require_session answers a dangling workspace id
@@ -712,7 +740,9 @@ class WorkspaceRegistry(BusInvalidated):
                 await self._sp.get_storage(WorkspaceRow).delete(workspace_id)
             except BaseException as exc:
                 # BaseException: a cancel (a client disconnect on REST) leaves the teardown as unfinished as an error does.
-                await self._after_a_failed_destroy(workspace_id, exc, teardown_started=teardown_started, marked_from=marked_from)
+                # A machine that went away during the teardown is the exception: the workspace is as it was, and a retry finishes it.
+                torn_down = teardown_started and not isinstance(exc, MachineOfflineError)
+                await self._after_a_failed_destroy(workspace_id, exc, teardown_started=torn_down, marked_from=marked_from)
                 raise
         finally:
             left = self._destroying[workspace_id] - 1
@@ -720,6 +750,39 @@ class WorkspaceRegistry(BusInvalidated):
                 self._destroying[workspace_id] = left
             else:
                 del self._destroying[workspace_id]
+
+    async def check_reachable(self, workspace_id: str) -> None:
+        """Raise :class:`MachineOfflineError`, naming the workspace, when the machine it lives on cannot be reached now.
+
+        For a change that must not be half made on a machine that is away: ask first, then change. A workspace that is gone, or whose
+        backend cannot be resolved, does not raise: whatever uses it next handles that.
+        """
+        try:
+            row = await self.get_workspace_row(workspace_id)
+            backend = await self.get_backend(row.provider_id)
+        except Exception:  # noqa: BLE001 - see above
+            return
+        try:
+            await backend.check_reachable()
+        except MachineOfflineError as exc:
+            raise exc.for_workspace(workspace_id) from None
+
+    async def _forgets_an_offline_machine(self, row: WorkspaceRow, *, forget: bool) -> bool:
+        """Ask, before anything is marked, whether the workspace can be reached; ``True`` when the delete goes on without it.
+
+        An offline machine raises :class:`MachineOfflineError` unless ``forget``.
+        """
+        try:
+            await self.check_reachable(row.id)
+        except MachineOfflineError:
+            if not forget:
+                raise
+            logger.warning(
+                "WorkspaceRegistry: forgetting workspace %s on the offline provider %s drops its row only; "
+                "its files are left on the machine", row.id, row.provider_id,
+            )
+            return True
+        return False
 
     async def _mark_terminating(self, workspace_id: str) -> str | None:
         """Write ``phase = terminating`` and return the phase it replaced, or ``None`` when the row was already ``terminating`` (a destroy
@@ -751,7 +814,8 @@ class WorkspaceRegistry(BusInvalidated):
         """Leave a phase that tells the truth after a destroy failed (or was cancelled) past its ``terminating`` mark.
 
         * Nothing was torn down because the backend could not be RESOLVED (:meth:`get_backend` raised: no provider row, or its backend could
-          not be built or initialised): the workspace is as it was, so the phase the mark replaced goes back and its sessions are left alone.
+          not be built or initialised), or its machine went offline (:class:`MachineOfflineError`): the workspace is as it was, so the phase
+          the mark replaced goes back and its sessions are left alone.
         * The teardown itself failed, or the row could not be deleted after it: the runtime may be partly or wholly gone. An outage during the
           teardown call is this case too (a Docker daemon or a cluster API that is down, with the backend already resolved and cached, which
           it is once the probe or a create has used it): nothing may have been torn down, but the destroy cannot tell. The row reads

@@ -160,6 +160,10 @@ refactor plan - breaking the cycle is real work and is not recorded here):
 - [workspace-exec-isolation](architecture/workspace-exec-isolation.md) - the platform
   sandbox that confines a local workspace's commands: the boot-time policy, the seatbelt
   profile and the bwrap line, the fail-closed refusals, and the admin-only `privileged` escape.
+- [remote-machine-link](architecture/remote-machine-link.md) - how a remote machine is
+  linked and driven: the runner dials out and keeps one control connection, primer answers
+  on it, one stream per open workspace, the machine's own settings win, and what an offline
+  machine costs (nothing) and what comes back when it returns.
 
 ### Subsystems
 

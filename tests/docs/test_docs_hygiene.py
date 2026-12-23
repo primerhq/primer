@@ -34,6 +34,7 @@ ARCHITECTURE_DOCS = [
     "access-control",
     "tool-descriptions",
     "workspace-exec-isolation",
+    "remote-machine-link",
 ]
 
 SUBSYSTEM_DOCS = [

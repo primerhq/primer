@@ -441,7 +441,13 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO)
     host = os.environ.get("RUNTIME_HOST", "0.0.0.0")
     port = int(os.environ.get("RUNTIME_PORT", "5959"))
-    app = build_app()
+    # Take the shared secret OUT of the environment and hand it to the app only: every exec, terminal and git
+    # process the runtime starts inherits os.environ, and a variable left here would let any command read the
+    # secret with `env`. build_app raises the same error when the token is missing.
+    # KNOWN LIMIT: on Linux a process of the same user can still read this process's startup environment
+    # from /proc/<pid>/environ; the pop stops inheritance into children, not that path.
+    token = os.environ.pop("PRIMER_RUNTIME_TOKEN", "")
+    app = build_app(token=token)
     web.run_app(app, host=host, port=port)
 
 

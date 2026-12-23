@@ -17,11 +17,12 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import hashlib
 import logging
 import stat
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -29,6 +30,7 @@ from typing import Any
 import aiohttp
 
 from primer.int.sandbox import ExecResult, FileStat
+from primer.model.except_ import NotFoundError, WorkspaceUnreachableError
 from primer.workspace.local.tools.exec_ import (
     _HEAD_BYTES,
     _TAIL_BYTES,
@@ -73,6 +75,25 @@ class RuntimeError(Exception):
         super().__init__(message)
         self.code = code
         self.message = message
+
+
+class ConnectionLost(RuntimeError, WorkspaceUnreachableError):
+    """The connection dropped under a command, a download or a request, so how it ended is not known.
+
+    Also a :class:`~primer.model.except_.WorkspaceUnreachableError`, so a caller that does not handle it gives a tool error
+    or a 503 with this message, not a bare 500 or a result that reads as finished.
+    """
+
+    __str__ = Exception.__str__
+
+    def __init__(self, message: str) -> None:
+        super().__init__(ErrorCode.EPROTOCOL, message)
+
+
+# The requests that ask for a change: one whose answer never came may still have been carried out.
+_CHANGES = frozenset({
+    OpName.WRITE_FILE, OpName.WRITE_FILE_CAS, OpName.APPEND_LINE, OpName.DELETE, OpName.STATE_COMMIT, OpName.PTY_STDIN,
+})
 
 
 # ---------------------------------------------------------------------------
@@ -171,6 +192,10 @@ class RuntimeClient:
         Bearer token injected as ``PRIMER_RUNTIME_TOKEN`` inside the container.
     protocol_version:
         Protocol major.minor to advertise during the ``hello`` handshake.
+    dial:
+        Opens the connection instead of ``url`` and ``token`` (a workspace on a remote machine): called before the
+        first connect and before every reconnect. The socket it returns does what an aiohttp WebSocket does.
+        :class:`NotFoundError` from it means the workspace is gone; any other error is tried again.
     """
 
     _HEARTBEAT_INTERVAL_S: float = 15.0
@@ -186,9 +211,16 @@ class RuntimeClient:
         url: str,
         token: str,
         protocol_version: str = PROTOCOL_VERSION,
+        dial: Callable[[], Awaitable[Any]] | None = None,
+        connect_wait_s: float | None = None,
     ) -> None:
         self._url = url
         self._token = token
+        self._dial = dial
+        #: How long a request waits for a dropped connection to come back; ``None``: until it does or the client closes.
+        self._connect_wait_s = connect_wait_s
+        #: When the wait for the current outage ends (loop time); ``None`` while nothing has had to wait for it.
+        self._give_up_at: float | None = None
         self._protocol_version = protocol_version
 
         # Pending single-shot futures: req_id → Future
@@ -226,6 +258,10 @@ class RuntimeClient:
         # "connected", so a closed client still reads as not connected).
         self._closed_event = asyncio.Event()
         self._lock = asyncio.Lock()
+        # The reconnect loop's next or running attempt, as those who asked for one see it (``reconnect_now``), and
+        # what cuts its back-off short.
+        self._attempt: asyncio.Future[None] | None = None
+        self._retry_now = asyncio.Event()
 
         # The protocol version the server confirmed during the hello
         # handshake.  Starts at "0.0" (unknown) and is updated to the
@@ -270,7 +306,7 @@ class RuntimeClient:
         if self._session and not self._session.closed:
             await self._session.close()
 
-        self._fail_all_pending(ErrorCode.EPROTOCOL, "Client closed")
+        self._fail_all_pending("Client closed")
 
     # ------------------------------------------------------------------
     # Version info
@@ -297,6 +333,33 @@ class RuntimeClient:
         itself; a per-workspace client cache should evict it.
         """
         return self._gone
+
+    @property
+    def connected(self) -> bool:
+        """Whether a connection is up now."""
+        return self._connected.is_set()
+
+    async def reconnect_now(self) -> None:
+        """Connect again now, without waiting out the back-off: returns once connected, raises what the attempt raised.
+
+        The attempt is the reconnect loop's own, so there is never a second one beside it, and everyone who asks while
+        one is due or running shares it. A caller that gives up (a timeout) leaves it running.
+        """
+        if self._connected.is_set():
+            return
+        if self._closed or self._reconnect_task is None or self._reconnect_task.done():
+            raise RuntimeError(ErrorCode.EPROTOCOL, "Client closed")
+        attempt = self._attempt
+        if attempt is None:
+            attempt = self._new_attempt()
+            self._retry_now.set()
+        await asyncio.shield(attempt)
+
+    def _new_attempt(self) -> asyncio.Future[None]:
+        self._attempt = attempt = asyncio.get_running_loop().create_future()
+        # Nobody may be waiting: an attempt the loop made for itself must not be reported as "never retrieved".
+        attempt.add_done_callback(lambda done: done.cancelled() or done.exception())
+        return attempt
 
     # ------------------------------------------------------------------
     # Per-op public methods
@@ -572,6 +635,8 @@ class RuntimeClient:
                         yield base64.b64decode(data_b64)
                 elif isinstance(item, (bytes, bytearray)):
                     yield bytes(item)
+            # ``archive_done`` returns above: the stream ending without it leaves part of an archive.
+            raise ConnectionLost("Connection lost: the connection to the workspace dropped before the archive was complete")
         finally:
             self._streams.pop(req_id, None)
 
@@ -597,7 +662,8 @@ class RuntimeClient:
         process and sends the exit event with ``timed_out: true``) raises
         :class:`TimeoutError`, as the :class:`~primer.int.sandbox.Sandbox`
         contract and every caller of :meth:`Sandbox.exec` expect
-        (review 2026-11-23, 5.5).
+        (review 2026-11-23, 5.5). A connection that drops before the command's exit event raises :class:`ConnectionLost`;
+        an ``abort`` returns what had arrived, with exit code -1.
         """
         # The runtime spawns the command via ``create_subprocess_exec(*cmd)``,
         # i.e. it expects an argv LIST. A bare string would be iterated into
@@ -644,7 +710,7 @@ class RuntimeClient:
             # the reconnect, the command would run in the runtime with nobody listening (its frames are dropped) and the
             # caller would get exit code -1 with no output: fail with the connection loss, send nothing, record nothing.
             if self._streams.get(req_id) is not q:
-                raise RuntimeError(ErrorCode.EPROTOCOL, "Connection lost")
+                raise ConnectionLost("Connection lost before the command was sent; it did not run")
             sent_on = ws
 
         try:
@@ -697,6 +763,11 @@ class RuntimeClient:
             if sent_on is not None and not finished:
                 self._cancel_exec_in_background(req_id, sent_on)
 
+        if not finished and not (abort is not None and abort.is_set()):
+            raise ConnectionLost(
+                "Connection lost: the connection to the workspace dropped before the command finished;"
+                " it may have run, or may still be running"
+            )
         duration = time.monotonic() - t_start
         return ExecResult(
             exit_code=exit_code,
@@ -852,10 +923,9 @@ class RuntimeClient:
         """Send a single-shot request and wait for the response.
 
         Raises :class:`RuntimeError` if the server responds with ok=false.
-        Raises :class:`RuntimeError` with code EPROTOCOL if the connection
-        drops while the request is in-flight. With *timeout*, raises
-        ``TimeoutError`` when the answer (the wait for a connection
-        included) takes longer.
+        Raises :class:`ConnectionLost` if the connection drops while the
+        request is in-flight. With *timeout*, raises ``TimeoutError`` when the
+        answer (the wait for a connection included) takes longer.
         """
         req_id = self._alloc_req_id()
         loop = asyncio.get_running_loop()
@@ -864,7 +934,11 @@ class RuntimeClient:
         try:
             async with asyncio.timeout(timeout):
                 await self._send_raw(Request(req_id=req_id, op=op, args=args))
-                return await fut
+                try:
+                    return await fut
+                except ConnectionLost as lost:
+                    may = "; the change it asked for may still have been made" if op in _CHANGES else ""
+                    raise ConnectionLost(f"{lost}: the {op.value} request got no answer{may}") from lost
         finally:
             self._pending.pop(req_id, None)
             if fut.done() and not fut.cancelled():
@@ -874,20 +948,34 @@ class RuntimeClient:
 
     async def _wait_until_connected(self) -> None:
         """Wait for the connection, or fail if the client is closed (``aclose``, or ``gone``: the reconnect loop gave up
-        and closed it), which will never get one back. A client that is merely disconnected waits for its reconnect."""
+        and closed it), which will never get one back. A client that is merely disconnected waits for its reconnect.
+
+        With ``connect_wait_s``, one outage is waited for once: the first request that has to wait starts the clock, and
+        once it has run out every request fails at once until the client is connected again. The request is not sent."""
         if self._closed:
-            raise RuntimeError(ErrorCode.EPROTOCOL, "Client closed")
+            raise ConnectionLost("Client closed")
         if self._connected.is_set():
             return
+        wait = None
+        if self._connect_wait_s is not None:
+            now = asyncio.get_running_loop().time()
+            if self._give_up_at is None:
+                self._give_up_at = now + self._connect_wait_s
+            wait = max(0.0, self._give_up_at - now)
         connected = asyncio.ensure_future(self._connected.wait())
         closed = asyncio.ensure_future(self._closed_event.wait())
         try:
-            await asyncio.wait({connected, closed}, return_when=asyncio.FIRST_COMPLETED)
+            done, _ = await asyncio.wait({connected, closed}, timeout=wait, return_when=asyncio.FIRST_COMPLETED)
         finally:
             connected.cancel()
             closed.cancel()
         if self._closed:
-            raise RuntimeError(ErrorCode.EPROTOCOL, "Client closed")
+            raise ConnectionLost("Client closed")
+        if not done:
+            raise ConnectionLost(
+                f"The connection to the workspace did not come back in {self._connect_wait_s:g} s: "
+                "the request was not sent"
+            )
 
     async def _send_raw(
         self,
@@ -904,7 +992,7 @@ class RuntimeClient:
         await self._wait_until_connected()
         ws = self._ws
         if ws is None or ws.closed:
-            raise RuntimeError(ErrorCode.EPROTOCOL, "Not connected")
+            raise ConnectionLost("Not connected to the workspace: the request was not sent")
         from primer.workspace.runtime.protocol import serialize
 
         frame = serialize(msg)
@@ -917,7 +1005,10 @@ class RuntimeClient:
             )
         if before_send is not None:
             before_send(ws)
-        await ws.send_str(frame)
+        try:
+            await ws.send_str(frame)
+        except ConnectionError as exc:
+            raise ConnectionLost("Connection lost: the connection to the workspace dropped while the request was being sent") from exc
 
     def _runtime_has(self, minimum: tuple[int, int]) -> bool:
         """Whether the runtime reported a protocol of at least *minimum* (major, minor) in its hello.
@@ -1074,7 +1165,9 @@ class RuntimeClient:
         an answer proves the runtime is there; a WS PING only proves the
         frame was written, which a half-open connection accepts, review W22)
         and waits ``_HEALTH_TIMEOUT_S`` for the answer. Any answer, an error
-        one included, counts as alive. After ``_HEARTBEAT_MAX_MISSED``
+        one included, counts as alive, and so does a socket whose
+        ``last_activity`` moved meanwhile (a machine link: the answer waits
+        behind a large message). After ``_HEARTBEAT_MAX_MISSED``
         consecutive unanswered ones the connection is force-closed and the
         reconnect loop takes over.
         """
@@ -1085,23 +1178,31 @@ class RuntimeClient:
                 ws = self._ws
                 if ws is None or ws.closed:
                     break
+                seen = getattr(ws, "last_activity", None)
                 try:
                     await self._send_request(OpName.HEALTH, {}, timeout=self._HEALTH_TIMEOUT_S)
                     missed = 0
-                except RuntimeError:
-                    missed = 0      # answered (an error), or the connection dropped: the receive loop handles a drop
+                    continue
+                except RuntimeError as exc:
+                    if not isinstance(exc.__cause__, ConnectionError):  # a ping that could not be sent is a miss
+                        missed = 0  # answered (an error), or the connection dropped: the receive loop handles a drop
+                        continue
                 except (TimeoutError, ConnectionError, aiohttp.ClientError):
-                    missed += 1
-                    logger.warning(
-                        "Heartbeat ping failed (%d/%d)",
-                        missed,
-                        self._HEARTBEAT_MAX_MISSED,
-                    )
-                    if missed >= self._HEARTBEAT_MAX_MISSED:
-                        logger.error("3 missed heartbeats — forcing reconnect")
-                        if ws and not ws.closed:
-                            await ws.close()
-                        break
+                    pass
+                if getattr(ws, "last_activity", None) != seen:
+                    missed = 0  # a large message is moving over a slow link; the answer waits behind it
+                    continue
+                missed += 1
+                logger.warning(
+                    "Heartbeat ping failed (%d/%d)",
+                    missed,
+                    self._HEARTBEAT_MAX_MISSED,
+                )
+                if missed >= self._HEARTBEAT_MAX_MISSED:
+                    logger.error("3 missed heartbeats, forcing reconnect")
+                    if ws and not ws.closed:
+                        await ws.close()
+                    break
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001
@@ -1117,11 +1218,11 @@ class RuntimeClient:
         self._disconnected.set()  # the reconnect loop is parked on it (review 2026-11-23, 5.13)
         if not self._closed:
             logger.info("WS disconnected; reconnect loop will retry")
-        self._fail_all_pending(ErrorCode.EPROTOCOL, "Connection lost")
+        self._fail_all_pending("Client closed" if self._closed else "Connection lost")
         self._close_all_streams()
 
-    def _fail_all_pending(self, code: str, message: str) -> None:
-        exc = RuntimeError(code, message)
+    def _fail_all_pending(self, message: str) -> None:
+        exc = ConnectionLost(message)
         for fut in list(self._pending.values()):
             if not fut.done():
                 fut.set_exception(exc)
@@ -1139,9 +1240,10 @@ class RuntimeClient:
         A WS handshake rejected with HTTP 404 is unambiguous: the backend
         (or the gateway routing to its pod) reports the workspace endpoint
         is gone. Reconnecting can never succeed in that case, so the
-        reconnect loop must give up rather than retry forever.
+        reconnect loop must give up rather than retry forever. A ``dial``
+        says the same with :class:`NotFoundError`.
         """
-        return (
+        return isinstance(exc, NotFoundError) or (
             isinstance(exc, aiohttp.WSServerHandshakeError)
             and exc.status == 404
         )
@@ -1170,13 +1272,21 @@ class RuntimeClient:
                     return
                 delay = delays[min(attempt, len(delays) - 1)]
                 logger.info("Reconnect attempt %d in %.0fs", attempt + 1, delay)
-                await asyncio.sleep(delay)
+                with contextlib.suppress(TimeoutError):  # the back-off, cut short when somebody asks (reconnect_now)
+                    async with asyncio.timeout(delay):
+                        await self._retry_now.wait()
+                self._retry_now.clear()
                 attempt += 1
+                outcome = self._attempt or self._new_attempt()
                 try:
                     await self._do_connect()
                     attempt = 0  # reset backoff on success
+                    outcome.set_result(None)
+                    self._attempt = None
                     logger.info("Reconnected successfully")
                 except Exception as exc:  # noqa: BLE001
+                    outcome.set_exception(exc)
+                    self._attempt = None
                     if self._is_workspace_gone(exc):
                         logger.info(
                             "Workspace gone (404 on reconnect to %s); "
@@ -1193,8 +1303,10 @@ class RuntimeClient:
                         )
                         return
                     logger.warning("Reconnect failed: %s", exc)
-        except asyncio.CancelledError:
-            raise
+        finally:
+            # The loop is over (closed, gone, cancelled): whoever still waits for an attempt is told so.
+            if self._attempt is not None and not self._attempt.done():
+                self._attempt.set_exception(RuntimeError(ErrorCode.EPROTOCOL, "Client closed"))
 
     # ------------------------------------------------------------------
     # Core connect / handshake
@@ -1202,49 +1314,26 @@ class RuntimeClient:
 
     async def _do_connect(self) -> None:
         """Open a new WS connection and run the hello handshake."""
-        if self._session is None or self._session.closed:
-            self._session = aiohttp.ClientSession()
-
-        headers = {"Authorization": f"Bearer {self._token}"}
-        self._ws = await self._session.ws_connect(
-            self._url, headers=headers, max_msg_size=_MAX_WS_MSG_SIZE
-        )
-
-        # Handshake
-        hello = Request(
-            req_id=0,
-            op=OpName.HELLO,
-            args={
-                "protocol": self._protocol_version,
-                "client": "primer-worker/0.1.0",
-            },
-        )
-        from primer.workspace.runtime.protocol import serialize
-
-        await self._ws.send_str(serialize(hello))
-
-        resp_msg = await asyncio.wait_for(self._ws.receive(), timeout=10.0)
-        if resp_msg.type != aiohttp.WSMsgType.TEXT:
-            await self._ws.close()
-            raise RuntimeError(
-                ErrorCode.EPROTOCOL,
-                f"Expected TEXT for hello response, got {resp_msg.type}",
+        if self._dial is not None:
+            self._ws = await self._dial()
+        else:
+            if self._session is None or self._session.closed:
+                self._session = aiohttp.ClientSession()
+            self._ws = await self._session.ws_connect(
+                self._url, headers={"Authorization": f"Bearer {self._token}"}, max_msg_size=_MAX_WS_MSG_SIZE
             )
 
-        import json
-
-        resp = json.loads(resp_msg.data)
-        if not resp.get("ok"):
-            err = resp.get("error") or {}
-            await self._ws.close()
-            raise RuntimeError(
-                err.get("code", ErrorCode.EPROTOCOL),
-                err.get("message", "hello failed"),
-            )
+        try:
+            server_result = await self._hello()
+        except BaseException:
+            # Nothing else closes it: the next connect only replaces it, and on a machine's link a socket left open holds
+            # a relay and a runner stream.
+            with contextlib.suppress(Exception):
+                await self._ws.close()
+            raise
 
         # Capture the server's reported protocol version so callers can gate
         # on capability (e.g. state_commit requires runtime >= 1.1).
-        server_result = resp.get("result") or {}
         server_proto = server_result.get("protocol", "")
         if server_proto:
             self._negotiated_version = server_proto
@@ -1273,7 +1362,40 @@ class RuntimeClient:
             self._heartbeat_loop(), name="runtime-heartbeat"
         )
         self._disconnected.clear()  # the connection is up: the reconnect loop parks again on the next drop
+        self._give_up_at = None  # and the next outage is waited for again
         self._connected.set()
+
+    async def _hello(self) -> dict[str, Any]:
+        """The hello handshake over ``self._ws``: the runtime's answer."""
+        hello = Request(
+            req_id=0,
+            op=OpName.HELLO,
+            args={
+                "protocol": self._protocol_version,
+                "client": "primer-worker/0.1.0",
+            },
+        )
+        from primer.workspace.runtime.protocol import serialize
+
+        await self._ws.send_str(serialize(hello))
+
+        resp_msg = await asyncio.wait_for(self._ws.receive(), timeout=10.0)
+        if resp_msg.type != aiohttp.WSMsgType.TEXT:
+            raise RuntimeError(
+                ErrorCode.EPROTOCOL,
+                f"Expected TEXT for hello response, got {resp_msg.type}",
+            )
+
+        import json
+
+        resp = json.loads(resp_msg.data)
+        if not resp.get("ok"):
+            err = resp.get("error") or {}
+            raise RuntimeError(
+                err.get("code", ErrorCode.EPROTOCOL),
+                err.get("message", "hello failed"),
+            )
+        return resp.get("result") or {}
 
     # ------------------------------------------------------------------
     # Stream iteration helper

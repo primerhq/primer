@@ -18,11 +18,17 @@ See ``docs/superpowers/specs/2026-05-02-workspace-design.md`` and
 ``docs/superpowers/specs/2026-05-11-workspace-backends-design.md``.
 """
 
+from typing import TYPE_CHECKING
+
 from primer.model.workspace import CommitInfo
-from primer.workspace.local.cache import LocalTruncationStore, TruncatedOutput
-from primer.workspace.local.state import LocalStateRepo
 from primer.workspace.session import AgentSession
 from primer.workspace.tool import ToolCallContext, ToolResult, WorkspaceTool
+
+if TYPE_CHECKING:
+    from primer.workspace.factory import WorkspaceBackendFactory
+    from primer.workspace.local import LocalWorkspace, LocalWorkspaceBackend
+    from primer.workspace.local.cache import LocalTruncationStore, TruncatedOutput
+    from primer.workspace.local.state import LocalStateRepo
 
 
 # ToolCallContext carries ``session: "AgentSession"`` as a forward
@@ -30,12 +36,6 @@ from primer.workspace.tool import ToolCallContext, ToolResult, WorkspaceTool
 # AgentSession is imported, finalise the model so callers can construct
 # ToolCallContext instances without seeing a PydanticUserError.
 ToolCallContext.model_rebuild()
-
-
-# ``local`` imports the workspace tools (which depend on ToolCallContext
-# being fully defined), so it MUST come after the model_rebuild() above.
-from primer.workspace.local import LocalWorkspace, LocalWorkspaceBackend  # noqa: E402
-from primer.workspace.factory import WorkspaceBackendFactory  # noqa: E402
 
 
 __all__ = [
@@ -51,3 +51,31 @@ __all__ = [
     "WorkspaceBackendFactory",
     "WorkspaceTool",
 ]
+
+
+# The names below live under primer.workspace.local, or (the factory) import
+# it: a package the runner must not load, with fcntl-backed state and process
+# confinement. Importing any submodule of it runs its __init__.py first, so
+# they are resolved on first attribute access.
+def __getattr__(name: str):
+    if name in ("LocalWorkspace", "LocalWorkspaceBackend"):
+        from primer.workspace.local import LocalWorkspace, LocalWorkspaceBackend
+
+        value = {"LocalWorkspace": LocalWorkspace, "LocalWorkspaceBackend": LocalWorkspaceBackend}[name]
+    elif name == "WorkspaceBackendFactory":
+        from primer.workspace.factory import WorkspaceBackendFactory
+
+        value = WorkspaceBackendFactory
+    elif name in ("LocalTruncationStore", "TruncatedOutput"):
+        from primer.workspace.local.cache import LocalTruncationStore, TruncatedOutput
+
+        value = {"LocalTruncationStore": LocalTruncationStore, "TruncatedOutput": TruncatedOutput}[name]
+    elif name == "LocalStateRepo":
+        from primer.workspace.local.state import LocalStateRepo
+
+        value = LocalStateRepo
+    else:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+    globals()[name] = value
+    return value

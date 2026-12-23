@@ -386,6 +386,14 @@ class WSSandbox(Sandbox):
         except Exception:  # noqa: BLE001
             return SandboxInspectInfo(state="unknown")
 
+    @property
+    def connected(self) -> bool:
+        return self._client.connected
+
+    async def reconnect_now(self) -> None:
+        """Connect again without waiting out the back-off: see :meth:`RuntimeClient.reconnect_now`."""
+        await self._client.reconnect_now()
+
     async def ping(self) -> bool:
         """Cheap liveness probe via the underlying :class:`RuntimeClient`.
 

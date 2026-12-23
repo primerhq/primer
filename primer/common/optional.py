@@ -24,6 +24,10 @@ EXTRA_MODULES: dict[str, tuple[str, ...]] = {
     "docker": ("aiodocker",),
     "channels": ("slack_bolt", "telegram", "discord"),
     "s3": ("aiobotocore",),
+    # The machine-side program (primer-runner), not a server feature. It is here so the
+    # one extras matrix stays in lockstep with pyproject; the capabilities endpoint reports
+    # it but no server capability needs it, and the console never maps a provider type to it.
+    "runner": ("aiodocker",),
 }
 
 CHANNEL_PLATFORM_MODULES: dict[str, str] = {

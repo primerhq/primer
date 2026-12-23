@@ -3,7 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Composer } from "./Composer";
 import { TooltipProvider } from "@/components/ui";
-import { apiPost, apiPut } from "@/api/client";
+import { ApiError, apiPost, apiPut } from "@/api/client";
 
 vi.mock("@/api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/client")>();
@@ -90,6 +90,25 @@ describe("Composer send / stop morph", () => {
         expect.anything(),
       ),
     );
+  });
+});
+
+describe("Composer on an offline machine", () => {
+  it("keeps the typed text when the send is refused", async () => {
+    mockedPost.mockRejectedValue(
+      new ApiError({
+        status: 503,
+        type: "/errors/machine-offline",
+        detail: "machine 'office-pc' is offline",
+      }),
+    );
+    renderComposer();
+    const input = screen.getByLabelText("Message");
+    await userEvent.type(input, "build the report");
+    await userEvent.click(screen.getByTestId("composer-primary"));
+
+    await waitFor(() => expect(mockedPost).toHaveBeenCalledTimes(1));
+    expect(input).toHaveValue("build the report");
   });
 });
 

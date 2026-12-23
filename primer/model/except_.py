@@ -273,6 +273,9 @@ class WorkspaceUnreachableError(PrimerError):
     treat this as an empty log.
     """
 
+    #: A turn this ends records it on the session row: its error record may not be writable, being in the workspace.
+    ended_detail_code = "workspace_unreachable"
+
 
 class NotFoundError(PrimerError):
     """Storage lookup found no entity matching the request.
