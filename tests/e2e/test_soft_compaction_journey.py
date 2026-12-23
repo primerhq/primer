@@ -62,8 +62,9 @@ from tests._support.runs import (
 # the delete rule's discriminator. Calibrated from a real run against the
 # live e2e server (the note's "used" figure is the guard's exact estimate;
 # the z-count below puts the second call at 7,327 estimated tokens, about 45
-# under the line, and the steer's first call at 7,418, about 46 over).
-_BLOB = "filler-" + "z" * 8_379
+# under the line, and the steer's first call at 7,418, about 46 over). When
+# the session prompt grows, take the same number of characters off here.
+_BLOB = "filler-" + "z" * 8_140
 _INSTRUCTIONS = "read big.txt and answer when done"
 _STEER = (
     "the file is read, now tell me the exact size of the file you just read, "

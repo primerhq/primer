@@ -116,8 +116,8 @@
      "parts": [
       [
        "text",
-       1749,
-       "64cce57096ac79ac"
+       1992,
+       "1396bd984f4ede71"
       ]
      ],
      "role": "system"
@@ -417,8 +417,8 @@
      "parts": [
       [
        "text",
-       1749,
-       "64cce57096ac79ac"
+       1992,
+       "1396bd984f4ede71"
       ]
      ],
      "role": "system"
@@ -535,8 +535,8 @@
      "parts": [
       [
        "text",
-       1749,
-       "64cce57096ac79ac"
+       1992,
+       "1396bd984f4ede71"
       ]
      ],
      "role": "system"
@@ -916,8 +916,8 @@
      "parts": [
       [
        "text",
-       1749,
-       "64cce57096ac79ac"
+       1992,
+       "1396bd984f4ede71"
       ]
      ],
      "role": "system"
@@ -1167,8 +1167,8 @@
      "parts": [
       [
        "text",
-       1749,
-       "64cce57096ac79ac"
+       1992,
+       "1396bd984f4ede71"
       ]
      ],
      "role": "system"
@@ -1295,8 +1295,8 @@
      "parts": [
       [
        "text",
-       1749,
-       "64cce57096ac79ac"
+       1992,
+       "1396bd984f4ede71"
       ]
      ],
      "role": "system"
@@ -1375,8 +1375,8 @@
      "parts": [
       [
        "text",
-       41816,
-       "55e916886f1045fd"
+       41576,
+       "362e30a0bf5fb08d"
       ]
      ],
      "role": "user"
@@ -1526,8 +1526,8 @@
      "parts": [
       [
        "text",
-       1749,
-       "64cce57096ac79ac"
+       1992,
+       "1396bd984f4ede71"
       ]
      ],
      "role": "system"
@@ -1566,8 +1566,8 @@
      "parts": [
       [
        "text",
-       41820,
-       "1c0ef6a5a9fc3f08"
+       41580,
+       "a28c0e5b911fb746"
       ]
      ],
      "role": "user"
@@ -1623,8 +1623,8 @@
    ]
   }
  ],
- "captured_from": "201efc6eda0f795730afc81366f950d812a63bc1",
- "captured_from_subject": "fix(agent): a summary that echoes the runtime's request is scrubbed",
+ "captured_from": "a354095a64a93bf115b4076c0ebdfb7bba0832fa",
+ "captured_from_subject": "feat(session): tell agents about the workspace's shared todo list",
  "recaptures": [
   {
    "changed_turns": [
@@ -1786,6 +1786,19 @@
    "previous_captured_from": "5b3325e085ab6208bf7e60557837a6ee2062c235",
    "previous_fixture_sha256": "4cf3206f21e17abcc561527a4699c98175d1dd0202b32ba859e1a55632f7f7e6",
    "reason": "SUMMARY_SYSTEM_BOUNDARY grammar fix ('never be quoted' -> 'it must never be quoted'): the summary calls' system message moves in turns 1, 2, 3, 4 and 6; no other behaviour changed"
+  },
+  {
+   "changed_turns": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "previous_captured_from": "201efc6eda0f795730afc81366f950d812a63bc1",
+   "previous_fixture_sha256": "871ef89bd46ad838fc1b9cfe21d95ae7c1458afd26a7ace2285fac6240d3648e",
+   "reason": "the workspace session prompt tells the agent about the workspace's shared todo list (todos.md), so the system message of every call that carries it is 239 characters longer and the markers' figures and kept tails moved with it; the scenario is untouched"
   }
  ],
  "turns": [
@@ -1857,7 +1870,7 @@
       "len": 90718,
       "record": "compaction_marker",
       "seq": 1,
-      "sha": "699093793e2cb60e"
+      "sha": "31388b186f3985dc"
      },
      {
       "len": 65,
@@ -1869,7 +1882,7 @@
     "markers": [
      {
       "created_at": "<ts>",
-      "fixed_overhead_tokens": 4373,
+      "fixed_overhead_tokens": 4433,
       "kept_tail": [
        {
         "len": 123,
@@ -1902,13 +1915,13 @@
       "seq": 1,
       "summary_len": 51,
       "summary_sha": "a207d3cd49d5e920",
-      "tokens_after": 27007,
-      "tokens_before": 94779,
+      "tokens_after": 27067,
+      "tokens_before": 94839,
       "trigger_tokens": 82627,
       "unreducible": null
      }
     ],
-    "sha256": "b235a9d7499dd6a55bc3653c8be848e6e41198d49f00de354666b6347eff7e4c"
+    "sha256": "d387388ac853b9dd505a8f3f5b0c376dfbe40bb2ff29b99b8f53c4ed0b6d7f1d"
    },
    "llm_calls": 2,
    "turn": "1-recent-window-summary"
@@ -2041,7 +2054,7 @@
       "len": 120687,
       "record": "compaction_marker",
       "seq": 1,
-      "sha": "2d98cdd6b4e02736"
+      "sha": "27251f1bd39c7b0e"
      },
      {
       "len": 65,
@@ -2053,7 +2066,7 @@
     "markers": [
      {
       "created_at": "<ts>",
-      "fixed_overhead_tokens": 4373,
+      "fixed_overhead_tokens": 4433,
       "kept_tail": [
        {
         "len": 76,
@@ -2093,13 +2106,13 @@
       "seq": 1,
       "summary_len": 51,
       "summary_sha": "b6ebe312fb275ed4",
-      "tokens_after": 34442,
-      "tokens_before": 214881,
+      "tokens_after": 34502,
+      "tokens_before": 214941,
       "trigger_tokens": 82627,
       "unreducible": null
      }
     ],
-    "sha256": "104a1f301017c9dff2e40fb422f868b610c2c99fe4fa1907dd3ef59468a58e88"
+    "sha256": "d472dff6307dd861bed3f721f74e76e15d60e6fa72405b585a0349c0fbdb312d"
    },
    "llm_calls": 2,
    "turn": "2-tier2-summary"
@@ -2118,7 +2131,7 @@
       "len": 584,
       "record": "compaction_marker",
       "seq": 1,
-      "sha": "93890f01eb75ded0"
+      "sha": "0ec10368cea69401"
      },
      {
       "len": 2068,
@@ -2214,7 +2227,7 @@
       "len": 6993,
       "record": "compaction_marker",
       "seq": 2,
-      "sha": "079a2060372806ce"
+      "sha": "fd6e3b62252ec3d6"
      },
      {
       "len": 65,
@@ -2226,7 +2239,7 @@
     "markers": [
      {
       "created_at": "<ts>",
-      "fixed_overhead_tokens": 4373,
+      "fixed_overhead_tokens": 4433,
       "kept_tail": [
        {
         "len": 80,
@@ -2255,7 +2268,7 @@
      },
      {
       "created_at": "<ts>",
-      "fixed_overhead_tokens": 4373,
+      "fixed_overhead_tokens": 4433,
       "kept_tail": [
        {
         "len": 76,
@@ -2323,13 +2336,13 @@
       "seq": 2,
       "summary_len": 51,
       "summary_sha": "8c49090b2ac9e12d",
-      "tokens_after": 5997,
-      "tokens_before": 8123,
+      "tokens_after": 6057,
+      "tokens_before": 8183,
       "trigger_tokens": 82627,
       "unreducible": null
      }
     ],
-    "sha256": "f8af2e8605dd2a17b84bcf9d3a9fa0668fe45d05a31788d50af0d449ee2bfbc3"
+    "sha256": "bd474a080a596d4e26b344c0ca83732b891eb12934ecf735cb66242d6f9b514b"
    },
    "llm_calls": 3,
    "turn": "3-overflow-replay"
@@ -2396,7 +2409,7 @@
       "len": 120617,
       "record": "compaction_marker",
       "seq": 1,
-      "sha": "c24e5c7d3bb76d7e"
+      "sha": "8801b530d3d38564"
      },
      {
       "len": 76,
@@ -2420,7 +2433,7 @@
     "markers": [
      {
       "created_at": "<ts>",
-      "fixed_overhead_tokens": 4373,
+      "fixed_overhead_tokens": 4433,
       "kept_tail": [
        {
         "len": 76,
@@ -2453,20 +2466,20 @@
       "seq": 1,
       "summary_len": 51,
       "summary_sha": "eac741dd554ebe61",
-      "tokens_after": 34431,
-      "tokens_before": 124463,
+      "tokens_after": 34491,
+      "tokens_before": 124523,
       "trigger_tokens": 82627,
       "unreducible": null
      }
     ],
-    "sha256": "b3a202c88eefce7127131f52787438741fa62a8f315d3a25e3adee2da3ca3430"
+    "sha256": "48f554c84dfa537f69f9b3510a3b5faf581ee96d8a407e4c88855f14992aec69"
    },
    "llm_calls": 2,
    "turn": "4-deferred-steers"
   },
   {
    "file": {
-    "bytes": 312658,
+    "bytes": 312418,
     "lines": [
      {
       "len": 56,
@@ -2511,10 +2524,10 @@
       "sha": "5ebd4ca098b68297"
      },
      {
-      "len": 41839,
+      "len": 41599,
       "message": "user",
       "preview": "pppppppppppppppppppppppppppppppppppppppp",
-      "sha": "f8cccf030860560a"
+      "sha": "9773a1fa8e5abd45"
      },
      {
       "len": 67,
@@ -2524,7 +2537,7 @@
      }
     ],
     "markers": [],
-    "sha256": "ce934b05c8858e19b219d0419f4509ffdd371b967911ed2ef01b78cf07b772e1"
+    "sha256": "e8495c19536de3e44a2c5ae7e2dfa92a81579919b076be942edd15f0a717bb27"
    },
    "llm_calls": 1,
    "target_estimate": 82626,
@@ -2532,7 +2545,7 @@
   },
   {
    "file": {
-    "bytes": 445167,
+    "bytes": 444687,
     "lines": [
      {
       "len": 56,
@@ -2577,16 +2590,16 @@
       "sha": "5ebd4ca098b68297"
      },
      {
-      "len": 41843,
+      "len": 41603,
       "message": "user",
       "preview": "pppppppppppppppppppppppppppppppppppppppp",
-      "sha": "13fc5bf5458bafb6"
+      "sha": "90574723b2a1d4ef"
      },
      {
-      "len": 132504,
+      "len": 132264,
       "record": "compaction_marker",
       "seq": 1,
-      "sha": "98f1e0619e8a2507"
+      "sha": "e19896e0a32f044e"
      },
      {
       "len": 67,
@@ -2598,7 +2611,7 @@
     "markers": [
      {
       "created_at": "<ts>",
-      "fixed_overhead_tokens": 4373,
+      "fixed_overhead_tokens": 4433,
       "kept_tail": [
        {
         "len": 123,
@@ -2613,10 +2626,10 @@
         "sha": "1d59aabbfa3407b5"
        },
        {
-        "len": 41849,
+        "len": 41609,
         "message": "user",
         "preview": "pppppppppppppppppppppppppppppppppppppppp",
-        "sha": "8ae8d2541e71c396"
+        "sha": "61dbc804f96ea9c2"
        }
       ],
       "kept_tail_anchors": [
@@ -2637,7 +2650,7 @@
       "unreducible": null
      }
     ],
-    "sha256": "8d8ebf2fca2fc4c78037fdde5757a4ee88c251ff4c0292f32023c55cedf0dbff"
+    "sha256": "4cdc76d271056d0b8aca5457cc4758ec85f4cea9961c34a2d258cd3f3e341690"
    },
    "llm_calls": 2,
    "target_estimate": 82627,
