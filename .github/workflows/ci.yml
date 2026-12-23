@@ -362,7 +362,9 @@ jobs:
     # seccomp / bwrap), and nothing else in this workflow runs on macOS, so
     # the sandbox-exec path has no coverage without this job.
     name: macOS sandbox
-    runs-on: macos-26
+    # Intel, because jobs for the arm64 image often wait past GitHub's limit
+    # and are cancelled. It is the same macOS version.
+    runs-on: macos-26-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
