@@ -356,6 +356,41 @@ jobs:
           tests/common/test_optional.py tests/workspace/test_factory_guards.py
           "tests/llm/_tokenizer/test_hf.py" tests/model/test_envelope.py
 
+  linux-sandbox:
+    # On Linux the workspace sandbox is bubblewrap. The unit shards have none,
+    # so every test there that needs a working sandbox is skipped. This job
+    # installs it and fails when one of them is skipped after all.
+    name: Linux sandbox
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "latest"
+      - name: Install bubblewrap
+        # The image restricts user namespaces for programs without an AppArmor
+        # profile, and bubblewrap needs one.
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Sync (core, no extras)
+        run: uv sync
+      - name: Confirm this runner actually has a working bubblewrap
+        run: uv run python -c "from primer.workspace.local.confine import _detect_level, ExecIsolation; assert _detect_level() is ExecIsolation.BWRAP, _detect_level()"
+      - name: Workspace sandbox tests
+        shell: bash
+        run: |
+          uv run pytest -o addopts= -n 0 -p no:cacheprovider -q -rs \
+            tests/workspace/test_confine.py \
+            tests/workspace/test_sandbox_live.py \
+            tests/workspace/test_sandbox_live_real_home.py | tee sandbox-tests.log
+          if grep "cannot sandbox" sandbox-tests.log; then
+            echo "::error::sandbox tests were skipped on a runner that has a sandbox"
+            exit 1
+          fi
+
   macos-sandbox:
     # The local workspace and python-runner confinement both resolve to a
     # different mechanism on macOS (sandbox-exec) than on Linux (Landlock /
