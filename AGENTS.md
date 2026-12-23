@@ -241,7 +241,9 @@ reason rather than skipping it silently.
   (the bearer token in `PRIMER_E2E_LMSTUDIO_TOKEN` set; the server address
   defaults to `http://localhost:8080` and `PRIMER_E2E_LMSTUDIO_URL` overrides
   it; the provider must use `max_concurrency: 1` for a single-request
-  backend); the Kubernetes workspace tests need a live cluster.
+  backend); the Kubernetes workspace tests need a live cluster, named only by
+  `PRIMER_TEST_K8S_KUBECONFIG` (a kubeconfig path) with no fallback, so they
+  skip without it instead of contacting the machine's default cluster.
 
 - After a code-changing task, restart the dogfood `uv run primer api` and
   confirm `/v1/health` returns 200.

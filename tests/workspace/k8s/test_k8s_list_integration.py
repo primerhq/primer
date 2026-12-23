@@ -3,13 +3,16 @@ real cluster.
 
 Requires:
 - ``kubernetes-asyncio`` installed (checked via importorskip).
-- A reachable cluster via the default kubeconfig (``$KUBECONFIG`` or
-  ``~/.kube/config``); the namespace is taken from ``$PRIMER_K8S_NAMESPACE``
+- ``PRIMER_TEST_K8S_KUBECONFIG`` set to the path of a kubeconfig that reaches
+  the cluster; the namespace is taken from ``$PRIMER_K8S_NAMESPACE``
   (default ``primer``).
 
-Skips gracefully when either precondition is absent so it is inert in CI
-without a cluster. The coordinator runs this against the k3s setup
-(see the k8s in-cluster platform memory).
+The cluster settings path is read ONLY from ``PRIMER_TEST_K8S_KUBECONFIG``.
+When it is not set the module skips before any Kubernetes import or call, so
+the test never contacts whatever cluster the machine's default Kubernetes
+settings name (``$KUBECONFIG``, ``~/.kube/config`` or the in-cluster
+settings). The coordinator runs this against the k3s setup by pointing the
+variable at that cluster's kubeconfig.
 
 What it proves: ``list()`` enumerates workspaces by the
 ``app.kubernetes.io/managed-by=primer`` label selector off the live
@@ -22,58 +25,36 @@ asserts the query path works and the result type is correct.
 
 from __future__ import annotations
 
-import asyncio
 import os
 
 import pytest
+
+#: The one setting that names the cluster's kubeconfig. No fallback: without it
+#: the module skips before any Kubernetes import, so it never contacts the
+#: machine's default cluster settings.
+_KUBECONFIG_ENV = "PRIMER_TEST_K8S_KUBECONFIG"
+
+pytestmark = pytest.mark.skipif(
+    not os.environ.get(_KUBECONFIG_ENV),
+    reason=(
+        f"{_KUBECONFIG_ENV} is not set: this test contacts a real cluster and reads its "
+        "kubeconfig path only from that variable, with no fallback to KUBECONFIG, "
+        "~/.kube/config or the in-cluster settings"
+    ),
+)
 
 pytest.importorskip(
     "kubernetes_asyncio", reason="kubernetes-asyncio not installed",
 )
 
 
-def _cluster_reachable() -> bool:
-    try:
-        from kubernetes_asyncio import client, config as kconfig
-
-        async def _check() -> bool:
-            try:
-                await kconfig.load_kube_config()
-            except Exception:
-                try:
-                    kconfig.load_incluster_config()
-                except Exception:
-                    return False
-            api = client.CoreV1Api(client.ApiClient())
-            try:
-                await api.list_namespace(limit=1)
-                return True
-            except Exception:
-                return False
-            finally:
-                await api.api_client.close()
-
-        return asyncio.run(_check())
-    except Exception:
-        return False
-
-
-_CLUSTER = _cluster_reachable()
-
-pytestmark = pytest.mark.skipif(
-    not _CLUSTER,
-    reason="no reachable k8s cluster via default kubeconfig / in-cluster config",
-)
+def _kubeconfig_path() -> str:
+    """The kubeconfig path from ``PRIMER_TEST_K8S_KUBECONFIG`` (the module skips without it)."""
+    return os.environ[_KUBECONFIG_ENV]
 
 
 def _namespace() -> str:
     return os.environ.get("PRIMER_K8S_NAMESPACE", "primer")
-
-
-def _kubeconfig_path() -> str:
-    return os.environ.get(
-        "KUBECONFIG", os.path.expanduser("~/.kube/config"),
-    )
 
 
 def _config():
