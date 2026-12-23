@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import pathlib
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -23,6 +24,7 @@ import pytest
 import pytest_asyncio
 from aiohttp.test_utils import TestServer
 
+from primer_runtime.paths import to_wire
 from primer_runtime.server import build_app, PROTOCOL_VERSION
 
 
@@ -102,7 +104,7 @@ async def test_watch_modify_event(server: ServerFixture) -> None:
                 "req_id": 9,
                 "op": "watch_start",
                 "args": {
-                    "paths": [str(watched_file)],
+                    "paths": [to_wire(watched_file)],
                     "events": ["modify"],
                 },
             }
@@ -120,7 +122,7 @@ async def test_watch_modify_event(server: ServerFixture) -> None:
         change_frame = await _next_event(ws, timeout=5.0)
         assert change_frame["req_id"] == 9
         assert change_frame["event"] == "change"
-        assert change_frame["data"]["path"] == str(watched_file)
+        assert change_frame["data"]["path"] == to_wire(watched_file)
 
 
 @pytest.mark.asyncio
@@ -136,7 +138,7 @@ async def test_watch_cancel_closes_subscription(server: ServerFixture) -> None:
                 "req_id": 9,
                 "op": "watch_start",
                 "args": {
-                    "paths": [str(watched_file)],
+                    "paths": [to_wire(watched_file)],
                     "events": ["modify"],
                 },
             }
@@ -190,7 +192,7 @@ async def test_watch_multiple_paths(server: ServerFixture) -> None:
                 "req_id": 11,
                 "op": "watch_start",
                 "args": {
-                    "paths": [str(file_a), str(file_b)],
+                    "paths": [to_wire(file_a), to_wire(file_b)],
                     "events": ["modify"],
                 },
             }
@@ -206,7 +208,7 @@ async def test_watch_multiple_paths(server: ServerFixture) -> None:
         # Collect change event for file_a
         change_a = await _next_event(ws, timeout=5.0)
         assert change_a["event"] == "change"
-        assert str(file_a) in change_a["data"]["path"]
+        assert to_wire(file_a) in change_a["data"]["path"]
 
         # Modify file_b
         file_b.write_text("b-modified")
@@ -214,7 +216,7 @@ async def test_watch_multiple_paths(server: ServerFixture) -> None:
         # Collect change event for file_b
         change_b = await _next_event(ws, timeout=5.0)
         assert change_b["event"] == "change"
-        assert str(file_b) in change_b["data"]["path"]
+        assert to_wire(file_b) in change_b["data"]["path"]
 
 
 def test_dot_pattern_watches_the_root_not_its_parent(tmp_path):
@@ -255,6 +257,6 @@ def test_watch_dirs_never_escape_the_root(tmp_path):
     for pattern in (".", "*", "**/*.txt", "missing/deep/f.txt"):
         dirs, _ = _resolve_watch_paths([pattern], str(root))
         for d in dirs:
-            assert d == str(root) or d.startswith(str(root) + "/"), (
+            assert d == str(root) or d.startswith(str(root) + os.sep), (
                 pattern, dirs,
             )

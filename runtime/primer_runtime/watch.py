@@ -44,6 +44,7 @@ import watchfiles.main as _wf
 from watchfiles import Change
 
 from primer_runtime.ops import OpError, _resolve_safe
+from primer_runtime.paths import to_native, to_wire
 from primer_runtime.protocol import ErrorCode, Event, serialize
 
 log = logging.getLogger(__name__)
@@ -144,10 +145,8 @@ def _resolve_watch_paths(
         _resolve_safe(anchor or ".", workspace_root)  # raises EACCES if unsafe
 
         # Build full pattern rooted at workspace_root
-        if pathlib.PurePosixPath(pattern).is_absolute():
-            full_pattern = pattern
-        else:
-            full_pattern = str(root / pattern)
+        native = to_native(pattern)
+        full_pattern = native if os.path.isabs(native) else str(root / native)
         resolved_patterns.append(full_pattern)
 
         # Collect watch dirs (resolve any existing matches so far). A match
@@ -309,7 +308,7 @@ async def _run_subscription(
                             req_id=req_id,
                             event="change",
                             data={
-                                "path": changed_path,
+                                "path": to_wire(changed_path),
                                 "mtime": mtime,
                                 "size": size,
                             },
@@ -338,7 +337,8 @@ def _matches_any(path: str, patterns: list[str]) -> bool:
         if not any(c in pattern for c in ("*", "?", "[")):
             # Exact path or prefix match: accept if path == pattern
             # or path is inside the pattern as a dir
-            if path == pattern or path.startswith(pattern.rstrip("/") + "/"):
+            name, exact = os.path.normcase(path), os.path.normcase(pattern)  # Windows: any case, either slash
+            if name == exact or name.startswith(exact.rstrip(os.sep) + os.sep):
                 return True
     return False
 

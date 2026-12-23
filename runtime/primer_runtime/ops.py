@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import errno
 import fnmatch
 import hashlib
@@ -34,6 +35,7 @@ from typing import Any
 import regex
 
 from primer_runtime.locks import WorkspaceLockTable
+from primer_runtime.paths import WINDOWS, check_name, to_native, to_wire
 from primer_runtime.protocol import ErrorCode, Response, serialize
 
 log = logging.getLogger(__name__)
@@ -57,6 +59,39 @@ def _scope_key(resolved: pathlib.Path, workspace_root: str) -> str:
     if _strict_write_locking():
         return str(pathlib.Path(workspace_root).resolve())
     return str(resolved.parent)
+
+
+# How long a replace or a delete waits for another program (an editor, an indexer, a virus scan) to let a file go.
+_IN_USE_WAIT_S: float = 2.0
+
+
+def _held_by_another_program(exc: OSError, path: pathlib.Path) -> bool:
+    """Whether Windows refused because another program has *path* open. Always False elsewhere."""
+    code = getattr(exc, "winerror", None)
+    if code in (32, 33):  # sharing violation, lock violation
+        return True
+    if code != 5:  # access denied: what a replace onto an open file answers, and also a read-only file or a folder
+        return False
+    try:
+        mode = os.stat(path).st_mode
+    except OSError:
+        return False
+    return _stat_mod.S_ISREG(mode) and bool(mode & _stat_mod.S_IWRITE)
+
+
+def _when_free(operation: Callable[[], object], path: pathlib.Path, raw_path: str) -> None:
+    """Run *operation* on *path*, trying again for ``_IN_USE_WAIT_S`` while another program holds the file."""
+    deadline = _time.monotonic() + _IN_USE_WAIT_S
+    while True:
+        try:
+            operation()
+            return
+        except PermissionError as exc:
+            if not _held_by_another_program(exc, path):
+                raise
+            if _time.monotonic() >= deadline:
+                raise OpError(ErrorCode.EACCES, f"Another program has this file open: {raw_path!r}") from exc
+            _time.sleep(0.05)
 
 
 def _atomic_write_bytes(target: pathlib.Path, content: bytes, mode: int | None) -> None:
@@ -89,12 +124,11 @@ def _atomic_write_bytes(target: pathlib.Path, content: bytes, mode: int | None) 
             umask = os.umask(0)
             os.umask(umask)
             os.chmod(tmp_path, 0o666 & ~umask)
-        os.replace(tmp_path, target)
+        _when_free(lambda: os.replace(tmp_path, target), target, target.name)
     except BaseException:
-        try:
-            tmp_path.unlink()
-        except OSError:
-            pass
+        with contextlib.suppress(OSError, OpError):
+            os.chmod(tmp_path, 0o600)  # a read-only file cannot be removed on Windows
+            _when_free(tmp_path.unlink, tmp_path, tmp_name)
         raise
 
 
@@ -212,6 +246,19 @@ def _remove_stale_index_lock(state_dir: str) -> bool:
     return True
 
 
+# Git for Windows turns line ends around as installed, and without core.longpaths it leaves a file with a long path out
+# of a commit with no more than a warning. A state commit keeps the bytes it was given, so on Windows neither the
+# machine's nor the user's git settings are read for it.
+_GIT_OPTIONS: tuple[str, ...] = ("-c", "core.longpaths=true") if WINDOWS else ()
+
+
+def _git_env() -> dict[str, str] | None:
+    """The environment of a git that writes or reads the state repo; None (inherit it) everywhere but on Windows."""
+    if not WINDOWS:
+        return None
+    return {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+
+
 # How long a git that timed out gets to clean up after SIGTERM before SIGKILL.
 _TERMINATE_GRACE_S: float = 2.0
 
@@ -237,9 +284,11 @@ async def _run_git_once(state_dir: str, args: tuple[str, ...], allow_empty_repo:
     timeout = _subprocess_timeout()
     proc = await asyncio.create_subprocess_exec(
         "git",
+        *_GIT_OPTIONS,
         "-C",
         state_dir,
         *args,
+        env=_git_env(),
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
@@ -296,11 +345,8 @@ def _resolve_safe(raw_path: str, workspace_root: str) -> pathlib.Path:
     the workspace root.
     """
     root = pathlib.Path(workspace_root).resolve()
-    # Absolute paths are taken as-is; relative paths are anchored to root.
-    if pathlib.PurePosixPath(raw_path).is_absolute():
-        candidate = pathlib.Path(raw_path).resolve()
-    else:
-        candidate = (root / raw_path).resolve()
+    # An absolute path replaces the root in the join; a relative one is anchored to it.
+    candidate = (root / to_native(raw_path)).resolve()
 
     # Verify the resolved path is inside (or equal to) workspace root.
     try:
@@ -318,15 +364,14 @@ def _resolve_safe(raw_path: str, workspace_root: str) -> pathlib.Path:
 
 def _resolve_entry_safe(raw_path: str, workspace_root: str) -> pathlib.Path:
     """The entry ``raw_path`` names, for an operation on the entry itself (delete): :func:`_resolve_safe`, except that when the final component is a
-    symlink the entry is the LINK (review of workspaces, W15). The directory it lives in is resolved and contained; the link's target is neither
+    symlink or a junction the entry is the LINK (review of workspaces, W15). The directory it lives in is resolved and contained; the link's target is neither
     followed nor judged, so a link to a file outside the workspace is removed as a link and the outside file is untouched."""
     root = pathlib.Path(workspace_root).resolve()
-    lexical_raw = pathlib.PurePosixPath(raw_path) if pathlib.PurePosixPath(raw_path).is_absolute() else None
-    lexical = pathlib.Path(os.path.normpath(raw_path if lexical_raw is not None else root / raw_path))
+    lexical = pathlib.Path(os.path.normpath(root / to_native(raw_path)))
     if lexical.name in ("", ".", "..") or lexical == root:
         return _resolve_safe(raw_path, workspace_root)
     entry = lexical.parent.resolve() / lexical.name
-    if not entry.is_symlink():
+    if not (entry.is_symlink() or os.path.isjunction(entry)):  # a junction is a link to a folder on Windows
         return _resolve_safe(raw_path, workspace_root)
     try:
         entry.parent.relative_to(root)
@@ -365,6 +410,28 @@ def _stat_to_dict(st: os.stat_result, full_path: str, name: str) -> dict:
 # ---------------------------------------------------------------------------
 # Op handlers
 # ---------------------------------------------------------------------------
+
+
+# Windows has no O_NOFOLLOW and no O_NONBLOCK. It does translate line ends on a raw descriptor unless told not to.
+_O_NOFOLLOW: int = getattr(os, "O_NOFOLLOW", 0)
+_O_NONBLOCK: int = getattr(os, "O_NONBLOCK", 0)
+_O_CLOEXEC: int = getattr(os, "O_CLOEXEC", 0)
+_O_BINARY: int = getattr(os, "O_BINARY", 0)
+
+
+def _open_for_read(path: pathlib.Path, flags: int = 0) -> int:
+    """Open a resolved *path* for reading, without following a link swapped in after it was checked (``ELOOP``)."""
+    fd = os.open(path, os.O_RDONLY | _O_NOFOLLOW | _O_CLOEXEC | _O_BINARY | flags)
+    if not _O_NOFOLLOW:
+        # The open followed whatever is there now, so the file that was opened must be the one the path itself names.
+        try:
+            unswapped = os.path.samestat(os.fstat(fd), os.lstat(path))
+        except OSError:
+            unswapped = False
+        if not unswapped:
+            os.close(fd)
+            raise OSError(errno.ELOOP, "a link was swapped in", str(path))
+    return fd
 
 
 def _refuse_unless_regular(mode: int, raw_path: str) -> None:
@@ -415,7 +482,7 @@ async def read_file(
         try:
             # O_NOFOLLOW: the path is already resolved, so a symbolic link here was swapped in after the containment check, and
             # following it could leave the workspace root (the review of #869, F7).
-            fd = os.open(resolved, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0))
+            fd = _open_for_read(resolved, _O_NONBLOCK)
         except OSError as exc:
             if exc.errno == errno.ELOOP:
                 raise OpError(ErrorCode.EACCES, f"A symbolic link was swapped in and is not followed: {raw_path!r}")
@@ -449,6 +516,7 @@ async def write_file(args: dict, workspace_root: str, locks: WorkspaceLockTable)
     raw_path: str = args.get("path", "")
     content_b64: str = args.get("content_b64", "")
     mode: int | None = args.get("mode")
+    check_name(raw_path)
     resolved = _resolve_safe(raw_path, workspace_root)
     try:
         content = base64.b64decode(content_b64)
@@ -476,6 +544,7 @@ async def append_line(args: dict, workspace_root: str, locks: WorkspaceLockTable
     raw_path: str = args.get("path", "")
     line_b64: str = args.get("line_b64", "")
 
+    check_name(raw_path)
     resolved = _resolve_safe(raw_path, workspace_root)
 
     try:
@@ -494,7 +563,7 @@ async def append_line(args: dict, workspace_root: str, locks: WorkspaceLockTable
             raise _os_err_to_op_error(exc, raw_path)
         try:
             # O_APPEND ensures atomic single-write at POSIX level on local FS.
-            fd = os.open(str(resolved), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o666)
+            fd = os.open(str(resolved), os.O_WRONLY | os.O_CREAT | os.O_APPEND | _O_BINARY, 0o666)
             try:
                 os.write(fd, line)
                 byte_offset = os.lseek(fd, 0, os.SEEK_CUR)
@@ -536,7 +605,7 @@ async def list_dir(
                 st = entry.stat(follow_symlinks=False)
             except OSError:
                 continue  # skip entries we cannot stat
-            result.append(_stat_to_dict(st, entry.path, entry.name))
+            result.append(_stat_to_dict(st, to_wire(entry.path), entry.name))
         return result
 
     entries = await asyncio.to_thread(_list)
@@ -558,7 +627,7 @@ async def stat(
         except OSError as exc:
             raise _os_err_to_op_error(exc, raw_path)
         name = resolved.name
-        return _stat_to_dict(st, str(resolved), name)
+        return _stat_to_dict(st, to_wire(resolved), name)
 
     file_stat = await asyncio.to_thread(_stat)
     return {"stat": file_stat}
@@ -576,12 +645,12 @@ async def delete(args: dict, workspace_root: str, locks: WorkspaceLockTable) -> 
             raise _os_err_to_op_error(exc, raw_path)
         if _stat_mod.S_ISDIR(st.st_mode):
             try:
-                os.rmdir(resolved)
+                _when_free(lambda: os.rmdir(resolved), resolved, raw_path)
             except OSError as exc:
                 raise _os_err_to_op_error(exc, raw_path)
         else:
             try:
-                os.unlink(resolved)
+                _when_free(lambda: os.unlink(resolved), resolved, raw_path)
             except OSError as exc:
                 raise _os_err_to_op_error(exc, raw_path)
 
@@ -710,7 +779,7 @@ def _walk_tree(
                 if any(ws_rel == s or ws_rel.startswith(s + "/") for s in skip):
                     continue
             try:
-                is_dir = entry.is_dir(follow_symlinks=False)
+                is_dir = entry.is_dir(follow_symlinks=False) and not entry.is_junction()
             except OSError:
                 continue
             if is_dir:
@@ -978,10 +1047,7 @@ async def search(
                 continue
             path = resolved if rel == "" else resolved / rel
             try:
-                fd = os.open(
-                    path,
-                    os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0),
-                )
+                fd = _open_for_read(path, _O_NONBLOCK)
             except OSError:
                 continue  # a symlink swapped in, or a file gone: skip as the per-file read did
             try:
@@ -1098,6 +1164,7 @@ async def write_file_cas(args: dict, workspace_root: str, locks: WorkspaceLockTa
     expected_sha256 = args.get("expected_sha256", "")
     content_b64: str = args.get("content_b64", "")
     mode: int | None = args.get("mode")
+    check_name(raw_path)
     resolved = _resolve_safe(raw_path, workspace_root)
     if (
         not isinstance(expected_sha256, str)
@@ -1113,9 +1180,7 @@ async def write_file_cas(args: dict, workspace_root: str, locks: WorkspaceLockTa
 
     def _cas() -> bool:
         try:
-            fd = os.open(
-                resolved, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
-            )
+            fd = _open_for_read(resolved)
         except OSError as exc:
             if exc.errno == errno.ELOOP:
                 raise OpError(ErrorCode.EACCES, f"A symbolic link was swapped in and is not followed: {raw_path!r}")
@@ -1168,7 +1233,8 @@ async def _ensure_state_repo(state_dir: str) -> None:
     timeout = _subprocess_timeout()
     os.makedirs(state_dir, exist_ok=True)
     proc = await asyncio.create_subprocess_exec(
-        "git", "-C", state_dir, "init", "--initial-branch=main",
+        "git", *_GIT_OPTIONS, "-C", state_dir, "init", "--initial-branch=main",
+        env=_git_env(),
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
@@ -1192,7 +1258,8 @@ async def _ensure_state_repo(state_dir: str) -> None:
         ["config", "user.name", "primer"],
     ):
         proc2 = await asyncio.create_subprocess_exec(
-            "git", "-C", state_dir, *cfg_args,
+            "git", *_GIT_OPTIONS, "-C", state_dir, *cfg_args,
+            env=_git_env(),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
@@ -1225,6 +1292,8 @@ async def state_commit(
     allow_empty: bool = bool(args.get("allow_empty", False))
 
     state_dir = os.path.join(workspace_root, ".state")
+    for rel_path in files:
+        check_name(rel_path)
 
     def _write_files() -> list[str]:
         """Write files to disk and collect paths to stage."""

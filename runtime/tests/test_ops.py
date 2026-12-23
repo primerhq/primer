@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import os
 import pathlib
+import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -17,6 +18,7 @@ import pytest
 import pytest_asyncio
 from aiohttp.test_utils import TestServer
 
+from primer_runtime.paths import to_wire
 from primer_runtime.exec import run_exec
 from primer_runtime.locks import WorkspaceLockTable
 from primer_runtime.ops import (
@@ -37,6 +39,9 @@ from primer_runtime.server import build_app, PROTOCOL_VERSION
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+unix_permissions = pytest.mark.skipif(sys.platform == "win32", reason="Windows keeps no Unix permission bits")
 
 
 def b64(data: bytes | str) -> str:
@@ -99,7 +104,7 @@ async def test_read_file_returns_content(tmp_path):
     f = tmp_path / "hello.txt"
     f.write_bytes(b"hello world")
 
-    result = await read_file({"path": str(f)}, str(tmp_path))
+    result = await read_file({"path": to_wire(f)}, str(tmp_path))
     assert from_b64(result["content_b64"]) == b"hello world"
 
 
@@ -117,7 +122,7 @@ async def test_read_file_relative_path(tmp_path):
 async def test_read_file_enoent(tmp_path):
     """read_file raises ENOENT for a missing file."""
     with pytest.raises(OpError) as exc_info:
-        await read_file({"path": str(tmp_path / "missing.txt")}, str(tmp_path))
+        await read_file({"path": to_wire(tmp_path / "missing.txt")}, str(tmp_path))
     assert exc_info.value.code == ErrorCode.ENOENT
 
 
@@ -127,7 +132,7 @@ async def test_read_file_eisdir(tmp_path):
     d = tmp_path / "adir"
     d.mkdir()
     with pytest.raises(OpError) as exc_info:
-        await read_file({"path": str(d)}, str(tmp_path))
+        await read_file({"path": to_wire(d)}, str(tmp_path))
     assert exc_info.value.code == ErrorCode.EISDIR
 
 
@@ -143,7 +148,7 @@ async def test_read_file_path_escape(tmp_path):
 async def test_write_file_creates_file(tmp_path):
     """write_file creates the file with the given content."""
     target = tmp_path / "output.txt"
-    result = await write_file({"path": str(target), "content_b64": b64(b"written!")}, str(tmp_path), WorkspaceLockTable())
+    result = await write_file({"path": to_wire(target), "content_b64": b64(b"written!")}, str(tmp_path), WorkspaceLockTable())
     assert result["ok"] is True
     assert target.read_bytes() == b"written!"
 
@@ -152,17 +157,18 @@ async def test_write_file_creates_file(tmp_path):
 async def test_write_file_creates_parent_dirs(tmp_path):
     """write_file creates missing parent directories."""
     target = tmp_path / "deep" / "nested" / "file.txt"
-    result = await write_file({"path": str(target), "content_b64": b64(b"data")}, str(tmp_path), WorkspaceLockTable())
+    result = await write_file({"path": to_wire(target), "content_b64": b64(b"data")}, str(tmp_path), WorkspaceLockTable())
     assert result["ok"] is True
     assert target.read_bytes() == b"data"
 
 
+@unix_permissions
 @pytest.mark.asyncio
 async def test_write_file_sets_mode(tmp_path):
     """write_file respects the optional mode argument."""
     target = tmp_path / "exec.sh"
     result = await write_file(
-        {"path": str(target), "content_b64": b64(b"#!/bin/sh"), "mode": 0o755},
+        {"path": to_wire(target), "content_b64": b64(b"#!/bin/sh"), "mode": 0o755},
         str(tmp_path), WorkspaceLockTable(),
     )
     assert result["ok"] is True
@@ -247,6 +253,7 @@ def test_default_scope_keys_differ_per_directory(monkeypatch):
     assert (a, b) == (str(pathlib.Path("/workspace/a")), str(pathlib.Path("/workspace/b")))
 
 
+@unix_permissions
 @pytest.mark.asyncio
 async def test_write_file_preserves_mode(tmp_path):
     locks = WorkspaceLockTable()
@@ -261,7 +268,7 @@ async def test_write_file_preserves_mode(tmp_path):
 async def test_append_line_creates_and_appends(tmp_path):
     """append_line creates the file and appends a newline-terminated line."""
     target = tmp_path / "log.txt"
-    result = await append_line({"path": str(target), "line_b64": b64(b"first")}, str(tmp_path), WorkspaceLockTable())
+    result = await append_line({"path": to_wire(target), "line_b64": b64(b"first")}, str(tmp_path), WorkspaceLockTable())
     assert result["ok"] is True
     assert result["byte_offset"] > 0
     assert target.read_bytes() == b"first\n"
@@ -272,8 +279,8 @@ async def test_append_line_multiple_appends(tmp_path):
     """Multiple append_line calls accumulate lines."""
     target = tmp_path / "log.txt"
     locks = WorkspaceLockTable()
-    await append_line({"path": str(target), "line_b64": b64(b"line1")}, str(tmp_path), locks)
-    await append_line({"path": str(target), "line_b64": b64(b"line2")}, str(tmp_path), locks)
+    await append_line({"path": to_wire(target), "line_b64": b64(b"line1")}, str(tmp_path), locks)
+    await append_line({"path": to_wire(target), "line_b64": b64(b"line2")}, str(tmp_path), locks)
     assert target.read_bytes() == b"line1\nline2\n"
 
 
@@ -282,8 +289,8 @@ async def test_append_line_byte_offset_advances(tmp_path):
     """byte_offset increases with each append."""
     target = tmp_path / "log.txt"
     locks = WorkspaceLockTable()
-    r1 = await append_line({"path": str(target), "line_b64": b64(b"aaa")}, str(tmp_path), locks)
-    r2 = await append_line({"path": str(target), "line_b64": b64(b"bbb")}, str(tmp_path), locks)
+    r1 = await append_line({"path": to_wire(target), "line_b64": b64(b"aaa")}, str(tmp_path), locks)
+    r2 = await append_line({"path": to_wire(target), "line_b64": b64(b"bbb")}, str(tmp_path), locks)
     assert r2["byte_offset"] > r1["byte_offset"]
 
 
@@ -302,7 +309,7 @@ async def test_list_dir_returns_entries(tmp_path):
     (tmp_path / "b.txt").write_bytes(b"bb")
     (tmp_path / "subdir").mkdir()
 
-    result = await list_dir({"path": str(tmp_path)}, str(tmp_path))
+    result = await list_dir({"path": to_wire(tmp_path)}, str(tmp_path))
     names = {e["name"] for e in result["entries"]}
     assert names == {"a.txt", "b.txt", "subdir"}
 
@@ -312,7 +319,7 @@ async def test_list_dir_entry_fields(tmp_path):
     """list_dir entries include required FileStat fields."""
     (tmp_path / "x.txt").write_bytes(b"hello")
 
-    result = await list_dir({"path": str(tmp_path)}, str(tmp_path))
+    result = await list_dir({"path": to_wire(tmp_path)}, str(tmp_path))
     entry = next(e for e in result["entries"] if e["name"] == "x.txt")
     assert "name" in entry
     assert "path" in entry
@@ -328,7 +335,7 @@ async def test_list_dir_entry_fields(tmp_path):
 async def test_list_dir_enoent(tmp_path):
     """list_dir raises ENOENT for a missing directory."""
     with pytest.raises(OpError) as exc_info:
-        await list_dir({"path": str(tmp_path / "missing")}, str(tmp_path))
+        await list_dir({"path": to_wire(tmp_path / "missing")}, str(tmp_path))
     assert exc_info.value.code == ErrorCode.ENOENT
 
 
@@ -338,7 +345,7 @@ async def test_list_dir_enotdir(tmp_path):
     f = tmp_path / "file.txt"
     f.write_bytes(b"data")
     with pytest.raises(OpError) as exc_info:
-        await list_dir({"path": str(f)}, str(tmp_path))
+        await list_dir({"path": to_wire(f)}, str(tmp_path))
     assert exc_info.value.code == ErrorCode.ENOTDIR
 
 
@@ -348,7 +355,7 @@ async def test_stat_existing_file(tmp_path):
     f = tmp_path / "f.txt"
     f.write_bytes(b"12345")
 
-    result = await stat({"path": str(f)}, str(tmp_path))
+    result = await stat({"path": to_wire(f)}, str(tmp_path))
     s = result["stat"]
     assert s is not None
     assert s["name"] == "f.txt"
@@ -362,7 +369,7 @@ async def test_stat_existing_dir(tmp_path):
     d = tmp_path / "mydir"
     d.mkdir()
 
-    result = await stat({"path": str(d)}, str(tmp_path))
+    result = await stat({"path": to_wire(d)}, str(tmp_path))
     s = result["stat"]
     assert s is not None
     assert s["is_dir"] is True
@@ -371,7 +378,7 @@ async def test_stat_existing_dir(tmp_path):
 @pytest.mark.asyncio
 async def test_stat_nonexistent_returns_null(tmp_path):
     """stat returns null (None) when path doesn't exist."""
-    result = await stat({"path": str(tmp_path / "ghost.txt")}, str(tmp_path))
+    result = await stat({"path": to_wire(tmp_path / "ghost.txt")}, str(tmp_path))
     assert result["stat"] is None
 
 
@@ -381,7 +388,7 @@ async def test_delete_file(tmp_path):
     f = tmp_path / "todelete.txt"
     f.write_bytes(b"bye")
 
-    result = await delete({"path": str(f)}, str(tmp_path), WorkspaceLockTable())
+    result = await delete({"path": to_wire(f)}, str(tmp_path), WorkspaceLockTable())
     assert result["ok"] is True
     assert not f.exists()
 
@@ -392,7 +399,7 @@ async def test_delete_empty_dir(tmp_path):
     d = tmp_path / "emptydir"
     d.mkdir()
 
-    result = await delete({"path": str(d)}, str(tmp_path), WorkspaceLockTable())
+    result = await delete({"path": to_wire(d)}, str(tmp_path), WorkspaceLockTable())
     assert result["ok"] is True
     assert not d.exists()
 
@@ -401,7 +408,7 @@ async def test_delete_empty_dir(tmp_path):
 async def test_delete_enoent(tmp_path):
     """delete raises ENOENT when path doesn't exist."""
     with pytest.raises(OpError) as exc_info:
-        await delete({"path": str(tmp_path / "ghost.txt")}, str(tmp_path), WorkspaceLockTable())
+        await delete({"path": to_wire(tmp_path / "ghost.txt")}, str(tmp_path), WorkspaceLockTable())
     assert exc_info.value.code == ErrorCode.ENOENT
 
 
@@ -413,7 +420,7 @@ async def test_delete_nonempty_dir_raises(tmp_path):
     (d / "child.txt").write_bytes(b"x")
 
     with pytest.raises(OpError):
-        await delete({"path": str(d)}, str(tmp_path), WorkspaceLockTable())
+        await delete({"path": to_wire(d)}, str(tmp_path), WorkspaceLockTable())
 
 
 # ---------------------------------------------------------------------------
@@ -428,7 +435,7 @@ async def test_server_read_file_via_ws(server: ServerFixture, tmp_path):
     f.write_bytes(b"ws content")
 
     async with server.client() as ws:
-        await ws.send_json({"req_id": 1, "op": "read_file", "args": {"path": str(f)}})
+        await ws.send_json({"req_id": 1, "op": "read_file", "args": {"path": to_wire(f)}})
         resp = await ws.receive_json()
 
     assert resp["ok"] is True
@@ -455,12 +462,12 @@ async def test_server_write_and_read_roundtrip_via_ws(server: ServerFixture):
 
     async with server.client() as ws:
         await ws.send_json(
-            {"req_id": 3, "op": "write_file", "args": {"path": str(target), "content_b64": b64(b"round trip!")}}
+            {"req_id": 3, "op": "write_file", "args": {"path": to_wire(target), "content_b64": b64(b"round trip!")}}
         )
         wr = await ws.receive_json()
         assert wr["ok"] is True
 
-        await ws.send_json({"req_id": 4, "op": "read_file", "args": {"path": str(target)}})
+        await ws.send_json({"req_id": 4, "op": "read_file", "args": {"path": to_wire(target)}})
         rr = await ws.receive_json()
         assert rr["ok"] is True
         assert from_b64(rr["result"]["content_b64"]) == b"round trip!"
@@ -473,7 +480,7 @@ async def test_server_stat_via_ws(server: ServerFixture):
     f.write_bytes(b"abc")
 
     async with server.client() as ws:
-        await ws.send_json({"req_id": 5, "op": "stat", "args": {"path": str(f)}})
+        await ws.send_json({"req_id": 5, "op": "stat", "args": {"path": to_wire(f)}})
         resp = await ws.receive_json()
 
     assert resp["ok"] is True
@@ -488,7 +495,7 @@ async def test_server_list_dir_via_ws(server: ServerFixture):
     (root / "f2.txt").write_bytes(b"2")
 
     async with server.client() as ws:
-        await ws.send_json({"req_id": 6, "op": "list_dir", "args": {"path": str(root)}})
+        await ws.send_json({"req_id": 6, "op": "list_dir", "args": {"path": to_wire(root)}})
         resp = await ws.receive_json()
 
     assert resp["ok"] is True
@@ -503,7 +510,7 @@ async def test_server_append_line_via_ws(server: ServerFixture):
 
     async with server.client() as ws:
         await ws.send_json(
-            {"req_id": 7, "op": "append_line", "args": {"path": str(target), "line_b64": b64(b"ws line")}}
+            {"req_id": 7, "op": "append_line", "args": {"path": to_wire(target), "line_b64": b64(b"ws line")}}
         )
         resp = await ws.receive_json()
 
@@ -519,7 +526,7 @@ async def test_server_delete_via_ws(server: ServerFixture):
     f.write_bytes(b"gone")
 
     async with server.client() as ws:
-        await ws.send_json({"req_id": 8, "op": "delete", "args": {"path": str(f)}})
+        await ws.send_json({"req_id": 8, "op": "delete", "args": {"path": to_wire(f)}})
         resp = await ws.receive_json()
 
     assert resp["ok"] is True
@@ -651,7 +658,7 @@ async def test_exec_workdir_respected(tmp_path):
 
     events, code, _ = await _collect_exec(
         13,
-        {"cmd": ["ls"], "timeout_s": 10, "workdir": str(subdir)},
+        {"cmd": ["ls"], "timeout_s": 10, "workdir": to_wire(subdir)},
         str(tmp_path),
     )
     assert code == 0
@@ -775,7 +782,7 @@ async def test_read_file_from_an_offset_returns_the_rest_of_the_file(tmp_path):
     f = tmp_path / "log.jsonl"
     f.write_bytes(b"0123456789")
     for offset, want in ((0, b"0123456789"), (4, b"456789"), (10, b""), (99, b"")):
-        result = await read_file({"path": str(f), "offset": offset}, str(tmp_path))
+        result = await read_file({"path": to_wire(f), "offset": offset}, str(tmp_path))
         assert from_b64(result["content_b64"]) == want, offset
 
 
@@ -783,7 +790,7 @@ async def test_read_file_from_an_offset_returns_the_rest_of_the_file(tmp_path):
 async def test_read_file_without_an_offset_is_unchanged(tmp_path):
     f = tmp_path / "log.jsonl"
     f.write_bytes(b"abc")
-    assert from_b64((await read_file({"path": str(f)}, str(tmp_path)))["content_b64"]) == b"abc"
+    assert from_b64((await read_file({"path": to_wire(f)}, str(tmp_path)))["content_b64"]) == b"abc"
 
 
 @pytest.mark.asyncio
@@ -791,7 +798,7 @@ async def test_read_file_without_an_offset_is_unchanged(tmp_path):
 async def test_read_file_refuses_an_offset_that_is_not_a_non_negative_integer(tmp_path, bad):
     f = tmp_path / "log.jsonl"
     f.write_bytes(b"abc")
-    args = {"path": str(f), "offset": bad}
+    args = {"path": to_wire(f), "offset": bad}
     if bad is None:
         assert from_b64((await read_file(args, str(tmp_path)))["content_b64"]) == b"abc"  # an explicit null means "from the start"
         return
