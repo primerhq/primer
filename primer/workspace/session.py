@@ -106,7 +106,11 @@ or grep to inspect them; do NOT try to dump them with cat.
 
 If you have a todo list, store it at
 `.state/sessions/{session_id}/todos.json`. Keep it updated as you
-work; history is preserved automatically.
+work; history is preserved automatically. That file is for your own
+steps. The list the user shares with every session here is `todos.md`
+at the workspace root: when the user asks to add, show or finish a
+todo, use that file. The wiki page `runbooks/maintain-todos` has the
+steps.
 
 The user can append further instructions to your session at any time.
 These appear as new user-role messages between your turns -- treat
