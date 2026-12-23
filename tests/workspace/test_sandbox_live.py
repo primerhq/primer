@@ -307,6 +307,22 @@ async def test_macos_ps_cannot_list_processes(live) -> None:
     assert result.metadata["exit_code"] != 0, result.output
 
 
+@pytest.mark.asyncio
+async def test_a_command_stops_what_it_started_and_nothing_else(live) -> None:
+    env, _ = live
+    own = await _exec(env, 'sleep 60 & kill $! && wait $!; echo "status:$?"')
+    assert "status:143" in own.output, own.output
+
+    outside = subprocess.Popen(["sleep", "60"])
+    try:
+        other = await _exec(env, f"kill {outside.pid}")
+        assert other.metadata["exit_code"] != 0, other.output
+        assert outside.poll() is None
+    finally:
+        outside.kill()
+        outside.wait()
+
+
 # ---- the environment-read gap (spec 2026-12-22-macos-sandbox-environment-read) -----
 
 

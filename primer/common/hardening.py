@@ -26,6 +26,9 @@ MACOS_PROCESS_INFO_RULES = (
     '(deny sysctl-read (sysctl-name-prefix "kern.procargs"))',
 )
 
+# macOS only. A sandboxed process may stop what it started, and nothing outside its own sandbox.
+MACOS_OWN_SIGNALS_RULE = "(allow signal (target same-sandbox))"
+
 
 def make_non_dumpable() -> bool:
     """Mark this process non-dumpable (``prctl(PR_SET_DUMPABLE, 0)``): its ``/proc/<pid>`` entries become root-owned, so a same-uid child
