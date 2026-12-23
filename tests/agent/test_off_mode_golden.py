@@ -94,7 +94,9 @@ FIXTURE = Path(__file__).parent / "fixtures" / "off_mode_golden.json"
 # Moved with the summary-leak scrub: the runtime's boundary gained a subject ("it must never be
 # quoted"), the summary calls' system message in turns 1, 2, 3, 4 and 6 moved with it, and call 0
 # is turn 1's summariser call, so both moved (see the fixture's recaptures).
-TURN_1_SHA256 = "c3e0241b74ee1b3b42304213eef118a6eb90b3189e8dd65821cd8652ac43b232"
+# Moved with the shared todo list sentence in the session prompt (239 characters longer): turn 1's unit moved with its calls
+# (call 0 did not, the summariser call does not carry that prompt; see the fixture's recaptures).
+TURN_1_SHA256 = "23691a81f8672453f39be11d45ec3d5a9d759bebb86f16c7a90e220aa66a5e10"
 CALL_0_SHA256 = "7fd7b8fea6718e37295d572d4751d6bb75f0d653cae1ef4966d538d80f454792"
 
 
