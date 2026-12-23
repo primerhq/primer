@@ -16,6 +16,7 @@ import hmac
 import logging
 import os
 import pathlib
+import re
 import tempfile
 
 from aiohttp import web
@@ -29,8 +30,11 @@ from primer_runtime.events_sub import (
     start_events_subscribe,
 )
 from primer_runtime.protocol import PROTOCOL_VERSION, ErrorCode, OpName, Response, serialize
-from primer_runtime.pty_op import PtyRegistry, start_pty
+from primer_runtime.paths import WINDOWS, to_native
 from primer_runtime.watch import WatchRegistry, cancel_watch, start_watch
+
+if not WINDOWS:  # fcntl, pty and termios do not exist there: no terminal, and the PTY ops are not implemented
+    from primer_runtime.pty_op import PtyRegistry, start_pty
 
 log = logging.getLogger(__name__)
 
@@ -168,7 +172,7 @@ async def _ws_handler(request: web.Request) -> web.WebSocketResponse:
     # Per-connection watch registry — tracks active subscription tasks.
     watch_registry = WatchRegistry()
     # Per-connection PTY registry — tracks live interactive terminal sessions.
-    pty_registry = PtyRegistry()
+    pty_registry = None if WINDOWS else PtyRegistry()
     # Per-connection exec registry — tracks in-flight streaming exec tasks so
     # a long exec never blocks the message loop below.
     exec_registry = ExecRegistry()
@@ -250,7 +254,7 @@ async def _ws_handler(request: web.Request) -> web.WebSocketResponse:
                 # PTY_OPEN is a long-lived streaming op (emits pty_open/data/exit
                 # keyed by its req_id); the others are single-shot control
                 # requests carrying target_req_id (mirrors WATCH_START/CANCEL).
-                if op_name == OpName.PTY_OPEN:
+                if op_name == OpName.PTY_OPEN and pty_registry is not None:
                     start_pty(
                         req_id=frame_req_id,
                         args=args,
@@ -260,7 +264,7 @@ async def _ws_handler(request: web.Request) -> web.WebSocketResponse:
                     )
                     continue
 
-                if op_name in (OpName.PTY_STDIN, OpName.PTY_RESIZE, OpName.PTY_CLOSE):
+                if op_name in (OpName.PTY_STDIN, OpName.PTY_RESIZE, OpName.PTY_CLOSE) and pty_registry is not None:
                     # Fully wrapped: these args come from client frames, and ANY
                     # exception escaping here (e.g. int("abc") → ValueError;
                     # struct.error pre-clamp) would break out of the message
@@ -384,7 +388,8 @@ async def _ws_handler(request: web.Request) -> web.WebSocketResponse:
         # Cancel any lingering watch subscriptions / PTY sessions / exec streams /
         # mutating-op tasks on disconnect.
         watch_registry.cancel_all()
-        pty_registry.cancel_all()
+        if pty_registry is not None:
+            pty_registry.cancel_all()
         exec_registry.cancel_all()
         op_registry.cancel_all()
         for handle in events_handles:
@@ -413,6 +418,8 @@ def build_app(*, token: str | None = None, workspace_root: str | None = None) ->
         raise RuntimeError("PRIMER_RUNTIME_TOKEN must be set (or pass token= to build_app)")
 
     resolved_root = workspace_root or os.environ.get("WORKSPACE_ROOT", "/workspace")
+    if re.match(r"/[A-Za-z](/|$)", resolved_root):
+        resolved_root = to_native(resolved_root)  # the form every other path has on the wire
 
     app = web.Application()
     app[_KEY_TOKEN] = resolved_token

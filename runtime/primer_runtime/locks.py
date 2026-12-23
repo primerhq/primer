@@ -6,12 +6,14 @@ All locks are ``asyncio.Lock`` so acquisition parks the coroutine and
 never blocks the single runtime event loop.
 
 Self-contained: this module must not import ``primer.*`` (the runtime
-package is a standalone image). The local backend keeps an identical
-copy at ``primer/workspace/_locks.py``.
+package is a standalone image). The local backend keeps the same table
+at ``primer/workspace/_locks.py``. This one also folds the case of a key
+where the file system does (Windows), so two spellings are one file.
 """
 from __future__ import annotations
 
 import asyncio
+import os
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 
@@ -40,6 +42,7 @@ class WorkspaceLockTable:
         self._table_lock = asyncio.Lock()
 
     async def _get(self, mapping: dict[str, asyncio.Lock], key: str) -> asyncio.Lock:
+        key = os.path.normcase(key)  # unchanged everywhere but on Windows, where A.txt and a.txt are one file
         async with self._table_lock:
             lock = mapping.get(key)
             if lock is None:
@@ -73,7 +76,7 @@ class WorkspaceLockTable:
     @asynccontextmanager
     async def hold_paths(self, paths: list[str]) -> AsyncIterator[None]:
         """Tier-B exec with declared writes: sorted path locks (deadlock-free)."""
-        ordered = sorted(set(paths))
+        ordered = sorted({os.path.normcase(p) for p in paths})  # one lock must not be taken twice
         locks = [await self._get(self._path_locks, p) for p in ordered]
         async with AsyncExitStack() as stack:
             for lock in locks:
@@ -91,8 +94,8 @@ class WorkspaceLockTable:
         can never deadlock against a single-target ``hold_write`` or a
         Tier-B ``hold_scope``/``hold_paths``.
         """
-        scope_keys = sorted(set(scopes))
-        path_keys = sorted(set(paths))
+        scope_keys = sorted({os.path.normcase(s) for s in scopes})
+        path_keys = sorted({os.path.normcase(p) for p in paths})
         scope_locks = [await self._get(self._scope_locks, s) for s in scope_keys]
         path_locks = [await self._get(self._path_locks, p) for p in path_keys]
         async with AsyncExitStack() as stack:
