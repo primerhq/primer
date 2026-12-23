@@ -833,6 +833,37 @@ class DockerRuntimeAdapter(ContainerRuntimeAdapter):
             return not _is_not_found(exc)
         return True
 
+    async def volume_exists(self, volume_name: str) -> bool:
+        """Public: whether the named volume exists on the engine. A daemon that cannot answer says so by
+        raising (the runner turns that into "unavailable"); it never counts as "exists"."""
+        assert self._docker is not None
+        try:
+            await self._docker.volumes.get(volume_name)
+        except Exception as exc:  # noqa: BLE001
+            if _is_not_found(exc):
+                return False
+            raise
+        return True
+
+    async def container_exists(self, name: str) -> bool:
+        """Public: whether a container with this name exists on the engine. A daemon that cannot answer raises."""
+        assert self._docker is not None
+        try:
+            await self._docker.containers.get(name)
+        except Exception as exc:  # noqa: BLE001
+            if _is_not_found(exc):
+                return False
+            raise
+        return True
+
+    async def engine_version(self) -> str:
+        """Public: the engine's version string, for a runner's own report (``kinds()``). The small ``version``
+        endpoint, not the large ``info`` call."""
+        assert self._docker is not None
+        data = await self._docker.version()
+        version = data.get("Version")
+        return str(version) if version else "unknown"
+
     async def _roll_back_create_sandbox(
         self,
         *,

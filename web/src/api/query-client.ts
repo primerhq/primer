@@ -1,8 +1,9 @@
 import { QueryClient } from "@tanstack/react-query";
-import { ApiError } from "@/api/client";
+import { ApiError, MACHINE_OFFLINE } from "@/api/client";
 
 // SSE keeps data fresh, so nothing refetches on window focus; a 4xx is a
-// refusal, not a transient failure, so it does not retry.
+// refusal, not a transient failure, so it does not retry. Neither does an
+// offline machine: asking again at once cannot bring it back.
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -12,8 +13,8 @@ export const queryClient = new QueryClient({
       retry: (failureCount, error) => {
         if (
           error instanceof ApiError &&
-          error.status >= 400 &&
-          error.status < 500
+          ((error.status >= 400 && error.status < 500) ||
+            error.type === MACHINE_OFFLINE)
         ) {
           return false;
         }

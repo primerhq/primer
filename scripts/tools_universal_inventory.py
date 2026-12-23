@@ -44,14 +44,18 @@ HTTP_METHODS = frozenset({"delete", "get", "head", "options", "patch", "post", "
 # setting with an admin-only read and write (egress allowlist setting,
 # Task 1), plus PATCH /v1/workspaces/{workspace_id} becoming curated onto
 # the new workspaces__update_workspace tool (workspaces-as-pets design,
-# Task 1): one fewer generated, one more curated.
-EXPECTED_OPERATION_COUNT = 396
-EXPECTED_PATH_COUNT = 269
-EXPECTED_TOOL_COUNT = 477
+# Task 1): one fewer generated, one more curated. Plus the three remote-machine admin routes
+# (POST .../join_token a console-only skip, GET .../machine curated onto the new
+# workspaces__get_remote_machine tool, DELETE .../machine a console-only skip; remote
+# workspace provider, task 9): three more operations, two more paths, one more tool. Plus
+# DELETE .../machine/leftovers/{workspace_id}, a console-only skip: one more operation and path.
+EXPECTED_OPERATION_COUNT = 400
+EXPECTED_PATH_COUNT = 272
+EXPECTED_TOOL_COUNT = 478
 #: The reviewed state split of the 394 operations, and the curated operations whose two tools are aggregated under one
 #: review (the "pairs" of the curated annotation). Pinned here, the single place the tests read them from;
 #: validate_manifest checks the manifest against them.
-EXPECTED_STATE_COUNTS = {"generated": 239, "curated": 138, "skip": 19}
+EXPECTED_STATE_COUNTS = {"generated": 239, "curated": 139, "skip": 22}
 EXPECTED_CURATION_PAIR_COUNT = 9
 REVIEWED_SURFACE_REVISION = "agent-memory-removed-v1"
 MANIFEST_SCHEMA_VERSION = 1
@@ -86,6 +90,12 @@ CONSOLE_ONLY_PATHS = frozenset(
         # The Secrets page's per-secret "rows that reference it" list (secret references,
         # Task 5): a browser read with no agent surface, so it is skipped.
         ("GET", "/v1/secrets/{secret_id}/references"),
+        # The remote-machine admin routes (remote workspace provider, Task 9): a join
+        # token must never enter a conversation, and the machine disconnect is a console
+        # action, so both are skipped.
+        ("POST", "/v1/workspace_providers/{provider_id}/join_token"),
+        ("DELETE", "/v1/workspace_providers/{provider_id}/machine"),
+        ("DELETE", "/v1/workspace_providers/{provider_id}/machine/leftovers/{workspace_id}"),
     }
 )
 

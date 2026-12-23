@@ -14,6 +14,7 @@ import logging
 import uuid as _uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from functools import partial
 
 from fastapi import FastAPI
 
@@ -36,7 +37,7 @@ from primer.api._app_lifespan_phases import (
     sweep_orphaned_tool_call_tasks,
 )
 from primer.api._app_mcp import _start_mcp_mount
-from primer.api.config import AppConfig
+from primer.api.config import AppConfig, local_url, resolved_advertise_url
 from primer.api.registries import (
     ProviderRegistry,
     SemanticSearchRegistry,
@@ -55,6 +56,8 @@ from primer.toolset.crud import build_crud_toolset
 from primer.toolset.workspace_ext import build_workspace_ext_toolset
 from primer.toolset.workspaces import build_workspaces_toolset
 from primer.workspace.probe import WorkspaceProbeTask
+from primer.workspace.remote.hub import MachineHub
+from primer.workspace.remote.resume import resume_after_outage, resume_workspace_after_outage
 
 
 logger = logging.getLogger(__name__)
@@ -199,10 +202,8 @@ def _make_lifespan(config: AppConfig):
         # Resolved once (env var > db > generated and stored) and shared by the
         # cookie signer below, the token box and the secret box, so they never
         # disagree (GS-14).
-        session_secret = (
-            await resolve_session_secret(storage=storage_provider, auth_config=config.auth)
-            if config.auth.enabled or config.encryption_key is None else None
-        )
+        # Always: the tickets of the remote machines' links are signed with it, with login switched off too.
+        session_secret = await resolve_session_secret(storage=storage_provider, auth_config=config.auth)
         secret_box = await resolve_secret_box(config, storage_provider, session_secret=session_secret)
 
         secret_provider = SecretProviderFactory.create(
@@ -311,11 +312,20 @@ def _make_lifespan(config: AppConfig):
                 "workspace_allow_private_url_sources is on: url file sources, and the OAuth endpoints an MCP server names on another "
                 "host, may reach private and loopback addresses"
             )
+        from primer.workspace.factory import RemoteDeps
+
         workspace_registry = WorkspaceRegistry(
             storage_provider,
             subprocess_timeout_seconds=config.subprocess_timeout_seconds,
             secret_provider=secret_provider,
             local_policy=local_workspace_policy,
+            remote=RemoteDeps(
+                storage_provider=storage_provider,
+                secret=session_secret,
+                owner_url=lambda: resolved_advertise_url(config),
+                # A worker-only process holds no machine's connection, so it never dials itself.
+                local_url=None if config.runtime_mode == RuntimeMode.WORKER else local_url(config),
+            ),
         )
         from primer.toolset.oauth.service import ToolsetOAuthService
 
@@ -524,6 +534,10 @@ def _make_lifespan(config: AppConfig):
         app.state.provider_registry = provider_registry
         app.state.mcp_oauth = mcp_oauth
         app.state.workspace_registry = workspace_registry
+        # The remote machines' connections to this process.
+        app.state.machine_hub = MachineHub(
+            storage_provider, owner_url=lambda: resolved_advertise_url(config), secret=session_secret,
+        )
         app.state.system_toolset = system_toolset
         app.state.misc_toolset = misc_toolset
         app.state.web_toolset = web_toolset
@@ -922,6 +936,11 @@ def _make_lifespan(config: AppConfig):
                 app.state.coordinator_sweeper = coordinator_sweeper
         app.state.event_bus = event_bus
         app.state.claim_engine = claim_engine
+        # A machine that connects again resumes the sessions it left paused (spec 5.9).
+        if scheduler is not None:
+            app.state.machine_hub.on_connected = partial(
+                resume_after_outage, storage_provider=storage_provider, scheduler=scheduler, claim_engine=claim_engine,
+            )
         # Action-event recorder: every non-CRUD emission site goes
         # through this. bus=None (scheduler disabled) still records;
         # the dispatcher then relies on its poll interval.
@@ -1271,6 +1290,10 @@ def _make_lifespan(config: AppConfig):
             storage_provider=storage_provider,
             registry=workspace_registry,
             interval_seconds=config.workspace_probe_interval_seconds,
+            on_remote_answered=None if scheduler is None else partial(
+                resume_workspace_after_outage,
+                storage_provider=storage_provider, scheduler=scheduler, claim_engine=claim_engine,
+            ),
         )
         app.state.workspace_probe = workspace_probe
         workspace_probe_runner = asyncio.create_task(
@@ -1466,6 +1489,10 @@ def _make_lifespan(config: AppConfig):
                 await workspace_registry.aclose()
             except Exception:
                 logger.exception("workspace_registry.aclose failed")
+            try:
+                await app.state.machine_hub.aclose()
+            except Exception:
+                logger.exception("machine_hub.aclose failed")
             try:
                 await secret_provider.aclose()
             except Exception:

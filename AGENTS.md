@@ -49,8 +49,9 @@ files a task touches (never `git add -A`).
 - **Stack:** Python 3.12, `uv`, FastAPI, asyncio, Postgres + pgvector, a
   Vite + React 19 + TypeScript console (`web/`, built to `web/dist`).
 - **Setup:** `uv sync --all-extras` (the optional backends - huggingface,
-  lance, channels, docker, kubernetes, s3 - live behind extras; the dev
-  and test env needs them all); Postgres via `docker compose up -d postgres`; run with
+  lance, channels, docker, kubernetes, s3, and the machine-side runner - live
+  behind extras; the dev and test env needs them all); Postgres via
+  `docker compose up -d postgres`; run with
   `uv run primer api` (starts the API plus an in-process worker). A dogfood
   instance is expected to stay healthy on `:9000` between tasks. The platform
   wiki is not in the repository: `uv sync` and `uv run` work without it, but a

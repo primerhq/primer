@@ -51,6 +51,15 @@ jobs:
         run: >-
           uv run pytest tests/docs/ -q --tb=short
           --cov=primer --cov-report= --cov-fail-under=0
+      # The whole-path test of a joined machine: real primer and runner
+      # processes, no Docker, no database. It proves a machine can join, run a
+      # workspace and serve it over the control connection, end to end.
+      - name: Remote machine whole-path test
+        run: uv run pytest tests/integration/test_remote_machine.py -o addopts= -n 0 --timeout=300
+      # The runtime package's own tests: the unit sweep never collects them,
+      # because testpaths is tests/.
+      - name: Runtime tests
+        run: uv run pytest runtime/tests -o addopts= -n 0 --timeout=120
       - name: Upload docs coverage
         if: always()
         uses: actions/upload-artifact@v7
@@ -380,6 +389,8 @@ jobs:
         run: |
           sandbox-exec -p '(version 1)(allow default)' /bin/echo ok
           uv run python -c "from primer.workspace.local.confine import _detect_level, ExecIsolation; from primer.toolset.python_runner.runners import detect_local_isolation, IsolationLevel; assert _detect_level() is ExecIsolation.SANDBOX_EXEC, _detect_level(); assert detect_local_isolation() is IsolationLevel.SANDBOX_EXEC, detect_local_isolation()"
+      # The last path is the whole-path test of a joined machine on macOS: it
+      # proves the runner and the workspace work on this platform too.
       - name: Workspace and python-runner tests
         run: >-
           uv run pytest -o addopts= -n 0 -p no:cacheprovider -q
@@ -387,3 +398,44 @@ jobs:
           tests/workspace/test_sandbox_live.py
           tests/workspace/test_sandbox_live_real_home.py
           tests/toolset/python_runner
+          tests/integration/test_remote_machine.py
+
+  machine-program:
+    # The machine-side runner (primer-runner) and the remote-workspace backend
+    # are the two pieces that run on a person's own machine, which may be
+    # Windows or macOS rather than Linux. Nothing else in this workflow runs on
+    # either, so the runner's join/connect/policy/workspaces code and the
+    # remote backend have no coverage without this job. The matrix label and
+    # the Intel reason match the macos-sandbox job above.
+    # Primer itself does not run on Windows, so there only the runner and the
+    # two modules it shares with primer are tested.
+    name: machine program (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            remote: tests/workspace/remote/test_pieces.py tests/workspace/remote/test_proof.py
+          - os: macos-26-intel
+            remote: tests/workspace/remote
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "latest"
+      # The docker extra (aiodocker) is the only optional package these two
+      # suites import: tests/runner/test_workspaces.py raises aiodocker's
+      # DockerError, and the runner's workspace code imports the Docker adapter.
+      # Everything else is a core dependency.
+      - name: Sync (runner extra)
+        run: uv sync --extra runner
+      - name: Runner and remote-workspace tests
+        # shell: bash so the same step works on Windows (PowerShell is the
+        # default there); the command has no backslash line breaks or bash-only
+        # syntax, so it also runs under PowerShell unchanged.
+        shell: bash
+        run: >-
+          uv run pytest -o addopts= -n 0 -p no:cacheprovider -q
+          tests/runner ${{ matrix.remote }}

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from typing import Any
 
 import pytest
@@ -29,6 +29,7 @@ from primer.model.chat import (
 )
 from primer.model.except_ import ContextOverflowUnrecoverable, SummariserOverflow
 from primer.model.workspace import Workspace, WorkspaceRuntimeMeta
+from primer.model.workspace_refusal import MachineOfflineError
 from primer.model.workspace_session import (
     AgentSessionBinding,
     SessionMessageKind,
@@ -37,6 +38,8 @@ from primer.model.workspace_session import (
 )
 from primer.model.yield_ import Yielded, YieldToWorker
 from primer.session.dispatch import SessionDispatchDeps, run_one_session_turn
+from primer.worker.io_shim import _WorkspaceIOShim
+from primer.workspace.runtime.runtime_client import ConnectionLost
 from tests._support.segmented_io import ListsFiles
 
 
@@ -1133,6 +1136,72 @@ async def test_turn_stream_failure_ended_detail_falls_back_when_code_unset(
     row = await storage.get(seeded_session.id)
     assert row.ended_reason == "failed"
     assert row.ended_detail == "llm_stream_error"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("error", "detail", "problem"), [
+    (ConnectionLost("Connection lost: the state_commit request got no answer"), "workspace_unreachable", "workspace-unreachable"),
+    (MachineOfflineError("test machine", last_seen_at=None), "machine_offline", "machine-offline"),
+], ids=["lost-connection", "machine-offline"])
+async def test_a_turn_that_cannot_reach_its_workspace_ends_failed_and_the_row_says_why(
+    fake_storage_provider, fake_workspace_io, fake_event_bus, seeded_session, error, detail: str, problem: str,
+) -> None:
+    """An ordinary failed turn: restartable, never ``workspace_lost``. The row names the reason, because the error
+    record may not be writable (it lives in the workspace)."""
+    fake_executor = FakeExecutor([error])
+
+    async def _build_executor(session: WorkspaceSession):
+        return fake_executor
+
+    deps = SessionDispatchDeps(
+        storage_provider=fake_storage_provider,
+        workspace_io=fake_workspace_io,
+        event_bus=fake_event_bus,
+        build_executor=_build_executor,
+    )
+    outcome = await run_one_session_turn(_make_lease(seeded_session.id), deps)
+
+    assert outcome.success is False
+    row = await fake_storage_provider.get_storage(WorkspaceSession).get(seeded_session.id)
+    assert (row.status, row.ended_reason, row.ended_detail) == (SessionStatus.ENDED, "failed", detail)
+    assert row.last_turn_error.code == detail
+    errors = [ln for ln in fake_workspace_io.read_lines(seeded_session.id) if '"error"' in ln]
+    assert any(str(error.message) in ln for ln in errors), errors
+
+
+@pytest.mark.asyncio
+async def test_a_turn_that_starts_on_an_offline_machine_pauses_at_once(
+    fake_storage_provider, fake_event_bus, seeded_session,
+) -> None:
+    """The record writes of a running turn wait for a machine whose link just dropped. A turn that could not start
+    writes nothing to the workspace, so it has nothing to wait for and pauses straight away."""
+    refused = MachineOfflineError("test machine", last_seen_at=datetime.now(UTC))
+
+    class _Registry:
+        asks = 0
+
+        async def get_workspace(self, workspace_id: str):
+            self.asks += 1
+            raise refused
+
+    registry = _Registry()
+    shim = _WorkspaceIOShim(registry, waits_for_machine=True)
+    shim.register_session(seeded_session.id, seeded_session.workspace_id)
+
+    async def _build_executor(session: WorkspaceSession):
+        raise refused
+
+    deps = SessionDispatchDeps(
+        storage_provider=fake_storage_provider, workspace_io=shim, event_bus=fake_event_bus,
+        build_executor=_build_executor,
+    )
+    async with asyncio.timeout(5):
+        outcome = await run_one_session_turn(_make_lease(seeded_session.id), deps)
+
+    assert outcome.success is False
+    row = await fake_storage_provider.get_storage(WorkspaceSession).get(seeded_session.id)
+    assert (row.status, row.workspace_refusal) == (SessionStatus.PAUSED, refused.message)
+    assert registry.asks == 0
 
 
 @pytest.mark.asyncio

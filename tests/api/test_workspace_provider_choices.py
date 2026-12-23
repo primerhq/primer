@@ -98,6 +98,12 @@ def _local(provider_id: str) -> WorkspaceProvider:
     )
 
 
+def _remote(provider_id: str, name: str = "office-pc") -> WorkspaceProvider:
+    return WorkspaceProvider.model_validate(
+        {"id": provider_id, "provider": "remote", "config": {"kind": "remote", "machine_name": name}}
+    )
+
+
 async def _seed(app, *rows: WorkspaceProvider) -> None:  # noqa: F811
     for row in rows:
         await app.state.storage_provider.get_storage(WorkspaceProvider).create(_pub(row))
@@ -111,16 +117,26 @@ async def test_a_user_lists_provider_choices(app, user) -> None:  # noqa: F811
 
     assert r.status_code == 200, r.text
     items = r.json()["items"]
-    assert {"id": "dock", "kind": "container", "label": "Docker", "default_image": "primer/workspace-runtime:1.1"} in items
-    assert {"id": "k3s", "kind": "kubernetes", "label": "Kubernetes", "default_image": None} in items
+    assert {
+        "id": "dock", "kind": "container", "label": "Docker", "default_image": "primer/workspace-runtime:1.1",
+        "machine_kinds": None, "online": None,
+    } in items
+    assert {
+        "id": "k3s", "kind": "kubernetes", "label": "Kubernetes", "default_image": None,
+        "machine_kinds": None, "online": None,
+    } in items
     assert all("config" not in item for item in items), items
     ids = [item["id"] for item in items]
     assert ids == sorted(ids), ids
 
 
 @pytest.mark.asyncio
-async def test_a_choice_is_four_fields_and_serves_nothing_of_the_connection(app, user) -> None:  # noqa: F811
-    """The row of a Kubernetes provider holds a bearer token and a cluster address; none of it, and no other field of the row, is served."""
+async def test_a_choice_is_six_fields_and_serves_nothing_of_the_connection(app, user) -> None:  # noqa: F811
+    """The row of a Kubernetes provider holds a bearer token and a cluster address; none of it, and no other field of the row, is served.
+
+    Six fields, not four: a remote provider's machine_kinds/online (spec 2026-12-22-remote-workspace-provider-design,
+    5.12) are null for every other kind, same as default_image already is for Local and Kubernetes.
+    """
     await _seed(app, _kubernetes("k3s-token", {
         "kind": "service_account_token", "apiserver_url": "https://10.9.9.9:6443", "ca_data": "PEM-DATA", "token": _TOKEN,
     }), _local("local-private"))
@@ -130,7 +146,9 @@ async def test_a_choice_is_four_fields_and_serves_nothing_of_the_connection(app,
     assert r.status_code == 200, r.text
     for secret in (_TOKEN, "10.9.9.9", "PEM-DATA", "primer-private-namespace", "/srv/private-root", "apiserver"):
         assert secret not in r.text, secret
-    assert all(set(item) == {"id", "kind", "label", "default_image"} for item in r.json()["items"]), r.json()
+    assert all(
+        set(item) == {"id", "kind", "label", "default_image", "machine_kinds", "online"} for item in r.json()["items"]
+    ), r.json()
 
 
 @pytest.mark.asyncio
@@ -223,3 +241,51 @@ def test_every_provider_kind_has_a_choice() -> None:
 
     kinds = set(get_args(WorkspaceProviderChoice.model_fields["kind"].annotation))
     assert kinds == {t.value for t in WorkspaceProviderType}
+
+
+@pytest.mark.asyncio
+async def test_a_remote_choice_shows_the_machine_online_state_and_kinds(app, admin) -> None:  # noqa: F811
+    """A remote provider's choice carries the machine's real online state and kinds, read from its RunnerMachine row."""
+    from datetime import timedelta
+
+    from primer.model.runner import RunnerMachine, RunnerReport
+
+    await _seed(app, _remote("remote-1", "laptop"))
+    await app.state.storage_provider.get_storage(RunnerMachine).create(
+        RunnerMachine(
+            id="remote-1", connection_id="c", last_seen_at=datetime.now(timezone.utc),
+            report=RunnerReport(
+                runner_version="0.1.0", os="darwin", arch="arm64",
+                kinds=[{"kind": "container", "available": True, "reason": None}],
+            ),
+        )
+    )
+    r = await admin.get("/v1/workspace_providers/_choices")
+    by_id = {item["id"]: item for item in r.json()["items"]}
+    assert by_id["remote-1"]["kind"] == "remote"
+    assert by_id["remote-1"]["online"] is True
+    assert by_id["remote-1"]["machine_kinds"] == [{"kind": "container", "available": True, "reason": None}]
+
+
+@pytest.mark.asyncio
+async def test_a_remote_choice_of_a_machine_that_never_joined_is_offline_with_no_kinds(app, admin) -> None:  # noqa: F811
+    await _seed(app, _remote("remote-1"))
+    r = await admin.get("/v1/workspace_providers/_choices")
+    by_id = {item["id"]: item for item in r.json()["items"]}
+    assert by_id["remote-1"]["online"] is False
+    assert by_id["remote-1"]["machine_kinds"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_remote_choice_of_an_offline_machine_is_offline(app, admin) -> None:  # noqa: F811
+    from datetime import timedelta
+
+    from primer.model.runner import RunnerMachine
+
+    await _seed(app, _remote("remote-1"))
+    await app.state.storage_provider.get_storage(RunnerMachine).create(
+        RunnerMachine(id="remote-1", connection_id="c", last_seen_at=datetime.now(timezone.utc) - timedelta(minutes=5))
+    )
+    r = await admin.get("/v1/workspace_providers/_choices")
+    by_id = {item["id"]: item for item in r.json()["items"]}
+    assert by_id["remote-1"]["online"] is False

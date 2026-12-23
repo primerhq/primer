@@ -268,6 +268,7 @@ const API_ROUTES = {
   "GET /v1/auth/status": AUTH_STATUS,
   "GET /v1/capabilities": { version: "0.5.0", extras: {}, speech: { stt_configured: false, tts_configured: false } },
   "GET /v1/workspaces": WORKSPACES,
+  "GET /v1/workspace_providers/_choices": { items: [{ id: "p1", kind: "local", label: "Local" }] },
   "GET /v1/sessions/sess-1": SESSION_ROW,
   "GET /v1/sessions/sess-1/messages": MESSAGES,
   "GET /v1/sessions/sess-1/tool_approval/pending": APPROVAL_PENDING,

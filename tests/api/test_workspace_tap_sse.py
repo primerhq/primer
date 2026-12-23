@@ -118,6 +118,9 @@ class _FakeBackendForTap:
     def __init__(self, _provider) -> None:
         self._workspaces: dict[str, _FakeWorkspaceForTap] = {}
 
+    async def check_reachable(self):
+        return
+
     async def initialize(self) -> None:
         pass
 

@@ -1016,6 +1016,100 @@ async def test_ws_connect_max_msg_size_receives_large_message() -> None:
         await runner.cleanup()
 
 
+# ---------------------------------------------------------------------------
+# Heartbeat liveness: last_activity
+# ---------------------------------------------------------------------------
+
+
+class _HeartbeatSocket:
+    """A stand-in for the client socket a machine link dials: the one ``PieceSocket`` hands the RuntimeClient.
+
+    It answers nothing unless ``answers_health`` is set and moves ``last_activity`` only when the test does, which is
+    the whole knob of the branch under test: a socket whose ``last_activity`` moved is alive even while it answers no
+    ping, and one whose ``last_activity`` stands still is closed after ``_HEARTBEAT_MAX_MISSED`` misses.
+    """
+
+    def __init__(self) -> None:
+        self.last_activity: float = 0.0
+        self.closed = False
+
+    async def send_str(self, data: str) -> None:
+        """The request goes out and no answer ever comes: the block IS the silence."""
+        await asyncio.Event().wait()
+
+    async def close(self) -> bool:
+        self.closed = True
+        return True
+
+
+async def _heartbeat_client(
+    monkeypatch: pytest.MonkeyPatch,
+    socket: _HeartbeatSocket,
+    *,
+    interval: float,
+    max_missed: int = 2,
+) -> RuntimeClient:
+    """A connected client over *socket* with a short heartbeat, so the test runs in fractions of a second.
+
+    ``_wait_until_connected`` is stubbed out: the heartbeat is the only thing under test, and the real wait would make
+    every miss wait the connection that is already up.
+    """
+    monkeypatch.setattr(RuntimeClient, "_HEARTBEAT_INTERVAL_S", interval)
+    monkeypatch.setattr(RuntimeClient, "_HEALTH_TIMEOUT_S", interval / 2)
+    monkeypatch.setattr(RuntimeClient, "_HEARTBEAT_MAX_MISSED", max_missed)
+    client = RuntimeClient(url="ws://unused.invalid/", token="test-token")
+    client._ws = socket  # noqa: SLF001 - the test is about the loop's own guards
+    client._connected.set()
+    monkeypatch.setattr(client, "_wait_until_connected", _no_wait)  # noqa: SLF001
+    client._heartbeat_task = asyncio.create_task(client._heartbeat_loop())  # noqa: SLF001
+    return client
+
+
+async def _no_wait() -> None:
+    return None
+
+
+async def test_a_slow_message_does_not_count_as_a_dead_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A socket that answers no ping but whose ``last_activity`` moved stays up (a large message is moving over a slow
+    link; the health answer waits behind it). Remove the ``last_activity`` branch in ``_heartbeat_loop`` and this
+    fails: every cycle would count as a miss and force the close."""
+    socket = _HeartbeatSocket()
+
+    async def a_message_moves_it() -> None:
+        # One move per cycle, always before the next health times out.
+        while not socket.closed:
+            await asyncio.sleep(0.01)
+            socket.last_activity += 1.0
+
+    mover = asyncio.create_task(a_message_moves_it())
+    client = await _heartbeat_client(monkeypatch, socket, interval=0.05)
+    try:
+        await asyncio.sleep(0.5)  # ten cycles: the dead-connection path would have closed it long ago
+        assert not socket.closed, "a link with moving last_activity was cut"
+        assert client._heartbeat_task is not None and not client._heartbeat_task.done()
+    finally:
+        mover.cancel()
+        await client.aclose()
+        await asyncio.gather(mover, return_exceptions=True)
+
+
+async def test_a_still_socket_is_closed_after_the_misses_run_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The other half of the same branch: a socket that answers no ping and whose ``last_activity`` stands still IS
+    dead. Remove the ``last_activity`` branch and this still passes (it is the plain dead path), but the pair pins the
+    branch from both sides: same silence, only the move decides."""
+    socket = _HeartbeatSocket()
+    client = await _heartbeat_client(monkeypatch, socket, interval=0.05)
+    try:
+        await asyncio.wait_for(client._heartbeat_task, timeout=5.0)  # noqa: SLF001 - it ends by closing the socket
+        assert socket.closed, "a still socket was never closed"
+    finally:
+        await client.aclose()
+
+
 def test_a_stat_answer_without_a_mode_still_says_what_the_entry_is() -> None:
     """The runtime always sends the full st_mode; a stand-in for a missing one carries the type bits, or SandboxWorkspace.read_file, which
     reads only a regular file, would refuse a plain file (the review of #869, F5)."""

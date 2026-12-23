@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from primer.api.route_tools import route_tool
 
+import asyncio
 import json
 import logging
 import time
@@ -499,7 +500,7 @@ async def cancel_session(
     "/workspaces/{workspace_id}/sessions/{session_id}",
     status_code=204,
     summary="Permanently delete a session (auto-cancels non-RUNNING)",
-    responses=common_responses(403, 404, 409, 500),
+    responses=common_responses(403, 404, 409, 500, 503),
 )
 @route_tool(scoped_id="workspace_sessions__delete_session")
 async def delete_session(
@@ -535,9 +536,11 @@ async def delete_session(
     wait for the worker to land in ENDED first. Pass ``?force=true``
     to override (e.g. when the worker is provably dead).
 
-    The on-disk slot cleanup is best-effort: if the workspace is
-    unreachable (e.g. its backing storage was wiped), the row is
-    still removed.
+    A workspace on an offline machine answers 503 ``machine-offline`` and
+    nothing changes: a session whose messages stay on the machine is not
+    deleted. Otherwise the on-disk slot cleanup is best-effort: if the
+    workspace is unreachable (e.g. its backing storage was wiped), the row
+    is still removed.
 
     404 as the session's missing-row text when the caller is a stranger to
     the session's workspace, and 403 when the caller holds a level below
@@ -555,6 +558,8 @@ async def delete_session(
             f"Session {session_id!r} does not exist on workspace "
             f"{workspace_id!r}"
         )
+    # An offline machine refuses the whole delete, so it is asked before anything is resolved, written or published.
+    await workspace_registry.check_reachable(workspace_id)
     # Resolve any still-pending invoker-supplied tool calls before the
     # row goes away (the audit rows outlive the session).
     from primer.session.external_tools import cancel_pending_external
@@ -1048,6 +1053,10 @@ class SessionDetail(WorkspaceSession):
 # A pathological queue must not make a detail read unbounded.
 _PENDING_PAGE = 100
 
+# The session detail's usage fold reads the workspace's log, and a remote machine that is silent keeps that
+# read waiting; the row is the answer and usage is extra, so the extra is bounded.
+_USAGE_TIMEOUT_SECONDS = 10.0
+
 # The session detail's usage totals, kept per log identity (see ``_session_usage_totals``; architecture review A-05).
 USAGE_CACHE = UsageCache()
 
@@ -1295,7 +1304,13 @@ async def get_session_by_id(
 
     usage: dict[str, int] | None = None
     try:
-        usage = await _session_usage_totals(s, workspace_registry)
+        async with asyncio.timeout(_USAGE_TIMEOUT_SECONDS):
+            usage = await _session_usage_totals(s, workspace_registry)
+    except TimeoutError:  # the workspace did not answer in time: the row is still the answer
+        logger.warning(
+            "session detail: the workspace did not answer within %gs for %s; serving usage null",
+            _USAGE_TIMEOUT_SECONDS, session_id,
+        )
     except Exception:  # noqa: BLE001 - the row is the answer; usage is extra
         logger.exception(
             "session detail: computing usage failed for %s", session_id,

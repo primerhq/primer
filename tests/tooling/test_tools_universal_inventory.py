@@ -55,11 +55,16 @@ def test_baseline_pins_the_complete_reviewed_operation_universe(
     # workspaces__update_workspace, workspaces-as-pets design, Task 1): the
     # same operation and path, one tool swapped for another, so the counts
     # are unchanged.
-    assert path_count == inventory.EXPECTED_PATH_COUNT == 269
-    assert len(operations) == len(rows) == inventory.EXPECTED_OPERATION_COUNT == 396
-    assert len({row["operation_id"] for row in rows}) == 396
-    assert len({inventory._identity(row) for row in rows}) == 396
-    assert len(tools) == len({tool.scoped_id for tool in tools}) == 477
+    # 399/271/478 after the three remote-machine admin routes (POST .../join_token
+    # a console-only skip, GET .../machine curated onto workspaces__get_remote_machine,
+    # DELETE .../machine a console-only skip; remote workspace provider, Task 9):
+    # three operations, two paths, one tool.
+    # 400/272/478 after DELETE .../machine/leftovers/{workspace_id}, a console-only skip.
+    assert path_count == inventory.EXPECTED_PATH_COUNT == 272
+    assert len(operations) == len(rows) == inventory.EXPECTED_OPERATION_COUNT == 400
+    assert len({row["operation_id"] for row in rows}) == 400
+    assert len({inventory._identity(row) for row in rows}) == 400
+    assert len(tools) == len({tool.scoped_id for tool in tools}) == 478
     assert {row["state"] for row in rows} == {"curated", "generated", "skip"}
     assert manifest["base_commit"] == inventory.BASE_COMMIT
 
@@ -88,8 +93,10 @@ def test_generated_and_skip_sets_are_exactly_reviewed(current_inventory) -> None
     # the catalogue).
     assert len(generated) == 239
     # 18: 19 after the per-secret references read became a console-only skip
-    # (secret references, Task 5).
-    assert len(skips) == 19
+    # (secret references, Task 5); 21 after the two remote-machine admin routes
+    # became console-only skips (remote workspace provider, Task 9); 22 after the
+    # leftover delete became one.
+    assert len(skips) == 22
     assert inventory._digest_identities(gaps) == manifest["reviewed_gap_sha256"]
     assert inventory._digest_identities(skips) == manifest["reviewed_skip_sha256"]
     assert {

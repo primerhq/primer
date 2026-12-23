@@ -440,6 +440,10 @@ DOCS: dict[str, ToolDoc] = {
                 type="conflict",
                 meaning="the session is RUNNING and force is not set: cancel it first",
             ),
+            ToolErrorDoc(
+                type="machine-offline",
+                meaning="the workspace's machine is offline: nothing changed; delete it once the machine is back",
+            ),
         ),
         examples=(
             ToolExample(

@@ -85,9 +85,9 @@ class LogBuffer(logging.Handler):
                 "session_id": getattr(record, "session_id", None),
                 "trace_id": getattr(record, "otelTraceID", None),
             }
-            if record.exc_info is not None:
+            if record.exc_info and record.exc_info[0] is not None:  # (None, None, None): exc_info=True outside an except
                 stored["exception"] = redact_text(
-                    "".join(traceback.format_exception(record.exc_info))
+                    "".join(traceback.format_exception(*record.exc_info))
                 )[:MAX_CHARS]
             with self._lock:
                 self._records.append(stored)

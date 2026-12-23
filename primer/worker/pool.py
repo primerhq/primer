@@ -1308,7 +1308,7 @@ class WorkerPool:
         # isolated to this turn.  The build_executor closure below registers
         # the session_id→workspace_id mapping into the shim so
         # append_message_line can resolve the right workspace.
-        io_shim = _WorkspaceIOShim(workspace_registry=self._workspace_registry)
+        io_shim = _WorkspaceIOShim(workspace_registry=self._workspace_registry, waits_for_machine=True)
 
         async def _build_executor_with_shim_registration(
             session: WorkspaceSession,

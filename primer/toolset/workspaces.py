@@ -402,6 +402,18 @@ class _IdArgs(BaseModel):
     id: str = Field(..., min_length=1, description="Entity id.")
 
 
+class _RemoteMachineArgs(BaseModel):
+    """The id of a remote workspace provider whose machine status is read."""
+
+    id: str = Field(..., min_length=1, description="Id of the remote workspace provider.")
+
+
+class _DeleteWorkspaceArgs(_IdArgs):
+    forget: bool = Field(
+        default=False, description="Drop the workspace of an offline machine and leave its files on that machine.",
+    )
+
+
 class _NoArgs(BaseModel):
     """A tool that takes no arguments."""
 
@@ -1658,7 +1670,14 @@ def build_workspaces_toolset(
         except ValidationError as exc:
             return _err_from_validation(exc)
         try:
-            return _ok(await list_provider_choices(_provider_storage(), person_for_tool(ctx)))
+            from primer.model.runner import RunnerMachine
+
+            return _ok(
+                await list_provider_choices(
+                    _provider_storage(), person_for_tool(ctx),
+                    machine_storage=storage_provider.get_storage(RunnerMachine),
+                )
+            )
         except PrimerError as exc:
             return _err_from_primer(exc, error_type="storage-error")
 
@@ -1688,6 +1707,60 @@ def build_workspaces_toolset(
             ),
         ],
         required_role="user",
+    )
+    registry[name] = entry
+
+    async def _get_remote_machine(arguments: dict[str, Any], ctx: ToolContext | None = None) -> ToolCallResult:
+        try:
+            args = _RemoteMachineArgs.model_validate(arguments)
+        except ValidationError as exc:
+            return _err_from_validation(exc)
+        if not _caller_is_admin(ctx):
+            return _err("only an admin may read a remote machine's status", error_type="forbidden")
+        try:
+            from primer.model.runner import RunnerMachine
+            from primer.model.workspace import WorkspaceProvider, WorkspaceProviderType
+
+            provider_storage = storage_provider.get_storage(WorkspaceProvider)
+            provider = await provider_storage.get(args.id)
+            if provider is None or provider.provider != WorkspaceProviderType.REMOTE:
+                return _err(f"workspace provider {args.id!r} is not a remote machine", error_type="not-found")
+            machine = await storage_provider.get_storage(RunnerMachine).get(args.id)
+            if machine is None:
+                return _ok({"status": "never_joined", "machine_name": provider.config.machine_name})
+            from datetime import datetime, timezone
+
+            now = datetime.now(timezone.utc)
+            report = machine.report
+            return _ok(
+                {
+                    "status": machine.status(now),
+                    "machine_name": provider.config.machine_name,
+                    "last_seen_at": machine.last_seen_at.isoformat() if machine.last_seen_at else None,
+                    "report": report.model_dump(mode="json") if report is not None else None,
+                }
+            )
+        except PrimerError as exc:
+            return _err_from_primer(exc, error_type="storage-error")
+
+    name, entry = _tool(
+        "get_remote_machine",
+        "Read a remote machine's status: ``{status, machine_name, last_seen_at, report}``.",
+        (
+            "Use when you are an admin and need to know whether a remote workspace machine is online and what it "
+            "reports (its runner version, OS, kinds). ``status`` is ``never_joined``, ``online`` or ``offline``. "
+            "Not for creating a join token (a token must not enter a conversation) and not for a non-remote "
+            "provider (that is a 404). Takes ``{id}``: the remote provider's id."
+        ),
+        _RemoteMachineArgs,
+        _get_remote_machine,
+        examples=[
+            ToolExample(
+                args={"id": "remote-1"},
+                returns='{"status": "online", "machine_name": "office-pc", "last_seen_at": "2026-12-23T09:00:00+00:00", "report": {...}}',
+            ),
+        ],
+        required_role="admin",
     )
     registry[name] = entry
 
@@ -2131,7 +2204,7 @@ def build_workspaces_toolset(
 
     async def _delete_workspace(arguments: dict[str, Any], ctx: ToolContext | None = None) -> ToolCallResult:
         try:
-            args = _IdArgs.model_validate(arguments)
+            args = _DeleteWorkspaceArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
         # The run's person needs owner on the workspace (access-control P2 T6), asked before anything is torn down: a workspace they hold no
@@ -2143,7 +2216,7 @@ def build_workspaces_toolset(
 
         try:
             # Carried to its end if this call is cancelled: destroy() is the instance, its sessions, then the row.
-            await _carry_on(workspace_registry.destroy(args.id), what=f"delete_workspace {args.id}")
+            await _carry_on(workspace_registry.destroy(args.id, forget=args.forget), what=f"delete_workspace {args.id}")
         except ReservedWorkspaceError as exc:
             # The default workspace (prime) is never deleted; destroy() refuses it before touching anything. Before the generic
             # PrimerError branch below, which would call a refusal a backend failure.
@@ -2174,10 +2247,13 @@ def build_workspaces_toolset(
             "reads ``phase=failed`` with a ``failure_reason`` that says the "
             "delete did not finish, its open sessions are ended "
             "``workspace_lost``, and you delete it again to finish. Only when "
-            "its backend cannot be resolved at all is nothing torn down; the "
-            "phase it had is then put back."
+            "its backend cannot be resolved at all, or its machine is offline, "
+            "is nothing torn down; the phase it had is then put back. An "
+            "offline machine answers ``type=backend-error`` naming it, and "
+            "``forget: true`` then drops the workspace and leaves the files "
+            "on the machine."
         ),
-        _IdArgs,
+        _DeleteWorkspaceArgs,
         _delete_workspace,
         examples=[
             ToolExample(args={"id": "ws-1"}, returns="{deleted: true, id: ...}"),

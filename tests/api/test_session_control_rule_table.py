@@ -808,6 +808,9 @@ class _Backend:
     def __init__(self) -> None:
         self.live = {wid: _LiveWorkspace(wid) for wid in ("ws-1", "ws-2", "ws-prime")}
 
+    async def check_reachable(self):
+        return
+
     async def initialize(self) -> None:
         return None
 

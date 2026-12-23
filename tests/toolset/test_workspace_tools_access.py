@@ -146,7 +146,7 @@ class _Registry:
         await self.world.sp.get_storage(Workspace).create(row)
         return row
 
-    async def destroy(self, workspace_id: str) -> None:
+    async def destroy(self, workspace_id: str, *, forget: bool = False) -> None:
         await self.world.sp.get_storage(Workspace).delete(workspace_id)
         self.workspaces.pop(workspace_id, None)
 

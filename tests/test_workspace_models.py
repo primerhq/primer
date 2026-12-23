@@ -295,7 +295,7 @@ class TestWorkspaceProvider:
         assert WorkspaceProviderType.CONTAINER.value == "container"
         assert WorkspaceProviderType.KUBERNETES.value == "kubernetes"
         assert {t.value for t in WorkspaceProviderType} == {
-            "local", "container", "kubernetes",
+            "local", "container", "kubernetes", "remote",
         }
 
     def test_empty_id_autogenerates(self) -> None:

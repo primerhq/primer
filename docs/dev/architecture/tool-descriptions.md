@@ -134,6 +134,7 @@ per type on what it means to the agent:
 - `backend-error`: an internal failure with no more specific type.
 - `internal`: the route hit an internal failure it could not classify; the message names what failed, and nothing about the arguments is wrong.
 - `workspace-unreachable`: the run's workspace runtime did not answer a read of its files (a workspace-backed run); the data is presumably intact, so retry once the workspace is reachable.
+- `machine-offline`: the workspace is on a remote machine that is not connected; nothing changed, so retry once the machine is back.
 - `tool-error`: the handler's catch-all: a failure the handler could not
   classify more precisely (a backend or external system failure while the
   tool did its work); the message is what the handler saw.

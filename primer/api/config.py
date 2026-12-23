@@ -13,11 +13,12 @@ TOML, no init args — constructs successfully and is interpreted by
 from __future__ import annotations
 
 import os
+import socket
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
+from pydantic import BaseModel, Field, SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -112,6 +113,11 @@ class AuthConfig(BaseModel):
 #: run (worker drain, lease release, deferred flushes). Short of the default lease TTL (30 s) and of systemd's default TimeoutStopSec (90 s), so the
 #: lifespan still has the rest of the orchestrator's grace period. Shared by `python -m primer.api` and `primer api` / `primer worker`.
 UVICORN_GRACEFUL_SHUTDOWN_SECONDS = 10
+
+#: Seconds uvicorn waits for a WebSocket ping's answer. The answer waits behind the data already queued on the link, so uvicorn's own 20 s closes a remote
+#: workspace machine that reads at once but cannot clear the queue in 20 s. The same as primer-runner's own ping (``primer.runner.streams._PING_SECONDS``).
+#: Also the terminal's: a browser that vanished is noticed after 140 s, not 40 s. Shared by both entry points, as above.
+UVICORN_WS_PING_TIMEOUT_SECONDS = 120
 
 
 class RequestLimitsConfig(BaseModel):
@@ -313,9 +319,20 @@ class AppConfig(BaseSettings):
         ),
     )
 
-    @field_validator("public_url")
+    advertise_url: str | None = Field(
+        default=None,
+        description=(
+            "The address another process of THIS deployment (a worker, or another API process behind a load "
+            "balancer) dials to reach this one directly (spec 2026-12-22-remote-workspace-provider-design, 5.5): "
+            "RunnerMachine.owner_url. Unset, resolved_advertise_url derives it from host and port: host itself, or, "
+            "when host is a wildcard bind, the address this machine uses to reach others. That default suits a single "
+            "machine, Docker Compose and Kubernetes pods. Env: PRIMER_ADVERTISE_URL."
+        ),
+    )
+
+    @field_validator("public_url", "advertise_url")
     @classmethod
-    def _validate_public_url(cls, value: str | None) -> str | None:
+    def _validate_base_url(cls, value: str | None, info: ValidationInfo) -> str | None:
         if value is None:
             return None
         parts = urlsplit(value)
@@ -326,7 +343,7 @@ class AppConfig(BaseSettings):
             or "#" in value
         ):
             raise ValueError(
-                "public_url must be an absolute http(s) URL without a query or fragment, e.g. https://primer.example.com"
+                f"{info.field_name} must be an absolute http(s) URL without a query or fragment, e.g. https://primer.example.com"
             )
         return value.removesuffix("/")
 
@@ -697,4 +714,44 @@ class AppConfig(BaseSettings):
         return tuple(sources)
 
 
-__all__ = ["AppConfig", "ObservabilityConfig", "RequestLimitsConfig"]
+def _outbound_address() -> str:
+    """The address this machine uses to reach others, or its host name when it has no route."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+            # connect on UDP sends no packet; 192.0.2.1 is a documentation address (RFC 5737).
+            udp.connect(("192.0.2.1", 9))
+            return udp.getsockname()[0]
+    except OSError:
+        return socket.gethostname()
+
+
+def resolved_advertise_url(config: AppConfig) -> str:
+    """The address another process of this deployment dials to reach this one (spec 5.5).
+
+    ``advertise_url`` when set. Otherwise ``host`` itself, because that is where this process listens; a wildcard
+    bind cannot be dialled, so it becomes the address this machine uses to reach others (not the host name, which
+    another Kubernetes pod cannot resolve).
+    """
+    if config.advertise_url is not None:
+        return config.advertise_url
+    host = config.host
+    if host in {"0.0.0.0", "::", ""}:
+        host = _outbound_address()
+    if ":" in host:
+        host = f"[{host}]"
+    return f"http://{host}:{config.port}"
+
+
+def local_url(config: AppConfig) -> str:
+    """The address this process reaches itself on (spec 5.5): loopback for a wildcard bind, else its own host.
+
+    Some machines (a company VPN on a Mac) cannot reach their own outside address, so a process that holds a
+    machine's connection dials itself here, not on the address it advertises.
+    """
+    host = {"0.0.0.0": "127.0.0.1", "": "127.0.0.1", "::": "::1"}.get(config.host, config.host)
+    if ":" in host:
+        host = f"[{host}]"
+    return f"http://{host}:{config.port}"
+
+
+__all__ = ["AppConfig", "ObservabilityConfig", "RequestLimitsConfig", "local_url", "resolved_advertise_url"]

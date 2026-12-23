@@ -421,14 +421,15 @@ class SessionClaimAdapter(ClaimAdapter):
             workspace_io = await self._workspace_registry.get_workspace(
                 session.workspace_id,
             )
-        except WorkspaceRefusedError:
+        except WorkspaceRefusedError as refused:
             # The deployment refuses this workspace (ticket 01a1072f), and the record would be written INTO it:
             # there is nowhere durable to put it. Raising here fails the release transaction, so the lease would
             # not drop and the session would be re-claimed at expiry. The turn paths that know a refusal
             # (dispatch, the pool) hand the lease back without this release; this covers any other exit.
             logger.warning(
-                "on_release: session %s: its workspace %s is refused by this deployment, so the failure record "
-                "(%s) was not written", session.id, session.workspace_id, outcome.last_error or "unknown",
+                "on_release: session %s: its workspace %s cannot be used now (%s), so the failure record "
+                "(%s) was not written", session.id, session.workspace_id, refused.message,
+                outcome.last_error or "unknown",
             )
             return
         if workspace_io is None:

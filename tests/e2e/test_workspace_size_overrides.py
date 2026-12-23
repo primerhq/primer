@@ -350,6 +350,7 @@ async def test_provider_choices_list_the_local_provider(authed_client):
 
     assert r.status_code == 200, r.text
     items = r.json()["items"]
-    assert [i for i in items if i["id"] == "local"] == [{"id": "local", "kind": "local", "label": "Local", "default_image": None}], items
-    assert all(set(i) == {"id", "kind", "label", "default_image"} for i in items), items
+    local = {"id": "local", "kind": "local", "label": "Local", "default_image": None, "machine_kinds": None, "online": None}
+    assert [i for i in items if i["id"] == "local"] == [local], items
+    assert all(set(i) == set(local) for i in items), items
     assert [i["id"] for i in items] == sorted(i["id"] for i in items), "sorted by id"

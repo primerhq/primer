@@ -39,6 +39,9 @@ from primer.model.except_ import (
 )
 from primer.model.workspace_session import SessionInfo, SessionStatus
 from primer.workspace.local.state import _GitCommandError
+from primer.workspace.runtime.runtime_client import RuntimeClient
+from primer.workspace.runtime.ws_sandbox import WSSandbox
+from primer.workspace.sandbox.state import SandboxStateRepo
 from primer.model.storage import CursorPageResponse, OffsetPage, OffsetPageResponse
 from pydantic import SecretStr
 
@@ -420,6 +423,9 @@ class _FakeBackend:
     def __init__(self, _provider) -> None:
         self._workspaces: dict[str, _FakeWorkspace] = {}
         self._counter = 0
+
+    async def check_reachable(self):
+        return
 
     async def initialize(self):
         return
@@ -2433,6 +2439,39 @@ class TestLogSubResource:
             assert resp.json()["commits"][0]["files"] is None, spelling
 
     @pytest.mark.asyncio
+    async def test_a_history_cut_by_a_lost_connection_is_a_503(self, client, wsr) -> None:
+        """A link that drops under a request is an unreachable workspace, not a 500 and not an invalid request."""
+        await client.post("/v1/workspace_providers", json=_provider().model_dump(mode="json"))
+        await client.post("/v1/workspace_templates", json=_template().model_dump(mode="json"))
+        wid = (await client.post("/v1/workspaces", json={"template_id": "tpl-1"})).json()["id"]
+        sent = asyncio.Event()
+
+        class _Socket:
+            closed = False
+
+            async def send_str(self, _text: str) -> None:
+                sent.set()
+
+        link = RuntimeClient(url="ws://unused/", token="t")
+        link._ws, link._negotiated_version = _Socket(), "1.8"  # type: ignore[assignment]
+        link._connected.set()
+        repo = SandboxStateRepo(
+            WSSandbox(runtime_client=link, container_id="c1"), state_path="/workspace/.state", workspace_id=wid
+        )
+
+        async def _get(_wid: str) -> object:
+            return SimpleNamespace(log=repo.history)
+
+        wsr.get_workspace = _get  # type: ignore[method-assign]
+        pending = asyncio.create_task(client.get(f"/v1/workspaces/{wid}/log"))
+        await asyncio.wait_for(sent.wait(), timeout=5)
+        link._on_disconnect()
+        resp = await asyncio.wait_for(pending, timeout=5)
+        assert resp.status_code == 503, resp.text
+        assert resp.json()["type"] == "/errors/workspace-unreachable"
+        assert "Connection lost" in resp.json()["detail"]
+
+    @pytest.mark.asyncio
     async def test_show_commit_returns_diff(self, client, wsr) -> None:
         """GET /v1/workspaces/{wid}/commit/{sha} returns the per-commit
         diff payload (subject, parent, files: [{path, status, patch}])."""
@@ -2509,11 +2548,13 @@ class TestWorkspacesToolsetRegistration:
         # find_sessions (P2 Task 11) = 31, plus list_workspace_provider_choices
         # (platform revamp 2026-10, plan 08 task 7) = 32, plus list_my_sessions
         # and message_session (pivot P3) = 34, plus update_workspace
-        # (workspaces-as-pets design, Task 1) = 35.
-        assert len(names) == 35
+        # (workspaces-as-pets design, Task 1) = 35, plus get_remote_machine
+        # (remote workspace provider, task 9) = 36.
+        assert len(names) == 36
         assert "create_workspace_session" in names
         assert "cancel_workspace_session" in names
         assert "workspace_tap" in names
+        assert "get_remote_machine" in names
         # watch_files + invoke_graph moved to the workspace_ext toolset.
         assert "watch_files" not in names
         assert "invoke_graph" not in names

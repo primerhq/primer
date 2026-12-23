@@ -64,10 +64,17 @@ SIZE_FIELDS: tuple[str, ...] = tuple(WorkspaceResourceOverrides.model_fields)
 
 #: Per provider kind (``WorkspaceProviderType`` values), the size fields it cannot honour. A kind missing here has no rule and a
 #: size asked of it fails loudly (``tests/workspace/test_size_overrides.py`` pins that every kind of the model has a row).
+#:
+#: ``"remote"`` is never actually looked up here: a remote provider accepts templates of all three kinds (spec
+#: 2026-12-22-remote-workspace-provider-design, 5.6), so the one call site (``WorkspaceRegistry.materialise``)
+#: passes the TEMPLATE's backend kind instead of the provider's own kind when the provider is remote. The row
+#: below exists only so ``test_the_rules_cover_every_provider_kind_the_model_has`` stays meaningful for every
+#: ``WorkspaceProviderType`` value; it forbids every field as a safe default should this ever be reached directly.
 UNSUPPORTED_RESOURCE_OVERRIDES: dict[str, frozenset[str]] = {
     "local": frozenset({"cpu_cores", "memory_bytes", "disk_bytes"}),
     "container": frozenset({"disk_bytes"}),
     "kubernetes": frozenset(),
+    "remote": frozenset({"cpu_cores", "memory_bytes", "disk_bytes"}),
 }
 
 #: The sentence each refusing kind gives for every field it refuses (shown to a person, so it says what to do).

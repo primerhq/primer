@@ -531,6 +531,14 @@ const FAILURE_WORDS: Record<string, FailureWords> = {
     what: "the model provider did not accept the connection in time",
     next: "Check that the provider is running and reachable, then send a message to try again.",
   },
+  machine_offline: {
+    what: "the machine this workspace is on was offline or could not be used",
+    next: "Send a message to try again once the machine is back.",
+  },
+  workspace_unreachable: {
+    what: "the connection to the workspace was lost",
+    next: "Send a message to try again. A command that was running may or may not have finished.",
+  },
   llm_stream_error: {
     what: "the model stopped answering part-way through",
     next: "Send a message to try again. If it keeps happening, check the provider's status.",

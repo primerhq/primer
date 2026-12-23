@@ -9,7 +9,8 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from primer.api.config import AppConfig
+import primer.api.config as config_module
+from primer.api.config import AppConfig, local_url, resolved_advertise_url
 from primer.model.except_ import ConfigError
 from primer.model.provider import (
     PoolConfig,
@@ -134,6 +135,106 @@ class TestBindHost:
         monkeypatch.setenv("PRIMER_HOST", "0.0.0.0")
         cfg = AppConfig()
         assert cfg.host == "0.0.0.0"
+
+
+class _FakeUdpSocket:
+    """Stands in for the UDP socket resolved_advertise_url opens, so no test needs a network."""
+
+    address = "10.1.2.3"
+    error: OSError | None = None
+    connected_to: list[tuple[str, int]] = []
+
+    def __init__(self, *args: object) -> None:
+        pass
+
+    def __enter__(self) -> "_FakeUdpSocket":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        pass
+
+    def connect(self, target: tuple[str, int]) -> None:
+        if self.error is not None:
+            raise self.error
+        _FakeUdpSocket.connected_to.append(target)
+
+    def getsockname(self) -> tuple[str, int]:
+        return (self.address, 54321)
+
+
+class TestResolvedAdvertiseUrl:
+    """Spec 2026-12-22-remote-workspace-provider-design 5.5: owner_url another primer process dials."""
+
+    def test_the_setting_wins_when_given(self) -> None:
+        cfg = AppConfig(advertise_url="https://primer.example.com", host="0.0.0.0")
+        assert resolved_advertise_url(cfg) == "https://primer.example.com"
+
+    @pytest.mark.parametrize(
+        "host, expected",
+        [
+            ("127.0.0.1", "http://127.0.0.1:9000"),
+            ("localhost", "http://localhost:9000"),
+            ("::1", "http://[::1]:9000"),
+            ("10.0.0.5", "http://10.0.0.5:9000"),
+        ],
+    )
+    def test_a_specific_host_is_advertised_as_it_is(self, host: str, expected: str) -> None:
+        assert resolved_advertise_url(AppConfig(host=host, port=9000)) == expected
+
+    @pytest.mark.parametrize("host", ["0.0.0.0", "::", ""])
+    def test_a_wildcard_bind_advertises_the_address_used_to_reach_others(
+        self, host: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(_FakeUdpSocket, "connected_to", [])
+        monkeypatch.setattr(config_module.socket, "socket", _FakeUdpSocket)
+
+        assert resolved_advertise_url(AppConfig(host=host, port=9000)) == "http://10.1.2.3:9000"
+        assert _FakeUdpSocket.connected_to == [("192.0.2.1", 9)]
+
+    def test_a_wildcard_bind_with_no_route_falls_back_to_the_host_name(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(_FakeUdpSocket, "error", OSError("no route"))
+        monkeypatch.setattr(config_module.socket, "socket", _FakeUdpSocket)
+        monkeypatch.setattr(config_module.socket, "gethostname", lambda: "primer-host")
+
+        assert resolved_advertise_url(AppConfig(host="0.0.0.0", port=9000)) == "http://primer-host:9000"
+
+
+class TestLocalUrl:
+    """The address a process reaches itself on: loopback for a wildcard bind (spec 5.5)."""
+
+    @pytest.mark.parametrize(
+        "host, expected",
+        [
+            ("0.0.0.0", "http://127.0.0.1:9000"),
+            ("", "http://127.0.0.1:9000"),
+            ("::", "http://[::1]:9000"),
+            ("127.0.0.1", "http://127.0.0.1:9000"),
+            ("::1", "http://[::1]:9000"),
+            ("10.0.0.5", "http://10.0.0.5:9000"),
+            ("localhost", "http://localhost:9000"),
+        ],
+    )
+    def test_the_address(self, host: str, expected: str) -> None:
+        cfg = AppConfig(host=host, port=9000, advertise_url="https://primer.example.com")
+        assert local_url(cfg) == expected
+
+
+class TestAdvertiseUrlSetting:
+    """advertise_url is dialled by other processes, so it takes the same shape as public_url."""
+
+    @pytest.mark.parametrize("value", ["", "ftp://x", "not a url", "https://x?a=1", "https://x#f"])
+    def test_a_value_that_is_not_an_http_url_is_refused(self, value: str) -> None:
+        with pytest.raises(ValueError, match="advertise_url must be an absolute http"):
+            AppConfig(advertise_url=value)
+
+    def test_a_trailing_slash_is_dropped(self) -> None:
+        assert AppConfig(advertise_url="https://primer.example.com/").advertise_url == "https://primer.example.com"
+
+    def test_public_url_still_names_itself(self) -> None:
+        with pytest.raises(ValueError, match="public_url must be an absolute http"):
+            AppConfig(public_url="ftp://x")
 
 
 class TestRuntimeModeAndScheduler:

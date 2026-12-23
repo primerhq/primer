@@ -24,6 +24,15 @@ export function formatRelativeDate(iso?: string | null): string {
   }).format(then);
 }
 
+// When something happened, for a sentence: the time of day if it was today,
+// else the full date and time.
+export function formatClock(iso: string): string {
+  const then = new Date(iso);
+  return then.toDateString() === new Date().toDateString()
+    ? then.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    : formatFullDate(iso);
+}
+
 // The full, locale-readable instant ("Dec 12, 2026, 6:53 PM") for a tooltip or
 // title attribute. Returns "" for a missing or unparseable value.
 export function formatFullDate(iso?: string | null): string {

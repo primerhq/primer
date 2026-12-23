@@ -565,6 +565,14 @@ class WorkspaceBackend(ABC):
     async def list(self) -> list[str]:
         """Return ids of every workspace this provider currently manages."""
 
+    async def check_reachable(self) -> None:  # noqa: B027 - an optional hook: a backend that is always at hand does nothing
+        """Raise :class:`~primer.model.workspace_refusal.MachineOfflineError` when the backend cannot be reached now.
+
+        A delete asks this before it marks the workspace, so one that cannot be done changes nothing. A backend that is
+        always at hand does nothing. A remote backend raises the error from its methods, never from :meth:`initialize`:
+        ``WorkspaceRegistry.destroy`` reads a refusal from resolving the backend as "drop the row".
+        """
+
     @abstractmethod
     async def destroy(self, workspace_id: str) -> None:
         """Permanently remove a workspace -- backend resources AND state.

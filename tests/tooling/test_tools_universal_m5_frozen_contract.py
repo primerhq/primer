@@ -336,6 +336,26 @@ UPDATE_WORKSPACE_OP = (
 #: it adds in its place.
 RENAME_WORKSPACE_TOOL = "workspaces_api__rename_workspace"
 UPDATE_WORKSPACE_TOOL = "workspaces__update_workspace"
+#: The remote-machine delta (remote workspace provider, Task 9, and the leftover
+#: delete): the four admin route operations as (operationId, method, path), and the
+#: curated tool the GET route maps onto.
+MACHINE_OPS = frozenset(
+    {
+        ("create_join_token_v1_workspace_providers__provider_id__join_token_post", "POST", "/v1/workspace_providers/{provider_id}/join_token"),
+        ("get_machine_v1_workspace_providers__provider_id__machine_get", "GET", "/v1/workspace_providers/{provider_id}/machine"),
+        ("delete_machine_v1_workspace_providers__provider_id__machine_delete", "DELETE", "/v1/workspace_providers/{provider_id}/machine"),
+        ("delete_leftover_v1_workspace_providers__provider_id__machine_leftovers__workspace_id__delete", "DELETE", "/v1/workspace_providers/{provider_id}/machine/leftovers/{workspace_id}"),
+    }
+)
+MACHINE_SKIP_PATHS = frozenset(
+    {
+        "/v1/workspace_providers/{provider_id}/join_token",
+        "/v1/workspace_providers/{provider_id}/machine",
+        "/v1/workspace_providers/{provider_id}/machine/leftovers/{workspace_id}",
+    }
+)
+MACHINE_GET_OP = "get_machine_v1_workspace_providers__provider_id__machine_get"
+GET_REMOTE_MACHINE_TOOL = "workspaces__get_remote_machine"
 #: The egress allowlist delta: the two /v1/egress_policy route operations as
 #: (operationId, method, path).
 EGRESS_OPS = frozenset(
@@ -356,13 +376,27 @@ EGRESS_TOOL_IDS = frozenset(
 )
 EGRESS_GENERATED_IDS = frozenset(item for item in EGRESS_TOOL_IDS if item.startswith("egress__"))
 
-# This stamp (the kept-workspaces reclassification plus the egress allowlist
-# surface and the session's waits surface): one operation renamed from
-# rename_workspace to update_workspace and reclassified from generated to
-# curated, no path added or removed.
+# This stamp (the remote-machine admin routes, remote workspace provider): four
+# operations and three paths added (POST .../join_token a console-only skip, GET
+# .../machine curated onto the new workspaces__get_remote_machine tool, DELETE
+# .../machine and DELETE .../machine/leftovers/{workspace_id} console-only skips),
+# one tool added. Removing the four machine operations reproduces the
+# kept-workspaces stamp.
+IDENTITIES_400_MACHINES_SHA256 = "7c2c9c82b77090f1407cc2de610bf98d9884026b6fe3bf59ad3ee228be95c434"
+TOOLS_478_MACHINES_SHA256 = "e590730c9f0ada80841ba1f3f06d201b4f35a92e96ba5c81823da2b9d0b5a362"
+GENERATED_239_KEPT_WORKSPACES_SHA256 = "24a32b00502799f4265201eddfa0c75d5cf6d9751da2c171b89422c33aaad85d"
+CURATED_PAIRS_139_MACHINES_SHA256 = "9f09b064cdbc1c7a55e3efca407877e9f4bc05616c5bc54e0e461560254e2d6b"
+SKIPS_22_MACHINES_SHA256 = "25f37224d29116b51466cb1ab023e07da76a6a46339e22b6da3e786b79fab57f"
+REVIEWED_SKIP_22_MACHINES_SHA256 = "924682c954ad6e3739ee75d37a1554b9a1cdfbbf78731a192150657a014f11ec"
+# The machine delta's three skip rows are the join-token, machine-disconnect and
+# leftover-delete console-only skips; removing them reproduces the kept-workspaces stamp's
+# skip digests (unchanged since the secret-references stamp).
+# The stamp before this one (the kept-workspaces reclassification plus the
+# egress allowlist surface and the session's waits surface): one operation
+# renamed from rename_workspace to update_workspace and reclassified from
+# generated to curated, no path added or removed.
 IDENTITIES_396_KEPT_WORKSPACES_SHA256 = "1cc03d9c5d738a2c57428ce6fede56245aae45779e73b01709ffe34cb2c2c3da"
 TOOLS_477_KEPT_WORKSPACES_SHA256 = "c0b97280ba6e915522b7f42855c32d8d19eee64bebad6e9405a8da2e72fb13d6"
-GENERATED_239_KEPT_WORKSPACES_SHA256 = "24a32b00502799f4265201eddfa0c75d5cf6d9751da2c171b89422c33aaad85d"
 CURATED_PAIRS_138_KEPT_WORKSPACES_SHA256 = "75fdc7ab3df7e6c57f57f4604f5b948c0d8c4d0dee29b9e28e0e658c0401a8d0"
 # The kept-workspaces delta touches no skip, so the stamp shares the waits
 # stamp's skip digest. The stamp before this one (the egress allowlist
@@ -484,11 +518,15 @@ def test_operation_identity_is_frozen(projection) -> None:
     assert len(rows) == inventory.EXPECTED_OPERATION_COUNT
     assert len({(row.operation_id, row.method, row.path) for row in rows}) == inventory.EXPECTED_OPERATION_COUNT
     identities = [[row.operation_id, row.method, row.path] for row in rows]
-    assert _digest(identities) == IDENTITIES_396_KEPT_WORKSPACES_SHA256
+    assert _digest(identities) == IDENTITIES_400_MACHINES_SHA256
     assert UPDATE_WORKSPACE_OP in {tuple(item) for item in identities}
     assert RENAME_WORKSPACE_OP not in {tuple(item) for item in identities}
+    # Removing the four remote-machine operations reproduces the kept-workspaces stamp.
+    pre_machines = [item for item in identities if tuple(item) not in MACHINE_OPS]
+    assert len(pre_machines) == 396
+    assert _digest(pre_machines) == IDENTITIES_396_KEPT_WORKSPACES_SHA256
     # Reversing the kept-workspaces rename reproduces the waits stamp.
-    pre_kept = [item for item in identities if tuple(item) != UPDATE_WORKSPACE_OP] + [list(RENAME_WORKSPACE_OP)]
+    pre_kept = [item for item in pre_machines if tuple(item) != UPDATE_WORKSPACE_OP] + [list(RENAME_WORKSPACE_OP)]
     assert len(pre_kept) == 396
     assert _digest(pre_kept) == IDENTITIES_396_WAITS_SHA256
     # Removing the waits delta reproduces the egress stamp.
@@ -532,7 +570,7 @@ def test_the_stable_tool_id_set_is_frozen(manifest, live_catalogue) -> None:
     ids = [tool.scoped_id for tool in live_catalogue]
     assert len(ids) == len(set(ids)) == inventory.EXPECTED_TOOL_COUNT
     assert all(item.count("__") == 1 for item in ids)
-    assert _digest(ids) == TOOLS_477_KEPT_WORKSPACES_SHA256
+    assert _digest(ids) == TOOLS_478_MACHINES_SHA256
     assert SECRETS_TOOLS <= set(ids)
     assert DIAGNOSTICS_TOOL_IDS <= set(ids)
     assert {PARKED_TOOL, MODEL_SETTINGS_TOOL, SEARCH_TOOL} <= set(ids)
@@ -542,9 +580,14 @@ def test_the_stable_tool_id_set_is_frozen(manifest, live_catalogue) -> None:
     assert WAITS_TOOL_IDS <= set(ids)
     assert UPDATE_WORKSPACE_TOOL in set(ids)
     assert RENAME_WORKSPACE_TOOL not in set(ids)
+    assert GET_REMOTE_MACHINE_TOOL in set(ids)
+    # Removing the remote-machine tool reproduces the kept-workspaces catalogue.
+    pre_machines = sorted(set(ids) - {GET_REMOTE_MACHINE_TOOL})
+    assert len(pre_machines) == 477
+    assert _digest(pre_machines) == TOOLS_477_KEPT_WORKSPACES_SHA256
     # Swapping the curated update_workspace tool back for the generated
     # rename_workspace tool reproduces the waits catalogue.
-    pre_kept = sorted((set(ids) - {UPDATE_WORKSPACE_TOOL}) | {RENAME_WORKSPACE_TOOL})
+    pre_kept = sorted((set(pre_machines) - {UPDATE_WORKSPACE_TOOL}) | {RENAME_WORKSPACE_TOOL})
     assert len(pre_kept) == 477
     assert _digest(pre_kept) == TOOLS_477_WAITS_SHA256
     # Removing the waits delta reproduces the egress catalogue.
@@ -640,16 +683,23 @@ def test_the_curated_pairs_are_frozen(projection) -> None:
     curated = [row for row in projection if row.state == "curated"]
     assert len(curated) == inventory.EXPECTED_STATE_COUNTS["curated"]
     pairs = [[row.operation_id, list(row.tool_ids)] for row in curated]
-    # 147 id declarations: 138 single + 9 one-to-many. The harness removal
+    # 148 id declarations: 139 single + 9 one-to-many. The harness removal
     # drops the five curated harness pairs; the two git-collection pairs,
-    # the four secrets CRUD verbs, the three self-repair restamp pairs and
-    # the one kept-workspaces pair are single-id pairs.
-    assert sum(len(pair[1]) for pair in pairs) == 147
+    # the four secrets CRUD verbs, the three self-repair restamp pairs,
+    # the one kept-workspaces pair and the one remote-machine pair are
+    # single-id pairs.
+    assert sum(len(pair[1]) for pair in pairs) == 148
     assert sum(1 for pair in pairs if len(pair[1]) == 2) == 9
-    assert _digest(pairs) == CURATED_PAIRS_138_KEPT_WORKSPACES_SHA256
+    assert _digest(pairs) == CURATED_PAIRS_139_MACHINES_SHA256
+    # Removing the remote-machine pair reproduces the kept-workspaces stamp's
+    # curated pairs.
+    pre_machines = [pair for pair in pairs if pair[0] != MACHINE_GET_OP]
+    assert len(pre_machines) == 138
+    assert sum(len(pair[1]) for pair in pre_machines) == 147
+    assert _digest(pre_machines) == CURATED_PAIRS_138_KEPT_WORKSPACES_SHA256
     # Removing the kept-workspaces pair reproduces the waits stamp's curated
     # pairs (unchanged since the node-thread stamp).
-    pre_kept = [pair for pair in pairs if pair[0] != UPDATE_WORKSPACE_OP[0]]
+    pre_kept = [pair for pair in pre_machines if pair[0] != UPDATE_WORKSPACE_OP[0]]
     assert len(pre_kept) == 137
     assert sum(len(pair[1]) for pair in pre_kept) == 146
     assert _digest(pre_kept) == CURATED_PAIRS_137_SHA256
@@ -675,15 +725,20 @@ def test_the_curated_pairs_are_frozen(projection) -> None:
 
 def test_the_skip_set_and_its_reviewed_digest_are_frozen(projection, manifest) -> None:
     skips = [row for row in projection if row.state == "skip"]
-    assert len(skips) == 19
+    assert len(skips) == 22
     assert {row.skip_code for row in skips} == {"human_sign_in", "console_only"}
     human = [row for row in skips if row.skip_code == "human_sign_in"]
     console = [row for row in skips if row.skip_code == "console_only"]
-    assert len(human) == 8 and len(console) == 11
-    assert _digest([[row.method, row.path, row.skip_code] for row in skips]) == SKIPS_19_SHA256
+    assert len(human) == 8 and len(console) == 14
+    assert _digest([[row.method, row.path, row.skip_code] for row in skips]) == SKIPS_22_MACHINES_SHA256
+    # Removing the three remote-machine skips reproduces the kept-workspaces
+    # stamp's skip set.
+    pre_machines = [row for row in skips if row.path not in MACHINE_SKIP_PATHS]
+    assert len(pre_machines) == 19
+    assert _digest([[row.method, row.path, row.skip_code] for row in pre_machines]) == SKIPS_19_SHA256
     # Removing the secret-references delta reproduces the self-repair
     # surface's skip set.
-    pre_secret_references = [row for row in skips if row.path != SECRET_REFERENCES_PATH]
+    pre_secret_references = [row for row in pre_machines if row.path != SECRET_REFERENCES_PATH]
     assert len(pre_secret_references) == 18
     assert _digest([[row.method, row.path, row.skip_code] for row in pre_secret_references]) == SKIPS_18_SHA256
     # Removing the two self-repair restamp skips reproduces the Task 6
@@ -698,11 +753,15 @@ def test_the_skip_set_and_its_reviewed_digest_are_frozen(projection, manifest) -
     assert _digest([[row.method, row.path, row.skip_code] for row in human]) == SKIPS_8_SHA256
     # The manifest's reviewed digest is recomputed over the same identities.
     manifest_skips = [row for row in manifest["rows"] if row["state"] == "skip"]
-    assert inventory._digest_identities(manifest_skips) == REVIEWED_SKIP_19_SHA256
-    assert manifest["reviewed_skip_sha256"] == REVIEWED_SKIP_19_SHA256
+    assert inventory._digest_identities(manifest_skips) == REVIEWED_SKIP_22_MACHINES_SHA256
+    assert manifest["reviewed_skip_sha256"] == REVIEWED_SKIP_22_MACHINES_SHA256
+    # Removing the three remote-machine rows reproduces the kept-workspaces
+    # stamp's reviewed skip digest.
+    manifest_pre_machines = [row for row in manifest_skips if row["path"] not in MACHINE_SKIP_PATHS]
+    assert inventory._digest_identities(manifest_pre_machines) == REVIEWED_SKIP_19_SHA256
     # Removing the secret-references row reproduces the self-repair surface's
     # reviewed skip digest.
-    manifest_pre_secret_references = [row for row in manifest_skips if row["path"] != SECRET_REFERENCES_PATH]
+    manifest_pre_secret_references = [row for row in manifest_pre_machines if row["path"] != SECRET_REFERENCES_PATH]
     assert inventory._digest_identities(manifest_pre_secret_references) == REVIEWED_SKIP_18_SHA256
     # Removing the two self-repair rows too reproduces the Task 6 stamp's
     # reviewed skip digest.
@@ -738,11 +797,11 @@ def test_the_manifest_baseline_is_frozen(manifest) -> None:
 
 
 def test_every_tool_has_exactly_one_reference_path(live_catalogue) -> None:
-    """Reference-path freeze: unique reference/tools/<toolset>/<tool> for all 477."""
+    """Reference-path freeze: unique reference/tools/<toolset>/<tool> for all 478."""
     paths = []
     for tool in live_catalogue:
         path = reference_path(tool.toolset_id, tool.bare_id)
         assert re.fullmatch(r"reference/tools/[^/]+/[^/]+", path)
         assert tool.scoped_id == f"{tool.toolset_id}__{tool.bare_id}"
         paths.append(path)
-    assert len(set(paths)) == 477
+    assert len(set(paths)) == 478

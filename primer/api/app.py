@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING
 
 from fastapi import FastAPI
 
-from primer.api.config import AppConfig, RequestLimitsConfig
+from primer.api.config import AppConfig, RequestLimitsConfig, resolved_advertise_url
 from primer.api.errors import register_error_handlers
 from primer.api.registries import (
     ProviderRegistry,
@@ -98,6 +98,7 @@ from primer.api._app_middleware import (
 )
 from primer.api._app_routes import _mount_routers
 from primer.api.middleware.body_limit import BodySizeLimitMiddleware, body_limit_options
+from primer.workspace.remote.hub import MachineHub
 
 
 if TYPE_CHECKING:
@@ -464,6 +465,9 @@ def create_test_app(
     from primer.api.config import AppConfig
     app.state.config = AppConfig()
     app.state.session_secret = "test-session-secret-32-bytes-aaaaaaa"
+    app.state.machine_hub = MachineHub(
+        storage_provider, owner_url=lambda: resolved_advertise_url(app.state.config), secret=app.state.session_secret,
+    )
     # The in-memory scheduler built above, so the /workers router has something to depend on.
     app.state.scheduler = _test_scheduler
     app.state.worker_pool = None

@@ -87,13 +87,26 @@ function isSecretField(field: FieldDesc): boolean {
   return field.type === "password" || SECRET_KEY_RE.test(field.key);
 }
 
-const schema = z.object({
-  id: z.string().optional(),
-  kind: z.string().min(1, "Pick a provider backend"),
-  configJson: z.string().optional(),
-  // Dynamic field values live here: field key -> current value.
-  fields: z.record(z.string(), z.union([z.string(), z.boolean()])).optional(),
-});
+// The workspace kind that is a machine running primer-runner: its form is
+// written by hand (one field), not built from _types.
+const REMOTE_KIND = "remote";
+
+const schema = z
+  .object({
+    id: z.string().optional(),
+    kind: z.string().min(1, "Pick a provider backend"),
+    configJson: z.string().optional(),
+    // Dynamic field values live here: field key -> current value.
+    fields: z.record(z.string(), z.union([z.string(), z.boolean()])).optional(),
+    machineName: z.string().optional(),
+  })
+  .refine(
+    (v) => v.kind !== REMOTE_KIND || (v.machineName ?? "").trim() !== "",
+    {
+      path: ["machineName"],
+      message: "Name the machine",
+    },
+  );
 
 type FormValues = z.infer<typeof schema>;
 
@@ -151,6 +164,7 @@ export function ProviderForm({
 
   const types = typesQuery.data ?? null;
   const selectedKind = form.watch("kind");
+  const isRemote = selectedKind === REMOTE_KIND;
   const activeMeta: ProviderTypeMeta | null =
     types != null && selectedKind != null
       ? (types[selectedKind] ?? null)
@@ -229,6 +243,16 @@ export function ProviderForm({
       // kind, which is still unset on the first hydration pass and would
       // count every config key as unmapped.
       const rowKind = String(row[spec.kindField] ?? "");
+      if (rowKind === REMOTE_KIND) {
+        form.reset({
+          id: typeof row.id === "string" ? row.id : "",
+          kind: rowKind,
+          machineName: String(config.machine_name ?? ""),
+          fields: {},
+          configJson: "",
+        });
+        return;
+      }
       const rowMeta = types != null ? (types[rowKind] ?? null) : null;
       const rowConfigFields = (rowMeta?.config_fields ?? []).map(
         normalizeField,
@@ -452,7 +476,11 @@ export function ProviderForm({
     setServerError(null);
     setBusy(true);
     try {
-      await onSubmit(buildBody(spec, values, configFields, rowFields));
+      await onSubmit(
+        values.kind === REMOTE_KIND
+          ? remoteBody(row, values)
+          : buildBody(spec, values, configFields, rowFields),
+      );
       onOpenChange(false);
     } catch (err) {
       setServerError(readRefusal(err).message);
@@ -639,7 +667,10 @@ export function ProviderForm({
             <Select
               options={availableKinds.map((k) => ({
                 value: k,
-                label: types?.[k]?.label ?? k,
+                label:
+                  k === REMOTE_KIND
+                    ? "Remote machine"
+                    : (types?.[k]?.label ?? k),
               }))}
               value={selectedKind}
               onValueChange={(v) =>
@@ -652,9 +683,26 @@ export function ProviderForm({
         </FormSection>
         <FormSection
           title="Connection & Configuration"
-          description="How the platform reaches this backend."
+          description={
+            isRemote
+              ? "The machine connects out to this server."
+              : "How the platform reaches this backend."
+          }
         >
-          {hasDynamicFields ? (
+          {isRemote ? (
+            <FormField
+              label="Machine name"
+              required
+              help="What people will call this machine."
+              error={form.formState.errors.machineName?.message}
+            >
+              <Input
+                aria-label="Machine name"
+                maxLength={80}
+                {...form.register("machineName")}
+              />
+            </FormField>
+          ) : hasDynamicFields ? (
             <>
               {configFields.map(renderField)}
               {rowFields.map(renderField)}
@@ -792,7 +840,10 @@ export function ProviderForm({
             </FormField>
           </FormSection>
         ) : null}
-        <div className="rounded-lg border border-border-subtle bg-bg-1/50">
+        <div
+          hidden={isRemote}
+          className="rounded-lg border border-border-subtle bg-bg-1/50"
+        >
           <button
             type="button"
             aria-expanded={advancedOpen}
@@ -957,6 +1008,29 @@ function buildConfig(
     }
   }
   return config;
+}
+
+// The body for a remote machine. The update route replaces the whole row,
+// so an edit sends back everything the row holds and changes only the name.
+function remoteBody(
+  row: Record<string, unknown> | null,
+  values: FormValues,
+): Record<string, unknown> {
+  const stored =
+    row?.provider === REMOTE_KIND
+      ? (row.config as Record<string, unknown>)
+      : {};
+  const id = values.id?.trim();
+  return {
+    ...row,
+    ...(id ? { id } : {}),
+    provider: REMOTE_KIND,
+    config: {
+      ...stored,
+      kind: REMOTE_KIND,
+      machine_name: (values.machineName ?? "").trim(),
+    },
+  };
 }
 
 // Build the create/update body from the form values, per tab spec.

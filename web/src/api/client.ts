@@ -58,6 +58,9 @@ function pickCode(slots: Record<string, unknown>): string | null {
   return null;
 }
 
+/** The problem type of a workspace whose remote machine is offline (503). */
+export const MACHINE_OFFLINE = "/errors/machine-offline";
+
 export class ApiError extends Error {
   override name = "ApiError";
   status: number;

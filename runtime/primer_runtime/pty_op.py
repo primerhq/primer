@@ -240,37 +240,71 @@ class PtySession:
                 pass
 
 
+class _Opening:
+    """A terminal accepted and not spawned yet: keeps what arrives for it, for ``PtyRegistry.add`` to hand over."""
+
+    def __init__(self) -> None:
+        self.stdin = bytearray()
+        self.size: tuple[int, int] | None = None
+        self.closed = False
+
+    def write_stdin(self, data: bytes) -> None:
+        if len(self.stdin) + len(data) > _STDIN_PENDING_MAX:
+            raise BufferError(f"stdin refused: the terminal is starting and keeps at most {_STDIN_PENDING_MAX} bytes")
+        self.stdin += data
+
+    def resize(self, cols: int, rows: int) -> None:
+        self.size = (cols, rows)
+
+    def terminate(self) -> None:
+        self.closed = True
+
+
 class PtyRegistry:
-    """Per-connection registry mapping req_id → live :class:`PtySession`."""
+    """Per-connection registry mapping req_id → :class:`PtySession`, from the moment ``pty_open`` is accepted."""
 
     def __init__(self) -> None:
         self._sessions: dict[int, PtySession] = {}
+        self._opening: dict[int, _Opening] = {}
+
+    def opening(self, req_id: int) -> None:
+        self._opening[req_id] = _Opening()
 
     def add(self, session: PtySession) -> None:
         self._sessions[session.req_id] = session
+        early = self._opening.pop(session.req_id, None)
+        if early is None:
+            return
+        if early.size is not None:
+            session.resize(*early.size)
+        if early.stdin:
+            session.write_stdin(bytes(early.stdin))
+        if early.closed:
+            session.terminate()
 
     def get(self, req_id: int) -> PtySession | None:
         return self._sessions.get(req_id)
 
     def remove(self, req_id: int) -> None:
         self._sessions.pop(req_id, None)
+        self._opening.pop(req_id, None)
 
     def write_stdin(self, target_req_id: int, data: bytes) -> bool:
-        session = self._sessions.get(target_req_id)
+        session = self._sessions.get(target_req_id) or self._opening.get(target_req_id)
         if session is None:
             return False
         session.write_stdin(data)
         return True
 
     def resize(self, target_req_id: int, cols: int, rows: int) -> bool:
-        session = self._sessions.get(target_req_id)
+        session = self._sessions.get(target_req_id) or self._opening.get(target_req_id)
         if session is None:
             return False
         session.resize(cols, rows)
         return True
 
     def close(self, target_req_id: int) -> bool:
-        session = self._sessions.get(target_req_id)
+        session = self._sessions.get(target_req_id) or self._opening.get(target_req_id)
         if session is None:
             return False
         session.terminate()
@@ -530,6 +564,7 @@ def start_pty(
     # right after the spawn, so cancel_all() can reach it. A done-callback
     # is a belt-and-suspenders deregister in case the body raised before its
     # own teardown ran (req_ids are unique per connection, so no reuse race).
+    registry.opening(req_id)  # before the caller can read the next request, which may be input for this terminal
     task = asyncio.create_task(
         _run_pty(req_id, args, workspace_root, send, registry),
         name=f"pty:{req_id}",

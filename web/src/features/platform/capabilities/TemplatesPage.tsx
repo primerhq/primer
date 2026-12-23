@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiGet, apiPost, apiPut, readRefusal } from "@/api/client";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { apiPost, apiPut, readRefusal } from "@/api/client";
 import {
   Badge,
   Banner,
@@ -23,6 +23,8 @@ import {
   useEntityPage,
 } from "../shared";
 import type { KeyValueRow } from "../shared";
+import { useProviderChoices } from "../shared/use-provider-choices";
+import type { ProviderChoice } from "../shared/use-provider-choices";
 
 // The template primer ships and protects: the server refuses edits/deletes.
 const RESERVED_IDS = ["local-default"];
@@ -36,9 +38,17 @@ interface WorkspaceTemplate {
   init_commands?: string[] | null;
 }
 
-interface WorkspaceProvider {
-  id?: string | null;
-  provider?: string;
+// Why a remote machine cannot run this kind; null when it can, when it has
+// reported nothing, or for any other provider.
+function unavailableReason(
+  provider: ProviderChoice | undefined,
+  kind: string,
+): string | null {
+  if (provider?.kind !== "remote" || provider.machine_kinds == null)
+    return null;
+  const offered = provider.machine_kinds.find((k) => k.kind === kind);
+  if (offered?.available) return null;
+  return offered?.reason ?? "This machine does not offer it.";
 }
 
 function isReserved(row: WorkspaceTemplate) {
@@ -234,14 +244,14 @@ function TemplateForm({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const providers = useQuery({
-    queryKey: ["platform", "/workspace_providers", "options"],
-    queryFn: ({ signal }) =>
-      apiGet<{ items: WorkspaceProvider[] }>("/workspace_providers?limit=200", {
-        signal,
-      }),
-    enabled: open,
-  });
+  const providers = useProviderChoices(open);
+  const provider = providers.data?.items.find((p) => p.id === providerId);
+  const kindProblem = unavailableReason(provider, backendKind);
+  // A kind that is down now does not block an edit that leaves the provider
+  // and the kind as they were.
+  const picksUnavailableKind =
+    kindProblem != null &&
+    (providerId !== row?.provider_id || backendKind !== row?.backend?.kind);
 
   useEffect(() => {
     if (!open) return;
@@ -278,22 +288,24 @@ function TemplateForm({
       for (const r of envRows) {
         if (r.key.trim()) env[r.key.trim()] = r.value;
       }
+      // The update route replaces the whole row, so an edit sends back what
+      // the row holds. Another kind's backend settings do not carry over.
+      const stored = row?.backend?.kind === backendKind ? row.backend : {};
       const backend: Record<string, unknown> =
         backendKind === "local"
-          ? { kind: "local", privileged }
-          : { kind: backendKind, image: image.trim() };
-      const body: Record<string, unknown> = {
+          ? { ...stored, kind: "local", privileged }
+          : { ...stored, kind: backendKind, image: image.trim() };
+      await onSubmit({
+        ...row,
         description: description.trim(),
         provider_id: providerId,
         backend,
         env,
-      };
-      const commands = initCommands
-        .split("\n")
-        .map((c) => c.trim())
-        .filter(Boolean);
-      if (commands.length) body.init_commands = commands;
-      await onSubmit(body);
+        init_commands: initCommands
+          .split("\n")
+          .map((c) => c.trim())
+          .filter(Boolean),
+      });
       onOpenChange(false);
     } catch (err) {
       setError(readRefusal(err).message);
@@ -327,21 +339,40 @@ function TemplateForm({
         </FormField>
         <FormField label="Workspace provider" required>
           <Select
-            options={(providers.data?.items ?? [])
-              .filter((p) => p.id)
-              .map((p) => ({
-                value: String(p.id),
-                label: `${p.id} (${p.provider ?? "?"})`,
-              }))}
+            options={(providers.data?.items ?? []).map((p) => ({
+              value: p.id,
+              label: `${p.id} (${p.label})`,
+            }))}
             value={providerId}
             onValueChange={setProviderId}
             placeholder="Select a provider"
             aria-label="Workspace provider"
           />
         </FormField>
-        <FormField label="Backend" required>
+        <FormField
+          label="Backend"
+          required
+          help={
+            provider?.kind === "remote" && provider.machine_kinds == null
+              ? "This machine has not reported what it can run."
+              : undefined
+          }
+          error={
+            kindProblem != null
+              ? `This machine cannot run ${backendKind}: ${kindProblem}`
+              : undefined
+          }
+        >
           <Select
-            options={BACKEND_KINDS.map((k) => ({ value: k, label: k }))}
+            options={BACKEND_KINDS.map((k) => {
+              const reason = unavailableReason(provider, k);
+              return {
+                value: k,
+                label: k,
+                disabled: reason != null,
+                hint: reason ?? undefined,
+              };
+            })}
             value={backendKind}
             onValueChange={setBackendKind}
             aria-label="Backend"
@@ -390,7 +421,9 @@ function TemplateForm({
           <Button
             variant="primary"
             busy={busy}
-            disabled={!description.trim() || !providerId}
+            disabled={
+              !description.trim() || !providerId || picksUnavailableKind
+            }
             onClick={submit}
           >
             {row ? "Save changes" : "Create template"}

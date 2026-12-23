@@ -501,6 +501,20 @@ async def _invalidate_workspace_backend(
 ) -> None:
     registry: WorkspaceRegistry = request.app.state.workspace_registry
     await registry.invalidate(entity_id)
+    # A remote provider's machine row (key, token, live connection) is separate from the provider row, so the
+    # provider form can never wipe it -- and deleting the provider must remove it too, with the connection dropped
+    # (4410), or the machine stays joined to a provider that no longer exists (spec 5.1).
+    # This hook runs AFTER the provider row is gone, so remoteness is read from the machine row's existence: only a
+    # remote provider ever has one.
+    from primer.model.runner import CLOSE_KEY_REMOVED, RunnerMachine
+
+    machine_storage = get_storage_provider(request).get_storage(RunnerMachine)
+    if await machine_storage.get(entity_id) is None:
+        return
+    await machine_storage.delete(entity_id)
+    hub = getattr(request.app.state, "machine_hub", None)
+    if hub is not None:
+        await hub.drop(entity_id, CLOSE_KEY_REMOVED)
 
 
 async def _reject_reserved_workspace_provider_create(
@@ -643,14 +657,22 @@ provider_choices_router = APIRouter(tags=["workspace-providers"])
 async def list_workspace_provider_choices(
     request: Request,
     storage=Depends(get_workspace_provider_storage),
+    storage_provider=Depends(get_storage_provider),
 ) -> WorkspaceProviderChoices:
     """The workspace providers the caller may use (a use grant, or public; an admin all of them) as ``{id, kind, label, default_image}``, sorted by id.
 
-    ``kind`` is ``local``, ``container`` or ``kubernetes``. ``label`` is what a person calls it (``Local``, ``Docker``, ``Podman``,
-    ``containerd`` or ``Kubernetes``). ``default_image`` is the image a container provider runs when a template names none, and ``null``
-    for the other kinds. The provider's configuration is never part of the answer.
+    ``kind`` is ``local``, ``container``, ``kubernetes`` or ``remote``. ``label`` is what a person calls it (``Local``, ``Docker``, ``Podman``,
+    ``containerd``, ``Kubernetes`` or ``Remote machine``). ``default_image`` is the image a container provider runs when a template names none, and ``null``
+    for the other kinds. A remote provider's choice also carries the machine's ``online`` state and ``machine_kinds`` (read from its
+    ``RunnerMachine`` row), so a non-admin can tell whether the machine they were granted is up before picking it. The provider's
+    configuration is never part of the answer.
     """
-    return await list_provider_choices(storage, person_from_request(request))
+    from primer.model.runner import RunnerMachine
+
+    return await list_provider_choices(
+        storage, person_from_request(request),
+        machine_storage=storage_provider.get_storage(RunnerMachine),
+    )
 
 
 # ===========================================================================
@@ -1512,15 +1534,20 @@ async def clear_workspace_reply_binding(
     "/workspaces/{workspace_id}",
     status_code=204,
     summary="Destroy Workspace",
-    responses=common_responses(403, 404, 500),
+    responses=common_responses(403, 404, 500, 503),
 )
 @route_tool(mapping_state="curated", curated_tool_ids=("workspaces__delete_workspace",))
 async def delete_workspace(
     request: Request,
     workspace_id: str = Path(..., description="Workspace id"),
+    forget: bool = Query(
+        False, description="Drop the workspace of an offline machine and leave its files on that machine.",
+    ),
     registry: WorkspaceRegistry = Depends(get_workspace_registry),
 ) -> None:
     """Destroy the workspace and everything in it. The default workspace (prime) is refused: 403 ``reserved_workspace``.
+
+    A workspace on an offline machine answers 503 ``machine-offline`` and nothing changes; ``forget`` drops it anyway.
 
     The caller must own the workspace (P2 Task 2, replacing the old session-rank scan): a stranger answers the missing-row text, a
     non-owner a 403, and nothing is torn down while the gate refuses.
@@ -1528,7 +1555,7 @@ async def delete_workspace(
 
     await _require_workspace(request, workspace_id, AccessLevel.OWNER)
     try:
-        await registry.destroy(workspace_id)
+        await registry.destroy(workspace_id, forget=forget)
     except ReservedWorkspaceError as exc:
         # The convention of the reserved-id guards above: a bare HTTPException whose detail mapping becomes the envelope's
         # extensions, so a client reads ``extensions.error`` the same way for every "this is protected" refusal.
