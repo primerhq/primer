@@ -15,3 +15,11 @@ def test_the_fragment_tells_the_agent_how_to_reach_other_sessions():
     assert "A user message that starts with [from session <id> (agent <agent_id>)] was sent by the agent in that session, not by the user." in text
     assert "Use `.state/shared/` to coordinate if you need to." in text
     assert "session `ses-1`" in text
+
+
+def test_the_fragment_keeps_the_sessions_own_list_apart_from_the_shared_one():
+    text = " ".join(workspace_system_prompt_fragment("ses-1").split())
+    assert "store it at `.state/sessions/ses-1/todos.json`" in text
+    assert ("That file is for your own steps. The list the user shares with every session here is `todos.md` at the workspace root: "
+            "when the user asks to add, show or finish a todo, use that file.") in text
+    assert "The wiki page `runbooks/maintain-todos` has the steps." in text
