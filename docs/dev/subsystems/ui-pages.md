@@ -105,10 +105,16 @@ wizard into the shell and finish setup later (a System-area task).
 
 ## 7. Persistence
 
-Pages persist nothing server-side beyond the entities themselves. Client
-state is per-document: open tabs and dialogs live in the UI stores and die
-with the document; the theme preference and the mobile viewport escape hatch
-persist in `localStorage` (see [ui-foundation](ui-foundation.md) section 7).
+Pages persist nothing server-side beyond the entities themselves. Dialogs
+live in the UI stores and die with the document; open tabs, the theme
+preference and the mobile viewport escape hatch persist in `localStorage`
+(see [ui-foundation](ui-foundation.md) section 7).
+
+Unsaved work in the studio (an edited file's buffer, a session's unsent
+message and attachments) is held in memory by
+`web/src/features/studio/drafts.ts`. It survives a tab switch, closing the
+last tab of an unsaved file asks first, the browser asks before the page is
+left while a file is unsaved, and a reload drops it.
 
 ## 8. Public surfaces
 

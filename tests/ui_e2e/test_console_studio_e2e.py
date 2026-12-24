@@ -1,18 +1,22 @@
 """Studio session surface: composer, tabs, and trace drawer.
 
-This test exercises the core studio interactions against a live server:
+These tests exercise the core studio interactions against a live server:
 - navigating to a specific session by URL,
 - verifying the composer is visible and positioned correctly,
 - testing split/close split buttons,
-- opening and closing the trace drawer.
+- opening and closing the trace drawer,
+- keeping a file tab's unsaved edits, and asking before closing it.
 
-The test skips when the server does not serve ``/console/``.
+The tests skip when the server does not serve ``/console/``.
 """
 
 from __future__ import annotations
 
+import uuid
+
 import httpx
 import pytest
+from playwright.sync_api import expect
 
 _RENDER_TIMEOUT_MS = 30_000
 
@@ -106,3 +110,53 @@ def test_studio_session_composer_tabs_and_trace(
         "the console made failing requests:\n"
         + "\n".join(f"  {r['status'] or r['failure']} {r['url']}" for r in unexpected_failures)
     )
+
+
+def test_studio_file_tab_keeps_unsaved_edits(
+    page,
+    base_url: str,
+    console_root_url: str,
+) -> None:
+    from tests._support.default_workspace import default_workspace_id_sync
+
+    wid = default_workspace_id_sync(base_url)
+    run = uuid.uuid4().hex[:8]
+    kept, other = f"unsaved-{run}-a.txt", f"unsaved-{run}-b.txt"
+    files = f"/v1/workspaces/{wid}/files"
+    studio = f"{console_root_url.rstrip('/')}/studio/w/{wid}/files"
+    editor = page.locator('[data-testid="cm-host"] .cm-content')
+
+    def tab(name: str):
+        return page.get_by_test_id("tab").filter(has_text=name)
+
+    with httpx.Client(base_url=base_url, timeout=60.0) as c:
+        for name in (kept, other):
+            r = c.put(files, params={"path": name}, json={"content": "on disk\n", "encoding": "text"})
+            assert r.status_code == 204, f"could not write {name}: {r.status_code} {r.text}"
+        try:
+            page.goto(f"{studio}/{other}", wait_until="domcontentloaded")
+            expect(editor).to_contain_text("on disk", timeout=_RENDER_TIMEOUT_MS)
+            page.goto(f"{studio}/{kept}", wait_until="domcontentloaded")
+            expect(editor).to_contain_text("on disk", timeout=_RENDER_TIMEOUT_MS)
+            editor.click()
+            page.keyboard.type("typed ")
+            expect(tab(kept).get_by_test_id("dirty-dot")).to_be_visible()
+
+            tab(other).click()
+            expect(editor).not_to_contain_text("typed")
+            tab(kept).click()
+            expect(editor).to_contain_text("typed")
+
+            dialog = page.get_by_role("dialog")
+            close = page.get_by_role("button", name=f"Close {kept}")
+            close.click()
+            expect(dialog).to_contain_text(f"Discard your changes to {kept}?")
+            dialog.get_by_role("button", name="Cancel").click()
+            expect(editor).to_contain_text("typed")
+
+            close.click()
+            dialog.get_by_role("button", name="Discard changes").click()
+            expect(tab(kept)).to_have_count(0)
+        finally:
+            for name in (kept, other):
+                c.delete(files, params={"path": name})

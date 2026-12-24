@@ -4,6 +4,7 @@ import { ApiError, apiGet } from "@/api/client";
 import { connectEventStream } from "@/api/event-stream";
 import { queryKeys } from "@/api/query-client";
 import { Banner, Button, Skeleton, useToastStore } from "@/components/ui";
+import { useDrafts } from "@/features/studio/drafts";
 import { usePreferences } from "@/stores/preferences";
 import { useAuth } from "./useAuth";
 import type { AuthStatus, Capabilities } from "@/api/types";
@@ -97,6 +98,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (ready && username) {
       usePreferences.getState().restoreThemeFor(username);
+      useDrafts.getState().claim(username);
     }
   }, [ready, username]);
 

@@ -8,6 +8,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { FileText } from "lucide-react";
 import { EmptyState, Skeleton } from "@/components/ui";
+import { ConfirmDialog } from "@/features/platform/shared/ConfirmDialog";
 import { cn } from "@/lib/cn";
 import { TabBar } from "./TabBar";
 import {
@@ -17,6 +18,7 @@ import {
   type TabItem,
 } from "./tabs-store";
 import { SessionView } from "../session/SessionView";
+import { fileKey, isUnsaved, useDrafts } from "../drafts";
 
 // Every viewer except the session is lazy: its chunk (and CodeMirror, xterm,
 // Mermaid inside it) arrives only when a tab of that kind is active.
@@ -119,6 +121,26 @@ function titleForDoc(route: DocRoute): string {
   }
 }
 
+// ---- unsaved work ------------------------------------------------------------
+
+const keyOf = (tab: TabItem): string => fileKey(tab.workspaceId, tab.ref);
+
+// The closing tabs that are the last view of a file with unsaved edits.
+function lostByClosing(closing: TabItem[]): TabItem[] {
+  const staying = new Set(
+    useTabsStore
+      .getState()
+      .groups.flatMap((g) => g.tabs)
+      .filter((t) => t.kind === "file" && !closing.includes(t))
+      .map(keyOf),
+  );
+  const { files } = useDrafts.getState();
+  return closing.filter(
+    (t) =>
+      t.kind === "file" && !staying.has(keyOf(t)) && isUnsaved(files[keyOf(t)]),
+  );
+}
+
 // ---- the host ----------------------------------------------------------------
 
 export function TabGroupsHost() {
@@ -130,6 +152,7 @@ export function TabGroupsHost() {
   const groups = useTabsStore((s) => s.groups);
   const openTab = useTabsStore((s) => s.openTab);
   const closeTab = useTabsStore((s) => s.closeTab);
+  const closeOtherTabs = useTabsStore((s) => s.closeOtherTabs);
   const setActiveTab = useTabsStore((s) => s.setActiveTab);
   const focusedGroupId = useTabsStore((s) => s.focusedGroupId);
   const focusGroup = useTabsStore((s) => s.focusGroup);
@@ -170,7 +193,7 @@ export function TabGroupsHost() {
     }
   };
 
-  const close = (group: TabGroup, tab: TabItem): void => {
+  const closeNow = (group: TabGroup, tab: TabItem): void => {
     const wasActive = group.activeTabId === tab.id;
     closeTab(group.id, tab.id);
     if (primary != null && group.id === primary.id && wasActive) {
@@ -184,6 +207,30 @@ export function TabGroupsHost() {
       );
     }
   };
+
+  // Every close the person asks for goes through here: unsaved work is asked
+  // about once, for all the tabs that would take it with them.
+  const [discard, setDiscard] = useState<{
+    lost: TabItem[];
+    proceed: () => void;
+  } | null>(null);
+  const askThen = (closing: TabItem[], proceed: () => void): void => {
+    const lost = lostByClosing(closing);
+    if (lost.length === 0) proceed();
+    else setDiscard({ lost, proceed });
+  };
+
+  const close = (group: TabGroup, tab: TabItem): void =>
+    askThen([tab], () => closeNow(group, tab));
+
+  const closeOthers = (group: TabGroup, tab: TabItem): void =>
+    askThen(
+      group.tabs.filter((t) => t.id !== tab.id),
+      () => {
+        closeOtherTabs(group.id, tab.id);
+        if (group.activeTabId !== tab.id) activate(group, tab);
+      },
+    );
 
   // Split ratio: local state, default half. The splitter drag is clamped.
   const [splitPct, setSplitPct] = useState(50);
@@ -212,7 +259,10 @@ export function TabGroupsHost() {
       case "session":
         return <SessionView wid={tab.workspaceId} sid={tab.ref} />;
       case "file":
-        return <FileViewer wid={tab.workspaceId} path={tab.ref} />;
+        // Keyed by file: a save in flight stays with the editor that sent it.
+        return (
+          <FileViewer key={keyOf(tab)} wid={tab.workspaceId} path={tab.ref} />
+        );
       case "wiki":
         return <WikiViewer wid={tab.workspaceId} path={tab.ref} />;
       case "diff":
@@ -247,6 +297,7 @@ export function TabGroupsHost() {
           group={group}
           onActivate={(tab) => activate(group, tab)}
           onClose={(tab) => close(group, tab)}
+          onCloseOthers={(tab) => closeOthers(group, tab)}
           isSplit={isSplit}
           isSecondary={key === "secondary"}
           isFocused={isSplit && focusedGroupId === group.id}
@@ -314,6 +365,29 @@ export function TabGroupsHost() {
           {renderGroup(secondary, "secondary")}
         </>
       ) : null}
+      <ConfirmDialog
+        open={discard != null}
+        onOpenChange={(open) => {
+          if (!open) setDiscard(null);
+        }}
+        title={
+          discard != null && discard.lost.length > 1
+            ? `Discard your changes to ${discard.lost.length} files?`
+            : `Discard your changes to ${discard?.lost[0]?.title ?? ""}?`
+        }
+        description={
+          discard != null && discard.lost.length > 1
+            ? discard.lost.map((t) => t.title).join(", ")
+            : undefined
+        }
+        confirmLabel="Discard changes"
+        onConfirm={() => {
+          if (discard == null) return;
+          useDrafts.getState().dropFiles(discard.lost.map(keyOf));
+          discard.proceed();
+          setDiscard(null);
+        }}
+      />
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Composer } from "./Composer";
+import { useDrafts } from "../drafts";
 import { TooltipProvider } from "@/components/ui";
 import { ApiError, apiPost, apiPut } from "@/api/client";
 
@@ -33,6 +34,7 @@ function renderComposer(over: { readOnly?: boolean; running?: boolean } = {}) {
 }
 
 beforeEach(() => {
+  useDrafts.setState({ owner: null, files: {}, messages: {} });
   mockedPost.mockReset();
   mockedPut.mockReset();
   mockedPost.mockResolvedValue({ dropped_attachments: null });
@@ -120,5 +122,47 @@ describe("Composer read-only", () => {
     // Send is blocked (aria-disabled) for a read-only workspace.
     const primary = screen.getByTestId("composer-primary");
     expect(primary).toHaveAttribute("aria-disabled", "true");
+  });
+});
+
+describe("Composer drafts", () => {
+  const box = (sid: string) => (
+    <TooltipProvider>
+      <Composer
+        wid="ws-1"
+        sid={sid}
+        readOnly={false}
+        running={false}
+        onNewSession={() => undefined}
+        onToggleTrace={() => undefined}
+      />
+    </TooltipProvider>
+  );
+
+  it("keeps each session's unsent message, and drops it once sent", async () => {
+    const { rerender } = render(box("sess-1"));
+    await userEvent.type(screen.getByLabelText("Message"), "for one");
+    rerender(box("sess-2"));
+    expect(screen.getByLabelText("Message")).toHaveValue("");
+    rerender(box("sess-1"));
+    expect(screen.getByLabelText("Message")).toHaveValue("for one");
+
+    await userEvent.click(screen.getByTestId("composer-primary"));
+    await waitFor(() => expect(useDrafts.getState().messages).toEqual({}));
+  });
+
+  it("keeps an attached file with its session", async () => {
+    mockedPut.mockResolvedValue(null);
+    const { container, rerender } = render(box("sess-1"));
+    await userEvent.upload(
+      container.querySelector('input[type="file"]') as HTMLInputElement,
+      new File(["x"], "notes.txt", { type: "text/plain" }),
+    );
+    const chip = () =>
+      screen.queryByRole("button", { name: "Remove notes.txt" });
+    rerender(box("sess-2"));
+    expect(chip()).toBeNull();
+    rerender(box("sess-1"));
+    expect(chip()).not.toBeNull();
   });
 });

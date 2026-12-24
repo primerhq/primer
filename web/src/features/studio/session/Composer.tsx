@@ -14,6 +14,7 @@ import { Paperclip, Send, Square, X } from "lucide-react";
 import { Button, Tooltip, useToastStore } from "@/components/ui";
 import { apiPost, apiPut } from "@/api/client";
 import { sendOptimisticMessage } from "./session-store";
+import { NO_MESSAGE, useDrafts, type Attachment } from "../drafts";
 import { cn } from "@/lib/cn";
 
 interface SlashCommand {
@@ -41,14 +42,6 @@ function slashMatches(text: string): SlashCommand[] | null {
   return matches.length > 0 ? matches : null;
 }
 
-interface Attachment {
-  id: string;
-  name: string;
-  path: string;
-  isImage: boolean;
-  status: "uploading" | "done" | "failed";
-}
-
 export interface ComposerProps {
   wid: string;
   sid: string;
@@ -67,8 +60,13 @@ export function Composer({
   onToggleTrace,
 }: ComposerProps) {
   const pushToast = useToastStore((s) => s.push);
-  const [text, setText] = useState("");
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  // The unsent message is kept per session: this box is reused between them.
+  const { text, attachments } = useDrafts((s) => s.messages[sid] ?? NO_MESSAGE);
+  const editMessage = useDrafts((s) => s.editMessage);
+  const setText = (value: string): void =>
+    editMessage(sid, (d) => ({ ...d, text: value }));
+  const setAttachments = (edit: (prev: Attachment[]) => Attachment[]): void =>
+    editMessage(sid, (d) => ({ ...d, attachments: edit(d.attachments) }));
   const [slashOpen, setSlashOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -173,8 +171,7 @@ export function Composer({
           message: `${dropped.length} attachment${dropped.length > 1 ? "s" : ""} could not be read by the model`,
         });
       }
-      setText("");
-      setAttachments([]);
+      editMessage(sid, () => NO_MESSAGE);
       closeSlash();
     } catch {
       // sendOptimisticMessage already marked the row failed with Retry/Dismiss.
@@ -203,6 +200,7 @@ export function Composer({
   };
 
   const primaryLabel = running ? "Stop" : "Send";
+  const slash = slashOpen ? slashMatches(text) : null;
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: a drag-and-drop zone needs drop handlers on its container; no semantic element models one
@@ -212,12 +210,12 @@ export function Composer({
       onDrop={onDrop}
       data-testid="composer"
     >
-      {slashOpen ? (
+      {slash != null ? (
         <div
           className="mb-2 rounded-md border border-border-subtle bg-bg-elev p-1"
           data-testid="slash-popover"
         >
-          {(slashMatches(text) ?? []).map((cmd) => (
+          {slash.map((cmd) => (
             <button
               key={cmd.id}
               type="button"
