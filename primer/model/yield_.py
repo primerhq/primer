@@ -37,7 +37,9 @@ persisted or checkpointed.)
 from __future__ import annotations
 
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
@@ -451,6 +453,33 @@ class ToolContext:
 CANCEL_REASON_PREEMPTED = "preempted"
 
 
+_GATE_SCOPE: ContextVar[str | None] = ContextVar("primer_wait_key_scope", default=None)
+
+
+def gate_scope() -> str | None:
+    """The scope a wait key carries while a tool job runs its call, else ``None``."""
+    return _GATE_SCOPE.get()
+
+
+@contextmanager
+def gate_scoped(scope: str) -> Iterator[None]:
+    """Every wait key built inside carries ``scope``. Two jobs can repeat a raw tool call id (two agents, two copies of
+    one graph), and a job that waits again can repeat an inner one."""
+    token = _GATE_SCOPE.set(scope)
+    try:
+        yield
+    finally:
+        _GATE_SCOPE.reset(token)
+
+
+def wait_key(prefix: str, owner_id: str | None, node_id: str | None, tool_call_id: str | None) -> str:
+    """``{prefix}:{owner}[:{job scope}][:{graph node}]:{call}``, the key a wait parks on.
+
+    The call id stays last: a graph resume reads it there."""
+    middle = "".join(f":{part}" for part in (gate_scope(), node_id) if part is not None)
+    return f"{prefix}:{owner_id}{middle}:{tool_call_id}"
+
+
 def scoped_event_key(prefix: str, ctx: "ToolContext", node_id: str | None = None) -> str:
     """``{prefix}:{session_id}:{node}:{tool_call_id}`` (the node only inside a graph), the key a ``watch`` or ``evwait`` park waits on.
 
@@ -458,9 +487,7 @@ def scoped_event_key(prefix: str, ctx: "ToolContext", node_id: str | None = None
     ``timer_event_key`` and ``ask_user`` do (GS-33). Outside a graph (``node_id`` None) the key is ``{prefix}:{session_id}:{tool_call_id}``, as it
     always was; a park written before this keeps the key it has (the waker reads the stored key).
     """
-    if node_id is not None:
-        return f"{prefix}:{ctx.session_id}:{node_id}:{ctx.tool_call_id}"
-    return f"{prefix}:{ctx.session_id}:{ctx.tool_call_id}"
+    return wait_key(prefix, ctx.session_id, node_id, ctx.tool_call_id)
 
 
 def timer_event_key(ctx: "ToolContext", node_id: str | None = None) -> str:
@@ -475,9 +502,7 @@ def timer_event_key(ctx: "ToolContext", node_id: str | None = None) -> str:
     scope = ctx.session_id or ctx.chat_id
     if not scope:
         return f"timer:{ctx.tool_call_id}"
-    if node_id is not None:
-        return f"timer:{scope}:{node_id}:{ctx.tool_call_id}"
-    return f"timer:{scope}:{ctx.tool_call_id}"
+    return wait_key("timer", scope, node_id, ctx.tool_call_id)
 
 
 class YieldToWorker(Exception):

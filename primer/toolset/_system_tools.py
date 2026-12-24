@@ -25,7 +25,7 @@ from primer.agent.inner_dispatch import run_principal
 from primer.authz import _role_allows
 from primer.model.chat import ToolCallResult
 from primer.toolset._helpers import err as _err, ok as _ok
-from primer.model.yield_ import GATE_ID_KEY, ToolContext, Yielded, new_gate_id
+from primer.model.yield_ import GATE_ID_KEY, ToolContext, Yielded, new_gate_id, wait_key
 from primer.toolset._system_common import _err_from_validation
 
 
@@ -289,11 +289,7 @@ async def _ask_user_handler(
     # Lazy import: primer.graph imports this toolset transitively at package-init time. None (every non-graph path) keeps the key byte-identical.
     from primer.graph._node_identity import current_graph_node_id
 
-    node_scope = current_graph_node_id()
-    event_key = (
-        f"ask_user:{scope_id}:{node_scope}:{ctx.tool_call_id}" if node_scope is not None
-        else f"ask_user:{scope_id}:{ctx.tool_call_id}"
-    )
+    event_key = wait_key("ask_user", scope_id, current_graph_node_id(), ctx.tool_call_id)
     return Yielded(
         tool_name="",  # filled in by the provider
         event_key=event_key,

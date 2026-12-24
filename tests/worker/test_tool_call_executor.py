@@ -30,6 +30,7 @@ from primer.int.toolset import ToolsetProvider
 from primer.model.agent import Agent, AgentModel
 from primer.model.chat import Tool, ToolCallResult, ToolResultPart
 from primer.model.scheduler import WorkerConfig
+from primer.model.tool_approval import ToolApprovalRecord
 from primer.model.tool_call_task import (
     TaskGateRepairStage,
     ToolCallTask,
@@ -46,6 +47,7 @@ from primer.model.workspace_session import (
 )
 from primer.scheduler.in_memory import InMemoryScheduler
 from primer.session.pending_gates import enumerate_pending_gates
+from primer.session.task_gates import forward_task_wakes
 from primer.session.yields import durably_mark_session_resumable, tool_wait_event_key
 from primer.worker.pool import WorkerPool
 from primer.worker.yield_runtime import ToolWaitParkedState
@@ -2163,6 +2165,194 @@ async def test_a_tool_job_that_waits_keeps_its_gate_and_the_session_lists_it():
         assert session.parked_until is not None
         assert session.parked_status == "parked", "one job waiting does not wake the session"
         assert not any(flipped for _signal, flipped in wake_calls)
+    finally:
+        await pool.drain_and_stop(timeout=3)
+        await scheduler.aclose()
+
+
+class _ApprovalToolManager:
+    """Gates a call for approval; the approved re-dispatch runs, and may then ask, or die with its worker."""
+
+    def __init__(self, *, then_ask: bool = False, then_die: bool = False, then_same_key: bool = False) -> None:
+        self.calls: list[bool] = []
+        self.then_ask = then_ask
+        self.then_die = then_die
+        self.then_same_key = then_same_key
+
+    async def execute(self, call, **kwargs):
+        from primer.model.yield_ import Yielded, YieldToWorker, wait_key
+
+        approved = bool(kwargs.get("bypass_approval"))
+        self.calls.append(approved)
+        if approved and self.then_same_key:
+            raise YieldToWorker(
+                Yielded(tool_name="ask_user", event_key=self.first_key, resume_metadata={"prompt": "again?"}),
+                tool_call_id=CALL_ID,
+            )
+        if not approved:
+            self.first_key = wait_key("tool_approval", SESSION_ID, None, CALL_ID)
+            raise YieldToWorker(
+                Yielded(
+                    tool_name="_approval",
+                    event_key=self.first_key,
+                    resume_metadata={
+                        "policy_id": "pol-1",
+                        "original_call": {"id": CALL_ID, "name": f"{TOOLSET_ID}__do_thing", "arguments": {"n": 7}},
+                    },
+                ),
+                tool_call_id=CALL_ID,
+            )
+        if self.then_die:
+            raise asyncio.CancelledError
+        if self.then_ask:
+            raise YieldToWorker(
+                Yielded(
+                    tool_name="ask_user",
+                    event_key=wait_key("ask_user", SESSION_ID, None, CALL_ID),
+                    resume_metadata={"prompt": "Which colour?", "tool_call_id": CALL_ID},
+                ),
+                tool_call_id=CALL_ID,
+            )
+        return ToolResultPart(id=call.id, output="ran after approval", error=False)
+
+
+async def _job_pool(tool_manager):
+    """A pool whose one job runs its call through ``tool_manager``."""
+    built = await _build_pool(outstanding_task_ids=[TASK_ID])
+    pool = built[0]
+
+    async def _executor(session, workspace):
+        return _executor_with(tool_manager)
+
+    pool._build_agent_executor = _executor  # type: ignore[method-assign]
+    return built
+
+
+def _open_gates(provider) -> list[dict]:
+    row = provider.get_storage(WorkspaceSession)._data[SESSION_ID]  # noqa: SLF001
+    return enumerate_pending_gates(row.parked_state or {})
+
+
+async def _answer_the_open_gate(provider, engine, payload: dict) -> str:
+    """Answer the one open gate as the respond routes and the round's resume do; returns its key."""
+    sessions = provider.get_storage(WorkspaceSession)
+    (entry,) = _open_gates(provider)
+    session = await sessions.get(SESSION_ID)
+    assert await durably_mark_session_resumable(
+        session, event_key=entry["event_key"], payload=payload, session_storage=sessions, engine=engine,
+    )
+    await forward_task_wakes(await sessions.get(SESSION_ID), provider.get_storage(ToolCallTask), engine=engine)
+    return entry["event_key"]
+
+
+def _job(provider) -> ToolCallTask:
+    return provider.get_storage(ToolCallTask)._data[TASK_ID]  # noqa: SLF001
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "decision, runs, output",
+    [("approved", [False, True], "ran after approval"), ("rejected", [False], "rejected")],
+)
+async def test_a_job_goes_on_with_the_answer_to_its_gate(decision, runs, output):
+    tool_manager = _ApprovalToolManager()
+    pool, engine, provider, _toolset, _sessions, _tasks, scheduler, _wake = await _job_pool(tool_manager)
+    try:
+        await pool.start()
+        await _until(lambda: bool(_open_gates(provider)), "the job never gated")
+        key = _job(provider).gate["yielded"]["event_key"]
+        assert key.startswith(f"tool_approval:{SESSION_ID}:{SCOPED}:"), "a job's gate key carries the job's scope"
+        assert key.endswith(f":{CALL_ID}")
+        assert _job(provider).started_at is None, "a gated call has not been made"
+        asked_at = datetime.fromisoformat(_job(provider).gate["parked_at"])
+
+        await _answer_the_open_gate(provider, engine, {"decision": decision})
+        await _until(lambda: _job(provider).state is ToolCallTaskState.DONE, "the answered job never finished")
+
+        job = _job(provider)
+        assert tool_manager.calls == runs
+        assert output in job.result_state["output"]
+        assert job.gate is None
+        assert (ClaimKind.TOOL_CALL, TASK_ID) not in engine._leases  # noqa: SLF001
+        (record,) = provider.get_storage(ToolApprovalRecord)._data.values()  # noqa: SLF001
+        assert (record.decision, record.requested_at) == (decision, asked_at), "the audit record is a classic gate's"
+    finally:
+        await pool.drain_and_stop(timeout=3)
+        await scheduler.aclose()
+
+
+@pytest.mark.asyncio
+async def test_an_approved_call_that_asks_a_question_gates_the_job_again_under_a_new_key():
+    import primer.toolset.system  # noqa: F401 - registers the ask_user resume hook
+
+    tool_manager = _ApprovalToolManager(then_ask=True)
+    pool, engine, provider, _toolset, _sessions, _tasks, scheduler, _wake = await _job_pool(tool_manager)
+    try:
+        await pool.start()
+        await _until(lambda: bool(_open_gates(provider)), "the job never gated")
+        first_key = await _answer_the_open_gate(provider, engine, {"decision": "approved"})
+        await _until(
+            lambda: [entry["kind"] for entry in _open_gates(provider)] == ["ask_user"],
+            "the job never asked its question",
+        )
+        assert _job(provider).state is ToolCallTaskState.GATED
+        (asked,) = _open_gates(provider)
+        assert asked["event_key"].startswith(f"ask_user:{SESSION_ID}:{SCOPED}:")
+        assert asked["event_key"].split(":")[-2] != first_key.split(":")[-2], "the new claim has a new scope"
+
+        await _answer_the_open_gate(provider, engine, {"response": "blue"})
+        await _until(lambda: _job(provider).state is ToolCallTaskState.DONE, "the answered job never finished")
+
+        assert "blue" in _job(provider).result_state["output"]
+        assert tool_manager.calls == [False, True], "the approved call ran once"
+    finally:
+        await pool.drain_and_stop(timeout=3)
+        await scheduler.aclose()
+
+
+@pytest.mark.asyncio
+async def test_a_reply_is_used_once_even_when_the_next_gate_repeats_its_key():
+    tool_manager = _ApprovalToolManager(then_same_key=True)
+    pool, engine, provider, _toolset, _sessions, _tasks, scheduler, _wake = await _job_pool(tool_manager)
+    try:
+        await pool.start()
+        await _until(lambda: bool(_open_gates(provider)), "the job never gated")
+        await _answer_the_open_gate(provider, engine, {"decision": "approved"})
+        await _until(
+            lambda: _job(provider).state is ToolCallTaskState.GATED and len(tool_manager.calls) == 2,
+            "the job never gated again",
+        )
+        await asyncio.sleep(0.3)
+
+        assert _job(provider).state is ToolCallTaskState.GATED, "the used reply does not queue it again"
+        assert tool_manager.calls == [False, True]
+    finally:
+        await pool.drain_and_stop(timeout=3)
+        await scheduler.aclose()
+
+
+@pytest.mark.asyncio
+async def test_an_approved_call_whose_worker_died_is_not_made_again():
+    from primer.worker.engine_handlers import run_engine_tool_call
+
+    tool_manager = _ApprovalToolManager(then_die=True)
+    pool, engine, provider, _toolset, _sessions, _tasks, scheduler, _wake = await _job_pool(tool_manager)
+    try:
+        first = (await engine.claim_due("worker-one", max_count=1, kinds=[ClaimKind.TOOL_CALL]))[0]
+        await run_engine_tool_call(pool, first)
+        await _answer_the_open_gate(provider, engine, {"decision": "approved"})
+
+        second = (await engine.claim_due("worker-one", max_count=1, kinds=[ClaimKind.TOOL_CALL]))[0]
+        with pytest.raises(asyncio.CancelledError):
+            await run_engine_tool_call(pool, second)
+        assert _job(provider).started_at is not None
+
+        engine._leases[(ClaimKind.TOOL_CALL, TASK_ID)].expires_at = _now() - timedelta(seconds=1)  # noqa: SLF001
+        third = (await engine.claim_due("worker-two", max_count=1, kinds=[ClaimKind.TOOL_CALL]))[0]
+        await run_engine_tool_call(pool, third)
+
+        assert tool_manager.calls == [False, True]
+        assert _job(provider).state is ToolCallTaskState.FAILED
     finally:
         await pool.drain_and_stop(timeout=3)
         await scheduler.aclose()
