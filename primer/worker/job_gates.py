@@ -1,11 +1,8 @@
-"""A tool job that has to wait keeps its gate on its own row, and goes on from it with the reply (tool jobs, spec 7).
+"""A tool job that has to wait keeps its gate on its own row, and goes on from it with the reply.
 
-The claim executor parks the job, never the session: the session already waits for the round, and lists the gates of
-its jobs from their rows (:mod:`primer.session.task_gates`). What a classic park does around the store is done here
-too, once per gate: the channel prompt goes out before the gate is stored, the wait is recorded in the transcript and
-``session.gate_opened`` is emitted. A job that was handed a reply is answered by the code that resumes a session's own
-park (:func:`primer.worker.session_resume_coordinator.resume_parked_call`); what that returns is the job's result, or
-its next gate.
+The claim executor parks the job, never the session. The channel prompt goes out before the gate is stored, once per
+gate. A job that was handed a reply is answered by the code that resumes a session's own park
+(:func:`primer.worker.session_resume_coordinator.resume_parked_call`).
 """
 
 from __future__ import annotations
