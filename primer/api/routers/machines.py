@@ -1,14 +1,7 @@
-"""The admin machine routes of a remote workspace provider (spec 5.12).
+"""The admin routes of a remote workspace provider's machine: join token, status, disconnect and leftovers.
 
-``POST /v1/workspace_providers/{id}/join_token`` -- a new one-time join token, shown once, stored only as a hash;
-the current public key is removed and the live connection dropped (4410). ``GET .../machine`` -- the machine's status,
-report and leftovers. ``DELETE .../machine`` -- disconnect: the key and token go, the connection drops, the row
-(its last seen and report) stays. ``DELETE .../machine/leftovers/{workspace_id}`` -- delete on the machine a
-workspace primer has no row for.
-
-Every route is admin only and answers 404 for a provider that is not remote (or does not exist), so the router is
-included with the same ``admin_dep`` as the provider CRUD router. The join token, the key hash and the owner URL are
-never served and never logged; the token route is never a tool (a token must not enter a conversation).
+A provider that is not remote is a 404. The join token, key hash and owner URL are never served or logged, and the token
+route is never a tool.
 """
 
 from __future__ import annotations
@@ -34,12 +27,10 @@ from primer.workspace.remote.proof import new_join_token
 
 logger = logging.getLogger(__name__)
 
-#: The join token's life (spec 5.2: one hour).
+#: The join token's life: one hour.
 JOIN_TOKEN_SECONDS = 3600
 
-#: How many times the join-token write is retried before it is given up on (spec 5.12): the write
-#: is fenced on the token hash just read, so a concurrent write (a join clearing the hash, another token
-#: creation) is refused rather than clobbered; re-reading and retrying a few times covers the race without a guard.
+#: Retries of the join-token write, which is fenced on the hash just read so a concurrent join or token is refused.
 _JOIN_TOKEN_RETRIES = 5
 
 
@@ -80,10 +71,8 @@ async def _machine_row(request: Request, provider_id: str) -> RunnerMachine | No
 
 
 async def _drop_connection(request: Request, provider_id: str) -> None:
-    """Drop the live connection of ``provider_id`` with the key-removed code, when a hub exists on this process.
-
-    Other API processes notice the removal at their next 15 s write, fenced on the public key. A process with no
-    hub (login off, a test app) simply has no connection to drop.
+    """Drop the live connection with the key-removed code, if this process has a hub; others notice at their next
+    write.
     """
     hub = getattr(request.app.state, "machine_hub", None)
     if hub is not None:
@@ -91,10 +80,10 @@ async def _drop_connection(request: Request, provider_id: str) -> None:
 
 
 def _leftovers(report: RunnerReport | None, row_ids: set[str], *, now: datetime) -> list[str]:
-    """Ids in the report without a workspace row on this provider, minus the ones the machine says it made in the
-    last 10 minutes (``recent_workspace_ids``). A create still running has no row yet, and the machine's own clock
-    is the only honest signal of its age: primer keeps no state of its own, so the answer is the same across API
-    processes and after a restart."""
+    """Reported ids with no workspace row, minus those the machine says it made in the last 10 minutes.
+
+    A create in progress has no row yet, and the machine's clock is the only age signal.
+    """
     if report is None:
         return []
     recent = set(report.recent_workspace_ids)
@@ -139,14 +128,9 @@ async def create_join_token(request: Request, provider_id: str) -> JoinTokenResp
 async def _replace_access(
     storage: Any, provider_id: str, *, token_hash: str | None, expires_at: datetime | None,
 ) -> None:
-    """Replace a machine's access: the token fields to *token_hash* and *expires_at*, the key and connection gone.
+    """Set the token fields and remove the key and connection, with a write fenced on the token hash just read, retried.
 
-    One fenced write per attempt, fenced on the token hash just read: a second token replaces the first and an
-    admin's action beats a join in progress, so no stronger guard is needed, but a concurrent write is refused
-    rather than clobbered. The row is re-read and the write retried a few times (the race is a concurrent join or
-    another token creation clearing or replacing the hash); after the retries the race is refused with a
-    ``ConflictError``: a token is never handed out for a write that lost, and a disconnect never answers success
-    while the key it removed is still in the row.
+    After the retries a ``ConflictError``: a token is never handed out for a lost write, nor a disconnect reported done.
     """
     for _attempt in range(_JOIN_TOKEN_RETRIES):
         machine = await storage.get(provider_id)
@@ -165,8 +149,7 @@ async def _replace_access(
         )
         if written is not None:
             return
-        # The guard was lost (a concurrent join cleared the hash, or another token creation replaced it): re-read
-        # and retry. The last failed attempt is a real race, not a transient, so the retries are few and bounded.
+        # The fence lost to a concurrent join or token: re-read and retry, a few times only.
         await asyncio.sleep(0)
     raise ConflictError(
         f"the access of workspace provider {provider_id!r} could not be replaced: "

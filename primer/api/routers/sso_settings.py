@@ -1,26 +1,7 @@
-"""Admin GET/PUT for the SSO JIT-provisioning settings (Task 9, Layer 2).
+"""Admin GET / PUT of the SSO JIT settings (``/v1/admin/sso-settings``): ``sso_jit_enabled`` and ``sso_default_access``.
 
-Mounted at ``/v1/admin/sso-settings`` and gated by
-:func:`primer.api.deps.require_admin` at include-router time (see
-:func:`primer.api._app_routes._mount_routers`), mirroring how
-``oidc_providers_router`` (Task 3) is mounted. Reads/writes the two
-``system_state`` fields added in Task 2 --
-:attr:`~primer.model.system_state.SystemState.sso_jit_enabled` and
-:attr:`~primer.model.system_state.SystemState.sso_default_access` --
-via the storage provider's ``get_system_state`` /
-``set_sso_jit_enabled`` / ``set_sso_default_access``.
-
-Security note: ``sso_default_access`` becomes the role granted to a
-brand-new local account the FIRST time a not-yet-linked SSO identity
-logs in (see the JIT-provisioning path in
-:mod:`primer.api.routers.sso`). Only ``"restricted"``, ``"user"``, or
-``null`` are accepted on PUT -- ``"admin"`` (and any other string) is
-rejected with 422 by the ``Literal`` type on :class:`SsoSettingsPutBody`.
-This is the input-boundary half of a defense-in-depth pair: the JIT
-path in ``sso.py`` ALSO clamps defensively (never trusting
-``system_state`` blindly), but that clamp must never be the only
-thing standing between a misconfigured value and an auto-provisioned
-admin account.
+``sso_default_access`` is the role of a new SSO-provisioned account, so PUT accepts only ``restricted``, ``user`` or
+``null``. ``sso.py`` clamps too; neither check may be the only one.
 """
 
 from __future__ import annotations

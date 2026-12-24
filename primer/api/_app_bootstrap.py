@@ -1,12 +1,4 @@
-"""First-boot bootstrap helpers + storage-provider construction.
-
-Extracted verbatim from :mod:`primer.api.app` as part of the app.py
-decomposition. ``_bootstrap_web_search`` / ``_bootstrap_web_fetch`` are
-called from the lifespan handler before their toolsets are built;
-``_build_storage_provider`` constructs the storage provider from the
-:class:`~primer.api.config.AppConfig`. All three are re-exported from
-``primer.api.app`` for backwards compatibility.
-"""
+"""First-boot web-search/web-fetch bootstrap and storage-provider construction; re-exported from ``primer.api.app``."""
 
 from __future__ import annotations
 
@@ -24,13 +16,10 @@ logger = logging.getLogger(__name__)
 
 
 async def _bootstrap_web_search(storage_provider) -> None:
-    """Idempotent: ensure the reserved DDG provider row + active
-    config singleton exist. Called from the lifespan handler before
-    the web toolset is built.
+    """Idempotent: ensure the reserved DDG row and the active-config singleton exist.
 
-    Order matters: the DDG row must exist before the active config
-    singleton, because the singleton's reference validation runs at
-    write time."""
+    The row must exist first: the singleton's reference is validated at write time.
+    """
     from primer.model.web_search import (
         ACTIVE_WEB_SEARCH_CONFIG_ID,
         ActiveWebSearchConfig,
@@ -54,9 +43,7 @@ async def _bootstrap_web_search(storage_provider) -> None:
                 "bootstrap: created reserved web-search provider DuckDuckGo"
             )
         except ConflictError:
-            # Cross-process bootstrap race: another primer process created
-            # the reserved row between our get() and create(). The desired
-            # end state (the row exists) holds, so this is a no-op.
+            # Another process created the row between our get() and create(): the end state holds.
             logger.debug("bootstrap: DuckDuckGo row created concurrently")
 
     ac_storage = storage_provider.get_storage(ActiveWebSearchConfig)
@@ -130,12 +117,7 @@ async def _bootstrap_self_repair(storage_provider) -> None:
 
 
 def _build_storage_provider(config: AppConfig) -> "StorageProvider":
-    """Construct the storage provider from the AppConfig.
-
-    When ``config.db`` is None, default to embedded SQLite at
-    ``~/.primer/db/data.sqlite``. The parent directory is created
-    on demand inside :meth:`SqliteStorageProvider.initialize`.
-    """
+    """Build the storage provider; with no ``config.db``, embedded SQLite at ``~/.primer/db/data.sqlite``."""
     from primer.model.provider import (
         SqliteConfig as _SqliteConfig,
         StorageProviderConfig as _StorageProviderConfig,
@@ -153,9 +135,7 @@ def _build_storage_provider(config: AppConfig) -> "StorageProvider":
             config=_SqliteConfig(path=default_path),
         )
 
-    # PRIMER_DB_SCHEMA overrides the Postgres schema for test isolation.
-    # SQLite has no schema concept, so the override is silently ignored
-    # when the backend is SQLite.
+    # PRIMER_DB_SCHEMA overrides the Postgres schema (test isolation); SQLite has no schema and ignores it.
     if config.db_schema is not None and isinstance(sp_config.config, _PostgresConfig):
         sp_config = sp_config.model_copy(
             update={"config": sp_config.config.model_copy(

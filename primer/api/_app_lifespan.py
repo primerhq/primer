@@ -1,10 +1,6 @@
-"""Production lifespan handler (startup + shutdown wiring).
+"""Production lifespan: startup wiring and teardown.
 
-Extracted verbatim from :mod:`primer.api.app` as part of the app.py
-decomposition. ``_make_lifespan`` builds the full provider / scheduler /
-worker / channel / recovery wiring on startup and tears it down on
-shutdown. Startup ordering is load-bearing and is preserved exactly as
-it was inline in app.py. Re-exported from ``primer.api.app``.
+Startup order is load-bearing. Re-exported from ``primer.api.app``.
 """
 
 from __future__ import annotations
@@ -66,11 +62,7 @@ logger = logging.getLogger(__name__)
 def _size_span_buffer(config: AppConfig) -> None:
     """Create the process-wide span buffer at its configured size.
 
-    Called before ``tracing.setup`` wires its span processor: the buffer
-    is a singleton that keeps whatever size it was first created with, so
-    the ``config.self_repair.span_buffer_spans`` value must be applied here
-    (at the lifespan call site) to reach it. A buffer already created (by
-    an earlier reconfigure or a test) keeps its size.
+    Call before ``tracing.setup``: the buffer is a singleton that keeps its first size.
     """
     from primer.observability.span_buffer import get_span_buffer
 
@@ -90,10 +82,8 @@ def _make_lifespan(config: AppConfig):
         make_non_dumpable()
         warn_if_unconfined(detect_local_isolation())
 
-        # --- Observability wiring ----------------------------------------
-        # Import tracing here; start its owners only after storage
-        # initialisation succeeds, so a refused boot cannot leak exporter
-        # threads.
+        # Tracing is imported here, but its owners start only after storage initialisation succeeds, so a refused boot
+        # cannot leak exporter threads.
         from primer.observability import tracing as _tracing
 
         # Outbound request guard: the operator's internal-target allowlist
@@ -101,29 +91,21 @@ def _make_lifespan(config: AppConfig):
         from primer.common.netguard import configure_egress_allow
         configure_egress_allow(config.egress_allow)
 
-        # The git-collection cache root follows the configured home, so an e2e or
-        # browser run (PRIMER_HOME_DIR) never clones into the owner's ~/.primer.
-        # Installed process-wide here: the knowledge/toolset/worker callers read it
-        # through default_cache_root() without a config in hand.
+        # The git-collection cache root follows the configured home, so an e2e or browser run (PRIMER_HOME_DIR) never
+        # clones into the owner's ~/.primer. Process-wide: callers read it with no config in hand.
         from primer.knowledge.git_source import configure_git_cache_root
         configure_git_cache_root(config.home_dir)
 
-        # The workspace-command sandbox policy (spec
-        # 2026-12-09-sandboxed-workspace-exec, 5.2/5.4): computed once at boot
-        # from the config and the platform, installed process-wide; the local
-        # spawn points (exec, init commands, terminal) confine against it. A
-        # host that cannot sandbox reports UNAVAILABLE, and the workspace
-        # create refuses a non-privileged template with init commands up
-        # front.
+        # The workspace-command sandbox policy, computed once at boot and installed process-wide; the local spawn points
+        # confine against it. A host that cannot sandbox reports UNAVAILABLE, and workspace create then refuses a
+        # non-privileged template with init commands.
         from primer.workspace.local.confine import build_policy, configure_confine_policy
 
         confine_policy = build_policy(config)
         configure_confine_policy(confine_policy)
         logger.info("workspace exec isolation: %s", confine_policy.level.value)
 
-        # When scheduler is unset, default to an in-memory scheduler
-        # so the zero-config path boots. Operators running worker mode
-        # in production should explicitly set a Postgres scheduler.
+        # No scheduler configured: default to in-memory so a zero-config install boots.
         scheduler_config = config.scheduler
         if scheduler_config is None and config.runtime_mode in (
             RuntimeMode.WORKER, RuntimeMode.API_PLUS_WORKER,
@@ -138,35 +120,22 @@ def _make_lifespan(config: AppConfig):
                 config=InMemorySchedulerConfig(),
             )
 
-        # Resolve _build_storage_provider through the primer.api.app facade
-        # at call time (rather than binding the name at import) so tests that
-        # monkeypatch ``primer.api.app._build_storage_provider`` still steer
-        # the provider the lifespan builds. This preserves the original
-        # single-module patch seam after the app.py split.
+        # Resolved through the primer.api.app facade at call time, so tests that monkeypatch
+        # ``primer.api.app._build_storage_provider`` still steer this.
         from primer.api import app as _app_facade
         storage_provider = _app_facade._build_storage_provider(config)
         await storage_provider.initialize()
-        # Content and event schemas, then the ordered data migrations
-        # (``primer init`` runs the same preamble). Runs BEFORE auto-bootstrap
-        # so a migration never has to reason about whether a reserved row
-        # exists yet: it only ever transforms rows that were already there. A
-        # fresh install baselines straight to LATEST_VERSION instead of
-        # running the chain against an empty database.
+        # Schemas, then data migrations, BEFORE auto-bootstrap: a migration only ever transforms rows that already
+        # exist.
         from primer.storage.migrations import prepare_storage
 
         await prepare_storage(storage_provider)
 
-        # The self-repair boot step (spec 5.4): a patch an earlier version
-        # verified and applied reads stale under the running one, so a later
-        # repair never reapplies it as if it were current.
+        # A patch an earlier version applied reads stale under this one, so a later repair never reapplies it.
         mark_self_repair_patches_stale(config)
 
-        # The stored half of the egress allowlist (the ``EgressPolicy`` row, beside the env
-        # baseline configured above): every process re-reads it every 5 seconds, so an admin's
-        # PUT applies in every process within 5 s without a restart; a PUT applies to its own
-        # process at once. A row that cannot be read or parsed keeps the last installed list
-        # (the guard's own check logs and falls back to the baseline inside
-        # ``install_stored_allow``).
+        # The stored half of the egress allowlist (``EgressPolicy`` row): every process re-reads it every 5 s, so an
+        # admin's PUT applies without a restart. A row that cannot be read or parsed keeps the last installed list.
         from primer.common import netguard as _netguard
         from primer.model.egress import EGRESS_POLICY_ID, EgressPolicy as _EgressPolicy
 
@@ -194,15 +163,11 @@ def _make_lifespan(config: AppConfig):
         from primer.model.provider import SecretProviderConfig
         from primer.secret.factory import SecretProviderFactory
 
-        # The store secret backend opens sealed values with the same box the
-        # MCP OAuth store uses (GS-14), so the box resolves before the
-        # provider builds; the env backend ignores it.
+        # The secret box resolves before the provider builds: the store secret backend opens sealed values with it.
         from primer.auth.secret import resolve_secret_box, resolve_session_secret
 
-        # Resolved once (env var > db > generated and stored) and shared by the
-        # cookie signer below, the token box and the secret box, so they never
-        # disagree (GS-14).
-        # Always: the tickets of the remote machines' links are signed with it, with login switched off too.
+        # Resolved once (env var > db > generated and stored) and shared by the cookie signer, token box and secret box
+        # so they never disagree. Resolved with login off too: machine-link tickets are signed with it.
         session_secret = await resolve_session_secret(storage=storage_provider, auth_config=config.auth)
         secret_box = await resolve_secret_box(config, storage_provider, session_secret=session_secret)
 
@@ -213,17 +178,11 @@ def _make_lifespan(config: AppConfig):
         )
         await secret_provider.initialize()
 
-        # --- First-boot auto-bootstrap -----------------------------------
-        # Run synchronously before serving so the reserved-id providers
-        # are available by the time any request arrives. Cost <2s on
-        # warm disk (models download lazily, not here).
+        # First-boot auto-bootstrap, before serving, so the reserved-id providers exist for the first request.
         await run_first_boot_bootstrap(config, storage_provider)
 
-        # Existing-install migration + break-glass: Layer 1 RBAC (Task 2)
-        # added User.role, defaulting existing rows to "user". Promote
-        # the oldest enabled, password-holding user to admin if no admin
-        # exists yet — a no-op on fresh installs (register already makes
-        # the first account admin) and on every subsequent boot.
+        # Break-glass for installs that predate User.role: promote the oldest enabled password-holding user to admin if
+        # there is none. A no-op otherwise.
         from primer.auth.bootstrap_admin import ensure_admin_exists
 
         await ensure_admin_exists(storage_provider)
@@ -239,9 +198,7 @@ def _make_lifespan(config: AppConfig):
 
         app.state.indexing_jobs = IndexingJobs()
 
-        # Artifact storage (chat media bytes). Build the registry and seed the
-        # reserved default DB-backed provider so media works with zero operator
-        # config. Idempotent: a concurrent boot may race the create.
+        # Artifact storage: seed the reserved DB-backed provider so media works with no operator config. Idempotent.
         from primer.api.registries.artifact_storage_registry import (
             ArtifactStorageRegistry,
         )
@@ -272,17 +229,11 @@ def _make_lifespan(config: AppConfig):
 
         channel_inbox = ChannelInbox(
             event_bus=getattr(app.state, "event_bus", None),
-            # 01a0518f: lets handle_response look up a park's OWN stored
-            # event_key instead of reconstructing it - required now that
-            # a graph park's key can be node-qualified.
+            # So a park's OWN stored event_key is looked up, not rebuilt: a graph park's key can be node-qualified.
             storage_provider=storage_provider,
         )
-        # Only a process that OWNS inbound may open channel gateways. Warming a
-        # chat adapter opens its inbound listener (Telegram long-poll / Slack
-        # socket / Discord gateway); doing that in a worker-only process would
-        # be a SECOND inbound connection competing with the API's (Telegram 409
-        # Conflict; duplicate Slack/Discord deliveries). A worker-only process
-        # posts over outbound-only connections and never warms (W7).
+        # Only a process that owns inbound may open channel gateways: warming a chat adapter opens a listener, and a
+        # second one in a worker-only process would compete (Telegram 409, duplicate Slack/Discord deliveries).
         inbound_eligible = config.runtime_mode in (
             RuntimeMode.API, RuntimeMode.API_PLUS_WORKER,
         )
@@ -300,9 +251,7 @@ def _make_lifespan(config: AppConfig):
         app.state.channel_inbox = channel_inbox
         app.state.channel_registry = channel_registry
         app.state.channel_dispatcher = channel_dispatcher
-        # The chat-channel warm task is deferred until AFTER the claim engine is
-        # built (~app.state.claim_engine below) so warmed adapters receive it and
-        # can wake the worker on inbound chat messages.
+        # The warm task starts after the claim engine is built, so warmed adapters can wake the worker.
         local_workspace_policy = config.local_workspace_policy()
         local_workspace_policy.log_boot()
         from primer.common.ssrf import configure_allow_private_destinations
@@ -335,12 +284,8 @@ def _make_lifespan(config: AppConfig):
             public_url=config.public_url,
             auth_enabled=config.auth.enabled,
         )
-        # Bootstrap the system toolset before constructing the
-        # ProviderRegistry so the registry can short-circuit
-        # ``get_toolset('system')`` to it.
-        # Resolve the MCP stdio allowlist from AppConfig and bake it into
-        # the toolset factory so every MCP provider built from a row is
-        # consistently constrained.
+        # The system toolset first, so the ProviderRegistry can short-circuit ``get_toolset('system')`` to it. The MCP
+        # stdio allowlist is baked into the toolset factory so every MCP provider built from a row obeys it.
         from primer.api.registries.provider_registry import (
             _build_default_toolset_factory,
         )
@@ -356,10 +301,8 @@ def _make_lifespan(config: AppConfig):
                 allowed_stdio_commands=allowlist,
                 oauth=mcp_oauth,
                 storage_provider=storage_provider,
-                # Python toolsets resolve the CALLING workspace's runner:
-                # a call from a container/k8s workspace runs in that
-                # workspace's sandbox (isolation "container"); every other
-                # call runs on the local hardened runner.
+                # Python toolsets run in the CALLING workspace's sandbox when it has one, else on the local hardened
+                # runner.
                 workspace_registry=workspace_registry,
             ),
             trace_llm_io=config.observability.trace_llm_io,
@@ -371,22 +314,16 @@ def _make_lifespan(config: AppConfig):
             semantic_search_registry=semantic_search_registry,
             indexing_jobs=app.state.indexing_jobs,
             channel_registry=channel_registry,
-            # A secret write through a tool drops the web kinds' cached builds too. The web
-            # registries are constructed further down this lifespan, so the getter reads
-            # app.state at hook time, not at toolset build.
+            # A secret write through a tool drops the web kinds' cached builds. Those registries are built later, so the
+            # getter reads app.state at hook time.
             web_registries=lambda: (
                 getattr(app.state, "web_search_registry", None),
                 getattr(app.state, "web_fetch_registry", None),
             ),
             workspace_registry=workspace_registry,
-            # Share the app-level resolver (01a06610): the
-            # /tool_approval_policies/invalidate endpoint clears THIS
-            # instance, and call_tool's meta-dispatch gate must see that
-            # immediately rather than serving stale verdicts until TTL.
+            # The shared app-level resolver: the policy invalidate endpoint clears THIS instance.
             approval_resolver=approval_resolver,
-            # An update or a delete of an artifact-storage provider through a
-            # tool evicts the cached store in every process: the registry
-            # publishes on the invalidation bus bound below (01a11358).
+            # A tool's update or delete of an artifact-storage provider evicts the cached store in every process.
             artifact_storage_registry=artifact_storage_registry,
             mcp_oauth=mcp_oauth,
             # The git collection sync/push tools resolve source.secret_id through it,
@@ -397,9 +334,7 @@ def _make_lifespan(config: AppConfig):
             secret_box=secret_box,
         )
         provider_registry._system_toolset_provider = system_toolset  # noqa: SLF001
-        # NOTE: the always-on _workspaces toolset is built later in this
-        # lifespan (after the scheduler/claim_engine/event_bus exist) so its
-        # session tools can capture those deps. See the build below.
+        # The _workspaces toolset is built later, once scheduler, claim_engine and event_bus exist.
         # Build the always-on _misc toolset (stateless utilities).
         misc_toolset = build_misc_toolset()
         provider_registry._misc_toolset_provider = misc_toolset  # noqa: SLF001
@@ -441,9 +376,7 @@ def _make_lifespan(config: AppConfig):
         logger.info("lifespan: web-search registry + service constructed")
         await _bootstrap_web_fetch(storage_provider)
         logger.info("bootstrap: web-fetch rows materialised")
-        # Self-repair (spec 5.5/5.9): the remote-action preference singleton
-        # and the patch store that holds the patches applied to the
-        # installed code, under <data dir>/self-repair/patches.
+        # Self-repair: the remote-action preference singleton and the patch store.
         await _bootstrap_self_repair(storage_provider)
         logger.info("bootstrap: self-repair preference materialised")
         from pathlib import Path as _Path
@@ -499,9 +432,7 @@ def _make_lifespan(config: AppConfig):
         logger.info("lifespan: speech registries constructed")
 
         logger.info("lifespan: web-fetch registry + service constructed")
-        # Build the always-on `web` toolset (web-search dispatching via
-        # the WebSearchService + http-request primitives). Reserved id
-        # without underscore.
+        # The always-on ``web`` toolset: web search plus http-request primitives. The reserved id has no underscore.
         logger.info("lifespan: building web toolset")
         web_toolset = build_web_toolset(
             web_search_service=web_search_service,
@@ -510,11 +441,8 @@ def _make_lifespan(config: AppConfig):
         )
         logger.info("lifespan: web toolset built")
         provider_registry._web_toolset_provider = web_toolset  # noqa: SLF001
-        # Build the always-on `diagnostics` toolset (the self-repair
-        # surface, spec 5.1 to 5.5): the installation facts, the in-memory
-        # buffers, the patch store the lifespan constructed above, and the
-        # GitHub remote actions. Admin-only; its write tools ship approval
-        # gates (primer.toolset.admin_gates).
+        # The always-on ``diagnostics`` toolset (the self-repair surface). Admin-only; its write tools ship approval
+        # gates.
         logger.info("lifespan: building diagnostics toolset")
         from primer.toolset.diagnostics import build_diagnostics_toolset
 
@@ -548,9 +476,7 @@ def _make_lifespan(config: AppConfig):
 
         apply_worker_config(config.worker)
 
-        # The cookie-signing secret resolved above. Stashed on app.state so
-        # the auth router + middleware can sign / verify session cookies
-        # without re-reading from storage on every request.
+        # Stashed so the auth router and middleware sign and verify cookies without reading storage per request.
         if config.auth.enabled:
             app.state.session_secret = session_secret
             logger.info("auth: session secret resolved")
@@ -558,18 +484,13 @@ def _make_lifespan(config: AppConfig):
             app.state.session_secret = None
             logger.warning("auth: disabled via config; running unauthenticated")
 
-        # Graph router registry — singleton consumed by the worker
-        # pool's _build_graph_executor when a graph has callable-router
-        # edges (`_CallableRouter` discriminator). Empty at startup;
-        # operators register callables via a startup hook or a future
-        # POST /v1/_graph_routers/{id} endpoint. Graphs with only
-        # static + json_path edges work fine without any registration.
+        # Graph router registry for callable-router edges; empty at startup, static and json_path edges need nothing.
         from primer.graph.router import RouterRegistry
 
         router_registry = RouterRegistry()
         app.state.router_registry = router_registry
 
-        # --- Scheduler + worker pool wiring (Task 23) ----------------
+        # --- Scheduler + worker pool wiring ----------------
         scheduler = None
         # Set when the wired scheduler/runtime-mode combination is unsafe
         # (surfaced on /v1/health as SchedulerHealth.degraded). None = healthy.
@@ -587,28 +508,11 @@ def _make_lifespan(config: AppConfig):
             logger.info("lifespan: scheduler.initialize() begin")
             await scheduler.initialize()
             logger.info("lifespan: scheduler.initialize() done")
-            # An in-memory scheduler keeps its claim engine in this process, so
-            # it is only correct when this process is the only one that claims
-            # or resumes a session. runtime_mode=api+worker (the default
-            # install) is exactly that: the API and the worker pool share the
-            # one scheduler, every lease and every resumable park is made and
-            # seen by the same engine, so there is nothing to be unsynchronised
-            # and the wiring is healthy (C-036). runtime_mode=worker is the
-            # unsafe one: a worker-only process has a peer API process with its
-            # own engine, so a lease armed in one is invisible to the other and
-            # parked rows flipped to 'resumable' in shared storage are never
-            # re-claimed (sessions are double-claimed or silently stranded).
-            # runtime_mode=api runs no worker here, so it claims nothing.
-            # Production topologies beyond one process use the Postgres
-            # scheduler; running several replicas of an api+worker process over
-            # the in-memory scheduler is unsupported, but one process cannot
-            # see its replicas, so that stays an operator rule (docs), not a
-            # signal. We log AND surface the unsafe case on /v1/health
-            # (SchedulerHealth.degraded) so a misconfigured deployment is
-            # observable, not just buried in boot logs. There is no
-            # strict/fail-fast config knob today, so this stays a degraded
-            # signal rather than a hard ConfigError; add one here if a strict
-            # mode is introduced. See spec §9.1.
+            # An in-memory scheduler keeps its claim engine in this process, so it is correct only if this process is
+            # the only one that claims or resumes sessions (api+worker, the default). runtime_mode=worker has a peer API
+            # with its own engine, so leases are invisible and parked rows are stranded or double-claimed: log it and
+            # report SchedulerHealth.degraded. Several api+worker replicas over it are unsupported and cannot be
+            # detected.
             if scheduler_config.provider == SchedulerProviderType.IN_MEMORY:
                 if config.runtime_mode == RuntimeMode.WORKER:
                     degraded_reason = (
@@ -625,11 +529,8 @@ def _make_lifespan(config: AppConfig):
                     app.state.scheduler_detail = "in-memory scheduler (single process assumed)"
         app.state.scheduler = scheduler
 
-        # --- Event bus + yield background tasks (M2/M3) -------------
-        # Bus drives the yielding-tool wake path: tool endpoints
-        # publish; the listener mark_resumable()s parked rows; the
-        # timer scheduler republishes due timer:* parks; the sweeper
-        # catches expired non-timer parks. All bound to the same bus.
+        # The bus drives the yielding-tool wake path: endpoints publish, the listener mark_resumable()s, the timer
+        # scheduler republishes due timers and the sweeper catches expired parks.
         event_bus = None
         claim_engine = None
         yield_listener = None
@@ -661,9 +562,7 @@ def _make_lifespan(config: AppConfig):
             from primer.bus.watcher import WatcherManager
             from primer.scheduler.postgres import PostgresScheduler
 
-            # Pair the bus to the scheduler flavour: postgres scheduler
-            # → LISTEN/NOTIFY bus (cross-app delivery); in-memory
-            # scheduler → in-process bus.
+            # Pair the bus to the scheduler: postgres gets LISTEN/NOTIFY, in-memory an in-process bus.
             if isinstance(scheduler, PostgresScheduler):
                 event_bus = PostgresEventBus(scheduler._storage)
             else:
@@ -690,8 +589,8 @@ def _make_lifespan(config: AppConfig):
             # The artifact-storage registry is a second cache on the same bus: an edit of a provider row in ANY process (a REST edit on the API, a tool
             # in a worker) drops this process's cached store too.
             await artifact_storage_registry.bind_invalidation_bus(coordinator.invalidation_bus)
-            # The semantic-search, web-search, web-fetch, speech and workspace-provider caches are per process too: an edit of a row in the API must
-            # reach the worker that runs the agent turns, and one made by a tool in a worker must reach the API (GX-3).
+            # The provider caches are per process: a row edited in the API must reach the worker, and a worker tool's
+            # the API.
             for _registry in (
                 semantic_search_registry, web_search_registry, web_fetch_registry, stt_registry, tts_registry, workspace_registry,
             ):
@@ -701,23 +600,16 @@ def _make_lifespan(config: AppConfig):
             await provider_registry.bind_rate_limiter(coordinator.rate_limiter)
             stt_registry.bind_rate_limiter(coordinator.rate_limiter)
             tts_registry.bind_rate_limiter(coordinator.rate_limiter)
-            # Re-bind the channel inbox now that the event bus exists.
-            # ChannelInbox was constructed earlier (lines 102-104) with
-            # event_bus=None because the bus is built later in the
-            # lifespan (the bus depends on the scheduler, which depends
-            # on the storage layer). Without this re-bind, the inbox's
-            # publish path crashes with AttributeError on .publish.
+            # The bus is built after the inbox (it depends on the scheduler and storage), so bind it here; without it
+            # the inbox's publish path raises AttributeError.
             channel_inbox._event_bus = event_bus
             channel_registry.set_event_bus(event_bus)
             logger.info("lifespan: starting yield listener / timer / sweeper")
             from primer.model.workspace_session import (
                 WorkspaceSession as _WorkspaceSession,
             )
-            # One set of wake collaborators for every route that fires a stored
-            # wait (non-blocking waits, Task 3): the listener, the dispatcher's
-            # sinks and the sweeper. The provider resolver is the registry's
-            # own get_toolset, the way the worker's resume path reaches it
-            # (primer/worker/graph_resume.py).
+            # One set of wake collaborators for every route that fires a stored wait: listener, dispatcher sinks,
+            # sweeper. The provider resolver is the registry's own get_toolset, as on the worker's resume path.
             from primer.session.waits import WaitDeps
 
             wait_deps = WaitDeps(
@@ -794,22 +686,19 @@ def _make_lifespan(config: AppConfig):
             )
             vector_maintenance.start(coordinator.leader_elector)
 
-            # Ends sessions whose first turn never ran. Without this a lost claim leaves a
-            # non-terminal row forever, and a `parallelism="skip"` subscription will not fire
-            # while one exists — so a single stuck session silently halts its trigger.
+            # Ends sessions whose first turn never ran: a lost claim leaves a non-terminal row, and a
+            # ``parallelism="skip"`` subscription will not fire while one exists.
             from primer.bus.scheduler_tasks import StuckSessionSweeper
             stuck_session_sweeper = StuckSessionSweeper(
                 session_storage=storage_provider.get_storage(_WorkspaceSession),
-                # Without the engine the sweeper cannot tell a session whose first turn
-                # is still running from one that never started, and defaults to reaping
-                # neither. Passing it is what keeps the sweeper both safe and useful.
+                # Without the engine the sweeper cannot tell a running first turn from one that never started, and reaps
+                # neither.
                 claim_engine=claim_engine,
             )
             stuck_session_sweeper.start(coordinator.leader_elector)
 
-            # Delivers the queued messages of a session at rest that no turn boundary will come to (audit G7-14): a worker that died
-            # between a turn's terminal write and its drain, a realize whose wake failed. Leader-elected, so one process sweeps; its
-            # first tick runs when it takes the role (at boot on the first process to win it), then every poll.
+            # Delivers queued messages of a session at rest that no turn boundary will reach (a worker died mid-way, a
+            # realize wake failed). Leader-elected: one process sweeps.
             from primer.bus.scheduler_tasks import SessionMessagingSweeper
             session_messaging_sweeper = SessionMessagingSweeper(
                 storage_provider=storage_provider,
@@ -820,12 +709,8 @@ def _make_lifespan(config: AppConfig):
             )
             session_messaging_sweeper.start(coordinator.leader_elector)
 
-            # watch_files watcher manager — resolves workspace_id →
-            # WatchProbe via the workspace registry.
-            # Local workspaces expose a `root` Path → HostInotifyProbe.
-            # Container / k8s workspaces expose `_sandbox` (a WSSandbox with
-            # a RuntimeClient) + `_workspace_root` → WSWatchProbe.
-            # Unknown / destroyed workspaces → None (manager skips).
+            # watch_files: resolves a workspace to a WatchProbe (None for an unknown or destroyed one, which is
+            # skipped).
             async def _resolve_probe(workspace_id: str):
                 from primer.bus.host_inotify_probe import HostInotifyProbe
                 from primer.bus.ws_watch_probe import WSWatchProbe
@@ -857,9 +742,8 @@ def _make_lifespan(config: AppConfig):
             watcher_manager.start(coordinator.leader_elector)
             logger.info("lifespan: watcher manager started")
 
-            # Workspace lifecycle events (wave-2 spec Part 3): one
-            # runtime stream per opted-in workspace, emitted onto the
-            # platform event log by the leader.
+            # Workspace lifecycle events: one runtime stream per opted-in workspace, emitted to the event log by the
+            # leader.
             from primer.events.workspace_bridge import WorkspaceEventBridge
 
             async def _resolve_events_stream(workspace_id: str, config):
@@ -902,11 +786,8 @@ def _make_lifespan(config: AppConfig):
             )
             workspace_event_bridge.start(coordinator.leader_elector)
 
-            # MCP task bridge — polls parked mcp_task:* sessions
-            # and republishes results onto the bus. The bridge looks
-            # up the right MCP provider via the provider_registry, so
-            # task-style tools across many MCP servers all funnel
-            # through one bridge.
+            # MCP task bridge: polls parked mcp_task:* sessions and republishes results on the bus, one bridge for all
+            # servers.
             mcp_task_bridge = McpTaskBridge(
                 bus=event_bus,
                 scheduler=scheduler,
@@ -916,18 +797,14 @@ def _make_lifespan(config: AppConfig):
             mcp_task_bridge.start(coordinator.leader_elector)
             logger.info("lifespan: mcp task bridge started")
 
-            # The waits' expiries and delivery retries (non-blocking waits,
-            # Task 3): a timer: wait fires on its event, every other due
-            # wait times out, and a fired wait whose delivery never lands
-            # is retried (a gone session ends it cancelled with a note).
+            # The waits' expiries and delivery retries: a timer: wait fires on its event, other due waits time out, and
+            # a fired wait whose delivery never lands is retried.
             wait_sweeper = WaitSweeper(wait_deps=wait_deps)
             wait_sweeper.start(coordinator.leader_elector)
             logger.info("lifespan: wait sweeper started")
 
-            # CoordinatorSweeper only runs against a Postgres-backed
-            # storage provider — it issues SQL DELETEs through the
-            # asyncpg pool. With InMemoryEventBus the storage is
-            # SQLite (no .pool) so the sweep would crash every 30s.
+            # CoordinatorSweeper issues SQL through the asyncpg pool, so it runs only with Postgres (SQLite has no
+            # pool).
             if isinstance(event_bus, PostgresEventBus):
                 from primer.coordinator.sweeper import CoordinatorSweeper
 
@@ -936,27 +813,20 @@ def _make_lifespan(config: AppConfig):
                 app.state.coordinator_sweeper = coordinator_sweeper
         app.state.event_bus = event_bus
         app.state.claim_engine = claim_engine
-        # A machine that connects again resumes the sessions it left paused (spec 5.9).
+        # A machine that connects again resumes the sessions it left paused.
         if scheduler is not None:
             app.state.machine_hub.on_connected = partial(
                 resume_after_outage, storage_provider=storage_provider, scheduler=scheduler, claim_engine=claim_engine,
             )
-        # Action-event recorder: every non-CRUD emission site goes
-        # through this. bus=None (scheduler disabled) still records;
-        # the dispatcher then relies on its poll interval.
+        # Every non-CRUD action event goes through this. With no bus it still records and the dispatcher polls.
         from primer.events.recorder import EventRecorder as _EventRecorder
         app.state.event_recorder = _EventRecorder(
             storage_provider.get_event_store(), event_bus,
         )
 
-        # Now that the claim engine exists, hand it to the channel registry so
-        # warmed (and lazily built) adapters can wake the worker via
-        # claim_engine.upsert on inbound chat messages. Then bring chat-driven
-        # bots online: session channels start on the first outbound park, but a
-        # chat is user-initiated and has no other start trigger, so warm the
-        # enabled chat-channel adapters. Run it in the BACKGROUND so server
-        # readiness is not gated on bot gateway connects (a Discord gateway can
-        # take seconds to reach READY).
+        # Hand the claim engine to the channel registry so adapters can wake the worker, then warm the enabled chat
+        # adapters (a user-initiated chat has no other start trigger) in the BACKGROUND: a gateway connect can take
+        # seconds and must not gate readiness.
         channel_registry.set_claim_engine(claim_engine)
         channel_registry.set_session_wiring(
             workspace_registry=workspace_registry, scheduler=scheduler,
@@ -974,19 +844,14 @@ def _make_lifespan(config: AppConfig):
             listener_owner.start(coordinator.leader_elector if scheduler is not None else None)
         app.state.chat_channel_warm_task = listener_owner
 
-        # Name every filesystem artifact store this process cannot use (a pod without the shared volume) in the log, in the BACKGROUND: a root
-        # on a slow or hung mount never holds the boot, and the check never raises. It runs after the invalidation bus is bound, so a store it
-        # caches is evicted by a later edit made in any process.
+        # Log every filesystem artifact store this process cannot use, in the BACKGROUND (a hung mount must not hold the
+        # boot) and after the invalidation bus is bound, so a later edit evicts what it caches.
         app.state.artifact_store_check_task = asyncio.create_task(
             check_filesystem_artifact_stores(artifact_storage_registry, _asp_storage),
         )
 
-        # Process-local fan-out of session ticks to per-workspace tap
-        # subscribers (the workspace dimension of the tick router). Owns
-        # its own bus subscription — a second broadcast subscription
-        # alongside the session-tick forwarder keeps the tap decoupled.
-        # Built BEFORE the workspaces toolset so the ``workspace_tap``
-        # drain tool can capture it for its bounded long-poll.
+        # Fans session ticks out to per-workspace tap subscribers on its own bus subscription. Built before the
+        # workspaces toolset so ``workspace_tap`` can capture it.
         workspace_tap_router = None
         if event_bus is not None:
             from primer.model.workspace_session import (
@@ -1001,10 +866,8 @@ def _make_lifespan(config: AppConfig):
             await workspace_tap_router.start()
         app.state.workspace_tap_router = workspace_tap_router
 
-        # Build the always-on _workspaces toolset now that the scheduler,
-        # claim engine, and event bus exist (any may be None when no
-        # scheduler is configured; the session tools degrade to an
-        # ``unavailable`` error in that case).
+        # Built now that scheduler, claim engine and event bus exist; any may be None, and the session tools then answer
+        # ``unavailable``.
         ws_toolset = build_workspaces_toolset(
             storage_provider=storage_provider,
             workspace_registry=workspace_registry,
@@ -1017,31 +880,20 @@ def _make_lifespan(config: AppConfig):
         provider_registry._workspaces_toolset_provider = ws_toolset  # noqa: SLF001
         app.state.workspaces_toolset = ws_toolset
 
-        # --- Session recovery on startup -----------------------------------
-        # The claim engine + scheduler are in-memory; their state does NOT
-        # survive a process restart. Persisted WorkspaceSession rows DO.
-        # Scan for non-ENDED rows and re-arm the engine so workers can
-        # claim them again. Without this, a session created in the
-        # previous process sits at status=RUNNING forever with no owner
-        # — the diagnostic-report Bug 1.
-        # A search backfill interrupted by a restart resumes now through the app's IndexingJobs: the row goes to "indexing" and the boot does not wait for it (KN-13).
+        # Claim engine and scheduler state do not survive a restart but WorkspaceSession rows do: re-arm the sessions
+        # that need a worker.
+        # A search backfill a restart interrupted resumes through IndexingJobs; the boot does not wait for it.
         await recover_interrupted_indexing(
             storage_provider, provider_registry, semantic_search_registry, app.state.indexing_jobs,
         )
         if claim_engine is not None:
             await recover_sessions(claim_engine, scheduler, storage_provider)
-            # The in-memory engine loses its TRIGGER leases on a restart
-            # (the SESSION leases were just re-armed above): re-arm them
-            # idempotently from the persisted rows so a cron trigger keeps
-            # firing. (Review 2026-11-23 finding 1.2.)
+            # The in-memory engine loses its TRIGGER leases on a restart: re-arm them so cron triggers keep firing.
             await recover_trigger_leases(
                 claim_engine, storage_provider,
             )
-            # The executor's boot sweep (BPF wave 1, its step 9): void the
-            # orphaned ToolCallTask rows and delete their leases BEFORE the
-            # pool starts, so a reclaimed task is never an orphan and the
-            # pool's first claim cycle sees a clean task table. Shares the
-            # executor's own liveness predicate, so the two cannot drift.
+            # Void orphaned ToolCallTask rows and their leases BEFORE the pool starts, so its first claim cycle sees a
+            # clean table.
             await sweep_orphaned_tool_call_tasks(claim_engine, storage_provider)
             from primer.bus.scheduler_tasks import (
                 TaskAskDecisionReconciler,
@@ -1073,28 +925,8 @@ def _make_lifespan(config: AppConfig):
             task_ask_reconciler.start(coordinator.leader_elector)
             tool_wait_reconciler.start(coordinator.leader_elector)
 
-        # --- Chat recovery on startup --------------------------------------
-        # Same shape as session recovery above but for the chat surface.
-        # A chat row at turn_status='claimable' or 'running' with no
-        # lease (because the worker died between writing a chat message
-        # and releasing) would otherwise sit stuck forever — see
-        # bug-2026-06-02T192011Z-8feeba2a. ChatClaimAdapter's
-        # eligibility predicate requires turn_status in {claimable,
-        # running} and chat.status='active', so we only re-arm rows
-        # that match.
-        # --- Webhook delivery recovery on startup --------------------------
-        # The webhook endpoint persists a pending WebhookDelivery row before
-        # its fire-and-forget BackgroundTask dispatches. A crash between the
-        # 202 and dispatch completion leaves the row 'pending' and the
-        # delivery lost (senders never retry a 202). Re-dispatch stale
-        # pending rows via the same _dispatch_webhook path. Runs regardless
-        # of claim_engine (fresh-session subs need it, but plain webhook
-        # subs do not); the dispatcher tolerates a None claim_engine.
-        # The sweep is one-shot, so rows still inside the grace window when it
-        # runs would otherwise wait for the NEXT boot (possibly never). It
-        # hands back a single task that re-checks exactly those ids once they
-        # clear the window; we own it and cancel it on teardown so it cannot
-        # outlive the app.
+        # Re-dispatch the webhook deliveries a crash left ``pending`` (senders never retry a 202). Runs with no claim
+        # engine too. The returned task re-checks rows still inside the grace window: own it and cancel it on teardown.
         _webhook_recheck_task = await recover_webhook_deliveries(
             storage_provider,
             event_bus,
@@ -1104,10 +936,7 @@ def _make_lifespan(config: AppConfig):
         )
         app.state.webhook_recovery_recheck_task = _webhook_recheck_task
 
-        # --- Observability: claim gauges sampler (queue depth + active) ----
-        # Runs every 10s when the claim engine is Postgres-backed and
-        # metrics are enabled.  In-memory engine doesn't need it (the
-        # metrics would always be 0 outside tests).
+        # Claim gauges every 10 s, for a Postgres-backed claim engine only (in-memory gauges would read 0).
         _claim_depth_task: asyncio.Task | None = None
         if (
             config.observability.enabled
@@ -1121,11 +950,8 @@ def _make_lifespan(config: AppConfig):
                 )
                 logger.info("lifespan: claim gauges sampler started")
 
-        # Build the always-on ``trigger`` toolset (Phase 8). It tolerates a
-        # None event_bus / claim_engine: the service
-        # layer treats those collaborators as best-effort. fire_now
-        # dispatches, so it gets what the REST fire_now route reads from
-        # app.state: the scheduler and the workspace registry too.
+        # The always-on ``trigger`` toolset. It tolerates a None event_bus or claim_engine; fire_now dispatches, so it
+        # also gets the scheduler and workspace registry, as the REST route does.
         trigger_toolset = build_trigger_toolset_provider(
             storage_provider=storage_provider,
             claim_engine=claim_engine,
@@ -1137,10 +963,7 @@ def _make_lifespan(config: AppConfig):
         provider_registry._trigger_toolset_provider = trigger_toolset  # noqa: SLF001
         app.state.trigger_toolset = trigger_toolset
 
-        # Build the always-on ``workspace_ext`` toolset (workspace-only
-        # yielding tools: sleep, watch_files, invoke_graph,
-        # subscribe_to_trigger). Its tools are filtered out of chat tool
-        # contexts at the ToolExecutionManager resolution choke point.
+        # The ``workspace_ext`` toolset (workspace-only yielding tools); ToolExecutionManager filters it out of chats.
         workspace_ext_toolset = build_workspace_ext_toolset(
             storage_provider=storage_provider,
         )
@@ -1149,10 +972,8 @@ def _make_lifespan(config: AppConfig):
         )
         app.state.workspace_ext_toolset = workspace_ext_toolset
 
-        # Build the always-on ``crud`` toolset (S5): agent/graph/trigger
-        # construction plus python-toolset management, all behind the
-        # seeded approval policies. Needs claim_engine/event_bus for the
-        # trigger handlers, so it is built alongside the trigger toolset.
+        # The ``crud`` toolset (agent, graph and trigger construction, python toolsets), behind seeded approval
+        # policies.
         crud_toolset = build_crud_toolset(
             storage_provider=storage_provider,
             claim_engine=claim_engine,
@@ -1164,8 +985,7 @@ def _make_lifespan(config: AppConfig):
         provider_registry._crud_toolset_provider = crud_toolset  # noqa: SLF001
         app.state.crud_toolset = crud_toolset
 
-        # Build the always-on ``canvas`` toolset (pivot P5): the agent's door to the session canvas. The bus publishes the canvas frame
-        # and the record ticks, the workspace registry lets an operator's batch write its record; both tolerate being absent.
+        # The ``canvas`` toolset, the agent's door to the session canvas; the bus and workspace registry may be absent.
         canvas_toolset = build_canvas_toolset(
             storage_provider=storage_provider,
             event_bus=event_bus,
@@ -1174,9 +994,7 @@ def _make_lifespan(config: AppConfig):
         provider_registry._canvas_toolset_provider = canvas_toolset  # noqa: SLF001
         app.state.canvas_toolset = canvas_toolset
 
-        # M5: every reserved provider is on the registry by this point, so the
-        # curated-route liveness guard (each declared curated id must be a live
-        # tool) can fail the boot on drift before the first request.
+        # Every reserved provider is registered by now, so the curated-route guard can fail the boot on drift.
         await validate_curated_route_declarations(app)
 
         from primer.bootstrap.seed import builtin_toolset_providers, run_ensure_pass
@@ -1188,22 +1006,15 @@ def _make_lifespan(config: AppConfig):
             local_workspace_policy, storage_provider, config.default_workspace_template,
         )
 
-        # Every built-in toolset, from the live registry (seed.py): all the
-        # reserved providers are on it by this point (built above). A
-        # hand-written map here used to drift from the seed route's, and so did
-        # the internal-collections subsystem's (this lifespan's lacked ``crud``,
-        # the bootstrap route's also ``collections``): the ensure pass and that
-        # subsystem take this one map now.
+        # Every built-in toolset, from the live registry (seed.py), never a hand-written map, which drifts. The ensure
+        # pass and the internal-collections subsystem take this one.
         builtin_providers = (
             await builtin_toolset_providers(provider_registry)
             if seed_system_collection else {}
         )
 
-        # The callable a wiki-layout git sync injects into its syncer (task 3.2 step B):
-        # the boot's own regeneration, run strict on the wiki part over the materialized
-        # fetch, so a sync that cannot apply the fetched tree fails instead of recording
-        # a state it did not apply. With the seed opt-out the map is empty and such a sync
-        # fails the same way, loudly.
+        # The wiki-layout git sync's rebuilder: the boot regeneration, strict on the wiki part, so a sync that cannot
+        # apply the fetched tree fails rather than recording a state it did not apply.
         from primer.knowledge.system_collection import make_wiki_rebuilder
 
         app.state.wiki_rebuilder = make_wiki_rebuilder(
@@ -1225,9 +1036,6 @@ def _make_lifespan(config: AppConfig):
             logger.warning("seed: ensure pass finished with errors", extra={
                 "seed_errors": _ensure.errors,
             })
-        # (The workspace tap router is constructed earlier, before the
-        # workspaces toolset, so the ``workspace_tap`` drain tool can
-        # capture it. See above.)
 
         worker_pool = None
         if config.runtime_mode in (
@@ -1255,15 +1063,8 @@ def _make_lifespan(config: AppConfig):
             logger.info("lifespan: worker_pool.start() done")
         app.state.worker_pool = worker_pool
 
-        # --- MCP server mount (/v1/mcp) ----------------------------------
-        # Spec §4-5: StreamableHTTP MCP transport exposed at /v1/mcp,
-        # gated by AuthMiddleware-populated scope state. The session
-        # manager's run() is an async context that owns an anyio task
-        # group; we enter it here and tear it down in the finally
-        # block alongside the other long-lived services. Late mount
-        # (after _mount_routers ran during create_app) is fine —
-        # Starlette permits mid-lifespan mounts and the gate looks up
-        # the session manager off app.state at request time.
+        # MCP server mount (/v1/mcp): the session manager's run() owns an anyio task group, entered here and torn down
+        # in the finally block. Mounting late is fine: the gate reads it off app.state per request.
         mcp_teardown = await _start_mcp_mount(
             app,
             storage_provider=storage_provider,
@@ -1272,20 +1073,8 @@ def _make_lifespan(config: AppConfig):
         )
         logger.info("lifespan: MCP /v1/mcp mounted")
 
-        # Workspace health-probe loop. Pings each running/failed workspace
-        # at ``workspace_probe_interval_seconds`` cadence, flips phase on
-        # three-strike misses/hits. Started here — AFTER recover_sessions
-        # and worker_pool.start() above, immediately before the app
-        # declares itself ready — not up near workspace_registry's own
-        # construction, so a booting pod structurally cannot probe before
-        # it can actually serve: a freshly-started replacement pod used to
-        # begin ticking (with a clean, in-process 0-miss streak) hundreds
-        # of lines before the app had settled, so its first few pings
-        # raced the app's own startup rather than reflecting real
-        # workspace health, and three strikes (default 90s) was enough to
-        # flip a perfectly healthy workspace to failed (01a0533c, live
-        # SEV). WorkspaceProbeTask also waits one interval before its own
-        # first tick (defense-in-depth for any other construction site).
+        # Health-probe loop, started after session recovery and the worker pool so a booting pod cannot probe before it
+        # can serve: early pings race startup, and three misses flip a healthy workspace to failed.
         workspace_probe = WorkspaceProbeTask(
             storage_provider=storage_provider,
             registry=workspace_registry,
@@ -1308,9 +1097,7 @@ def _make_lifespan(config: AppConfig):
         try:
             yield
         finally:
-            # Stop the search backfills first, so their shielded terminal
-            # writes land while storage is still open, and the boot reset
-            # is only the backstop for a process that dies first.
+            # Stop the search backfills first: their shielded terminal writes need open storage.
             try:
                 await app.state.indexing_jobs.aclose()
             except Exception:
@@ -1321,14 +1108,9 @@ def _make_lifespan(config: AppConfig):
                 await mcp_teardown()
             except Exception:
                 logger.exception("mcp session manager teardown failed")
-            # Order matters: drain the pool first so in-flight turns get
-            # a chance to settle while the scheduler is still alive,
-            # then close the scheduler, then the rest of the
-            # subsystems. Each step is guarded so a teardown failure
-            # downstream still runs the others.
-            # Stop the workspace probe early — independent of the
-            # scheduler/bus, but it touches the workspace_registry
-            # so it must finish before workspace_registry.aclose().
+            # Order matters: drain the pool first so in-flight turns settle while the scheduler lives, then close the
+            # scheduler, then the rest; each step is guarded. The workspace probe touches workspace_registry, so it
+            # stops before workspace_registry.aclose().
             try:
                 workspace_probe.stop()
                 try:
@@ -1420,11 +1202,8 @@ def _make_lifespan(config: AppConfig):
                     logger.exception(
                         "webhook_recheck_task teardown failed"
                     )
-            # The bounded default-workspace retry (primer.bootstrap.seed): a boot
-            # that deferred the default workspace's create because another boot
-            # held the claim to it. Anything it had not ensured yet falls to the
-            # next boot's ensure pass, or to POST /v1/setup/seed, once the claim
-            # is stale.
+            # Cancel the bounded default-workspace retry; what it has not ensured falls to the next boot or POST
+            # /v1/setup/seed.
             try:
                 from primer.bootstrap.seed import cancel_default_workspace_retries
 

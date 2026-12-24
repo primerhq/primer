@@ -1,17 +1,7 @@
-"""Health-check endpoint.
+"""Health check: a 200 with the version and a light snapshot of scheduler and worker pool state.
 
-Returns 200 with a stable payload identifying the API. Used by
-load-balancers and monitoring to verify the process is responsive.
-Does not check downstream dependencies (storage, vector store): the
-database is checked by ``/v1/ready`` below, which is deliberately not
-wired to any probe (see its docstring before changing that).
-
-In addition to the always-on ``status`` + ``version`` fields, the
-endpoint surfaces a light-touch snapshot of scheduler and worker-pool
-state. See spec §14 for the metric set. The full
-:meth:`Scheduler.metrics_snapshot` / :meth:`WorkerPool.metrics_snapshot`
-payloads are included under the ``.metrics`` sub-keys so dashboards can
-scrape ``/v1/health`` without a separate Prometheus exporter.
+It checks no downstream dependency; ``/v1/ready`` checks the database and is deliberately wired to no probe (see its
+docstring).
 """
 
 from __future__ import annotations
@@ -34,9 +24,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["health"])
 
-# Bounds the database round-trip below the pool's own 30s acquire timeout:
-# a monitor polling /v1/ready wants an answer, not a 30s hang that looks
-# the same as the outage it is trying to report.
+# Under the pool's 30s acquire timeout: a monitor wants an answer, not a hang that looks like the outage.
 _READY_DB_TIMEOUT_S = 3.0
 
 
@@ -253,16 +241,8 @@ async def health(request: Request) -> HealthStatus:
         pool_capacity = pool_metrics.get("primer_worker_capacity")
 
     if pool_capacity is None and scheduler is not None:
-        # This process has no local worker pool attached (API-only, per
-        # the field docstring) — worker pods own the pool in this
-        # topology, so the in-process metrics snapshot above can never
-        # answer capacity here. Fall back to the durable scheduler
-        # registry, summing live (non-dead) workers' capacity, the same
-        # aggregate the Workers page computes client-side. in_flight is
-        # the sum of the same live workers' last reported load (each worker
-        # writes it with its heartbeat), and is left null rather than
-        # guessed when there is no live worker or any of them has not
-        # reported: an undercount would read as a measurement.
+        # With no local worker pool (API-only) sum the live workers' capacity from the scheduler registry. in_flight
+        # stays null when any of them has not reported, as an undercount would read as a measurement.
         try:
             # Bounded: health must answer inside a container probe's timeout even when the database does not (GS-3).
             workers = await asyncio.wait_for(scheduler.list_workers(), 1.0)

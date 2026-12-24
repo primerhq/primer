@@ -1,13 +1,4 @@
-"""Per-row WebSearchProvider registry.
-
-Caches one ``WebSearchAdapter`` instance per ``WebSearchProvider`` row
-id, lazy-constructs from the row config, invalidates on demand.
-
-Mirrors :class:`primer.api.registries.semantic_search_registry.SemanticSearchRegistry`
-exactly: same get / invalidate / aclose triad scoped per id; same
-race-resilience pattern (concurrent gets for one id may construct
-twice but only one wins the cache; the loser is aclose()'d).
-"""
+"""Per-row WebSearchProvider registry: one adapter per row, built on first use."""
 
 from __future__ import annotations
 
@@ -55,7 +46,7 @@ class WebSearchRegistry(BusInvalidated):
         self._storage = storage
         self._factory = factory or default_web_search_factory
         self._secret_provider = secret_provider
-        # The full storage provider, for the referrer's live user row (spec 5.3); None on an unwired install.
+        # For the referrer's live user row; None on an unwired install.
         self._storage_provider = storage_provider
         self._instances: dict[str, WebSearchAdapter] = {}
         self._lock = asyncio.Lock()
@@ -63,14 +54,7 @@ class WebSearchRegistry(BusInvalidated):
         self._generation = 0
 
     async def get(self, provider_id: str) -> WebSearchAdapter:
-        """Resolve a row to its live adapter instance.
-
-        Cached per id. Slow I/O (storage lookup, factory call) runs
-        OUTSIDE ``self._lock`` so concurrent calls for different ids
-        don't serialise. Concurrent calls for the SAME id may
-        construct twice but only one wins the cache; the loser is
-        aclose()'d to avoid leaking resources.
-        """
+        """The row's live adapter, cached per id; built outside the lock, and the loser of a same-id race is closed."""
         # Fast path: cache hit under the lock.
         async with self._lock:
             cached = self._instances.get(provider_id)
@@ -84,8 +68,7 @@ class WebSearchRegistry(BusInvalidated):
             raise NotFoundError(
                 f"web search provider {provider_id!r} does not exist"
             )
-        # Spec 2.4: the provider's api_key may hold ${secret:NAME}; the build
-        # is the process's one moment of knowing the value.
+        # The api_key may hold ${secret:NAME}; the build is the one moment the value is known.
         row = await resolve_row(
             row, self._secret_provider,
             identity=await referrer_identity(row, self._storage_provider, site=f"web search provider {provider_id!r}"),
@@ -147,12 +130,7 @@ class WebSearchRegistry(BusInvalidated):
 def default_web_search_factory(
     provider: WebSearchProvider,
 ) -> WebSearchAdapter:
-    """Construct the right adapter for the provider's type.
-
-    Lazy imports keep the optional API-key-bearing adapters (Tavily,
-    Firecrawl, Exa) out of the import graph for installs that don't
-    use them.
-    """
+    """The adapter for the provider's type, imported lazily so optional ones stay out of the import graph."""
     match provider.provider_type:
         case WebSearchProviderType.DUCKDUCKGO:
             from primer.web_search.duckduckgo import DuckDuckGoAdapter

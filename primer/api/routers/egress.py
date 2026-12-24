@@ -1,17 +1,8 @@
-"""GET / PUT /v1/egress_policy: the egress allowlist setting, admin only.
+"""GET / PUT ``/v1/egress_policy``, admin only: the stored egress allowlist.
 
-The stored half of the agent web tools' guard allowlist: ``primer/common/netguard.py``
-unions it with the env baseline (``AppConfig.egress_allow``, ``PRIMER_EGRESS_ALLOW``). The
-check and write (``primer/common/egress_policy.py``) are the ones the
-``system__set_egress_policy`` tool runs, so a refused entry (unparseable, or under the
-metadata floor) is a 422 that names it, and nothing is stored then. A PUT applies the new
-list to its own process's guard at once (``netguard.install_stored_allow``); every other
-process picks it up within the lifespan refresh task's 5 seconds.
-
-Mounted behind the admin dependency (``primer/api/_app_routes.py``), so both routes are
-admin-only like the tool. The answer carries the stored list beside the env baseline
-(``AppConfig.egress_allow``), which the guard allows too and which the console shows
-read-only: ``{allow: [...], baseline: [...]}``.
+``primer/common/netguard.py`` unions it with the env baseline; the answer is ``{allow, baseline}``. A PUT uses the
+``system__set_egress_policy`` check (a refused entry is a 422 naming it, nothing stored); it applies here at once, other
+processes within 5 s.
 """
 
 from __future__ import annotations

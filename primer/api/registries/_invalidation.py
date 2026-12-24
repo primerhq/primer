@@ -1,11 +1,8 @@
-"""Bus-wired cache eviction for a registry (GX-3), the way ``ProviderRegistry`` and ``ArtifactStorageRegistry`` already do it.
+"""Bus-wired cache eviction for a per-process registry.
 
-Every process has its own registry and so its own cache. A registry that bound the coordinator's invalidation bus publishes ``invalidate(key)`` on its
-topic, and every process, the publisher included, evicts its own copy from its subscription; unbound (a test, a one-process run before the bus exists)
-``invalidate`` evicts locally. A reconnect of the bus may have dropped evictions, so it flushes the whole cache (an extra rebuild is safe; a stale
-adapter, a rotated key still in use, is not).
-
-A subclass sets ``_invalidation_topic`` (None: no topic, binding does nothing) and provides ``_invalidate_local(key)`` and ``_flush_local()``.
+A bound registry publishes ``invalidate(key)`` and every process evicts from its subscription; unbound, it evicts
+locally. A bus reconnect may have dropped evictions, so it flushes all (an extra rebuild is safe, a stale key is not).
+A subclass sets ``_invalidation_topic`` and provides ``_invalidate_local`` and ``_flush_local``.
 """
 
 from __future__ import annotations

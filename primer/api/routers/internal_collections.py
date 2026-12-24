@@ -1,33 +1,8 @@
-"""Internal collections subsystem REST surface.
+"""The internal-collections REST surface: the singleton activation config and the bootstrap that indexes it.
 
-Endpoints
----------
-
-Config (singleton row at id ``_internal_collections_config``):
-
-* ``PUT    /v1/internal_collections/config`` — upsert the activation
-  config. Body shape :class:`InternalCollectionsConfigBody` carries the
-  embedding provider + model and optional cross-encoder + MMR knobs.
-* ``GET    /v1/internal_collections/config`` — read the row; 404 if
-  absent, unless ``?allow_missing=true``, which answers ``200
-  {"configured": false}`` instead (the console asks that way: a 404 is
-  a red "Failed to load resource" console error even when it is the
-  expected "off" state).
-* ``DELETE /v1/internal_collections/config`` - clear the row, disable search
-  on the system collection, and drop the four reserved collections from the
-  backing SSP so a subsequent re-PUT with a different embedding model
-  can rebuild cleanly. Custom (non-IC) collections in the same SSP
-  are not touched.
-
-Bootstrap:
-
-* ``POST   /v1/internal_collections/bootstrap`` - enables semantic search
-  on the system collection and indexes it, inline. Idempotent.
-* ``GET    /v1/internal_collections/bootstrap/status`` - the system
-  collection's search state in the console's polling vocabulary.
-
-The row is the system collection's search toggle. The per-entity ``/search``
-routes and the subsystem behind them were removed (D18).
+The config row is the system collection's search toggle. DELETE disables that search and drops the four reserved
+collections, not custom ones, so a new embedding model can rebuild cleanly. ``GET /config?allow_missing=true`` answers
+``{"configured": false}`` instead of a 404 console error.
 """
 
 from __future__ import annotations
@@ -64,9 +39,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["internal-collections"])
 
 
-# ===========================================================================
 # Request bodies
-# ===========================================================================
 
 
 class InternalCollectionsConfigBody(BaseModel):
@@ -103,14 +76,10 @@ class InternalCollectionsConfigBody(BaseModel):
     )
 
 
-# ===========================================================================
 # Helpers
-# ===========================================================================
 
 
-# ===========================================================================
 # Config endpoints
-# ===========================================================================
 
 
 @router.put(
@@ -150,14 +119,8 @@ async def put_config(
 
     existing = await storage.get(INTERNAL_COLLECTIONS_CONFIG_ID)
 
-    # Vector-space-defining fields are frozen once embeddings exist.
-    # Changing the embedding model (or the provider that backs it, or
-    # the SSP that holds the vectors) post-activation would mix vectors
-    # from incompatible spaces — the new query embeddings can't be
-    # compared meaningfully against the old stored ones. The only sane
-    # mutation path is DELETE + PUT + bootstrap, which the deactivate
-    # button does. cross_encoder is a reranking concern that doesn't
-    # touch the vector space, so they stay editable.
+    # Vector-space fields (embedding model and provider, SSP) are frozen once embeddings exist, as incompatible vectors
+    # cannot be compared: DELETE, PUT and bootstrap is the way. cross_encoder only reranks, so it stays editable.
     if existing is not None and existing.activated_at is not None:
         frozen_diffs = []
         if body.embedding_provider_id != existing.embedding_provider_id:
@@ -261,9 +224,7 @@ async def delete_config(
             "internal collections subsystem is not configured; nothing "
             "to delete."
         )
-    # S2: deactivating also disables semantic search on the system
-    # collection and drops its vectors, so a re-activation with a
-    # different embedding model cannot surface stale dimensions.
+    # Deactivating also disables search on the system collection and drops its vectors, so no stale dimensions surface.
     from primer.knowledge.lifecycle import disable_search
     from primer.knowledge.system_collection import SYSTEM_COLLECTION_ID
 
@@ -277,12 +238,8 @@ async def delete_config(
     except NotFoundError:
         pass  # nothing to disable
 
-    # Drop the four reserved internal collections from the SSP's
-    # backing store. Without this, a subsequent re-PUT with a
-    # different embedding model would surface a dimension mismatch on
-    # the orphaned vectors. Drops are idempotent — a missing
-    # collection is a no-op, and a per-collection failure logs and
-    # moves on so a single bad drop doesn't strand the config row.
+    # Drop the reserved collections from the SSP, or a re-PUT with another model would hit a dimension mismatch.
+    # Idempotent; a failed drop is logged and does not strand the config row.
     semantic_search_registry = getattr(
         request.app.state, "semantic_search_registry", None,
     )
@@ -311,15 +268,11 @@ async def delete_config(
                         "ic deactivate: drop_collection(%r) on ssp %r failed: %s",
                         coll_id, row.search_provider_id, exc,
                     )
-    # Finally, remove the config row. Doing this last means a partial
-    # failure leaves the config in place so the operator can retry the
-    # DELETE (drop_collection is idempotent, so retry is safe).
+    # The config row goes last, so a partial failure can be retried.
     await storage.delete(INTERNAL_COLLECTIONS_CONFIG_ID)
 
 
-# ===========================================================================
 # Bootstrap endpoints
-# ===========================================================================
 
 
 def _now() -> datetime:
@@ -362,11 +315,8 @@ async def bootstrap(
         cfg = cfg.model_copy(update={"activated_at": _now()})
         await config_storage.update(cfg)
 
-    # S2: "bootstrap" is now exactly "enable semantic search on the system
-    # collection". The collection itself is regenerated unconditionally at
-    # startup and is readable without any of this; the toggle only governs
-    # vectorisation, and the config's provider ids map straight onto a
-    # CollectionSearchConfig.
+    # "bootstrap" is "enable semantic search on the system collection"; the collection itself is regenerated at startup
+    # regardless.
     from primer.knowledge.lifecycle import enable_search
     from primer.knowledge.system_collection import SYSTEM_COLLECTION_ID
     from primer.model.collection import CollectionEmbedder, CollectionSearchConfig

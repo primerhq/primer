@@ -18,12 +18,11 @@ def _refuse(error: str, message: str) -> HTTPException:
 
 
 def _check_discovery_url_shape(entity: OidcProvider) -> None:
-    """A discovery URL is a full http(s) URL. Checked on every save, enabled or not, and without any network call.
+    """A full http(s) URL, trimmed and stored trimmed, checked on every save with no network call.
 
-    The URL is trimmed first (and stored trimmed). Three kinds of malformed URL used to get past ``urlsplit`` alone and surface as a 500
-    or as a ``discovery_failed`` later: a bracketed host (``https://[idp.example.com/x``), where ``urlsplit`` raises ``ValueError``; a
-    port that is not a number or is out of range (``https://idp.example.com:abc/``), where ``urlsplit`` only fails when ``.port`` is READ
-    and httpx would raise ``InvalidURL``; and a space or control character inside the URL. All are refused like any other malformed URL."""
+    ``urlsplit`` alone lets a bracketed host, a bad port (``.port`` raises only when read) and inner spaces or control
+    characters through.
+    """
     entity.discovery_url = (entity.discovery_url or "").strip()
     try:
         parts = urlsplit(entity.discovery_url)
@@ -44,8 +43,9 @@ def _check_discovery_url_shape(entity: OidcProvider) -> None:
 
 
 async def _check_discoverable(discovery_url: str) -> None:
-    """The login flow fetches this document on every sign-in. Fetch it now, through the same code, so a provider that cannot
-    answer is refused when it is enabled and never shows up as a "Sign in with ..." button that ends on a JSON error page."""
+    """Fetch the document through the login flow's own code, so a provider that cannot answer is refused when
+    enabled.
+    """
     try:
         await oidc.discover(discovery_url)
     except oidc.OidcError as exc:
@@ -56,9 +56,8 @@ async def _on_pre_create(entity: OidcProvider, request: Request) -> None:
     _check_discovery_url_shape(entity)
     if entity.enabled:
         await _check_discoverable(entity.discovery_url)
-    # The client secret may only name a secret the writer can use (spec 5.2); the tools are the
-    # generated route tools that dispatch here, so this door covers both surfaces, and the referrer
-    # stamp (spec 5.4) records the writer when a reference enters the row.
+    # The client secret may only name a secret the writer can use (the system tools dispatch here too); the stamp
+    # records the writer.
     await check_secret_references_on_write(entity, request)
     stamp_secret_referrer_on_write(entity, None, request)
 
@@ -66,40 +65,11 @@ async def _on_pre_create(entity: OidcProvider, request: Request) -> None:
 async def _preserve_client_secret_if_blank(
     entity: OidcProvider, existing: OidcProvider, request: Request,
 ) -> None:
-    """PUT is a full replace (``make_crud_router`` validates the raw wire
-    dict as a complete :class:`OidcProvider`) and ``client_secret`` is
-    optional -- a caller that omits the key (or sends ``null``) would
-    otherwise silently clear a previously-configured secret. The admin
-    console (Task 9) treats ``client_secret`` as write-only in its
-    create/edit modal and never round-trips the masked ``"**********"``
-    placeholder GET/list returns, so "the field came back ``None``" means
-    "the admin left it blank", not "the admin wants to clear it" --
-    preserve the existing value in that case. An explicit new secret
-    still overwrites normally.
+    """A blank ``client_secret`` (omitted, null, empty or the served ``**********`` mask) keeps the stored one, but only
+    for the origin it was stored for.
 
-    A *non-UI* caller (or a naive script) commonly does a raw
-    read-modify-write: ``GET`` a provider, get back the masked
-    ``client_secret: "**********"`` placeholder, then ``PUT`` that body
-    back verbatim. Pydantic's default JSON dump for a :class:`SecretStr`
-    always redacts to the fixed 10-asterisk literal ``"**********"``
-    regardless of the underlying value's length (confirmed against
-    ``pydantic==2.13.4`` here and against
-    ``test_admin_create_and_list_masks_client_secret`` /
-    ``test_put_without_client_secret_preserves_existing``, both of which
-    assert the masked response body is exactly that literal) -- so that
-    round-trip does *not* come back as ``None``, it comes back as the
-    mask string itself, and would otherwise sail past the ``is None``
-    check below and get persisted by ``dump_for_storage`` as the "real"
-    secret, corrupting it. Treat the mask literal (and an explicit empty
-    string, which a form might also send for "unchanged") the same as
-    "blank" -- preserve the existing stored secret. A genuinely new
-    secret is, by construction, exceedingly unlikely to equal either
-    sentinel and still replaces the stored value normally.
-
-    The stored secret is put back only for the origin it was stored for (ticket 01a1212a): the login flow fetches the discovery document and POSTs ``client_id:client_secret`` as
-    Basic auth to the ``token_endpoint`` it names, so a blank secret under a ``discovery_url`` of another scheme, host or port would hand the real secret to whatever host the update
-    names (an admin-started agent run is an admin caller). That update is a 422 and the row is untouched; the person re-enters the secret. This route never goes through
-    ``preserve_masked_secrets``, so the rule is stated here with the same comparison (:func:`primer.common.origin.origin_of`).
+    The login flow sends it to the ``token_endpoint`` that ``discovery_url`` names, so a blank secret with another
+    scheme, host or port is a 422 and the row is untouched.
     """
     incoming = entity.client_secret
     is_blank = incoming is None or incoming.get_secret_value() in ("", "**********")
@@ -118,13 +88,10 @@ async def _on_pre_update(entity: OidcProvider, existing: OidcProvider, request: 
     entity.discovery_url = restore_served_masked_url(entity.discovery_url, existing.discovery_url, name="discovery_url")
     await _preserve_client_secret_if_blank(entity, existing, request)
     _check_discovery_url_shape(entity)
-    # Only the changes that can put a broken button on the login screen refetch: turning a provider on, or pointing an enabled one at
-    # another URL. An unrelated edit (a rename) must not depend on the IdP being up.
+    # Only enabling a provider, or moving an enabled one, refetches: a rename must not depend on the IdP being up.
     if entity.enabled and (not existing.enabled or entity.discovery_url != existing.discovery_url):
         await _check_discoverable(entity.discovery_url)
-    # On the preserved-or-new secret (spec 5.2): a blank incoming secret put the stored one back, so
-    # the check judges the value that will actually be stored; the referrer stamp (spec 5.4) diffs
-    # that same value against the stored row.
+    # Checked and stamped on the preserved-or-new secret, the value that will be stored.
     await check_secret_references_on_write(entity, request)
     stamp_secret_referrer_on_write(entity, existing, request)
 

@@ -26,16 +26,7 @@ def reject_if_body_sets_field(field_name: str):
 
 
 def reject_if_managed_factory(field_name: str, *, for_action: str = "mutate"):
-    """Return a pre-update / pre-delete hook that rejects managed rows.
-
-    Parameters
-    ----------
-    field_name
-        The model attribute that, when non-null, marks the row as managed.
-    for_action
-        Human-readable label used in the error message (e.g. "update" or
-        "delete").
-    """
+    """A pre-update / pre-delete hook that rejects a row whose ``field_name`` is non-null."""
 
     async def _hook(entity, request: Request) -> None:
         managed_value = getattr(entity, field_name, None)

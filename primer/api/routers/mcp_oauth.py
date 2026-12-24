@@ -1,16 +1,8 @@
-"""MCP toolset OAuth sign-in routes, acting for the caller (access-control plan P5 Task 3; Decisions 3 and 5).
+"""MCP toolset OAuth sign-in routes, acting for the caller; a toolset the caller may not use answers like a missing one.
 
-A browser sign-in is the caller's own: any full user who may USE the toolset (a level on it, or a public tool of it:
-:func:`primer.access.tools.may_use_toolset`) starts, reads and ends their own sign-in. A client-credentials sign-in is one shared row: connecting or
-disconnecting it needs FULL on the toolset (the people who can edit the config that holds the client secret), reading its status needs use. A
-toolset the caller may not use answers exactly like a missing one on every route.
-
-The callback is public (the authorization server sends the browser to it, without a Primer session), so the browser sign-in is bound to the browser
-that started it instead (audit G4-01): the start answer sets :data:`SIGN_IN_COOKIE`, an HttpOnly, ``SameSite=Lax`` cookie holding a fresh nonce,
-scoped to the callback path and living as long as the pending sign-in (ten minutes), ``Secure`` when the callback is https. The pending sign-in keeps
-only the nonce's digest. The callback hands the cookie to the service, which refuses a missing or different one as ``invalid_state`` and leaves the
-pending sign-in to its own browser. ``Lax`` is what lets the cookie arrive: the provider's redirect back is a top-level GET navigation (in the console,
-the popup the Connect button opened), which carries a ``Lax`` cookie even across sites.
+A browser sign-in is the caller's own (use); a client-credentials row is shared and needs FULL to change.
+The callback is public, so the sign-in is bound to the starting browser by a ``SameSite=Lax`` nonce cookie (Lax survives
+the provider's top-level redirect); only its digest is kept and a wrong cookie is ``invalid_state``.
 """
 
 from __future__ import annotations
@@ -81,8 +73,7 @@ SIGN_IN_COOKIE = "primer_mcp_oauth"
 
 
 def _cookie_options(request: Request, redirect_uri: str) -> dict:
-    """Where the binding cookie goes: the callback's path only, HttpOnly, ``SameSite=Lax``, and ``Secure`` when the callback is https (or the deployment
-    says its cookies are secure), so an http deployment still gets it back."""
+    """The binding cookie: callback path only, HttpOnly, Lax, ``Secure`` when the callback or deployment is https."""
     config = getattr(request.app.state, "config", None)
     cookie_secure = bool(getattr(getattr(config, "auth", None), "cookie_secure", False))
     return {

@@ -1,27 +1,8 @@
-"""CRUD router for SemanticSearchProvider (/v1/ssp).
+"""CRUD router for ``SemanticSearchProvider`` (``/v1/ssp``), plus ``_types`` and reachability ``_test`` probes.
 
-Follows the same pattern as :mod:`primer.api.routers.providers` —
-wraps :func:`make_crud_router` with per-entity hooks for invalidation
-and cascade-block-on-delete.
-
-Deleting an SSP is allowed even when collections point at it: S2 moved
-the vector-store reference inside ``Collection.search``, and a broken
-reference surfaces through that block's error state rather than by
-blocking the delete.
-
-Platform wave P3 adds two more routes:
-
-* ``GET /ssp/_types`` -- form metadata for the register dropdown,
-  mirroring :func:`primer.api.routers.providers.list_llm_provider_types`.
-* ``POST /ssp/_test`` (draft) / ``GET /ssp/{id}/_test`` (saved) --
-  reachability probes, mirroring the LLM family's
-  ``_discover_models`` / ``{id}/discovered_models`` two-endpoint shape.
-  Deliberately NOT a call to ``VectorStoreProvider.initialize()``: that
-  method runs ``CREATE SCHEMA IF NOT EXISTS`` / ``CREATE EXTENSION``
-  for the pgvector-family backends, so reusing it for a "test connection"
-  button would silently mutate a database the operator is only
-  evaluating. The probes here open a connection (or, for lance, check
-  filesystem access) and nothing else.
+A delete is not blocked by collections that point here: the broken reference shows in their search block. Probes only
+connect (lance: check access) and never call ``initialize()``, which would create schemas and extensions in a database
+the operator is only trying out.
 """
 
 from __future__ import annotations
@@ -121,32 +102,20 @@ async def _on_create(entity_id: str, request: Request) -> None:
 
 
 async def _on_update(entity_id: str, request: Request) -> None:
-    """Invalidate the cached VectorStoreProvider instance for this SSP row.
-
-    Called after PUT /v1/ssp/{id}; the next call to
-    SemanticSearchRegistry.get_provider(id) will re-resolve the row
-    from storage and reconstruct the live backend.
-    """
+    """Drop the cached ``VectorStoreProvider``; the next ``get_provider`` rebuilds it from the row."""
     registry = getattr(request.app.state, "semantic_search_registry", None)
     if registry is not None:
         await registry.invalidate(entity_id)
 
 
 # ---------------------------------------------------------------------------
-# _types + _test (draft) helpers -- MUST be mounted before the CRUD
-# router in _app_routes.py, or GET /ssp/{entity_id} swallows "_types"
-# and "_test" as path params (same constraint as the LLM/embedding/
-# cross-encoder _types routers -- providers.py:232-233).
+# ``_types`` and ``_test`` MUST be mounted before the CRUD router (``_app_routes.py``), or ``/ssp/{entity_id}`` swallows
+# them.
 # ---------------------------------------------------------------------------
 
 
 def _postgres_family_fields() -> list[dict[str, Any]]:
-    """Core connection fields shared by pgvector and pgvectorscale
-    (primer.model.providers.storage._PostgresBaseConfig). Advanced
-    tuning knobs (HNSW/DiskANN params, db_schema, pool) all have sane
-    defaults and are left off this minimal form, same as how the LLM
-    family's Limits block is flagged rather than enumerated field-by-
-    field (providers.py._with_limits)."""
+    """The pgvector / pgvectorscale connection fields; tuning knobs have defaults and are left off."""
     return [
         _form_field("hostname", "Host", "text", required=True),
         _form_field("port", "Port", "number"),
@@ -170,9 +139,7 @@ async def list_semantic_search_provider_types() -> dict[str, dict[str, Any]]:
             "label": "pgvector",
             "config_fields": _postgres_family_fields(),
             "row_fields": [],
-            # No live "list models" analogue for a vector store (see
-            # platform wave P2 addendum A for what this flag means on
-            # the LLM family); every SSP kind is non-discoverable.
+            # No vector store has a list-models analogue.
             "discoverable": False,
         },
         SemanticSearchProviderType.PGVECTORSCALE.value: {
@@ -203,13 +170,7 @@ class _SspTestDraft(BaseModel):
 
 
 def _validate_ssp_draft(provider: str, config: dict[str, Any]) -> SemanticSearchProvider:
-    """Construct a transient SemanticSearchProvider for a reachability probe.
-
-    Validates via the canonical model so a shape error surfaces as a
-    clean {ok: false, error} rather than an obscure crash inside the
-    probe itself. The id is synthesized -- never persisted, never used
-    beyond satisfying Identifiable.
-    """
+    """A transient row for the probe, so a bad shape is ``{ok: false, error}``, not a crash."""
     try:
         return SemanticSearchProvider.model_validate({
             "id": f"_probe_{uuid4().hex[:8]}",
@@ -222,13 +183,7 @@ def _validate_ssp_draft(provider: str, config: dict[str, Any]) -> SemanticSearch
 
 
 async def _run_ssp_probe(row: SemanticSearchProvider) -> dict[str, Any]:
-    """Dispatch to the backend-appropriate reachability check.
-
-    Zero schema/filesystem mutation by design (see module docstring):
-    a Postgres-family probe opens a bare connection and runs a no-op
-    query; a lance probe only checks read/write access, it never
-    creates the directory VectorStoreProvider.initialize() would.
-    """
+    """Reachability per backend, changing nothing: Postgres runs a no-op query, lance only checks access."""
     cfg = row.config
     try:
         if isinstance(cfg, (PgVectorConfig, PgVectorScaleConfig)):
@@ -243,26 +198,14 @@ async def _run_ssp_probe(row: SemanticSearchProvider) -> dict[str, Any]:
 
 
 async def _probe_postgres_reachable(config: PgVectorConfig | PgVectorScaleConfig) -> None:
-    """Thin wrapper over the shared reachability probe
-    (:func:`primer.vector.pgvector.probe_postgres_reachable`, also used by
-    bootstrap). No CREATE SCHEMA, no CREATE EXTENSION -- those are
-    VectorStoreProvider.initialize()'s job when the operator actually
-    saves and uses the provider, not this probe's.
-    """
+    """The shared probe (also bootstrap's): no ``CREATE SCHEMA`` or ``CREATE EXTENSION``."""
     from primer.vector.pgvector import probe_postgres_reachable
 
     await probe_postgres_reachable(config)
 
 
 def _probe_lance_path(config: LanceConfig) -> None:
-    """Filesystem reachability check for LanceDB.
-
-    Read/write access only -- does NOT create the directory (that is
-    VectorStoreProvider.initialize()'s job, "created on first use" per
-    LanceConfig's own docstring). A path that does not exist yet is
-    fine as long as its parent is writable (the directory will be
-    created at that point, not by this probe).
-    """
+    """Access check only: a missing path is fine if its parent is writable (lance creates it on first use)."""
     target = config.path if config.path.exists() else config.path.parent
     if not target.exists():
         raise ValueError(f"neither {config.path} nor its parent directory exists")
@@ -287,9 +230,7 @@ async def test_semantic_search_provider_draft(
         draft = _validate_ssp_draft(body.provider, body.config)
     except ValueError as exc:
         return {"ok": False, "error": str(exc)}
-    # Spec 2.4: a draft credential (the Postgres password) may hold
-    # ${secret:NAME}; resolve it as the caller before the probe opens a real
-    # connection (a refused name is the resolution's ConfigError, 503).
+    # A draft credential may be ``${secret:NAME}``: resolve it as the caller before connecting (refused is a 503).
     draft = await resolve_row(
         draft, getattr(request.app.state, "secret_provider", None),
         identity=person_from_request(request),

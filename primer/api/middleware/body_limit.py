@@ -1,24 +1,8 @@
-"""App-wide request-body size limit (FS-05).
+"""App-wide request-body size limit, needed because FastAPI reads the whole body before any dependency, auth included.
 
-Without it every route buffered whatever it was sent: FastAPI reads the
-body before any dependency (auth included) runs, so even an anonymous
-client could make the process hold an arbitrarily large body in memory.
-
-``BodySizeLimitMiddleware`` is a plain ASGI middleware. It refuses a
-declared ``Content-Length`` over the route's cap before the route runs,
-and wraps ``receive`` to count the bytes actually delivered, so a chunked
-body without a Content-Length is cut off at the cap too. The counting
-refusal is a Starlette ``HTTPException`` (413): FastAPI re-raises an
-``HTTPException`` from body parsing instead of turning it into a 400, so
-the registered handler renders it as problem+json.
-
-Review 4.4: an anonymous request (the auth middleware ran and found no
-user, publishing ``user = None`` on the scope state - a Starlette
-``State``, read by attribute) gets the small ``anonymous_max_body_bytes``
-cap on top of the route's cap, so an unauthenticated client cannot
-pre-auth buffer a large body on a route whose cap is meant for
-authenticated callers. A scope with no auth state at all (no auth layer
-in the chain) keeps the historical caps.
+:class:`BodySizeLimitMiddleware` refuses an over-cap ``Content-Length`` before the route runs and counts received bytes,
+so chunked bodies are cut too (a Starlette 413, which FastAPI re-raises). An anonymous caller also gets
+``anonymous_max_body_bytes``; with no auth layer the route caps apply.
 """
 
 from __future__ import annotations
@@ -49,24 +33,20 @@ class _BodyTooLarge(HTTPException):
         self.limit = limit
 
 
-# (method, path pattern, config field) for the routes that legitimately take big bodies. The patterns take an optional trailing slash: this runs
-# before routing, where `/files/` is still a different path from `/files` (FastAPI redirects it afterwards).
+# (method, path pattern, config field) for big-body routes; the trailing slash is optional, as this runs before routing.
 _OVERRIDES: tuple[tuple[str, str, str], ...] = (
     ("PUT", rf"^/{API_VERSION}/workspaces/[^/]+/files/?$", "workspace_file_max_body_bytes"),
 )
 
 
-# (method, path pattern, cap) for the routes whose bodies are small by contract: the cap is the route's, never above ``max_body_bytes``.
-# The canvas routes (pivot P5 S6) bound a body before the service walks what is in it (the #790 review).
+# (method, path pattern, cap) for routes small by contract; never above ``max_body_bytes``.
 _FIXED_CAPS: tuple[tuple[str, str, int], ...] = (
     ("POST", rf"^/{API_VERSION}/workspaces/[^/]+/sessions/[^/]+/canvas/events/?$", MAX_EVENT_BODY_BYTES),
     ("POST", rf"^/{API_VERSION}/workspaces/[^/]+/sessions/[^/]+/canvas/ops/?$", MAX_OPS_BODY_BYTES),
 )
 
 
-# Sentinel for "no auth layer published state" (an app that installs this
-# middleware without ``AuthMiddleware`` in front of it): its requests keep
-# the historical caps. Distinct from ``None`` = "auth ran, caller anonymous".
+# No auth layer published state (the route caps apply), distinct from None = auth ran and the caller is anonymous.
 _NO_AUTH_LAYER = object()
 
 
@@ -105,11 +85,7 @@ class BodySizeLimitMiddleware:
             if m == method and pattern.match(path):
                 limit = route_limit
                 break
-        # Review 4.4: an anonymous request (the auth middleware ran and found
-        # no user) gets the small cap, applied on top of the route's cap.
-        # ``user is None`` distinguishes "authed layer ran, nobody signed in"
-        # from "no auth layer in the chain at all" (no state, or no user
-        # attribute), which keeps its historical caps.
+        # ``user is None``: auth ran and nobody is signed in, so the small anonymous cap applies too.
         if (
             user is None
             and self.anonymous_max_body_bytes is not None
@@ -123,11 +99,7 @@ class BodySizeLimitMiddleware:
             await self.app(scope, receive, send)
             return
         state = scope.get("state")
-        # AuthMiddleware publishes a Starlette State (attribute access); a
-        # plain dict is tolerated for hand-rolled middleware chains.
-        # ``user is None`` = the auth layer ran and the caller is
-        # anonymous; no state or no user attribute = no auth layer in the
-        # chain, which keeps the historical caps.
+        # AuthMiddleware publishes a Starlette State; a plain dict is tolerated for hand-rolled chains.
         if isinstance(state, dict):
             user = state.get("user", _NO_AUTH_LAYER)
         elif state is None:

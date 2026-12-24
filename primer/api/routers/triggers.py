@@ -1,40 +1,9 @@
-"""REST router for triggers + subscriptions.
+"""REST router for triggers and their subscriptions.
 
-Endpoints (Spec §10):
-
-* ``POST   /v1/triggers``                           create
-* ``GET    /v1/triggers``                           list (?kind, ?enabled)
-* ``GET    /v1/triggers/{id}``                      get one
-* ``PUT    /v1/triggers/{id}``                      partial update
-* ``DELETE /v1/triggers/{id}``                      cascade-delete subs
-* ``POST   /v1/triggers/{id}/fire_now``             synchronous fire
-* ``POST   /v1/triggers/{id}/subscriptions``        create subscription
-* ``GET    /v1/triggers/{id}/subscriptions``        list subscriptions
-* ``GET    /v1/triggers/{id}/subscriptions/{sid}``  get one
-* ``PUT    /v1/triggers/{id}/subscriptions/{sid}``  partial update
-* ``DELETE /v1/triggers/{id}/subscriptions/{sid}``  delete
-
-Error envelope: ``HTTPException(detail={"code": "<error_code>", ...})``
-so callers can dispatch on ``response.json()["detail"]["code"]``. The
-mapping covers the cases the service layer reports:
-
-* :class:`~primer.trigger.service.TriggerNotFound` /
-  :class:`~primer.trigger.service.SubscriptionNotFound` → 404
-* :class:`~primer.trigger.service.TriggerKindImmutable` → 409
-  ``trigger_kind_immutable``
-* :class:`~primer.trigger.service.ParkedSessionOnlyFromYield` → 422
-  ``parked_session_only_from_yield``
-* :class:`~primer.trigger.service.TriggerSlugConflict` → 409
-  ``trigger_slug_conflict``
-* access (access-control P3 Task 4, Decision 3): a trigger the caller holds
-  no level on → 404 ``trigger_not_found`` (exactly as an unknown id); too low
-  a level → 403 ``access_denied`` (read: get/list, subscriptions read; full:
-  ``PUT``, ``fire_now``, subscription writes; owner: ``DELETE``,
-  ``rotate_token``, ``/access``). Non-managers see a webhook token masked.
-* :class:`~primer.trigger.cron.CronInvalid` → 422 ``cron_invalid``
-* :class:`~primer.trigger.cron.TimezoneInvalid` → 422 ``timezone_invalid``
-* :class:`~primer.model.event_matcher.EventMatcherPatternError` → 422
-  ``text_pattern_unsafe``
+Errors are ``HTTPException(detail={"code": ...})``, so callers dispatch on the code. Access: no level on a trigger is a
+404 ``trigger_not_found``, like an unknown id; too low a level is a 403 ``access_denied``. Read: get, list, subscription
+reads. Full: ``PUT``, ``fire_now``, subscription writes. Owner: ``DELETE``, ``rotate_token``, ``/access``. Non-managers
+see a webhook token masked.
 """
 
 from __future__ import annotations
@@ -142,10 +111,7 @@ class SubscriptionCreateBody(BaseModel):
 
 
 class SubscriptionUpdateBody(BaseModel):
-    # Use the default sentinel pattern: None means "set to null".
-    # Omit the key entirely to leave it untouched (FastAPI sets the
-    # default below). For nullable optionals we distinguish "absent"
-    # from "explicit null" by checking ``model_fields_set``.
+    # Omitted leaves the field alone, explicit ``null`` clears it (read ``model_fields_set``).
     payload_template: str | None = None
     parallelism: Parallelism | None = None
     enabled: bool | None = None
@@ -172,14 +138,9 @@ def _deps(
 
 
 def _owner(request: Request) -> PrincipalRef | None:
-    """The caller, recorded as the owner of the trigger or subscription it saves.
+    """The saving caller, from the request's actor and never the body: a fired run ranks no higher than its owners.
 
-    A fired run is ranked no higher than its owners (security review A-20,
-    :mod:`primer.trigger.owner`), so the owner is server-set from the
-    request's resolved actor (``AuthMiddleware``), never read from a body.
-    ``actor`` is absent only when auth is enabled and the request is
-    unauthenticated, which ``require_user`` refuses before this runs; None
-    then records no owner, which fires as an ordinary user.
+    ``None`` (no actor) fires as an ordinary user.
     """
     actor = getattr(request.state, "actor", None)
     return PrincipalRef.from_principal(actor) if actor is not None else None
@@ -230,11 +191,8 @@ async def create_trigger_endpoint(
     try:
         # The channel the trigger fires from must be readable by its saver (access P3, decision 5).
         await require_channel_trigger_access(sp, person_from_request(request), body.config)
-        # A webhook hmac_secret may only name a secret the saver can use (spec 5.2), walked on the
-        # whole body so the refusal names config.hmac_secret as written. The trigger tool doors
-        # (primer/toolset/trigger.py, and the crud twins that re-export the same handlers) run the
-        # same check on their own args; this route does not dispatch them. The referrer stamp
-        # (spec 5.4) walks the same body: a reference entering the row records the saver.
+        # ``hmac_secret`` may only name a secret the saver can use, walked on the whole body so the refusal names
+        # ``config.hmac_secret``; the trigger tools run the same check themselves. The saver is stamped as referrer.
         await check_secret_references_on_write(body, request)
         person = person_from_request(request)
         trigger = await create_trigger(
@@ -321,11 +279,9 @@ async def update_trigger_endpoint(
     try:
         # The channel a re-pointed config fires from must be readable by the saver (access P3, decision 5); a None config re-checks nothing.
         await require_channel_trigger_access(sp, person_from_request(request), body.config)
-        # A re-written webhook hmac_secret may only name a secret the saver can use (spec 5.2); a
-        # None config carries no credential field and re-checks nothing, as the channel check above.
+        # A rewritten ``hmac_secret`` may only name a usable secret; a ``None`` config re-checks nothing.
         await check_secret_references_on_write(body, request)
-        # The referrer stamp (spec 5.4) diffs the body's references against the stored row's: a
-        # new or changed reference records the saver, unchanged references keep the recorded person.
+        # New or changed references record the saver; unchanged ones keep the recorded person.
         person = person_from_request(request)
         existing = await sp.get_storage(Trigger).get(trigger_id)
         trigger = await update_trigger(
@@ -413,13 +369,8 @@ async def fire_now_endpoint(
     claim_engine=Depends(get_claim_engine),
     event_bus=Depends(get_event_bus),
 ) -> JSONResponse:
-    # fire_now is the one trigger service call that actually DISPATCHES
-    # subscriptions, so it needs the scheduler + workspace_registry threaded
-    # through to DispatchDeps. The fresh-session dispatchers require a live
-    # workspace_registry to allocate the on-disk session slot (without it the
-    # fired session is created but never runs). Resolve both from app.state
-    # the same way the webhook router does; both are best-effort (a
-    # deployment without them simply cannot dispatch fresh-session subs).
+    # ``fire_now`` dispatches subscriptions, so it needs the scheduler and ``workspace_registry``: without the latter a
+    # fresh session is created and never runs. Best effort.
     deps = ServiceDeps(
         storage_provider=sp,
         claim_engine=claim_engine,

@@ -1,29 +1,11 @@
-"""Cut off a connection that is already open when its account stops being valid (security ticket 01a11b97).
+"""Cut off an open connection (terminal, tap SSE, MCP stream) when its account stops being valid.
 
-:class:`~primer.api.middleware.auth.AuthMiddleware` reads the user when a request or WebSocket OPENS. A terminal shell, a tap SSE stream or an MCP
-streamable-HTTP GET stream can outlive that read by hours, so disabling a compromised account, bumping its ``session_epoch`` (sign-out-everywhere,
-a password change), demoting it or revoking its API token used to leave every connection it already held fully alive.
-
-Design. The check is DATA-driven, not event-driven: the account's own rows in storage are the source of truth, so it works across API processes
-with no registry and no bus, and it covers every long-lived handler, present and future, in one place. A request that is still running after
-``auth.revalidate_interval_s`` gets a watcher beside it (a short request never does, and costs nothing extra); every interval the watcher re-reads
-the user, and the API token for a bearer connection, and ends the connection when:
-
-* the user is gone or disabled;
-* a cookie session's ``session_epoch`` is no longer the one it was opened with (a cookie's epoch equals the user's at open, the middleware checked);
-* the user's role was WEAKENED (a demoted admin must not keep the authority the connection was gated with; reconnecting re-runs the role gate). A
-  promotion adds authority and cuts nothing; a role the ranking does not know cannot be shown to be no weaker, so any change from or to one cuts;
-* a cookie connection outlived the cookie: the cookie is valid for ``session_ttl_days`` from when it was signed, and a connection opened just before
-  that moment must not stay open past it;
-* a bearer connection's API token is gone, revoked or expired.
-
-Ending a connection cancels the downstream app (its ``finally`` blocks run: a terminal tears its PTY down) and then closes it properly: a WebSocket
-gets close code 4401 ``auth_revoked`` (the code the handlers already use for "authentication required"), an HTTP stream is completed rather than left
-half-written, so the client sees a clean end and its reconnect meets the ordinary 401. A storage error is tolerated for ``_MAX_UNKNOWN_CHECKS - 1``
-consecutive checks (one blip must not drop every open shell), then fails closed for what is OPEN-ENDED: a WebSocket and a GET/HEAD/OPTIONS stream. A
-POST, PUT, PATCH or DELETE in flight is left to finish: the outage is the moment its own write is most likely to fail by itself, and cancelling it
-mid-write on a guess is worse than letting it end. (A real revocation, a disabled account or a moved epoch, still ends a write: that is not a guess.)
-The worst case between an account change and the close is one interval.
+The check re-reads storage, so it works across API processes with no bus. A request running past
+``auth.revalidate_interval_s`` gets a watcher that ends it when the user is gone or disabled, the session epoch moved,
+the role was weakened, the cookie expired or the API token is gone. A WebSocket closes 4401 ``auth_revoked``; an HTTP
+stream is completed.
+A storage error is tolerated for ``_MAX_UNKNOWN_CHECKS - 1`` checks, then fails closed for WebSockets and
+GET/HEAD/OPTIONS; a write in flight is left to finish.
 """
 
 from __future__ import annotations
@@ -48,8 +30,8 @@ _CANCEL_GRACE_S = 5.0
 
 WS_CLOSE_AUTH_REVOKED = 4401
 
-# Role strength, weakest first: the one ranking every role floor in primer uses (``primer.authz``). A role missing from it is unknown.
-# HTTP methods whose in-flight request is cut when storage cannot vouch for the account. Anything else is a write and is left to finish.
+# Cut when storage cannot vouch for the account; anything else is a write, left to finish. Role ranking:
+# ``primer.authz``.
 _OPEN_ENDED_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
@@ -59,9 +41,8 @@ def _now() -> datetime:
 
 
 def role_was_weakened(opened_as: str, now_is: str) -> bool:
-    """True when the role the connection was opened with is stronger than the user's role now, or cannot be compared.
-
-    A promotion is not a reason to close anything. A role outside the known ranking fails closed: any change from or to it is treated as a weakening.
+    """True when the role at open is stronger than the role now, or cannot be compared (an unknown role fails
+    closed).
     """
     if opened_as == now_is:
         return False

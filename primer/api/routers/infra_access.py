@@ -1,8 +1,6 @@
-"""``GET`` / ``PUT /v1/{plural}/{id}/access`` of grantable infrastructure (access-control P4 Task 3, spec 6.1, 6.2).
+"""``GET`` / ``PUT /v1/{plural}/{id}/access`` for grantable infrastructure (model profiles and providers).
 
-Model profiles and the providers a user-owned entity references carry an admin-set use grant. The sub-resource is mounted on the USER tier
-(unlike the admin CRUD routers): :func:`primer.access.service.set_access` (``use_only``) decides, so a grantee reads the view, a stranger
-answers 404, and only an admin can change it. Include these BEFORE the CRUD routers.
+Mounted on the USER tier and BEFORE the CRUD routers: ``set_access`` (``use_only``) lets only admins change it.
 """
 
 from __future__ import annotations

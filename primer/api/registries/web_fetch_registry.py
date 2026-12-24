@@ -36,7 +36,7 @@ class WebFetchRegistry(BusInvalidated):
         self._storage = storage
         self._factory = factory or default_web_fetch_factory
         self._secret_provider = secret_provider
-        # The full storage provider, for the referrer's live user row (spec 5.3); None on an unwired install.
+        # For the referrer's live user row; None on an unwired install.
         self._storage_provider = storage_provider
         self._instances: dict[str, WebFetchAdapter] = {}
         self._lock = asyncio.Lock()
@@ -52,8 +52,7 @@ class WebFetchRegistry(BusInvalidated):
         row = await self._storage.get(provider_id)
         if row is None:
             raise NotFoundError(f"web fetch provider {provider_id!r} does not exist")
-        # Spec 2.4: the provider's api_key may hold ${secret:NAME}; the build
-        # is the process's one moment of knowing the value.
+        # The api_key may hold ${secret:NAME}; the build is the one moment the value is known.
         row = await resolve_row(
             row, self._secret_provider,
             identity=await referrer_identity(row, self._storage_provider, site=f"web fetch provider {provider_id!r}"),

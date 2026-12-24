@@ -1,20 +1,6 @@
-"""Generic CRUD + Find router factory.
+"""Generic CRUD + Find router factory: :func:`make_crud_router` serves create, get, replace, delete, list and find.
 
-Each persisted entity (LLMProvider, EmbeddingProvider, Toolset, Tool,
-Agent, Graph, Collection, Document, VectorStoreConfig) shares the
-same five HTTP shapes:
-
-* ``POST   /v1/<plural>``           -- create, returns 201
-* ``GET    /v1/<plural>/{id}``      -- get-by-id, 404 on miss
-* ``PUT    /v1/<plural>/{id}``      -- replace, 404 on miss; body id MUST match path id
-* ``DELETE /v1/<plural>/{id}``      -- delete, 404 on miss
-* ``GET    /v1/<plural>``           -- list with pagination + ordering
-* ``POST   /v1/<plural>/find``      -- find with predicate (POST body)
-
-:func:`make_crud_router` returns an APIRouter pre-wired to the storage
-helper of the caller's choosing, with optional ``on_mutate`` callback
-invoked after every successful create / update / delete (used by
-provider routers to invalidate cached adapters).
+PUT is a full replace, and the body id must match the path id.
 """
 
 from __future__ import annotations
@@ -61,24 +47,12 @@ _PageResp = OffsetPageResponse[Any] | CursorPageResponse[Any]
 
 
 def _escape_like(value: str) -> str:
-    """Escape SQL ``LIKE`` / ``ILIKE`` metacharacters in a user query.
-
-    Escapes the escape char first, then ``%`` and ``_``, so the value matches
-    LITERALLY under the ``ESCAPE '\\'`` clause the ILIKE renderers emit. A user
-    typing ``50%`` then searches for a literal ``50%`` rather than "50 followed
-    by any sequence". Mirrors the backend content-store ``_escape_like``
-    helpers (``primer.storage.sqlite`` / ``primer.storage.postgres``).
-    """
+    """Escape ``%``, ``_`` and the escape char so a query matches literally under the ILIKE renderers' ``ESCAPE``."""
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _build_search_predicate(search_fields: Sequence[str], q: str) -> Predicate:
-    """OR a case-insensitive substring (ILIKE) match across ``search_fields``.
-
-    Each field yields ``<field> ILIKE '%<escaped-q>%'``; the terms are folded
-    right-associatively into an OR tree. ``q`` is escaped so its ``%`` / ``_``
-    are treated literally (see :func:`_escape_like`).
-    """
+    """OR a case-insensitive substring match of ``q`` across ``search_fields``."""
     pattern = f"%{_escape_like(q)}%"
     terms = [
         Predicate(
@@ -94,67 +68,37 @@ def _build_search_predicate(search_fields: Sequence[str], q: str) -> Predicate:
     return combined
 
 
-# Callback signature ``(entity_id, request) -> row | None``: the Request is threaded
-# through so callbacks can reach ``request.app.state``; a create hook may return a
-# refreshed row (the route then responds with it), None keeps the created row.
+# ``(entity_id, request) -> row | None``: a create hook may return a refreshed row for the response.
 _OnMutateHook = Callable[[str, Request], Awaitable[Any]] | None
 
-# Pre-write hook signature: ``(entity, request) -> None``.
-# Called BEFORE the storage write so the hook can raise HTTPException
-# to abort the operation (e.g. reference-integrity checks).
+# ``(entity, request)``, before the write: raise HTTPException to abort.
 _OnPreWriteHook = Callable[[Any, Request], Awaitable[None]] | None
 
-# Pre-update hook signature: ``(entity, existing, request) -> None``.
-# Called BEFORE storage.update with both the new entity body and the
-# prior stored row, enabling immutability checks.
+# ``(entity, existing, request)``, before the update, for immutability checks.
 _OnPreUpdateHook = (
     Callable[[Any, Any, Request], Awaitable[None]] | None
 )
 
-# Pre-delete hook signature: ``(existing, request) -> None``.
-# Called BEFORE storage.delete with the stored row that is about to be
-# removed. Raise HTTPException to abort the delete (e.g. a managed-entity
-# guard).
+# ``(existing, request)``, before the delete: raise to abort.
 _OnPreDeleteHook = Callable[[Any, Request], Awaitable[None]] | None
 
-# Pre-delete-id hook signature: ``(entity_id, request) -> None``.
-# Called BEFORE the storage lookup on DELETE, so the hook fires even
-# when the row does not exist in storage. Use for reserved-id guards
-# that must return 403 regardless of storage state.
+# ``(entity_id, request)``, before the DELETE lookup, so reserved ids are refused even when no row exists.
 _OnPreDeleteIdHook = Callable[[str, Request], Awaitable[None]] | None
 
-# Inherited-access hooks (a kind whose rows take their access from a parent row, e.g. a document from its collection).
-# Row guard: ``(row, request, write) -> None``, called right after the row loads on GET (write=False), PUT and DELETE
-# (write=True), before any pre-hook; raises NotFoundError / AccessDeniedError. List filter: ``(request) -> Predicate |
-# None``, ANDed into LIST and FIND (``None``: no filter).
+# Inherited access. Row guard ``(row, request, write)``: after the load on GET, PUT and DELETE, before any pre-hook.
+# List filter: a predicate ANDed into LIST and FIND (None: no filter).
 _RowGuardHook = Callable[[Any, Request, bool], Awaitable[None]] | None
 _ListFilterHook = Callable[[Request], Awaitable[Predicate | None]] | None
 
 
 async def preserve_masked_secrets_on_update(entity: Any, existing: Any, request: Request) -> None:
-    """Ready-made ``on_pre_update`` hook for any provider-shaped entity
-    carrying ``SecretStr`` fields (directly or nested in a ``config``
-    union) - GET serves them masked and PUT here is a full replace, so
-    without this a client that never touched a secret field would
-    persist the literal mask placeholder (or an empty string) over the
-    real credential. See :func:`primer.model.common.preserve_masked_secrets`
-    for the mask-recognition rule. A model that already needs its own
-    ``on_pre_update`` for other checks should call
-    ``preserve_masked_secrets(entity, existing)`` directly instead of
-    wiring this adapter, and compose it with the rest of that hook.
+    """``on_pre_update`` hook for rows with ``SecretStr`` fields: GET serves them masked and PUT replaces, so an
+    untouched secret would be overwritten by the mask. A model with its own hook calls ``preserve_masked_secrets``
+    there.
     """
     preserve_masked_secrets(entity, existing)
 
-# List-enrich hook signature: ``(page_response, request) -> page_response``.
-# Called AFTER storage.list()/storage.find() on the unscoped GET
-# /<plural> route, with the freshly-fetched page. Returns a (possibly
-# new) page response - e.g. with each item swapped for a response-only
-# subclass carrying a computed field. Runs once per request against the
-# CURRENT PAGE ONLY; a hook that needs a cross-entity aggregate (a
-# reference count from a different Storage[T]) must build it with its
-# own bounded number of full-table passes, not a per-item lookup, to
-# stay N+1-free (see model_profiles.py's reference-count enrichment for
-# the pattern).
+# ``(page, request) -> page`` after LIST, for the current page only: keep it N+1-free (see model_profiles.py).
 _OnListEnrichHook = Callable[[Any, Request], Awaitable[Any]] | None
 
 
@@ -200,129 +144,33 @@ def make_crud_router(
     access_of: Callable[[Any, Request, AccessLevel], Awaitable["Access"]] | None = None,
     tool_declaration: CrudToolDeclaration | None = None,
 ) -> APIRouter:
-    """Build a CRUD + Find APIRouter for ``model_cls``.
+    """Build a CRUD + Find APIRouter for ``model_cls``, stored through ``storage_dep``, mounted at ``/<plural>``.
+
+    ``on_create/on_update/on_delete`` run after the write (a create hook may return a refreshed row). ``on_pre_*`` run
+    before it and abort by raising; ``on_pre_delete_id`` runs before the lookup, so reserved ids are refused even with
+    no row. ``row_guard`` and ``list_filter`` give a kind access inherited from a parent row. ``extra_*_responses`` only
+    document.
 
     Parameters
     ----------
-    model_cls
-        The persisted Pydantic model. Used as the request/response body type.
-    storage_dep
-        FastAPI dependency that returns ``Storage[model_cls]``. Typically
-        one of the per-model helpers in :mod:`primer.api.deps`.
-    plural
-        URL path segment, e.g. ``llm_providers``.
-    tag
-        OpenAPI tag for the router (groups endpoints in /docs).
-    on_create / on_update / on_delete
-        Async callables ``async def(entity_id: str, request: Request) -> None``
-        invoked after each successful mutation. Used by provider routers to
-        invalidate cached adapters in :class:`ProviderRegistry`.
-    on_pre_create
-        Async callable ``async def(entity, request: Request) -> None``
-        invoked BEFORE ``storage.create()``. Raise :class:`HTTPException`
-        to abort the create (e.g. reference-integrity checks).
-    on_pre_update
-        Async callable
-        ``async def(entity, existing, request: Request) -> None``
-        invoked BEFORE ``storage.update()`` with both the new entity body
-        and the prior stored row. Raise :class:`HTTPException` to abort
-        the update (e.g. immutability checks).
-    on_pre_delete
-        Async callable ``async def(existing, request: Request) -> None``
-        invoked BEFORE ``storage.delete()`` with the stored row that is
-        about to be removed. Raise :class:`HTTPException` to abort the
-        delete (e.g. a managed-entity guard).
-    on_pre_delete_id
-        Async callable ``async def(entity_id: str, request: Request) -> None``
-        invoked BEFORE the storage lookup on DELETE. Fires even when the
-        row does not exist in storage. Use for reserved-id guards that must
-        return 403 regardless of storage state (e.g. bootstrap protections).
-    extra_get_responses
-        Extra response codes documented for the GET-by-id route (in
-        addition to the standard 404).
-    extra_create_responses / extra_update_responses / extra_delete_responses
-        Extra response codes documented for the unscoped create, replace and
-        delete routes (in addition to the standard ones), for the refusals
-        a pre-write hook can give: a 403 from a guard, a 502 from a hook that
-        calls a provider. They only document; the hooks raise the errors.
-    scope_field
-        When set alongside ``parent_path_segment``, the router mounts
-        under ``/v1/{parent_path_segment}/{parent_id}/{plural}`` and
-        all CRUD endpoints enforce that the row's ``scope_field`` matches
-        the ``parent_id`` path segment.  Must be set together with
-        ``parent_path_segment``; raises :class:`ValueError` if only one
-        of the two params is provided.
-    parent_path_segment
-        URL segment for the parent resource, e.g. ``"workspaces"``.
-        See ``scope_field`` above.
+    scope_field / parent_path_segment
+        Set together (else ValueError): routes nest under ``/{parent_path_segment}/{parent_id}`` and the row must match.
     managed_by_field
-        When set, automatically wires three guards keyed on *field_name*:
-
-        * **CREATE** – rejects the request with 422 if the body sets
-          ``managed_by_field`` to a non-null value.
-        * **UPDATE** – rejects with 409 if the *existing* row has a
-          non-null ``managed_by_field`` (the row is owned by an external
-          system).
-        * **DELETE** – same 409 guard as UPDATE.
-
-        User-supplied ``on_pre_create`` / ``on_pre_update`` /
-        ``on_pre_delete`` hooks are composed *after* these auto-wired
-        guards.
+        CREATE rejects a non-null value (422); UPDATE and DELETE of a managed row are 409.
     references
-        Optional list of :class:`~primer.api.routers._references.ReferenceCheck`
-        declarations.  When non-empty, the factory calls
-        :func:`~primer.api.routers._references.build_reference_block_hook`
-        to build a pre-delete hook that enforces all checks in order.  The
-        auto-generated reference hook runs **before** any user-supplied
-        ``on_pre_delete`` hook.
+        Pre-delete reference checks, run before the caller's hook.
     cdc_kind
-        When set, the factory calls ``register_cdc_kind(cdc_kind,
-        model_cls)`` immediately (at factory call time / module import)
-        so the kind appears in
-        :func:`~primer.api.routers._cdc_hooks.known_cdc_kinds` and the
-        storage layer emits its CRUD events; the seeded ``system-cdc``
-        event subscription converges the system collection from those.
-    search_fields
-        When set, the unscoped ``GET /<plural>`` list route accepts an
-        optional ``?q=`` query param and, when it is non-empty, filters
-        rows by a case-insensitive substring (ILIKE) match ORed across
-        these fields via ``storage.find``.  The response keeps the same
-        ``{items, total}`` offset-paged shape as the unfiltered list.
-        ``None`` (the default) leaves the list route unchanged.
-    enrich_list
-        Optional async callable ``async def(page_response, request) ->
-        page_response`` invoked on the unscoped ``GET /<plural>`` route
-        after ``storage.list()``/``storage.find()`` returns (before the
-        response is sent). Use to attach a computed, response-only
-        field to each item (e.g. a reference count from another
-        entity's storage) without a per-id endpoint. ``None`` (the
-        default) leaves the list route unchanged.
+        Registers the kind, so storage emits CRUD events and ``system-cdc`` converges the system collection.
     owned
-        When True, the UNSCOPED routes enforce access levels through
-        :mod:`primer.access` (never combined with ``scope_field``): create
-        stamps the caller as owner and ignores the body's ``access`` (an
-        id-less admin/system creates admin-managed rows), GET requires
-        ``read`` (no level answers 404 with the missing-row text, per spec 9),
-        PUT requires ``full`` and keeps the stored ``access``, DELETE requires
-        ``owner`` (after ``on_pre_delete_id``), and LIST/FIND AND the caller's
-        :func:`primer.access.policy.visible_predicate` into the storage query.
-        Response rows keep ``access``: callers need it to show sharing, and
-        it is not secret.
+        Unscoped routes enforce :mod:`primer.access`: the creator is owner and the body's ``access`` ignored; GET needs
+        read (none is a 404), PUT full, DELETE owner; LIST and FIND filter in the query.
     grantable
-        For grantable infrastructure (a model profile, a provider; :class:`primer.model.access.Grantable`) behind an admin router: create
-        stamps a private block (``Access()``) and ignores the body's ``access``; update keeps the stored ``access`` through
-        :func:`primer.access.service.update_keeping_access`, so an edit never resets a use grant. No level checks and no list filter (the
-        router is admin-only); who may USE the row is the ``/access`` sub-resource's business.
+        Infrastructure behind an admin router: create stamps a private ``access``, update keeps the stored one.
     base_predicate / access_of
-        ``base_predicate`` is ANDed into every LIST and FIND whatever the caller's access (rows the kind keeps out of its listings). ``access_of(row, request, need)`` answers the access an ``owned`` check for level ``need`` runs against, for a row that answers
-        to another row's access (and may refuse the level itself); the default is the row's own ``access``.
-    row_guard / list_filter
-        For a kind that inherits its access from a parent row (unscoped
-        routes only): ``row_guard(row, request, write)`` runs right after the
-        row loads on GET (``write=False``), PUT and DELETE (``write=True``),
-        where ``owned`` runs its check; ``list_filter(request)`` returns a
-        predicate ANDed into LIST and FIND (``None``: no filter). Creates are
-        checked by the kind's own ``on_pre_create``.
+        A predicate ANDed into every LIST and FIND; and the access an ``owned`` check runs against, for a row that
+        answers to another row's.
+    enrich_list / search_fields
+        A per-page hook (keep it N+1-free), and the fields ``?q=`` matches case-insensitively.
     """
 
     # Validate scope params: both must be set together or not at all.
@@ -389,12 +237,8 @@ def make_crud_router(
 
         on_pre_delete = _pre_delete_with_refs
 
-    # Register the kind in the global event registry at factory call
-    # time (i.e. when the router module is imported). The storage layer
-    # emits <kind>.created/updated/deleted for registered kinds and the
-    # seeded 'system-cdc' event subscription converges the system
-    # collection - the imperative per-router CDC hooks this used to
-    # wire are gone (spec: 2026-08-22-event-bus-design.md).
+    # Registered at import: storage emits <kind>.created/updated/deleted, and ``system-cdc`` converges the system
+    # collection.
     if cdc_kind is not None:
         from primer.api.routers._cdc_hooks import (  # noqa: PLC0415
             register_cdc_kind,
@@ -419,9 +263,7 @@ def make_crud_router(
         return row.access if access_of is None else await access_of(row, request, need)
 
     if scope_field is not None and parent_path_segment is not None:
-        # ------------------------------------------------------------------
         # SCOPED routes: /v1/{parent_path_segment}/{parent_id}/{plural}/...
-        # ------------------------------------------------------------------
 
         # ---- POST /{parent_path_segment}/{parent_id}/{plural}  (create) --
         @router.post(
@@ -458,9 +300,7 @@ def make_crud_router(
                 await on_pre_create(entity, request)
             created = await storage.create(entity)
             if on_create is not None:
-                # A hook may return a refreshed row (a create that runs an inline side
-                # effect and wants the response to carry the post-hook state); None keeps
-                # the created row.
+                # A hook may return a refreshed row; None keeps the created one.
                 refreshed = await on_create(created.id, request)
                 if refreshed is not None:
                     created = refreshed
@@ -605,9 +445,7 @@ def make_crud_router(
             return await storage.find(combined, body.page, order_by=body.order_by)
 
     else:
-        # ------------------------------------------------------------------
-        # UNSCOPED routes (original behaviour)
-        # ------------------------------------------------------------------
+        # UNSCOPED routes
 
         # ---- POST /<plural>  (create) ------------------------------------
         @router.post(
@@ -630,10 +468,8 @@ def make_crud_router(
             refuse_served_masks(entity)
             _refuse_oversized(entity, None)
             if owned:
-                # The caller is stamped as the owner and the body's access is
-                # ignored (spec anti-goal 1: access is never writable through
-                # the create body). An id-less admin/system creates an
-                # admin-managed row.
+                # The creator is stamped as owner and the body's access ignored: access is never writable through
+                # create.
                 person = person_from_request(request)
                 entity.access = (
                     Access.owned_by(person.user_id)
@@ -646,18 +482,14 @@ def make_crud_router(
                 await on_pre_create(entity, request)
             created = await storage.create(entity)
             if on_create is not None:
-                # A hook may return a refreshed row (a create that runs an inline side
-                # effect and wants the response to carry the post-hook state); None keeps
-                # the created row.
+                # A hook may return a refreshed row; None keeps the created one.
                 refreshed = await on_create(created.id, request)
                 if refreshed is not None:
                     created = refreshed
             return created
 
-        # `from __future__ import annotations` turned ``entity``'s annotation
-        # into the string "model_cls"; FastAPI cannot resolve that forward
-        # ref in a closure scope. Bind the real class explicitly so the body
-        # parser sees the concrete Pydantic model.
+        # ``from __future__ import annotations`` made the annotation the string "model_cls", which FastAPI cannot
+        # resolve in a closure: bind the class.
         _create.__annotations__["entity"] = model_cls
 
         # ---- GET /<plural>/{id}  (read) ----------------------------------
@@ -682,8 +514,7 @@ def make_crud_router(
                     f"{model_cls.__name__} {entity_id!r} does not exist"
                 )
             if owned:
-                # No level raises the SAME NotFoundError text as the missing
-                # row above (spec 9: out-of-access reads answer 404).
+                # No level raises the SAME text as a missing row: out-of-access reads are 404.
                 require(
                     person_from_request(request),
                     await _access_for(row, request, AccessLevel.READ),
@@ -729,8 +560,7 @@ def make_crud_router(
                     AccessLevel.FULL,
                     what=f"{model_cls.__name__} {entity_id!r}",
                 )
-                # The body's access is ignored (spec anti-goal 1): the row
-                # keeps its stored access.
+                # The body's access is ignored: the stored one is kept.
                 entity.access = existing.access
             if grantable:
                 entity.access = existing.access
@@ -808,13 +638,9 @@ def make_crud_router(
             storage=Depends(storage_dep),
         ) -> _PageResp:
             refuse_secret_fields(model_cls, order_by=order_by)
-            # Owned rows: AND the caller's visibility predicate into the list
-            # query (spec anti-goal 4: filter in storage, never a fetched page
-            # in Python). Admins get None and keep the unfiltered path.
+            # Filtered in storage, never a fetched page in Python; admins get None.
             access_pred = await _access_predicate(request)
-            # q present AND this entity is searchable -> ILIKE substring find,
-            # preserving the same page/order_by handling and the identical
-            # OffsetPageResponse {items, total} shape as the plain list.
+            # q on a searchable entity: ILIKE find, with the same paging and response shape.
             if q and q.strip() and search_fields:
                 predicate = _build_search_predicate(search_fields, q)
                 if access_pred is not None:
@@ -840,9 +666,7 @@ def make_crud_router(
             storage=Depends(storage_dep),
         ) -> _PageResp:
             refuse_secret_fields(model_cls, predicate=body.predicate, order_by=body.order_by)
-            # AND the caller's visibility predicate: a body predicate can only
-            # narrow the caller's visible set, never widen it (a predicate on
-            # access itself included).
+            # ANDed, so a body predicate can only narrow the visible set (a predicate on access included).
             access_pred = await _access_predicate(request)
             predicate = (
                 Predicate(left=body.predicate, op=Op.AND, right=access_pred)
@@ -872,18 +696,9 @@ def make_crud_router(
 
 
 def read_write_routers(router: APIRouter) -> tuple[APIRouter, APIRouter]:
-    """Split a built router into its GET (read) and non-GET (write) parts.
+    """Split a router into GET (read) and other (write) routes, to mount each under its own tier.
 
-    Returns ``(read_router, write_router)`` whose route lists reference the
-    same routes partitioned by verb: every GET route goes to the read part,
-    and every other route stays in the write part (create / update / delete,
-    the ``_test`` probes, and ``POST /<plural>/find`` - a read in shape but
-    a POST in verb, so it keeps the stricter tier). Mount each part under
-    its own dependency tier: the read part at the user tier, the write part
-    at the admin tier (ACL-P4 Task 9: global settings readable by everyone,
-    writes admin-only). The original router keeps its own routes (tests
-    still mount it), so the split parts must never be mounted on the same
-    app as it.
+    ``POST /<plural>/find`` stays in the write part. Never mount the parts on the same app as the original router.
     """
     read = APIRouter(tags=list(router.tags))
     write = APIRouter(tags=list(router.tags))

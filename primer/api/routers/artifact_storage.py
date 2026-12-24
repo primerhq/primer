@@ -1,10 +1,4 @@
-"""CRUD router for ArtifactStorageProvider (/v1/artifact_storage_providers).
-
-Follows the SemanticSearchProvider pattern: ``make_crud_router`` plus a
-PUT/DELETE invalidation hook and a reserved-id guard for the auto-seeded
-default provider, and the ``GET /_types`` helper every provider class serves
-(form metadata for the console's Register provider menu and form).
-"""
+"""CRUD router for ArtifactStorageProvider, with cache invalidation, a reserved-id guard and ``GET /_types``."""
 
 from __future__ import annotations
 
@@ -73,9 +67,9 @@ async def _prepare(entity: ArtifactStorageProvider, existing: ArtifactStoragePro
 
 
 async def _pre_create(entity: ArtifactStorageProvider, request: Request) -> None:
-    """Refuse a create of the reserved default (its row went missing) that names a kind the factory cannot build, then prepare the location.
-    A credential field (an S3 access key or secret key) may only name a secret the writer can use (spec 5.2).
-    The preparation runs last, so a refused create prepares nothing."""
+    """Refuse a reserved default of an unbuildable kind and a secret the writer cannot use; the location is prepared
+    last.
+    """
     _refuse_an_unbuildable_default(entity)
     await check_secret_references_on_write(entity, request)
     stamp_secret_referrer_on_write(entity, None, request)
@@ -83,10 +77,9 @@ async def _pre_create(entity: ArtifactStorageProvider, request: Request) -> None
 
 
 async def _pre_update(entity: ArtifactStorageProvider, existing: ArtifactStorageProvider, request: Request) -> None:
-    """Restore masked secrets, refuse a write that leaves the reserved default naming a kind the factory cannot build or that moves a store
-    holding artifacts, then prepare the (possibly new) location, last. On the restored value a credential field may only name a secret the
-    writer can use (spec 5.2), so the check runs after the restore and before any store is moved, and the
-    referrer stamp (spec 5.4) diffs the restored value against the stored row."""
+    """Restore masked secrets, then check kind, secrets and moves of a store holding artifacts; prepare the location
+    last.
+    """
     preserve_masked_secrets(entity, existing)
     await check_secret_references_on_write(entity, request)
     stamp_secret_referrer_on_write(entity, existing, request)
@@ -121,18 +114,9 @@ async def _pre_delete(entity: ArtifactStorageProvider, request: Request) -> None
 
 
 # ---------- _types: form metadata for the console's provider form ----------
-#
-# The provider classes with a console form serve ``GET /v1/{plural}/_types`` (docs/dev/architecture/provider-pattern.md): one entry per provider-type value, ``{label, config_fields, row_fields,
-# discoverable}``. This class had none, so the console's Register provider menu said "No kinds available." and no row of the class could be registered from the page (board ticket 01a1214c). The field
-# lists mirror the config models in primer/model/providers/artifact.py (tests/api/test_artifact_storage_types.py holds them to the models); a row of this class has no fields of its own, no limits
-# block and no model list to discover.
-#
-# THE LABELS TELL THE TRUTH ABOUT WHAT A ROW DOES. ``build_artifact_storage`` (primer/artifact/factory.py) builds every kind (``db``, ``filesystem`` and ``s3``; ``s3`` needs the ``s3`` extra), and every consumer goes
-# through ``ArtifactStorageRegistry.get_default()``, the routing store (primer/artifact/routing.py): a put goes to the ACTIVE provider (``ActiveArtifactStorageConfig``; the database, through the reserved
-# ``artifact-storage-default``, until another is selected) and a get or a delete follows the artifact's location record. So a ``db`` row registered here is not the default. A ``filesystem`` root must be ONE folder that every
-# server pod mounts at the same path; its label and help say so. The two S3 keys go together (both, or neither for the server's own credentials); their help says so.
-#
-# This router MUST be mounted before the CRUD router in _app_routes.py, or GET /{id} swallows "_types".
+# The field lists mirror primer/model/providers/artifact.py (test_artifact_storage_types holds them to it). A registered
+# row is not the default store: puts go to the ACTIVE provider, gets and deletes follow the artifact's location record.
+# Mount BEFORE the CRUD router, or GET /{id} swallows "_types".
 
 
 artifact_storage_helpers_router = APIRouter(tags=["artifact-storage-providers"])
@@ -169,17 +153,14 @@ async def test_artifact_storage_draft(
                 preserve_masked_secrets(draft, stored)
     except Exception as exc:  # noqa: BLE001 - a partial draft is a 200 diagnostic
         return {"ok": False, "error": f"invalid draft: {draft_error(exc)}"}
-    # Spec 2.4: a draft credential may hold ${secret:NAME}; resolve it as the
-    # caller before the probe, so the store gets the key, not the
-    # placeholder (a refused name is the resolution's ConfigError, 503).
+    # A draft credential may hold ${secret:NAME}; resolve it as the caller before the probe.
     draft = await resolve_row(
         draft, getattr(request.app.state, "secret_provider", None),
         identity=person_from_request(request),
         site="the draft artifact-storage provider",
     )
-    # A draft is tested as it would be saved: a NEW filesystem root is prepared first (created and given its marker), as the create or the
-    # edit will. The root the stored row already names is not: the save would only check it, and so does the probe's initialize. The
-    # saved-row Test below never prepares: it checks what every process will find.
+    # A draft is tested as it would be saved, so a NEW filesystem root is prepared first; the saved-row Test never
+    # prepares.
     return (
         await probe_artifact_provider(
             draft,
@@ -204,11 +185,8 @@ async def test_saved_artifact_storage_provider(
         raise NotFoundError(
             f"ArtifactStorageProvider {provider_id!r} does not exist",
         )
-    # Spec 2.4: an S3 credential may hold ${secret:NAME}; the registry's get
-    # resolves it as the row's recorded referrer (spec 5.3) before building
-    # the store -- the probe skips the registry, so it resolves here, the
-    # same shape. A referrer who may not use a name is the probe's own
-    # ConfigError (naming the secret), and nothing reaches the store.
+    # The probe skips the registry, so resolve secrets here as the row's recorded referrer; a name they may not use
+    # fails.
     row = await resolve_row(
         row, getattr(request.app.state, "secret_provider", None),
         identity=await referrer_identity(
@@ -332,10 +310,7 @@ async def put_active_artifact_storage_config(
         _raise_check(exc, kind="artifact_storage_active_config")
 
 
-# ACL-P4 Task 9: global settings readable by everyone - the read parts (the
-# _types metadata, the provider list/get, the active-config read) mount at
-# the user tier with secrets masked; the write parts (create / update /
-# delete, the _test probes, POST /find, the active-config PUT) stay admin.
+# Global settings: the read parts mount at the user tier with secrets masked, the writes stay admin.
 artifact_storage_read_router, artifact_storage_write_router = read_write_routers(
     artifact_storage_router,
 )

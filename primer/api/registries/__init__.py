@@ -1,12 +1,4 @@
-"""Lazy, invalidatable adapter registries for the FastAPI app.
-
-* :class:`ProviderRegistry` — caches LLM/Embedder/CrossEncoder/Toolset
-  adapter instances keyed by row id.
-* :class:`SemanticSearchRegistry` — caches per-row VectorStoreProvider
-  instances keyed by SemanticSearchProvider row id.
-* :class:`WorkspaceRegistry` — caches workspace backend instances per
-  configured provider id.
-"""
+"""Lazy, invalidatable adapter registries for the app (providers, semantic search, workspaces), cached by row id."""
 
 from primer.api.registries.speech_registry import (
     SpeechRegistry,

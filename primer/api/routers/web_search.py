@@ -1,25 +1,7 @@
-"""REST routes for the web search providers subsystem.
+"""REST routes for web search providers (CRUD, ``_test``, ``_types``) and the active-config singleton.
 
-Two routers mounted under /v1/:
-
-* ``web_search_providers_router`` -- generic CRUD on
-  :class:`WebSearchProvider`, plus the ``_test`` and ``_types``
-  helpers (the helpers land in Task 6.3). Built via
-  :func:`make_crud_router` with reserved-id guards, cascade-block
-  on delete, and on_update / on_delete hooks that invalidate the
-  :class:`WebSearchRegistry`.
-
-* ``web_search_active_config_router`` -- singleton GET / PUT for
-  :class:`ActiveWebSearchConfig` (lands in Task 6.2). The PUT's
-  reference check and write are shared with the
-  ``set_web_search_active_config`` system tool
-  (``primer/web_search/active_config.py``).
-
-Cascade-block target: the active-config singleton's ``provider_id``
-(single mode) or ``provider_ids`` (aggregated mode). Custom pre-delete
-hook walks the singleton row because the reference lives inside a
-discriminated union -- the standard ReferenceCheck mechanism doesn't
-fit that shape.
+Deleting a provider the active config names is a 409: the id lives inside a union, so a custom pre-delete hook reads the
+row where ``ReferenceCheck`` cannot. The PUT's reference check is shared with the ``set_web_search_active_config`` tool.
 """
 
 from __future__ import annotations
@@ -85,16 +67,14 @@ async def _reject_reserved_create(entity, request: Request) -> None:
                 ),
             },
         )
-    # A credential field (the provider's API key) may only name a secret the writer can use (spec 5.2):
-    # these routes' tools are the generated route tools that dispatch here, so this door covers both,
-    # and the referrer stamp (spec 5.4) records the writer when a reference enters the row.
+    # The API key may only name a secret the writer can use (the system tools dispatch here too); the stamp records the
+    # writer.
     await check_secret_references_on_write(entity, request)
     stamp_secret_referrer_on_write(entity, None, request)
 
 
 async def _on_pre_update(entity: WebSearchProvider, existing: WebSearchProvider, request: Request) -> None:
-    """Restore the served masks, then check the value that will be stored (spec 5.2) and stamp the
-    referrer on the same restored value (spec 5.4)."""
+    """Restore the served masks first, then check and stamp the value that will be stored."""
     await preserve_masked_secrets_on_update(entity, existing, request)
     await check_secret_references_on_write(entity, request)
     stamp_secret_referrer_on_write(entity, existing, request)
@@ -122,11 +102,7 @@ async def _reject_reserved_delete(entity_id: str, request: Request) -> None:
 async def _cascade_block_on_active_config(
     entity_id: str, request: Request,
 ) -> None:
-    """on_pre_delete_id: 409 if the active config references the row.
-
-    The reference lives inside a discriminated union, so we read the
-    singleton row directly rather than using ReferenceCheck.
-    """
+    """409 if the active config names the row: the reference is inside a union, beyond ``ReferenceCheck``."""
     storage = _active_config_storage(request)
     row = await storage.get(ACTIVE_WEB_SEARCH_CONFIG_ID)
     if row is None:
@@ -172,15 +148,7 @@ async def _invalidate_registry(entity_id: str, request: Request) -> None:
 
 
 # ---------- _test and _types helpers before CRUD ---------------------------
-#
-# These routes must be registered on a separate router and mounted
-# BEFORE the CRUD router in app.py so that the specific literal paths
-# (/web_search_providers/_test, /web_search_providers/_types) are
-# matched before the catch-all /{id} pattern.
-#
-# Route order matters: FastAPI matches routes in the order they appear
-# in the router's routes list. More specific literal routes must come
-# before catch-all parameter patterns.
+# Mounted BEFORE the CRUD router, or ``/{id}`` swallows ``_test`` and ``_types``.
 
 
 class _ProviderDraft(BaseModel):
@@ -217,9 +185,7 @@ async def test_provider(body: _ProviderDraft, request: Request) -> dict[str, Any
         draft = WebSearchProvider.model_validate(body.model_dump())
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": f"invalid draft: {draft_error(exc)}"}
-    # Spec 2.4: a draft credential may hold ${secret:NAME}; resolve it as the
-    # caller before the probe, so the upstream gets the key, not the
-    # placeholder (a refused name is the resolution's ConfigError, 503).
+    # A draft credential may be ``${secret:NAME}``: resolve it as the caller before the probe (refused is a 503).
     draft = await resolve_row(
         draft, getattr(request.app.state, "secret_provider", None),
         identity=person_from_request(request),
@@ -289,10 +255,9 @@ web_search_active_config_router = APIRouter(tags=["web-search"])
 async def _validate_referenced_providers(
     config: ActiveWebSearchConfig, request: Request,
 ) -> None:
-    """Validate every provider id referenced by the config exists in
-    storage. Raises HTTPException(422) with unknown_ids in the detail
-    if any are missing. The check and its words are the ones the
-    ``set_web_search_active_config`` tool runs."""
+    """422 with ``unknown_ids`` if a referenced provider is missing; the check and words the
+    ``set_web_search_active_config`` tool runs.
+    """
     unknown = await unknown_provider_ids(config.config, _web_search_provider_storage(request))
     if unknown:
         raise HTTPException(
@@ -370,12 +335,8 @@ async def put_active_config(
     return new_row
 
 
-# ACL-P4 Task 9: global settings readable by everyone. Each router splits
-# into a read part (its GETs: the _types metadata, the provider list/get,
-# the active-config read) and a write part (create / update / delete, the
-# _test probe, POST /find, the active-config PUT). The read part mounts at
-# the user tier with every secret masked by the models' SecretStr
-# serialization; the write part stays admin.
+# Reads (types, list / get, active config) mount at the user tier with secrets masked by ``SecretStr``; every write, the
+# ``_test`` probe and POST /find stay admin.
 web_search_providers_read_router, web_search_providers_write_router = read_write_routers(
     web_search_providers_router,
 )

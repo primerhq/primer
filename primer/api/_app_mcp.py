@@ -1,11 +1,4 @@
-"""MCP (/v1/mcp) mount + auth-gate wiring.
-
-Extracted verbatim from :mod:`primer.api.app` as part of the app.py
-decomposition. ``_start_mcp_mount`` builds the StreamableHTTP session
-manager, mounts the auth-gated ASGI app at ``/v1/mcp``, and returns a
-teardown coroutine. ``_make_mcp_auth_gate`` / ``_mcp_send_simple_response``
-are its helpers. All are re-exported from ``primer.api.app``.
-"""
+"""The ``/v1/mcp`` mount and its auth gate; re-exported from ``primer.api.app``."""
 
 from __future__ import annotations
 
@@ -17,14 +10,7 @@ logger = logging.getLogger(__name__)
 
 
 async def _mcp_send_simple_response(send, status, body, extra_headers=None):
-    """Emit a minimal JSON response from the MCP auth gate.
-
-    The gate runs before the SDK's session manager touches the scope,
-    so we cannot lean on FastAPI's exception machinery to render
-    errors. A hand-rolled ASGI start+body pair keeps the surface
-    tight and avoids accidentally inheriting any of the SDK's own
-    response shaping.
-    """
+    """Emit a minimal JSON response from the MCP auth gate, which runs before FastAPI's exception handling."""
     import json
     body_bytes = json.dumps(body).encode("utf-8")
     headers = [
@@ -42,26 +28,10 @@ async def _mcp_send_simple_response(send, status, body, extra_headers=None):
 
 
 def _make_mcp_auth_gate(app: FastAPI):
-    """Build the ASGI gate that fronts ``StreamableHTTPSessionManager``.
+    """The ASGI gate in front of ``StreamableHTTPSessionManager``: 401 an anonymous caller, nothing else at connect.
 
-    Reads scope state populated by :class:`AuthMiddleware`
-    (``state.user`` / ``state.principal`` / ``state.api_token``) and
-    rejects anonymous callers with 401 + ``WWW-Authenticate``. That is
-    the ONLY gate applied at connect time: any authenticated principal
-    -- bearer token regardless of scope, cookie session, or a
-    ``restricted``-role user -- may connect. The ``mcp`` scope and the
-    ``restricted``-role floor are enforced PER CALL instead, inside
-    :func:`primer.mcp.dispatch.invoke_exposed` (scope) and its existing
-    ``required_role`` check (role), so a denial surfaces as an in-band
-    ``isError`` tool result rather than a connection rejection.
-
-    On success the principal, api_token id, actor, and the token's
-    scopes are stashed in the module-level :class:`ContextVar`s
-    :data:`current_principal`, :data:`current_api_token_id`,
-    :data:`current_actor`, and :data:`current_api_token_scopes` (from
-    :mod:`primer.mcp.server`) so the MCP request handlers see the
-    authenticated caller. The ContextVars are reset in a ``finally`` so
-    concurrent requests on the same worker do not leak identities.
+    The ``mcp`` scope and the ``restricted`` floor are enforced per call in :func:`primer.mcp.dispatch.invoke_exposed`,
+    so a denial is an in-band ``isError`` result. The identity ContextVars are reset in a ``finally``.
     """
     from primer.mcp.server import (
         current_actor as _current_actor,
@@ -71,15 +41,8 @@ def _make_mcp_auth_gate(app: FastAPI):
     )
     from starlette.datastructures import State
 
-    # Review 4.7: the SDK's per-session owner check only binds a session to
-    # a credential when ``scope["user"]`` is an SDK ``AuthenticatedUser``;
-    # an unbound session (no such scope entry) is usable by ANY authenticated
-    # caller who learns its ``Mcp-Session-Id``. The installed mcp SDK exposes
-    # no public principal types (checked: ``mcp.server.auth`` and
-    # ``mcp.server`` export none), so these classes are read from the SDK's
-    # internal ``bearer_auth`` module. If that import degrades, the gate
-    # fails CLOSED: it refuses the session (503) instead of serving one it
-    # cannot bind.
+    # The SDK binds a session to a credential only when ``scope["user"]`` is its ``AuthenticatedUser``. The class is
+    # internal to the SDK, so a failed import fails CLOSED (503) rather than serve a session unbound.
     try:
         from mcp.server.auth.middleware.bearer_auth import (
             AccessToken,
@@ -138,18 +101,9 @@ def _make_mcp_auth_gate(app: FastAPI):
             )
             return
 
-        # Review 4.7: bind the MCP session to the credential that opens it.
-        # The SDK compares ``authorization_context(scope["user"])`` against
-        # the session owner, so a synthetic SDK user keyed on the credential
-        # gives the check something to compare: a cookie session is keyed
-        # on the user id, a bearer token on its row id (a token and its
-        # owner's cookie are distinct credentials and must not share
-        # sessions). Without this the owner is None for every caller and
-        # ``None == None`` lets any authenticated caller use any session.
-        # The binding is mandatory: without it the session would be usable
-        # by any authenticated caller who learns its id, so a missing or
-        # drifted SDK class refuses the session (503) instead of serving
-        # it unbound. The refusal happens before any identity is stashed.
+        # Bind the session to the credential that opens it: a cookie session by user id, a bearer token by its row id
+        # (distinct credentials must not share sessions). Mandatory: a missing SDK class refuses the session (503),
+        # before any identity is stashed.
         if AuthenticatedUser is None or AccessToken is None:
             await _mcp_send_simple_response(
                 send, 503,
@@ -184,10 +138,7 @@ def _make_mcp_auth_gate(app: FastAPI):
         api_token_id_tok = _current_api_token_id.set(
             api_token.id if api_token is not None else None
         )
-        # None is the sentinel for a cookie session (full user
-        # authority, no scope check); a bearer token stashes its
-        # concrete (possibly empty) scopes list for the per-call
-        # scope floor in primer.mcp.dispatch.invoke_exposed.
+        # None means a cookie session (no scope check); a bearer token stashes its (possibly empty) scope list.
         api_token_scopes_tok = _current_api_token_scopes.set(
             api_token.scopes if api_token is not None else None
         )
@@ -204,13 +155,9 @@ def _make_mcp_auth_gate(app: FastAPI):
 
 
 def _build_semantic_search(app: FastAPI) -> "Callable[[str, int], Awaitable[list[str]]] | None":
-    """The optional semantic seam for ``find_tools``: system-wiki reference pages only.
+    """The semantic seam of ``find_tools`` (system-wiki reference pages only); None without a semantic registry.
 
-    Returns ``None`` (meta-tools stay lexical-only) when the install has
-    no semantic registry. Every failure degrades to ``[]`` so MCP never
-    depends on the index: the ladder's own fulltext rung is the lexical
-    bootstrap fallback, and ``find_tools`` always computes its lexical
-    matches and intersects semantic hits with the authorized catalogue.
+    Every failure degrades to ``[]``: MCP never depends on the index, and lexical matching always runs.
     """
     registry = getattr(app.state, "semantic_search_registry", None)
     if registry is None:
@@ -254,21 +201,12 @@ async def _start_mcp_mount(
     provider_registry,
     approval_resolver=None,
 ):
-    """Build the MCP session manager, mount /v1/mcp, return a teardown.
-
-    The session manager's ``run()`` is an async context manager that
-    spins an anyio task group; entered here, exited by the returned
-    coroutine. Callers (the production lifespan + the test factory)
-    are responsible for invoking the teardown during shutdown so the
-    task group can drain.
-    """
+    """Build the MCP session manager, mount ``/v1/mcp``, and return a teardown the caller must await at shutdown."""
     from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
     from primer.mcp.exposure import ExposureDeps
     from primer.mcp.server import build_mcp_server
 
-    # ``app.state.semantic_search_registry`` is set by the production
-    # lifespan and the test app factory before this mount starts; when
-    # it is absent the seam is None and find_tools stays lexical-only.
+    # Set by the lifespan and the test factory before this mount; absent, find_tools stays lexical-only.
     semantic_search = _build_semantic_search(app)
 
     def _deps_factory():
@@ -277,10 +215,7 @@ async def _start_mcp_mount(
             provider_registry=provider_registry,
             approval_resolver=approval_resolver,
             semantic_search=semantic_search,
-            # The app's request-body cap (the BodySizeLimitMiddleware is
-            # installed with the same config): a body the middleware admits
-            # must not be refused by the meta-tool argument validation at
-            # the historical 1 MiB default (fix round 1).
+            # The middleware's own body cap: what it admits must not be refused by the meta-tool argument validation.
             max_body_bytes=app.state.config.limits.max_body_bytes,
         )
 
@@ -293,10 +228,7 @@ async def _start_mcp_mount(
     _ctx = mcp_session_manager.run()
     await _ctx.__aenter__()
     app.state.mcp_session_manager = mcp_session_manager
-    # Mount once. The gate closure captures ``app`` so it can read
-    # the session manager off ``app.state`` at request time; this
-    # also keeps the mount survivable across hot-reloads in tests
-    # that rebuild the manager without re-mounting.
+    # Mount once: the gate reads the session manager off ``app.state`` per request, so a rebuilt one needs no re-mount.
     app.mount("/v1/mcp", _make_mcp_auth_gate(app))
 
     async def _teardown() -> None:

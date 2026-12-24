@@ -1,13 +1,7 @@
-"""Application configuration loaded from env vars (and an optional TOML file).
+"""Application configuration from env vars and an optional TOML file.
 
-Carries DB connection parameters (via a provider-factory shape) plus
-HTTP/scheduler/worker knobs. Provider rows, toolset rows, vector-store
-rows all live in storage and are managed via the API itself.
-
-Every field has a default. The zero-config path — no env vars, no
-TOML, no init args — constructs successfully and is interpreted by
-``primer.api.app._build_storage_provider`` as "embedded SQLite at
-``~/.primer/db/data.sqlite``".
+Only DB parameters and HTTP, scheduler and worker knobs: provider, toolset and vector-store rows live in storage. Every
+field has a default; with nothing set, storage is embedded SQLite at ``~/.primer/db/data.sqlite``.
 """
 
 from __future__ import annotations
@@ -44,16 +38,8 @@ if TYPE_CHECKING:
     from primer.workspace.local_policy import LocalWorkspacePolicy
 
 
-# Headroom (extra pool connections beyond worker.concurrency) the Postgres
-# worker lane needs. Each in-flight turn pins one dedicated LISTEN connection
-# from the shared storage pool, and a handful of persistent LISTEN
-# connections live for the whole process (scheduler session_ready +
-# session_cancel, claim engine claim_ready, the yield-event listener, the
-# session/chat tick forwarders, the mcp-task bridge, and workspace watchers),
-# all on top of per-turn storage + rate-limiter acquires. This fixed margin
-# keeps ``pool.max_size`` above ``concurrency`` by enough that raised
-# concurrency cannot starve those persistent connections and block per-turn
-# acquires until PoolTimeout.
+# Pool connections beyond worker.concurrency that the Postgres worker lane needs: its long-lived LISTEN connections and
+# the per-turn acquires must not starve each other until PoolTimeout.
 _WORKER_POOL_HEADROOM = 8
 
 
@@ -63,9 +49,8 @@ class ObservabilityConfig(BaseModel):
     enabled: bool = True
     traces_enabled: bool = True
     metrics_enabled: bool = True
-    # ``GET /metrics`` needs a signed-in admin (a session cookie, or an admin's API token as a bearer token, which is what a Prometheus
-    # ``authorization`` block sends) unless this is true (architecture review A-11). The registry names workspaces, providers, profiles,
-    # models, tools and workers and how busy each is. Set it only where the network already protects the port.
+    # ``GET /metrics`` needs a signed-in admin (cookie, or an admin's API token as bearer) unless this is true: the
+    # registry names workspaces, providers, models and workers. Set it only where the network protects the port.
     metrics_public: bool = False
     trace_llm_io: bool = False
     otlp_endpoint: str | None = None
@@ -109,14 +94,13 @@ class AuthConfig(BaseModel):
     )
 
 
-#: Seconds uvicorn waits for open connections (the console's SSE taps among them) after SIGTERM before it cancels them and lets the lifespan shutdown
-#: run (worker drain, lease release, deferred flushes). Short of the default lease TTL (30 s) and of systemd's default TimeoutStopSec (90 s), so the
-#: lifespan still has the rest of the orchestrator's grace period. Shared by `python -m primer.api` and `primer api` / `primer worker`.
+#: Seconds uvicorn waits for open connections (the console's SSE taps) after SIGTERM, short of the 30 s lease TTL so the
+#: lifespan still has time to drain. Shared by both entry points.
 UVICORN_GRACEFUL_SHUTDOWN_SECONDS = 10
 
-#: Seconds uvicorn waits for a WebSocket ping's answer. The answer waits behind the data already queued on the link, so uvicorn's own 20 s closes a remote
-#: workspace machine that reads at once but cannot clear the queue in 20 s. The same as primer-runner's own ping (``primer.runner.streams._PING_SECONDS``).
-#: Also the terminal's: a browser that vanished is noticed after 140 s, not 40 s. Shared by both entry points, as above.
+#: Seconds uvicorn waits for a WebSocket ping's answer, which queues behind the data on the link: its 20 s default
+#: closes a slow but live remote machine. Matches primer-runner's ping; a vanished terminal browser is noticed after 140
+#: s.
 UVICORN_WS_PING_TIMEOUT_SECONDS = 120
 
 
@@ -614,7 +598,7 @@ class AppConfig(BaseSettings):
     )
 
     def local_workspace_policy(self) -> "LocalWorkspacePolicy":
-        """The local-workspace policy this process's topology and config give (ticket 01a1072f)."""
+        """The local-workspace policy this process's topology and config give."""
         from primer.workspace.local_policy import LocalWorkspacePolicy
 
         return LocalWorkspacePolicy.from_topology(
@@ -628,12 +612,8 @@ class AppConfig(BaseSettings):
 
     @model_validator(mode="after")
     def _apply_flat_session_secret_env(self) -> "AppConfig":
-        """Honour PRIMER_SESSION_SECRET, the flat name the docs promise.
-
-        env_prefix + env_nested_delimiter bind only PRIMER_AUTH__SESSION_SECRET
-        onto ``auth.session_secret``; the flat name was silently dropped
-        (extra="ignore"). It fills the field only when nothing else set it,
-        so init args / YAML and the nested env name keep winning.
+        """Honour PRIMER_SESSION_SECRET: the env prefix binds only PRIMER_AUTH__SESSION_SECRET. Init args and that name
+        win.
         """
         if self.auth.session_secret is None:
             flat = os.environ.get("PRIMER_SESSION_SECRET")
@@ -643,25 +623,10 @@ class AppConfig(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_worker_pool_headroom(self) -> "AppConfig":
-        """Reject a Postgres worker lane whose pool can't cover its concurrency.
+        """Refuse a Postgres worker lane whose pool cannot cover ``worker.concurrency + _WORKER_POOL_HEADROOM``.
 
-        When this process runs the worker pool on the Postgres scheduler/bus
-        lane, a few connections are held for the life of the process from the
-        SAME storage pool the turns draw from (the event bus's shared LISTEN,
-        the claim-wake and the session-cancel watchers; no turn pins one), and
-        every running turn draws short-lived connections from that pool for
-        its storage, lease and rate-limiter calls. A worker can run up to
-        2 x ``worker.concurrency`` turns while some wait on a provider limit
-        (``_OVERCOMMIT_FACTOR`` in worker/pool.py). If ``db.config.pool.max_size``
-        is below ``worker.concurrency + _WORKER_POOL_HEADROOM`` a busy process
-        exhausts the pool: acquires block for ``acquire_timeout`` (30s) then
-        fail with a saturated-pool ``ProviderError``, stalling turns (arch
-        review A-I2). Fail fast at startup with a clear message instead of
-        degrading silently under load.
-
-        The guard only fires on the Postgres lane with a Postgres storage
-        pool; the in-memory scheduler/bus (single-process / SQLite) has no
-        such pool and is unaffected.
+        A busy worker runs up to twice its concurrency while turns wait on provider limits, exhausting the pool: turns
+        stall, then fail. The in-memory lane has no pool.
         """
         runs_worker = self.runtime_mode in (
             RuntimeMode.WORKER, RuntimeMode.API_PLUS_WORKER,
@@ -707,11 +672,8 @@ class AppConfig(BaseSettings):
         dotenv_settings: PydanticBaseSettingsSource,
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
-        """Source priority: init args > env > TOML > .env > secrets file.
-
-        TOML path is read from ``$PRIMER_CONFIG_PATH`` at instantiation
-        time. The CLI's YAML loader feeds its parsed dict through
-        ``init_settings`` so a CLI-supplied YAML wins over env vars.
+        """Source priority: init args > env > TOML ($PRIMER_CONFIG_PATH) > .env > secrets file; the CLI's YAML is an
+        init arg.
         """
         toml_path = os.environ.get("PRIMER_CONFIG_PATH") or None
         sources: list[PydanticBaseSettingsSource] = [init_settings, env_settings]
@@ -733,11 +695,8 @@ def _outbound_address() -> str:
 
 
 def resolved_advertise_url(config: AppConfig) -> str:
-    """The address another process of this deployment dials to reach this one (spec 5.5).
-
-    ``advertise_url`` when set. Otherwise ``host`` itself, because that is where this process listens; a wildcard
-    bind cannot be dialled, so it becomes the address this machine uses to reach others (not the host name, which
-    another Kubernetes pod cannot resolve).
+    """The address other processes dial: ``advertise_url``, else ``host``; a wildcard bind becomes this machine's
+    outbound address (another pod cannot resolve a host name).
     """
     if config.advertise_url is not None:
         return config.advertise_url
@@ -750,10 +709,8 @@ def resolved_advertise_url(config: AppConfig) -> str:
 
 
 def local_url(config: AppConfig) -> str:
-    """The address this process reaches itself on (spec 5.5): loopback for a wildcard bind, else its own host.
-
-    Some machines (a company VPN on a Mac) cannot reach their own outside address, so a process that holds a
-    machine's connection dials itself here, not on the address it advertises.
+    """Where this process reaches itself: loopback for a wildcard bind (a VPN can block a machine's own outside
+    address).
     """
     host = {"0.0.0.0": "127.0.0.1", "": "127.0.0.1", "::": "::1"}.get(config.host, config.host)
     if ":" in host:

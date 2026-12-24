@@ -1,12 +1,6 @@
-"""The session's waits over REST (non-blocking waits, Task 5).
+"""A session's non-blocking waits (``SessionWait``): list them (waiting by default, ``?state=``) and cancel one.
 
-A wait that returned at once instead of parking the turn (spec
-2026-12-11-non-blocking-waits-design.md section 5.1) is stored in
-``SessionWait``; these are the two doors a person uses to see and stop
-them: list the session's waits (the waiting ones by default, ``?state=``
-any other state) and cancel one of them. Both apply the access rule of
-the yields cancel route (P2 Task 3): full on the workspace the session
-lives in, a stranger answering the session's missing-row text (spec 9).
+Both need FULL on the session's workspace; a stranger gets the session's missing-row answer.
 """
 
 from __future__ import annotations

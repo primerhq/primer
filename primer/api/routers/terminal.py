@@ -1,34 +1,10 @@
-"""Workspace integrated-terminal WebSocket (Studio spec §6.5).
+"""Workspace terminal WebSocket, ``/v1/workspaces/{workspace_id}/terminal?cols=&rows=``: a browser to a PTY (local, or
+proxied to the runtime).
 
-``WS /v1/workspaces/{workspace_id}/terminal?cols=&rows=`` — a bidirectional
-terminal channel bridging a browser (xterm.js, a later task) to a PTY.
-
-Frame protocol (spec §6.5)
---------------------------
-* **Binary** WS frames carry raw bytes:
-  - client → server = pty stdin
-  - server → client = pty output
-* **Text** WS frames carry JSON control:
-  - client → server: ``{"resize": {"cols": N, "rows": M}}``
-  - server → client: ``{"exit": <code>}`` (sent once, then the socket closes)
-
-Backends
---------
-* **Local workspaces** — the PTY is hosted in-process here
-  (:class:`~primer.workspace.local.pty_host.LocalPtySession`), cwd = the
-  workspace root.
-* **Container / K8s workspaces** — the endpoint proxies to the in-container
-  runtime's PTY op via
-  :meth:`~primer.workspace.runtime.ws_sandbox.WSSandbox.open_pty`.
-
-Availability (spec §6.5, auth plan Task 8): the terminal is a real shell
-inside the workspace sandbox, so it is **admin-only by default**. A
-non-admin is admitted only when an operator flips the per-workspace
-``terminal_user_access`` toggle (and the caller holds at least the ``user``
-role); ``restricted`` accounts never get a shell. Access is auth-gated
-(``require_auth_ws`` → close 4401) then role-gated (close 4403); the
-workspace is the sandbox boundary. A workspace kind that supports neither
-PTY path is closed with policy code 1011.
+Binary frames are raw pty bytes. Text frames are JSON: ``{"resize": {"cols", "rows"}}`` in, ``{"exit": code}`` once out,
+then close.
+It is a real shell, so admin-only by default: a non-admin needs FULL access, the workspace's ``terminal_user_access``
+toggle and at least the ``user`` role. Closes: 4401 unauthenticated, 4403 role, 1011 no PTY path.
 """
 
 from __future__ import annotations
@@ -84,21 +60,8 @@ class _RuntimePtyAdapter:
         return None
 
     async def output(self) -> AsyncIterator[bytes]:
-        # KNOWN FRAGILITY (BE10c): a transient runtime WS drop ends the
-        # container terminal, and it is NOT resumable in v1.
-        #
-        # On any runtime WebSocket drop, RuntimeClient._on_disconnect ->
-        # _close_all_streams pushes a stream-closed sentinel into every open
-        # PTY stream (runtime_client.py). ``self._handle.events()`` then ends
-        # WITHOUT ever yielding an "exit" frame, so ``_exit_code`` stays None.
-        # The endpoint's _send_loop consequently reports ``{"exit": -1}`` and
-        # closes the browser socket. A brief runtime blip therefore drops the
-        # whole terminal even though the runtime may reconnect moments later.
-        #
-        # This is an accepted limitation for v1: the terminal is not reattached
-        # across a runtime reconnect (there is no PTY session-resume protocol).
-        # The reconnect loop keeps the RuntimeClient itself healthy; only this
-        # one terminal stream is lost, and the user reopens the terminal.
+        # Known limit: any runtime WebSocket drop ends a container terminal (no PTY resume protocol), reported as
+        # ``{"exit": -1}``; the user reopens it.
         async for frame in self._handle.events():
             if frame.kind == "data":
                 yield frame.data
@@ -133,11 +96,8 @@ class _RuntimePtyAdapter:
 async def _default_resolve_pty(
     workspace: Any, *, cols: int, rows: int,
 ) -> _TerminalPty | None:
-    """Pick the PTY host for *workspace*, or ``None`` if unsupported.
-
-    Discriminator: a :class:`LocalWorkspace` (exposes a ``root: Path``) is
-    hosted in-process; a runtime-backed workspace exposes a ``sandbox`` with
-    an ``open_pty`` coroutine and is proxied. Anything else is unsupported.
+    """A local workspace (``root``) hosts the PTY in-process, a runtime-backed one (``sandbox.open_pty``) is proxied;
+    otherwise ``None``.
     """
     from primer.workspace.local.pty_host import LocalPtySession
     from primer.workspace.local.workspace import LocalWorkspace
@@ -148,10 +108,7 @@ async def _default_resolve_pty(
             cols=cols,
             rows=rows,
             env=getattr(workspace, "_env", None),
-            # The flag is read from the workspace's stored template at
-            # spawn time (spec 2026-12-09-sandboxed-workspace-exec 5.3):
-            # a non-privileged template's shell runs in the platform
-            # sandbox, a privileged one unwrapped.
+            # A non-privileged template's shell runs in the platform sandbox, a privileged one unwrapped.
             template=getattr(workspace, "template", None),
         )
 
@@ -190,12 +147,7 @@ async def workspace_terminal_ws(
         await websocket.close(code=1011, reason="workspace_registry_unavailable")
         return
 
-    # Access (P2 Task 2): the terminal is a shell inside the workspace, so
-    # it needs FULL on the workspace (admin clears the gate by role). A
-    # stranger answers the missing-workspace close (4404: an unreadable
-    # workspace is indistinguishable from a missing one, spec 9); a level
-    # holder below FULL answers 4403. ``person_from_request`` reads only
-    # ``state.actor``, which the auth middleware sets on websocket scopes too.
+    # Needs FULL on the workspace (admins pass by role): a stranger gets the 4404 of a missing one, a lower level 4403.
     person = person_from_request(websocket)  # type: ignore[arg-type]
     if not person.is_admin:
         try:
@@ -219,15 +171,8 @@ async def workspace_terminal_ws(
         await websocket.close(code=4404, reason="workspace_not_found")
         return
 
-    # RBAC role gate (auth plan Task 8): the integrated terminal is a real
-    # shell inside the workspace sandbox, so it is admin-only by default. A
-    # non-admin is admitted ONLY when an operator has flipped the
-    # per-workspace ``terminal_user_access`` toggle AND the caller holds at
-    # least the ``user`` role (``restricted`` never gets a shell). Otherwise
-    # close 4403 (mirrors the 4401 auth close above). The toggle lives on the
-    # persisted WorkspaceRow (not the live workspace handle), so this gate
-    # fetches the row separately -- only for non-admin callers, to avoid an
-    # extra storage read on the common admin path.
+    # Admin-only unless the workspace row's ``terminal_user_access`` is on and the caller holds ``user``; the row is
+    # read only for non-admins.
     if require_role_ws(websocket, "admin") is None:
         row = await registry.get_workspace_row(workspace_id)
         toggled = bool(row.terminal_user_access)
@@ -239,8 +184,8 @@ async def workspace_terminal_ws(
     resolver = getattr(
         websocket.app.state, "terminal_pty_resolver", _default_resolve_pty,
     )
-    # Accept FIRST, then open the PTY inside the block that always closes it (review W55k): opened before the accept, a client
-    # that went away in between left a shell running (for a container workspace, a ``pty_open`` and its stream on the runtime).
+    # Accept FIRST, then open the PTY inside the block that closes it: opened earlier, a client gone meanwhile left the
+    # shell running.
     await websocket.accept()
     session: _TerminalPty | None = None
     recv_task: asyncio.Future[None] | None = None
@@ -265,7 +210,7 @@ async def workspace_terminal_ws(
             await websocket.close(code=1011, reason="terminal_start_failed")
             return
 
-        # Re-checked on every input (final access review F8): a revoke or a downgrade below full closes the shell as a fresh connect would be.
+        # Re-checked on every input: a revoke or downgrade below full closes the shell.
         watch = WorkspaceAccessWatch(websocket.app.state.storage_provider, person, workspace_id, AccessLevel.FULL)
         recv_task = asyncio.ensure_future(_recv_loop(websocket, session, watch))
         send_task = asyncio.ensure_future(_send_loop(websocket, session))

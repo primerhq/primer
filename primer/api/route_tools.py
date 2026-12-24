@@ -1,10 +1,8 @@
 """Declarative REST-to-tool metadata and trusted in-process dispatch.
 
-The REST route remains the behaviour owner.  A generated tool sends an ASGI
-request through the application, so FastAPI validation, dependencies, access
-checks and RFC 7807 handlers are exactly the same ones the HTTP surface uses.
-The only additional trust is an object-identity marker placed in the ASGI scope
-by :class:`_TrustedAsgiApp`; no request header or serialized value can select it.
+The REST route owns behaviour: a generated tool sends an ASGI request through the app, so validation, dependencies,
+access checks and RFC 7807 handlers are the HTTP ones. The only extra trust is an object-identity marker in the ASGI
+scope, set by :class:`_TrustedAsgiApp`, which no header or value can select.
 """
 
 from __future__ import annotations
@@ -81,12 +79,8 @@ def _freeze_pairs(value: Mapping[str, str] | Sequence[tuple[str, str]] | None) -
 
 @dataclass(frozen=True)
 class RouteToolMetadata:
-    """Immutable declaration attached to a FastAPI endpoint.
-
-    ``scoped_id`` is the complete publication declaration. CRUD/access
-    factories may instead declare the equally explicit ``resource_id`` and
-    ``tool_id`` pair. Incidental operation ids, tags and function names never
-    become a published tool id. Collisions fail the build; no suffix is added.
+    """Immutable declaration on an endpoint: ``scoped_id``, or ``resource_id`` plus ``tool_id``. Collisions fail the
+    build.
     """
 
     mapping_state: MappingState = "generated"
@@ -104,17 +98,11 @@ class RouteToolMetadata:
     aggregation_id: str | None = None
     skip_code: str | None = None
     methods: frozenset[str] = frozenset()
-    #: The dotted argument paths the tool's approval card may show (``Tool.preview_args``) and what it
-    #: draws first (``Tool.preview_lead``): the generated analogue of the curated preview tables
-    #: (``primer.toolset.admin_gates``), validated against the live argument schema at build and
-    #: carried through the blueprint. ``None`` declares nothing; ``()`` is an intentional bounded
-    #: card (a zero-argument write shows no value).
+    #: Argument paths the tool's approval card may show and draws first, checked against the argument schema at build.
+    #: ``None`` declares nothing; ``()`` is a card that shows no value.
     preview_args: tuple[str, ...] | None = None
     preview_lead: tuple[str, ...] | None = None
-    #: The scoped tool ids (``<toolset>__<tool>``) a curated route publishes (M5): the
-    #: hand-written tools that win publication for the operation, in declared order.
-    #: ``None`` for every non-curated state; the coverage projection exposes the
-    #: canonically sorted form, never this order.
+    #: The scoped ids a curated route publishes, in declared order; None otherwise.
     curated_tool_ids: tuple[str, ...] | None = None
 
     def __post_init__(self) -> None:
@@ -161,12 +149,8 @@ def route_tool(
     preview_lead: Sequence[str] | None = None,
     curated_tool_ids: Sequence[str] | None = None,
 ) -> Callable[[_F], _F]:
-    """Attach one immutable REST-to-tool declaration to an endpoint.
-
-    ``preview_args`` / ``preview_lead`` declare the tool's approval card (the generated analogue of
-    ``primer.toolset.admin_gates``' preview tables): the dotted argument paths the card may show,
-    and the paths it draws first. A path is checked against the route's argument schema when the
-    tool is built, like ``make_tool`` checks its examples.
+    """Attach one REST-to-tool declaration to an endpoint; ``preview_args``/``preview_lead`` declare its approval
+    card.
     """
 
     metadata = RouteToolMetadata(
@@ -213,9 +197,7 @@ class CrudToolDeclaration:
     generated_operations: frozenset[str]
     guards: Any = None
     operation_ids: tuple[tuple[str, str], ...] = ()
-    #: The verb-to-scoped-id map for the verbs a hand-written tool wins (M5).
-    #: Its keys ARE the curated operations; the complement derivation is
-    #: retired. Omitted (``None``) when the factory generates every verb.
+    #: The verbs a hand-written tool wins, mapped to its ids; ``None`` when the factory generates every verb.
     curated_tool_ids: Mapping[str, Sequence[str]] | None = None
 
     def __post_init__(self) -> None:
@@ -366,11 +348,8 @@ def _resolve_local_component_schema(
     value: Any,
     definitions: Mapping[str, Any],
 ) -> Mapping[str, Any]:
-    """Resolve a local component-ref chain for request binding inspection.
-
-    The published schema keeps its refs and is made self-contained separately.
-    This bounded resolver is only for deciding which multipart fields require
-    base64 decoding before the in-process HTTP request is dispatched.
+    """Resolve a local component-ref chain, to find which multipart fields need base64 decoding; the schema keeps its
+    refs.
     """
 
     current = value
@@ -542,9 +521,7 @@ def _scoped_id(
 
 
 def _multi_segment_path_params(path: str) -> set[str]:
-    """Wire names whose route convertor is ``path`` (Starlette's convertor
-    that matches whole segments, written ``{param:path}`` in the route
-    template): their values may lawfully contain ``/``."""
+    """Wire names with Starlette's ``{param:path}`` convertor, whose values may contain ``/``."""
     return {
         name
         for name, convertor in re.findall(r"\{(\w+)(?::(\w+))?\}", path)
@@ -562,13 +539,8 @@ def _format_path(
     for binding in bindings:
         if binding.location == "path":
             value = str(arguments[binding.argument])
-            # quote(..., safe="") leaves ``.``/``..`` untouched and a request
-            # URL is normalized before routing, so such a value would run a
-            # DIFFERENT REST operation than the tool names (review 4.1).
-            # A ``{param:path}`` convertor takes whole segments, so its
-            # value may contain ``/`` (review 4.1, round 2) -- but every
-            # segment must still be non-empty and not ``.``/``..``; every
-            # other path parameter stays a single segment.
+            # quote(safe="") leaves ``.``/``..`` and URLs are normalized before routing, so such a value would run a
+            # DIFFERENT operation. A ``{param:path}`` value may span segments, but none may be empty, ``.`` or ``..``.
             if binding.wire_name in multi_segment:
                 if any(seg in ("", ".", "..") for seg in value.split("/")):
                     raise _InvalidPathArgument(
@@ -627,12 +599,8 @@ def _request_parts(
 
 
 def _header_wire_bytes(value: str) -> bytes:
-    """Preserve HTTP header bytes without HTTPX's implicit ASCII-only encoding.
-
-    Latin-1 matches ASGI/Starlette's raw header decoding. Unicode outside that
-    range stays non-ASCII on the wire, including lone surrogates, so malformed
-    signatures reach the handler's normal mismatch path rather than raising in
-    request construction. Never replace malformed text with ASCII characters.
+    """Header bytes without HTTPX's ASCII-only encoding: latin-1, as ASGI decodes, else left non-ASCII (never
+    ASCII-replaced).
     """
     try:
         return value.encode("latin-1")
@@ -743,10 +711,8 @@ async def _wait_cleanup_owner(task: asyncio.Task[Any]) -> asyncio.CancelledError
 
 
 async def _finish_iterator_close(aclose: Callable[[], Awaitable[None]]) -> BaseException | None:
-    """Bound closure and cancellation settlement, returning its private failure.
-
-    The owner always completes normally so a caller's recorded cancellation
-    cannot be lost behind a close exception in _wait_cleanup_owner.
+    """Close with a bound and return the failure instead of raising, so a caller's recorded cancel is not lost behind
+    it.
     """
     async def close() -> None:
         with anyio.fail_after(_STREAM_CLEANUP_TIMEOUT_S, shield=True):
@@ -826,9 +792,8 @@ class _BoundedAsgiTransport(httpx.AsyncBaseTransport):
 
         scope = {
             "type": "http",
-            # This in-process transport supports HTTP spec 2.4. Older specs
-            # make Starlette use an AnyIO disconnect task group whose level
-            # cancellation can interrupt a generator's own async finalizer.
+            # HTTP spec 2.4: older specs make Starlette use an AnyIO disconnect group whose cancel can interrupt a
+            # finalizer.
             "asgi": {"version": "3.0", "spec_version": "2.4"},
             "http_version": "1.1",
             "method": request.method,
@@ -925,9 +890,8 @@ class _BoundedAsgiTransport(httpx.AsyncBaseTransport):
                         drain(), what="generated route tool", verb="producer shutdown",
                         wait_s=_STREAM_CLEANUP_TIMEOUT_S,
                     )
-                    # Its deadline can precede the inner close's deadline.
-                    # Await active bounded owners, rather than returning while
-                    # their iterator awaits have not even been cancelled yet.
+                    # Its deadline can precede the inner close's, so await the bounded owners instead of returning
+                    # early.
                     for owner in cleanup_owners:
                         await _wait_cleanup_owner(owner)
 
@@ -958,9 +922,8 @@ class _BoundedAsgiTransport(httpx.AsyncBaseTransport):
                     raise _ResponseLimitExceeded(status_code) from None
                 if not isinstance(exc, Exception):
                     raise
-                # ServerErrorMiddleware re-raises after delivering its complete
-                # error response. Middleware can also terminate a partial 200
-                # before re-raising a producer failure: that is still a failure.
+                # ServerErrorMiddleware re-raises after a complete error response; a partial 200 then a raise is still a
+                # failure.
                 if response_started and (
                     status_code < 400 or not response_complete.is_set()
                 ):
@@ -1001,11 +964,9 @@ def trusted_route_tool_person(scope: Mapping[str, Any]) -> Person | None:
 
 
 def trusted_route_tool_originating_credential(scope: Mapping[str, Any]) -> str | None:
-    """The initiating credential's kind for a trusted route-tool scope
-    (``"api_token"`` when the call was initiated by a bearer token, otherwise
-    the initiator's type, ``None`` when unknown). The cookie-only route rules
-    refuse a call originating from a bearer credential even though the
-    trusted request itself carries no token (review 4.3)."""
+    """The initiating credential's kind for a trusted route-tool scope (``api_token`` for a bearer call), None when
+    unknown.
+    """
 
     if not is_trusted_route_tool_scope(scope):
         return None
@@ -1013,14 +974,9 @@ def trusted_route_tool_originating_credential(scope: Mapping[str, Any]) -> str |
 
 
 def trusted_route_tool_origin_ref(scope: Mapping[str, Any]) -> PrincipalRef | None:
-    """The originating :class:`PrincipalRef` (kind AND id) of a trusted
-    route-tool scope -- the run's persisted initiator, or the MCP caller's
-    live actor projected the same way a saved creator would be. The auth
-    middleware rebuilds ``state.actor`` from it, so a call that originated
-    from an api_token is an api_token actor everywhere and every row it
-    touches keeps that kind, exactly as a direct bearer REST call records
-    it (review 4.3, round 2: before the fix the actor was always typed
-    ``user``)."""
+    """The originating :class:`PrincipalRef` of a trusted scope, so the actor is rebuilt with the initiator's real
+    kind.
+    """
 
     if not is_trusted_route_tool_scope(scope):
         return None
@@ -1029,11 +985,7 @@ def trusted_route_tool_origin_ref(scope: Mapping[str, Any]) -> PrincipalRef | No
 
 
 def _originating_principal_ref(ctx: "ToolContext | None") -> PrincipalRef | None:
-    """The originating :class:`PrincipalRef` of this tool call: the run's
-    persisted initiator when the call carries a context, else the MCP
-    request's live actor projected as a saved creator would project it;
-    ``None`` when neither names one (the call keeps today's unattributed
-    behaviour)."""
+    """The run's persisted initiator, else the MCP request's actor as a saved creator would be; None when neither."""
     if ctx is not None and ctx.initiated_by is not None:
         return ctx.initiated_by
     from primer.mcp.server import current_actor  # lazy: the MCP server module is heavy and optional on this path
@@ -1043,11 +995,7 @@ def _originating_principal_ref(ctx: "ToolContext | None") -> PrincipalRef | None
 
 
 def calling_session_id(request: Request) -> str | None:
-    """Read tool-context provenance, never a request-supplied target or parent.
-
-    This identifies the enclosing call only. It is not authorization, a live
-    session lookup, a lifecycle fence or proof of the session's priority.
-    """
+    """The enclosing tool call's session id: provenance only, not authorization, and never from the request."""
     if not is_trusted_route_tool_scope(request.scope):
         return None
     session_id = request.scope.get(_TRUST_SESSION_SCOPE_KEY)
@@ -1167,20 +1115,14 @@ class GeneratedRouteToolSnapshot:
     providers: Mapping[str, InternalToolsetProvider]
 
 
-# Inventory and catalogue readers use the latest deterministic build without
-# owning its application. Provider handlers below resolve the app through a
-# weak reference so this convenience pointer cannot extend an app's lifetime.
+# The latest build, for inventory readers; handlers hold the app weakly, so this does not extend its life.
 _LATEST_SNAPSHOT: GeneratedRouteToolSnapshot | None = None
 
 
 @dataclass(frozen=True)
 class OperationCoverage:
-    """One OpenAPI operation's coverage row (M5): identity, state and ids.
-
-    ``tool_ids`` is canonically sorted; the declared order lives in the
-    route metadata. ``state`` is ``gap`` for an operation with no generated
-    declaration, no curated annotation and no reviewed skip: the production
-    analogue of the script's strict mode, pinned empty by the freeze tests.
+    """One OpenAPI operation's coverage; ``gap`` means no generated declaration, curated annotation or skip (pinned
+    empty).
     """
 
     operation_id: str
@@ -1200,15 +1142,8 @@ def _openapi_path(path: str) -> str:
 
 
 def coverage_projection(app: FastAPI) -> tuple[OperationCoverage, ...]:
-    """Every OpenAPI operation classified from immutable route metadata (M5).
-
-    The production analogue of the M0 inventory walk with no scripts or
-    manifest side: generated rows read the compiled snapshot's declared id,
-    curated rows the route's ``curated_tool_ids`` (canonically sorted), skip
-    rows their ``skip_code``; anything else is a ``gap``. Deterministic
-    (sorted by operation identity) and read-only over the app build; the
-    result is cached with the snapshot's app state. M6's catalogue join
-    consumes this projection.
+    """Classify every OpenAPI operation from the routes' metadata: deterministic, read-only, cached with the
+    snapshot.
     """
 
     snapshot = getattr(app.state, "generated_route_toolsets", None)
@@ -1308,11 +1243,8 @@ def coverage_projection(app: FastAPI) -> tuple[OperationCoverage, ...]:
 
 
 def admin_operation_keys(app: FastAPI) -> frozenset[tuple[str, str]]:
-    """REST operations mounted behind require_admin, independent of tool roles.
-
-    A curated tool can have a stricter role than its REST read. Catalogue
-    readers inspect the actual mounted dependencies using compilation's
-    router walk, without importing the inventory's classifications.
+    """REST operations behind require_admin: a curated tool may be stricter than its read, so the mounted routes are
+    read.
     """
     snapshot = app.state.generated_route_toolsets
     cached = getattr(app.state, "tools_universal_admin_operations", None)
@@ -1331,15 +1263,9 @@ def admin_operation_keys(app: FastAPI) -> frozenset[tuple[str, str]]:
 
 
 async def validate_curated_route_declarations(app: FastAPI) -> None:
-    """Refuse a route whose curated id names no live tool (M5).
+    """Refuse (:class:`ConfigError`) a curated id naming no live tool; call after every built-in provider is installed.
 
-    Full liveness needs the provider registry, which production builds in
-    the lifespan after the generated snapshot: call this after every fixed
-    built-in provider has been installed. The registry's canonical
-    provider map is read (not ``get_toolset``), so a toolset an operator
-    switched off by design still validates: its tools remain live sources.
-    Unknown ids raise :class:`ConfigError`, the same guard shape as the
-    preview-lead check.
+    The registry's canonical map is read, so a switched-off toolset still validates.
     """
 
     registry = getattr(app.state, "provider_registry", None)
@@ -1404,12 +1330,8 @@ class _IdentityKey:
 
 @dataclass(frozen=True)
 class _RouteCompilationKey:
-    """The stable source-route contract that controls generated descriptors.
-
-    Prefixes, parameter/dependency shapes and unique-id generation remain per
-    inclusion, so they are part of the key. Code objects and schema callables
-    use identity wrappers: this avoids hashing mutable internals and prevents
-    an object id from being reused while its bounded cache entry is live.
+    """The source-route contract behind the generated descriptors; identity wrappers keep ids from being reused while
+    cached.
     """
 
     routes: tuple[tuple[Any, ...], ...]
@@ -1451,10 +1373,7 @@ class _GeneratedRouteToolBlueprint:
     read_only: bool
     preview_args: tuple[str, ...] | None
     preview_lead: tuple[str, ...] | None
-    # Wire names whose route convertor is "path" ({param:path}): their
-    # values may lawfully contain "/" (review 4.1, round 2). Derived from
-    # the raw Starlette template, because the OpenAPI spelling above
-    # drops the convertor.
+    # Wire names with the ``{param:path}`` convertor, read from the Starlette template as OpenAPI drops it.
     multi_segment_path_params: frozenset[str] = frozenset()
 
 
@@ -1743,12 +1662,7 @@ def _route_compilation_key(
     *,
     stable_route_graph: bool = False,
 ) -> _RouteCompilationKey:
-    """Return the structural key, reusing only exact stable route declarations.
-
-    The house app factories promise their module-level route declarations are
-    immutable after construction. Their identity cache never equates distinct
-    closure endpoint objects. Dynamic apps keep deriving every route part.
-    """
+    """The structural route key; identity-cached only for the house apps' immutable module-level route declarations."""
 
     return _route_compilation_key_uncached(
         app,
@@ -1842,15 +1756,12 @@ def _compile_route_tool_blueprints(
         for method in sorted((route.methods or set()) & _HTTP_METHODS):
             normalized_path = re.sub(r"\{([^}:]+):[^}]+\}", r"{\1}", full_path)
             operation = by_path_method.get((normalized_path, method))
-            # Starlette may add an implicit HEAD method to a GET route. It is
-            # not an OpenAPI operation and therefore has no independently
-            # publishable schema or operationId.
+            # Starlette's implicit HEAD is not an OpenAPI operation.
             if operation is None:
                 continue
             metadata = _metadata_for(route, method)
             if metadata is None or metadata.mapping_state != "generated":
-                # M5: collect the curated ids so the disjointness guard below
-                # can refuse a curated declaration naming a generated tool.
+                # Curated ids, for the disjointness guard below.
                 if metadata is not None and metadata.mapping_state == "curated":
                     curated_ids.update(metadata.curated_tool_ids or ())
                 continue
@@ -1906,8 +1817,7 @@ def _compile_route_tool_blueprints(
                     else read_only
                 ),
                 read_only=read_only,
-                # The tool's approval card (M4): make_tool validates the declared paths against the
-                # live argument schema, like its examples.
+                # make_tool validates the preview paths against the live argument schema.
                 preview_args=metadata.preview_args,
             )
             if metadata.preview_lead:
@@ -1917,9 +1827,7 @@ def _compile_route_tool_blueprints(
                         f"generated route tool {toolset_id}__{tool_id}: preview "
                         f"lead paths {gone} name no argument of its schema"
                     )
-            # M3: the structured documentation fields the generated reference page renders.
-            # The prose purpose/when above become the description; these are derived from the
-            # route (never parsed from prose), so the blueprint round-trips the tool below.
+            # Derived from the route, never parsed from prose, so the blueprint round-trips the tool.
             tool = tool.model_copy(
                 update=_generated_descriptor_fields(
                     method,
@@ -1965,9 +1873,7 @@ def _compile_route_tool_blueprints(
                 )
             generated.append(blueprint)
 
-    # M5: a curated declaration must never name a generated scoped id (the
-    # reviewed contract keeps the two sets disjoint); full liveness against
-    # the provider registry is the lifespan guard's job and the tests' pin.
+    # A curated declaration must never name a generated id; the lifespan guard checks liveness.
     overlap = curated_ids & {
         f"{toolset}__{tool}" for toolset, tool in seen_tools
     }
@@ -2012,14 +1918,7 @@ def _compiled_route_tool_blueprints(
 def _generated_descriptor_fields(
     method: str, path: str, operation_id: str, metadata: RouteToolMetadata,
 ) -> dict[str, str | tuple[str, ...] | None]:
-    """The six documentation fields a generated tool carries (M3) plus the two approval-card
-    preview fields (M4, the generated analogue of the curated preview tables), derived from the route.
-
-    ``purpose`` and ``use_when`` are the route's declaration; ``origin``/``operation`` are the
-    route's coordinates; the two contract sentences mirror the handler's fixed response
-    shaping (``_response_result`` buffers the full body; a 4xx/5xx answer carries it). Every
-    value is deterministic in the blueprint, so the round-trip check at the cache holds.
-    """
+    """The documentation and approval-card fields of a generated tool, derived deterministically from the route."""
     origin = f"{method} {path}"
     return {
         "purpose": metadata.purpose,
@@ -2037,11 +1936,8 @@ def _generated_descriptor_fields(
 
 
 def _registry_examples(toolset_id: str, tool_id: str) -> list:
-    """The registry doc's examples for a generated tool, or ``[]`` when it has none.
-
-    The blueprint stores the rendered description, so a documented tool's
-    structured examples must be re-derived from the same registry the
-    blueprint's build read them from (deterministic, module-level data).
+    """The registry doc's examples for a generated tool, or ``[]``; re-derived as the blueprint keeps only rendered
+    text.
     """
 
     doc = doc_for(toolset_id, tool_id)
@@ -2049,13 +1945,7 @@ def _registry_examples(toolset_id: str, tool_id: str) -> list:
 
 
 def _tool_from_blueprint(blueprint: _GeneratedRouteToolBlueprint) -> Tool:
-    """Create the fresh mutable Tool owned by one application snapshot.
-
-    The documentation fields (M3) and the approval-card fields (M4) are the descriptor's own: every value is
-    derived from the blueprint by :func:`_generated_descriptor_fields`, so the round-trip check at the
-    cache holds. A tool documented in the registry carries the doc's examples, re-derived from the registry
-    (the blueprint stores the rendered description, and the doc is the one source of its examples).
-    """
+    """A fresh mutable Tool for one app snapshot, derived from the blueprint."""
 
     return Tool(
         id=blueprint.tool_id,
@@ -2149,11 +2039,8 @@ def build_generated_route_toolsets(
                         is_error=True,
                     )
                 person = person_for_tool(ctx)
-                # Review 4.3 round 2: carry the whole originating
-                # PrincipalRef (kind AND id), not just its kind, so the
-                # auth middleware can rebuild the exact actor a direct
-                # call would carry (a bearer-originated call is an
-                # api_token actor everywhere).
+                # The whole originating PrincipalRef (kind AND id), so the middleware rebuilds the actor a direct call
+                # would carry.
                 originating_ref = _originating_principal_ref(ctx)
                 originating_credential = originating_ref.type if originating_ref is not None else None
                 token = _DISPATCH_DEPTH.set(_DISPATCH_DEPTH.get() + 1)
@@ -2175,10 +2062,8 @@ def build_generated_route_toolsets(
                         }.items()
                         if key.lower() != "accept-encoding"
                     }
-                    # The byte cap applies to the representation the ASGI app
-                    # sends. Forcing identity prevents production gzip
-                    # middleware from turning a tiny compressed body into a
-                    # large HTTPX-decoded allocation after the counter.
+                    # The byte cap counts what the app sends: identity encoding stops gzip from expanding past it after
+                    # the counter.
                     merged_headers["accept-encoding"] = "identity"
                     transport = _BoundedAsgiTransport(
                         app=_TrustedAsgiApp(

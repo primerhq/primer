@@ -1,22 +1,8 @@
-"""REST routes for the speech (ASR / TTS) provider subsystem.
+"""REST routes for speech (STT / TTS): ``_test`` / ``_types`` helpers, provider CRUD (not deletable while the active
+config names it) and the config singleton.
 
-Five routers mounted under /v1/:
-
-* ``stt_providers_helpers_router`` / ``tts_providers_helpers_router`` --
-  the ``_test`` and ``_types`` helpers. These MUST be included BEFORE
-  their CRUD siblings so the literal paths win over ``/{id}``.
-* ``stt_providers_router`` / ``tts_providers_router`` -- generic CRUD
-  built by :func:`make_crud_router`, with registry-invalidation hooks and
-  a cascade-block that refuses to delete a row the active speech config
-  still points at.
-* ``speech_active_config_router`` -- singleton GET / PUT for
-  :class:`primer.model.speech.ActiveSpeechConfig`.
-
-Unlike web search, the GET on the singleton NEVER reports 503. Web search
-bootstraps a reserved DuckDuckGo row, so a missing singleton there means
-bootstrap failed; speech has no reserved provider and an install with no
-speech configured is a normal steady state, so the GET synthesises an
-empty row instead.
+The helper routers MUST be included before their CRUD siblings, or ``/{id}`` wins. Unlike web search the singleton GET
+never 503s: no speech configured is normal, so it answers an empty row.
 """
 
 from __future__ import annotations
@@ -73,11 +59,7 @@ def _active_speech_storage(request: Request):
 
 
 async def read_active_speech_config(request: Request) -> ActiveSpeechConfig:
-    """Read the singleton, synthesising an empty row when it is absent.
-
-    Shared with the audio proxy router so both surfaces agree on what
-    "nothing configured" looks like.
-    """
+    """The singleton, or an empty row when absent (shared with the audio proxy)."""
     row = await _active_speech_storage(request).get(ACTIVE_SPEECH_CONFIG_ID)
     return row or ActiveSpeechConfig(id=ACTIVE_SPEECH_CONFIG_ID)
 
@@ -172,17 +154,10 @@ def _draft_connection(
     config_cls: type[BaseModel],
     noun: str,
 ) -> Any:
-    """The connection a speech ``_test`` probes, from a draft that may hold nothing else.
+    """The connection a speech ``_test`` probes: ``config`` is validated by the class a saved row uses, ``provider``
+    only when named.
 
-    ``provider`` is checked only when the draft names one (``openai`` is
-    the one kind there is, so a draft that leaves it out is that kind).
-    ``config`` is validated by the kind's own config class, the class
-    ``SpeechToTextProvider`` / ``TextToSpeechProvider`` hand it to when
-    the row is saved, so a ``url`` the row would refuse is refused here.
-    Raises for the route to report as an invalid draft, with the text
-    cleaned by ``draft_error``. The ``provider`` message does not print
-    the value it was given, the rule ``draft_error`` already follows for
-    pydantic's input: what was typed adds nothing the person needs.
+    Raises for the route to report as an invalid draft; the ``provider`` message does not echo what was typed.
     """
     provider = draft.provider
     if provider is not None and provider not in {kind.value for kind in kinds}:
@@ -221,9 +196,7 @@ async def test_stt_provider(body: _SttDraft, request: Request) -> dict[str, Any]
         )
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": f"invalid draft: {draft_error(exc)}"}
-    # Spec 2.4: a draft credential may hold ${secret:NAME}; resolve it as the
-    # caller before the probe, so the upstream gets the key, not the
-    # placeholder (a refused name is the resolution's ConfigError, 503).
+    # A draft credential may be ``${secret:NAME}``: resolve it as the caller before the probe (refused is a 503).
     config = await resolve_row(
         config, getattr(request.app.state, "secret_provider", None),
         identity=person_from_request(request),
@@ -252,27 +225,18 @@ async def list_stt_types() -> dict[str, dict[str, Any]]:
     return {
         "openai": {
             "label": "OpenAI-compatible",
-            # url is REQUIRED on the speech configs; api_key is not.
-            # Listed as bare strings the form read both as optional, so
-            # it offered Save on a row with no endpoint and the create
-            # came back 422.
+            # ``url`` is required: as a bare string the form reads it as optional and the create answers 422.
             "config_fields": [
                 {"key": "url", "label": "url", "type": "url",
                  "required": True},
                 "api_key",
             ],
-            # default_model is REQUIRED on SpeechToTextProvider. Declared
-            # as a bare string the form treated it as optional, so Save
-            # was offered on an incomplete row and the create came back
-            # 422 with nothing on the form having said which field was
-            # missing.
+            # ``default_model`` is required: as a bare string the form would offer Save without it.
             "row_fields": [
                 {"key": "default_model", "label": "default_model",
                  "required": True},
             ],
-            # No _discover_models route: the model list comes back from
-            # POST /stt_providers/_test, which is a live round trip the
-            # form already offers.
+            # No ``_discover_models`` route: ``_test`` returns the model list.
             "discoverable": False,
             "limits": True,
         },
@@ -306,8 +270,7 @@ async def test_tts_provider(body: _TtsDraft, request: Request) -> dict[str, Any]
         )
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": f"invalid draft: {draft_error(exc)}"}
-    # Spec 2.4: a draft credential may hold ${secret:NAME}; resolve it as the
-    # caller before the probe (see test_stt_provider).
+    # As in ``test_stt_provider``: resolve a draft secret as the caller.
     config = await resolve_row(
         config, getattr(request.app.state, "secret_provider", None),
         identity=person_from_request(request),
@@ -336,10 +299,7 @@ async def list_tts_types() -> dict[str, dict[str, Any]]:
     return {
         "openai": {
             "label": "OpenAI-compatible",
-            # url is REQUIRED on the speech configs; api_key is not.
-            # Listed as bare strings the form read both as optional, so
-            # it offered Save on a row with no endpoint and the create
-            # came back 422.
+            # As above: ``url`` is required, so it must not read as optional.
             "config_fields": [
                 {"key": "url", "label": "url", "type": "url",
                  "required": True},
@@ -477,10 +437,8 @@ async def put_active_speech_config(
     return new_row
 
 
-# ACL-P4 Task 9: global settings readable by everyone - the read parts (the
-# _types metadata, the provider list/get, the active-config read) mount at
-# the user tier with secrets masked; the write parts (create / update /
-# delete, the _test probes, POST /find, the active-config PUT) stay admin.
+# Reads (types, list / get, active config) mount at the user tier with secrets masked; every write, the ``_test`` probes
+# and POST /find stay admin.
 stt_providers_read_router, stt_providers_write_router = read_write_routers(
     stt_providers_router,
 )

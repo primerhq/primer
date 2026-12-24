@@ -1,13 +1,7 @@
-"""The ``/v1/secrets`` CRUD router and its access sub-resource (spec 2.1, task 1.3).
+"""The ``/v1/secrets`` CRUD router and its access sub-resource.
 
-The value is accepted in plaintext on create and update and sealed by the pre-write hooks (the
-shared :func:`primer.model.secret.prepare_secret_write`); every read serves the mask and the
-fingerprint instead, so no read of any kind returns a value. The name is unique across the
-install (:func:`primer.secret.checks.check_secret_name`): a duplicate answers a 409 conflict, the
-tools answer ``type=conflict``. Admins list every row; a non-admin lists what it owns, is granted
-or is public (the owned router's access). The access sub-resource is the stock
-:func:`primer.api.routers.access.make_access_router` (share with a user at ``read`` or ``full``,
-make public), mounted BEFORE the CRUD router per the route-order rule.
+The value goes in as plaintext, is sealed by the pre-write hooks and is never read back (mask and fingerprint only).
+Names are unique install-wide (409). The access router is mounted BEFORE the CRUD router (route order).
 """
 
 from __future__ import annotations
@@ -59,7 +53,7 @@ async def _on_pre_update(entity: Secret, existing: Secret, request: Request) -> 
 
 
 async def _invalidate_referencing(names: set[str], request: Request) -> None:
-    """Spec 5.7: a secret write drops the cached builds of every row that references it (the app's registries; ``None`` on an unwired app is a no-op)."""
+    """A secret write drops the cached builds of every row that references it."""
     state = request.app.state
     await invalidate_secret_builds(
         names,
@@ -74,10 +68,9 @@ async def _invalidate_referencing(names: set[str], request: Request) -> None:
 
 
 def make_secret_router() -> APIRouter:
-    # Spec 5.7: the pre-write hooks capture the name(s) the write will store or lose (a rename keeps
-    # both, so the references to the old name drop too), and the post-write hooks drop the cached
-    # builds once the row has landed. A write that refuses after the capture leaves an entry behind;
-    # the next write of the same id overwrites it, and the fallback read below covers a miss.
+    # Pre-write hooks capture the old and new name (a rename keeps both); post-write hooks drop the cached builds once
+    # the row has landed.
+    # A refused write leaves an entry behind that the next write of the id overwrites.
     pending: dict[str, set[str]] = {}
 
     async def _on_pre_update_capturing(entity: Secret, existing: Secret, request: Request) -> None:
@@ -100,9 +93,8 @@ def make_secret_router() -> APIRouter:
         if names:
             await _invalidate_referencing(names, request)
 
-    # The system toolset curates list/create/update/delete (the value is never a read
-    # payload, so there is no get_ or find_ tool of the row's own); the get and find
-    # operations are the factory's generated route tools, which serve the masked row.
+    # The system toolset curates list / create / update / delete; get and find are generated route tools that serve the
+    # masked row.
     return make_crud_router(
         model_cls=Secret,
         storage_dep=get_secret_storage,
@@ -130,8 +122,7 @@ def make_secret_router() -> APIRouter:
 def make_secret_access_router() -> APIRouter:
     # GET/PUT /secrets/{id}/access: mounted BEFORE the secrets CRUD router.
     async def _on_access_change(entity_id: str, request: Request) -> None:
-        # Spec 5.7: an access change makes the secret (un)usable for its readers, so the cached
-        # builds of the rows that reference it resolve again on next use (and fail closed when no one holds read).
+        # An access change drops the cached builds too, so they resolve again and fail closed.
         row = await get_storage_provider(request).get_storage(Secret).get(entity_id)
         if row is not None:
             await _invalidate_referencing({row.name}, request)
@@ -147,13 +138,9 @@ def make_secret_access_router() -> APIRouter:
 
 
 def make_secret_references_router() -> APIRouter:
-    """The per-secret "rows that reference it" list (spec 5.6).
+    """``GET /secrets/{id}/references``: the rows the caller may see whose credential fields name the secret.
 
-    ``GET /secrets/{id}/references`` answers the rows - across every spec section 2
-    kind - whose credential fields name the secret, scoped to the rows the caller
-    may see. It is a console-only read (the Secrets page draws it); there is no new
-    agent surface, so the route tool is a ``console_only`` skip. A secret the caller
-    may not see answers a 404, exactly like a missing one (spec 9).
+    Console-only; an invisible secret is a 404, like a missing one.
     """
     router = APIRouter(tags=["secrets"])
 
@@ -174,7 +161,7 @@ def make_secret_references_router() -> APIRouter:
         secret = await storage.get(secret_id)
         if secret is None:
             raise NotFoundError(f"secret {secret_id} does not exist")
-        # An invisible secret reads as a missing one (spec 9), so a 404, never a 403 that names it.
+        # 404, never a 403 that names an invisible secret.
         require(person, secret.access, AccessLevel.READ, what=f"secret {secret_id}")
         usages = await rows_referencing(secret.name, storage_provider=storage_provider, person=person)
         return [{"kind": u.kind, "id": u.id, "field": u.field} for u in usages]

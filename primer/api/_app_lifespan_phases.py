@@ -1,14 +1,6 @@
-"""Pure, self-contained lifespan phases extracted from ``_app_lifespan``.
+"""Self-contained lifespan phases that ``_app_lifespan`` calls inline.
 
-Each function here was a straight-line block inside the ``_lifespan`` closure
-in :mod:`primer.api._app_lifespan`. They are "pure" in the decomposition sense:
-each owns no teardown handle and no construct-then-backfill seam, so
-``_lifespan`` can call it inline exactly where the block used to live, passing
-explicit dependencies instead of closing over them. Behaviour is preserved
-verbatim — only the lexical home of the code changed.
-
-See ``_app_bootstrap.py`` for the precedent (the same style of extraction
-applied during the earlier app.py split).
+Each owns no teardown handle and no construct-then-backfill seam.
 """
 
 from __future__ import annotations
@@ -27,12 +19,7 @@ logger = logging.getLogger(__name__)
 async def run_first_boot_bootstrap(
     config: AppConfig, storage_provider
 ) -> None:
-    """First-boot auto-bootstrap.
-
-    Run synchronously before serving so the reserved-id providers are
-    available by the time any request arrives. Cost <2s on warm disk (models
-    download lazily, not here).
-    """
+    """First-boot auto-bootstrap, before serving so the reserved-id providers exist for the first request."""
     if config.auto_bootstrap:
         from primer.bootstrap.runner import BootstrapRunner
         from primer.model.provider import (
@@ -58,8 +45,7 @@ async def run_first_boot_bootstrap(
             db_config=config.db,
             legacy_vector_store=config.legacy_vector_store,
         )
-        # Every boot: run() handles the marker itself. A first boot does the full pass; a marked boot re-checks only the extra-gated rows (an
-        # operator who installed an extra and restarted gets its default rows) and brings the reserved pgvector row in step with the app's settings.
+        # Every boot: run() handles the marker. A marked boot re-checks only the extra-gated rows and the pgvector row.
         first_boot = await _runner.needs_bootstrap()
         if first_boot:
             logger.info("first boot detected; running auto-bootstrap")
@@ -89,20 +75,13 @@ async def run_first_boot_bootstrap(
 
 
 def mark_self_repair_patches_stale(config: AppConfig) -> None:
-    """Self-repair boot step (spec 5.4): a patch recorded against another version reads stale.
-
-    A patch an earlier build verified and applied is flipped to stale when the
-    running version differs, so it is listed as history and never reapplied as
-    if it were current. A patch of the running version stays live, and a boot
-    without a patch store (the common case) does nothing.
-    """
+    """Flip to stale the self-repair patches an earlier version applied, so they are never reapplied as current."""
     import os
 
     import primer
     from primer.diagnostics import installation, patches
 
-    # The same stamp the patch record writes at apply time: one helper, so the
-    # fallback cannot drift (spec 5.4, plan Task 7 ruling h).
+    # The same helper the patch record uses at apply time, so the two cannot drift.
     running = installation.installed_version()
     store_dir = installation.data_dir(config) / "self-repair" / "patches"
     flipped = patches.PatchStore(Path(os.path.dirname(primer.__file__)), store_dir).mark_stale(running)
@@ -114,10 +93,7 @@ def mark_self_repair_patches_stale(config: AppConfig) -> None:
 
 
 async def seed_default_artifact_provider(asp_storage) -> None:
-    """Seed the reserved default DB-backed artifact provider.
-
-    Idempotent: a concurrent boot may race the create.
-    """
+    """Seed the reserved DB-backed artifact provider; idempotent, as a concurrent boot may race the create."""
     from primer.api.registries.artifact_storage_registry import (
         DEFAULT_ARTIFACT_PROVIDER_ID,
     )
@@ -147,16 +123,10 @@ async def check_filesystem_artifact_stores(
     *,
     timeout: float = FILESYSTEM_STORE_CHECK_TIMEOUT_S,
 ) -> list[str]:
-    """Name every filesystem artifact store this process cannot use, and return their ids.
+    """Log every filesystem artifact store this process cannot use, and return their ids.
 
-    For each filesystem provider row (found with a ``provider == "filesystem"`` predicate, page after page until the rows run out) it resolves the
-    store through ``registry.get_provider`` (and returns the lease once it is checked), whose ``initialize`` checks the root
-    and its marker in a thread. A pod that lacks the shared volume (no folder, or an empty one on its own disk) is named at boot, with its root,
-    instead of failing on the first upload. A store that fails is not cached by the registry, so every later use checks it again and refuses
-    with the same message; a store that passes is cached, warm.
-
-    It never raises (a failure to list the rows is logged too) and it is started as a background task by the lifespan, so it never holds the
-    boot; one store that does not answer within ``timeout`` is reported and the check carries on with the next.
+    Resolving each through ``registry.get_provider`` checks its root and marker, so a pod without the shared volume is
+    named at boot. Never raises; a store that does not answer within ``timeout`` is reported and skipped.
     """
     from primer.model.provider import ArtifactStorageProviderType
     from primer.model.storage import FieldRef, OffsetPage, Op, OrderBy, Predicate, Value
@@ -196,35 +166,10 @@ async def check_filesystem_artifact_stores(
 
 
 async def recover_sessions(claim_engine, scheduler, storage_provider) -> None:
-    """Session recovery on startup.
+    """Re-arm the claim engine for persisted sessions that still need a worker after a restart.
 
-    The claim engine + scheduler are in-memory; their state does NOT survive a
-    process restart. Persisted WorkspaceSession rows DO. Scan for rows that
-    can still need a worker and re-arm the engine so they can be claimed
-    again. Without this, a session created in the previous process sits at
-    status=RUNNING forever with no owner — the diagnostic-report Bug 1.
-
-    01a0518a: with a clean turn resting the session WAITING instead of
-    ENDING it (_CLEAN_TURN_RESTS_PARKED), "every non-ENDED status" stopped
-    approximating "sessions that crashed mid-turn or have pending work" and
-    started meaning "essentially every agent session that ever completed a
-    turn, for the whole deployment's lifetime" — re-arming that whole
-    population on every restart would both defeat this function's own
-    stated scaling promise and fire a genuine, wasted LLM call per row (a
-    claimed WAITING session's turn is resumed unconditionally by
-    WorkspaceAgentExecutor.invoke, with no check that anything new actually
-    arrived). The predicate below narrows back to the two cases that
-    actually need re-arming: status=RUNNING (this function's original
-    purpose — no owner survived the restart) or turn_status="claimable"
-    (independent evidence of real pending work — a queued steer/resume
-    that hasn't been picked up yet), regardless of status.
-
-    A row parked on a yield (``parked_status="parked"``) is left out of that
-    set unless it has something to resume: a ``parked_until`` that is already
-    due (the park's own timer re-arms it on auto-resume) or the ``"resumable"``
-    flip (its event already fired and the next claim resumes the turn). Arming
-    a parked row that is still waiting would only spend a claim poll re-reading
-    a row the claim loop cannot claim. (Review 2026-11-23 finding 1.8.)
+    Only ``RUNNING`` or ``turn_status="claimable"`` rows: a clean turn rests a session WAITING, and arming all of those
+    would call the LLM once per row. A parked row is armed only when ``parked_until`` is due or it is ``"resumable"``.
     """
     try:
         from datetime import datetime, timezone
@@ -239,9 +184,7 @@ async def recover_sessions(claim_engine, scheduler, storage_provider) -> None:
 
         _now = datetime.now(timezone.utc)
         _session_storage = storage_provider.get_storage(_WorkspaceSession)
-        # Pushing the filter into the query (instead of list()-ing every
-        # row and dropping the rest in Python) keeps recovery from loading
-        # the entire session history into memory at scale.
+        # Filtered in the query so recovery does not load the whole session history.
         _running_q = _Q(_WorkspaceSession).where(
             "status", _SessionStatus.RUNNING.value,
         )
@@ -264,14 +207,12 @@ async def recover_sessions(claim_engine, scheduler, storage_provider) -> None:
                 if _sess.status == _SessionStatus.ENDED:
                     continue
                 if _sess.turn_status == "arming":
-                    # A wake (on another process that did not restart) is writing the message of the turn it decided: it arms the claim
-                    # itself when it promotes the turn. A stale arm is healed by the session-messaging sweep (audit G7-03).
+                    # A wake on another process is writing the turn's message and arms the claim itself; the messaging
+                    # sweep heals a stale arm.
                     continue
                 if _sess.parked_status == "parked":
-                    # Review 2026-11-23 finding 1.8: a row still "parked" (not yet flipped to "resumable") has nothing to resume
-                    # until its own deadline passes, so only a due parked_until (the timer's auto-resume) needs the lease; a
-                    # still-waiting park would only spend a claim poll re-reading a row the claim loop cannot claim. The event-fired
-                    # case is a different parked_status ("resumable", not "parked") and is armed below, not skipped here.
+                    # A parked row has nothing to resume until its deadline passes, so only a due parked_until needs the
+                    # lease.
                     _parked_until = _sess.parked_until
                     if _parked_until is not None and _parked_until.tzinfo is None:
                         _parked_until = _parked_until.replace(tzinfo=timezone.utc)
@@ -280,9 +221,7 @@ async def recover_sessions(claim_engine, scheduler, storage_provider) -> None:
                 try:
                     await claim_engine.upsert(_ClaimKind.SESSION, _sess.id)
                     if _sess.status == _SessionStatus.RUNNING:
-                        # Also notify the scheduler — Postgres
-                        # enqueue is pg_notify-only; in-memory is
-                        # idempotent.
+                        # Also notify the scheduler (Postgres enqueue is pg_notify only; in-memory is idempotent).
                         try:
                             await scheduler.enqueue(_sess.id)
                         except Exception:  # noqa: BLE001
@@ -315,21 +254,9 @@ async def recover_sessions(claim_engine, scheduler, storage_provider) -> None:
 async def recover_trigger_leases(
     claim_engine, storage_provider,
 ) -> None:
-    """Re-arm the TRIGGER leases an in-memory engine loses on restart.
+    """Re-arm the TRIGGER leases an in-memory claim engine loses on restart, or cron triggers stop firing.
 
-    A claim engine (in-memory under the SQLite default, and Postgres without a
-    ``scheduler:`` block) keeps its leases in memory, so unlike the persisted
-    rows they shadow they do not survive a process restart. :func:`recover_sessions`
-    re-arms the SESSION leases, but a TRIGGER lease is armed only by the trigger
-    service on create/update: after a restart every enabled scheduled/delayed
-    trigger has no lease and nothing re-arms it, so a cron trigger never fires
-    again. (Review 2026-11-23 finding 1.2.)
-
-    This phase re-arms, exactly once each and idempotently, every enabled
-    scheduled/delayed trigger whose next fire is due or pending. A lease that
-    already exists (a persistent engine's, or a re-arm that already ran) is left
-    to the upsert's idempotent re-prioritisation, so the phase is safe to run
-    when the engine already holds the lease.
+    Arms every enabled scheduled or delayed trigger with a next fire due or pending; idempotent.
     """
     try:
         from primer.int.claim import (
@@ -342,10 +269,7 @@ async def recover_trigger_leases(
         from primer.trigger.sources import get_source as _get_source
 
         _trigger_storage = storage_provider.get_storage(_Trigger)
-        # ``next_fire_at IS NOT NULL`` is the SQL-side gate (the predicate
-        # translator emits IS NOT NULL). ``enabled`` and the source's
-        # ``eligible_for_claim`` (the time-based kinds only) are applied in
-        # Python: a disabled or event-driven trigger has no claimable lease.
+        # ``next_fire_at IS NOT NULL`` is the SQL gate; ``enabled`` and ``eligible_for_claim`` are applied in Python.
         _trigger_q = _Q(_Trigger).where_not_null("next_fire_at").build()
         _armed_triggers = 0
         _offset = 0
@@ -369,9 +293,7 @@ async def recover_trigger_leases(
                             next_attempt_at=_trigger.next_fire_at,
                         )
                     except TypeError:
-                        # Older engine signatures do not take next_attempt_at:
-                        # fall back to the bare upsert (mirrors the trigger
-                        # service's _upsert_claim_if_eligible).
+                        # Older engine signatures do not take next_attempt_at: fall back to the bare upsert.
                         await claim_engine.upsert(
                             _ClaimKind.TRIGGER, _trigger.id,
                             priority=CLAIM_PRIORITY_OPERATOR,
@@ -397,33 +319,11 @@ async def recover_trigger_leases(
 
 
 async def sweep_orphaned_tool_call_tasks(claim_engine, storage_provider) -> None:
-    """Tool-call task recovery on startup (BPF wave 1, the executor's step 9).
+    """Void orphaned ``ToolCallTask`` rows and delete their leases, BEFORE the pool starts.
 
-    Runs in the lifespan recovery phase, BEFORE the pool starts, alongside
-    :func:`recover_sessions`. The executor's per-claim liveness check catches
-    an orphan the moment it is claimed; this sweep is the boot-time backstop
-    for the rows whose lease will never be claimed again (the in-memory engine
-    forgets its leases on restart, so a surviving row sits unclaimed): the
-    pre-S1b leftovers, the crash-retry orphans (a non-byte-identical replay
-    whose new park references different ids, D-A2-06), and the rows of a turn
-    the invariant ended (D-A2-07).
-
-    For every non-terminal ``ToolCallTask`` row the SAME liveness rule the
-    executor applies is re-checked (``task_is_live_for_session`` - one shared
-    predicate, so the two cannot drift): a row the rule voids is written
-    terminal FAILED (orphaned, never queued again) and its ``TOOL_CALL`` lease
-    deleted. A row the rule keeps (a live park references it, or it belongs
-    to a running session's current turn - the byte-identical crash-retry
-    replay whose park has not applied yet) is left exactly as-is, lease
-    included.
-
-    The void is a direct fenced ``patch_if`` (not the adapter's terminal
-    branch, which fences on a claim token the sweep does not hold); the fence
-    names the row's current state, so a row that moved between the page read
-    and the write (nothing else runs before the pool starts, but the fence is
-    the contract either way) is refused and skipped. ``GATED`` rows are
-    included: a gate on a dead session or an unreferenced park can never be
-    decided, and the decisions slice (separate) owns their live fate.
+    The in-memory engine forgets its leases on restart, so such a row would sit unclaimed. The liveness rule is the
+    executor's own (``task_is_live_for_session``); a voided row is written FAILED with a fenced ``patch_if`` (the
+    adapter's terminal branch needs a claim token). ``GATED`` rows are included.
     """
     try:
         from datetime import datetime, timezone as _timezone
@@ -453,13 +353,8 @@ async def sweep_orphaned_tool_call_tasks(claim_engine, storage_provider) -> None
         ])
         _swept = 0
         _kept = 0
-        # The predicate is over the states the sweep MOVES rows out of (voids
-        # write `failed`), so the result set shrinks as it is scanned: the
-        # offset advances past the rows KEPT (they survive in the result set) and
-        # not past the rows voided (they drop out, shifting the rows behind
-        # them down). Advancing a flat page length would skip the survivors of
-        # a voided page's neighbours; re-scanning from zero would loop forever
-        # over a first page of all-live rows. Neither is correct; this is.
+        # Voiding drops a row out of the result set, so the offset advances only past rows KEPT: a flat page step skips
+        # survivors, and restarting at 0 loops forever on a page of live rows.
         _offset = 0
         while True:
             _page = await _task_storage.find(
@@ -490,9 +385,7 @@ async def sweep_orphaned_tool_call_tasks(claim_engine, storage_provider) -> None
                     where={"state": [_task.state.value]},
                 )
                 if _updated is None:
-                    # The row moved between the page read and the write: it
-                    # still matches the predicate, so advance past it and let
-                    # the next boot, or the executor's own claim, re-check it.
+                    # The row moved under us and still matches: step past it, the next boot or claim re-checks it.
                     _offset += 1
                     continue
                 await claim_engine.delete_lease(_ClaimKind.TOOL_CALL, _task.id)
@@ -509,50 +402,14 @@ async def sweep_orphaned_tool_call_tasks(claim_engine, storage_provider) -> None
         logger.exception("lifespan: tool-call task sweep failed")
 
 
-# Grace window: only pending rows OLDER than this are re-fired. It is the only
-# thing separating a re-fire from a live sibling's in-flight dispatch.
-#
-# MULTI-PROCESS RE-FIRE HAZARD (known, bounded, NOT eliminated): every API
-# process runs this phase on boot and takes no claim or lock on a delivery. On
-# a rolling deploy the booting replica re-fires the draining replica's still
-# pending rows whenever their dispatch outlives this window - and an
-# agent_fresh_session dispatch (workspace + session creation) plausibly exceeds
-# the old 30s default. Unlike recover_sessions, whose
-# idempotent lease re-arms are harmless to repeat, this phase has real external
-# side effects (it spawns chats/sessions), so a spurious re-fire is a duplicate
-# delivery rather than a no-op.
-#
-# A window only NARROWS that race. Closing it means routing recovery through
-# the claim machine (primer/claim/) so exactly one process owns each delivery,
-# which needs a new ClaimKind + adapter + a consumer loop that heartbeats
-# through a long dispatch; that is a follow-up, not a constant. Meanwhile the
-# default is raised well clear of a typical dispatch.
-#
-# THE TRADE (read this before changing the value): the boot sweep is ONE-SHOT.
-# A row still inside the grace band when the sweep runs is NOT re-fired by that
-# pass, and nothing re-runs the sweep - so such a row is not "bounded by the
-# boot cadence": on a stable deployment the next boot may be weeks away, or
-# never. To make the bound real, recover_webhook_deliveries schedules a single
-# delayed re-check of the ids it grace-skipped, which fires once the youngest
-# of them clears the window. Recovery latency for a dropped delivery is
-# therefore at most this window (re-check) rather than unbounded (next boot),
-# and the value is a straight duplicate-suppression-vs-recovery-latency trade:
-# larger suppresses more spurious re-fires of a live sibling's slow dispatch
-# and defers a genuinely dropped delivery by up to that long. Raise it on
-# deployments with slow fresh-session dispatches or long rolling-deploy drains;
-# if the re-check task is lost (process exits before it fires) the row falls
-# back to the next boot's sweep.
+# Only pending rows OLDER than this are re-fired: it is all that separates a re-fire from a live sibling's in-flight
+# dispatch (a re-fire is a duplicate session). Larger delays the recovery of a dropped delivery by as long. See "Webhook
+# delivery recovery" in docs/dev/subsystems/triggers.md.
 _WEBHOOK_DELIVERY_GRACE_SECS_DEFAULT = 300.0
 
 
 def _read_webhook_grace_secs() -> float:
-    """Parse the grace override, falling back to the default.
-
-    This runs at IMPORT time, so an unparseable value must not raise: a
-    typo'd PRIMER_WEBHOOK_RECOVERY_GRACE_SECS would otherwise propagate out
-    of the import and take the whole API down at boot. A bad override is an
-    operator mistake worth shouting about, not a reason to refuse to start.
-    """
+    """Parse the grace override; a bad value is logged, not raised, as this runs at import and would stop the boot."""
     _raw = os.environ.get("PRIMER_WEBHOOK_RECOVERY_GRACE_SECS")
     if _raw is None:
         return _WEBHOOK_DELIVERY_GRACE_SECS_DEFAULT
@@ -573,13 +430,8 @@ _WEBHOOK_DELIVERY_GRACE_SECS = _read_webhook_grace_secs()
 # OffsetPage contract (length is 1..200).
 _WEBHOOK_RECOVERY_PAGE_SIZE = 200
 
-# Poison-pill cap: give up on a delivery after this many dispatch attempts.
-# WebhookDelivery.attempts counts attempts STARTED (the endpoint records its
-# own BackgroundTask as attempt 1; the sweep below bumps the count BEFORE
-# re-dispatching), so a row whose dispatch hard-crashes the process, or whose
-# done/failed marking keeps failing, still advances the counter. Without the
-# cap such a row is re-fired on EVERY subsequent boot forever, each time
-# spawning duplicate chats/sessions. 3 leaves room for two crash recoveries.
+# Give up after this many dispatch attempts, counted as they START, so a delivery that crashes the process or never gets
+# marked is not re-fired on every boot. 3 leaves room for two crash recoveries.
 _WEBHOOK_DELIVERY_MAX_ATTEMPTS = 3
 
 
@@ -593,20 +445,10 @@ async def _dispatch_recovered_deliveries(
     scheduler,
     workspace_registry,
 ) -> int:
-    """Re-read each collected id and dispatch the ones still eligible.
+    """Re-read each collected id and dispatch those still eligible; return the number dispatched.
 
-    Takes ids rather than rows on purpose. The sweep that collects them can
-    span an unbounded number of pending rows, and each row carries its
-    ``extra_context.webhook_body`` (up to the endpoint's 1 MB cap), so
-    holding the whole collected set as rows is a boot-path OOM in exactly
-    the mass-crash case recovery exists for. Ids bound that to strings.
-
-    Re-reading also makes every check act on FRESH state: a live sibling may
-    have finalized a row between collection and dispatch, and the re-read
-    row's ``status`` / ``attempts`` reflect that, so the sweep skips it
-    instead of re-firing a delivery someone else already made.
-
-    Returns the number of deliveries actually re-dispatched.
+    Ids, not rows: each row carries a body of up to 1 MB, so holding them all is a boot OOM after a mass crash. The
+    re-read also sees a live sibling's finalize.
     """
     from datetime import datetime, timezone as _tz
 
@@ -622,20 +464,13 @@ async def _dispatch_recovered_deliveries(
                 "skipping it this sweep", _id,
             )
             continue
-        # Gone, or finalized by a live sibling between collection and now.
-        # Either way it is not ours to re-fire. A pending row that carries a
-        # fire_id has fired already: an interactive hold keeps its row pending
-        # until the run ends, which can be well past the grace (W12).
+        # Gone or finalized since collection, or already fired (a held interactive row stays pending past the grace).
         if _row is None or _row.status != "pending" or _row.fire_id is not None:
             continue
-        # Re-check the grace window against the fresh row: a row that was
-        # stale at collection time is still stale now, but the re-check pass
-        # below reuses this helper with a recomputed cutoff.
+        # Checked again because the re-check pass reuses this with a new cutoff.
         if _row.created_at.timestamp() > _cutoff:
             continue
-        # Poison-pill cap: a row that keeps coming back (its dispatch
-        # kills the process, or _finalize_delivery's update keeps failing
-        # and is swallowed) must not be re-fired forever. Give up loudly.
+        # Poison-pill cap: give up loudly on a row that keeps coming back.
         if _row.attempts >= _WEBHOOK_DELIVERY_MAX_ATTEMPTS:
             logger.error(
                 "webhook recovery: delivery %s exhausted %d attempts; "
@@ -653,18 +488,13 @@ async def _dispatch_recovered_deliveries(
                     "%s failed", _row.id,
                 )
             continue
-        # Record the attempt BEFORE dispatching. Counting it afterwards
-        # would never count the cases the cap exists for: a dispatch that
-        # hard-crashes the process, or a finalize that keeps failing,
-        # never reaches a post-hoc increment.
+        # Record the attempt BEFORE dispatching, or a crash or a failing finalize is never counted.
         try:
             _row = await _storage.update(
                 _row.model_copy(update={"attempts": _row.attempts + 1})
             )
         except Exception:
-            # Cannot account for this attempt, so do not take it: firing
-            # uncounted is exactly the unbounded re-fire the cap removes.
-            # The row stays pending and a later boot can retry it.
+            # An attempt that cannot be counted is not taken; the row stays pending for a later boot.
             logger.exception(
                 "webhook recovery: could not record an attempt for %s; "
                 "skipping it this sweep", _row.id,
@@ -699,17 +529,10 @@ async def _recheck_grace_skipped_deliveries(
     scheduler,
     workspace_registry,
 ) -> None:
-    """Re-check deliveries the boot sweep skipped for the grace window.
+    """Sleep until the youngest grace-skipped row clears the window, then dispatch once.
 
-    The sweep is one-shot, so without this a row younger than the cutoff at
-    boot is never revisited by this process and waits for the NEXT boot -
-    which on a stable deployment may never come. Sleeping until the youngest
-    skipped row clears the window turns the grace into a genuine upper bound
-    on recovery latency.
-
-    One sleep and one pass, not a poll: every id is past the window by the
-    time this runs, so there is nothing left to wait for afterwards. The task
-    is owned and cancelled by the lifespan, so it cannot outlive the app.
+    The boot sweep is one-shot, so without this such a row waits for the next boot. The lifespan owns and cancels the
+    task.
     """
     from datetime import datetime, timezone as _tz
 
@@ -748,37 +571,10 @@ async def recover_webhook_deliveries(
     scheduler,
     workspace_registry,
 ) -> asyncio.Task | None:
-    """Re-dispatch inbound webhook deliveries the previous process dropped.
+    """Re-dispatch the webhook deliveries a previous process left ``pending``.
 
-    The webhook endpoint persists a ``WebhookDelivery`` row (status
-    ``pending``) BEFORE returning 202 and BEFORE its in-process
-    ``BackgroundTask`` dispatches the trigger. If the process died between
-    the 202 and dispatch completion the row stays ``pending`` forever and
-    the delivery is lost (senders never retry a 202). Scan for ``pending``
-    rows older than a small grace window and re-run the SAME
-    ``_dispatch_webhook`` path.
-
-    Idempotency: the ``fire_id`` gate in ``fire_trigger`` does NOT dedupe a
-    webhook re-fire - ``fire_trigger`` recomputes a fresh wall-clock
-    ``fired_at`` for every webhook call (``scheduled_for=None``), so each
-    dispatch derives a different ``fire_id`` and ``last_fired_id`` never
-    matches. The durable ``WebhookDelivery.status`` IS the dedupe: only
-    ``pending`` rows are re-fired and ``_dispatch_webhook`` flips the row to
-    ``done``/``failed``, so a ``done`` row is never re-dispatched. Delivery
-    is therefore at-least-once (a crash in the delivered-but-not-yet-marked
-    window can double-deliver), matching the endpoint's best-effort marking.
-
-    A row that survives repeated re-fires (its dispatch keeps killing the
-    process, or its done/failed marking keeps failing) is abandoned at
-    ``_WEBHOOK_DELIVERY_MAX_ATTEMPTS`` and marked ``failed`` rather than
-    re-fired on every boot forever.
-
-    Rows still inside the grace window when the sweep runs are not re-fired
-    by this one-shot pass. Returns a single ``asyncio.Task`` that re-checks
-    exactly those ids once they clear the window (``None`` when there are
-    none). The caller OWNS that task and must cancel it on shutdown, so the
-    grace is a real bound on recovery latency rather than a deferral to the
-    next boot.
+    At-least-once: ``status`` is the dedupe (``fire_id`` does not help, as ``fired_at`` is recomputed). Rows inside the
+    grace window are left to the returned task, which the caller must cancel on shutdown.
     """
     try:
         from datetime import datetime, timezone as _tz
@@ -795,28 +591,10 @@ async def recover_webhook_deliveries(
         )
         _cutoff = datetime.now(_tz.utc).timestamp() - _WEBHOOK_DELIVERY_GRACE_SECS
 
-        # Collect the whole stale set BEFORE dispatching any of it, as IDS.
-        # _dispatch_webhook flips its row 'pending' -> 'done'/'failed', which
-        # MUTATES the very predicate this query pages over. Dispatching inside
-        # the paging loop therefore shrinks the result set under the cursor and
-        # silently skips rows: with 500 stale rows, offset=0 drains 1-200 and
-        # marks them done, leaving 201-500 as the pending set, so the next read
-        # at offset=200 returns 401-500 and rows 201-400 are never dispatched
-        # (they stay pending until some future boot) - worst exactly in the
-        # mass-crash case this phase exists for. Collecting first keeps the
-        # paging stable over an unchanging set, and is simpler to reason about
-        # than re-querying offset=0 until drained while tracking grace-skipped
-        # ids to keep a fresh row from looping forever.
-        #
-        # Ids, not rows: the pending set is unbounded (rows leave 'pending'
-        # only via dispatch and the table is never pruned) and every row
-        # carries its webhook_body, so holding the collected rows is a boot
-        # OOM in the mass-crash case. _dispatch_recovered_deliveries re-reads
-        # each id right before dispatching it.
+        # Collect the stale set as ids BEFORE dispatching: dispatch changes the status this query pages over, so
+        # dispatching while paging skips rows. Ids because the set is unbounded and each row carries its body.
         _stale_ids: list[str] = []
-        # Ids skipped for the grace window, plus the wall-clock instant the
-        # youngest of them clears it. The re-check task below waits for that
-        # instant, so one pass suffices for all of them.
+        # Ids skipped for the grace window, and when the youngest of them clears it.
         _grace_ids: list[str] = []
         _grace_deadline = 0.0
         _offset = 0
@@ -831,19 +609,13 @@ async def recover_webhook_deliveries(
                 if _created <= _cutoff:
                     _stale_ids.append(_row.id)
                 else:
-                    # Younger than the grace window - it may be a live
-                    # process's in-flight dispatch, so leave it to the
-                    # re-check rather than racing it now.
+                    # May be a live process's in-flight dispatch: leave it to the re-check.
                     _grace_ids.append(_row.id)
                     _grace_deadline = max(
                         _grace_deadline,
                         _created + _WEBHOOK_DELIVERY_GRACE_SECS,
                     )
-            # Advance on the UNFILTERED page length: the grace filter above is
-            # applied in Python, so a page can be wholly grace-skipped while
-            # more pages remain. Terminating on the filtered count would end
-            # the sweep early; paging on len(_items) is also what makes this
-            # loop unable to run forever (a short page always ends it).
+            # Advance on the UNFILTERED page length: a page can be wholly grace-skipped while more remain.
             if len(_items) < _WEBHOOK_RECOVERY_PAGE_SIZE:
                 break
             _offset += _WEBHOOK_RECOVERY_PAGE_SIZE
@@ -866,11 +638,7 @@ async def recover_webhook_deliveries(
 
         if not _grace_ids:
             return None
-        # Wait only until the YOUNGEST grace-skipped row clears the window;
-        # every older one has cleared it by then, so a single pass drains the
-        # set and the task ends. Clamped to the window: a row dated in the
-        # future (clock skew) must not stretch the wait past it, and a
-        # deadline already in the past means fire straight away.
+        # Until the YOUNGEST skipped row clears the window, clamped to it in case of clock skew.
         _delay = min(
             max(_grace_deadline - datetime.now(_tz.utc).timestamp(), 0.0),
             _WEBHOOK_DELIVERY_GRACE_SECS,
@@ -899,7 +667,7 @@ async def recover_webhook_deliveries(
 
 
 async def recover_interrupted_indexing(storage_provider, provider_registry, ssr, indexing_jobs) -> None:
-    """A collection whose search backfill was interrupted is resumed at boot, not marked error (KN-13): the row goes to ``indexing`` and the backfill runs as the app's IndexingJobs task, so the boot does not wait for it. A failure of the pass itself is logged and the boot carries on."""
+    """Resume a search backfill a restart interrupted, as a background IndexingJobs task; a failure is only logged."""
     from primer.knowledge.lifecycle import resume_interrupted_indexing
 
     try:
@@ -909,12 +677,7 @@ async def recover_interrupted_indexing(storage_provider, provider_registry, ssr,
 
 
 async def recover_ic_bootstrap(storage_provider) -> None:
-    """Internal-collections bootstrap recovery.
-
-    If a bootstrap was in flight when the previous API process exited, its
-    asyncio task is gone but the status row still says "running". Mark it as
-    failed so the UI surfaces the interruption and the operator can re-trigger.
-    """
+    """Mark an internal-collections bootstrap the previous process left "running" as failed, so it can be re-run."""
     from primer.model.internal import (
         INTERNAL_COLLECTIONS_BOOTSTRAP_STATUS_ID,
         InternalCollectionsBootstrapStatus,
@@ -943,14 +706,10 @@ async def recover_ic_bootstrap(storage_provider) -> None:
 
 
 async def sample_claim_gauges_once(claim_engine) -> None:
-    """One sampling pass: set ``claim_queue_depth`` and ``claim_active_count`` for every kind.
+    """Set ``claim_queue_depth`` and ``claim_active_count`` for every kind in one pass.
 
-    ``queued`` is the unclaimed leases; ``active`` is the leases a live worker holds, the line
-    ``PostgresClaimEngine.has_live_lease`` draws (claimed and not yet expired). A claim whose lease
-    expired is a reclaimable orphan and counts as neither. Every ``ClaimKind`` is set on every pass,
-    and so is any other kind still present in the table: a kind with no row (nothing queued, nothing
-    held) reads 0, where setting only the kinds that came back left a drained queue reporting its
-    last non-zero depth forever.
+    Active means claimed and unexpired (an expired claim counts as neither). A kind with no row reads 0, or a drained
+    queue would keep reporting its last depth.
     """
     import primer.observability.metrics as _m
     from primer.int.claim import ClaimKind
@@ -972,12 +731,7 @@ async def sample_claim_gauges_once(claim_engine) -> None:
 
 
 async def sample_claim_gauges(claim_engine) -> None:
-    """Observability loop: sample the claim gauges every 10s.
-
-    Only meaningful for a Postgres-backed claim engine (the in-memory engine's
-    gauges would always be 0 outside tests); the caller gates on that before
-    scheduling this loop.
-    """
+    """Sample the claim gauges every 10 s; callers run it only for a Postgres-backed claim engine."""
     while True:
         try:
             await asyncio.sleep(10)

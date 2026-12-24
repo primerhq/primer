@@ -1,9 +1,6 @@
-"""RFC 7807 problem+json error model and FastAPI handler registration.
+"""RFC 7807 problem+json error model and handlers for every :class:`PrimerError` subclass.
 
-Single ``ProblemDetails`` Pydantic model + an exception-handler chain
-that maps every :class:`primer.model.except_.PrimerError` subclass to
-the right HTTP status + problem-type URI. Type URIs are relative
-(``/errors/<code>``) per RFC 7807 §3.1.
+Type URIs are relative (``/errors/<code>``).
 """
 
 from __future__ import annotations
@@ -52,39 +49,27 @@ logger = logging.getLogger(__name__)
 PROBLEM_JSON_MEDIA_TYPE = "application/problem+json"
 
 
-# Order matters: handlers are checked most-specific first. We list the
-# more-derived classes BEFORE their bases so a PrimerError-base lookup
-# falls through to the most specific match.
+# Dispatch is by class and MRO; list more-derived classes BEFORE their bases.
 _PRIMER_ERROR_MAP: list[tuple[type[PrimerError], int, str, str]] = [
     (BadRequestError, 400, "/errors/bad-request", "Bad Request"),
-    # ToolsetUnreachableError subclasses BadRequestError but carries its own
-    # type URI so the Console can detect it precisely and offer "Create
-    # anyway". Dispatch is by exception class + MRO (not list order), so it
-    # still gets its own handler; it is placed AFTER BadRequestError so the
-    # shared 400 response description in _RESPONSES_BY_CODE stays the generic
-    # "Bad Request" that every other 400 route documents.
+    # Its own type URI so the console can offer "Create anyway". After BadRequestError, so the shared 400 description
+    # stays "Bad Request".
     (ToolsetUnreachableError, 400, "/errors/toolset-unreachable", "Toolset Unreachable"),
     (AuthenticationError, 401, "/errors/authentication-failed", "Authentication Failed"),
     (AuthRequiredError, 401, "/errors/auth-required", "Authentication Required"),
     (ModelNotFoundError, 404, "/errors/model-not-found", "Model Not Found"),
     (NotFoundError, 404, "/errors/not-found", "Not Found"),
-    # Access-control 403: insufficient level on a readable row (no level at all is NotFoundError). Dispatch is by MRO, so this
-    # wins over the PrimerError catch-all below; the type matches the 403s the guards raise as bare HTTPExceptions.
+    # Insufficient level on a readable row (no level at all is NotFoundError), the same type the guards raise.
     (AccessDeniedError, 403, "/errors/forbidden", "Forbidden"),
-    # A remote workspace's machine is offline (spec 2026-12-22-remote-workspace-provider-design, 5.9): a
-    # MachineOfflineError IS a WorkspaceRefusedError, so it needs its own, more specific entry before its
-    # parent's, or MRO dispatch would resolve it to the 409 below instead of the 503 the spec requires.
+    # A MachineOfflineError IS a WorkspaceRefusedError: it needs its own entry, or MRO dispatch makes it the 409 below.
     (MachineOfflineError, 503, "/errors/machine-offline", "Machine Offline"),
-    # A refused local workspace is a 409 with its own type URI, so the console can tell "move this workspace
-    # to a docker or kubernetes provider" from any other conflict (ticket 01a1072f).
+    # Its own type URI, so the console can tell "move this workspace to docker or kubernetes" from other conflicts.
     (WorkspaceRefusedError, 409, "/errors/workspace-refused", "Workspace Refused"),
     (McpSignInRequiredError, 409, "/errors/mcp-sign-in-required", "MCP Sign-in Required"),
     (ConflictError, 409, "/errors/conflict", "Conflict"),
     (RateLimitError, 429, "/errors/rate-limited", "Rate Limited"),
     (DimensionMismatchError, 422, "/errors/dimension-mismatch", "Dimension Mismatch"),
-    # A credential field naming a secret the writer may not use (secret references, spec 5.2): a 422
-    # with its own type URI so the console shows the refusal under the field (before ValidationError
-    # in MRO dispatch; the message names the field and the secret, never a value).
+    # Its own type URI so the console shows the refusal under the field; the message never carries a secret's value.
     (SecretNotUsableError, 422, "/errors/secret-not-usable", "Secret Not Usable"),
     (ValidationError, 422, "/errors/validation-error", "Validation Error"),
     (UnsupportedContentError, 422, "/errors/unsupported-content", "Unsupported Content"),
@@ -123,8 +108,7 @@ _RESPONSES_BY_CODE.setdefault(
         "content": {PROBLEM_JSON_MEDIA_TYPE: {}},
     },
 )
-# The guards (a system collection, a reserved id) also raise 403 as bare HTTPExceptions, not just the AccessDeniedError row above;
-# they render as the same problem envelope (_HTTP_STATUS_PROBLEM), and this shared description matches the row's.
+# The guards also raise 403 as bare HTTPExceptions, rendered as the same envelope.
 _RESPONSES_BY_CODE.setdefault(
     403,
     {
@@ -143,16 +127,7 @@ _RESPONSES_BY_CODE.setdefault(501, {
 
 
 def common_responses(*codes: int) -> dict[int, dict[str, Any]]:
-    """Return a FastAPI ``responses=`` map for the given status codes.
-
-    Use on every route that can return one of the documented error codes
-    so OpenAPI shows the ProblemDetails schema for each.
-
-    Raises
-    ------
-    KeyError
-        ``codes`` references a status code not in the error map.
-    """
+    """Return a FastAPI ``responses=`` map for the status codes; KeyError for a code not in the error map."""
     return {code: _RESPONSES_BY_CODE[code] for code in codes}
 
 
@@ -166,12 +141,7 @@ def _problem_response(
     extensions: dict[str, Any] | None = None,
     headers: dict[str, str] | None = None,
 ) -> JSONResponse:
-    # Thread the request-id from request.state (set by the
-    # _install_request_id middleware in primer.api.app) into the
-    # envelope's extensions so the UI's "Copy request id" link works
-    # on the 4xx/5xx path. Skipped silently when the middleware is
-    # absent (e.g. a unit test that constructs a Request without the
-    # production app factory) so existing tests remain green.
+    # The request-id set by _install_request_id, for the UI's "Copy request id"; absent without that middleware.
     rid = getattr(getattr(request, "state", None), "request_id", None)
     if rid:
         extensions = {**(extensions or {}), "request_id": rid}
@@ -212,11 +182,7 @@ def _make_primer_error_handler(status: int, type_uri: str, title: str):
 
 
 def _jsonable(value: object) -> object:
-    """Recursively coerce a Pydantic-error value tree into JSON-safe
-    types. Pydantic's `errors()` may surface raw `bytes` (e.g. when
-    the request body could not be decoded as JSON) or exception
-    objects inside `ctx` (when a model_validator raised ValueError)
-    which would crash JSONEncoder when the envelope is rendered."""
+    """Make a pydantic error tree JSON-safe: ``errors()`` can hold bytes, or exception objects in ``ctx``."""
     if isinstance(value, bytes):
         try:
             return value.decode("utf-8")
@@ -238,9 +204,7 @@ def _jsonable(value: object) -> object:
 async def _validation_error_handler(
     request: Request, exc: RequestValidationError
 ) -> JSONResponse:
-    # pydantic puts the offending INPUT in every error: a config with a credentialed Base URL that does not parse, or a whole config dict
-    # (the key beside the missing token). It is what the caller typed, so it adds nothing a person needs (the console reads loc and msg),
-    # and it is dropped here for every route, before anything is rendered.
+    # pydantic puts the offending INPUT in every error, which can be a credentialed URL or a config with a key: drop it.
     errors = without_input(exc.errors())
     return _problem_response(
         request=request,
@@ -252,12 +216,8 @@ async def _validation_error_handler(
     )
 
 
-# Status -> (type URI, title) for raw HTTPExceptions. Reuses the type-URI
-# vocabulary of _PRIMER_ERROR_MAP so there is exactly ONE envelope shape and
-# one set of problem types across the API. Deliberately an explicit table
-# rather than a lookup derived from _PRIMER_ERROR_MAP: that list is ordered
-# for OpenAPI/MRO purposes and its first 404 row is ModelNotFoundError, which
-# would mistype a plain 404 (e.g. an unknown route) as /errors/model-not-found.
+# Status -> (type URI, title) for raw HTTPExceptions. Explicit, not derived from _PRIMER_ERROR_MAP: its first 404 row is
+# model-not-found, which would mistype a plain 404.
 _HTTP_STATUS_PROBLEM: dict[int, tuple[str, str]] = {
     400: ("/errors/bad-request", "Bad Request"),
     401: ("/errors/authentication-failed", "Authentication Failed"),
@@ -277,11 +237,7 @@ _HTTP_STATUS_PROBLEM: dict[int, tuple[str, str]] = {
 
 
 def _problem_for_status(status: int) -> tuple[str, str]:
-    """Map an HTTP status onto its (type URI, title).
-
-    Falls back to the IANA reason phrase for codes outside the table
-    (e.g. 405, 501) so every status still gets a stable, sane type URI.
-    """
+    """Map an HTTP status to (type URI, title), falling back to the IANA reason phrase."""
     known = _HTTP_STATUS_PROBLEM.get(status)
     if known is not None:
         return known
@@ -293,13 +249,8 @@ def _problem_for_status(status: int) -> tuple[str, str]:
 
 
 def _detail_from_mapping(payload: Mapping[str, Any], fallback: str) -> str:
-    """Reduce a dict ``detail`` to RFC 7807's string ``detail``.
-
-    Several routers raise ``HTTPException(detail={"code": ..., "message":
-    ...})``. Prefer a human-readable message when one is carried;
-    otherwise fall back to the machine code (still far more useful than a
-    stringified dict), then to the status title. The full mapping is kept
-    verbatim in ``extensions``, so nothing is lost either way.
+    """A dict ``detail`` as RFC 7807's string: its message, else its code, else the title (``extensions`` keeps it
+    all).
     """
     for key in ("message", "detail", "description"):
         value = payload.get(key)
@@ -315,17 +266,9 @@ def _detail_from_mapping(payload: Mapping[str, Any], fallback: str) -> str:
 async def _http_exception_handler(
     request: Request, exc: StarletteHTTPException
 ) -> Response:
-    """Render Starlette/FastAPI ``HTTPException`` as problem+json.
-
-    Without this, every raw ``raise HTTPException(...)`` -- including all
-    of require_auth / require_user / require_admin / require_scope and the
-    whole auth router -- would bypass the RFC 7807 envelope and return
-    FastAPI's default ``{"detail": ...}`` as application/json, contrary to
-    the documented contract that every error is application/problem+json.
-    """
+    """Render ``HTTPException`` as problem+json, so a raw raise (auth included) keeps the contract."""
     headers = getattr(exc, "headers", None)
-    # 204/304 carry no body by definition; a problem envelope there would
-    # violate the HTTP spec. Mirror Starlette's own default handling.
+    # 204 and 304 carry no body.
     if exc.status_code in (204, 304):
         return Response(status_code=exc.status_code, headers=headers)
 
@@ -352,12 +295,7 @@ async def _http_exception_handler(
 
 
 def payload_too_large_response(request: Request, *, limit_bytes: int) -> JSONResponse:
-    """The 413 problem+json for a body over ``limit_bytes``, for code outside the exception handlers.
-
-    The body-size middleware answers before a route runs (a declared Content-Length over the cap), so
-    no exception handler is in play there; it renders the same envelope a raised
-    :class:`PayloadTooLargeError` would.
-    """
+    """The 413 problem+json for the body-size middleware, which answers before any exception handler runs."""
     exc = PayloadTooLargeError(
         f"request body exceeds the {limit_bytes}-byte limit for this route", limit_bytes=limit_bytes,
     )
@@ -388,24 +326,17 @@ async def _bare_exception_handler(
 
 
 def register_error_handlers(app: FastAPI) -> None:
-    """Install one exception handler per row in the error map.
+    """Install one handler per row of the error map.
 
-    The bare-exception handler is registered against HTTP status code
-    500 (not the ``Exception`` class) because Starlette's
-    ``ServerErrorMiddleware`` lives outside ``ExceptionMiddleware`` and
-    only consults the status-code registry, not the class registry,
-    for unhandled exceptions.
+    The catch-all is registered for status 500, not ``Exception``: Starlette's ``ServerErrorMiddleware`` reads only
+    codes.
     """
     for exc_cls, status, type_uri, title in _PRIMER_ERROR_MAP:
         app.add_exception_handler(
             exc_cls, _make_primer_error_handler(status, type_uri, title)
         )
     app.add_exception_handler(RequestValidationError, _validation_error_handler)
-    # Starlette's HTTPException (FastAPI's subclasses it, so this covers both).
-    # Overrides the framework default, which renders `{"detail": ...}` as
-    # application/json and would otherwise escape the problem+json contract on
-    # every raw `raise HTTPException(...)` -- including all auth/authz
-    # rejections and 404-for-unknown-route.
+    # Replaces Starlette's default, which renders ``{"detail": ...}`` as application/json outside problem+json.
     app.add_exception_handler(StarletteHTTPException, _http_exception_handler)
     # Status-code 500 override; this is what catches unhandled non-PrimerError
     # exceptions inside ServerErrorMiddleware.

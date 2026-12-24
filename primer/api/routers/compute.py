@@ -1,21 +1,4 @@
-"""Phase-2 compute entity routers: Agent + Graph.
-
-Each entity follows the standard CRUD + Find shape from
-:mod:`primer.api.routers._crud`, plus an entity-specific status check
-that validates the row's external references resolve.
-
-Streaming ``call`` endpoints (SSE) and Threads sub-resources are
-deferred to a follow-up sub-project; the design spec lists them as
-Phase-2 work that the FastAPI ``StreamingResponse`` infrastructure
-already supports out of the box.
-
-* Agent.status — checks that the referenced LLMProvider exists and
-  that all referenced ``tools`` ids resolve to a Toolset row.
-* Graph.status — checks that every agent-node references an Agent
-  that exists, every subgraph-node references a Graph that exists.
-  Topology validity itself is enforced by the Pydantic validator on
-  :class:`Graph` at read time, so it never reaches storage broken.
-"""
+"""Agent and Graph routers: the standard CRUD + Find shape plus a status check that references resolve."""
 
 from __future__ import annotations
 
@@ -75,10 +58,8 @@ from primer.storage.references import AGENT_REFERENCES, GRAPH_REFERENCES, defaul
 
 
 def _agent_check_as_rest_error(exc: EntityCheckError) -> HTTPException | RequestValidationError:
-    """The 422 the profile and channel routers raise for a refused reference: ``{error, field, message}``.
-
-    The id and description rules (ticket 01a11c1c) are about a field of the body, so they answer the request-validation envelope the console's
-    ``fieldErrors`` reads: one error at ``body.<field>`` whose type is the code.
+    """The 422 for a refused reference; the id and description rules answer the request-validation envelope at
+    ``body.<field>``.
     """
     if exc.code in AGENT_FIELD_CODES:
         return RequestValidationError([{"type": exc.code, "loc": ("body", exc.field), "msg": exc.message}])
@@ -118,10 +99,10 @@ logger = logging.getLogger(__name__)
 
 
 async def _agent_pre_delete(entity: Agent, request: Request) -> None:
-    """The system default agent cannot be deleted while it is the default (the seeded primer agent excepted). Runs after the reference blocks.
+    """Refuse to delete the system default agent while it is the default (the seeded primer agent excepted).
 
-    ``default_agent_id`` is a ``system_state`` column, not an entity, so it is not one of ``AGENT_REFERENCES``; the system ``delete_agent``
-    tool asks the same function (``primer.storage.references.default_agent_refusal``), so the two say the same sentence."""
+    Runs after the reference blocks; ``delete_agent`` asks the same ``primer.storage.references.default_agent_refusal``.
+    """
     from primer.bootstrap.defaults import RESERVED_PRIMER_AGENT
 
     refusal = await default_agent_refusal(get_storage_provider(request), entity.id, exempt=RESERVED_PRIMER_AGENT)
@@ -164,8 +145,8 @@ agent_router = make_crud_router(
     search_fields=["id", "description"],
     on_pre_create=_agent_pre_create,
     on_pre_update=_agent_pre_update,
-    # A graph node, a session that is not ended and a trigger subscription still name the agent: refuse the delete (409 in_use_by)
-    # rather than strand them. The list is shared with the system delete_agent tool (primer.storage.references).
+    # Refuse (409 in_use_by) while a graph node, live session or trigger names it; list shared with the delete_agent
+    # tool.
     references=[ReferenceCheck.from_spec(spec) for spec in AGENT_REFERENCES],
     on_pre_delete=_agent_pre_delete,
     owned=True,
@@ -205,11 +186,8 @@ async def agent_status(
     issues: list[str] = []
     warnings: list[str] = []
 
-    # The agent names a ModelProfile, which in turn names the provider --
-    # OR, for kind="aggregated" (01a067c4), names an ordered pool of
-    # member profiles instead, each of which names its own provider. All
-    # hops are reported independently so a broken agent says WHICH link
-    # is missing rather than just "unhealthy".
+    # The agent names a profile that names a provider, or for kind="aggregated" a pool of profiles; report each hop so a
+    # broken agent says which link is missing.
     profile_id = agent.model.profile_id
     profile = await model_profiles.get(profile_id)
     window: int | None = None
@@ -259,24 +237,14 @@ async def agent_status(
                 )
 
     if profile is not None and profile.kind != "single" and member_windows:
-        # A cap between the member windows can still be taken by the larger one: warn only when NO member could
-        # ever take the call (the executor's own guard reads the MIN window, a separate finding of 01a10c6b item 1).
+        # Warn only when NO member could ever take the call.
         window = max(member_windows)
     cap_warning = output_cap_warning(agent.max_output_tokens, window)
     if cap_warning is not None:
         warnings.append(cap_warning)
 
-    # ``agent.tools`` carries scoped tool ids of the form
-    # ``<toolset_id>__<bare_name>`` (or, for tools with no scope prefix,
-    # the bare name itself). For each one we want to verify that the
-    # owning Toolset row exists. Group by toolset to avoid issuing the
-    # same lookup twice when an agent references several tools from one
-    # toolset.
-    # The resolution is the one the create / update check uses
-    # (primer/agent/agent_checks.py): a built-in toolset (system /
-    # workspaces / misc / web ..., including their retired
-    # underscore-prefixed ids) has no Toolset row and is skipped; any
-    # other must have one.
+    # Verify each tool's Toolset row exists, grouped by toolset, with the create check's resolution (built-ins have
+    # none).
     for ts_id in await missing_toolset_ids(
         agent.tools, toolsets=toolsets, storage_provider=storage_provider,
     ):
@@ -488,14 +456,8 @@ async def get_graph_node_turn_log(
     )
 
 
-# The node id reaches a file path under the run's state, so anything outside
-# the node-id grammar is refused before a path is built (Review Focus 2).
-# The grammar is a base of word characters, dots and dashes (1 to 200) plus
-# at most one fan-out instance suffix (e.g. "worker[2]", the format
-# _FanoutInstance.synthesized_id uses); "." and ".." are refused on top of
-# it because a dot-only id would escape the nodes/ directory. The graph model
-# puts no character rule on node ids, so this grammar is the route's own
-# bound: the real ids (begin, end, agent node ids, worker[i]) all fit.
+# The node id reaches a file path under the run's state, so anything outside this grammar is refused first; "." and ".."
+# too, which would escape nodes/. The graph model itself puts no character rule on node ids.
 _NODE_THREAD_ID_RE = re.compile(r"^[A-Za-z0-9_.\-]{1,200}(\[\d{1,6}\])?$")
 
 
@@ -544,8 +506,7 @@ async def get_graph_node_messages(
         if not isinstance(sess.binding, GraphSessionBinding) or sess.binding.graph_id != graph_id:
             raise NotFoundError(f"Graph run {run_id!r} does not exist")
     else:
-        # A storage-backed run keeps its node messages in storage, not in a
-        # state file; this route serves workspace runs only (spec decision 10).
+        # A storage-backed run keeps node messages in storage; this route serves workspace runs only.
         from primer.model.graph import GraphThread
 
         thread: GraphThread | None = await storage_provider.get_storage(GraphThread).get(run_id)
@@ -554,9 +515,7 @@ async def get_graph_node_messages(
                 f"Graph run {run_id!r} is not a workspace run; only workspace runs are served"
             )
         raise NotFoundError(f"Graph run {run_id!r} does not exist")
-    # The run id is a session id here and the thread is that session's
-    # workspace state: a stranger answers the missing run's text, exactly as
-    # the turn-log route does.
+    # The run id is a session id and the thread is that session's state: a stranger gets the missing run's text.
     await _require_run_session(storage_provider, person_from_request(request), run_id)
     workspace = await workspace_registry.get_workspace(sess.workspace_id)
     if workspace is None:
@@ -595,10 +554,7 @@ async def get_graph_node_messages(
         try:
             loaded = json.loads(edits_raw.decode("utf-8"))
         except json.JSONDecodeError as exc:
-            # A corrupt edits file must not look like an absent one, because
-            # the audit hides nothing. The same holds for a file that parses
-            # to something that is not the edits' list (the writer writes
-            # only a list), so it answers the same 500.
+            # A corrupt edits file (or one that is not a list) must not look absent, as the audit hides nothing: 500.
             raise PrimerError(
                 f"Node thread edits for graph run {run_id!r} are corrupt", cause=exc,
             ) from exc
@@ -616,10 +572,7 @@ async def get_graph_node_messages(
     }
 
 
-# _FanoutInstance.synthesized_id's broadcast/map format (primer/graph/
-# _node_refs.py): "{target}[{i}]" -- e.g. "worker[2]". tee's synthesized
-# id has no bracket (it's a distinct node id already, no base-id
-# ambiguity), so it never matches this and is treated as its own base.
+# A broadcast/map instance id is "{target}[{i}]"; a tee id has no bracket and is its own base.
 _FANOUT_INSTANCE_RE = re.compile(r"^(?P<base>.+)\[(?P<idx>\d+)\]$")
 
 
@@ -653,8 +606,9 @@ class _NodeStateOut(BaseModel):
     @field_validator("error")
     @classmethod
     def _error_carries_no_credentials(cls, value: str | None) -> str | None:
-        """A run recorded before node failures were masked at the source keeps its raw text in the workspace (``state.json``); masked on the way out
-        (01a11fbc-ec5a)."""
+        """A run recorded before node failures were masked keeps raw text in ``state.json``, so it is masked on the way
+        out.
+        """
         return redact_credentials(value) if isinstance(value, str) else value
 
 
@@ -743,26 +697,19 @@ async def _load_run_node_states(
     storage_provider,
     person: Person,
 ) -> dict[str, dict]:
-    """Return ``{node_id: {status, last_run_iteration, last_run_at, error}}``
-    for ``run_id``, dispatching WorkspaceSession vs GraphThread exactly
-    like :func:`_serve_graph_turn_log`. Raises NotFoundError when neither
-    backend knows ``run_id``.
+    """``{node_id: {status, last_run_iteration, last_run_at, error}}`` of a workspace or graph run; NotFoundError when
+    neither.
 
-    ``{}`` (every node renders ``pending``) is returned ONLY when the run
-    genuinely has no state yet: the state file does not exist. A missing
-    workspace, a failed read, and corrupt JSON are different facts that
-    must not look like "has not started" -- an operator watching a
-    crashed run would otherwise see a board of pending nodes and wait
-    indefinitely -- so each raises instead."""
+    ``{}`` only when the state file does not exist: a missing workspace, a failed read or corrupt JSON raise, so a
+    crashed run never looks pending.
+    """
     import json
 
     # 1. WorkspaceSession (workspace-backed graph): read state.json.
     sess: WorkspaceSession | None = await sessions.get(run_id)
     # Only a run of THIS graph: the route's READ check is on graph_id, so a run of another graph must answer like a missing one.
     if sess is not None and isinstance(sess.binding, GraphSessionBinding) and sess.binding.graph_id == graph_id:
-        # Access (P2 Task 3): the run id is a session id here, and the node
-        # states are that session's workspace state: read on the workspace it
-        # lives in; a stranger answers the missing run's text (final access review F12).
+        # The run id is a session id: read on the workspace it lives in; a stranger gets the missing run's text.
         await _require_run_session(storage_provider, person, run_id)
         workspace = await workspace_registry.get_workspace(sess.workspace_id)
         if workspace is None:
@@ -842,9 +789,7 @@ async def _serve_graph_turn_log(
     sess: WorkspaceSession | None = await sessions.get(run_id)
     # Only a run of THIS graph: the route's READ check is on graph_id, so a run of another graph must answer like a missing one.
     if sess is not None and isinstance(sess.binding, GraphSessionBinding) and sess.binding.graph_id == graph_id:
-        # Access (P2 Task 3): the run id is a session id here, and the log
-        # is that session's workspace state: read on the workspace it lives in;
-        # a stranger answers the missing run's text (final access review F12).
+        # The run id is a session id: read on the workspace it lives in; a stranger gets the missing run's text.
         await _require_run_session(storage_provider, person, run_id)
         # Lazy import to defer the sessions-router dependency.
         from primer.api.routers.sessions import _read_workspace_turn_log
@@ -959,13 +904,7 @@ async def _query_storage_turn_log(
 
 
 def _record_to_event_dict(rec) -> dict:
-    """Flatten a TurnLogRecord back into a TurnLogEvent-shaped dict.
-
-    The storage row's flat columns (seq, kind, ts/created_at, node_id,
-    iteration, superstep_id) plus the payload blob round-trip to the
-    same wire shape the JSONL writer emits, so the UI renderer doesn't
-    need to know which backend served the row.
-    """
+    """A TurnLogRecord row in the wire shape the JSONL writer emits, so the UI need not know the backend."""
     base = {
         "seq": rec.seq,
         "kind": rec.kind.value if hasattr(rec.kind, "value") else rec.kind,

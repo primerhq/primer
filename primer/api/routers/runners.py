@@ -1,7 +1,5 @@
-"""The routes a runner, and primer's other processes, use to reach a machine (spec 5.2 to 5.5).
-
-None of them takes a login cookie or an API token. Join takes its one-time token, the control connection proves the
-machine's key, and the rest take a signed ticket. None is in the API document, so none becomes an agent tool.
+"""Routes a runner and primer's other processes use to reach a machine: no login cookie or API token (join token,
+machine key or signed ticket), and none is in the API document, so none becomes an agent tool.
 """
 
 from __future__ import annotations

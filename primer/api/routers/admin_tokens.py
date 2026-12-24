@@ -1,10 +1,4 @@
-"""Admin API-key management (Spec: admin-api-key-management).
-
-Admins view + revoke ANY user's API tokens, reached by drilling down from
-the admin Users page. Mounted with ``require_admin``; cookie-only (bearer
-credentials cannot manage tokens). Summaries only — plaintext/hash never
-returned; plaintext exists once, at creation, for the owning user.
-"""
+"""Admins list and revoke ANY user's API tokens; cookie-only, and no plaintext or hash is ever returned."""
 
 from __future__ import annotations
 

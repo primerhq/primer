@@ -1,12 +1,6 @@
-"""Server-side audio proxy: transcription in, synthesis out.
+"""Server-side speech proxy, so browser code never sees provider auth or CORS.
 
-Browser code never sees provider auth or CORS -- it talks only to these
-routes, which resolve the active speech providers server-side and forward
-through the adapters.
-
-Two shapes, and the asymmetry matters: transcription is multipart in with
-JSON out; synthesis is JSON in with chunked audio out. Anything that
-tries to share one helper between them gets one of the two wrong.
+Transcription is multipart in, JSON out; synthesis is JSON in, chunked audio out.
 """
 
 from __future__ import annotations
@@ -123,9 +117,7 @@ _MEDIA_TYPES = {
 }
 
 
-#: Longest `input` the route forwards. The lowest documented per-request limit of a supported backend is OpenAI's 4096 characters; the other
-#: supported backends are self-hosted OpenAI-compatible servers (Kokoro-FastAPI and the like) that document no limit and split long text themselves.
-#: So the ceiling sits far above every documented limit (25x) and only bounds abuse: a body is otherwise capped by the 32 MiB request limit alone.
+#: Longest ``input`` forwarded, 25x the lowest documented backend limit (OpenAI's 4096): it only bounds abuse.
 SPEECH_INPUT_MAX_CHARS = 100_000
 
 
@@ -143,24 +135,17 @@ class _SpeechBody(BaseModel):
 
 
 class SpeechStreamBroken(Exception):
-    """The provider failed after the response had started. Raised out of the body generator so the server aborts the chunked response: the client
-    sees an incomplete body, not a clean (and silently truncated) end."""
+    """The provider failed after the response started: raised so the chunked response aborts instead of ending
+    cleanly.
+    """
 
 
 async def _pump_audio(
     agen: AsyncIterator[bytes | SpeechError], first: bytes,
 ) -> AsyncIterator[bytes]:
-    """Yield provider chunks THROUGH as they arrive.
+    """Yield provider chunks THROUGH as they arrive; ``first`` was pulled already to choose the HTTP status.
 
-    ``first`` is the chunk already pulled to decide the HTTP status: the
-    endpoint has to know whether the provider failed before it can
-    commit to a 200, and once a StreamingResponse has started there is no
-    way to change its status.
-
-    Collecting the remaining chunks and yielding the join would
-    reintroduce the whole synthesis wait while still looking like
-    streaming. ``tests/api/test_audio_speech.py::
-    test_the_pump_yields_chunks_as_they_arrive`` fails if anyone does.
+    Collecting the rest would bring back the whole synthesis wait (a test pins this).
     """
     yield first
     async for item in agen:
@@ -238,9 +223,7 @@ async def synthesize_speech(
         response_format=body.response_format,
     ).__aiter__()
 
-    # Pull exactly ONE item so a pre-stream failure can still choose a
-    # status code. This is not buffering: the first chunk leaves as soon
-    # as the provider produces it.
+    # Pull exactly one item, so a failure before the stream can still choose a status code.
     first: bytes | SpeechError | None = None
     async for item in agen:
         first = item
@@ -277,14 +260,7 @@ def _api_key_of(config) -> str | None:
 
 
 async def _probe(coro_factory, row) -> list[str]:
-    """Run one enumeration probe against the speech provider ``row``, degrading to [] on any failure.
-
-    The pickers this feeds are advisory: a provider that is down should
-    leave the field empty and typeable, not fail the whole page. The failure
-    is logged with the row's configured credentials masked (ticket
-    01a11eda-2031): a key the HTTP library refuses as a header value is
-    echoed whole by its error.
-    """
+    """One advisory enumeration probe, ``[]`` on any failure; logged with the row's credentials masked."""
     url = str(row.config.url)
     try:
         return await coro_factory(url=url, api_key=_api_key_of(row.config))

@@ -1,30 +1,7 @@
-"""REST router for MCP exposure management — Spec §10.
+"""MCP exposure management (``/v1/mcp_exposure``): the singleton row and the catalogue with exposability verdicts.
 
-Endpoints (all under ``/v1/mcp_exposure``):
-
-* ``GET    /``           — return the singleton :class:`McpExposure`
-                           row. Creates the row lazily on first call so
-                           a fresh install always has something to read.
-* ``PUT    /``           — Body ``{enabled?, allowed_tools?}``. Mutates
-                           the singleton in place; ``None`` fields are
-                           left untouched. Allowed-tools are validated
-                           against the live catalogue before persisting.
-* ``GET    /available``  — enrich every catalogue tool with its
-                           exposability verdict and live allowlist
-                           membership; powers the Phase 8 UI table.
-
-``GET /`` mounts at the user tier (global settings, ACL-P4 Task 9);
-``PUT /`` and ``GET /available`` (exposure administration: it lists and
-contacts every toolset row) mount at the admin tier.
-
-Auth surface mirrors :mod:`primer.api.routers.api_tokens` — the cookie
-session is the only legal write path. Bearer tokens can READ both
-endpoints (so an operator-side dashboard authenticated with a token
-can still surface the current state) but mutating the exposure config
-requires a real operator session. The cookie gate is enforced by the
-``_require_cookie_session`` helper on the shared ``is_bearer_origin``
-check (review 4.3), so a bearer-initiated generated tool call is
-refused the same way a direct bearer call is.
+The row read is user tier; the PUT and ``/available`` (which contacts every toolset) are admin. Writes need a cookie
+session: a bearer token, direct or through a route tool, may read but not change the allowlist.
 """
 
 from __future__ import annotations
@@ -61,15 +38,7 @@ mcp_exposure_router = APIRouter(prefix="/mcp_exposure", tags=["mcp"])
 
 
 def _require_cookie_session(request: Request) -> None:
-    """Reject mutating callers that authenticated with a bearer token.
-
-    The cookie path leaves ``request.state.api_token`` as ``None``; bearer
-    auth sets it, and a generated route tool initiated by a bearer token
-    carries that origin instead (review 4.3) -- both are refused here via
-    the shared :func:`is_bearer_origin` check. MCP exposure config is an
-    operator-only surface: bearer credentials must not be able to widen or
-    narrow the allowlist, even when they otherwise carry the ``mcp`` scope.
-    """
+    """403 a bearer credential (direct or through a tool): it must not widen or narrow the allowlist."""
     if is_bearer_origin(request):
         raise HTTPException(
             status_code=403,
@@ -183,15 +152,11 @@ async def available_tools_endpoint(
     return {"items": items}
 
 
-# ACL-P4 Task 9: the exposure singleton is global settings - its read (the
-# row) mounts at the user tier; the PUT stays admin (it carries its own
-# route-level require_admin too).
+# Global settings: the row read mounts at the user tier, the PUT stays admin.
 mcp_exposure_read_router, mcp_exposure_write_router = read_write_routers(
     mcp_exposure_router,
 )
-# The /available catalogue is exposure administration, not a global setting:
-# it lists and contacts every toolset row, private ones included, so it goes
-# back to the admin tier with the PUT (security review of P4, finding 4).
+# /available lists and contacts every toolset, private ones included, so it is admin tier like the PUT.
 mcp_exposure_write_router.routes.extend(r for r in mcp_exposure_read_router.routes if r.path.endswith("/available"))
 mcp_exposure_read_router.routes[:] = [r for r in mcp_exposure_read_router.routes if not r.path.endswith("/available")]
 

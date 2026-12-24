@@ -1,17 +1,6 @@
-"""Worker observability + lifecycle endpoints.
+"""Worker list, drain and dead-row removal over ``Scheduler``; ``WorkerPool`` owns the lifecycle itself.
 
-Operators read ``GET /v1/workers`` to see which scheduler-registered
-workers are alive (and their last heartbeat). ``POST /v1/workers/{id}/drain``
-marks one as draining so other workers take over its sessions at the
-next turn boundary. Once a worker has been reaped to ``dead`` (it stopped
-heart-beating) its row lingers in the registry forever, so
-``DELETE /v1/workers/{id}`` removes a single dead worker and
-``POST /v1/workers/purge_dead`` clears every dead worker in one call.
-
-The actual lifecycle (registration, heartbeats, turn execution) is
-owned by ``WorkerPool``; this router just exposes the read/drain/remove
-surface backed by ``Scheduler.list_workers`` / ``drain_worker`` /
-``deregister_worker``.
+A reaped (``dead``) worker's row stays until ``DELETE /v1/workers/{id}`` or ``purge_dead`` removes it.
 """
 
 from __future__ import annotations
@@ -90,11 +79,8 @@ async def worker_lane_stats() -> dict:
     status_code=204,
     summary="Mark a worker as draining (other workers take over its sessions)",
     responses=common_responses(401, 500),
-    # Mutating endpoint: ADMIN only (A-01: it used to be ``require_auth``, which let
-    # any logged-in role, a restricted user included, drain a worker), even though
-    # the router as a whole is mounted public so liveness/readiness probes can read
-    # GET /workers pre-login. ``require_admin`` accepts the synthetic admin user the
-    # middleware injects under auth-disabled, so dogfood is unaffected.
+    # ADMIN only: the router is mounted public so probes can ``GET /workers`` before login (``require_admin`` accepts
+    # the auth-disabled admin).
     dependencies=[Depends(require_admin)],
 )
 @route_tool(scoped_id="workers__drain_worker")

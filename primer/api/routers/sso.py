@@ -1,73 +1,11 @@
-"""OIDC SSO login + callback routes — the core Layer 2 auth flow.
+"""OIDC SSO login, callback and account linking (``/v1/auth/sso``); only ``sso_router`` is public.
 
-Public router (no auth dependency — these endpoints ARE the login
-surface), mounted alongside :data:`primer.api.routers.auth.auth_router`.
+Security boundary: an account resolves strictly by ``(provider_id, sub)`` from the verified id_token, and a disabled user is
+rejected. Email is NEVER used to match or link, and is stored only when ``email_verified`` is exactly ``True``. New
+accounts need ``sso_jit_enabled``.
 
-Endpoints (all under ``/v1/auth/sso``):
-
-* ``GET /providers``               — enabled :class:`OidcProvider` rows
-  as ``[{id, name}]``. Used by the login page to render SSO buttons.
-* ``GET /{provider_id}/login``     — starts the Authorization Code +
-  PKCE flow: discovers the provider, mints a fresh PKCE pair / state /
-  nonce, stashes them (plus the resolved ``return_to``) in a signed,
-  short-lived, HttpOnly cookie, and 302s the browser to the provider's
-  ``authorization_endpoint``. A refusal (provider unreachable, unknown
-  provider) answers JSON, except to a browser navigation (``Accept:
-  text/html``), which gets a 303 to ``/console/?sso_error=<code>`` so the
-  login screen can explain it; the same holds for ``/callback`` below.
-* ``GET /{provider_id}/callback`` — completes the flow: verifies the
-  signed state cookie, checks the returned ``state`` query param against
-  the value bound inside that cookie, exchanges the code, validates the
-  id_token, and resolves a local account.
-
-Authenticated router (``sso_authed_router``, ``require_user`` applied at
-``include_router`` time in ``_app_routes.py``) — account linking + the
-caller's linked-identity list:
-
-* ``POST /{provider_id}/link``     - same Authorization Code + PKCE
-  flow as ``/{provider_id}/login``, but requires an active session and
-  stamps the signed state with ``mode="link"`` plus the CURRENT user's
-  id (never a URL/query param). Reuses the exact same
-  ``redirect_uri`` (and hence the same ``/callback`` route) as
-  ``/login`` — the fresh-login vs. account-linking branch lives
-  entirely in the signed state, so the provider only needs ONE
-  registered redirect URI.
-* ``/callback`` (shared) — when the verified state's ``mode`` is
-  ``"link"``, the id_token is validated with the same rigor as a
-  regular login, then the resulting ``UserIdentity`` is attached to the
-  user id carried in the state — never a new user, never a session
-  swap. ``(provider_id, sub)`` already linked to a DIFFERENT user is a
-  409 (never reassigned); already linked to the SAME user is a no-op
-  success (idempotent — no 500 on the unique index).
-* ``GET /identities``              — the caller's own linked identities.
-* ``DELETE /identities/{id}``      — unlink one of the caller's own
-  identities; another user's identity id is a masked 404 (never reveals
-  existence).
-
-Security boundary — account resolution
----------------------------------------
-The callback resolves a local :class:`~primer.model.user.User` from the
-verified id_token claims **strictly** by the ``(provider_id, sub)`` pair
-recorded in a :class:`~primer.model.oidc.UserIdentity` row:
-
-* An existing ``UserIdentity`` for ``(provider_id, sub)`` maps to its
-  ``User`` — a ``disabled`` user is rejected outright.
-* Absent that, JIT-provisioning (a brand-new local account) only
-  happens when ``system_state.sso_jit_enabled`` is set; otherwise the
-  login is rejected.
-* **Email is never used to match or link accounts.** It is stored on
-  the ``User``/``UserIdentity`` rows purely for display, and only when
-  the id_token's ``email_verified`` claim is exactly ``True`` — an
-  unverified email from the provider must never be trusted as a
-  linking key or even trusted for display.
-
-JIT-creating a ``User`` + its ``UserIdentity`` is two writes; a
-concurrent second callback for the same brand-new ``(provider_id,
-sub)`` could race between them. The ``UserIdentity`` write is protected
-by a DB-level unique constraint on ``(provider_id, subject)`` (see
-``tests/storage/test_useridentity_unique.py``), so on that race the
-loser catches :class:`ConflictError`, discards the orphaned ``User`` it
-just created, and re-resolves to the winner's row instead of erroring.
+Linking reuses ``/callback``: the signed state carries ``mode="link"`` and the current user's id (never a URL
+parameter), so it never creates a user or swaps the session. Another user's identity is a 409.
 """
 
 from __future__ import annotations
@@ -110,17 +48,11 @@ logger = logging.getLogger(__name__)
 
 sso_router = APIRouter(prefix="/auth/sso", tags=["auth", "sso"])
 
-# Authenticated account-linking + linked-identity list/unlink surface.
-# Mounted with ``dependencies=[Depends(require_user)]`` at include-router
-# time (see ``_app_routes.py``) -- kept as a SEPARATE router from
-# ``sso_router`` (rather than per-route ``dependencies=``) so the public
-# login surface can never accidentally pick up an auth requirement, and
-# vice versa.
+# Authenticated routes get their own router (``require_user`` at include time), so the public login routes never pick up
+# auth nor these lose it.
 sso_authed_router = APIRouter(prefix="/auth/sso", tags=["auth", "sso"])
 
-# Cookie carrying the signed {provider_id, state, nonce, code_verifier,
-# return_to} payload between /login and /callback. Short-lived: an
-# abandoned login attempt's cookie is worthless after this window.
+# The signed cookie between /login and /callback, short-lived so an abandoned attempt is worthless.
 _STATE_COOKIE_NAME = "primer_sso_state"
 _STATE_MAX_AGE_SECONDS = 600
 
@@ -160,11 +92,8 @@ class SsoIdentityOut(BaseModel):
 
 
 def _safe_return_to(value: str | None) -> str:
-    """Validate *value* is a same-origin, in-app path; else the console.
-
-    Guards against open-redirect: rejects absolute URLs (a scheme or
-    netloc), protocol-relative URLs (``//evil.com``), and the
-    backslash variant some browsers normalise to ``//`` (``/\\evil.com``).
+    """``value`` if it is a same-origin in-app path, else the console: absolute, ``//host`` and ``/\\host`` forms are an
+    open redirect.
     """
     if not value or not value.startswith("/"):
         return _DEFAULT_RETURN_TO
@@ -190,14 +119,10 @@ def _prefers_html(request: Request) -> bool:
 
 
 def _login_failure_for_browser(request: Request, exc: HTTPException) -> RedirectResponse | None:
-    """The ``303`` back to the login screen for a refusal in a browser LOGIN; ``None`` leaves the JSON answer alone.
+    """303 a browser login refusal to ``/console/?sso_error=<code>``; ``None`` keeps the JSON answer (other clients, and
+    link mode).
 
-    ``/login`` and ``/callback`` are top-level navigations (the login button sets ``window.location`` and the IdP sends the
-    browser back), so a refusal there used to land on a bare RFC7807 page with no way back but the browser button. A request
-    that asks for HTML gets ``/console/?sso_error=<code>`` instead and the login screen explains it. Only the code goes in
-    the URL, never the message (it can carry an exception text). Any other client keeps the JSON status. A refusal in link
-    mode (an authenticated user attaching an identity, flagged by the callback once it has read the signed state) is not a
-    login: the login screen is the wrong place for that user, so it keeps its JSON too.
+    Only the code goes in the URL: the message can carry exception text.
     """
     if not _prefers_html(request) or getattr(request.state, "sso_link_mode", False):
         return None
@@ -231,13 +156,10 @@ async def _find_user_by_username(user_storage, username: str) -> User | None:
 async def _derive_unique_username(
     user_storage, *, provider_id: str, subject: str, email: str | None,
 ) -> str:
-    """Pick a username that doesn't collide, preferring the email's local part.
+    """A free username, preferring the email's local part.
 
-    Application-level uniqueness check (mirrors auth.py's register /
-    admin_users.py's create — ``User.username`` has no DB-level unique
-    constraint). Not airtight against a concurrent race on its own; the
-    (provider_id, sub) race is what actually matters and IS DB-enforced
-    on ``UserIdentity`` (see :func:`_resolve_or_provision_user`).
+    The check is application-level (no DB unique constraint on ``username``); the race that matters, ``(provider_id,
+    sub)``, is DB-enforced.
     """
     if email and "@" in email:
         base = email.split("@", 1)[0]
@@ -306,10 +228,7 @@ async def _resolve_or_provision_user(
     if not state.sso_jit_enabled:
         raise _reject(403, "sso_jit_disabled", "no linked account and JIT provisioning is off")
 
-    # Defense-in-depth clamp: sso_default_access is unconstrained str | None
-    # from system_state (validated at the admin-settings write path, but
-    # never trusted here) — a misconfigured "admin" must never let the JIT
-    # path auto-provision an admin account.
+    # Clamp even though the write path validates it: JIT must never provision an admin.
     role = state.sso_default_access if state.sso_default_access in ("restricted", "user") else "restricted"
     now = datetime.now(timezone.utc)
     for attempt in range(_USERNAME_ATTEMPTS):
@@ -374,21 +293,10 @@ async def _link_identity(
     subject: str,
     email: str | None,
 ) -> UserIdentity:
-    """Attach ``(provider_id, subject)`` to *target_user_id*. Never provisions.
+    """Attach ``(provider_id, subject)`` to ``target_user_id``, never provisioning: already theirs is a no-op, another
+    user's is a 409.
 
-    * Already linked to *target_user_id* -- idempotent no-op, returns the
-      existing row (re-linking the same account must not 500 on the
-      unique index).
-    * Already linked to a DIFFERENT user -- raises 409. Identities are
-      never stolen/reassigned by a link attempt.
-    * Not linked anywhere -- creates the row.
-
-    Mirrors the race-safety shape of :func:`_resolve_or_provision_user`:
-    the existence check is check-then-act, so a concurrent link/login
-    for the same ``(provider_id, subject)`` can still race between the
-    check and the ``create`` -- the DB-level unique constraint on
-    ``(provider_id, subject)`` is the actual backstop, and we catch
-    :class:`ConflictError` and re-resolve rather than letting it 500.
+    A race is settled by the DB unique constraint: catch ``ConflictError`` and re-resolve.
     """
     existing = await _find_live_identity(identity_storage, user_storage, provider_id, subject)
     if existing is not None:
@@ -452,14 +360,10 @@ async def _begin_oidc_flow(
     storage,
     extra_state: dict | None = None,
 ) -> RedirectResponse:
-    """Shared Authorization Code + PKCE kickoff for ``/login`` and ``/link``.
+    """Shared PKCE kickoff for ``/login`` and ``/link``.
 
-    Discovers the provider, mints a fresh PKCE pair / state / nonce, and
-    stashes them (plus ``extra_state``, when given) in the signed,
-    short-lived, HttpOnly state cookie before 302ing to the provider's
-    ``authorization_endpoint``. ``extra_state`` is how ``/link`` stamps
-    ``mode="link"`` + the current session's user id onto the state
-    without duplicating any of this crypto -- see the module docstring.
+    State, nonce and verifier (plus ``extra_state``, how ``/link`` stamps its mode and user) go into the signed HttpOnly
+    cookie.
     """
     provider = await storage.get(provider_id)
     if provider is None or not provider.enabled:
@@ -476,21 +380,13 @@ async def _begin_oidc_flow(
     nonce = oidc.gen_nonce()
     safe_return_to = _safe_return_to(return_to)
 
-    # Same physical redirect_uri for both /login and /link -- the
-    # fresh-login vs. account-linking branch lives entirely in the
-    # signed state (see sso_callback), so the provider only needs ONE
-    # registered redirect URI.
+    # One redirect URI for both flows: the branch lives in the signed state, so the provider registers one.
     redirect_uri = str(request.url_for("sso_callback", provider_id=provider.id))
 
     secret = request.app.state.session_secret
     state_payload = {
         "provider_id": provider.id,
-        # Bound into the signed cookie AND sent as the OAuth `state` query
-        # param below -- the callback compares the two. Defense-in-depth
-        # on top of the cookie's own signature/expiry + PKCE + id_token
-        # nonce: an attacker who can't forge the cookie gains nothing from
-        # this, but it's the standard OAuth CSRF control and catches any
-        # future weakening of the cookie's own guarantees.
+        # Also bound into the signed cookie; the callback compares the two (standard OAuth CSRF control).
         "state": state_value,
         "nonce": nonce,
         "code_verifier": code_verifier,
@@ -629,16 +525,11 @@ async def _complete_oidc_flow(
     state_payload = oidc.verify_state(cookie_value, secret, _STATE_MAX_AGE_SECONDS)
     if state_payload is None:
         raise _reject(400, "invalid_state", "missing, expired, or tampered state cookie")
-    # Read as soon as the signed state is trusted, before any later refusal (a cancelled link raises missing_code below):
-    # a refusal in link mode is not a login and must not be sent to the login screen (see _login_failure_for_browser).
+    # Set before any later refusal: a link-mode refusal must not go to the login screen.
     request.state.sso_link_mode = state_payload.get("mode") == "link"
 
-    # OAuth `state` query param, round-tripped by the IdP, bound against
-    # the value carried inside the (already signature/expiry-verified)
-    # state cookie -- constant-time so a byte-by-byte timing probe can't
-    # be used to guess it. This is IN ADDITION to the cookie's own
-    # signature, the PKCE verifier, and the id_token nonce check below --
-    # none of those checks are weakened or replaced by this one.
+    # The ``state`` must match the signed cookie's, compared in constant time; this adds to the signature, PKCE and
+    # nonce checks.
     expected_state = state_payload.get("state")
     if (
         not isinstance(expected_state, str)
@@ -665,10 +556,8 @@ async def _complete_oidc_flow(
     provider = await oidc_provider_storage.get(resolved_provider_id)
     if provider is None or not provider.enabled:
         raise _reject(404, "provider_not_found")
-    # Spec 2.4: the client_secret may be ${secret:NAME}; the token exchange
-    # is the process's one moment of knowing the value. Spec 5.3: the
-    # reference resolves as the provider's recorded referrer (their live
-    # user row), a disabled or deleted referrer failing closed above.
+    # ``client_secret`` may be ``${secret:NAME}``: resolved only here, for the token exchange, as the provider's
+    # recorded referrer (disabled or deleted fails closed).
     provider = await resolve_row(
         provider, getattr(request.app.state, "secret_provider", None),
         identity=await referrer_identity(
@@ -690,10 +579,8 @@ async def _complete_oidc_flow(
         id_token = token_response.get("id_token")
         if not id_token:
             raise oidc.OidcError("token endpoint response is missing id_token")
-        # Pass the token's (unverified) kid so fetch_jwks can detect a
-        # provider key rotation and force a bounded refresh instead of
-        # failing closed on a signing key we haven't cached yet -- see
-        # the module docstring in primer/auth/oidc.py.
+        # The unverified ``kid`` lets ``fetch_jwks`` spot a key rotation and refresh (bounded) instead of failing on an
+        # uncached key.
         jwks = await oidc.fetch_jwks(
             metadata.jwks_uri, kid=oidc.unverified_kid(id_token)
         )
@@ -710,16 +597,10 @@ async def _complete_oidc_flow(
     response.delete_cookie(key=_STATE_COOKIE_NAME, path="/")
 
     if mode == "link":
-        # Authenticated account linking (Task 7). The target user comes
-        # STRICTLY from the signed state stamped at /link time -- never
-        # from this (unauthenticated-at-the-HTTP-layer) callback request.
-        # Never mint a session here: the caller is already logged in, and
-        # linking must not re-auth them as anyone -- same or otherwise.
+        # Linking: the target user comes STRICTLY from the signed state, never from this unauthenticated request, and no
+        # session is minted.
         target_user_id = state_payload["user_id"]
-        # Re-check the target still exists and isn't disabled: the user
-        # could have been deleted/disabled in the (short) window between
-        # /link and the browser returning from the IdP. Same invariant
-        # the login path enforces (see the module docstring).
+        # The user could have been disabled or deleted since ``/link``.
         target_user = await user_storage.get(target_user_id)
         if target_user is None or target_user.disabled:
             raise _reject(403, "account_disabled")
@@ -778,9 +659,7 @@ async def list_my_sso_identities(
             break
         offset += _PAGE_SIZE
 
-    # The provider names in one ``id IN`` find per 200 ids, not one read per
-    # identity row: a deleted provider still answers, its raw id as the
-    # display name (the human-readable name is gone).
+    # One ``id IN`` read per 200 ids, not one per row; a deleted provider shows its raw id.
     provider_ids = list({row.provider_id for row in rows})
     names: dict[str, str] = {}
     for start in range(0, len(provider_ids), _PAGE_SIZE):

@@ -1,24 +1,5 @@
-"""Declarative reference-integrity blocks for DELETE operations.
-
-``ReferenceCheck`` declares that a parent entity must not be deleted while
-child records still reference it.  ``build_reference_block_hook`` composes a
-list of checks into a single pre-delete async hook suitable for use as
-``on_pre_delete`` in :func:`primer.api.routers._crud.make_crud_router`.
-
-Example::
-
-    from primer.api.routers._references import ReferenceCheck, build_reference_block_hook
-
-    channel_provider_router = make_crud_router(
-        ...,
-        on_pre_delete=build_reference_block_hook([
-            ReferenceCheck(
-                child_kind="channel",
-                child_storage=get_channel_storage,
-                child_field="provider_id",
-            ),
-        ]),
-    )
+"""Declarative reference-integrity blocks for DELETE: :func:`build_reference_block_hook` turns checks into an
+``on_pre_delete`` hook.
 """
 
 from __future__ import annotations
@@ -37,40 +18,23 @@ from primer.storage.references import Lookup, ReferenceSpec, first_referencing_r
 
 @dataclass(frozen=True)
 class ReferenceCheck:
-    """Declarative child-reference check for a pre-delete hook.
+    """A parent must not be deleted while a child row still references it.
 
     Parameters
     ----------
     child_kind:
-        Human-readable name for the child entity type (used in the 409 payload
-        ``child_kind`` field so the client can surface a meaningful error).
+        The child's name, used in the 409 message.
     child_storage:
-        A callable that accepts a ``Request`` and returns a storage object with
-        an async ``find(predicate, page)`` method — typically a FastAPI
-        dependency function (e.g. ``get_channel_storage``).
+        ``(request) -> storage`` with an async ``find``, typically a dependency.
     child_field:
-        The foreign-key field on the child model that references the parent
-        entity's ``id``.  Set by the router author (never by user input) so it
-        is trusted as a valid field name.
+        The child's foreign-key field; set by the router author, never by input.
     op:
-        The :class:`~primer.model.storage.Op` used to match ``child_field``
-        against the parent id. Defaults to ``Op.EQ`` (a plain scalar
-        foreign-key field). Pass ``Op.CONTAINS`` when ``child_field`` names
-        a JSON array field instead (e.g. an ordered ``members: list[str]``)
-        -- matches when the array contains the parent id, which is also
-        what makes a *self-referential* check (``child_storage`` returning
-        the SAME entity's own storage) meaningful: "is this row named
-        inside some other row's list field."
+        ``Op.EQ`` (default), or ``Op.CONTAINS`` for a list field, which also allows a self-referential check.
     error_code:
-        The string placed in the ``error`` key of the 409 response body.
-        Defaults to ``"in_use_by"``.
+        Leads the 409 message; default ``"in_use_by"``.
     lookup:
-        For a reference the field query cannot express (a session that counts
-        only while it is not ended; an agent named inside a graph's ``nodes``
-        list): an async ``(child storage, parent id) -> row | None``. When set
-        it replaces the ``child_field`` / ``op`` query, and ``child_field`` only
-        documents where the reference lives. See
-        :mod:`primer.storage.references`.
+        For a reference a field query cannot express: async ``(child storage, parent id) -> row | None``. Replaces
+        ``child_field``/``op``. See :mod:`primer.storage.references`.
     """
 
     child_kind: str
@@ -84,8 +48,7 @@ class ReferenceCheck:
     def from_spec(cls, spec: ReferenceSpec) -> "ReferenceCheck":
         """Build the check for a declaration shared with the system tools (:mod:`primer.storage.references`)."""
 
-        # Not named ``_storage``: the whole-document session writer scan (tests/_support/session_writer_scan.py) resolves a
-        # ``self._storage()`` call by the function's name, and a second ``_storage`` here made ``CorrelationStore``'s unresolvable.
+        # Not ``_storage``: tests/_support/session_writer_scan.py resolves a ``self._storage()`` call by name.
         def _child_storage_of(request: Request) -> Any:
             return request.app.state.storage_provider.get_storage(spec.child_model)
 
@@ -101,32 +64,10 @@ class ReferenceCheck:
 def build_reference_block_hook(
     checks: Sequence[ReferenceCheck],
 ) -> Callable[[Any, Request], Any]:
-    """Return an async pre-delete hook that enforces all *checks* in order.
+    """An async ``(entity, request)`` pre-delete hook enforcing *checks* in order.
 
-    The returned function has the pre-delete-entity hook signature
-    ``async (entity, request) -> None`` as expected by ``on_pre_delete`` in
-    :func:`make_crud_router`.
-
-    For each check the hook calls ``storage.find(predicate, page)`` where
-    *predicate* matches ``child_field == entity.id`` and *page* requests at
-    most one result.  If any check finds a matching child record the hook
-    raises :class:`~primer.model.except_.ConflictError`, which the RFC7807
-    error handler (:mod:`primer.api.errors`) turns into a 409 problem
-    response whose ``detail`` is the message below (``error_code`` is the
-    message's lead, not a separate JSON key)::
-
-        "in_use_by: 1 <child_kind>(s) reference '<parent id>' (first: '<child id>')"
-
-    or, when the caller cannot read that child, ``"in_use_by: 1 other entity references '<parent id>'"``.
-
-    The item count reflects only the items returned in the single-item page
-    (0 or 1); callers should treat it as "at least one child exists".
-
-    Parameters
-    ----------
-    checks:
-        Ordered sequence of :class:`ReferenceCheck` instances to evaluate.
-        Evaluation stops at the first check that finds a child.
+    The first referencing child raises :class:`~primer.model.except_.ConflictError` (409), naming it only if the caller
+    can read it.
     """
 
     async def _hook(entity: Any, request: Request) -> None:
@@ -142,11 +83,7 @@ def build_reference_block_hook(
                     storage, field=check.child_field, op=check.op, parent_id=entity_id,
                 )
             if child is not None:
-                # RFC7807 conflict envelope (consistent with every other
-                # error surface). The detail names the blocking child kind,
-                # count, and the first referencing id when the caller can read
-                # it, so the message is actionable without revealing a row they
-                # cannot see; the error_code is carried as the message lead.
+                # The message names the blocking child only when the caller can read it, so no unseen row is revealed.
                 raise ConflictError(await referenced_by_text(
                     getattr(request.app.state, "storage_provider", None), person_from_request(request), error_code=check.error_code,
                     child_kind=check.child_kind, parent_id=entity_id, child=child,

@@ -1,19 +1,7 @@
-"""Phase-3 knowledge entity routers: Collection + Document.
+"""Collection and Document routers.
 
-* Collection — CRUD + Find. ``GET /v1/collections/{id}/documents``
-  lists documents belonging to the collection (server-side filter on
-  ``collection_id``). ``POST /v1/collections/{id}/search`` runs
-  semantic search across the collection's indexed documents using the
-  collection's own embedder + the SSP-registry-resolved vector store.
-* Document - CRUD + Find. Live ``ingest`` (multipart upload
-  chunking) is deferred to a follow-up sub-project; the system
-  toolset's ``put_document`` provides an in-process upsert path.
-
-NOTE: ``POST /v1/collections/search`` (no id, in
-:mod:`primer.api.routers.internal_collections`) is a different
-operation — it searches the *collection metadata* internal index for
-the "find collection by description" use case. The per-collection
-``/{id}/search`` route here searches the *document contents*.
+``/{id}/search`` searches document contents; ``POST /v1/collections/search`` (internal_collections) searches collection
+metadata.
 """
 
 from __future__ import annotations
@@ -117,9 +105,7 @@ from primer.search.run import run_collection_search
 logger = logging.getLogger(__name__)
 
 
-# Register Document in the CDC kinds registry so the kind stays resolvable
-# via known_cdc_kinds(). Document has no internal-collections vector index,
-# so no CDC event hooks are wired here.
+# Registered so the kind resolves via known_cdc_kinds(); Document has no internal index, so no CDC hooks.
 register_cdc_kind("document", Document)
 
 
@@ -200,11 +186,7 @@ def _build_git_syncer(request: Request) -> GitCollectionSyncer:
 
 
 async def _collection_on_create(entity_id: str, request: Request) -> Collection | None:
-    """A create with a git source runs the first sync inline (ruling 1): the collection is created
-    either way (201); a failing first sync leaves the row with ``status=error`` and the message (the
-    sync engine records it) and never a 5xx. Returns the refreshed row so the response carries the
-    post-sync state; None for a collection without a source (the created row stands).
-    """
+    """Run a git source's first sync inline; the create stays 201 even when it fails (``status=error``), never a 5xx."""
     colls = request.app.state.storage_provider.get_storage(Collection)
     coll = await colls.get(entity_id)
     if coll is None or coll.source is None:
@@ -222,9 +204,9 @@ async def _collection_on_create(entity_id: str, request: Request) -> Collection 
 
 
 async def _collection_on_pre_create(entity: Collection, request: Request) -> None:
-    """Validate the collection id (422 ``collection_id_invalid`` / ``collection_id_reserved`` at ``body.id``), refuse a create that sets
-    the ``system`` flag (403) or gives a non-system collection the wiki layout (422 ``wiki_layout_reserved`` at ``body.source.layout``), and one whose
-    ``search`` names a provider the saver may not use (409, the not-registered answer of the enable route)."""
+    """Validate the id; refuse the ``system`` flag, a wiki layout on a non-system collection and an unusable search
+    provider.
+    """
     try:
         check_collection_id(entity)
         check_collection_system_flag(entity)
@@ -239,17 +221,15 @@ async def _collection_on_pre_create(entity: Collection, request: Request) -> Non
         if exc.kind == "conflict":
             raise ConflictError(exc.message) from exc
         raise _system_flag_refusal(exc) from exc
-    # After the client-set refusal above: the platform arms the schedule pointer from the source
-    # (ruling 3) so the created row is ready for the COLLECTION_SYNC lease, and drops any
-    # client-set source state (fix round 1, M1): the state is platform-managed.
+    # Arm the schedule pointer so the row is ready for the COLLECTION_SYNC lease; source state is platform-managed.
     arm_collection_next_fire(entity)
     strip_source_state(entity)
 
 
 async def _collection_on_pre_update(entity: Collection, existing: Collection, request: Request) -> None:
-    """Refuse an update that changes the ``system`` flag (403) or gives a non-system collection the wiki layout (422 ``wiki_layout_reserved``
-    at ``body.source.layout``), or the delete guard below is one PUT away from being bypassed, or that changes ``search`` (403; the owner's
-    search routes do that)."""
+    """Refuse a change to the ``system`` flag or a wiki layout (either would bypass the delete guard) or to
+    ``search``.
+    """
     try:
         check_collection_system_flag(entity, existing)
         check_wiki_layout_reserved(entity)
@@ -260,20 +240,15 @@ async def _collection_on_pre_update(entity: Collection, existing: Collection, re
                 [{"type": exc.code, "loc": ("body", exc.field), "msg": exc.message}]
             ) from exc
         raise _system_flag_refusal(exc) from exc
-    # The platform re-arms the schedule pointer when the update sets or changes
-    # source.refresh_minutes (ruling 3), and nulls it when the schedule or the
-    # source goes away; an unchanged schedule keeps the armed pointer. The stored
-    # source state is kept the same way (fix round 1, M1): a client-set copy is not written.
+    # Re-arm the schedule pointer when the refresh interval changes, null it when it goes; a client's state is dropped.
     arm_collection_next_fire(entity, existing)
     strip_source_state(entity, existing)
 
 async def _collection_on_pre_delete(existing: Collection, request: Request) -> None:
-    """Delete what the collection owns BEFORE its row goes (ticket 01a1131f "F"); refuse a system collection (403).
+    """Delete what the collection owns BEFORE its row goes; refuse a system collection (403).
 
-    Runs after the managed-by guard, so a refused delete has emptied nothing. The documents, their content rows and the vector namespace
-    are removed first and the row last, so a failure part-way leaves a collection that deleting again finishes. An unreachable vector
-    store refuses the delete (502); see :func:`primer.knowledge.lifecycle.purge_collection`. The registry is read off ``app.state`` and
-    is only needed for a collection with search configured.
+    Runs after the managed-by guard. Content and vectors go first and the row last, so a part failure can be retried. An
+    unreachable vector store refuses the delete (502).
     """
     if existing.system:
         # Read-only through every path, as the document routes already say (``_require_collection``): it is regenerated from platform
@@ -325,11 +300,9 @@ collection_router = make_crud_router(
     on_pre_create=_collection_on_pre_create,
     on_pre_update=_collection_on_pre_update,
     on_pre_delete=_collection_on_pre_delete,
-    # A git-backed create runs the first sync inline (ruling 1) and returns the refreshed row so the
-    # 201 body carries the sync state (idle + last_commit, or error + the message).
+    # A git create syncs inline and returns the refreshed row.
     on_create=_collection_on_create,
-    # What the hooks can answer beyond the standard set: 403 (the system flag; a system collection's delete), 409 (a search provider the
-    # saver may not use; a writer that keeps adding documents), 502 (a vector store that cannot be reached).
+    # Beyond the standard codes: 403 (system), 409 (search provider, concurrent writer), 502 (vector store unreachable).
     extra_create_responses=common_responses(403, 409),
     extra_update_responses=common_responses(403),
     extra_delete_responses=common_responses(403, 409, 502),
@@ -358,16 +331,11 @@ async def _require_collection(
     request: Request, collections, collection_id: str, level: AccessLevel,
     *, git_read_only_guard: bool = True,
 ) -> Collection:
-    """Load the collection and enforce ``level`` on it (plan P3 Decision 6); return the row.
+    """Load the collection and enforce ``level`` (documents inherit it): ``read`` searches, ``full`` writes, ``owner``
+    deletes.
 
-    Its documents inherit its access: ``read`` reads and searches them, ``full`` writes them, ``owner`` deletes the
-    collection, shares it and turns search on or off. A missing row, or one the caller holds no level on, answers the
-    same 404 (spec 9); too low a level answers 403 ``access_denied``. Any write to a ``system`` collection is refused
-    (403), whoever asks.
-
-    ``git_read_only_guard`` (default True) applies the spec 3.2 read-only refusal on the ``full`` document doors. The
-    sync door passes False: sync is the sync engine applying the remote tree, not a user document write, and it is the
-    only way a read-only git collection's documents change.
+    No access is the missing row's 404, too low a level 403 ``access_denied``; any write to a ``system`` collection is
+    403. ``git_read_only_guard`` refuses document writes on a read-only git collection; only the sync door passes False.
     """
     what = f"Collection {collection_id!r}"
     coll = await collections.get(collection_id)
@@ -384,9 +352,7 @@ async def _require_collection(
             ),
         )
     if git_read_only_guard and level is AccessLevel.FULL and is_git_read_only(coll):
-        # The git read-only refusal (spec 3.2), on the document doors only: every FULL door of this router is a document
-        # write (the search toggles are OWNER, and collection management -- incl. editing the source settings, spec 3.1 --
-        # never runs through here), so guarding FULL leaves reads and search management open.
+        # The read-only git refusal: every FULL door here is a document write, so reads and search management stay open.
         raise HTTPException(
             status_code=403,
             detail={"error": GIT_COLLECTION_READ_ONLY, "message": git_read_only_message()},
@@ -869,9 +835,8 @@ async def import_collection_zip(
         if size == 0:
             raise BadRequestError("uploaded archive is empty")
         spool.seek(0)
-        # The tree service here has no indexer: a per-file embedder call inside the request
-        # outlives any proxy timeout on a large archive, and the batch pass below is the import's
-        # indexing (the per-file hook is the single-write path's way of reaching the same store).
+        # No indexer: a per-file embedder call in the request would outlive proxy timeouts; the batch pass below
+        # indexes.
         report = await import_zip(
             DocumentTreeService(sp), collection_id=collection_id, data=spool,
             parent=parent, conflict=conflict,
@@ -965,7 +930,7 @@ async def push_collection_git(
     collection is refused 403 (the git read-only answer); a non-fast-forward push is a 409 conflict that
     asks for a sync first; both are RFC 7807 problems.
     """
-    # The FULL door applies the spec 3.2 read-only refusal (a read-only git collection is forbidden).
+    # The FULL door applies the read-only refusal.
     coll = await _require_collection(request, collections, collection_id, AccessLevel.FULL)
     report = await _build_git_syncer(request).push(collection_id, message=body.message if body else None)
     return report.to_dict()
@@ -1006,7 +971,7 @@ async def search_collection(
             "enable it with PUT /v1/collections/{id}/search. grep and the "
             "document tree remain available."
         )
-    # The person searching must be able to use the providers the collection's search names (access-control P4 Task 6).
+    # The searcher must be able to use the providers the collection's search names.
     from primer.knowledge.search_use import unusable_search_provider
 
     searcher = person_from_request(request)
@@ -1031,12 +996,8 @@ async def search_collection(
     vector = list(response.embeddings[0].vector)
 
     store = await ssr.get_store(coll.search.vector_store_provider_id)
-    # The vector store registers the collection when its first chunk is
-    # indexed. Until then an existing collection has no search hits.
-    #
-    # run_collection_search honours the collection's cross-encoder when
-    # configured and runs a plain vector search otherwise, reusing the
-    # query vector we already embedded so that path does not double-embed.
+    # The vector store registers a collection on its first chunk, so until then there are no hits.
+    # The query vector is reused when there is no cross-encoder, so it is not embedded twice.
     try:
         hits = await run_collection_search(
             collection=coll,
@@ -1169,14 +1130,7 @@ def build_document_path_rewriter(request: Request):
 async def _reject_system_collection(
     collection_id: str, request: Request, *, verb: str,
 ) -> None:
-    """Raise BadRequestError if ``collection_id`` names a system collection.
-
-    System (internal) collections are owned and maintained entirely by
-    their internal subsystem (agents / graphs / tools / collections
-    catalogs). Operators must not hand-ingest documents into them; their
-    content is reconciled from the source entities via CDC. This guard
-    backs the UI which also hides the create button for system rows.
-    """
+    """BadRequestError for a system collection: its subsystem maintains its content."""
     storage_provider = request.app.state.storage_provider
     collection_storage = storage_provider.get_storage(Collection)
     coll = await collection_storage.get(collection_id)
@@ -1192,18 +1146,10 @@ async def _reject_system_collection(
 
 
 def build_document_indexer(request: Request):
-    """Return the best-effort indexer the path-addressed routes wire into
-    :class:`DocumentService`.
+    """The best-effort indexer the path-addressed routes wire into :class:`DocumentService`, run AFTER its atomic write.
 
-    The returned async callable ``(document=..., content=...)`` is invoked by
-    the service AFTER its atomic entity + content write commits, so the body
-    is durable in the content store before any embedding work begins. It
-    mirrors the CRUD ``_index_document_hook`` best-effort contract: a missing
-    collection is a no-op, a dimension mismatch surfaces as 422, and any
-    other embedder/store failure is logged and swallowed so the write still
-    succeeds. There is no double-index risk: the path-addressed routes do not
-    go through ``make_crud_router``, so the Document CDC hook never fires for
-    these writes.
+    A missing collection is a no-op, a dimension mismatch a 422, other failures are logged; no CDC hook fires for these
+    writes.
     """
     from primer.knowledge.indexing import make_document_indexer
 
@@ -1217,10 +1163,8 @@ def build_document_indexer(request: Request):
 async def _require_document_collection(
     request: Request, collection_id: str, level: AccessLevel, *, what: str,
 ) -> None:
-    """A document inherits its collection's access (plan P3 Decision 6): enforce ``level`` on ``collection_id``.
-
-    No level, or a collection that is gone, answers ``what``'s missing-row 404; too low a level 403 ``access_denied``.
-    Admins pass without a lookup (a dangling ``collection_id`` stays theirs to clean up).
+    """Enforce ``level`` on a document's collection: no level or gone is ``what``'s 404, too low a 403; admins skip the
+    lookup.
     """
     person = person_from_request(request)
     if person.is_admin and level is AccessLevel.READ:
@@ -1259,7 +1203,9 @@ async def _document_pre_create(entity: Document, request: Request) -> None:
 async def _document_pre_update(
     entity: Document, existing: Document, request: Request
 ) -> None:
-    """on_pre_update hook: the place in the tree and the collection are immutable through this door - the content row lives at the path, and only the tree move route writes it (the system document tool's update answers the same refusal); block edits that target a system collection."""
+    """on_pre_update: a document's path and collection are immutable here (only the tree move writes them); no system
+    edits.
+    """
     for field in ("path", "slug", "parent_id", "collection_id"):
         if getattr(entity, field) != getattr(existing, field):
             raise BadRequestError(
@@ -1271,18 +1217,10 @@ async def _document_pre_update(
 
 
 def build_document_indexer(request: Request):
-    """Return the best-effort indexer the path-addressed routes wire into
-    :class:`DocumentService`.
+    """The best-effort indexer the path-addressed routes wire into :class:`DocumentService`, run AFTER its atomic write.
 
-    The returned async callable ``(document=..., content=...)`` is invoked by
-    the service AFTER its atomic entity + content write commits, so the body
-    is durable in the content store before any embedding work begins. It
-    mirrors the CRUD ``_index_document_hook`` best-effort contract: a missing
-    collection is a no-op, a dimension mismatch surfaces as 422, and any
-    other embedder/store failure is logged and swallowed so the write still
-    succeeds. There is no double-index risk: the path-addressed routes do not
-    go through ``make_crud_router``, so the Document CDC hook never fires for
-    these writes.
+    A missing collection is a no-op, a dimension mismatch a 422, other failures are logged; no CDC hook fires for these
+    writes.
     """
     from primer.knowledge.indexing import index_document
 
@@ -1318,13 +1256,7 @@ def build_document_indexer(request: Request):
 
 
 async def _index_document_hook(document_id: str, request: Request) -> None:
-    """on_create / on_update hook: chunk, embed, and index the document.
-
-    Best-effort: an embedder/store failure is logged but does not fail
-    the CRUD write, so the Document row still persists when the embedding
-    backend is misconfigured or down. System collections are skipped by
-    the indexer itself.
-    """
+    """on_create / on_update: chunk, embed and index; a failure is logged, not fatal to the write."""
     from primer.knowledge.indexing import index_document
 
     storage_provider = request.app.state.storage_provider
@@ -1353,9 +1285,7 @@ async def _index_document_hook(document_id: str, request: Request) -> None:
             storage_provider=storage_provider,
         )
     except DimensionMismatchError:
-        # Dimension mismatches are operator-configuration errors that must
-        # surface to the caller as 422, not be swallowed. Re-raise so the
-        # FastAPI error handler can render the RFC 7807 problem response.
+        # A dimension mismatch is an operator config error: it must surface as a 422.
         raise
     except Exception:  # noqa: BLE001 - best-effort indexing
         logger.exception(
@@ -1396,7 +1326,10 @@ async def _unindex_document_hook(
 async def _document_pre_delete(
     stored: Document, request: Request
 ) -> None:
-    """on_pre_delete hook: block deleting documents of system collections, then drop the document's indexed chunks and its body row before the entity row is removed. The entity and content rows never diverge: a body row left behind keeps its path taken (409 on create, 404 on resolve) and still shows in listings and grep, so the body is dropped here and a failure aborts the delete rather than orphaning it (unlike the derived index, which is best-effort)."""
+    """on_pre_delete: refuse system collections, then drop the chunks and the body row before the entity row.
+
+    A body row left behind keeps its path taken, so a failure here aborts the delete (unlike the best-effort index).
+    """
     await _reject_system_collection(
         stored.collection_id, request, verb="deleted",
     )
