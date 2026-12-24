@@ -14,6 +14,7 @@ unreadable. A reorder of the rules fails the order assertions.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -263,6 +264,28 @@ def test_confine_refuses_a_folder_it_cannot_sandbox_safely(tmp_path, level, root
 
     with pytest.raises(confine.ExecUnavailable, match="cannot be sandboxed"):
         confine.confine("true", workspace_root=chosen, policy=make_policy(home, level=level), shell=True)
+
+
+def test_macos_profile_lets_a_lookup_see_the_folders_above_each_opened_tool(tmp_path) -> None:
+    """Seen, not listed: each folder above an opened tool folder, only those inside a closed home, literally."""
+    base = tmp_path.resolve()
+    home, root, outside = base / "home", base / "ws", base / "opt" / "tool" / "bin"
+    venv_bin, uv_root = home / "dev" / "app" / ".venv" / "bin", home / ".local" / "share" / "uv"
+    for folder in (venv_bin, uv_root, outside, root):
+        folder.mkdir(parents=True)
+    policy = make_policy(home, toolchains=(venv_bin, outside), roots=(uv_root,))
+
+    profile = confine.confine(["x"], workspace_root=root, policy=policy, shell=False)[2]
+
+    seen = re.findall(r'\(allow file-read-metadata \(literal "([^"]*)"\)\)', profile)
+    above_venv = [home, home / "dev", home / "dev" / "app", home / "dev" / "app" / ".venv"]
+    assert sorted(seen) == sorted(map(str, [*above_venv, home / ".local", home / ".local" / "share"]))
+    closed = profile.index(f'(deny file-read* (subpath "{home}"))')
+    for folder in seen:
+        assert profile.index(f'(allow file-read-metadata (literal "{folder}"))') > closed, folder
+        for read in ("file-read*", "file-read-data"):  # no listing, and nothing beside the tool is opened
+            assert f'(allow {read} (subpath "{folder}"))' not in profile, folder
+            assert f'(allow {read} (literal "{folder}"))' not in profile, folder
 
 
 @pytest.mark.parametrize("level", [ExecIsolation.SANDBOX_EXEC, ExecIsolation.BWRAP])

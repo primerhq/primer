@@ -18,6 +18,7 @@ import os
 import secrets
 import shutil
 import stat
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import BinaryIO
@@ -30,7 +31,10 @@ _NONBLOCK = getattr(os, "O_NONBLOCK", 0)
 _BINARY = getattr(os, "O_BINARY", 0)
 # A folder on the way is only passed through, so it is opened to be searched, not read. O_DIRECTORY must stay with it:
 # O_PATH and O_NOFOLLOW alone open a link itself instead of failing.
-_SEARCH = getattr(os, "O_PATH", getattr(os, "O_SEARCH", os.O_RDONLY))
+# macOS's O_SEARCH (sys/fcntl.h) is O_EXEC | O_DIRECTORY. Python names it only when it was built with a new enough SDK,
+# which python.org's was not. A kernel before macOS 13 ignores the O_EXEC bit and opens the folder to read it.
+_WITHOUT_O_SEARCH = 0x40000000 | _DIRECTORY if sys.platform == "darwin" else os.O_RDONLY
+_SEARCH = getattr(os, "O_PATH", getattr(os, "O_SEARCH", _WITHOUT_O_SEARCH))
 # shortcut: a platform without dir_fd (Windows, which has no command sandbox either) uses the joined path as it is.
 _DIR_FD = os.open in os.supports_dir_fd
 

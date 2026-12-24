@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import importlib.util
 import os
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -129,3 +131,24 @@ async def test_a_link_in_such_a_folder_is_still_refused(ws, tmp_path, mode) -> N
         rooted.write(ws.root.resolve(), "d/up/made", b"x")
 
     assert [p.name for p in (tmp_path / "outside").iterdir()] == ["f"]
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the flag is macOS's")
+def test_a_python_that_does_not_name_the_search_flag_still_passes_through(tmp_path, monkeypatch) -> None:
+    """python.org's macOS build is made with an older SDK and has no ``os.O_SEARCH``; the kernel knows it all the same."""
+    monkeypatch.delattr(os, "O_SEARCH", raising=False)
+    spec = importlib.util.spec_from_file_location("rooted_without_o_search", rooted.__file__)
+    bare = importlib.util.module_from_spec(spec)  # a copy of its own: the real module stays as it is
+    spec.loader.exec_module(bare)
+    root = (tmp_path / "ws").resolve()
+    (root / "d").mkdir(parents=True)
+    (root / "d" / "f").write_text("inside\n")
+    (root / "d").chmod(0o311)
+
+    try:
+        assert bare.read_bytes(root, "d/f") == b"inside\n"
+        bare.write(root, "d/made", b"x")
+    finally:
+        (root / "d").chmod(0o755)
+
+    assert (root / "d" / "made").read_bytes() == b"x"
