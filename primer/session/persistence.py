@@ -58,6 +58,7 @@ from primer.model.principal import PrincipalRef
 from primer.model.workspace_session import SessionMessageKind, SessionMessageRecord
 from primer.observability import metrics as _metrics
 from primer.session import write_clock
+from primer.session.mutation_lock import KeyedLock
 from primer.tap.delta import (
     KIND_REASONING,
     KIND_TEXT,
@@ -83,6 +84,11 @@ _FLUSH_AGE_S = 0.100
 #: Seqs a turn's writer leases from the row at a time, and how often it retries a lease the row moved under it.
 _SEQ_LEASE_BLOCK = 64
 _SEQ_LEASE_ATTEMPTS = 5
+
+#: One order per session among the writers that append while others may (the tool jobs, and the resume writers beside them): a
+#: writer takes one seq, has the record in the file, and only then lets go. Its own lock, not the session's lifecycle lock: a
+#: slow workspace write must not queue a Stop or a steer behind it.
+_APPEND_ORDER = KeyedLock()
 
 # How long a request may stay unanswered, from the moment it is SENT (the backend has taken the session's messages_lock; see
 # ``primer.session.write_clock``), before a flush stops waiting for its batch and abandons it. A write that takes this long means the
@@ -209,10 +215,14 @@ class WorkspaceMessageWriter:
             ``last_seq`` the turn has not advanced and repeat one of its seqs (ticket 01a16c3a N6). With one, the writer
             moves the row's ``last_seq`` ahead of the seqs it numbers, ``_SEQ_LEASE_BLOCK`` at a time, and gives the
             unused rest back in :meth:`settle`.
+        shared: For a session whose log other writers append to at the same time. Needs ``lease``. It takes one seq at a time
+            and has each record in the file before another shared writer of this process takes a seq, so the numbers in the
+            file only go up. Writers in another process are not covered by the lock.
     """
 
     def __init__(
         self, *, workspace_io: WorkspaceIO, session_id: str, start_seq: int = 0, lease: Any | None = None,
+        shared: bool = False,
     ) -> None:
         self._io = workspace_io
         self._session_id = session_id
@@ -220,6 +230,8 @@ class WorkspaceMessageWriter:
         # A turn's writer passes the session storage: it then holds a LEASE on the row's ``last_seq`` (see ``_next_seq``).
         self._lease = lease
         self._leased_to: int = start_seq
+        self._shared = shared
+        self._lease_block = 1 if shared else _SEQ_LEASE_BLOCK
 
         # Buffer state
         self._buffer: list[bytes] = []
@@ -263,12 +275,12 @@ class WorkspaceMessageWriter:
                 top = max(row.last_seq, self._seq)
                 try:
                     written = await self._lease.patch_if(
-                        self._session_id, {"last_seq": top + _SEQ_LEASE_BLOCK}, where={"last_seq": [row.last_seq]},
+                        self._session_id, {"last_seq": top + self._lease_block}, where={"last_seq": [row.last_seq]},
                     )
                 except NotFoundError:
                     break
                 if written is not None:
-                    self._seq, self._leased_to = top, top + _SEQ_LEASE_BLOCK
+                    self._seq, self._leased_to = top, top + self._lease_block
                     break
             else:
                 logger.warning("session %s: no seq lease could be taken; numbering from the writer's own counter", self._session_id)
@@ -307,13 +319,22 @@ class WorkspaceMessageWriter:
         return self._seq
 
     async def append(self, record: SessionMessageRecord) -> int:
-        """Append a record; flush per buffer policy.
+        """Append a record; flush per buffer policy (a ``shared`` writer flushes every record).
 
         The writer overwrites ``record.seq`` with its own monotonic counter.
 
         Returns:
             The assigned seq number (1-based, monotonically increasing).
         """
+        if not self._shared:
+            return await self._buffer_record(record)
+        async with _APPEND_ORDER.acquire(self._session_id):
+            seq = await self._buffer_record(record)
+            await self._do_flush()
+        return seq
+
+    async def _buffer_record(self, record: SessionMessageRecord) -> int:
+        """Number ``record`` and put it in the buffer; flush when the buffer policy says so."""
         self._raise_if_broken()
 
         # Assign writer-controlled seq

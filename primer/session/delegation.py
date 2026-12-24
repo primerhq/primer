@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import contextvars
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
 
@@ -53,6 +55,16 @@ def current_delegation_sink() -> Any | None:
     return _SINK.get()
 
 
+@contextmanager
+def delegation_sink(sink: Any) -> Iterator[None]:
+    """Publish a recorder for one block (the call of a tool job)."""
+    token = set_delegation_sink(sink)
+    try:
+        yield
+    finally:
+        reset_delegation_sink(token)
+
+
 def _abandoned() -> bool:
     """Is the tool call this code runs inside abandoned (see :mod:`primer.agent.call_scope`)?"""
     scope = current_call_scope()
@@ -70,8 +82,11 @@ class DelegationRecorder:
     """
 
     def __init__(
-        self, *, writer: Any, event_bus: Any, session_id: str, turn_no: int = 0,
+        self, *, writer: Any, event_bus: Any, session_id: str, turn_no: int = 0, node_id: str | None = None,
     ) -> None:
+        # ``node_id``: the graph node whose call this records. A tool job runs outside the node's own task, so no ambient node
+        # id is set there; a turn leaves it None and the ambient one is used.
+        self._node_id = node_id
         self._writer = writer
         self._bus = event_bus
         self._session_id = session_id
@@ -102,7 +117,7 @@ class DelegationRecorder:
             kind=kind,
             payload=payload,
             created_at=datetime.now(UTC),
-            node_id=current_graph_node_id(),
+            node_id=current_graph_node_id() or self._node_id,
         ))
         await publish_tick(self._bus, self._session_id, seq)
         return seq
@@ -115,6 +130,7 @@ class DelegationRecorder:
     def _stamp(self, rec: Any, **ids: Any) -> None:
         rec.payload["delegated"] = True
         rec.payload["delegate_tool_call_id"] = ids["delegate_tool_call_id"]
+        ids["delegate_node_id"] = ids.get("delegate_node_id") or self._node_id
         for name in ("delegate_run_id", "delegate_parent_run_id", "delegate_depth", "delegate_node_id"):
             if ids.get(name) is not None:
                 rec.payload[name] = ids[name]
@@ -206,6 +222,7 @@ class DelegationRecorder:
 __all__ = [
     "DelegationRecorder",
     "current_delegation_sink",
+    "delegation_sink",
     "reset_delegation_sink",
     "set_delegation_sink",
 ]

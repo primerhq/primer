@@ -1,4 +1,4 @@
-"""Read a ToolCallTask's own durable TOOL_CALL record, by record_seq.
+"""Read a ToolCallTask's own durable TOOL_CALL record, by record_seq, and the TOOL_RESULT written for it.
 
 Phase 3 stage 7a (docs/superpowers/2026-08-29-phase3-execution-topology-design.md,
 01a0518b). ``ToolCallTask`` is deliberately ref-only (Q1): it never
@@ -14,10 +14,11 @@ exist yet). This module is the read side of that pointer.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from primer.model.workspace_session import SessionMessageKind, SessionMessageRecord
-from primer.tap.reader import read_record_by_seq
+from primer.tap.reader import read_record_by_seq, read_records_from
 
 if TYPE_CHECKING:
     from primer.model.tool_call_task import ToolCallTask
@@ -70,4 +71,28 @@ async def read_tool_call_record(
     return record
 
 
-__all__ = ["ToolCallRecordMismatch", "read_tool_call_record"]
+async def read_tool_result_records(
+    workspace_io: "_WorkspaceReadIO", tasks: "Sequence[ToolCallTask]",
+) -> dict[str, SessionMessageRecord]:
+    """The TOOL_RESULT record of each of ``tasks`` (one session's) that already has one, by task id.
+
+    A job writes its result when its call ends, so a record here means the call finished. The log is read from the oldest
+    of the calls' ``record_seq`` on, once. A record a subagent wrote inside a call (``delegated``) is not the call's result,
+    even under the same call id. An unreadable log has no records.
+    """
+    if not tasks:
+        return {}
+    by_call = {task.scoped_call_id: task.id for task in tasks}
+    records = await read_records_from(
+        workspace_io, session_id=tasks[0].session_id, seq=min(task.record_seq for task in tasks),
+    )
+    return {
+        by_call[record.payload.get("call_id")]: record
+        for record in records
+        if record.kind == SessionMessageKind.TOOL_RESULT
+        and not record.payload.get("delegated")
+        and record.payload.get("call_id") in by_call
+    }
+
+
+__all__ = ["ToolCallRecordMismatch", "read_tool_call_record", "read_tool_result_records"]

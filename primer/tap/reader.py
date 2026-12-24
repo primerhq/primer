@@ -338,6 +338,20 @@ async def read_record_by_seq(
 # ---------------------------------------------------------------------------
 
 
+async def read_records_from(
+    workspace_io: _WorkspaceReadIO, *, session_id: str, seq: int,
+) -> list[SessionMessageRecord]:
+    """The end of the session's log, in file order: at least every record from the one numbered ``seq`` on. Read as a tail
+    window, so the cost is what came after that record. Empty when the log is missing or unreadable."""
+    window, _ = await _read_log_tail(
+        workspace_io, session_id, covers=lambda raw: _first_record_at_or_before(raw, after_seq=seq, since=None),
+    )
+    lines, _ = _complete_lines(window)
+    if len(window) > _OFF_LOOP_BYTES:
+        return await asyncio.to_thread(_parse_lines, lines, 0)
+    return _parse_lines(lines, 0)
+
+
 async def read_session_since(
     workspace_io: _WorkspaceReadIO,
     *,
@@ -503,17 +517,16 @@ async def read_batch(
 
     Resolves in-scope sessions via :func:`session_predicate_for_storage` in
     newest-first order, then for each session reads the session log **from
-    the cursor's byte-offset hint** (``cursor.resume_offset(session.id)``)
+    the cursor's byte offset** (``cursor.resume_offset(session.id)``)
     rather than byte 0, so repeated drains skip already-consumed bytes.
 
-    Correctness guarantee: the byte offset is a *performance hint only* — it is
-    valid because the log (the concatenation of its segments) only ever grows: turn writes and the
-    compaction marker are byte-appends, so already-consumed bytes never shift.
-    The ``seq > cursor.resume_seq(session.id)`` filter remains the authoritative
-    backstop: a stale or wrong offset causes at most a harmless re-read of some
-    records from an earlier position, never a skip or duplicate.
+    The byte offset is trusted: the log (the concatenation of its segments) only
+    ever grows, so consumed bytes never shift, and every record past the offset
+    is new whatever its number (tool jobs in another process can land a lower
+    number after a higher one). Only a session the cursor holds no offset for
+    is filtered by ``seq > cursor.resume_seq(session.id)``.
 
-    For each complete record with ``seq > cursor.resume_seq(session.id)``:
+    For each complete record that is new by that rule:
     * the record is mapped via :func:`record_to_tap_event` and filtered via
       :func:`event_matches`;
     * ``cursor.advance(session.id, seq)`` is called so filtered-out records are
@@ -574,10 +587,10 @@ async def read_batch(
         ):
             fully_drained.add(session.id)
             continue
-        resume_seq = cursor.resume_seq(session.id)
         from_offset = cursor.resume_offset(session.id)
+        resume_seq = cursor.resume_seq(session.id) if from_offset == 0 else 0
 
-        # Seek to the hint offset (logical, into the whole log) - skip bytes we know are already consumed. An offset past the end (a concurrent
+        # Seek to the offset (logical, into the whole log) - skip bytes we know are already consumed. An offset past the end (a concurrent
         # truncation, which should never happen on an append-only log) reads as empty.
         window = await _read_log(workspace_io, session.id, offset=from_offset)
         if not window:
@@ -624,8 +637,7 @@ async def read_batch(
             ))
             for line_end, record, ev in chunk:
                 if ev is None:
-                    # Seq-filter backstop: update offset even for skipped records so
-                    # the hint stays as far forward as possible.
+                    # A line with nothing to deliver still moves the offset.
                     last_consumed_offset = line_end
                     continue
                 # Advance the seq cursor for every consumed record so a filtered-out
@@ -655,4 +667,4 @@ async def read_batch(
     return events, cursor
 
 
-__all__ = ["read_session_since", "read_batch", "read_record_by_seq"]
+__all__ = ["read_session_since", "read_batch", "read_record_by_seq", "read_records_from"]

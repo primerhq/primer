@@ -7,10 +7,9 @@ suitable for use in SSE ``Last-Event-ID`` headers and query parameters.
 
 The cursor also carries a per-session **byte offset** (``offsets``) used by
 :func:`~primer.tap.reader.read_batch` to skip already-consumed bytes in the
-append-only session log.  The offset is a *performance hint only*:
-``seq > resume_seq`` remains the authoritative correctness filter, so a stale
-or wrong offset causes at most a harmless re-read of some records, never a
-skip or duplicate.
+append-only session log.  Every record past an offset is new, whatever its
+number; ``seq > resume_seq`` filters only a session with no offset (a token
+reduced to its numbers, or a first read).
 
 Assumption: the log is append-only across its segments (no rewrite or compaction), so
 the offsets, which are LOGICAL (into the concatenation of the segments, the bytes the
@@ -45,10 +44,9 @@ class TapCursor(BaseModel):
     from ``datetime.now()`` in library code paths).
 
     ``offsets`` maps session_id to the byte offset *just past* the last
-    complete line consumed from that session's ``messages.jsonl``.  It is a
-    performance hint: the drain path seeks to this offset to avoid re-reading
-    already-consumed bytes, but ``seq > resume_seq`` remains the authoritative
-    filter.  A missing entry (offset 0) is always safe.
+    complete line consumed from that session's ``messages.jsonl``.  The drain
+    path seeks to this offset and takes everything past it as new.  A missing
+    entry (offset 0) reads from the start and filters by ``seq > resume_seq``.
 
     ``drained_as_of`` is the MCP drain's watermark: the time of the newest
     WORKSPACE-WIDE drain (no ``sessions`` predicate) that read every session
@@ -86,12 +84,11 @@ class TapCursor(BaseModel):
         return self.seqs.get(session_id, 0)
 
     def resume_offset(self, session_id: str) -> int:
-        """Return the byte offset hint for *session_id*, or ``0`` if absent.
+        """Return the byte offset for *session_id*, or ``0`` if absent.
 
         The offset is the position just past the last complete line consumed
         from ``messages.jsonl``.  Seeking to this offset skips already-read
-        bytes; ``seq > resume_seq`` backstops correctness if the offset is
-        stale or wrong.
+        bytes. 0 means none: the drain then filters by ``seq > resume_seq``.
         """
         return self.offsets.get(session_id, 0)
 
@@ -110,10 +107,10 @@ class TapCursor(BaseModel):
             self.seqs[session_id] = seq
 
     def advance_offset(self, session_id: str, offset: int) -> None:
-        """Advance the byte-offset hint for *session_id* (in-place, max-wins).
+        """Advance the byte offset for *session_id* (in-place, max-wins).
 
         Max-wins semantics mirror :meth:`advance`: passing a smaller offset
-        than the stored value is a no-op, keeping the hint monotonically
+        than the stored value is a no-op, keeping the offset monotonically
         increasing.
         """
         current = self.offsets.get(session_id, 0)
@@ -123,7 +120,7 @@ class TapCursor(BaseModel):
     def prune_ended(self, ended_session_ids: set[str]) -> None:
         """Drop cursor entries for sessions that have ended (in-place).
 
-        Drops both the seq entry and the byte-offset hint for each ended
+        Drops both the seq entry and the byte offset for each ended
         session, keeping the cursor bounded as sessions come and go.  IDs that
         are not present in the cursor are silently ignored.
         """

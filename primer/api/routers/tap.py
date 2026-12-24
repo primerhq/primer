@@ -478,12 +478,15 @@ async def _stream_tap(
                 entry = in_scope[sid]
 
             row, byte_offset = entry
+            # Only a first read of a session filters by number and by the connect time. What a later read finds past its offset is
+            # new whatever its number: tool jobs in another process can land a lower number after a higher one.
+            first_read = byte_offset == 0
             try:
                 events, next_offset = await read_session_since(
                     workspace_io,
                     workspace_id=workspace_id,
                     session=row,
-                    after_seq=cursor.seqs[sid] if sid in cursor.seqs else baseline.get(sid, 0),
+                    after_seq=(cursor.seqs[sid] if sid in cursor.seqs else baseline.get(sid, 0)) if first_read else 0,
                     selector=selector,
                     from_offset=byte_offset,
                     since=since if sid not in cursor.seqs else None,
@@ -495,7 +498,7 @@ async def _stream_tap(
                 yield _error_frame("/errors/selector-timeout", str(exc))
                 return
             in_scope[sid] = (row, next_offset)
-            if since is not None and sid not in cursor.seqs:
+            if first_read and since is not None and sid not in cursor.seqs:
                 events = [ev for ev in events if _aware(ev.ts) > since]
 
             _caught_up(sid)  # before the frames: the first one's token must already carry the moved horizon (it may be the last one a client gets)
