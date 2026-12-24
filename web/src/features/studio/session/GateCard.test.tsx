@@ -29,12 +29,28 @@ const askGate: GateInfo = {
   prompt: "Which environment should I deploy to?",
 };
 
+// The server sends each choice as an object {label, description?} (the label
+// is what goes back in the answer), never a bare string.
 const choicesGate: GateInfo = {
   kind: "ask",
   tool_call_id: "tc-3",
   gate_id: "g-3",
   prompt: "Pick an environment",
-  choices: ["staging", "production"],
+  choices: [
+    { label: "staging", description: "the test bed" },
+    { label: "production" },
+  ],
+};
+
+// A choices question that takes ONE answer and no write-your-own text.
+const singleNoOtherGate: GateInfo = {
+  kind: "ask",
+  tool_call_id: "tc-4",
+  gate_id: "g-4",
+  prompt: "Pick one",
+  choices: [{ label: "yes" }, { label: "no" }],
+  multiple: false,
+  allow_other: false,
 };
 
 beforeEach(() => {
@@ -127,6 +143,32 @@ describe("GateCard approval flow (the stuck-dialog fix)", () => {
     expect(screen.getByText("Already resolved")).toBeInTheDocument();
   });
 
+  it("a failed rejection from the reason box stays in it with the typed reason", async () => {
+    mockedPost.mockRejectedValue(new Error("boom"));
+    render(
+      <GateCard
+        gate={approvalGate}
+        sessionId="sess-42"
+        canDecide
+        onResolved={() => undefined}
+      />,
+    );
+    await userEvent.click(screen.getByTestId("reject-feedback-toggle"));
+    await userEvent.type(
+      screen.getByLabelText("Reason for rejecting"),
+      "too risky",
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^reject$/i }));
+    // The send failed: the card stays in the reason box with the reason kept,
+    // so a plain Reject retry would send the reason, not an empty one.
+    await waitFor(() =>
+      expect(screen.getByLabelText("Reason for rejecting")).toBeInTheDocument(),
+    );
+    expect(screen.getByLabelText("Reason for rejecting")).toHaveValue(
+      "too risky",
+    );
+  });
+
   it("explains honestly instead of showing dead buttons without decide permission", () => {
     render(
       <GateCard
@@ -182,7 +224,7 @@ describe("GateCard question flow", () => {
       />,
     );
     // Pick a choice WITHOUT typing anything.
-    await userEvent.click(screen.getByRole("button", { name: "staging" }));
+    await userEvent.click(screen.getByRole("button", { name: /staging/ }));
     const textarea = screen.getByLabelText("Your answer");
     expect(textarea).toHaveValue("");
     // The Send answer button is enabled for a choice-only answer (the Button
@@ -215,6 +257,141 @@ describe("GateCard question flow", () => {
     expect(screen.getByText("Send answer").closest("button")).toHaveAttribute(
       "aria-disabled",
       "true",
+    );
+  });
+
+  it("shows each choice's label and its description as a muted line", () => {
+    render(
+      <GateCard
+        gate={choicesGate}
+        sessionId="sess-42"
+        canDecide
+        onResolved={() => undefined}
+      />,
+    );
+    // The label is what goes back; the description is a second line, not the
+    // button's name.
+    expect(screen.getByRole("button", { name: /staging/ })).toBeInTheDocument();
+    expect(screen.getByText("the test bed")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /production/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("sends a single-answer question's labels, never a pick and text together", async () => {
+    mockedPost.mockResolvedValue({});
+    render(
+      <GateCard
+        gate={singleNoOtherGate}
+        sessionId="sess-42"
+        canDecide
+        onResolved={() => undefined}
+      />,
+    );
+    // allow_other false: no write-your-own text box at all.
+    expect(screen.queryByLabelText("Your answer")).toBeNull();
+    // Picking one choice replaces the other (a single answer).
+    await userEvent.click(screen.getByRole("button", { name: /^yes$/ }));
+    await userEvent.click(screen.getByRole("button", { name: /^no$/ }));
+    expect(screen.getByRole("button", { name: /^yes$/ })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(screen.getByRole("button", { name: /^no$/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await userEvent.click(screen.getByText("Send answer"));
+    await waitFor(() =>
+      expect(mockedPost).toHaveBeenCalledWith(
+        "/sessions/sess-42/ask_user/respond",
+        expect.objectContaining({
+          tool_call_id: "tc-4",
+          response: { choices: ["no"], other: null },
+        }),
+      ),
+    );
+  });
+
+  it("a single answer with a text box sends the text alone, not a pick and text", async () => {
+    mockedPost.mockResolvedValue({});
+    // multiple false but allow_other true: both a pick and text are possible
+    // UI-wise, yet the server takes ONE answer, so the text wins alone.
+    const gate: GateInfo = {
+      kind: "ask",
+      tool_call_id: "tc-5",
+      gate_id: "g-5",
+      prompt: "Pick or type",
+      choices: [{ label: "yes" }],
+      multiple: false,
+      allow_other: true,
+    };
+    render(
+      <GateCard
+        gate={gate}
+        sessionId="sess-42"
+        canDecide
+        onResolved={() => undefined}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^yes$/ }));
+    await userEvent.type(screen.getByLabelText("Your answer"), "my own text");
+    // Typing cleared the pick (one answer only).
+    expect(screen.getByRole("button", { name: /^yes$/ })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    await userEvent.click(screen.getByText("Send answer"));
+    await waitFor(() =>
+      expect(mockedPost).toHaveBeenCalledWith(
+        "/sessions/sess-42/ask_user/respond",
+        expect.objectContaining({
+          tool_call_id: "tc-5",
+          response: { choices: [], other: "my own text" },
+        }),
+      ),
+    );
+  });
+
+  it("a multiple question keeps every pick and can add text", async () => {
+    mockedPost.mockResolvedValue({});
+    const gate: GateInfo = {
+      kind: "ask",
+      tool_call_id: "tc-6",
+      gate_id: "g-6",
+      prompt: "Pick any",
+      choices: [{ label: "a" }, { label: "b" }],
+      multiple: true,
+      allow_other: true,
+    };
+    render(
+      <GateCard
+        gate={gate}
+        sessionId="sess-42"
+        canDecide
+        onResolved={() => undefined}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^a$/ }));
+    await userEvent.click(screen.getByRole("button", { name: /^b$/ }));
+    expect(screen.getByRole("button", { name: /^a$/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: /^b$/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await userEvent.type(screen.getByLabelText("Your answer"), "and more");
+    await userEvent.click(screen.getByText("Send answer"));
+    await waitFor(() =>
+      expect(mockedPost).toHaveBeenCalledWith(
+        "/sessions/sess-42/ask_user/respond",
+        expect.objectContaining({
+          tool_call_id: "tc-6",
+          response: { choices: ["a", "b"], other: "and more" },
+        }),
+      ),
     );
   });
 });
