@@ -157,10 +157,12 @@ function InboxList({ onDone }: { onDone: () => void }) {
   }
   // One session can hold several pending gates, so the key carries the
   // kind and position too; computed here (not in JSX) so the list stays
-  // stable and the index never rides a JSX key attribute.
+  // stable and the index never rides a JSX key attribute. The row's own
+  // gate id comes first: a row that changes gate keeps its slot instead of
+  // remounting under a new key.
   const rows = items.map((item, index) => ({
     item,
-    key: `${item.session_id}-${item.kind}-${index}`,
+    key: `${item.session_id}-${item.kind}-${item.gate_id ?? item.tool_call_id ?? index}`,
   }));
   return (
     <ul aria-label="Pending items" className="flex flex-col gap-1">
