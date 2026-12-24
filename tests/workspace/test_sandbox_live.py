@@ -675,8 +675,55 @@ async def test_a_home_that_cannot_be_closed_is_no_refusal_and_the_accounts_stays
     assert "IT-RAN" in ran.output, ran.output
 
 
+#: Where a macOS framework build of Python lives (python.org's installer, Homebrew on either chip). Such a build starts
+#: through a small launcher that looks up the folder it was started from.
+_FRAMEWORK_PLACES = ("/Library/Frameworks/Python.framework/Versions/Current/bin/python3", "/opt/homebrew/bin/python3",
+                     "/usr/local/bin/python3")
+_BUILDS = ["this python", "a framework python"]
+
+
+def _python(build: str) -> str:
+    if build == "this python":
+        return sys.executable
+    for name in _FRAMEWORK_PLACES:
+        if os.access(name, os.X_OK) and "Python.framework" in os.path.realpath(name):
+            return name
+    pytest.skip("no framework build of Python (python.org's or Homebrew's) on this machine")
+
+
 @pytest.mark.asyncio
-async def test_a_home_of_its_own_still_closes_the_accounts_home(made_up_home, monkeypatch) -> None:
+@pytest.mark.parametrize("build", _BUILDS)
+async def test_a_venv_python_deep_in_the_home_starts_and_shows_nothing_beside_it(made_up_home, build) -> None:
+    """primer installed in a project folder below the home, venv/bin on PATH, the default workspace folder."""
+    home = made_up_home.home
+    app, other = home / "dev" / "app", home / "dev" / "not-the-app"
+    app.mkdir(parents=True)
+    other.mkdir()
+    (app / "beside-the-venv").write_text("KEYMATERIAL")
+    (other / "secret").write_text("KEYMATERIAL")
+    made_up_home.root = home / ".primer" / "workspaces" / "ws-1"
+    made_up_home.root.mkdir(parents=True)
+    subprocess.run([_python(build), "-I", "-m", "venv", "--without-pip", str(app / ".venv")], check=True)
+    made_up_home.boot(app / ".venv" / "bin")
+
+    ran = await _exec(made_up_home, "python -c \"print('PY-' + 'RAN')\"")
+
+    assert "PY-RAN" in ran.output, ran.output
+    await _assert_stays_closed(made_up_home, app / "beside-the-venv")
+    await _assert_stays_closed(made_up_home, other / "secret")
+    # The folders above the venv are seen, not listed (on Linux they show only what is mounted in them).
+    for folder, hidden in ((app, "beside-the-venv"), (home / "dev", "not-the-app"), (home, ".ssh")):
+        listing = f"ls -A {shlex.quote(str(folder))}"
+        control = await _exec(made_up_home, listing, privileged=True)
+        assert hidden in control.output, control.output
+        listed = await _exec(made_up_home, listing)
+        assert hidden not in listed.output, listed.output
+        assert sys.platform != "darwin" or listed.metadata["exit_code"] != 0, listed.output
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("build", _BUILDS)
+async def test_a_home_of_its_own_still_closes_the_accounts_home(made_up_home, monkeypatch, build) -> None:
     """A second instance: its HOME and its workspace lie below the account's home, whose tools keep working."""
     account = made_up_home.base
     key, script, venv = account / "account-key", account / "mytool", account / "venv"
@@ -686,7 +733,7 @@ async def test_a_home_of_its_own_still_closes_the_accounts_home(made_up_home, mo
     script.write_text("#!/bin/sh\necho TOOL-RAN\n")
     script.chmod(0o755)
     (tool_bin / "mytool").symlink_to(script)
-    subprocess.run([sys.executable, "-I", "-m", "venv", "--without-pip", str(venv)], check=True)
+    subprocess.run([_python(build), "-I", "-m", "venv", "--without-pip", str(venv)], check=True)
     monkeypatch.setattr(confine_mod, "_account_home", lambda: account)
     made_up_home.boot(venv / "bin", tool_bin, account)  # the account's home itself is on PATH too
 

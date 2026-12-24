@@ -127,9 +127,11 @@ under the denied home unreadable.
   `~/.ssh`, a closed home and the server's own files are never roots.
 - only then allow read and write of the workspace root and its per-workspace
   home, and read of the toolchain dirs.
-- for a workspace below a closed home, each folder above it inside that home
-  can be looked up (`file-read-metadata` on that folder alone), so that `cd`
-  and `git init` work there. It can be seen, not listed.
+- each folder above the workspace, above a toolchain dir and above a toolchain
+  root, where it lies in a closed home, can be looked up (`file-read-metadata`
+  on that folder alone), so that `cd` and `git init` work there and a framework
+  build of Python (python.org's, Homebrew's) starts: it looks up the folder it
+  is run from. Such a folder can be seen, not listed.
 - the workspace folder and the state folder are not renamed or removed, and
   the state repo's `.git` is not changed (see the state repo below).
 - what other programs keep in that temp dir stays there: a command may not
