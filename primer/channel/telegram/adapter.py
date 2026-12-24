@@ -30,10 +30,6 @@ _CACHE_MAXSIZE = DEFAULT_CACHE_MAXSIZE
 _BoundedDict = BoundedDict
 
 # Agents shown per page in the /agent inline-keyboard picker.
-_AGENTS_PER_PAGE = 8
-
-# A message's text is 1-4096 characters after entities parsing, counted in UTF-16 code units
-# (core.telegram.org/bots/api#sendmessage).
 _TELEGRAM_TEXT_MAX = 4096
 
 
@@ -285,9 +281,6 @@ class TelegramChannelAdapter(ChannelAdapter):
                 skipped += 1
         note = " [attachment skipped: too large]" if skipped else ""
         return parts, note
-
-
-
 
 
     async def post_thread_message(self, text: str) -> dict[str, Any]:

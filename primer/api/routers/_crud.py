@@ -94,28 +94,6 @@ def _build_search_predicate(search_fields: Sequence[str], q: str) -> Predicate:
     return combined
 
 
-def _compose(
-    first: _OnMutateHook,
-    second: _OnMutateHook,
-) -> _OnMutateHook:
-    """Return a hook that calls *first* then *second* (if both non-None)."""
-    if first is None:
-        return second
-    if second is None:
-        return first
-
-    async def _composed(entity_id: str, request: Any) -> None:
-        await first(entity_id, request)  # type: ignore[misc]
-        await second(entity_id, request)  # type: ignore[misc]
-
-    return _composed
-
-
-# Callback signature: ``(entity_id, request) -> row | None``. The Request is
-# threaded through so callbacks can reach ``request.app.state`` for
-# the per-request ProviderRegistry / SemanticSearchRegistry. A create hook may
-# return a refreshed row (the route then responds with it); None keeps the
-# created row.
 _OnMutateHook = Callable[[str, Request], Awaitable[Any]] | None
 
 # Pre-write hook signature: ``(entity, request) -> None``.

@@ -203,14 +203,6 @@ def err(message: str, *, error_type: str = "tool-error") -> ToolCallResult:
     return _raw_err(redact_text(message), error_type=error_type)
 
 
-def _cap_limit(limit: Any) -> int:
-    try:
-        number = int(limit)
-    except (TypeError, ValueError):
-        return _DEFAULT_LIMIT
-    return min(max(number, 1), _LIMIT_CAP)
-
-
 def _limit_or_error(args: dict[str, Any]) -> int | None:
     """The caller's limit, or None when it is not a positive integer."""
     limit = args.get("limit", _DEFAULT_LIMIT)

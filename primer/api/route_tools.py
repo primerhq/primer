@@ -1042,15 +1042,6 @@ def _originating_principal_ref(ctx: "ToolContext | None") -> PrincipalRef | None
     return PrincipalRef.from_principal(actor) if actor is not None else None
 
 
-def _originating_credential_kind(ctx: "ToolContext | None") -> str | None:
-    """The kind of the credential that initiated this tool call: the run's
-    persisted initiator when the call carries a context, else the MCP
-    request's live actor; ``None`` when neither names one (the call keeps
-    today's unattributed behaviour)."""
-    ref = _originating_principal_ref(ctx)
-    return ref.type if ref is not None else None
-
-
 def calling_session_id(request: Request) -> str | None:
     """Read tool-context provenance, never a request-supplied target or parent.
 

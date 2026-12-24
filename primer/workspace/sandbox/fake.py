@@ -36,9 +36,6 @@ from primer.workspace.runtime.runtime_client import RuntimeError as RuntimeOpErr
 
 
 _TAR_CHUNK_BYTES = 64 * 1024
-_WORKSPACE_PREFIX = "/workspace"
-# Mirrors the runtime's per-line match bound (primer_runtime.ops._SEARCH_LINE_TIMEOUT_S)
-# and its default output cap (the grep tool sends both explicitly).
 _SEARCH_LINE_TIMEOUT_S = 2.0
 _SEARCH_MAX_OUTPUT_BYTES_DEFAULT = 4 << 20
 #: Binary sniff, the same one the runtime's _read_capped (primer_runtime.ops) and the

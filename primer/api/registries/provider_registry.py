@@ -155,11 +155,6 @@ def _build_default_llm_factory(
     return _factory
 
 
-def _default_llm_factory(provider: LLMProvider) -> LLM:  # pragma: no cover
-    """Dispatch on ``provider.provider`` to the right adapter constructor."""
-    return _build_default_llm_factory()(provider)
-
-
 def _build_default_embedder_factory(
     *,
     rate_limiter: "RateLimiter | None" = None,
@@ -192,12 +187,6 @@ def _build_default_embedder_factory(
     return _factory
 
 
-def _default_embedder_factory(  # pragma: no cover
-    provider: EmbeddingProvider,
-) -> Embedder:
-    return _build_default_embedder_factory()(provider)
-
-
 def _build_default_cross_encoder_factory(
     *,
     rate_limiter: "RateLimiter | None" = None,
@@ -224,12 +213,6 @@ def _build_default_cross_encoder_factory(
                     f"unknown cross-encoder provider type {provider.provider!r}"
                 )
     return _factory
-
-
-def _default_cross_encoder_factory(  # pragma: no cover
-    provider: CrossEncoderProvider,
-) -> CrossEncoder:
-    return _build_default_cross_encoder_factory()(provider)
 
 
 _SYSTEM_TOOLSET_ID = "system"
@@ -296,7 +279,6 @@ def register_generated_api_toolset_ids(provider_ids: Set[str]) -> None:
             f"generated API provider ids collide with fixed built-ins: {sorted(collision)}"
         )
     _GENERATED_API_TOOLSET_IDS = _GENERATED_API_TOOLSET_IDS | generated
-
 
 
 async def toolsets_off_by_design(storage_provider: "StorageProvider") -> frozenset[str]:

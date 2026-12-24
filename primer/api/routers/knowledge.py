@@ -336,8 +336,6 @@ collection_router = make_crud_router(
 )
 
 
-
-
 class _DocCreateBody(BaseModel):
     parent: str = Field(default="", description="Parent path; '' = root.")
     slug: str = Field(..., min_length=1)
@@ -1148,17 +1146,6 @@ async def list_indexed_documents(
 # ---- Document router -------------------------------------------------------
 
 
-# Extensions / content types whose content IS already markdown or plain
-# text. We short-circuit conversion for these because (a) it can't
-# reliably detect the format from raw bytes with no filename hint and
-# fails on .md; (b) running text through a markdown converter just to
-# get markdown back is wasteful.
-_TEXT_PASSTHROUGH_EXTENSIONS = (".md", ".markdown", ".txt", ".text")
-_TEXT_PASSTHROUGH_CONTENT_TYPES = (
-    "text/markdown",
-    "text/x-markdown",
-    "text/plain",
-)
 def build_document_unindexer(request: Request):
     """Best-effort per-document vector cleanup for tree deletes."""
     from primer.knowledge.indexing import make_document_unindexer
