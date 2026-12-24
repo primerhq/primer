@@ -150,6 +150,13 @@ export function k8sPaneObject(
   }
 }
 
+// What to say at the Advanced options pane, for every provider kind.
+export function paneError(configJson: string): string | null {
+  return k8sPaneObject(configJson) === null
+    ? "Enter a JSON object, or leave the pane empty."
+    : null;
+}
+
 // The two save-blocking errors a Kubernetes form can carry, derived from
 // the current state so they appear and clear with it:
 // - the pane holds text that is not a JSON object;
@@ -163,10 +170,7 @@ export function k8sErrors(
 ): { pane: string | null; reachability: string | null } {
   const pane = k8sPaneObject(configJson);
   if (pane === null) {
-    return {
-      pane: "Enter a JSON object, or leave the pane empty.",
-      reachability: null,
-    };
+    return { pane: paneError(configJson), reachability: null };
   }
   if (k8s.reachability === "port_forward" && k8s.connection !== "kubeconfig") {
     return {
@@ -190,14 +194,12 @@ export function k8sErrors(
   return { pane: null, reachability: null };
 }
 
-// The body for a Kubernetes provider. The update route replaces the whole
-// row, so the body sends the row back and the config comes from the pane
-// and the typed fields: the typed fields win their keys, the pane keeps
+// The body the form sends for a Kubernetes provider. The config comes from the
+// pane and the typed fields: the typed fields win their keys, the pane keeps
 // every other key it holds, and a key the person deleted from the pane is
-// really gone. Callers block the save before reaching here when
-// k8sErrors says the form is not saveable.
+// really gone. Callers block the save before reaching here when k8sErrors says
+// the form is not saveable.
 export function k8sBody(
-  row: Record<string, unknown> | null,
   id: string,
   k8s: K8sState,
   configJson: string,
@@ -255,7 +257,6 @@ export function k8sBody(
     default_deny_egress: k8s.defaultDenyEgress,
   };
   return {
-    ...row,
     ...(id !== "" ? { id } : {}),
     provider: KUBERNETES_KIND,
     config,

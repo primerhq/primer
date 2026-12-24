@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { apiPost, apiPut } from "@/api/client";
+import { apiPost } from "@/api/client";
 import { Badge, TabPanel, Tabs, TabsList, Tab } from "@/components/ui";
 import { Button, DropdownMenu, DropdownMenuItem } from "@/components/ui";
 import { MoreVertical, Pencil } from "lucide-react";
@@ -315,14 +315,9 @@ export function ProvidersPage() {
     setOffset(0);
   };
 
-  const saveMutation = useMutation({
+  const createMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) =>
-      editing
-        ? apiPut(
-            `${tab.spec.basePath}/${encodeURIComponent(String(editing.id))}`,
-            body,
-          )
-        : apiPost(tab.spec.basePath, body),
+      apiPost(tab.spec.basePath, body),
     onSuccess: () =>
       queryClient.invalidateQueries({
         queryKey: ["platform", tab.spec.basePath],
@@ -556,10 +551,10 @@ export function ProvidersPage() {
         onOpenChange={setFormOpen}
         spec={tab.spec}
         row={editing}
-        onSubmit={async (body) => {
-          const saved = (await saveMutation.mutateAsync(body)) as Row;
+        onCreate={async (body) => {
+          const saved = (await createMutation.mutateAsync(body)) as Row;
           // A new machine is no use until it joins: show how, at once.
-          if (editing == null && saved.provider === "remote") {
+          if (saved.provider === "remote") {
             setJoining(String(saved.id));
           }
         }}

@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { apiPost, apiPut, readRefusal } from "@/api/client";
+import { apiPost, readRefusal } from "@/api/client";
 import {
   Badge,
   Banner,
@@ -19,6 +19,7 @@ import {
   EntityListPage,
   KeyValueEditor,
   useBulkDelete,
+  useEditRow,
   useEntityDelete,
   useEntityPage,
 } from "../shared";
@@ -70,6 +71,65 @@ function kindNote(
       : null,
   ].filter(Boolean);
   return notes.join(" ") || undefined;
+}
+
+// What the form holds.
+interface Draft {
+  description: string;
+  providerId: string;
+  backendKind: string;
+  image: string;
+  privileged: boolean;
+  envRows: KeyValueRow[];
+  initCommands: string;
+}
+
+const BLANK: Draft = {
+  description: "",
+  providerId: "",
+  backendKind: "local",
+  image: "",
+  privileged: false,
+  envRows: [],
+  initCommands: "",
+};
+
+function draftOf(row: WorkspaceTemplate): Draft {
+  return {
+    description: row.description ?? "",
+    providerId: row.provider_id ?? "",
+    backendKind: row.backend?.kind ?? "local",
+    image: row.backend?.image ?? "",
+    privileged: Boolean(row.backend?.privileged),
+    envRows: Object.entries(row.env ?? {}).map(([key, value]) => ({
+      key,
+      value: String(value),
+    })),
+    initCommands: (row.init_commands ?? []).join("\n"),
+  };
+}
+
+// The body the form sends for what it shows. An edit lays only what differs
+// from the opened row over the stored one, so an untouched command of several
+// lines is not split apart.
+function bodyOf(draft: Draft) {
+  const env: Record<string, string> = {};
+  for (const r of draft.envRows) {
+    if (r.key.trim()) env[r.key.trim()] = r.value;
+  }
+  return {
+    description: draft.description.trim(),
+    provider_id: draft.providerId,
+    backend:
+      draft.backendKind === "local"
+        ? { kind: draft.backendKind, privileged: draft.privileged }
+        : { kind: draft.backendKind, image: draft.image.trim() },
+    env,
+    init_commands: draft.initCommands
+      .split("\n")
+      .map((c) => c.trim())
+      .filter(Boolean),
+  };
 }
 
 function isReserved(row: WorkspaceTemplate) {
@@ -221,15 +281,8 @@ function TemplateList() {
         open={formOpen}
         onOpenChange={setFormOpen}
         row={editing}
-        onSubmit={async (body) => {
-          if (editing) {
-            await apiPut(
-              `/workspace_templates/${encodeURIComponent(String(editing.id))}`,
-              body,
-            );
-          } else {
-            await apiPost("/workspace_templates", body);
-          }
+        onCreate={async (body) => {
+          await apiPost("/workspace_templates", body);
           queryClient.invalidateQueries({
             queryKey: ["platform", "/workspace_templates"],
           });
@@ -248,12 +301,14 @@ function TemplateForm({
   open,
   onOpenChange,
   row,
-  onSubmit,
+  onCreate,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  // The listed row to edit, or null when creating.
   row: WorkspaceTemplate | null;
-  onSubmit: (body: Record<string, unknown>) => Promise<void>;
+  // Sends a new template. An edit saves itself, over the stored row.
+  onCreate: (body: Record<string, unknown>) => Promise<void>;
 }) {
   const [description, setDescription] = useState("");
   const [providerId, setProviderId] = useState("");
@@ -265,8 +320,15 @@ function TemplateForm({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const privilegedHelpId = useId();
+  // An edit is filled from the row as stored now, not as it was listed.
+  const existing = useEditRow<WorkspaceTemplate>(
+    "/workspace_templates",
+    open && row?.id != null ? String(row.id) : null,
+    (stored) => bodyOf(draftOf(stored)),
+  );
+  const stored = row ? existing.row : undefined;
   // A stored command may span several lines; the textarea cannot show that.
-  const storedCommands = row?.init_commands ?? [];
+  const storedCommands = stored?.init_commands ?? [];
 
   const providers = useProviderChoices(open);
   const provider = providers.data?.items.find((p) => p.id === providerId);
@@ -275,66 +337,38 @@ function TemplateForm({
   // and the kind as they were.
   const picksUnavailableKind =
     kindProblem != null &&
-    (providerId !== row?.provider_id || backendKind !== row?.backend?.kind);
+    (providerId !== stored?.provider_id ||
+      backendKind !== stored?.backend?.kind);
 
   useEffect(() => {
     if (!open) return;
     setError(null);
-    if (row) {
-      setDescription(row.description ?? "");
-      setProviderId(row.provider_id ?? "");
-      setBackendKind(row.backend?.kind ?? "local");
-      setImage(row.backend?.image ?? "");
-      setPrivileged(Boolean(row.backend?.privileged));
-      setEnvRows(
-        Object.entries(row.env ?? {}).map(([key, value]) => ({
-          key,
-          value: String(value),
-        })),
-      );
-      setInitCommands((row.init_commands ?? []).join("\n"));
-    } else {
-      setDescription("");
-      setProviderId("");
-      setBackendKind("local");
-      setImage("");
-      setPrivileged(false);
-      setEnvRows([]);
-      setInitCommands("");
-    }
-  }, [open, row]);
+    // Blank for a new template, and until the stored one is here.
+    const draft = row && existing.row ? draftOf(existing.row) : BLANK;
+    setDescription(draft.description);
+    setProviderId(draft.providerId);
+    setBackendKind(draft.backendKind);
+    setImage(draft.image);
+    setPrivileged(draft.privileged);
+    setEnvRows(draft.envRows);
+    setInitCommands(draft.initCommands);
+  }, [open, row, existing.row]);
 
   const submit = async () => {
     setError(null);
     setBusy(true);
     try {
-      const env: Record<string, string> = {};
-      for (const r of envRows) {
-        if (r.key.trim()) env[r.key.trim()] = r.value;
-      }
-      // The update route replaces the whole row, so an edit sends back what
-      // the row holds. Another kind's backend settings do not carry over.
-      const stored = row?.backend?.kind === backendKind ? row.backend : {};
-      const backend: Record<string, unknown> =
-        backendKind === "local"
-          ? { ...stored, kind: "local", privileged }
-          : { ...stored, kind: backendKind, image: image.trim() };
-      await onSubmit({
-        ...row,
-        description: description.trim(),
-        provider_id: providerId,
-        backend,
-        env,
-        // Unchanged text keeps the stored commands as they are: splitting it
-        // would break a command of several lines apart.
-        init_commands:
-          initCommands === storedCommands.join("\n")
-            ? storedCommands
-            : initCommands
-                .split("\n")
-                .map((c) => c.trim())
-                .filter(Boolean),
+      const body = bodyOf({
+        description,
+        providerId,
+        backendKind,
+        image,
+        privileged,
+        envRows,
+        initCommands,
       });
+      if (row) await existing.save(body);
+      else await onCreate(body);
       onOpenChange(false);
     } catch (err) {
       setError(readRefusal(err).message);
@@ -447,6 +481,11 @@ function TemplateForm({
             {error}
           </p>
         ) : null}
+        {existing.error ? (
+          <p role="alert" className="text-[13px] text-danger">
+            {readRefusal(existing.error).message}
+          </p>
+        ) : null}
         <div className="flex justify-end gap-2">
           <Button
             variant="ghost"
@@ -459,7 +498,10 @@ function TemplateForm({
             variant="primary"
             busy={busy}
             disabled={
-              !description.trim() || !providerId || picksUnavailableKind
+              !description.trim() ||
+              !providerId ||
+              picksUnavailableKind ||
+              (row != null && stored === undefined)
             }
             onClick={submit}
           >

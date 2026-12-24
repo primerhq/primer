@@ -21,15 +21,23 @@ function same(a: unknown, b: unknown): boolean {
   return text(a) === text(b);
 }
 
+// The members that say which kind of thing an object is.
+const KIND_KEYS = ["kind", "provider", "provider_type", "transport", "type"];
+
 /**
  * `row` with the difference between `base` (the form as it was filled from the
  * row) and `mine` (the form now) applied. Objects are compared member by member,
  * so a nested setting the form does not show survives an edit beside it; a list
  * is replaced whole. A member the form sent before and no longer sends is removed.
+ * Settings do not survive a change of the kind they belong to.
  */
 function overlayChanges(row: unknown, base: unknown, mine: unknown): unknown {
   if (same(base, mine)) return row;
   if (!isRecord(row) || !isRecord(base) || !isRecord(mine)) return mine;
+  const picked = (key: string) => !same(base[key], mine[key]);
+  // These name the kind from inside the settings; the others name it beside them.
+  if (picked("kind") || picked("type")) return mine;
+  const remade = KIND_KEYS.some(picked);
   const keys = new Set([
     ...Object.keys(row),
     ...Object.keys(base),
@@ -38,15 +46,13 @@ function overlayChanges(row: unknown, base: unknown, mine: unknown): unknown {
   return Object.fromEntries(
     [...keys]
       .filter((key) => key in mine || !(key in base))
-      .map((key) => [
-        key,
-        key in mine ? overlayChanges(row[key], base[key], mine[key]) : row[key],
-      ]),
+      .map((key) => {
+        if (!(key in mine)) return [key, row[key]];
+        if (remade && key === "config") return [key, mine[key]];
+        return [key, overlayChanges(row[key], base[key], mine[key])];
+      }),
   );
 }
-
-// The members that say which kind of thing an object is.
-const KIND_KEYS = ["kind", "provider", "transport", "type"];
 
 /** Every kind a form body names, outside its lists. */
 function kinds(body: unknown): unknown[] {

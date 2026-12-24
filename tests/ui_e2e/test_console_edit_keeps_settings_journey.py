@@ -1,9 +1,10 @@
 """Editing in the console keeps every setting the form does not show.
 
-An agent and an approval policy are seeded with settings their forms have no
-field for, one thing is changed in a real browser against a live server, and the
-row is read back: nothing else may have moved. The policy says who may approve a
-tool call, so an edit that dropped its approvers would be a security loss.
+An agent, an approval policy and a workspace template are seeded with settings
+their forms have no field for, one thing is changed in a real browser against a
+live server, and the row is read back: nothing else may have moved. The policy
+says who may approve a tool call, so an edit that dropped its approvers would be
+a security loss.
 
 The tests skip when the server does not serve ``/console/``.
 """
@@ -135,3 +136,61 @@ def test_switching_a_gate_on_keeps_who_may_approve_it(
     finally:
         with httpx.Client(base_url=base_url, timeout=30.0) as c:
             c.delete(f"/v1/tool_approval_policies/{policy_id}")
+
+
+def test_editing_a_template_keeps_what_its_form_does_not_show(
+    page: Page, base_url: str, console_root_url: str, unique_suffix: str,
+    tmp_path,
+) -> None:
+    wp_id = f"wp-keep-{unique_suffix}"
+    tpl_id = f"tpl-keep-{unique_suffix}"
+    with httpx.Client(base_url=base_url, timeout=30.0) as c:
+        r = c.post("/v1/workspace_providers", json={
+            "id": wp_id, "provider": "local",
+            "config": {"kind": "local", "root_path": str(tmp_path)},
+        })
+        assert r.status_code == 201, r.text
+        r = c.post("/v1/workspace_templates", json={
+            "id": tpl_id, "description": "before the journey",
+            "provider_id": wp_id, "backend": {"kind": "local"},
+            "files": [{
+                "path": "notes.txt",
+                "source": {"kind": "inline", "content": "keep me"},
+            }],
+            "env": {"API_TOKEN": "made-up-value"},
+            # One command of two lines: the form shows it as two.
+            "init_commands": ["echo one\necho two"],
+            "strict_write_locking": True,
+            "resources": {"cpu_cores": 1, "memory_bytes": 1073741824},
+        })
+        assert r.status_code == 201, r.text
+        before = c.get(f"/v1/workspace_templates/{tpl_id}").json()
+    try:
+        page.goto(
+            f"{console_root_url}/platform/templates",
+            wait_until="domcontentloaded",
+        )
+        rows = page.get_by_role("list", name="templates").get_by_role("listitem")
+        row = rows.filter(has_text=tpl_id)
+        next_page = page.get_by_role("button", name="Next")
+        expect(rows.first).to_be_visible(timeout=_TIMEOUT_MS)
+        while row.count() == 0 and next_page.is_enabled():
+            first = rows.first.inner_text()
+            next_page.click()
+            expect(rows.first).not_to_have_text(first, timeout=_TIMEOUT_MS)
+        row.get_by_role("button", name=f"Actions for {tpl_id}").click(
+            timeout=_TIMEOUT_MS
+        )
+        page.get_by_role("menuitem", name="Edit").click()
+        description = page.get_by_role("dialog").get_by_label("Description")
+        expect(description).to_have_value("before the journey", timeout=_TIMEOUT_MS)
+        description.fill("edited by the journey")
+        _save(page, f"/v1/workspace_templates/{tpl_id}")
+
+        with httpx.Client(base_url=base_url, timeout=30.0) as c:
+            after = c.get(f"/v1/workspace_templates/{tpl_id}").json()
+        assert after == {**before, "description": "edited by the journey"}
+    finally:
+        with httpx.Client(base_url=base_url, timeout=30.0) as c:
+            c.delete(f"/v1/workspace_templates/{tpl_id}")
+            c.delete(f"/v1/workspace_providers/{wp_id}")
