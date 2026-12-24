@@ -1,7 +1,5 @@
-"""One workspace's runtime process on this machine: start it, hear that it listens, stop it.
-
-The token is made here, handed over on standard input and kept in memory. Standard input stays open for the life of
-the process: when this runner closes it, or dies, the runtime stops by itself (``PRIMER_RUNTIME_PARENT_PIPE``).
+"""One workspace's runtime process: start, hear it listening, stop. The token is made here and passed on stdin, which
+stays open; when the runner closes it or dies, the runtime stops (``PRIMER_RUNTIME_PARENT_PIPE``).
 """
 
 from __future__ import annotations
@@ -29,8 +27,7 @@ START_WAIT_S = 15.0
 STOP_WAIT_S = 5.0
 _ATTEMPTS = 2
 _KEPT_OUTPUT = 2000
-#: A runtime is a process group of its own: a Ctrl+C at the runner's console must not reach it past the runner.
-#: 0x200 is CREATE_NEW_PROCESS_GROUP.
+#: Own process group, so a Ctrl+C at the console does not reach it past the runner (0x200: CREATE_NEW_PROCESS_GROUP).
 _OWN_GROUP: dict[str, Any] = {"creationflags": 0x200} if sys.platform == "win32" else {"start_new_session": True}
 
 
@@ -55,11 +52,9 @@ def free_port() -> int:
 async def start_runtime(
     command: Callable[[int], tuple[list[str], dict[str, str]]], *, cwd: Path
 ) -> RunningRuntime | None:
-    """Start a runtime with a new token on a new port, and on a second port when the first does not work.
+    """Start a runtime with a new token on a new port, then a second port; None when neither listened.
 
-    ``command`` gives the arguments and the environment for a port. Returns None when neither attempt listened.
-    The runtime's own "Running on" line, on a pipe only it holds, is what says the port is its own: whatever else
-    may answer on a port is never given the token.
+    Only the runtime's own "Running on" line, on a pipe only it holds, proves the port, so nothing else gets the token.
     """
     for _ in range(_ATTEMPTS):
         port = free_port()
@@ -92,8 +87,7 @@ async def start_runtime(
 
 
 async def stop_runtime(running: RunningRuntime) -> None:
-    # A runtime that ended and whose output is read to the end has had its group ended with it: the number may be
-    # somebody else's by now, so nothing is sent to it.
+    # An ended, drained runtime had its group ended too: the number may be somebody else's, so send nothing.
     if running.alive or not running.drain.done():
         await _stop_group(running.process)
         running.drain.cancel()
@@ -101,8 +95,7 @@ async def stop_runtime(running: RunningRuntime) -> None:
 
 
 async def _stop_group(process: asyncio.subprocess.Process) -> None:
-    """Close the runtime's input, which stops it, and kill after the wait: on Unix its process group, with what it left
-    there; on Windows the runtime, whose job then ends everything it started."""
+    """Close stdin (stops it), then kill after the wait: on Unix its process group, on Windows its job."""
     process.stdin.close()
     await _wait(process)
     if not policy.WINDOWS:
@@ -131,8 +124,7 @@ async def _hears(stream: asyncio.StreamReader, line: bytes, seen: bytearray) -> 
 
 
 async def _drain(process: asyncio.subprocess.Process) -> None:
-    """Read the runtime's output: unread, it would stop the runtime when the pipe is full. The output ends when the
-    runtime does, and what it left in its group is killed at that moment (on Windows its job already has)."""
+    """Drain the output (a full pipe would stall the runtime); when it ends, kill what the runtime left in its group."""
     while await process.stdout.read(65536):
         pass
     await process.wait()

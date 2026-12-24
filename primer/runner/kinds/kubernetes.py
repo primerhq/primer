@@ -1,13 +1,9 @@
-"""Everything about Kubernetes workspaces: the cluster connection, the foreign-name rule, the policy call, and the calls
-that make, resolve, remove and reach a workspace's StatefulSet, over :class:`KubernetesWorkspaceBackend`.
+"""Kubernetes workspaces over :class:`KubernetesWorkspaceBackend`: connection, foreign-name rule, policy, make, resolve,
+remove and reach.
 
-The cluster is the one the owner named (``kubernetes.kubeconfig``, ``context``, ``namespace``), reached through
-``kubectl port-forward``, or the one the runner runs in, reached directly; never the default kubeconfig or
-``KUBECONFIG`` (:func:`primer.runner.settings.load_settings` refuses that).
-
-Errors: a cluster that does not answer is ``KindUnavailable``; an answer from it is a ``ConfigError`` with the status
-and the API server's message (cut to 500 characters, the template's environment values blanked). The reason the report
-carries never holds a server address: it is made of the kind of failure only.
+The cluster is the one the owner named (through ``kubectl port-forward``) or the one the runner runs in, never the
+default kubeconfig or ``KUBECONFIG``. Silence is ``KindUnavailable``; an answer is a ``ConfigError`` (cut to 500
+characters, env values blanked), and the report never holds a server address.
 """
 
 from __future__ import annotations
@@ -58,8 +54,7 @@ _ASK_SECONDS = 5.0
 #: A volume is released only after its pod has ended (30 s grace by default); primer waits 120 s for a destroy.
 _GONE_SECONDS = 60.0
 _POLL_SECONDS = 1.0
-#: An id no workspace has, read by the report: the answer "not found" proves the cluster answers and lets this account
-#: read the namespace.
+#: An id no workspace has: "not found" proves the cluster answers and the account may read the namespace.
 _PROBE_ID = "runner-check"
 _MAX_ANSWER_CHARS = 500
 #: Shorter values are not blanked: replacing them would garble the message and they are no secret.
@@ -82,8 +77,7 @@ def _backend_config(policy: KubernetesPolicy) -> KubernetesWorkspaceConfig:
 
 
 def _answer_of(exc: BaseException, secrets: Iterable[str]) -> str:
-    """The API server's own words: its status and the message of its answer, never the headers. Environment values are
-    blanked, because an admission rule may repeat the object it refused."""
+    """The API server's status and message, never headers; env values blanked (an admission rule may echo them)."""
     try:
         message = str(json.loads(exc.body)["message"])
     except (AttributeError, TypeError, ValueError, KeyError):
@@ -96,8 +90,7 @@ def _answer_of(exc: BaseException, secrets: Iterable[str]) -> str:
 
 
 def _why_unusable(exc: BaseException, namespace: str) -> str:
-    """The report's reason for a cluster that cannot be used: words for the kind of failure only, so no address, token
-    or command line can slip in."""
+    """The kind of failure only, so no address, token or command line reaches the report."""
     from kubernetes_asyncio.config.config_exception import ConfigException
 
     if isinstance(exc, ConfigException):  # a credential plugin that fails during a call
@@ -144,8 +137,7 @@ class KubernetesKindDriver:
     # -- the cluster connection -----------------------------------------------------
 
     async def open_engine(self) -> None:
-        """Open the cluster connection, before anything is written. A machine that could not reach the pod afterwards
-        is refused here, so nothing is made for it."""
+        """Open the connection before anything is written, so a machine that cannot reach pods makes nothing."""
         if self._policy.kubeconfig is not None and shutil.which("kubectl") is None:
             raise KindUnavailable(_NO_KUBECTL)
         await self._get_backend()
@@ -173,8 +165,7 @@ class KubernetesKindDriver:
             await close_shielded(backend, what="runner Kubernetes backend on close")
 
     def _raise_or_reraise(self, exc: BaseException, *, secrets: Iterable[str] = ()) -> None:
-        """Turn one cluster failure into the honest answer: no answer -> ``KindUnavailable``, an answer ->
-        ``ConfigError`` naming it, anything else re-raised untouched."""
+        """No answer -> ``KindUnavailable``, an answer -> ``ConfigError``, else re-raised."""
         from kubernetes_asyncio.client.exceptions import ApiException
         from kubernetes_asyncio.config.config_exception import ConfigException
 
@@ -205,8 +196,7 @@ class KubernetesKindDriver:
         return f"{backend.api_server} namespace {self._policy.namespace}"
 
     async def check_foreign(self, workspace_id: str) -> None:
-        """Somebody else's object under this name: refuse before writing or making anything. A create would fail on some
-        and adopt others (a volume, a pod), and a later destroy would delete them."""
+        """Refuse an object of this name before writing: a create would adopt some and a destroy delete them."""
         backend = await self._get_backend()
         try:
             found = await backend.object_in_cluster(workspace_id)
@@ -221,8 +211,9 @@ class KubernetesKindDriver:
             )
 
     async def resolve(self, workspace_id: str, record: WorkspaceRecord) -> object | None:
-        """The live workspace for a known id, or None when its StatefulSet is really gone; then what is left of it is
-        cleared away for a new create (never while its volume is there)."""
+        """The live workspace of a known id, or None when the StatefulSet is gone (leftovers cleared, never its
+        volume).
+        """
         backend = await self._get_backend()
         try:
             ws = await backend.get(workspace_id, template=self._record_template(record))
@@ -257,8 +248,7 @@ class KubernetesKindDriver:
         return CreateResult(instance_id=workspace_id, workspace_root=checked.backend.workdir)
 
     async def confirm_gone(self, workspace_id: str) -> bool:
-        """Whether the cluster confirms every object of the workspace is gone, waiting a while: a volume stays until
-        its pod has ended. Raises when the cluster cannot answer."""
+        """Whether the cluster confirms every object gone, waiting a while (a volume outlasts its pod)."""
         if self._backend is None:
             return False
         loop = asyncio.get_running_loop()
@@ -270,8 +260,7 @@ class KubernetesKindDriver:
         return True
 
     async def destroy(self, workspace_id: str) -> None:
-        """Remove the workspace's objects, volume included. Returns only when the cluster CONFIRMS they are gone; a
-        destroy that cannot be confirmed RAISES, so the caller keeps the record and retries."""
+        """Remove every object, volume included; returns only once confirmed gone, else raises and keeps the record."""
         backend = await self._get_backend()
         try:
             try:
@@ -302,8 +291,7 @@ class KubernetesKindDriver:
         return url, token
 
     async def available(self) -> str | None:
-        """``None`` when the cluster answers and lets this account read the namespace, else why not, in words. Bounded:
-        the report asks every minute."""
+        """``None`` when the cluster lets this account read the namespace, else why; bounded (asked every minute)."""
         if not self._policy.enabled:
             return _SWITCHED_OFF
         if self._policy.kubeconfig is not None and shutil.which("kubectl") is None:

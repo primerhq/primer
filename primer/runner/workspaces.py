@@ -1,22 +1,11 @@
-"""The runner's workspaces: the durable record, the per-id ordering, and one driver per kind.
+"""The runner's workspaces: the durable record, one ``asyncio.Lock`` per id, the order of every step and one driver per
+kind (:mod:`primer.runner.kinds`).
 
-``MachineWorkspaces`` is the machine-side half of a workspace. It keeps ``workspaces.json`` in the runner's folder
-(nothing secret: no env, no token, no URL of a workspace), one ``asyncio.Lock`` per id, and the ORDER of every step,
-and it picks the kind's driver (:mod:`primer.runner.kinds`) by the record's kind for a known id or the template's
-backend kind for a new id. A template of a kind with no driver is refused as not supported.
-
-The record is written BEFORE the container is made and removed only after the container and volume are gone, so a
-crash leaves a leftover that is listed, never a hidden container. The policy check and the record write happen with
-no await between them, so two creates at the same time cannot both take the last free place.
-
-An id whose container ``workspace-<id>`` or volume ``workspace-<id>-data`` already exists on the engine belongs to
-somebody else (another primer on the same engine): create refuses it before writing anything, because the adapter
-would reuse such a volume and a later destroy would delete it.
-
-A record keeps the ``place`` its workspace was made in (a folder, or a cluster's address and namespace). When the
-kind's place has changed since, the machine refuses the id and keeps the record: looking in the new place would find
-nothing, say "gone" and forget a workspace whose data is still in the old one. The file is mode 600, as it can name a
-server.
+``workspaces.json`` (mode 600, nothing secret) is written BEFORE a container is made and removed only after the
+container and volume are gone, so a crash leaves a listed leftover. No await lies between the policy check and the
+record write, so two creates cannot both take the last place. An id whose container or volume already exists is refused
+(the adapter would reuse the volume and a destroy delete it), and a record whose ``place`` (folder or cluster) has
+changed is refused, not forgotten.
 """
 
 from __future__ import annotations
@@ -56,8 +45,7 @@ log = logging.getLogger(__name__)
 _RECORD_FILE = "workspaces.json"
 #: The runner.yaml settings that say where a kind's workspaces are, for the refusal of one made elsewhere.
 _PLACE_SETTINGS = {"local": "root", "kubernetes": "kubernetes.kubeconfig, kubernetes.context, kubernetes.namespace"}
-#: A workspace the runner made within this window is "recent" (spec 5.12): a create still running has no
-#: workspace row on primer yet, so its id must not read as a leftover.
+#: A workspace made this recently is "recent": its create may still be running with no row on primer yet.
 _RECENT_WINDOW = timedelta(minutes=10)
 #: Every kind of workspace this runner can make, one driver class per kind. A kind that is not here has no driver.
 _KIND_DRIVERS: dict[str, type[MachineKindDriver]] = {
@@ -68,8 +56,7 @@ _KIND_DRIVERS: dict[str, type[MachineKindDriver]] = {
 
 
 def _check_id(workspace_id: str) -> None:
-    """Every id is one safe path segment (the project's one rule, ``WORKSPACE_ID_PATTERN``) before it becomes a
-    container name, a volume name or a record key."""
+    """Every id is one safe path segment (``WORKSPACE_ID_PATTERN``) before it names anything."""
     if not re.fullmatch(WORKSPACE_ID_PATTERN, workspace_id):
         raise ValueError(f"workspace id {workspace_id!r} is not a safe path segment")
 
@@ -95,8 +82,7 @@ def _read_records(folder: Path) -> list[WorkspaceRecord]:
 
 
 def _write_records(folder: Path, records: list[WorkspaceRecord]) -> None:
-    """Write to a temporary name in the same folder and rename, mode 600: a reader never sees half a file. The
-    file is fsynced BEFORE the rename, so a power cut cannot leave an empty or half-written record file."""
+    """Temp file, fsync BEFORE the rename, mode 600: never a half-written record file, also after a power cut."""
     path = folder / _RECORD_FILE
     fd, tmp = tempfile.mkstemp(dir=folder, prefix=".workspaces.json.")
     try:
@@ -164,9 +150,7 @@ class MachineWorkspaces:
         self._persist()
 
     def _driver(self, kind: str) -> MachineKindDriver:
-        """The driver of *kind*, made once from ``_KIND_DRIVERS`` and kept. A kind the table has no class for
-        raises: the record names a kind this runner cannot serve, and the record must stay, so the refusal names
-        the kind instead of inventing a driver for it."""
+        """The driver of *kind*, made once. A kind with no driver raises, and the record stays."""
         driver = self._drivers.get(kind)
         if driver is None:
             cls = _KIND_DRIVERS.get(kind)
@@ -208,9 +192,8 @@ class MachineWorkspaces:
                 "a create for a remote machine must carry no files and no init commands; primer sends them "
                 "over the opened stream"
             )
-        # Policy first: before the first engine call, so a switched-off kind never asks its engine. The check
-        # counts the OTHER records, so a repeated create of a known id on a full machine is not refused for
-        # using up its own place.
+        # Policy first, before any engine call, counting the OTHER records so a repeated create does not use its own
+        # place.
         other = len(self._records) - (1 if workspace_id in self._records else 0)
         self._policy_checked(params, existing=other)
 
@@ -224,9 +207,7 @@ class MachineWorkspaces:
     def _policy_checked(
         self, params: CreateParams, *, existing: int
     ) -> tuple[WorkspaceTemplate, WorkspaceResourceOverrides]:
-        """The policy of the template's kind, before the first engine call. A kind with no driver is refused by
-        the Docker check, which answers NOT_SUPPORTED, word for word, for a template that is not a container
-        template."""
+        """The template's kind policy before any engine call; a kind with no driver is refused by the Docker check."""
         kind = self._kind_of(params.template)
         driver = _KIND_DRIVERS.get(kind)
         if driver is None:
@@ -236,23 +217,18 @@ class MachineWorkspaces:
     async def _resume_or_make(
         self, workspace_id: str, record: WorkspaceRecord, params: CreateParams
     ) -> CreateResult:
-        """A known id: a live container gives the same result again; a missing one (a crash between the record and
-        the container) is made again through the SAME policy check as a fresh create."""
-        # The driver of the RECORD's kind first: a record of a kind this runner has no driver for raises here,
-        # before the engine and before anything is written, and the record stays.
+        """A known id: a live container answers again, a missing one is remade through the same policy check."""
+        # The record kind's driver first: an unserved kind raises before anything is written, and the record stays.
         driver = self._driver(record.kind)
         if self._kind_of(params.template) != record.kind:  # one kind's policy must not let another kind's driver make it
             raise ConfigError(f"workspace {workspace_id!r} is on this machine already, as another kind ({record.kind})")
-        # Policy first, before the engine: a known id with a forbidden template is refused before the engine is
-        # asked. The check counts the OTHER records, so the id does not use up its own place.
+        # Policy before the engine, counting the OTHER records.
         checked, sizes = self._policy_checked(params, existing=len(self._records) - 1)
         place = await self._same_place(driver, record)
         ws = await driver.resolve(workspace_id, record)
         if ws is not None:
             return self._result(record)
-        # ``resolve`` returned None: the container is really absent (a silent one raised above). The record is
-        # there but the container is not: make it again, under this id's lock, with the checked template and sizes:
-        # a template the policy forbids never reaches the engine.
+        # The container is absent (a silent one raised above): make it again under the lock with the checked template.
         self._records[workspace_id] = record.model_copy(
             update={
                 "workdir": checked.backend.workdir,
@@ -265,9 +241,7 @@ class MachineWorkspaces:
         return await driver.create(workspace_id, params, checked=checked, sizes=sizes)
 
     async def _create_unknown(self, workspace_id: str, params: CreateParams) -> CreateResult:
-        # One picker for the driver, by the template's kind: a kind with no driver raises here, before anything
-        # is written or made. A template of a kind with no driver reaches the Docker check, which answers
-        # NOT_SUPPORTED word for word as today.
+        # Pick the driver by the template's kind before anything is written; a kind with no driver raises here.
         kind = self._kind_of(params.template)
         driver = self._driver(kind)
         await driver.open_engine()  # opens the engine client the foreign-name check below asks
@@ -275,8 +249,7 @@ class MachineWorkspaces:
         await driver.check_foreign(workspace_id)
         place = await driver.place()
 
-        # The policy check and the record write happen with no await between them: two creates at the same time
-        # cannot both take the last free place.
+        # No await between the policy check and the record write, or two creates both take the last place.
         checked, sizes = self._policy_checked(params, existing=len(self._records))
         record = WorkspaceRecord(
             id=workspace_id,
@@ -293,10 +266,7 @@ class MachineWorkspaces:
         try:
             return await driver.create(workspace_id, params, checked=checked, sizes=sizes)
         except BaseException:
-            # Remove the record only when the container is really gone; a container that survived keeps the
-            # record, so the leftover is listed, never hidden. The check itself must never replace the original
-            # error: when the engine cannot answer, the record is kept and the ORIGINAL error (including a
-            # CancelledError) goes on untouched.
+            # Remove the record only when the container is really gone; the check never replaces the original error.
             try:
                 gone = await driver.confirm_gone(workspace_id)
             except BaseException:
@@ -311,11 +281,10 @@ class MachineWorkspaces:
         async with lock:
             record = self._records.get(workspace_id)
             if record is None:
-                # Unknown id: succeeds and touches nothing, also when a container with that name exists (it is
-                # somebody else's). A destroy during a slow create waits here for the create's lock.
+                # An unknown id succeeds and touches nothing (a same-named container is somebody else's).
                 return
-            # The record goes only after the engine CONFIRMS the container and volume are gone. A destroy that
-            # cannot be confirmed RAISES (never a silent success) and keeps the record, so the next destroy retries.
+            # The record goes only after the engine CONFIRMS both are gone; a destroy that cannot confirm raises and
+            # keeps it.
             driver = self._driver(record.kind)
             await self._same_place(driver, record)
             await driver.destroy(workspace_id)
@@ -326,15 +295,12 @@ class MachineWorkspaces:
         _check_id(workspace_id)
         lock = self._lock_for(workspace_id)
         async with lock:
-            # The record is read AFTER taking the lock: a create still writing it must be waited for. An unknown
-            # id answers "not found" whatever the engine or the switch say.
+            # Read the record under the lock, waiting for a create still writing it.
             record = self._records.get(workspace_id)
             if record is None:
                 raise NotFoundError(f"workspace {workspace_id!r} not found on this machine")
-            # The switch of the RECORD's kind, inside the lock and before the engine: a switched-off kind refuses
-            # its own workspaces too. Nothing waits on a switched-off kind's create, so no create can hold it.
-            # A record of a kind this runner has no driver for raises here, before the engine, and the record
-            # stays.
+            # The record kind's switch, under the lock and before the engine: a switched-off kind refuses its own
+            # workspaces too.
             driver = self._driver(record.kind)
             driver.check_switch()
             await self._same_place(driver, record)
@@ -360,10 +326,9 @@ class MachineWorkspaces:
         return sorted(self._records)
 
     def recent_ids(self) -> list[str]:
-        """The ids made within the last 10 minutes, by this machine's own clock (spec 5.12): the subset of
-        ``ids()`` whose ``created_at`` is recent. A ``created_at`` in the future (a clock set back) counts as
-        recent, so a fresh create is never mistaken for a leftover. Primer subtracts these from the leftovers
-        instead of guessing at a create's age from its own first sight of the id."""
+        """The ids made in the last 10 minutes by this machine's clock (a future stamp counts), which are not
+        leftovers.
+        """
         cutoff = datetime.now(tz=timezone.utc) - _RECENT_WINDOW
         return sorted(
             ws_id for ws_id, record in self._records.items()

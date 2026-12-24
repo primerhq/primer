@@ -1,7 +1,6 @@
-"""``primer-runner``: join this machine to primer, stay connected, and say what it offers (spec 5.2).
+"""``primer-runner``: join this machine to primer, stay connected and say what it offers.
 
-The join token is never a command argument (every user of the machine can see those), and nothing here prints a
-token or the key.
+The join token is never a command argument (every user can see those), and no token or key is printed.
 """
 
 from __future__ import annotations
@@ -144,9 +143,7 @@ def start(folder: Path = _FOLDER) -> None:
     _context(settings)  # a ca_file that cannot be read is said here, not as a traceback
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     reason = asyncio.run(_run(settings, identity, folder))
-    # Exit code 0 on purpose, also when primer ended it for good: launchd can only be told "do not restart after
-    # success". The service files therefore use Restart=on-failure (systemd) and KeepAlive with SuccessfulExit
-    # false (launchd); a plain KeepAlive would restart it for ever. A crash exits non-zero and is restarted.
+    # Exit 0 also when primer ended it for good: the service files restart only on failure, so this stays stopped.
     typer.echo(reason.advice.replace("<primer-url>", settings.primer_url))
 
 
@@ -178,8 +175,8 @@ async def _run(settings: RunnerSettings, identity: Identity, folder: Path) -> St
             loop.add_signal_handler(signum, stop.set)
     workspaces = _workspaces(settings, folder)
     try:
-        # The local kind tries the sandbox when it is first asked for. That runs a program, so it is done in a
-        # thread, and before there is a connection that has to be kept up.
+        # The local kind probes the sandbox on first use by running a program: in a thread, before a connection to keep
+        # up.
         await asyncio.to_thread(workspaces.sandbox)
         return await run_control(settings, identity, workspaces, stop=stop)
     finally:
@@ -194,17 +191,12 @@ async def _kinds(settings: RunnerSettings, folder: Path) -> list[MachineKind]:
         await workspaces.aclose()
 
 
-#: The Python release that first honours the mode of ``mkdir`` on Windows (gh-118486, CVE-2024-4030, fixed in 3.12.4).
-#: Below it ``mkdir(mode=0o700)`` ignores the mode, so a joined folder would not be owner-only; the runner refuses to start.
+#: The first Python whose ``mkdir`` honours the mode on Windows (CVE-2024-4030); older ones are refused.
 _WINDOWS_MIN_PYTHON = (3, 12, 4)
 
 
 def _check_windows_python() -> None:
-    """Refuse to run on Windows with a Python older than 3.12.4, in one plain sentence naming the version it needs.
-
-    Older releases ignore the mode of ``mkdir`` on Windows, so the owner-only folder and files the join writes would
-    not actually be owner-only. The check is a no-op on every other platform.
-    """
+    """On Windows refuse Python older than 3.12.4: the join's folder and files would not be owner-only."""
     if sys.platform != "win32" or sys.version_info >= _WINDOWS_MIN_PYTHON:
         return
     need = ".".join(str(part) for part in _WINDOWS_MIN_PYTHON)
