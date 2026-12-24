@@ -26,8 +26,8 @@ from primer.model.except_ import BadRequestError
 from primer.model.workspace import LocalTemplateConfig, WorkspaceTemplate
 from primer.workspace.local.backend import LocalWorkspaceBackend
 from primer.workspace.local.confine import ExecIsolation, build_policy
-from primer.workspace.local.pty_host import LocalPtySession
 from primer.workspace.local.tools.exec_ import Exec, ExecArgs
+from tests._support.terminal import run_in_terminal
 
 _DARWIN = sys.platform == "darwin"
 mac_only = pytest.mark.skipif(not _DARWIN, reason="the shared temp folder stays visible on macOS only")
@@ -357,29 +357,12 @@ async def test_a_command_cannot_change_the_links_to_the_temp_folders(env, monkey
         confine_mod.discard_workspace_temp(root)
 
 
-async def _terminal(env: _Env, command: str, *, privileged: bool) -> str:
-    session = LocalPtySession(
-        root=env.root, template=_template(privileged=privileged), cmd=["/bin/sh", "-c", command],
-    )
-    await session.start()
-    chunks = bytearray()
-
-    async def drain() -> None:
-        async for chunk in session.output():
-            chunks.extend(chunk)
-
-    try:
-        await asyncio.wait_for(drain(), timeout=30)
-    finally:
-        await session.close()
-    return chunks.decode(errors="replace")
-
-
 async def test_the_terminal_is_held_to_the_same(env) -> None:
     command = _client(env.listen(env.outside()))
-    assert "answer OK" in await _terminal(env, command, privileged=True), "the control got no answer"
+    control = await run_in_terminal(env.root, command, template=_template(privileged=True))
+    assert "answer OK" in control, "the control got no answer"
 
-    assert "answer OK" not in await _terminal(env, command, privileged=False)
+    assert "answer OK" not in await run_in_terminal(env.root, command, template=_template())
 
 
 async def test_an_init_command_is_held_to_the_same(env) -> None:
