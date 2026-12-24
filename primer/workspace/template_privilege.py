@@ -1,39 +1,12 @@
-"""Which workspace template fields only an admin may write (security review 2026-10-08: AUTHZ-02, INJ-02, INJ-05,
-AUTHZ-05, SSRF-06).
+"""Which workspace template fields only an admin may write: those that reach the host or cluster, or read operator
+secrets.
 
-Templates are user-tier, but a few fields reach the host or the cluster, or read operator secrets:
-
-* container ``extra_mounts`` (a host bind mount);
-* Kubernetes ``extra_volumes``, ``extra_volume_mounts``, ``pod_overrides`` and ``container_security_context_overrides``;
-* Kubernetes ``service_account_name`` (the account's token and permissions reach the workspace pod) and ``tolerations``
-  (the pod may run on nodes the cluster keeps for its own workloads), added with the platform revamp of 2026-10 (design
-  14.2);
-* the local ``privileged`` flag (spec 2026-12-09-sandboxed-workspace-exec, 5.3): a template that holds it runs its exec,
-  init and terminal commands unwrapped, off the platform sandbox, which is a host privilege;
-* a Kubernetes ``gpu.resource_name`` other than the default ``nvidia.com/gpu`` (lead ruling 15 of plan 08, from the review of
-  #782). The name is an extended resource of the cluster's device plugins, so a user who could write any ``<domain>/<name>``
-  could ask for a KVM or FUSE device (``devices.kubevirt.io/kvm``, ``squat.ai/fuse``) instead of a GPU. The user-tier GPU is
-  the default name, written or left out; the field is reported as ``backend.gpu.resource_name``;
-* a ``kind=secret`` file source (it reads a ``PRIMER_SECRET_*`` value by name), on a template or in the per-workspace
-  overrides.
-
-The other Kubernetes placement fields of the revamp stay user-tier: ``node_selector``, the ``gpu`` count with the default
-resource name, and ``image_pull_policy`` reach neither the cluster's credentials nor its reserved nodes nor its host devices.
-
-A non-admin write that sets one of them to a non-empty value, or changes it from the stored value, is refused. The REST
-routes answer 403 ``forbidden_role``; the ``workspaces`` tools answer ``type=forbidden``. A template that HOLDS any of
-them is not user-editable at all (keeping the admin's mount but swapping the image would run user code with it); an
-admin-free template stays fully user-editable. Deleting a template that holds them is admin-only too.
-
-What the held rule does NOT do: it stops a non-admin from REWRITING (or deleting) an admin-held template, not from
-creating a workspace FROM it. A user may still instantiate such a template, with their own user-tier
-``init_commands`` overrides, and run code alongside its mounts, secret files and service account (the workspace pod runs as
-that account, so the user's code holds its token and permissions). So an admin must not put host-privileged mounts, secrets
-or a service account with real permissions in a template that ordinary users may instantiate. ``init_commands`` are NOT
-gated: on the local backend they run in a host shell, but a role=user caller already runs any command in that same shell
-through a workspace session's exec tool, so gating them closes nothing.
-
-The Kubernetes overlays are also checked against an allowlist for every caller (``primer.workspace.k8s.backend``).
+Container ``extra_mounts``; the Kubernetes overlays, ``service_account_name``, ``tolerations`` and a non-default
+``gpu.resource_name``; the local ``privileged`` flag; and ``kind=secret`` file sources (also in per-workspace
+overrides). A non-admin write that sets or changes one is refused (403), and a template that HOLDS one is not
+user-editable or deletable. That does not stop a user creating a workspace FROM it, so an admin must not put such
+settings in a template ordinary users may instantiate. Kubernetes overlays are also allowlisted for every caller
+(``primer.workspace.k8s.backend``).
 """
 
 from __future__ import annotations
@@ -59,8 +32,7 @@ _K8S_FIELDS = (
     "tolerations",
 )
 
-#: The admin-only part of ``gpu`` (any resource name but the default). Not in :data:`_K8S_FIELDS`, which names whole backend
-#: fields (the console mirrors it as ``WT_K8S_ADMIN_FIELDS``); the console reports this one by its own name, after those.
+#: The admin-only part of ``gpu``; not in :data:`_K8S_FIELDS` (whole fields, mirrored by the console).
 _GPU_RESOURCE_NAME_FIELD = "backend.gpu.resource_name"
 
 
@@ -103,8 +75,9 @@ def admin_only_template_changes(new: WorkspaceTemplate, existing: WorkspaceTempl
 
 
 def admin_only_settings_held(template: WorkspaceTemplate | None) -> list[str]:
-    """The admin-only fields ``template`` holds (non-empty). A non-admin may not update such a template at all: keeping
-    the admin's mount or secret but swapping the image, entrypoint, user or init_commands runs the user's code with it."""
+    """The admin-only fields ``template`` holds: a non-admin may not update it (their image or commands would run with
+    them).
+    """
     return [field for field, value in _gated_values(template).items() if value is not None]
 
 

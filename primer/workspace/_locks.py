@@ -1,8 +1,5 @@
-"""Advisory write-lock table for the LOCAL workspace backend.
-
-Identical shared API to runtime/primer_runtime/locks.py (kept as a
-deliberate duplicate so primer_runtime stays free of primer.* imports),
-plus a cross-process flock helper for multi-process local deployments.
+"""The advisory write-lock table of the LOCAL backend, a deliberate copy of runtime/primer_runtime/locks.py (the runtime
+imports no primer code) plus a cross-process flock helper.
 """
 from __future__ import annotations
 
@@ -24,17 +21,8 @@ except ImportError:  # pragma: no cover - Windows dev
 class WorkspaceLockTable:
     """Per-path (Tier A) and per-scope (Tier B) advisory write locks.
 
-    Fixed global acquisition order prevents deadlock: a writer that needs
-    both a scope lock and a path lock always takes the scope lock FIRST
-    (``hold_write``); multi-path acquisition (``hold_paths``) sorts by
-    string. Scope locks and path locks live in separate maps, so an
-    identical string key yields two distinct locks (``scope[D]`` != ``path[D]``).
-
-    Accepted residual (v1): ``_path_locks`` / ``_scope_locks`` are never
-    pruned - one permanent ``asyncio.Lock`` per distinct path/workdir ever
-    touched, in a long-lived per-workspace runtime. Accepted for v1 (a
-    ``Lock`` is ~tens of bytes; a workspace touches a bounded set of paths
-    in practice). A refcounted prune is deliberately out of scope.
+    Order prevents deadlock: a scope lock before a path lock, multi-path sorted. The two maps are separate. Locks are
+    never pruned (a bounded set of paths).
     """
 
     def __init__(self) -> None:
@@ -89,12 +77,8 @@ class WorkspaceLockTable:
     async def hold_multi(
         self, scopes: list[str], paths: list[str]
     ) -> AsyncIterator[None]:
-        """Multi-scope Tier-A writer (e.g. a move across two dirs).
-
-        Acquires ALL scope locks (sorted) THEN all path locks (sorted), in
-        the same global order as ``hold_write`` (scopes before paths) so it
-        can never deadlock against a single-target ``hold_write`` or a
-        Tier-B ``hold_scope``/``hold_paths``.
+        """Multi-scope writer (a move): all scope locks sorted, then all path locks sorted, the order of
+        ``hold_write``.
         """
         scope_keys = sorted(set(scopes))
         path_keys = sorted(set(paths))
@@ -109,13 +93,9 @@ class WorkspaceLockTable:
 
     @asynccontextmanager
     async def hold_flock(self, lock_dir: Path, key: str) -> AsyncIterator[None]:
-        """Cross-process exclusive lock on a file under <lock_dir>.
+        """Cross-process exclusive flock on a file under ``lock_dir``, taken in one thread so nothing blocks the loop.
 
-        Creates the lock dir, opens the lock file and takes flock(LOCK_EX)
-        entirely inside one asyncio.to_thread call, so no blocking syscall
-        ever runs on the event loop. Degrades to a no-op (in-process
-        asyncio.Lock only, already held by the caller) with a WARNING if the
-        lock file cannot be created (spec section 7) - never hard-fail a write.
+        If the lock file cannot be made, warn and carry on (in-process lock only): never fail a write.
         """
         fd = None
         try:

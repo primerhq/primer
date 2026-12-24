@@ -1,43 +1,9 @@
-"""Which workspace provider can honour which per-workspace size, and the 422 for one it cannot (platform revamp 2026-10,
-plan 08 task 4; master Review Focus 5).
+"""Which provider can honour which per-workspace size, and the 422 for one it cannot.
 
-``WorkspaceTemplateOverrides.resources`` sizes ONE workspace (``cpu_cores``, ``memory_bytes``, ``disk_bytes``) on top of its
-template. Not every provider can do that:
-
-* **Kubernetes** takes all three: CPU and memory become the pod's requests and limits, the disk becomes the PVC request.
-* **Docker** takes CPU and memory (``NanoCpus`` and ``Memory`` on the container), but its adapter has no disk quota, so a
-  disk size would be accepted and then do nothing.
-* **Local** runs on the server itself, in the provider's root folder; none of the three means anything there.
-
-A size the provider cannot honour is REFUSED, never silently ignored: a person who asked for 20 GiB of disk and got a
-workspace without it would not find out until the disk filled. The refusal is a 422 whose ``extensions.errors`` names each
-field the way the request body spells it (``body.overrides.resources.disk_bytes``), so the console can put it under the field
-and a client can read it like any other validation error. :func:`refuse_unsupported_resource_overrides` runs in
-``WorkspaceRegistry.materialise``, the one place every create path passes (``POST /v1/workspaces``, the ``create_workspace``
-tool, the bootstrap seed), and BEFORE the backend is asked to build anything, so a refused create leaves nothing behind.
-
-**Sane maxima** (lead ruling 17, from the review of #782). 1e308 cores, 10**30 bytes and 10**30 GPUs used to be accepted and to
-come back as a generic 500 after the create had been rolled back, when the cluster refused the manifest. The caps are
-``MAX_WORKSPACE_*`` and ``MAX_GPU_COUNT`` in ``primer.model.workspace``, re-exported here: an override above one is a 422 from
-the model (``loc`` ``body.overrides.resources.<field>``, so the console shows it under the field), and so is a GPU count above
-the cap. The template's own CPU and memory are older fields, which cannot take a cap on the model without making a stored row
-fail to load, so :func:`refuse_oversized_template_sizes` checks the size the workspace will really get (the override's, else
-the template's) at create time instead.
-
-**The template's own disk, and sizes of zero or less** (the G5 audit). A Kubernetes template's ``backend.pvc_size`` was free text
-that no door checked: ``10 Gi``, ``lots``, ``-5Gi`` and ``1000Pi`` were stored and handed to the cluster. The model now refuses a
-``pvc_size`` that is not a Kubernetes quantity, is not more than zero or is above 64 TiB, and a template CPU or memory of zero or
-less (``gt=0``), on every write. A row stored before those rules still loads (the storage reads rows back with
-``STORAGE_LOAD_CONTEXT``, and these validators let a stored value through: read path tolerant, write path strict), so the create
-checks the same three things on the size the workspace will really get: :func:`refuse_oversized_template_sizes` refuses a
-template disk that is not a valid quantity of at most 64 TiB (unless ``overrides.resources.disk_bytes`` replaces it) and a
-template CPU or memory that is not more than zero, as it refuses one above the cap.
-
-**A size the runtime itself refuses** (the G5 audit, G5-07). Inside the caps, Docker still refuses sizes of its own: more CPUs than
-the host has (``Range of CPUs is from 0.01 to 16.00``), memory under its minimum (``Minimum memory limit allowed is 6MB``). The
-adapter answers such a refusal with :class:`ProviderSizeRefused` (a 422) instead of the raw ``DockerError`` (a generic 500), and the
-backend names each field where the size came from: ``overrides.resources.<field>`` when the override set it, else the template's
-``backend.<field>``. The create's rollback runs as for any other failure.
+Kubernetes takes CPU, memory and disk; Docker CPU and memory (no disk quota); Local none. A size the provider cannot
+honour is REFUSED, never ignored, before anything is built (:func:`refuse_unsupported_resource_overrides`). The caps are
+in ``primer.model.workspace``; a stored template row may predate them, so :func:`refuse_oversized_template_sizes` checks
+the size the workspace will really get. A size the runtime itself refuses is a :class:`ProviderSizeRefused`.
 """
 
 from __future__ import annotations
@@ -62,14 +28,8 @@ if TYPE_CHECKING:
 #: The size fields of ``overrides.resources``, in the model's order (a refusal lists its fields in this order).
 SIZE_FIELDS: tuple[str, ...] = tuple(WorkspaceResourceOverrides.model_fields)
 
-#: Per provider kind (``WorkspaceProviderType`` values), the size fields it cannot honour. A kind missing here has no rule and a
-#: size asked of it fails loudly (``tests/workspace/test_size_overrides.py`` pins that every kind of the model has a row).
-#:
-#: ``"remote"`` is never actually looked up here: a remote provider accepts templates of all three kinds (spec
-#: 2026-12-22-remote-workspace-provider-design, 5.6), so the one call site (``WorkspaceRegistry.materialise``)
-#: passes the TEMPLATE's backend kind instead of the provider's own kind when the provider is remote. The row
-#: below exists only so ``test_the_rules_cover_every_provider_kind_the_model_has`` stays meaningful for every
-#: ``WorkspaceProviderType`` value; it forbids every field as a safe default should this ever be reached directly.
+#: Size fields each provider kind cannot honour; a kind without a row fails loudly when a size is asked of it. "remote"
+#: is never looked up (``materialise`` passes the TEMPLATE's kind), so its row refuses everything.
 UNSUPPORTED_RESOURCE_OVERRIDES: dict[str, frozenset[str]] = {
     "local": frozenset({"cpu_cores", "memory_bytes", "disk_bytes"}),
     "container": frozenset({"disk_bytes"}),
@@ -85,12 +45,7 @@ _SENTENCES: dict[str, str] = {
 
 
 class ResourceOverrideRefused(ValidationError):
-    """The 422 for a size override the workspace's provider cannot honour.
-
-    ``fields`` are the refused size fields in the model's order; ``message`` reads
-    ``overrides.resources.<field>[, overrides.resources.<field>]: <sentence>`` and ``problem_extensions`` carries one
-    ``errors`` entry per field with the ``loc`` the request body gives it (type ``unsupported_by_provider``).
-    """
+    """The 422 for a size override the provider cannot honour; one ``errors`` entry per refused field."""
 
     def __init__(self, provider_kind: str, fields: list[str]) -> None:
         self.provider_kind = provider_kind
@@ -122,11 +77,9 @@ def asks_for_a_size(overrides: "WorkspaceTemplateOverrides | None") -> bool:
 
 
 def refuse_unsupported_resource_overrides(provider_kind: str, overrides: "WorkspaceTemplateOverrides | None") -> None:
-    """Raise :class:`ResourceOverrideRefused` naming every size field of ``overrides`` that a ``provider_kind`` provider cannot honour.
+    """Raise :class:`ResourceOverrideRefused` for every size in ``overrides`` that ``provider_kind`` cannot honour.
 
-    Returns normally when no size is asked for, or when the provider honours every size asked for. A ``provider_kind`` with
-    no rule raises :class:`ConfigError` (503) when a size is asked of it: a provider kind added to the model without a
-    decision here must not let a size through silently.
+    A kind with no rule raises :class:`ConfigError` when a size is asked of it.
     """
     if not asks_for_a_size(overrides):
         return
@@ -149,13 +102,10 @@ _TIB = 2**40
 
 
 class TemplateSizeRefused(ValidationError):
-    """The 422 for a size the TEMPLATE sets that a workspace may not get (above the cap, not more than zero, or a disk that is not a
-    Kubernetes quantity), and that no override replaces.
+    """The 422 for a size the TEMPLATE sets that no workspace may have and no override replaces (no ``loc``: it is
+    stored).
 
-    ``fields`` are the template fields at fault (``resources.cpu_cores`` ... and ``backend.pvc_size`` on Kubernetes,
-    ``backend.cpu_cores`` ... on Docker). The value is stored in the template, not sent in this request, so there is no ``loc`` to
-    give: the message names the template and the field, and the console shows it in the line above the dialog's footer.
-    ``refused`` holds ``(field, value, why)``, ``why`` a phrase such as ``more than the 1024 CPU cores a workspace may have``.
+    ``refused`` holds ``(field, value, why)``.
     """
 
     def __init__(self, template_id: str, refused: list[tuple[str, Any, str]]) -> None:
@@ -170,12 +120,9 @@ class TemplateSizeRefused(ValidationError):
 
 
 class ProviderSizeRefused(ValidationError):
-    """The 422 for a size the provider's runtime refused when the workspace was created (Docker's own limits, inside the caps).
+    """The 422 for a size the provider's runtime refused (``reason``: its words), inside the caps.
 
-    ``fields`` are the size fields at fault in the model's order (``cpu_cores``, ``memory_bytes``) and ``reason`` the runtime's own
-    words. :meth:`located` names each field where the size came from: a field the per-workspace override set is
-    ``overrides.resources.<field>`` and gets an ``errors`` entry with its ``loc`` (the console shows it under the field), any other is
-    the template's ``backend.<field>`` (stored in the template, not sent in this request: no ``loc``).
+    :meth:`located` names each field by where the size came from: the override (with ``loc``) or the template.
     """
 
     def __init__(
@@ -229,21 +176,12 @@ _RUNTIME_NAMES: dict[str, str] = {"container": "Docker"}
 
 
 def refuse_oversized_template_sizes(template: "WorkspaceTemplate", overrides: "WorkspaceTemplateOverrides | None") -> None:
-    """Raise :class:`TemplateSizeRefused` when a size this workspace will get from its TEMPLATE is one no workspace may have.
+    """Raise :class:`TemplateSizeRefused` when a size this workspace takes from its TEMPLATE is one no workspace may
+    have.
 
-    The size that runs: a field the per-workspace override sets replaces the template's, so whatever the template says there is
-    not what runs. Kubernetes reads ``resources.cpu_cores`` / ``resources.memory_bytes`` and the disk ``backend.pvc_size``, Docker
-    ``backend.cpu_cores`` / ``backend.memory_bytes``. Such a CPU or memory is refused above the cap (a value that is not a number at
-    all, ``nan``, is above any cap) and when it is not more than zero; the disk is refused when it is not a Kubernetes quantity, not
-    more than zero or above 64 TiB.
-
-    The sizes that do not run: a Local template's ``resources``, and a Docker template's, are ignored by the backend, so no cap
-    applies to them, but they are copied into the workspace's ``template_snapshot`` like the rest of the template, and the model
-    refuses a value of zero or less there (``gt=0``). So such a value is refused too (the review of #869, F1): a new workspace never
-    carries a snapshot the model refuses, though one stored before still loads.
-
-    A template written since the G5 audit cannot hold any of these below the caps (the model refuses them), so what this catches
-    there is a row stored before (the model loads it as it is).
+    An override replaces the template's field. CPU and memory above the cap (``nan`` included) or not above zero are
+    refused, and a disk that is not a quantity up to 64 TiB. A size the backend ignores is refused only at zero or less,
+    which the snapshot's model would refuse.
     """
     backend = template.backend
     overriding = overrides.resources if overrides is not None else None

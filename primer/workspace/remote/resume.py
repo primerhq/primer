@@ -1,14 +1,8 @@
-"""Resuming the sessions of a remote machine's workspaces when they can be used again (spec 5.9).
+"""Resume the sessions of a remote machine's workspaces once they can be used again.
 
-A turn that starts while the machine is offline pauses its session with a :class:`~primer.model.workspace_refusal.
-MachineOfflineError` (a ``workspace_refusal`` on the row). When the machine reconnects, the owner process looks up
-the paused sessions of the machine's workspaces and calls :func:`resume_session` for each one that holds a workspace
-refusal, unless a person also asked for that session to pause (``pause_requested``). One failure is logged and does
-not stop the rest.
-
-The app lifespan makes :func:`resume_after_outage` the hub's ``on_connected`` (the fast path), and gives
-:func:`resume_workspace_after_outage` to the health check, for an outage the machine stayed connected through (Docker
-stopped and started again). Two passes running at once resume each session once.
+A turn started while the machine is offline pauses its session with a ``workspace_refusal``. On reconnect (and from the
+health check) each such session is resumed, unless a person asked for the pause; one failure does not stop the rest, and
+two passes at once resume each session once.
 """
 
 from __future__ import annotations
@@ -46,11 +40,7 @@ async def resume_after_outage(
     scheduler: "Scheduler",
     claim_engine: "ClaimEngine | None" = None,
 ) -> int:
-    """Resume every paused, refused session of ``provider_id``'s workspaces. Returns how many were resumed.
-
-    Pages through everything: a workspace list and a session list are never read one page at a time and stop at the
-    first page (a machine with a hundred workspaces and a thousand sessions must come back whole).
-    """
+    """Resume every paused, refused session of the provider's workspaces (all pages); returns how many."""
     resumed = 0
     for workspace_id in await _all_workspaces(storage_provider, provider_id):
         resumed += await resume_workspace_after_outage(
@@ -95,12 +85,7 @@ async def _all_workspaces(storage: "StorageProvider", provider_id: str) -> list[
 
 
 async def _refused_paused_sessions(storage: "StorageProvider", workspace_id: str) -> list[WorkspaceSession]:
-    """The sessions of one workspace that are paused on a workspace refusal and not paused by a person.
-
-    The ``status = paused`` is in the storage predicate, so a workspace with a thousand ended sessions is not read
-    whole; the refusal and ``pause_requested`` filters stay here, because they are row-level fields a storage
-    query would not express as clearly.
-    """
+    """A workspace's sessions paused on a refusal and not by a person; ``status = paused`` is in the query."""
     rows = storage.get_storage(WorkspaceSession)
     return [
         row async for row in _every(rows, _paused_predicate(workspace_id))

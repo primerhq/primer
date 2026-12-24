@@ -1,27 +1,8 @@
-"""Which environment variable names a workspace create accepts (lead ruling 17 of plan 08, FINAL after the review of #789).
+"""Which environment variable names a workspace create accepts, refused with a 422 BEFORE any backend runs.
 
-A workspace gets the template's ``env`` with the per-workspace ``overrides.env`` on top. Two kinds of name used to fail late and
-badly:
-
-* **A name Kubernetes refuses** (``1BAD``, ``a b``, ``A=B``, ``..``, an empty name, a name with a non-ASCII character, a name over
-  :data:`MAX_ENV_NAME_LENGTH` characters). The refusal came back as a generic 500 after the create had been rolled back. A name
-  must be one Kubernetes accepts, which is what ``IsEnvVarName`` in ``k8s.io/apimachinery/pkg/util/validation`` checks: it matches
-  :data:`ENV_NAME_PATTERN` (ASCII letters, digits, ``_``, ``-`` and ``.``, not starting with a digit) and it is not ``.``, not
-  ``..`` and does not start with ``..`` (``hasChDirPrefix``, :func:`_has_chdir_prefix`). On top of that it is at most
-  :data:`MAX_ENV_NAME_LENGTH` characters. The rule is Kubernetes' and not POSIX's on purpose: ``my-var`` and ``a.b`` are valid on
-  Kubernetes, on Docker and on the local backend, and a stored template that has one must keep creating workspaces. The first
-  version of this rule was POSIX-only and turned such a template into a 422 on every create, the boot's default workspace included.
-* **A name the platform sets itself.** ``PRIMER_RUNTIME_TOKEN`` and ``RUNTIME_TOKEN``
-  (:data:`RUNTIME_TOKEN_ENV_NAMES`) carry the per-workspace bearer, while
-  ``WORKSPACE_ROOT`` (:data:`WORKSPACE_ROOT_ENV_NAME`) binds the runtime to the
-  template's canonical workdir. A template or override may set none of them.
-
-Both are a 422 (:class:`EnvNameRefused`), raised by ``WorkspaceRegistry.materialise`` BEFORE any backend runs, so nothing is
-created. A name in the request (``overrides.env``) comes with a ``loc`` (``body.overrides.env.<name>``, the name as it was sent, a
-lone surrogate shown as its JSON escape because it has no UTF-8 encoding and the 422 body is written UTF-8) like any validation
-error; a name stored in the template has no place in the request, so the message names the template and the variable instead. In
-the message a name is shown through ``ascii()``: the message is logged and the name is the caller's own input. Never a value: a
-value may be a secret.
+A name must be what Kubernetes accepts (``IsEnvVarName``, deliberately wider than POSIX so ``my-var`` and ``a.b`` work)
+and at most :data:`MAX_ENV_NAME_LENGTH`; and it may not be one the platform sets (:data:`RUNTIME_TOKEN_ENV_NAMES`,
+:data:`WORKSPACE_ROOT_ENV_NAME`). Messages show names through ``ascii()``, and never a value, which may be a secret.
 """
 
 from __future__ import annotations
@@ -34,9 +15,7 @@ from primer.model.except_ import ValidationError
 if TYPE_CHECKING:
     from primer.model.workspace import WorkspaceTemplate, WorkspaceTemplateOverrides
 
-#: Kubernetes' own environment variable name pattern (``envVarNameFmt`` in ``k8s.io/apimachinery/pkg/util/validation``): ASCII
-#: letters, digits, ``_``, ``-`` and ``.``, and not starting with a digit. ``IsEnvVarName`` also refuses ``.``, ``..`` and a name
-#: that starts with ``..`` (:func:`_has_chdir_prefix`), which this pattern alone lets through.
+#: Kubernetes' own name pattern; ``.``, ``..`` and a ``..`` prefix pass it and are refused by :func:`_has_chdir_prefix`.
 ENV_NAME_PATTERN = r"^[-._a-zA-Z][-._a-zA-Z0-9]*$"
 
 #: The longest name accepted, in characters.
@@ -70,8 +49,7 @@ _SHOWN_MAX = 80
 
 
 def _has_chdir_prefix(name: str) -> bool:
-    """Kubernetes' ``hasChDirPrefix``, which ``IsEnvVarName`` applies after the pattern: the name is exactly ``.``, exactly ``..``
-    or starts with ``..``. All three match :data:`ENV_NAME_PATTERN` (a name may start with ``.``), so the pattern cannot say it."""
+    """Kubernetes' ``hasChDirPrefix``: the name is ``.``, ``..`` or starts with ``..``, which the pattern allows."""
     return name == "." or name.startswith("..")
 
 
@@ -93,33 +71,23 @@ def _sentence(name: str, kind: str) -> str:
 
 
 def _shown(name: str) -> str:
-    """The name as a message shows it: through ``ascii()`` (quoted, a newline, another control character or a non-ASCII character
-    escaped), so a name cannot split a log line or reach a terminal as it was sent, and cut when it is long. It is the caller's own
-    input, echoed; only the head of a very long name is escaped, so the work is bounded."""
+    """A name for a message: ``ascii()``-escaped and cut, so it cannot split a log line or reach a terminal raw."""
     head = ascii(name[:_SHOWN_MAX])
     return head if len(head) <= _SHOWN_MAX else head[: _SHOWN_MAX - 3] + "..."
 
 
-#: A lone surrogate (``\ud800``-``\udfff``) the caller sent as a name. It has no UTF-8 encoding, and the problem body is written
-#: UTF-8 (``ensure_ascii=False``, so the JSON does not escape it): the raw character in the 422's ``loc`` made the refusal itself
-#: a 500 (ticket 01a1506c).
+#: A lone surrogate has no UTF-8 encoding and the problem body is written UTF-8, so it must be escaped.
 _SURROGATES = re.compile(r"[\ud800-\udfff]")
 
 
 def _escaped(name: str) -> str:
-    """The name as the problem envelope's ``loc`` shows it: a lone surrogate as its JSON escape (``\\ud800``), every other character
-    as it was sent. Only the surrogates are escaped - they are the only characters the response cannot encode - so a sent name
-    comes back recognisable and the field path keeps its shape (``overrides.env.<name>``)."""
+    """The name for the problem ``loc``: only lone surrogates are shown as their JSON escape."""
     return _SURROGATES.sub(lambda m: f"\\u{ord(m.group(0)):04x}", name)
 
 
 class EnvNameRefused(ValidationError):
-    """The 422 for an environment variable name a workspace create refuses.
-
-    ``request_items`` are the names in ``overrides.env`` and ``template_items`` those in the template's ``env``, each
-    ``(name, error type)``. ``message`` lists the first :data:`MAX_LISTED` (the request's first, because the person can fix those
-    now) and counts the rest; ``problem_extensions`` has one ``errors`` entry per listed request name, with its ``loc`` (a lone
-    surrogate of the name as its JSON escape, so the 422 body always encodes), and nothing for the template's.
+    """The 422 for a refused name: ``errors`` entries with ``loc`` for request names, only a message for template
+    names.
     """
 
     def __init__(
@@ -150,10 +118,9 @@ class EnvNameRefused(ValidationError):
 
 
 def refuse_bad_env_names(template: "WorkspaceTemplate", overrides: "WorkspaceTemplateOverrides | None") -> None:
-    """Raise :class:`EnvNameRefused` naming every variable of ``overrides.env`` and of the template's ``env`` that Kubernetes
-    would refuse (:data:`ENV_NAME_PATTERN` and the ``.`` / ``..`` check of :func:`_has_chdir_prefix`, which together are
-    ``IsEnvVarName``, and :data:`MAX_ENV_NAME_LENGTH`) or that is one of the platform's own. Returns normally when every name is
-    acceptable."""
+    """Raise :class:`EnvNameRefused` naming every name of ``overrides.env`` and the template's ``env`` that is not
+    acceptable.
+    """
     request_items = [(name, kind) for name in (overrides.env if overrides is not None else {}) if (kind := _problem(name))]
     template_items = [(name, kind) for name in template.env if (kind := _problem(name))]
     if request_items or template_items:

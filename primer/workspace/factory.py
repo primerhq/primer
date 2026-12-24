@@ -1,21 +1,4 @@
-"""Factory for instantiating :class:`WorkspaceBackend`s from config.
-
-Mirrors the :class:`primer.storage.factory.StorageProviderFactory` /
-:class:`primer.vector.factory.VectorStoreProviderFactory` pattern.
-
-Phase A wires only the Local provider. Container / Kubernetes raise
-:class:`ConfigError` until phases B and C land.
-
-Usage::
-
-    config = WorkspaceProvider(
-        id="local-1",
-        provider=WorkspaceProviderType.LOCAL,
-        config=LocalWorkspaceConfig(root_path="/var/lib/primer/workspaces"),
-    )
-    backend = WorkspaceBackendFactory.create(config)
-    await backend.initialize()
-"""
+"""Build a :class:`WorkspaceBackend` from a provider config."""
 
 from __future__ import annotations
 
@@ -39,7 +22,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class RemoteDeps:
-    """What the backend of a ``remote`` provider needs from its process (spec 2026-12-22-remote-workspace-provider-design, 5.5)."""
+    """What a ``remote`` provider's backend needs from its process."""
 
     storage_provider: StorageProvider
     secret: str = field(repr=False)  # signs the tickets of the internal routes
@@ -57,21 +40,8 @@ class WorkspaceBackendFactory:
         subprocess_timeout_seconds: float = 120.0,
         remote: RemoteDeps | None = None,
     ) -> WorkspaceBackend:
-        """Dispatch on ``config.provider`` and build the matching backend.
-
-        ``subprocess_timeout_seconds`` is forwarded to the local, container and
-        Kubernetes backends: the local backend bounds every git / init_command
-        subprocess with it, and the container / Kubernetes backends inject it
-        into the workspace env as ``PRIMER_SUBPROCESS_TIMEOUT_SECONDS`` so the
-        runtime's default exec deadline matches (review 2026-11-23, 5.5).
-
-        The Kubernetes backend's default-deny egress NetworkPolicy is read from
-        the provider's own config (``KubernetesWorkspaceConfig.default_deny_egress``),
-        not passed here: it is a property of the provider, not of the deployment.
-
-        Raises :class:`ConfigError` when the provider enum is recognised
-        but no backend has been wired yet for it (Container/Kubernetes
-        in Phase A).
+        """Build the backend for ``config.provider``; ``subprocess_timeout_seconds`` bounds local git and init, and
+        reaches the container and Kubernetes runtime as its default exec deadline.
         """
         if config.provider == WorkspaceProviderType.LOCAL:
             if not isinstance(config.config, LocalWorkspaceConfig):
@@ -85,9 +55,7 @@ class WorkspaceBackendFactory:
         if config.provider == WorkspaceProviderType.CONTAINER:
             from primer.common.optional import require_extra
 
-            # Guard BEFORE the backend import: without it an operator on a
-            # core-only install gets a ModuleNotFoundError naming aiodocker,
-            # which does not tell them which extra to install.
+            # Before the backend import: a core-only install then names the extra to install, not a missing module.
             require_extra("docker", "the container workspace backend")
             from primer.model.workspace import ContainerWorkspaceConfig
             from primer.workspace.container.backend import (

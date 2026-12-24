@@ -1,29 +1,8 @@
-"""ContainerWorkspaceBackend -- workspace lifecycle over a
-ContainerRuntimeAdapter.
+"""ContainerWorkspaceBackend: the workspace lifecycle over a ContainerRuntimeAdapter (Docker, Podman or containerd),
+imported lazily so the module is testable with a fake adapter.
 
-The runtime adapter (Docker / Podman / containerd) is selected by the
-provider config's ``runtime`` discriminator. Concrete adapters land in
-:mod:`primer.workspace.runtime.docker` / ``podman`` / ``containerd`` --
-imported lazily inside :func:`_adapter_for` so that
-``ContainerWorkspaceBackend`` is unit-testable with a fake adapter
-without needing those modules.
-
-``create()`` honours the provider's :class:`ContainerReachabilityConfig`:
-
-* ``host_port`` -- ask the adapter to publish 5959 on the configured
-  ``bind_host`` (random host port). After start, the adapter reports
-  the discovered port back on the returned sandbox; we feed that into
-  :func:`build_runtime_url` so the runtime client URL matches.
-* ``bridge_network`` -- ask the adapter to attach the container to the
-  shared docker network and name it ``workspace-<workspace_id>``. The
-  URL is purely DNS-based; no port lookup is needed.
-
-A fresh per-workspace bearer token (``RUNTIME_TOKEN``) is minted before
-the container starts and handed to the adapter, which injects it as a
-container env var AND opens a :class:`RuntimeClient` against the
-runtime listening inside. This mirrors the K8s backend's flow so the
-two backends present the same handshake to primer-runtime; Task 6.3
-will persist the URL+token on the workspace row for re-attach.
+``host_port`` publishes 5959 on ``bind_host`` and the discovered port goes into the URL; ``bridge_network`` names the
+container ``workspace-<id>`` on a shared network. A fresh bearer token per workspace is injected as a container env var.
 """
 
 from __future__ import annotations
@@ -79,9 +58,7 @@ def _host_uid_gid() -> str | None:
 def _container_limits(
     spec: ContainerTemplateConfig, overrides: WorkspaceTemplateOverrides | None,
 ) -> ResourceLimits:
-    """The size the adapter applies: the per-workspace override's CPU and memory (design 14.3) where it sets them, else the
-    template's. Docker has no disk quota, so ``overrides.resources.disk_bytes`` is not applied (the registry refuses it first,
-    ``primer.workspace.size_overrides``)."""
+    """The size the adapter applies: the override's CPU and memory, else the template's (Docker has no disk quota)."""
     size = overrides.resources if overrides is not None else None
     cpu_cores = size.cpu_cores if size is not None and size.cpu_cores is not None else spec.cpu_cores
     memory_bytes = size.memory_bytes if size is not None and size.memory_bytes is not None else spec.memory_bytes
@@ -89,9 +66,7 @@ def _container_limits(
 
 
 def _adapter_for(cfg: ContainerWorkspaceConfig) -> ContainerRuntimeAdapter:
-    """Build the matching adapter. Imports are deferred so that this
-    module loads cleanly even when the optional runtime libraries
-    aren't installed."""
+    """The adapter for the config; imports are deferred so the module loads without the optional libraries."""
     if cfg.runtime == "docker":
         from primer.workspace.runtime.docker import DockerRuntimeAdapter
         return DockerRuntimeAdapter(cfg)
@@ -118,20 +93,14 @@ class ContainerWorkspaceBackend(BaseWorkspaceBackend):
     ) -> None:
         super().__init__()
         self._config = config
-        # The deployment's subprocess deadline (AppConfig.subprocess_timeout_seconds):
-        # injected into every container's env so the runtime's default exec
-        # deadline matches the local backend's bound (the runtime reads
-        # PRIMER_SUBPROCESS_TIMEOUT_SECONDS, defaulting to 120 s when unset).
+        # The deployment's subprocess deadline, passed into every container for the runtime's default exec deadline.
         self._subprocess_timeout_seconds = subprocess_timeout_seconds
         self._adapter = adapter if adapter is not None else _adapter_for(
             config,
         )
         self._workspaces: dict[str, SandboxWorkspace] = {}
-        # The ids a destroy of this process is tearing down, from the cache pop to the teardown end (a count, so a
-        # duplicate destroy of the same id keeps the fence until both are done). A re-attach must not start the
-        # container or cache a handle under a running destroy (X3.3, the race the 5.6 fix widened): it would hand
-        # the caller a handle whose container is about to be removed and leak the handle in the cache (the destroy
-        # already popped it). The registry's row delete is what makes the id 404 to everyone else.
+        # Ids being destroyed by this process (a count, so a duplicate destroy keeps the fence): a re-attach must not
+        # start the container or cache a handle under a running destroy.
         self._destroying: dict[str, int] = {}
 
     async def initialize(self) -> None:
@@ -139,16 +108,10 @@ class ContainerWorkspaceBackend(BaseWorkspaceBackend):
         self._initialised = True
 
     async def _cached_live(self, workspace_id: str) -> Workspace | None:
-        """The base ``gone`` eviction, plus eviction on the container's state (review 5.6).
+        """The base ``gone`` eviction, plus eviction when the container is concretely not running (``absent`` included).
 
-        A container that stops but still exists (``exited``, or ``created`` after a dockerd restart) never makes its
-        runtime client ``gone``: the reconnect loop is refused forever and only a 404 handshake sets that, so the cache
-        would keep handing out the dead handle until primer restarts. A concrete non-running state evicts the handle
-        (``absent`` too: a 404 from the daemon names the container gone, X3.3); the :meth:`_reattach` the following
-        :meth:`get` runs then starts the container and reconnects (the Docker
-        adapter's ``get_sandbox``). ``None`` (an inspect or transport failure) keeps the handle: a transient daemon
-        failure must not evict a live one. Adapters without a
-        ``container_state`` method (Podman, containerd) skip the check.
+        A stopped container never makes its client ``gone``; the next :meth:`get` restarts it. ``None`` (an inspect
+        failure) keeps the handle, and adapters without ``container_state`` skip the check.
         """
         handle = await super()._cached_live(workspace_id)
         if handle is None:
@@ -170,8 +133,7 @@ class ContainerWorkspaceBackend(BaseWorkspaceBackend):
             name, state,
         )
         await close_shielded(handle, what=f"evicted workspace {workspace_id} (container state {state!r})")
-        # The handle's close only releases it; the runtime connection is its sandbox's (review W20), and a client not
-        # marked gone would retry its dead port forever.
+        # The handle's close only releases it; its sandbox's client would retry a dead port for ever, so close that too.
         await close_shielded(handle.sandbox, what=f"evicted workspace {workspace_id} runtime client")
         return None
 
@@ -182,7 +144,7 @@ class ContainerWorkspaceBackend(BaseWorkspaceBackend):
                     await ws.aclose()
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("aclose on workspace failed: %s", exc)
-                # The handle's aclose only releases it; the runtime connection is its sandbox's (review W20).
+                # The handle's aclose only releases it; the runtime connection is its sandbox's.
                 await close_shielded(ws.sandbox, what=f"workspace {ws.id} runtime client on backend close")
             self._workspaces.clear()
             await self._adapter.aclose()
@@ -215,18 +177,13 @@ class ContainerWorkspaceBackend(BaseWorkspaceBackend):
                 "PRIMER_SUBPROCESS_TIMEOUT_SECONDS": f"{self._subprocess_timeout_seconds:g}",
             }
 
-        # Pin the live instance to the caller-supplied id when given so the
-        # durable row id and the container name/id agree -- otherwise
-        # re-attach after cache eviction looks up the wrong id and 404s.
+        # The caller's id is used when given, so the row id and the container name agree and a re-attach finds it.
         workspace_id = workspace_id or _generate_workspace_id()
-        # ``workspace-<id>`` is also the docker container's hostname; the
-        # bridge_network URL builder reaches the runtime via this exact
-        # name. Keep the prefix shared between both reachability modes so
-        # ``list()`` works uniformly.
+        # ``workspace-<id>`` is the container's hostname (bridge_network dials it), and the prefix keeps ``list()``
+        # uniform.
         name = f"{_NAME_PREFIX}{workspace_id}"
         volume = f"{name}-data"
-        # A template that names no image runs the built-in runtime image (design 14.2); one that names an image runs that
-        # image, which must contain the primer workspace runtime (the adapter says so when the runtime never answers).
+        # No image in the template runs the built-in runtime image.
         image = spec.image or DOCKER_RUNTIME_IMAGE
 
         token = secrets.token_urlsafe(32)
@@ -269,10 +226,7 @@ class ContainerWorkspaceBackend(BaseWorkspaceBackend):
 
         cached = False
         try:
-            # For host_port mode, the adapter discovered the mapped host
-            # port after start and stashed it on the sandbox; pick it up
-            # so the URL we build below matches what the platform can
-            # actually reach.
+            # host_port mode: the adapter kept the mapped port on the sandbox, so the URL is one the platform can reach.
             mapped_host_port: int | None = None
             if isinstance(reachability, ContainerReachabilityHostPort):
                 mapped_host_port = getattr(sandbox, "mapped_host_port", None)
@@ -281,15 +235,8 @@ class ContainerWorkspaceBackend(BaseWorkspaceBackend):
                         "host_port reachability: adapter did not report "
                         "a mapped_host_port back to the backend"
                     )
-            # Build the platform-side URL via the same helper the K8s
-            # backend uses. The real Docker adapter has already wired a
-            # :class:`RuntimeClient` against this same URL+token inside
-            # the returned :class:`WSSandbox` -- we re-derive the URL
-            # here purely for assertion + observability (Task 6.3 will
-            # persist it on the workspace row). Test adapters that
-            # return a non-WSSandbox handle (e.g. ``FakeSandbox``) skip
-            # the runtime-client step entirely since there's no real
-            # process to talk to.
+            # The URL is re-derived here for observability; the adapter already connected a client to it. A fake
+            # adapter's non-WSSandbox handle has no runtime.
             url = build_runtime_url(
                 provider_config=self._config,
                 workspace_id=workspace_id,
@@ -300,9 +247,7 @@ class ContainerWorkspaceBackend(BaseWorkspaceBackend):
                 workspace_id, url,
             )
 
-            # Resolve every FileSource variant (inline/url/document/secret)
-            # up-front via the shared helper; the sandbox writes the
-            # resulting bytes.
+            # Resolve every file source first; the sandbox writes the bytes.
             async def _write(rf):
                 await sandbox.write_file(
                     f"{spec.workdir}/{rf.path}",
@@ -340,11 +285,8 @@ class ContainerWorkspaceBackend(BaseWorkspaceBackend):
                 cached = True
             return ws
         except BaseException:
-            # BaseException, not Exception: a cancel or a caller's ``asyncio.timeout`` that ends the build (in the file writes,
-            # an init command, ``materialise`` or the wait for the cache lock) left the container and its volume running with
-            # nothing pointing at them, and nothing else reclaims them (no orphan sweep; a caller that did not pin the id never
-            # learns the generated one). The rollback runs on its own task and the wait for it is bounded: see
-            # ``roll_back_shielded``. Once the workspace is cached it is the caller's, not ours.
+            # BaseException: a cancel or timeout would leave the container and volume running with nothing to reclaim
+            # them. Rollback runs on its own task with a bounded wait. A cached workspace is the caller's.
             if not cached:
                 await roll_back_shielded(
                     self._roll_back_create(sandbox, volume), what=f"container create rollback of {name}",
@@ -352,12 +294,8 @@ class ContainerWorkspaceBackend(BaseWorkspaceBackend):
             raise
 
     async def _roll_back_create(self, sandbox: Sandbox, volume: str) -> None:
-        """Undo a ``create`` that did not finish: release the connection, then remove the container and its volume.
-
-        Each step on its own, so one that fails (logged) does not skip the next; never raises.
-        """
-        # Close the inner RuntimeClient (WS + aiohttp session) FIRST: remove() only deletes the daemon-side container + volume
-        # and would otherwise leak the in-process connection. Bounded: a silent peer must not hold up the removal below.
+        """Undo an unfinished ``create``: release the connection, then remove the container and volume; never raises."""
+        # Close the client FIRST (remove() leaves it open), bounded so a silent peer cannot hold up the removal.
         await close_shielded(sandbox, what="rollback sandbox")
         try:
             await sandbox.remove()
@@ -373,14 +311,7 @@ class ContainerWorkspaceBackend(BaseWorkspaceBackend):
         workspace_id: str,
         template: WorkspaceTemplate | None,
     ) -> Workspace | None:
-        """Re-attach to a live container after a cache miss.
-
-        Called by :meth:`BaseWorkspaceBackend.get` only once the cache
-        lookup (with gone-eviction) misses. Refuses the container start (and
-        answers ``None``) when a destroy of this id is running: it owns the
-        teardown from its cache pop on, and a handle started under it would
-        die with the container (X3.3).
-        """
+        """Re-attach to a container after a cache miss; ``None``, and no start, while this id is being destroyed."""
         async with self._lock:
             if self._destroying.get(workspace_id, 0) > 0:
                 return None
@@ -388,14 +319,10 @@ class ContainerWorkspaceBackend(BaseWorkspaceBackend):
         sandbox = await self._adapter.get_sandbox(name)
         if sandbox is None:
             return None
-        # ``get_sandbox`` returns a FRESH sandbox with its own connected RuntimeClient on every call, so what is not cached
-        # below (no template, a wrong template kind, a failure, a cancel or a caller's timeout, the race lost) is ours to
-        # close: nothing else holds it.
+        # ``get_sandbox`` returns a FRESH connected sandbox each time, so anything not cached below is ours to close.
         cached = False
         try:
-            # Lazy re-attach: the sandbox is alive (started by the adapter
-            # if it had stopped). Without the persisted template snapshot we
-            # cannot rebuild the SandboxWorkspace wrapper.
+            # The sandbox is alive (started if it had stopped); without the template snapshot no wrapper can be built.
             if template is None:
                 logger.debug(
                     "ContainerWorkspaceBackend.get: sandbox %r exists but no "
@@ -409,14 +336,8 @@ class ContainerWorkspaceBackend(BaseWorkspaceBackend):
                     f"backend kind is {template.backend.kind!r}, expected "
                     "'container'"
                 )
-            # Re-attach: rebuild the runtime_meta so the wrapper still
-            # exposes a non-None ``runtime_meta`` per the Workspace ABC. The
-            # adapter recovered the bearer token from the container env
-            # (``docker inspect`` -> ``Config.Env``) and stashed it on the
-            # sandbox as ``recovered_token``; fold it back into the meta so the
-            # re-attached workspace carries the live token (mirrors the K8s
-            # backend recovering it from the per-workspace Secret). Falls back
-            # to an empty SecretStr when the adapter could not recover it.
+            # The adapter recovered the token from the container env (``recovered_token``); without one, an empty
+            # SecretStr.
             reattach_host_port: int | None = None
             if isinstance(self._config.reachability, ContainerReachabilityHostPort):
                 reattach_host_port = getattr(sandbox, "mapped_host_port", None)
@@ -450,9 +371,7 @@ class ContainerWorkspaceBackend(BaseWorkspaceBackend):
                     # is closed below (the container itself is not torn down).
                     return existing
                 if self._destroying.get(workspace_id, 0) > 0:
-                    # A destroy started while the handle was being built: it owns the teardown (its pop already left
-                    # the cache), so a handle for its container would die with it and leak in the cache. The sandbox
-                    # closes in the finally (X3.3).
+                    # A destroy started while the handle was built owns the teardown; the finally closes the sandbox.
                     return None
                 self._workspaces[workspace_id] = ws
                 cached = True
@@ -480,15 +399,13 @@ class ContainerWorkspaceBackend(BaseWorkspaceBackend):
             else:
                 sandbox = await self._adapter.get_sandbox(name)
             if sandbox is None:
-                # Not handed out (not running, no token, no answer), which does not mean gone: remove the container and its volume
-                # by name, or a same-id create reuses the volume and the old data comes back (review W19).
+                # Not handed out does not mean gone: remove by name, or a same-id create reuses the volume and its old
+                # data.
                 if not await self._adapter.remove_by_name(name, volume):
                     raise NotFoundError(f"workspace {workspace_id!r} not found")
                 return
-            # Either way the connection is this destroy's to close, whatever the teardown does: the cached workspace has just
-            # left the cache, and ``get_sandbox`` hands out a new sandbox with a connection of its own on every call. ``stop()``
-            # and ``remove()`` only reach the container daemon; left open, the client keeps reconnecting to a container that no
-            # longer exists (only a 404 handshake makes it give up).
+            # The connection is this destroy's to close whatever teardown does (``stop`` and ``remove`` only reach the
+            # daemon); left open, the client reconnects for ever to a container that is gone.
             try:
                 await sandbox.stop()
                 await sandbox.remove()

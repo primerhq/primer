@@ -1,10 +1,6 @@
-"""How a primer process reaches one machine's workspaces (spec 2026-12-22-remote-workspace-provider-design, 5.4, 5.5).
-
-A call (``create``, ``destroy``) and a workspace stream go to the owner of the machine's connection over the internal
-routes, also when this process is the owner, so there is one path. Every answer keeps "the machine does not have that
-workspace" apart from "it cannot be reached now": only the first may ever read as gone.
-
-No ticket, token or environment value goes into a log line or an error here.
+"""How primer reaches a machine's workspaces: every call and stream goes to the connection's owner over the internal
+routes. "No such workspace" stays apart from "cannot be reached now": only the first reads as gone. No ticket, token or
+env value is logged.
 """
 
 from __future__ import annotations
@@ -72,10 +68,8 @@ class MachineLink:
         return row
 
     async def call(self, method: str, params: BaseModel, *, workspace_id: str, timeout: float) -> dict[str, Any]:
-        """Ask the machine for one thing and return its answer's value.
-
-        Raises :class:`MachineCallError` when the machine answers with a refusal, and :class:`MachineOfflineError`
-        when no answer can be had: what the machine then did is unknown, so the caller must leave things as they are.
+        """One call to the machine: a refusal is :class:`MachineCallError`; no answer is :class:`MachineOfflineError`
+        (what the machine did is unknown, so leave things as they are).
         """
         row = await self.machine()
         base = self._base(row)
@@ -98,11 +92,8 @@ class MachineLink:
         return answer.get("value") or {}
 
     async def dial(self, workspace_id: str, env: dict[str, str]) -> PieceSocket:
-        """A new stream to the runtime of ``workspace_id``, for :class:`RuntimeClient`.
-
-        :class:`NotFoundError` when the machine says it does not have the workspace, :class:`MachineOfflineError`
-        when the machine cannot be reached or cannot use that kind now, :class:`WorkspaceUnreachableError` when it can
-        but opens no stream to this one now.
+        """A new stream to the runtime of ``workspace_id``: :class:`NotFoundError` (no such workspace),
+        MachineOfflineError or WorkspaceUnreachableError.
         """
         row = await self.machine()
         base = self._base(row)
@@ -145,7 +136,7 @@ class MachineLink:
         return self._session
 
     def _base(self, row: RunnerMachine) -> str:
-        """Where the owner is reached: on this process's local address when this process is the owner (spec 5.5)."""
+        """The owner's address: the local one when this process is the owner."""
         if self._local_url is not None and row.owner_url == self._owner_url():
             return self._local_url
         return str(row.owner_url).rstrip("/")

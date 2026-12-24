@@ -1,8 +1,6 @@
-"""KubernetesWorkspaceBackend -- one StatefulSet + PVC per workspace.
+"""KubernetesWorkspaceBackend: one StatefulSet and PVC per workspace, over ``kubernetes-asyncio``.
 
-Speaks the K8s API via ``kubernetes-asyncio`` directly. Construction
-of the K8s client is deferred to :meth:`initialize` so the module
-loads cleanly even when ``kubernetes-asyncio`` isn't usable.
+The API client is built in :meth:`initialize`, so the module loads without the package working.
 """
 
 from __future__ import annotations
@@ -57,9 +55,7 @@ from primer.workspace.sandbox.workspace import SandboxWorkspace
 
 logger = logging.getLogger(__name__)
 
-# How long a Running pod is given for its runtime to start listening (ticket 01a11543). A pod is Running once its container has
-# STARTED, which is before the runtime process serves; the Docker adapter allows 30 s for its ready marker, a pod on a loaded node
-# is slower to start a Python process, and the gateway route may need a moment too.
+# How long a Running pod's runtime may take to listen (running means the container STARTED, not that it serves).
 _RUNTIME_READY_TIMEOUT_S = 60.0
 _RUNTIME_READY_POLL_S = 0.25        # the first pause between attempts; it doubles up to the cap below
 _RUNTIME_READY_MAX_POLL_S = 2.0
@@ -146,11 +142,10 @@ def _workspace_root_from_statefulset(statefulset: Any) -> str:
 
 
 def _runtime_not_serving_yet(exc: BaseException) -> bool:
-    """True when a failed connect means "the runtime is not serving yet", so the same connect may succeed a moment later.
+    """True when a failed connect means "not serving yet": refused or dropped, a hello timeout, or a gateway
+    404/502/503/504.
 
-    A refused or dropped connection, a hello that timed out, and a gateway that answers 404/502/503/504 for a backend it has not
-    reached yet. NOT a 401/403 (the token is wrong: waiting cannot fix it), a TLS failure, a protocol error (``RuntimeError`` from
-    the hello) or anything else: those fail at once with their own error.
+    A wrong token (401/403), a TLS failure or a protocol error fails at once.
     """
     if isinstance(exc, aiohttp.WSServerHandshakeError):
         return exc.status in _GATEWAY_NOT_READY_STATUSES
@@ -170,9 +165,7 @@ def _pvc_name_for(sts_name: str) -> str:
 
 
 def _deep_merge(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]:
-    """Merge ``overlay`` onto ``base`` per the workspace-backends spec:
-    scalars overlay (overlay wins), dicts recurse, lists extend (base
-    first), ``None`` in overlay removes the base key."""
+    """Merge ``overlay`` onto ``base``: scalars win, dicts recurse, lists extend, ``None`` removes the key."""
     out = copy.deepcopy(base)
     for k, v in overlay.items():
         if v is None and k in out:
@@ -187,11 +180,8 @@ def _deep_merge(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]
     return out
 
 
-# What a template's Kubernetes overlays may set (security review 2026-10-08, INJ-02). An ALLOWLIST: the denylist it
-# replaced let Secret, PVC and projected volume sources, a service account, node pinning and extra containers through.
-# Each spec maps a key to ``None`` (a plain scalar value), a nested spec (a mapping checked the same way) or a one-item
-# list holding the spec every list element must match, or a ``frozenset`` of the only values allowed. It holds for
-# every caller, admins included; there is no per-template way around it.
+# What a template's Kubernetes overlays may set: an ALLOWLIST, holding for every caller, admins included. Each spec maps
+# a key to ``None`` (a scalar), a nested spec, a one-item list (every element) or a ``frozenset`` of allowed values.
 _SCALAR = None
 _VOLUME_ALLOWED: dict[str, Any] = {
     "name": _SCALAR,
@@ -204,17 +194,11 @@ _VOLUME_ALLOWED: dict[str, Any] = {
 _VOLUME_MOUNT_ALLOWED: dict[str, Any] = {
     "name": _SCALAR, "mountPath": _SCALAR, "readOnly": _SCALAR, "subPath": _SCALAR,
 }
-# Pod-level keys. ``shareProcessNamespace`` is here because the manifest sets it and a template may turn it off;
-# ``dnsPolicy`` / ``restartPolicy`` / ``terminationGracePeriodSeconds`` are pod behaviour with no host or cluster reach.
-# ``automountServiceAccountToken`` and the pod ``securityContext`` (security review 2026-11-23, 5.2): the manifest now
-# writes its own safe defaults (no service-account token, the container securityContext below), and an admin may
-# adjust them through these keys. The host-namespace keys (hostNetwork, hostPID, hostIPC) and the service account stay
-# off the list, so no overlay reaches the host or the cluster.
-# A ``frozenset`` spec is a closed choice: the value must be one of its members (matching type, so ``0`` is not
-# ``False``). Security review 2026-11-23 (5.2, fix round 1): the allowlist binds admins too, so a security key admits
-# only values that keep the pod at or above the Pod Security Standard "baseline": never ``privileged``, never
-# privilege escalation, never an unmasked /proc, never an Unconfined seccomp or AppArmor profile, and only the baseline
-# capability adds. ``seLinuxOptions``, ``windowsOptions`` and ``sysctls`` are not on the list at all.
+# Pod-level keys. The host-namespace keys (hostNetwork, hostPID, hostIPC) and the service account stay off the list, so
+# no overlay reaches the host or the cluster. A ``frozenset`` is a closed choice of matching type (``0`` is not
+# ``False``). Security keys admit only values at or above the "baseline" Pod Security Standard: never privileged,
+# privilege escalation, an unmasked /proc or an Unconfined profile; seLinuxOptions, windowsOptions and sysctls are not
+# listed.
 _ONLY_FALSE = frozenset({False})
 _CONFINED_PROFILE_TYPES = frozenset({"RuntimeDefault", "Localhost"})
 _BASELINE_CAPABILITIES = frozenset({
@@ -258,12 +242,9 @@ _POD_OVERRIDES_ALLOWED: dict[str, Any] = {
     "automountServiceAccountToken": _SCALAR,
     "securityContext": _POD_SECURITY_CONTEXT_ALLOWED,
 }
-# The container securityContext every workspace pod ships with (security review 2026-11-23, 5.2, ruling R8): no
-# privilege escalation, no capabilities (the runtime needs none: it binds port 5959, above 1024, and does no
-# chown/setuid/mount) and the kernel's default seccomp filter. The runtime image runs as root (its Dockerfile sets no
-# USER), so ``runAsNonRoot`` is deliberately NOT set: it would make the pod unrunnable. An admin's
-# ``container_security_context_overrides`` (the v1 surface, allowlisted above) is deep-merged OVER this, so it may add
-# a capability back or loosen a field, but it is validated before it reaches the manifest.
+# Every workspace pod's container securityContext: no privilege escalation, no capabilities (the runtime needs none) and
+# the default seccomp filter. No runAsNonRoot: the image runs as root and the pod would not start. An admin's
+# allowlisted overrides merge OVER it, after validation.
 _BASE_CONTAINER_SECURITY_CONTEXT: dict[str, Any] = {
     "allowPrivilegeEscalation": False,
     "capabilities": {"drop": ["ALL"]},
@@ -272,10 +253,7 @@ _BASE_CONTAINER_SECURITY_CONTEXT: dict[str, Any] = {
 
 
 def _assert_allowlisted(value: Any, spec: Any, *, source: str, path: str = "") -> None:
-    """Refuse ``value`` unless every key in it is on ``spec`` (see :data:`_POD_OVERRIDES_ALLOWED`).
-
-    Raises :class:`ConfigError` naming the offending key and its dotted path.
-    """
+    """Refuse ``value`` with a :class:`ConfigError` naming the dotted path unless every key is on ``spec``."""
     where = path or "<root>"
     if isinstance(spec, frozenset):
         # Capability names may arrive lower-case or CAP_-prefixed; compare the canonical form.
@@ -321,8 +299,7 @@ def _assert_allowlisted(value: Any, spec: Any, *, source: str, path: str = "") -
 
 
 def _validate_template_overrides(template: WorkspaceTemplate) -> None:
-    """Refuse a template whose Kubernetes overlays leave the allowlist. Called before the manifest is built, and by the
-    template write paths, so a template that would produce a privileged or cluster-reaching Pod fails loudly."""
+    """Refuse a template whose Kubernetes overlays leave the allowlist, before the manifest and on template writes."""
     if not isinstance(template.backend, KubernetesTemplateConfig):
         return
     tcfg = template.backend
@@ -348,11 +325,8 @@ def _validate_template_overrides(template: WorkspaceTemplate) -> None:
     )
 
 
-# The two keys of the per-workspace Secret (see ``_create_secret``). The container ``envFrom``s that Secret, and an explicit ``env``
-# entry beats ``envFrom`` in Kubernetes, so a template or override that set either name would replace the token the platform
-# dials the runtime with. The token comes only from the Secret: neither source is taken for these names. ``WorkspaceRegistry
-# .materialise`` refuses such a name with a 422 that names it (``primer.workspace.env_names``, lead ruling 17), so this drop is
-# the safety net for a caller that reaches the backend another way.
+# The Secret's token names: an explicit ``env`` entry beats ``envFrom``, so neither a template nor an override may set
+# them or the platform's token would be replaced. ``materialise`` refuses with a 422; this drop is the safety net.
 _RUNTIME_TOKEN_ENV_NAMES: frozenset[str] = RUNTIME_TOKEN_ENV_NAMES
 
 _GIB = 2**30
@@ -379,30 +353,11 @@ def _build_statefulset_manifest(
     overrides: WorkspaceTemplateOverrides | None = None,
     subprocess_timeout_seconds: float | None = None,
 ) -> dict[str, Any]:
-    """Compose the StatefulSet body for a workspace Pod.
+    """The StatefulSet body of a workspace pod; ``envFrom`` the per-workspace Secret, ``serviceName`` = ``obj_name``.
 
-    ``obj_name`` is the per-workspace object name (Secret + Headless
-    Service share it; see :func:`primer.workspace.k8s.naming.k8s_object_name`).
-    The container ``envFrom``s this Secret to inherit ``RUNTIME_TOKEN``,
-    and ``spec.serviceName`` is set to ``obj_name`` so the STS binds to
-    the matching Headless Service. ``workspace-id=<id>`` lands on the pod
-    template labels to match the Service selector.
-
-    ``overrides`` are this workspace's own tweaks (platform revamp 2026-10): their ``env`` goes on top of the template's in
-    the container's ``env`` (never the runtime token names), and ``resources`` replaces the template's CPU and memory (and
-    the GPU, when the template has one, is added) and the PVC request. The template's placement fields land on the pod:
-    ``nodeSelector``, ``tolerations``, ``serviceAccountName`` and, on the container, ``imagePullPolicy``. They are set
-    BEFORE ``pod_overrides`` is merged, which cannot set any of them (see :data:`_POD_OVERRIDES_ALLOWED`).
-
-    The pod ships ``automountServiceAccountToken: false`` (a named service account opts back in) and the container
-    ships :data:`_BASE_CONTAINER_SECURITY_CONTEXT`; both are written BEFORE the allowlisted overlays are merged, so an
-    admin may adjust them through ``pod_overrides`` / ``container_security_context_overrides`` (security review
-    2026-11-23, 5.2).
-
-    ``subprocess_timeout_seconds`` (the deployment's ``AppConfig`` deadline) is
-    injected as ``PRIMER_SUBPROCESS_TIMEOUT_SECONDS`` so the runtime's default
-    exec deadline matches the local backend's bound (review 2026-11-23, 5.5:
-    the runtime reads the env var, defaulting to 120 s when unset).
+    Override ``env`` goes over the template's (never the runtime token names). Placement fields and the pod's safe
+    defaults (no service-account token, :data:`_BASE_CONTAINER_SECURITY_CONTEXT`) are written BEFORE the allowlisted
+    overlays merge. ``subprocess_timeout_seconds`` reaches the pod as ``PRIMER_SUBPROCESS_TIMEOUT_SECONDS``.
     """
     assert isinstance(template.backend, KubernetesTemplateConfig)
     _validate_template_overrides(template)
@@ -476,8 +431,7 @@ def _build_statefulset_manifest(
     if limits:
         base_container["resources"] = {"limits": limits, "requests": dict(limits)}
 
-    # The built-in safe container securityContext (see :data:`_BASE_CONTAINER_SECURITY_CONTEXT`); an admin's
-    # allowlisted overrides are deep-merged over it (validated by ``_validate_template_overrides`` above).
+    # The safe container securityContext; an admin's validated overrides merge over it.
     base_container["securityContext"] = copy.deepcopy(_BASE_CONTAINER_SECURITY_CONTEXT)
     if tcfg.container_security_context_overrides:
         base_container["securityContext"] = _deep_merge(
@@ -488,10 +442,8 @@ def _build_statefulset_manifest(
 
     base_pod: dict[str, Any] = {
         "containers": [container],
-        # The container always gets a ``command`` above, and a Kubernetes ``command`` replaces the image's ENTRYPOINT,
-        # so the init baked into the runtime image (tini) never runs in a workspace pod. With a shared process
-        # namespace the pod's pause container is PID 1 and reaps the processes an exec leaves orphaned (without an init
-        # they stay zombies for the life of the pod). A template can turn it off through ``pod_overrides``.
+        # The ``command`` replaces the image ENTRYPOINT (tini), so with a shared process namespace the pause container
+        # is PID 1 and reaps orphaned processes; a template can turn it off in ``pod_overrides``.
         "shareProcessNamespace": True,
         "volumes": [v.model_dump(exclude_none=True) if hasattr(v, "model_dump") else dict(v) for v in tcfg.extra_volumes],
     }
@@ -504,11 +456,10 @@ def _build_statefulset_manifest(
     if tcfg.tolerations:
         base_pod["tolerations"] = [t.model_dump(exclude_none=True) for t in tcfg.tolerations]
     if tcfg.service_account_name is not None:
-        # A named service account mounts its token: the operator chose that SA (security review 2026-11-23, 5.2).
+        # A named service account mounts its token: the operator chose it.
         base_pod["serviceAccountName"] = tcfg.service_account_name
     else:
-        # No service account: the pod needs no token (the platform dials it; it dials nothing in-cluster), so keep
-        # the namespace default's token out of it. An admin may set the flag either way through pod_overrides.
+        # No service account, so no token: the platform dials the pod, the pod dials nothing in-cluster.
         base_pod["automountServiceAccountToken"] = False
 
     pod = _deep_merge(base_pod, tcfg.pod_overrides or {})
@@ -563,14 +514,12 @@ def _build_statefulset_manifest(
 class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
     """Materialises workspaces as single-replica StatefulSets."""
 
-    # What ``initialize`` built and ``aclose`` must release (review W20): the API client (an aiohttp session) and the service
-    # account's CA bundle written to a temp file. None when the APIs were injected.
+    # What ``initialize`` built and ``aclose`` must release: the API client and the CA temp file (None when injected).
     _api_client: Any = None
     _ca_file: str | None = None
     # The aiohttp session every port-forward dial shares (``port_forward`` reachability only); closed in ``aclose``.
     _ws_session: aiohttp.ClientSession | None = None
-    # An empty, immutable default for a backend built without ``__init__`` (the tests build one with
-    # ``__new__``); it cannot be written to, so nothing is shared between backends. ``__init__`` sets its own dict.
+    # An immutable empty default for a backend built with ``__new__`` (tests), so backends share nothing.
     _port_forwards: Mapping[str, PortForward] = MappingProxyType({})
 
     def __init__(
@@ -585,14 +534,10 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
     ) -> None:
         super().__init__()
         self._config = config
-        # The deployment's subprocess deadline (AppConfig.subprocess_timeout_seconds):
-        # injected into every pod's env so the runtime's default exec deadline
-        # matches the local backend's bound (the runtime reads
-        # PRIMER_SUBPROCESS_TIMEOUT_SECONDS, defaulting to 120 s when unset).
+        # The deployment's subprocess deadline, passed into every pod for the runtime's default exec deadline.
         self._subprocess_timeout_seconds = subprocess_timeout_seconds
-        # Apply the namespace's default-deny egress NetworkPolicy at backend
-        # start (this provider config's default_deny_egress): no egress for
-        # the workspace pods unless the operator adds allow rules.
+        # default_deny_egress: a default-deny egress NetworkPolicy at start, so workspace pods get none without allow
+        # rules.
         self._k8s_default_deny_egress = config.default_deny_egress
         self._core_v1 = core_v1
         self._apps_v1 = apps_v1
@@ -605,9 +550,9 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
         self._check_port_forward_connection()
 
     def _check_port_forward_connection(self) -> None:
-        """Refuse ``port_forward`` reachability without a ``kubeconfig`` connection, with a sentence that names the
-        setting. kubectl would need the token in a file or an argument for an in-cluster or
-        service-account-token connection, so the form is refused instead."""
+        """Refuse ``port_forward`` without a ``kubeconfig`` connection: kubectl would need the token in a file or
+        argument.
+        """
         reachability = self._config.reachability
         if isinstance(reachability, K8sReachabilityPortForward) and not isinstance(
             self._config.connection, K8sConnectionKubeconfig
@@ -645,9 +590,9 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
                 await close_shielded(pf, what=f"port-forward of workspace {workspace_id}")
 
     def _runtime_client(self, url: str, token: str, *, workspace_id: str) -> RuntimeClient:
-        """A ``RuntimeClient`` for a workspace: over ``url`` normally, or over a ``dial`` that asks the workspace's
-        ``PortForward`` for its address each time, so a reconnect finds the new port when kubectl was restarted
-       ."""
+        """A ``RuntimeClient`` over ``url``, or a ``dial`` through the workspace's ``PortForward``, so a reconnect finds
+        a new port.
+        """
         if not isinstance(self._config.reachability, K8sReachabilityPortForward):
             return RuntimeClient(url=url, token=token)
         return RuntimeClient(
@@ -664,11 +609,9 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
     async def _dial_port_forward(
         self, workspace_id: str, token: str,
     ) -> aiohttp.ClientWebSocketResponse:
-        """Open the WS through the workspace's ``PortForward``, with the token and the size limit exactly as
-        :meth:`RuntimeClient._do_connect` sends them (the token is never logged).
+        """Open the WS through the ``PortForward`` with the token (never logged) and size limit ``_do_connect`` uses.
 
-        A failed dial ends the ``PortForward`` before raising, so the next attempt starts a NEW kubectl (the old one
-        may be forwarding to a pod that has moved, or its port is stale).
+        A failed dial ends the ``PortForward``, so the next attempt starts a NEW kubectl.
         """
         pf = self._port_forwards.get(workspace_id)
         if pf is None:
@@ -730,19 +673,10 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
         self._initialised = True
 
     async def _ensure_default_deny_egress_policy(self) -> None:
-        """Apply the namespace's default-deny egress NetworkPolicy (opt-in).
+        """Apply the default-deny egress NetworkPolicy; a 409 STATUS (already there) is success, anything else
+        propagates.
 
-        Idempotent: a 409 (the policy already exists - a second replica, a
-        previous run, or the operator created it) is the success case. The
-        success check is the exception's STATUS, not a text match: a
-        different failure whose message happens to carry "409" must
-        propagate, or the backend would start with the egress hole open. The
-        backend never deletes the policy: removing it while a workspace pod
-        still runs would open the egress the flag closes, so the operator
-        owns its lifecycle (see primer.workspace.k8s.network_policy). A
-        failure that is NOT a 409 (e.g. the service account lacks the
-        networkpolicies grant) propagates: the opt-in was asked for, and
-        starting up with the egress hole open silently would be worse.
+        Never deleted: removing it under running pods would open egress, so the operator owns its lifecycle.
         """
         assert self._custom_objects is not None
         try:
@@ -758,9 +692,8 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
                 self._config.namespace,
             )
         except Exception as exc:
-            # The status code, not the text (the house idiom of _tracked): a different failure whose
-            # message happens to carry "409" must not read as "already exists" and leave the egress
-            # hole open (X3 round 1, M2).
+            # The status code, not the text: another failure whose message holds "409" must not read as "already
+            # exists".
             status = getattr(exc, "status", None)
             if isinstance(status, int) and status == 409:
                 return  # already applied
@@ -773,7 +706,7 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
                     await ws.aclose()
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("aclose on workspace failed: %s", exc)
-                # The handle's aclose only releases it; the runtime connection is its sandbox's (review W20).
+                # The handle's aclose only releases it; the runtime connection is its sandbox's.
                 await close_shielded(ws.sandbox, what=f"workspace {ws.id} runtime client on backend close")
             self._workspaces.clear()
             # Every kubectl port-forward process ends here: none may outlive the backend.
@@ -810,13 +743,8 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
         workspace_id: str | None = None,
         resolvers: FileResolvers | None = None,
     ) -> Workspace:
-        """Materialise a workspace as Secret + Headless Service + StatefulSet
-        and wire a :class:`SandboxWorkspace` over a :class:`WSSandbox` over
-        :class:`RuntimeClient`.
-
-        ``workspace_id`` is generated when not supplied so this matches the
-        :class:`WorkspaceBackend` ABC signature; callers (and tests) may pin
-        the id for predictable K8s object names.
+        """Create Secret, Headless Service and StatefulSet and wrap them in a :class:`SandboxWorkspace`
+        (``workspace_id`` optional).
         """
         if not isinstance(template.backend, KubernetesTemplateConfig):
             raise ConfigError(
@@ -833,8 +761,8 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
             workspace_id = _generate_workspace_id()
         obj_name = k8s_object_name(workspace_id)
 
-        # What THIS create has made in the cluster, so a rollback deletes only that (never the objects of a live workspace that
-        # already holds the name: its Secret create answers 409 and nothing is recorded).
+        # Only what THIS create made, so a rollback never deletes a live workspace of that name (its Secret create
+        # answers 409).
         created: list[str] = []
         try:
             return await self._build(
@@ -842,11 +770,8 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
                 created=created,
             )
         except BaseException:
-            # BaseException, not Exception: a cancel or a caller's ``asyncio.timeout`` (the pod wait is up to 2 minutes) left
-            # the Secret, Service, StatefulSet and its PVC behind with nothing pointing at them, and so did a plain failure
-            # after the first object (a StatefulSet the API refused, a pod that never ran, an init command that failed).
-            # Nothing else reclaims them: no orphan sweep, and a caller that did not pin the id never learns the generated
-            # one. The rollback runs on its own task and the wait for it is bounded: see ``roll_back_shielded``.
+            # BaseException: a cancel or timeout would leave the objects behind with nothing to reclaim them. The
+            # rollback runs on its own task with a bounded wait (roll_back_shielded).
             if created:
                 await roll_back_shielded(
                     self._roll_back_create(obj_name, created), what=f"k8s create rollback of {workspace_id}",
@@ -857,13 +782,11 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
 
     @staticmethod
     async def _tracked(created: list[str], kind: str, call: Awaitable[Any]) -> Any:
-        """Await ``call`` (the create of one cluster object) and record ``kind`` in ``created``.
+        """Await a cluster create, recording ``kind`` in ``created`` BEFORE it (a cancel in flight may still have
+        created it).
 
-        Recorded BEFORE the request is awaited: a cancel or a timeout that lands while it is in flight may have created the
-        object server side. Withdrawn again only when the API server DEFINITIVELY refused it: an error carrying a 4xx
-        ``status`` (a 409 because a live workspace already holds the name, a 403, a 422). A client-side timeout or a dropped
-        connection is not a refusal (the request may have been carried out), so the record stays and the rollback's delete,
-        which tolerates a 404, is the safe side.
+        Withdrawn only on a definitive 4xx refusal; a timeout or dropped connection keeps it (the rollback tolerates a
+        404).
         """
         created.append(kind)
         try:
@@ -888,16 +811,12 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
         the objects are made, for the rollback."""
         assert self._core_v1 is not None and self._apps_v1 is not None
 
-        # 1. Per-workspace Secret with RUNTIME_TOKEN -- the STS will envFrom
-        #    this Secret so the runtime container inherits the bearer token
-        #    on start-up.
+        # 1. The per-workspace Secret with the runtime token (the StatefulSet envFroms it).
         token = await self._tracked(created, "secret", self._create_secret(workspace_id, obj_name))
         # 2. Headless Service -- gives the Pod stable DNS
         #    (<obj_name>-0.<obj_name>.<ns>.svc.cluster.local).
         await self._tracked(created, "service", self._create_service(workspace_id, obj_name))
-        # 3. StatefulSet bound to the Service (serviceName=obj_name) with
-        #    envFrom the Secret and workspace-id label on the pod template
-        #    so the Service selector matches.
+        # 3. The StatefulSet, bound to the Service, with the workspace-id label the selector matches.
         manifest = _build_statefulset_manifest(
             sts_name=obj_name,
             namespace=self._config.namespace,
@@ -913,11 +832,8 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
             body=manifest,
         ))
 
-        # 3b. For gateway_httproute reachability, create the per-workspace
-        #     HTTPRoute so the platform can dial the pod through the Gateway.
-        #     Done before the pod-wait so a route failure surfaces fast. A
-        #     failure rolls back the Secret/Service/StatefulSet just created
-        #     (in ``create``) so a bad route does not orphan workspace objects.
+        # 3b. For gateway_httproute, the HTTPRoute goes before the pod wait; a failure rolls everything back (in
+        # ``create``).
         if isinstance(self._config.reachability, K8sReachabilityGateway):
             await self._tracked(created, "httproute", self._create_httproute(workspace_id, obj_name))
 
@@ -936,9 +852,7 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
                 container_id=obj_name,
                 workspace_root=template.backend.workdir,
             )
-            # Resolve every FileSource variant (inline/url/document/secret)
-            # up-front via the shared helper; the sandbox writes the
-            # resulting bytes via the WS runtime.
+            # Resolve every file source first; the sandbox writes the bytes through the runtime.
             merged = self.merge_overrides(template, overrides)
             workdir = template.backend.workdir
 
@@ -952,10 +866,7 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
             await self.materialize_files_on_backend(
                 merged.files, _write, resolvers=resolvers,
             )
-            # Run template init_commands in the pod, mirroring the
-            # container backend: files land first, then each init command
-            # execs via the same runtime client; a non-zero exit surfaces
-            # as a ConfigError rather than being silently swallowed.
+            # Init commands run in the pod after the files; a non-zero exit is a ConfigError.
             init_cmds = merged.init_commands
             env_str = merged.env_unwrapped()
             for cmd in init_cmds:
@@ -1002,10 +913,8 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
                 logger.warning("%s: %s delete for %r failed: %s", during, kind, name, exc)
 
     async def _roll_back_create(self, obj_name: str, created: list[str]) -> None:
-        """Delete the cluster objects a ``create`` that did not finish made (``created``), newest first.
-
-        Each on its own, so one that fails (logged) does not skip the next, and a 404 is fine; never raises. The PVC is made by
-        the StatefulSet's volume claim template, so it goes with the StatefulSet.
+        """Delete what an unfinished ``create`` made, newest first, each on its own, never raising (the PVC goes with
+        the set).
         """
         assert self._core_v1 is not None and self._apps_v1 is not None
         made = set(created)
@@ -1031,13 +940,8 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
     async def _create_secret(
         self, workspace_id: str, obj_name: str,
     ) -> str:
-        """Create the per-workspace Secret holding ``RUNTIME_TOKEN``.
-
-        Returns the freshly-generated bearer token so the caller can both
-        wire it into the StatefulSet (``envFrom`` -> Secret) and hand it
-        to the platform-side ``RuntimeClient``. The token never leaves
-        this process except via the Secret object, which lives in the
-        same namespace as the workspace Pod.
+        """Create the Secret holding a fresh runtime token and return it; the token leaves this process only in that
+        Secret.
         """
         token = secrets.token_urlsafe(32)
         body = {
@@ -1051,12 +955,7 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
                     "app.kubernetes.io/managed-by": "primer",
                 },
             },
-            # The runtime container reads ``PRIMER_RUNTIME_TOKEN`` (see
-            # primer_runtime.server.build_app); ``RUNTIME_TOKEN`` is the
-            # operator-facing alias. The StatefulSet ``envFrom``s this Secret,
-            # so every key becomes an env var -- carry both so the runtime
-            # starts without the operator having to remap the name (mirrors
-            # primer/workspace/runtime/docker.py).
+            # The runtime reads PRIMER_RUNTIME_TOKEN; RUNTIME_TOKEN is the operator alias. Every key becomes an env var.
             "stringData": {
                 "PRIMER_RUNTIME_TOKEN": token,
                 "RUNTIME_TOKEN": token,
@@ -1072,16 +971,8 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
     async def _create_service(
         self, workspace_id: str, obj_name: str,
     ) -> None:
-        """Create a Headless Service (``clusterIP: None``) selecting the
-        workspace's Pod via ``workspace-id=<id>``.
-
-        Gives each Pod a stable DNS name of the form
-        ``<obj_name>-0.<obj_name>.<ns>.svc.cluster.local`` -- required by
-        the in-cluster reachability mode so the platform can reach the
-        workspace-runtime without relying on Pod IPs.
-
-        Idempotent enough for retry: assumes the caller catches
-        ``Conflict`` (409) on re-create.
+        """A Headless Service selecting the pod by ``workspace-id``, giving it a stable DNS name; a re-create answers
+        409.
         """
         assert self._core_v1 is not None
         body = {
@@ -1150,11 +1041,10 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
     async def _connect_runtime_for_workspace(
         self, workspace_id: str, token: str, *, obj_name: str, pod_name: str,
     ) -> tuple[str, RuntimeClient]:
-        """The URL and a connected client for a workspace, over the reachability the provider names.
+        """The URL and a connected client over the provider's reachability.
 
-        ``port_forward`` has no static URL: the kubectl process picks the loopback port, so the URL is a placeholder
-        and the client's ``dial`` asks the workspace's :class:`PortForward` for the address each time.
-        Every other form derives the URL with :func:`build_runtime_url`.
+        ``port_forward`` has a placeholder URL: kubectl picks the port and ``dial`` asks the :class:`PortForward` each
+        time.
         """
         if isinstance(self._config.reachability, K8sReachabilityPortForward):
             self._port_forward_for(workspace_id, pod_name)
@@ -1170,17 +1060,11 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
         return url, client
 
     async def _connect_runtime(self, url: str, token: str, *, workspace_id: str) -> RuntimeClient:
-        """A connected :class:`RuntimeClient`, waiting for the runtime in a Running pod to start listening (ticket 01a11543).
+        """A connected :class:`RuntimeClient`, retrying while the runtime is "not serving yet"
+        (:func:`_runtime_not_serving_yet`).
 
-        ``_wait_for_pod_running`` returns when the container has STARTED, before the runtime process serves, so the first connect
-        can be refused (the first real ``materialise`` on k3s died with ``connect refused :5959``). The connect is retried while the
-        failure means "not serving yet" (:func:`_runtime_not_serving_yet`), with a growing pause, until
-        ``_RUNTIME_READY_TIMEOUT_S`` has passed; then a :class:`ConfigError` names the workspace and the last error, like the pod wait
-        does. Anything else fails at once with its own error.
-
-        Each attempt uses a FRESH client: a failed ``connect`` leaves its aiohttp session behind (and, after a hello timeout, maybe a
-        half-open socket), and reusing the client would leak or reuse that. A failed attempt's client is closed before the next, and on a
-        cancel; the one returned is the caller's to close (both callers do, on every path that does not cache it).
+        Past ``_RUNTIME_READY_TIMEOUT_S``: :class:`ConfigError`. A fresh client per attempt, closed before the next and
+        on a cancel; the one returned is the caller's to close.
         """
         loop = asyncio.get_running_loop()
         deadline = loop.time() + _RUNTIME_READY_TIMEOUT_S
@@ -1240,8 +1124,9 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
             await asyncio.sleep(1.0)
 
     async def _object_name_in_cluster(self, workspace_id: str) -> str:
-        """The object name a workspace lives under: the current one, or the one an id of 43 to 53 characters was created under before the
-        StatefulSet name limit was honoured (:func:`~primer.workspace.k8s.naming.legacy_k8s_object_name`) when only that StatefulSet exists."""
+        """The object name a workspace lives under: the current one, or the legacy long-id name when only that one
+        exists.
+        """
         current = k8s_object_name(workspace_id)
         legacy = legacy_k8s_object_name(workspace_id)
         if legacy is None or legacy == current:
@@ -1266,8 +1151,9 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
         return self._core_v1.api_client.configuration.host
 
     async def object_in_cluster(self, workspace_id: str) -> str | None:
-        """The first of the objects ``create`` makes for ``workspace_id`` that the cluster holds, as
-        ``"<Kind> <name>"``, or None when none of them is there. Only a 404 counts as absent; any other answer raises."""
+        """The first object of ``create``'s set the cluster holds, as ``"<Kind> <name>"``, or None; only a 404 is
+        absent.
+        """
         await self.initialize()
         assert self._core_v1 is not None and self._apps_v1 is not None
         name = k8s_object_name(workspace_id)
@@ -1288,8 +1174,7 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
         return None
 
     async def clear_for_recreate(self, workspace_id: str) -> None:
-        """Before a workspace whose StatefulSet is gone is made again: remove its Secret and Service, on which a new
-        create would answer 409. Refused while its volume is still there: a create that failed would delete it."""
+        """Remove the Secret and Service of a gone StatefulSet before re-creating; refused while its volume is there."""
         await self.initialize()
         assert self._core_v1 is not None
         name = k8s_object_name(workspace_id)
@@ -1308,8 +1193,7 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
         await self._delete_best_effort(self._core_v1.delete_namespaced_service, name, "service", during="re-create")
 
     async def runtime_url(self, workspace: SandboxWorkspace) -> str:
-        """The address to dial for ``workspace``'s runtime now. With ``port_forward`` that is kubectl's loopback port (a
-        kubectl that died is started again); the URL the workspace was made with is only a placeholder there."""
+        """The address to dial now; under ``port_forward``, kubectl's current loopback port."""
         pf = self._port_forwards.get(workspace.id)
         return await pf.url() if pf is not None else workspace.runtime_meta.url
 
@@ -1318,12 +1202,8 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
         workspace_id: str,
         template: WorkspaceTemplate | None,
     ) -> Workspace | None:
-        """Re-attach to a workspace's StatefulSet after a cache miss.
-
-        Called by :meth:`BaseWorkspaceBackend.get` only once the cache
-        lookup (with gone-eviction) misses. The StatefulSet may exist from
-        a previous process. We need the workspace's template snapshot to
-        materialise the SandboxWorkspace wrapper; without one, return None.
+        """Re-attach to a StatefulSet after a cache miss (another process may have made it); None without the
+        template.
         """
         if template is None:
             return None
@@ -1364,18 +1244,14 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
             )
             await self._wait_for_pod_running(pod_name)
 
-        # Recover RUNTIME_TOKEN from the per-workspace Secret. Persisted
-        # runtime_meta on the workspace row (Task 6.3) will eventually
-        # subsume this; until then the Secret is the source of truth
-        # because the platform doesn't keep tokens in process memory
-        # across restarts.
+        # The per-workspace Secret is the token's source of truth: the platform keeps no tokens across restarts.
         token = await self._read_runtime_token(obj_name)
 
         pf = self._port_forward_for(workspace_id, pod_name)  # None unless the provider reaches pods through kubectl
         url, client = await self._connect_runtime_for_workspace(
             workspace_id, token, obj_name=obj_name, pod_name=pod_name,
         )
-        released = False            # the client is no longer this function's to close: cached, or already being closed
+        released = False            # True once the client is cached or already being closed
         try:
             sandbox = WSSandbox(
                 runtime_client=client,
@@ -1401,14 +1277,14 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
                     self._workspaces[workspace_id] = ws
                     released = True                     # the cache owns the client now
                     return ws
-            # Another caller materialised first: its workspace wins and OUR client is closed, outside the lock. Marked
-            # released first, so a cancel that lands during the close does not close it a second time below.
+            # Another caller materialised first: close OUR client outside the lock; released first, so a cancel cannot
+            # re-close it.
             released = True
             await close_shielded(client, what="redundant runtime client")
             return existing
         except BaseException:
-            # A failure, a cancel or a caller's timeout anywhere between connect() and the cache insert (including the wait
-            # for the lock) leaves the connection open and uncached, and the next call connects and leaks another one.
+            # A failure or cancel between connect() and the cache insert must not leave the connection open and
+            # uncached.
             if not released:
                 await close_shielded(client, what="re-attach runtime client")
             # The kubectl port-forward process ends with a failed re-attach, as it does with a failed create.
@@ -1417,19 +1293,12 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
             raise
 
     async def _read_runtime_token(self, obj_name: str) -> str:
-        """Fetch ``RUNTIME_TOKEN`` out of the per-workspace Secret.
-
-        Used by :meth:`get` to re-attach without holding the token in
-        process memory. The Secret's ``stringData`` round-trips through
-        the API server as base64 ``data``, so decode if needed.
-        """
+        """The runtime token from the per-workspace Secret (base64 ``data``), for re-attach."""
         assert self._core_v1 is not None
         secret = await self._core_v1.read_namespaced_secret(
             name=obj_name, namespace=self._config.namespace,
         )
-        # kubernetes_asyncio returns a V1Secret with .data (b64-encoded)
-        # and optionally .string_data on write. Some fakes round-trip via
-        # .string_data only.
+        # The client returns b64 ``.data``; some fakes only have ``.string_data``.
         data = getattr(secret, "data", None) or {}
         string_data = getattr(secret, "string_data", None) or {}
         # Prefer the canonical key the runtime reads; fall back to the alias
@@ -1447,20 +1316,9 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
         )
 
     async def list(self) -> list[str]:
-        """Enumerate every workspace this backend manages.
+        """Every workspace this backend manages, from the namespace's ``managed-by=primer`` StatefulSets.
 
-        Reads the live StatefulSets in the configured namespace (label
-        selector ``app.kubernetes.io/managed-by=primer``) and maps each one
-        back to its workspace id via its ``primer.workspace.id`` label.
-        This survives the API/worker process split and platform restarts:
-        a workspace materialised by another process (or a previous run of
-        this one) still appears, instead of only the in-memory handles this
-        process happens to hold -- bringing K8s ``list()`` to parity with
-        the container backend (which lists by container label) and the
-        local backend's on-disk durability.
-
-        Falls back to the in-memory set if the cluster query fails so a
-        transient API error does not erase locally-known workspaces.
+        So another process's workspaces show; on a failed cluster query it falls back to the in-memory set.
         """
         try:
             if not self._initialised:
@@ -1493,13 +1351,9 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
         return list(ids)
 
     async def destroy(self, workspace_id: str) -> None:
-        """Tear down a workspace's Pod, Service, Secret, STS and PVC.
+        """Delete a workspace's StatefulSet, Service, Secret and PVC; missing ones are skipped.
 
-        Best-effort: missing objects are silently skipped so partial
-        creates roll back cleanly, and a Service or Secret delete that
-        fails is logged; a PVC delete that fails raises. Raises
-        :class:`NotFoundError` only when the StatefulSet itself doesn't
-        exist (the canonical existence signal), after deleting the rest.
+        A failed PVC delete raises; :class:`NotFoundError` only when the StatefulSet did not exist (after the rest).
         """
         if not self._initialised:
             await self.initialize()
@@ -1508,17 +1362,11 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
         async with self._lock:
             ws = self._workspaces.pop(workspace_id, None)
         if ws is not None:
-            # The workspace is going away, so the sessions still on it end with it: that is this call's job, by name, because the
-            # workspace's own ``aclose`` only releases the handle (ending them there ended every live session at every shutdown,
-            # architecture review A-24). It commits ``session.json`` over the runtime connection, so it is bounded like the closes.
+            # Destroy ends the sessions (``aclose`` only releases the handle); it commits over the runtime, so it is
+            # bounded.
             await end_sessions_shielded(ws, what=f"sessions of workspace {workspace_id} during destroy")
-            # Close the runtime WS first so reconnect attempts don't fire
-            # while we tear the Pod down underneath them. The workspace's own
-            # ``aclose`` releases its handle; the
-            # connection itself is its sandbox's client, which nothing else
-            # closes, and one left open keeps reconnecting to a pod that no
-            # longer exists (only a 404 handshake makes it give up). Both
-            # closes are bounded: a silent peer must not hold up the teardown.
+            # Close the runtime first, so no reconnect fires as the pod goes; the sandbox's client is closed by nothing
+            # else. Both closes are bounded: a silent peer must not hold up the teardown.
             await close_shielded(ws, what=f"workspace {workspace_id} during destroy")
             await close_shielded(ws.sandbox, what=f"workspace {workspace_id} runtime client during destroy")
         # The kubectl port-forward process ends with the workspace, even when it was not cached.
@@ -1535,9 +1383,8 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
             if "404" not in str(exc):
                 raise
             sts_gone = ws is None
-        # The rest is deleted even when the StatefulSet was already gone (review W51): a Secret left behind fails a same-id
-        # create with a 409. The Service and the Secret are best effort; a PVC that could not be deleted fails the destroy,
-        # because the workspace's data would outlive its row.
+        # Delete the rest even with the StatefulSet gone: a leftover Secret fails a same-id create with 409, and a PVC
+        # that cannot be deleted fails the destroy (the data would outlive its row).
         for delete_call, name, kind in (
             (self._core_v1.delete_namespaced_service, obj_name, "service"),
             (self._core_v1.delete_namespaced_secret, obj_name, "secret"),

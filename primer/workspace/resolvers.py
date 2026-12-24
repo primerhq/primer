@@ -1,12 +1,4 @@
-"""Build the document/secret resolver callables for ``resolve_file_sources``.
-
-The shared :func:`primer.workspace.files.resolve_file_sources` takes a
-``document_resolver`` and a ``secret_resolver`` (each
-``Callable[[FileMount], Awaitable[bytes]]``). These factories adapt the
-``StorageProvider`` and ``SecretProvider`` to that contract. The
-orchestration layer (``WorkspaceRegistry.materialise``) calls them once
-per materialisation and passes the results down via ``FileResolvers``.
-"""
+"""The document and secret resolvers for :func:`primer.workspace.files.resolve_file_sources`."""
 
 from __future__ import annotations
 
@@ -35,10 +27,8 @@ async def _document_unreadable(storage_provider: "StorageProvider", person: "Per
 
 
 async def refuse_unreadable_document_mounts(storage_provider: "StorageProvider", person: "Person", mounts: "list[FileMount]") -> None:
-    """Raise ``NotFoundError`` for the first ``document`` file source ``person`` cannot read (access-control P3 SEC, finding 4).
-
-    A template's author is the SAVER: a mount of a document they cannot read is refused when they save it, like a missing document, and never
-    names the collection the document really lives in.
+    """``NotFoundError`` for the first ``document`` source ``person`` cannot read, at save time, naming no
+    collection.
     """
     from primer.model.except_ import NotFoundError
 
@@ -52,18 +42,10 @@ async def refuse_unreadable_document_mounts(storage_provider: "StorageProvider",
 
 
 def make_document_resolver(storage_provider: "StorageProvider", person: "Person | None" = None) -> _Resolver:
-    """Return a resolver that reads a Document's body from storage.
+    """Read a Document's body from the content store (UTF-8).
 
-    With a ``person`` (the creator of the workspace, or the saver of the template) the document's collection must be readable by them, else the document
-    answers as missing (access-control P3 SEC, finding 4); without one (the bootstrap seed, an internal caller) nothing is checked.
-
-    Loads the Document by ``source.document_id``, verifies it belongs to
-    ``source.collection_id``, then reads the body from the content store
-    (keyed by the stable document id) and returns it UTF-8 encoded. The
-    content store is the single body location (S2), so a document with no
-    content row has no body. Raises ``RuntimeError`` (surfacing as a
-    workspace-create failure) on missing document, collection mismatch, or
-    empty body.
+    With a ``person``, an unreadable collection answers as missing. A missing document, wrong collection or empty body
+    raises ``RuntimeError``.
     """
 
     async def _resolve(fm: "FileMount") -> bytes:
@@ -92,11 +74,7 @@ def make_document_resolver(storage_provider: "StorageProvider", person: "Person 
 
 
 def make_secret_resolver(secret_provider: "SecretProvider") -> _Resolver:
-    """Return a resolver that reads a named secret from the provider.
-
-    Raises ``RuntimeError`` naming the secret (never the value) when the
-    provider returns ``None``.
-    """
+    """Read a named secret; ``RuntimeError`` names the secret, never the value."""
 
     async def _resolve(fm: "FileMount") -> bytes:
         src = fm.source

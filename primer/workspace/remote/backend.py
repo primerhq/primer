@@ -1,11 +1,8 @@
-"""Workspaces on a remote machine: the backend of a ``remote`` provider (spec 2026-12-22-remote-workspace-provider-design, 5.6).
+"""Workspaces on a remote machine (the ``remote`` provider): the machine creates and destroys from a template without
+its files and init commands, and primer does the rest over a stream to the runtime, as with Docker.
 
-The machine builds the workspace (``create``, ``destroy``) from a template without its files and init commands. Primer
-then does the rest over a stream to the workspace's runtime, as it does for Docker: files, init commands, state history.
-
-Every use asks the machine's row first, so an offline machine is refused even with a handle cached, and only the
-machine saying it does not know an id ever reads as gone. Nothing here refuses from :meth:`initialize`: a destroy
-would read that refusal as "drop the row".
+Every use reads the machine's row first, and only the machine saying it does not know an id reads as gone. Nothing
+refuses from :meth:`initialize`: a destroy would read that as "drop the row".
 """
 
 from __future__ import annotations
@@ -109,9 +106,8 @@ class RemoteWorkspaceBackend(BaseWorkspaceBackend):
             await self._call("create", params, workspace_id=workspace_id, timeout=CREATE_TIMEOUT_S)
             client = self._client(workspace_id, env)
             await client.connect()
-            # The folder is known only once the runtime is connected: a local workspace's is the one the runtime
-            # named in its hello answer (the machine's word, checked below); every other kind's is the
-            # template's ``workdir``, which the machine ran inside.
+            # The root is known only after the connect: the runtime's hello for a local workspace (checked below), else
+            # the template's.
             root = _root_after_connect(self._link.machine_name, template, client)
             sandbox = WSSandbox(
                 runtime_client=client, container_id=workspace_id, workspace_root=root,
@@ -222,9 +218,9 @@ class RemoteWorkspaceBackend(BaseWorkspaceBackend):
         )
 
     async def _ask_again(self, workspace_id: str) -> None:
-        """A cached handle whose connection is down asks the machine for a new one now, so that a refusal is what the
-        machine says now and not what it said at the client's last try, up to 30 s ago. Raises
-        :class:`MachineOfflineError` when the machine cannot be used."""
+        """A cached handle with a dead connection asks the machine for a new one; :class:`MachineOfflineError` if it
+        cannot.
+        """
         ws = self._workspaces.get(workspace_id)
         if ws is None or ws.sandbox.connected:
             return
@@ -290,18 +286,16 @@ class RemoteWorkspaceBackend(BaseWorkspaceBackend):
             )
 
 
-#: The machine's report may name these, and primer can name them back: every ``ExecIsolation`` word but
-#: ``privileged`` (a privileged template runs unwrapped, so the machine's confinement does not apply to it).
+#: Levels a machine's report may name: every ``ExecIsolation`` word but ``privileged``.
 _NAMED_LEVELS = frozenset({"sandbox-exec", "bwrap", "unavailable"})
 
 
 def _level_for(machine: RunnerMachine, template: WorkspaceTemplate) -> str | None:
-    """The confinement word this workspace's sandbox carries, decided here because only this side knows the
-    template. ``None`` for a container or k8s workspace: its sandbox IS the boundary, so the machine's
-    ``report.sandbox`` (which speaks only about its LOCAL kind) never rides onto it. A LOCAL workspace runs on
-    the machine's own confinement: the reported word when primer can name it back, ``unavailable`` otherwise -
-    no report, an unknown word, or a privileged template (unwrapped, so no confinement is enforced). The label
-    must never claim more than is true, and ``container`` is the word a container workspace claims."""
+    """The confinement this sandbox claims: ``None`` for container and k8s (the sandbox is the boundary).
+
+    A local workspace claims the machine's reported word if primer can name it, else ``unavailable`` (also a privileged
+    template): never more than is true.
+    """
     if not isinstance(template.backend, LocalTemplateConfig):
         return None
     if template.backend.privileged:
@@ -315,13 +309,11 @@ _MAX_ROOT_LENGTH = 4096
 
 
 def _root_after_connect(machine_name: str, template: WorkspaceTemplate, client: RuntimeClient) -> str:
-    """Where this workspace's folder is, once the runtime is connected.
+    """The workspace folder: the TEMPLATE's ``workdir``, or, for a local workspace, what the runtime named at hello.
 
-    A container or k8s workspace's root is the TEMPLATE's ``workdir`` (the machine ran inside it) - never the
-    machine's word for these. A LOCAL workspace's folder is the machine's own: the one the runtime named in its
-    hello answer, checked here because everything a machine sends is untrusted - a plain absolute POSIX
-    path of at most ``_MAX_ROOT_LENGTH`` characters, with no control character and no ``..`` part. The machine's own drivers place
-    every workspace under their own folder root, so an answer outside that shape is a broken or lying runtime."""
+    The machine's word is untrusted: an absolute POSIX path of at most ``_MAX_ROOT_LENGTH``, no control character, no
+    ``..``.
+    """
     if not isinstance(template.backend, LocalTemplateConfig):
         root = getattr(template.backend, "workdir", None)
         if root is None:
