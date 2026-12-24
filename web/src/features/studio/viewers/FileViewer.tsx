@@ -4,8 +4,9 @@
 // Save hidden, a quiet "Read-only" badge). Markdown files get a Code |
 // Preview toggle. Saves carry the read's etag (a 412 means the file changed
 // on disk); dirty state syncs into the tabs store (which also promotes the
-// tab: an edit is never ephemeral).
-import { useEffect, useRef, useState } from "react";
+// tab: an edit is never ephemeral). The buffer lives in ../drafts, so it
+// outlives the editor, which is gone whenever another tab is shown.
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
@@ -33,6 +34,7 @@ import { ApiError, apiGet, apiPut, readRefusal } from "@/api/client";
 import { useAuth } from "@/features/auth/useAuth";
 import { MarkdownRenderer } from "../session/MarkdownRenderer";
 import { useTabsStore, tabIdFor } from "../tabs/tabs-store";
+import { fileKey, isUnsaved, useDrafts } from "../drafts";
 import type { Access } from "@/api/types";
 
 interface FileReadResponse {
@@ -322,6 +324,25 @@ function TextEditor({
   const [conflict, setConflict] = useState(false);
   const queryClient = useQueryClient();
   const pushToast = useToastStore((s) => s.push);
+  const key = fileKey(wid, path);
+
+  // The one place that says what the buffer holds and whether it is unsaved.
+  const track = useCallback(
+    (text: string): void => {
+      useDrafts.getState().putFile(key, {
+        text,
+        saved: savedRef.current,
+        etag: etagRef.current,
+      });
+      const isDirty = text !== savedRef.current;
+      if (isDirty === dirtyRef.current) return;
+      dirtyRef.current = isDirty;
+      setDirty(isDirty);
+      const tabId = tabIdFor("file", wid, path);
+      if (tabId != null) useTabsStore.getState().setTabDirty(tabId, isDirty);
+    },
+    [key, wid, path],
+  );
 
   const saveMutation = useMutation({
     mutationFn: async (content: string) => {
@@ -332,14 +353,15 @@ function TextEditor({
       }`;
       await apiPut(url, { content, encoding: "text" });
     },
-    onSuccess: () => {
-      const view = viewRef.current;
-      if (view != null) savedRef.current = view.state.doc.toString();
-      dirtyRef.current = false;
-      setDirty(false);
+    onSuccess: (_data, content) => {
+      savedRef.current = content;
+      // It may have been typed in since Save, and this editor may be gone.
+      track(
+        viewRef.current?.state.doc.toString() ??
+          useDrafts.getState().files[key]?.text ??
+          content,
+      );
       setConflict(false);
-      const tabId = tabIdFor("file", wid, path);
-      if (tabId != null) useTabsStore.getState().setTabDirty(tabId, false);
       void queryClient.invalidateQueries({
         queryKey: ["file-content", wid, path],
       });
@@ -370,32 +392,45 @@ function TextEditor({
     });
   };
 
-  // Mount/rebuild the editor per file identity (path + write mode). A refetch
-  // that lands new content for the SAME clean file adopts it silently; a
-  // dirty buffer is kept (the etag save discipline owns the conflict).
+  // Mount/rebuild the editor per file identity (path + write mode), from the
+  // held buffer when it is unsaved. A refetch that lands new content for the
+  // SAME clean file adopts it silently; a dirty buffer is kept (the etag save
+  // discipline owns the conflict).
   const mountKey = `${wid}:${path}:${canWrite ? "w" : "r"}`;
   useEffect(() => {
     const host = hostRef.current;
     if (host == null) return undefined;
-    if (loadedKeyRef.current === mountKey && viewRef.current != null) {
+    const mounted = viewRef.current;
+    if (loadedKeyRef.current === mountKey && mounted != null) {
       if (!dirtyRef.current) {
-        viewRef.current.dispatch({
+        // Baseline first: the change is reported as it is dispatched.
+        savedRef.current = initial.content;
+        etagRef.current = initial.etag;
+        mounted.dispatch({
           changes: {
             from: 0,
-            to: viewRef.current.state.doc.length,
+            to: mounted.state.doc.length,
             insert: initial.content,
           },
         });
-        savedRef.current = initial.content;
+      } else if (initial.content === savedRef.current) {
+        // The disk holds what was edited from (our own save): save over it.
         etagRef.current = initial.etag;
+        track(mounted.state.doc.toString());
       }
       return undefined;
     }
     loadedKeyRef.current = mountKey;
-    savedRef.current = initial.content;
-    etagRef.current = initial.etag;
+    const buffer = useDrafts.getState().files[key];
+    const held = isUnsaved(buffer) ? buffer : undefined;
+    savedRef.current = held?.saved ?? initial.content;
+    // An old etag makes the save refuse a file that changed underneath.
+    etagRef.current =
+      held != null && held.saved !== initial.content ? held.etag : initial.etag;
+    const doc = held?.text ?? initial.content;
     dirtyRef.current = false;
     setDirty(false);
+    setDocText(doc);
     viewRef.current?.destroy();
     const lang = languageExtension(extOf(path));
     const extensions: Extension[] = [
@@ -420,25 +455,40 @@ function TextEditor({
         if (!update.docChanged) return;
         const text = update.state.doc.toString();
         setDocText(text);
-        const isDirty = text !== savedRef.current;
-        if (isDirty !== dirtyRef.current) {
-          dirtyRef.current = isDirty;
-          setDirty(isDirty);
-          const tabId = tabIdFor("file", wid, path);
-          if (tabId != null)
-            useTabsStore.getState().setTabDirty(tabId, isDirty);
-        }
+        track(text);
       }),
     ];
     if (lang != null) extensions.push(lang);
     if (!canWrite) extensions.push(EditorState.readOnly.of(true));
     const view = new EditorView({
-      state: EditorState.create({ doc: initial.content, extensions }),
+      state: EditorState.create({ doc, extensions }),
       parent: host,
     });
     viewRef.current = view;
+    if (held != null) track(held.text);
     return undefined;
-  }, [mountKey, initial.content, initial.etag, path, wid, canWrite]);
+  }, [mountKey, initial.content, initial.etag, key, path, canWrite, track]);
+
+  // The same file in the other pane of a split is the same buffer.
+  useEffect(
+    () =>
+      useDrafts.subscribe((state, previous) => {
+        const buffer = state.files[key];
+        const view = viewRef.current;
+        if (buffer == null || buffer === previous.files[key]) return;
+        if (view == null) return;
+        savedRef.current = buffer.saved;
+        etagRef.current = buffer.etag;
+        const doc = view.state.doc.toString();
+        if (doc === buffer.text) track(doc);
+        else {
+          view.dispatch({
+            changes: { from: 0, to: doc.length, insert: buffer.text },
+          });
+        }
+      }),
+    [key, track],
+  );
 
   // Destroy whatever view is alive on unmount, whenever that happens.
   useEffect(

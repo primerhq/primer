@@ -22,6 +22,7 @@ export interface TabBarProps {
   /** Activate a tab: navigates the URL when the group is the URL-bound one. */
   onActivate: (tab: TabItem) => void;
   onClose: (tab: TabItem) => void;
+  onCloseOthers: (tab: TabItem) => void;
   /** The layout shows a split (two groups side by side). */
   isSplit?: boolean;
   /** This pane is the split's secondary group. */
@@ -38,6 +39,7 @@ export function TabBar({
   group,
   onActivate,
   onClose,
+  onCloseOthers,
   isSplit = false,
   isSecondary = false,
   isFocused = false,
@@ -46,7 +48,6 @@ export function TabBar({
 }: TabBarProps) {
   const listRef = useRef<HTMLDivElement>(null);
   const promoteTab = useTabsStore((s) => s.promoteTab);
-  const closeOtherTabs = useTabsStore((s) => s.closeOtherTabs);
   const splitRight = useTabsStore((s) => s.splitRight);
 
   const moveFocus = (toIndex: number): void => {
@@ -134,9 +135,7 @@ export function TabBar({
                   <ContextMenuItem onSelect={() => onClose(tab)}>
                     Close
                   </ContextMenuItem>
-                  <ContextMenuItem
-                    onSelect={() => closeOtherTabs(group.id, tab.id)}
-                  >
+                  <ContextMenuItem onSelect={() => onCloseOthers(tab)}>
                     Close others
                   </ContextMenuItem>
                 </>

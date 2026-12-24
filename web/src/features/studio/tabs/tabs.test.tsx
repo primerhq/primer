@@ -59,6 +59,17 @@ describe("tabs-store", () => {
     expect(group?.tabs[0]?.preview).toBe(false);
   });
 
+  it("marks every copy of a document that a split shows twice", () => {
+    const store = useTabsStore.getState();
+    store.openTab(tab("t1", "file", "a.txt"), { promote: true });
+    store.splitRight("g1", "t1");
+    useTabsStore.getState().setTabDirty("t1", true);
+    const marks = useTabsStore
+      .getState()
+      .groups.map((g) => g.tabs[0]?.dirty === true);
+    expect(marks).toEqual([true, true]);
+  });
+
   it("opening the same identity twice activates, never duplicates", () => {
     const store = useTabsStore.getState();
     store.openTab(tab("t1", "file", "notes.txt"));
@@ -165,7 +176,12 @@ describe("TabBar (WAI-ARIA)", () => {
     const onClose = vi.fn();
     render(
       <TooltipProvider>
-        <TabBar group={group} onActivate={onActivate} onClose={onClose} />
+        <TabBar
+          group={group}
+          onActivate={onActivate}
+          onClose={onClose}
+          onCloseOthers={vi.fn()}
+        />
       </TooltipProvider>,
     );
     return { onActivate, onClose };
@@ -312,6 +328,7 @@ describe("TabBar split controls", () => {
           group={baseGroup()}
           onActivate={vi.fn()}
           onClose={vi.fn()}
+          onCloseOthers={vi.fn()}
           onSplitRight={vi.fn()}
         />
       </TooltipProvider>,
@@ -331,6 +348,7 @@ describe("TabBar split controls", () => {
           group={useTabsStore.getState().groups[0] as TabGroup}
           onActivate={vi.fn()}
           onClose={vi.fn()}
+          onCloseOthers={vi.fn()}
           onSplitRight={(tabId) =>
             useTabsStore.getState().splitRight("g1", tabId)
           }
@@ -353,6 +371,7 @@ describe("TabBar split controls", () => {
           group={useTabsStore.getState().groups[1] as TabGroup}
           onActivate={vi.fn()}
           onClose={vi.fn()}
+          onCloseOthers={vi.fn()}
           isSplit
           isSecondary
           onCloseSplit={onCloseSplit}
@@ -372,6 +391,7 @@ describe("TabBar split controls", () => {
           group={group}
           onActivate={vi.fn()}
           onClose={vi.fn()}
+          onCloseOthers={vi.fn()}
           isSplit
           isFocused
         />
@@ -394,6 +414,7 @@ describe("TabBar split controls", () => {
           group={group}
           onActivate={vi.fn()}
           onClose={vi.fn()}
+          onCloseOthers={vi.fn()}
           onSplitRight={vi.fn()}
         />
       </TooltipProvider>,

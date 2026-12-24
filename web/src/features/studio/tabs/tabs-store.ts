@@ -99,13 +99,16 @@ function readStored(): TabGroup[] | null {
     const groups: TabGroup[] = [];
     for (const g of parsed.groups.slice(0, MAX_GROUPS)) {
       if (typeof g?.id !== "string" || !Array.isArray(g?.tabs)) continue;
-      const tabs = g.tabs.filter(
-        (t) =>
-          typeof t?.id === "string" &&
-          typeof t?.kind === "string" &&
-          typeof t?.workspaceId === "string" &&
-          typeof t?.ref === "string",
-      );
+      const tabs = g.tabs
+        .filter(
+          (t) =>
+            typeof t?.id === "string" &&
+            typeof t?.kind === "string" &&
+            typeof t?.workspaceId === "string" &&
+            typeof t?.ref === "string",
+        )
+        // An unsaved buffer does not survive a reload, so nor does its mark.
+        .map((t) => ({ ...t, dirty: undefined }));
       const activeId =
         typeof g.activeTabId === "string" &&
         tabs.some((t) => t.id === g.activeTabId)
@@ -296,21 +299,28 @@ export const useTabsStore = create<TabsState>((set) => ({
     });
   },
 
+  // Marks every tab of the document: a split can show one file twice.
   setTabDirty: (tabId, dirty) => {
-    set((state) => ({
-      groups: state.groups.map((g) => ({
-        ...g,
-        // An edit promotes the tab: a preview never stays ephemeral once it
-        // carries unsaved work.
-        tabs: g.tabs.map((t) =>
-          t.id === tabId
-            ? dirty
-              ? { ...t, dirty: true, preview: false }
-              : { ...t, dirty }
-            : t,
-        ),
-      })),
-    }));
+    set((state) => {
+      const marked = state.groups
+        .flatMap((g) => g.tabs)
+        .find((t) => t.id === tabId);
+      if (marked == null) return state;
+      return {
+        groups: state.groups.map((g) => ({
+          ...g,
+          // An edit promotes the tab: a preview never stays ephemeral once it
+          // carries unsaved work.
+          tabs: g.tabs.map((t) =>
+            sameIdentity(t, marked)
+              ? dirty
+                ? { ...t, dirty: true, preview: false }
+                : { ...t, dirty }
+              : t,
+          ),
+        })),
+      };
+    });
   },
 
   setTabTitle: (tabId, title) => {
