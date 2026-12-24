@@ -27,6 +27,7 @@ from typing import Any
 import pytest
 
 import primer.session.dispatch as dispatch
+from primer.agent.job_plan import CallTraits
 from primer.agent.loop import run_agent_turn
 from primer.model.agent import Agent, AgentModel
 from primer.model.chat import Done, Message, TextPart, ToolCallEnd, ToolCallStart, ToolResultPart
@@ -101,6 +102,9 @@ class _Manager:
 
     async def is_task_claim_safe(self, call) -> bool:
         return True
+
+    async def call_traits(self, call) -> CallTraits:
+        return CallTraits(lane=None, read_only=False, starts_agent=False)
 
     async def list_tools(self, *, principal=None):
         return []
@@ -655,7 +659,7 @@ class TestAStopPendingWhenABatchWouldParkAsClaims:
         sid = seeded_session.id
         seen = _Observed(monkeypatch, fake_event_bus, sid)
         claims = _RecordingClaims()
-        llm = _OneRoundLlm([("n", "notify_tool"), ("a", "wait")])
+        llm = _OneRoundLlm([("n", "notify_tool"), ("a", "wait"), ("b", "wait")])
         manager = _Manager(parking=None, key="", storage=fake_storage_provider, bus=fake_event_bus, sid=sid)
 
         async def stop_lands_after_the_loops_check() -> None:
@@ -667,10 +671,10 @@ class TestAStopPendingWhenABatchWouldParkAsClaims:
         )
 
         assert outcome.success and outcome.park is None, "the batch parked although a Stop was pending"
-        assert manager.executed == [], "the claimable call was started in-process"
+        assert manager.executed == [], "a claimable call was started in-process"
         tasks = fake_storage_provider.get_storage(ToolCallTask)
-        assert await tasks.get(f"{sid}/x:tool:0:1") is None, "a row was created for a batch that was stopped"
-        assert await tasks.get(f"{sid}/x:tool:0:2") is None, "a row was created for a batch that was stopped"
+        for seq in (1, 2, 3):
+            assert await tasks.get(f"{sid}/x:tool:0:{seq}") is None, "a row was created for a batch that was stopped"
         assert claims.upserted == [], f"a claim was created for a stopped batch: {claims.upserted}"
         row = await fake_storage_provider.get_storage(WorkspaceSession).get(sid)
         assert row.status == SessionStatus.WAITING and row.parked_status is None and row.interrupt_requested is False
@@ -679,8 +683,8 @@ class TestAStopPendingWhenABatchWouldParkAsClaims:
         assert records[-1]["kind"] == SessionMessageKind.CANCELLED and records[-1]["payload"]["reason"] == "operator_interrupt"
         calls = _call_ids(records)
         results = _results(records)
-        assert sorted(results) == sorted(calls) and len(calls) == 2, f"the batch is not fully answered: {results}"
-        assert sorted((p["output"], p["error"]) for p in results.values()) == sorted([("delivered", False), (STOPPED, True)])
+        assert sorted(results) == sorted(calls) and len(calls) == 3, f"the batch is not fully answered: {results}"
+        assert sorted((p["output"], p["error"]) for p in results.values()) == sorted([("delivered", False), (STOPPED, True), (STOPPED, True)])
         assert SessionMessageKind.CLIENT_ACTION in _kinds(records), "the delivered notifying call's client action was lost"
         assert seen.terminal == [{"status": "waiting", "ended_reason": None}]
         assert "session.parked" not in seen.emitted
