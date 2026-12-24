@@ -5,8 +5,7 @@ suites still think in terms of "this model on this provider", because that
 is the fact each test is actually about, so these helpers derive the
 profile id from the pair and create the row.
 
-The id rule is the same one the ``m002`` data migration uses, so a profile
-seeded here has the id a migrated deployment would have produced. That
+The id rule is the one a deployment upgraded to 1.0 has on its rows. That
 matters beyond tidiness: a test that seeds the same pair twice converges on
 one row instead of colliding, which is why every helper here tolerates the
 409 a duplicate id produces.
@@ -32,11 +31,7 @@ DEFAULT_CONTEXT_LENGTH = 32_768
 
 
 def profile_id_for(provider_id: str, model_name: str) -> str:
-    """Deterministic profile id for a (provider, model) pair.
-
-    Mirrors ``primer.storage.migrations.m002_model_profiles.synth_profile_id``
-    so ids seeded by tests and ids produced by the migration agree.
-    """
+    """Deterministic profile id for a (provider, model) pair."""
     slug = _UNSAFE.sub("-", model_name.lower()).strip("-")
     return f"{provider_id}--{slug}"
 
@@ -128,8 +123,7 @@ async def seed_llm_provider(
 
     ``body["models"]`` is the test's declaration of what this provider
     serves. The field no longer exists on ``LLMProvider`` -- profiles are
-    the registry -- so it is popped here and each entry becomes a profile,
-    exactly the translation the ``m002`` migration performs on stored rows.
+    the registry -- so it is popped here and each entry becomes a profile.
     Keeping the declaration next to the provider keeps each test's setup in
     one place instead of splitting it across two POSTs.
 

@@ -27,41 +27,13 @@ and rules.
 
 The primer agent ships with soft compaction on at ``trigger_ratio`` 0.8
 (spec 4.9, below the runtime default hard trigger 0.90): a fresh
-install's seed and the setup reset write the setting with the row, and
-migration 40 turns it on for an upgraded install's unedited rows (the
-definition digest does not include the field, so it is not a new shipped
-definition).
+install's seed and the setup reset write the setting with the row.
 
-Every earlier shipped definition is frozen in
-:mod:`primer.bootstrap.seeded_agents_v1` (digest-pinned), and
-``tests/bootstrap/test_seeded_agents_v1.py`` pins these too: the ensure
-pass never overwrites a row, so changing a definition here means freezing
-the old one there and adding a migration. Migrations 11, 15, 30, 34, 38,
-40 and 41 move an upgraded install's rows to these definitions in place,
-rewriting only a row that still equals a previously shipped definition;
-migration 38 also renames the stored ``operator`` agent row to ``primer``,
-migration 42 re-stamps the ``primer`` row from the v6 or the v7 shape and
-retires the four specialist agents (an unedited, unreferenced row is
-deleted, a referenced one marked deprecated, an edited one left alone),
-and migration 43 moves the ``primer`` row to the long-horizon definition
-and settings (spec 5, version 1.1); migration 44 moves the ``primer`` row
-to the six-part prompt (rewrite spec 4.2), re-stamping a row that still
-equals any earlier shipped definition and leaving an edited one alone;
-migration 45 moves the ``primer`` row to the report-back definition
-(report-back spec 3.4), re-stamping a row that still equals any of the v6
-to the v10 shapes and leaving an edited one alone; migration 46 moves the
-``primer`` row to the concise definition, re-stamping a row that still
-equals any of the v6 to the v11 shapes and leaving an edited one alone;
-migration 47 moves the ``primer`` row to the waits definition,
-re-stamping a row that still equals any of the v6 to the v12 shapes and
-leaving an edited one alone; migration 48 moves the ``primer`` row to
-the principles definition (the eight-part prompt), re-stamping a row
-that still equals any of the v6 to the v13 shapes and leaving an edited
-one alone; migration 49 moves the ``primer`` row to the kept-workspaces
-definition (workspaces-as-pets spec 3.3: the workspaces and sessions part,
-in every workspace, reuses a workspace that already fits instead of always
-creating a new one after the task), re-stamping a row that still equals any
-of the v6 to the v14 shapes and leaving an edited one alone.
+The ensure pass never overwrites a row, so a change to the definition here
+reaches new installs only, unless a data migration (number 50 or later, see
+:mod:`primer.storage.migrations`) moves the rows that are still unedited.
+``tests/bootstrap/test_ensure_seeded_agents.py`` pins the digest of this
+definition to make that choice explicit.
 """
 
 from __future__ import annotations

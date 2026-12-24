@@ -98,11 +98,9 @@ Three components, plus leaves:
   `diagnostics/installation`'s module-scope import of `primer.api.config`),
   including `storage` and `claim` (the "foundation" rows the old
   version of this page drew below `worker` and `sessions`) and `bootstrap`.
-  There is no layering inside it: because the cycle closes, importing *any*
-  member pulls in the whole component (finding 7.6 measured importing
-  `primer.storage.migrations` loading 275 `primer` modules in 2.8 s; the
-  paths include `storage -&gt; bootstrap -&gt; toolset` and
-  `claim -&gt; session` / `claim -&gt; worker`).
+  There is no layering inside it: the cycle closes (for example through
+  `storage -&gt; events -&gt; bus -&gt; storage` and `claim -&gt; session` /
+  `claim -&gt; worker`), so no member can be treated as lower than another.
 - **Base component: `common`, `int`, `model`, `llm`, `observability`.** Even
   this is a cycle, not a layer: `common/transport_text.py` imports
   `primer.llm._failure` at module scope, and `llm` imports `common` back, so

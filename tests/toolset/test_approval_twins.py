@@ -7,16 +7,14 @@ agent's system prompt with no approval card while its prompt and the wiki said t
 
 The table below is every tool that creates, updates or deletes an agent, a graph or a trigger, in every toolset that has one (the completeness test
 reads the live listings of those toolsets, so a new door fails it until it is in the table and gated). Each is called directly through the tool
-manager and through ``system__call_tool``, on SQLite (whose ``find`` honours the predicate, so a lookup under the wrong key cannot pass), in two
-worlds: a FRESH install (the ensure pass seeds every policy) and an UPGRADED one (it has only the nine crud policies the old seed wrote; the boot
-runs the migrations, then the ensure pass). Every shipped row seeds disabled, so the park test turns its own row on first; every call must then
-park on the enabled policy of its own key before anything is written.
+manager and through ``system__call_tool``, on SQLite (whose ``find`` honours the predicate, so a lookup under the wrong key cannot pass), on a
+fresh install (the ensure pass seeds every policy). Every shipped row seeds disabled, so the park test turns its own row on first; every call must
+then park on the enabled policy of its own key before anything is written.
 """
 
 from __future__ import annotations
 
 import re
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -25,19 +23,18 @@ import pytest
 from primer.agent.approval import ApprovalResolver
 from primer.agent.tool_manager import ToolExecutionManager
 from primer.api.registries import ProviderRegistry
-from primer.bootstrap.seed import crud_policy_id, default_policy_id, ensure_crud_approval_policies
+from primer.bootstrap.seed import default_policy_id, ensure_crud_approval_policies
 from primer.model.agent import Agent
 from primer.model.chat import ToolCallPart
 from primer.model.graph import Graph
 from primer.model.principal import PrincipalRef
 from primer.model.provider import SqliteConfig
 from primer.model.storage import OffsetPage
-from primer.model.tool_approval import RequiredApprovalConfig, ToolApprovalPolicy
+from primer.model.tool_approval import ToolApprovalPolicy
 from primer.model.trigger import Trigger
 from primer.model.yield_ import YieldToWorker
-from primer.storage.migrations import LATEST_VERSION, run_migrations
 from primer.storage.sqlite import SqliteStorageProvider
-from primer.toolset.crud import CRUD_GATED_TOOL_NAMES, CRUD_TOOL_NAMES, CRUD_TWINS, DEFAULT_GATED_TOOLS, PREVIEW_ARGS, build_crud_toolset
+from primer.toolset.crud import CRUD_GATED_TOOL_NAMES, CRUD_TWINS, DEFAULT_GATED_TOOLS, PREVIEW_ARGS, build_crud_toolset
 from primer.toolset.system import build_system_toolset
 from primer.toolset.tool_catalog import default_gate
 from primer.toolset.trigger import build_trigger_toolset_provider
@@ -90,24 +87,12 @@ class _Session:
     workspace_tools: list = []
 
 
-async def _world(tmp_path: Path, kind: str):
-    """The storage, registry, toolsets and resolver of an install that is ``fresh`` or ``upgraded`` (see the module docstring)."""
-    sp = SqliteStorageProvider(SqliteConfig(path=tmp_path / f"{kind}.sqlite"))
+async def _world(tmp_path: Path):
+    """The storage, registry, toolsets and resolver of a fresh install."""
+    sp = SqliteStorageProvider(SqliteConfig(path=tmp_path / "twins.sqlite"))
     await sp.initialize()
     await sp.get_content_store().ensure_schema()
-    if kind == "fresh":
-        await ensure_crud_approval_policies(sp)
-    else:
-        # What the seed before the fix wrote: one required policy per crud tool and nothing else. The install is at schema version 13, the last
-        # version before the twins were gated, and its boot runs the migrations and then the ensure pass, in that order. That seed gated the read
-        # ``list_python_tools`` too; migration 18 removes it (ticket 01a16f1d).
-        store = sp.get_storage(ToolApprovalPolicy)
-        for name in CRUD_TOOL_NAMES:
-            await store.create(ToolApprovalPolicy(id=crud_policy_id(name), toolset_id="crud", tool_name=name, approval=RequiredApprovalConfig()))
-        await sp.set_bootstrap_completed(datetime.now(UTC))
-        await sp.set_schema_version(13)
-        assert await run_migrations(sp, is_fresh_install=False) == LATEST_VERSION
-        await ensure_crud_approval_policies(sp)
+    await ensure_crud_approval_policies(sp)
     registry = ProviderRegistry(
         sp, llm_factory=lambda p: object(), embedder_factory=lambda p: object(),
         cross_encoder_factory=lambda p: object(), toolset_factory=lambda t: object(),
@@ -124,9 +109,8 @@ async def _world(tmp_path: Path, kind: str):
 
 @pytest.mark.parametrize("door", ["direct", "through-call-tool"])
 @pytest.mark.parametrize("toolset_id, tool_name, arguments", WRITES, ids=[f"{t}__{n}" for t, n, _ in WRITES])
-@pytest.mark.parametrize("kind", ["fresh", "upgraded"])
-async def test_every_door_to_a_platform_write_parks_on_its_seeded_gate(tmp_path, kind, toolset_id, tool_name, arguments, door):
-    sp, registry, toolsets, resolver = await _world(tmp_path, kind)
+async def test_every_door_to_a_platform_write_parks_on_its_seeded_gate(tmp_path, toolset_id, tool_name, arguments, door):
+    sp, registry, toolsets, resolver = await _world(tmp_path)
     try:
         # No tool is approval-gated by default; the park this test proves is put on first, on the row of the
         # write under test (the tool's existing policy if any, else a fresh one at the default id).
@@ -157,7 +141,7 @@ async def test_every_door_to_a_platform_write_parks_on_its_seeded_gate(tmp_path,
 
 async def test_the_table_is_every_write_of_an_agent_graph_or_trigger_in_those_toolsets(tmp_path):
     """A new tool that creates, updates or deletes one of the three entities in these toolsets fails here until it is in the table (and so gated)."""
-    sp, _registry, toolsets, _resolver = await _world(tmp_path, "fresh")
+    sp, _registry, toolsets, _resolver = await _world(tmp_path)
     try:
         found: set[tuple[str, str]] = set()
         for toolset_id, provider in toolsets.items():
@@ -170,30 +154,14 @@ async def test_the_table_is_every_write_of_an_agent_graph_or_trigger_in_those_to
         await sp.aclose()
 
 
-async def test_both_worlds_end_with_the_same_gates(tmp_path):
-    """An upgraded install that never touched its policies holds exactly the gates a fresh install is seeded with. The removed
-    harness lifecycle rows are left behind by the frozen migrations on the upgraded world and are filtered out of the pin."""
-    shapes = {}
-    ids = {}
-    for kind in ("fresh", "upgraded"):
-        sp, *_ = await _world(tmp_path, kind)
-        try:
-            rows = await all_storage_rows(sp.get_storage(ToolApprovalPolicy))
-            # The frozen migration m035 still seeds the removed system::publish_service policy on upgraded
-            # installs; the row is inert (no tool or startup check reads it), so it stays out of the pin.
-            rows = [p for p in rows if (p.toolset_id, p.tool_name) != ("system", "publish_service")]
-            # The frozen migration m016 still seeds the three removed harness lifecycle policies on upgraded
-            # installs; the rows are inert (no tool or startup check reads them), so they stay out of the pin.
-            rows = [p for p in rows if p.toolset_id != "harness"]
-            shapes[kind] = sorted((p.toolset_id, p.tool_name, p.enabled, p.approval.type.value) for p in rows)
-            ids[kind] = {p.id for p in rows}
-        finally:
-            await sp.aclose()
-    assert shapes["fresh"] == shapes["upgraded"]
-    assert {(t, n) for t, n, _, _ in shapes["fresh"]} == set(DEFAULT_GATED_TOOLS)
-    assert ids["fresh"] == {default_policy_id(t, n) for t, n in DEFAULT_GATED_TOOLS}
-    # The remaining upgraded rows keep the same policy ids the fresh world seeds.
-    assert ids["upgraded"] == {default_policy_id(t, n) for t, n in DEFAULT_GATED_TOOLS}
+async def test_a_fresh_install_seeds_exactly_the_default_gates_at_their_own_ids(tmp_path):
+    sp, *_ = await _world(tmp_path)
+    try:
+        rows = await all_storage_rows(sp.get_storage(ToolApprovalPolicy))
+    finally:
+        await sp.aclose()
+    assert {(p.toolset_id, p.tool_name) for p in rows} == set(DEFAULT_GATED_TOOLS)
+    assert {p.id for p in rows} == {default_policy_id(t, n) for t, n in DEFAULT_GATED_TOOLS}
 
 
 def test_the_shipped_gate_of_every_twin_is_required():
@@ -207,7 +175,7 @@ def test_the_shipped_gate_of_every_twin_is_required():
 async def test_every_twin_card_shows_what_its_crud_siblings_card_shows(tmp_path):
     """A default-gated tool declares what its approval card may show (``tests/toolset/test_crud_preview_declarations.py`` pins the crud tools): each
     twin shows its crud sibling's paths, and a delete shows the id it removes."""
-    sp, _registry, toolsets, _resolver = await _world(tmp_path, "fresh")
+    sp, _registry, toolsets, _resolver = await _world(tmp_path)
     try:
         for (toolset_id, tool_name), sibling in CRUD_TWINS.items():
             tool = {t.id: t async for t in toolsets[toolset_id].list_tools()}[tool_name]

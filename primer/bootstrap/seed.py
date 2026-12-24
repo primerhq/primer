@@ -49,7 +49,7 @@ async def policy_rows_for(store, toolset_id: str, tool_name: str, *, length: int
     """Every stored approval policy of ``(toolset_id, tool_name)``, enabled or not, under every spelling of the toolset id (``_system`` is ``system``).
 
     The key the gate reads (``ApprovalResolver.find``) and the one the uniqueness check refuses a second row for, so a row found here is the tool's
-    policy whatever its id: the ensure pass and migrations 14 and 16 seed nothing beside it.
+    policy whatever its id: the ensure pass seeds nothing beside it.
     """
     rows: dict[str, object] = {}
     for spelling in toolset_id_spellings(toolset_id):
@@ -134,8 +134,7 @@ async def _ensure_default_workspace(
 
     1. the id already recorded in ``SystemState.default_workspace_id``;
     2. else an existing install's ``primer`` row, which is ADOPTED (recorded and named ``prime`` for display, never
-       duplicated). This is what a database whose migrations were baselined (``auto_bootstrap: false``) needs, because
-       migration 10, which does the same for an upgraded database, never ran there;
+       duplicated). A database that never recorded its default workspace needs this;
     3. else ``prime``, the fresh-install id.
 
     If the row for that id exists, nothing is created: the id is recorded when it was not (a workspace a person already
@@ -355,7 +354,7 @@ async def ensure_seeded_agents(storage_provider) -> list[str]:
     """Ensure the seeded agents' rows, then stamp default_agent_id.
 
     The roster is ``SEEDED_AGENT_FACTORIES``, the one mapping the
-    setup reset and migrations 11 and 15 iterate too. No-op while no
+    setup reset iterates too. No-op while no
     ModelProfile exists (amendment C3): the wizard creates one, and the
     next pass repairs the agents. Existing rows are NEVER overwritten
     here; POST /v1/setup/reset_agents is the explicit, admin-only way

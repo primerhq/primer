@@ -46,6 +46,7 @@ from primer.model.workspace_session import (
     SessionStatus,
     WorkspaceSession,
 )
+from primer.storage.migrations import BASELINE
 
 
 class _RecordingClaimEngine:
@@ -256,6 +257,8 @@ async def _seed_boot_matrix(db_path: Path) -> None:
     of the fake-storage matrix exercised above."""
     provider = _build_storage_provider(_boot_app_config(db_path))
     await provider.initialize()
+    # Rows with no version stamp read as a database older than 1.0.
+    await provider.set_schema_version(BASELINE)
     storage = provider.get_storage(WorkspaceSession)
     try:
         await storage.create(_boot_session("s-running", SessionStatus.RUNNING, "running"))

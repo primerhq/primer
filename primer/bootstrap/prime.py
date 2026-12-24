@@ -12,8 +12,8 @@ against a literal.
 Fresh install versus existing install
 --------------------------------------
 
-The ensure pass (``primer/bootstrap/seed.py::ensure_default_workspace``) and migration 10 share one rule, so a database
-whose migrations were baselined (``auto_bootstrap: false``) ends up where an upgraded one does:
+The ensure pass (``primer/bootstrap/seed.py::ensure_default_workspace``) applies one rule to a new database and to one
+that does not record its default yet:
 
 * an id is already recorded: it is the default, whatever else exists;
 * nothing is recorded and a ``primer`` row exists: :func:`adopt_legacy_default_workspace` records that id and names the
@@ -94,7 +94,7 @@ async def resolve_default_workspace_id(storage_provider: Any, person: "Person | 
     auth-disabled system principal, an id-less admin), it is the install-wide default below.
 
     The recorded ``SystemState.default_workspace_id`` wins. While it is unset (an install that predates the field,
-    before the ensure pass or migration m010 records it) the default is the legacy ``primer`` workspace, but only
+    before the ensure pass records it) the default is the legacy ``primer`` workspace, but only
     if that row exists: a missing legacy row means there is no default yet, never an invented one. No other row is
     ever taken for the default, whatever it is called, until the id is recorded.
 
@@ -215,7 +215,7 @@ async def ensure_user_default_workspace(
     gets none until promoted, and the first full sign-in after the promotion creates it. The workspace is ``ws-<user id>`` from the
     deployment's default template (``template_id``, else ``local-default``), owned by the user and private. The first admin with no default
     adopts the install-wide default (``prime``, or the legacy ``primer``) when it still has no owner, so a fresh install's admin lands in
-    prime as an upgraded one does (migration 23).
+    prime.
 
     Idempotent, and one workspace under concurrent sign-ins: the id is fixed, the work runs under a per-user lock, and a lost create race
     (another process) reads as success. Returns the id; the primer session is ensured on every call.

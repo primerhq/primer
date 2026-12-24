@@ -131,15 +131,21 @@ class TestInitBaselinesTheSchema:
         from primer.api.app import _build_storage_provider
         from primer.storage import migrations as mig
 
+        applied: list[int] = []
+
+        class _Recording:
+            version = mig.BASELINE + 1
+            description = "records that it ran"
+
+            async def apply(self, _sp) -> None:
+                applied.append(self.version)
+
+        monkeypatch.setattr(mig, "MIGRATIONS", (_Recording(),))
+        monkeypatch.setattr(mig, "LATEST_VERSION", _Recording.version)
+
         cfg_file = _write_config(tmp_path)
         result = runner.invoke(cli_mod.app, ["init", "--config", str(cfg_file)])
         assert result.exit_code == 0, result.output
-
-        applied: list[int] = []
-        for m in mig.MIGRATIONS:
-            async def _spy(_sp, v=m.version):
-                applied.append(v)
-            monkeypatch.setattr(m, "apply", _spy)
 
         async def _with_storage(fn):
             sp = _build_storage_provider(cli_mod._load_config(cfg_file, cli_mod.RuntimeMode.API))

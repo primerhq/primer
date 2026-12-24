@@ -12,10 +12,8 @@ creator's) walked around the approval system:
 :data:`ADMIN_GATES` maps each to the gate a fresh install ships: ``required``, except the two toolset writes, whose gate is the Rego policy
 :data:`HOST_CODE_TOOLSET_POLICY`. The shipped rows are seeded ``enabled=False`` (no tool is approval-gated by default; an operator enables
 the row when they want the gate, on the Approvals page or with ``system__update_tool_approval_policy``, and gets the tuned gate). Each is decided by an admin only (``approvers`` = ``primer.session.approvers.ADMIN_ONLY_SPEC``, through
-``crud.shipped_approvers``): a person who may not make the write, or a chat-platform user primer cannot identify, cannot approve it. ``bootstrap/seed.py`` seeds them with the crud gates (``crud.DEFAULT_GATED_TOOLS`` lists every default gate);
-migration 16 gives an existing install the same rows. The internal-collections
-writes are generated route tools: the generated half of the seed carries them at app build, and migration 33 re-stamps an install whose rows still carry
-the pre-admin-tier shape. Like every policy they gate
+``crud.shipped_approvers``): a person who may not make the write, or a chat-platform user primer cannot identify, cannot approve it. ``bootstrap/seed.py`` seeds them with the crud gates (``crud.DEFAULT_GATED_TOOLS`` lists every default gate).
+The internal-collections writes are generated route tools: the generated half of the seed carries them at app build. Like every policy they gate
 model-initiated calls: the tool manager, ``system__call_tool`` and the MCP endpoint, which has no
 park and refuses a gated call - the wire carries the fixed ``tool_unavailable`` error, and the ``approval_required`` refusal reason is the audit and event
 detail, never on the wire. A person acting over REST is not gated.
@@ -70,8 +68,7 @@ HOST_CODE_TOOLSET_WRITES: tuple[tuple[str, str], ...] = (
 
 #: The internal-collections subsystem writes (Tools Universal M4, carried as generated route tools): the config write, the deactivation
 #: and the bootstrap. Each vectorises or rewrites the platform's own document corpus - platform administration a run at an admin's rank must not make ungated.
-#: They are generated mutators (the generated half of ``crud.DEFAULT_GATED_TOOLS`` joins the seed at app build); the migration 33 step re-stamps an
-#: install whose rows still carry the pre-admin-tier shape (a required gate without the admin-only approvers).
+#: They are generated mutators (the generated half of ``crud.DEFAULT_GATED_TOOLS`` joins the seed at app build).
 INTERNAL_COLLECTIONS_WRITES: tuple[tuple[str, str], ...] = (
     (_INTERNAL_COLLECTIONS, "put_config"),
     (_INTERNAL_COLLECTIONS, "delete_config"),
@@ -93,8 +90,7 @@ DIAGNOSTICS_WRITES: tuple[tuple[str, str], ...] = (
     (_DIAGNOSTICS, "copy_installation"),
 )
 
-#: The shipped gate on ``system::create_toolset`` and ``system::update_toolset`` (see the module docstring). Migration 16 keeps its own copy of
-#: this text, as it shipped.
+#: The shipped gate on ``system::create_toolset`` and ``system::update_toolset`` (see the module docstring).
 HOST_CODE_TOOLSET_POLICY = """package primer.tool_approval
 
 # Shipped on system::create_toolset and system::update_toolset (ticket 01a16a29). A python toolset runs its source on the server

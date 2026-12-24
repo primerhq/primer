@@ -13,13 +13,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
-#: The only source files that may name the ids: the constants, the resolver and adopter, the ensure pass that creates the
-#: row, and the versioned step that adopts an existing install's row.
+#: The only source files that may name the ids: the constants, the resolver and adopter, and the ensure pass that creates the
+#: row.
 ALLOWED = {
     "primer/bootstrap/defaults.py",
     "primer/bootstrap/prime.py",
     "primer/bootstrap/seed.py",
-    "primer/storage/migrations/m010_default_workspace.py",
 }
 NAMES = ("LEGACY_DEFAULT_WORKSPACE_ID", "PRIME_WORKSPACE_ID", "RESERVED_DEFAULT_WORKSPACE")
 

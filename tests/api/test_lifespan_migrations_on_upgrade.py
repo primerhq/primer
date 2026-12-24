@@ -2,7 +2,8 @@
 
 An install whose ``bootstrap_completed_at`` is empty (``auto_bootstrap=False``, or a first boot whose bootstrap had errors) used to count as
 fresh on EVERY boot, so an upgrade stamped the latest schema version without running its pending data migrations. An install that was ever
-booted (it has a migration stamp) or holds rows is an existing install and always runs what is pending; only an empty one baselines.
+booted (it has a migration stamp) or holds rows is an existing install and always runs what is pending; only an empty one baselines. An
+existing install older than 1.0 does not boot at all. The shipped chain is empty, so these tests drive synthetic migrations 50 and 51.
 """
 
 from __future__ import annotations
@@ -24,13 +25,18 @@ def _app(monkeypatch, storage, *, auto_bootstrap=False):
     return create_app(AppConfig(runtime_mode=RuntimeMode.API_PLUS_WORKER, scheduler=None, auto_bootstrap=auto_bootstrap))
 
 
-def _record_applies(monkeypatch, above: int) -> list[int]:
+class _Fake:
+    def __init__(self, version: int, applied: list[int]) -> None:
+        self.version, self.description, self._applied = version, f"fake migration {version}", applied
+
+    async def apply(self, _sp) -> None:
+        self._applied.append(self.version)
+
+
+def _chain(monkeypatch) -> list[int]:
     applied: list[int] = []
-    for m in mig.MIGRATIONS:
-        if m.version > above:
-            async def _apply(_sp, v=m.version):
-                applied.append(v)
-            monkeypatch.setattr(m, "apply", _apply)
+    monkeypatch.setattr(mig, "MIGRATIONS", (_Fake(50, applied), _Fake(51, applied)))
+    monkeypatch.setattr(mig, "LATEST_VERSION", 51)
     return applied
 
 
@@ -48,52 +54,53 @@ async def _existing_install(storage, *, version: int) -> None:
 @pytest.mark.asyncio
 async def test_an_install_without_a_bootstrap_marker_runs_its_pending_migrations(monkeypatch):
     storage = _FakeStorageProvider()
-    await _existing_install(storage, version=20)
-    applied = _record_applies(monkeypatch, 20)
+    await _existing_install(storage, version=mig.BASELINE)
+    applied = _chain(monkeypatch)
     await _boot(_app(monkeypatch, storage))
-    assert applied == [m.version for m in mig.MIGRATIONS if m.version > 20]
-    assert (await storage.get_system_state()).schema_version == mig.LATEST_VERSION
+    assert applied == [50, 51]
+    assert (await storage.get_system_state()).schema_version == 51
 
 
 @pytest.mark.asyncio
 async def test_an_install_at_the_latest_version_with_no_marker_is_not_restamped(monkeypatch):
     """A first bootstrap that had errors leaves the marker empty; the next boot must not treat the install as new."""
     storage = _FakeStorageProvider()
-    await _existing_install(storage, version=mig.LATEST_VERSION)
+    applied = _chain(monkeypatch)
+    await _existing_install(storage, version=51)
     stamped_at = (await storage.get_system_state()).last_migration_at
-    applied = _record_applies(monkeypatch, 0)
     await _boot(_app(monkeypatch, storage))
     state = await storage.get_system_state()
     assert applied == []
-    assert state.schema_version == mig.LATEST_VERSION and state.last_migration_at == stamped_at
+    assert state.schema_version == 51 and state.last_migration_at == stamped_at
 
 
 @pytest.mark.asyncio
-async def test_an_install_with_rows_but_no_stamp_is_an_existing_install(monkeypatch):
-    """Rows and no migration stamp at all (an install from before migrations were stamped, bootstrap off): version 1 runs the whole chain."""
+async def test_an_install_with_rows_but_no_stamp_is_refused(monkeypatch):
+    """Rows and no migration stamp at all (an install from before 1.0, bootstrap off): it is not new, and it is too old."""
     storage = _FakeStorageProvider()
     await storage.get_storage(User).create(User(id="u1", username="ada", created_at=datetime(2026, 1, 1, tzinfo=UTC), role="admin"))
-    applied = _record_applies(monkeypatch, 0)
-    await _boot(_app(monkeypatch, storage))
-    assert applied and applied == sorted(applied) and applied[-1] == mig.LATEST_VERSION
+    applied = _chain(monkeypatch)
+    with pytest.raises(mig.DatabaseTooOldError):
+        await _boot(_app(monkeypatch, storage))
+    assert applied == []
+    assert (await storage.get_system_state()).last_migration_at is None
 
 
 @pytest.mark.asyncio
 async def test_a_truly_empty_install_baselines_without_running_migrations(monkeypatch):
-    """Characterization (passes before and after): a new install has no rows to transform and is stamped straight to the latest version."""
+    """A new install has no rows to transform and is stamped straight to the latest version."""
     storage = _FakeStorageProvider()
-    applied = _record_applies(monkeypatch, 0)
+    applied = _chain(monkeypatch)
     await _boot(_app(monkeypatch, storage))
     state = await storage.get_system_state()
-    assert applied == [] and state.schema_version == mig.LATEST_VERSION and state.last_migration_at is not None
+    assert applied == [] and state.schema_version == 51 and state.last_migration_at is not None
 
 
 @pytest.mark.asyncio
 async def test_a_normal_upgrade_with_a_bootstrap_marker_runs_pending_migrations(monkeypatch):
-    """Characterization (passes before and after)."""
     storage = _FakeStorageProvider()
-    await _existing_install(storage, version=20)
+    await _existing_install(storage, version=mig.BASELINE)
     await storage.set_bootstrap_completed(datetime(2026, 1, 1, tzinfo=UTC))
-    applied = _record_applies(monkeypatch, 20)
+    applied = _chain(monkeypatch)
     await _boot(_app(monkeypatch, storage))
-    assert applied == [m.version for m in mig.MIGRATIONS if m.version > 20]
+    assert applied == [50, 51]

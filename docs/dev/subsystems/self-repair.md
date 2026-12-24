@@ -70,12 +70,6 @@ and graph turn-log and message tools.
   `PRIMER_SELF_REPAIR__UPSTREAM_REPO`,
   `PRIMER_SELF_REPAIR__LOG_BUFFER_RECORDS` and
   `PRIMER_SELF_REPAIR__SPAN_BUFFER_SPANS`.
-- **The seeded-agent migration pattern.** Existing installs get the new
-  prompt sentence through migration 41 in the established pattern (migrations
-  11, 15, 30, 34, 38, 40): a stored `primer` row that still equals the
-  build-before-this definition (frozen verbatim as `SEEDED_AGENTS_V6`) is
-  re-stamped to the current one under migration 34's description-preserving
-  guarded write, and an edited row is left alone with an INFO line.
 
 ## 4. Code layout
 
@@ -103,10 +97,7 @@ and graph turn-log and message tools.
   `app.state.diagnostics_toolset`) and
   `primer/api/_app_lifespan_phases.py` (`mark_self_repair_patches_stale`) -
   the boot wiring.
-- `primer/storage/migrations/m041_primer_diagnose_and_repair.py` - migration
-  41, re-stamping the stored primer row.
-- `primer/bootstrap/primer_defaults.py` (the prompt sentence) and
-  `primer/bootstrap/seeded_agents_v1.py` (the `SEEDED_AGENTS_V6` freeze).
+- `primer/bootstrap/primer_defaults.py` (the prompt sentence).
 - `primer/worker/pool.py` - the `current_session` context around a session
   turn and its resume handlers.
 - `primer/common/log.py` (`configure_logging` installs the buffer handler and
@@ -213,8 +204,7 @@ running version is marked `stale` (listed as history, never reapplied as if
 current); a patch of the running version stays live, and a boot without a
 patch store does nothing. A distribution-less source checkout (running
 version `unknown`) keeps its patch live, the same fallback the record writes
-at apply time. Migration 41 re-stamps the stored primer row to the
-diagnose-and-repair definition when an install upgrades through it.
+at apply time.
 
 ## 7. Persistence
 
@@ -345,8 +335,8 @@ the shell manifest. A read that is stuck draws the server's own words and a
 retry, per read.
 
 Primer agent. The identity prompt (`PRIMER_IDENTITY_PROMPT_PART` in
-`primer/bootstrap/primer_defaults.py`) carries one appended sentence,
-shipped with migration 41 for existing installs: "On an unexpected platform
+`primer/bootstrap/primer_defaults.py`) carries one appended sentence:
+"On an unexpected platform
 error in your own work, follow the runbooks/diagnose-and-repair wiki page
 before you retry or give up." The wiki page is the agent-facing procedure,
 written to the runbook conventions, and its toolset page documents the
@@ -438,8 +428,6 @@ fourteen tools.
 - `tests/ui/test_self_repair_panel.py` covers the panel's three sections,
   its admin-only rail and palette verb, the revert confirm and the refusal
   toasts.
-- The seeded-agent migration pins in `tests/storage/` move with it
-  (`LATEST_VERSION` 40 to 41), as the seeded-agent migrations do.
 
 ## 11. Historical decisions
 
@@ -455,7 +443,6 @@ fourteen tools.
 - **The upstream repository defaults to `primerhq/primer` and is configurable.** Why: a self-hosted fork targets its own upstream, and the runbook's clone ref (the release tag, else the commit) comes from the same installation facts. Spec: docs/superpowers/specs/2026-12-07-self-repair-design.md.
 - **The three agent-reachable self-repair routes are curated onto the `diagnostics` tools, and the two console-only routes carry the `console_only` skip, so the agent sees one surface per operation (the restamp of Task 7).** Why: a generated route tool and a curated tool would be two agent-visible names for one operation, and the diagnostics tools already carry the operation's full checks; the console keeps the five routes for its section, and the curated declarations validate at boot.
 - **The diagnostics tools are not listed on the primer agent; primer reaches them through `system__call_tool` (amended in the build, lead's call).** Why: listing all fourteen would put their schemas in every primer request, and `system__call_tool` already runs tools outside an agent's list under the caller's role and the admin gates. Spec: docs/superpowers/specs/2026-12-07-self-repair-design.md (section 5.7, amended).
-- **Existing installs get the prompt sentence through migration 41 in the seeded-agent pattern, with the build-before-this definition frozen as `SEEDED_AGENTS_V6` (amendment 10.1).** Why: an unedited stored row is re-stamped to the new definition while an edited one is left alone, and the frozen digest is what the "unedited" test compares against. Spec: docs/superpowers/specs/2026-12-07-self-repair-design.md.
 - **Session correlation rides a `current_session_id` context variable and a logging filter, not a new record field (amendment 10.2).** Why: the turn runners already own the session id, and stamping the record from the context when it has none keeps the buffer's session filter working for call sites that never pass the id. Spec: docs/superpowers/specs/2026-12-07-self-repair-design.md.
 - **Verification runs the exact installed code, through `copy_installation` over the clone's `primer/` (amendment 10.3).** Why: a test that runs the cloned ref's code proves the ref, not what is installed; the runbook says the tests come from that ref while the code under test is the installed code. Spec: docs/superpowers/specs/2026-12-07-self-repair-design.md.
 - **A pull request never pushes from the workspace; the server applies the exported diff to a temporary clone of the fork (amendment 10.4).** Why: non-local sandboxes then work, and the credential never enters a workspace. Spec: docs/superpowers/specs/2026-12-07-self-repair-design.md.

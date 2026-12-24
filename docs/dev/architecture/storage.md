@@ -382,140 +382,51 @@ lives in the same `id` + `data` shape. What DOES need versioning is the
 SHAPE OF THE DATA inside that column, and `primer/storage/migrations/`
 owns that.
 
-`run_migrations(sp, is_fresh_install=...)` runs from the API lifespan
-after `initialize()` and BEFORE auto-bootstrap, so a migration only ever
-transforms rows that were already there and never has to reason about
-whether a reserved row exists yet. Three properties keep it safe:
+**The starting point.** The chain starts at `BASELINE = 49`, the schema
+version every 1.0 release ends at. No step below it is in the tree, so a
+database that was last used by a primer older than 1.0 is refused before any
+data is changed (`DatabaseTooOldError`, a `ConfigError`): start it once with
+primer 1.0.x, which upgrades it, then start this version. A missing version
+reads as older too, because no 0.x release stamped one. `primer api`,
+`primer worker` and `primer init` end with that message and a non-zero exit
+code.
+
+`prepare_storage(sp)` is the storage preamble of every boot (the API and worker
+lifespan, and `primer init`). It runs after `initialize()` and BEFORE
+auto-bootstrap: it refuses a database that is too old, ensures the content and
+event stores' schemas, then applies the pending migrations (`run_migrations`),
+so a migration only ever transforms rows that were already there and never has
+to reason about whether a reserved row exists yet. Three properties keep it
+safe:
 
 - **Backend-agnostic.** Migrations operate through `Storage[T]` handles,
   never raw SQL, so Postgres and SQLite behave identically with no
   duplicated statements. The cost is paged reads plus per-row updates,
   irrelevant at the scale of providers, agents, and collections.
-- **Idempotent.** Every migration is get-then-create, so a process death
-  mid-run re-runs harmlessly.
+- **Idempotent.** A process death mid-step re-runs harmlessly.
 - **Forward-only.** `system_state.schema_version` is stamped after each
   migration commits, so a crash resumes from the last completed version.
   A database reporting a version NEWER than the running build logs a
   warning and is left untouched; Primer has no rollback story, and
   guessing at one would be worse than refusing.
 
-`schema_version = N` means migrations 1..N have been applied. The column
-defaulted to `1` long before the runner existed, which correctly describes
-every pre-runner install; `m001` is the retired no-op that kept the chain
-starting at 1 (its legacy document-body move was replaced by the S2 clean
-break, so it moves nothing and exists only so existing installs keep their
-`SystemState.schema_version` accounting). A fresh install baselines
-straight to `LATEST_VERSION` rather than running the chain against an
-empty database.
+A fresh install (`is_fresh_install`: decided from what the database holds, not
+from the bootstrap marker alone) is stamped with `LATEST_VERSION` and runs no
+step. `LATEST_VERSION` is the last migration's version, or `BASELINE` while
+there is none; it is never the number of entries in `MIGRATIONS`.
 
-To add one: create `mNNN_<slug>.py` exposing a class with `version`,
-`description`, and `async apply(sp)`, then append an instance to
-`MIGRATIONS`. The contract test pins that versions stay contiguous and
-unique and that applying the chain twice is a no-op.
-
-A migration reads rows written by the OLD schema from inside a build where
-the models have already changed, so it may need its own view classes. The
-table name is derived from `model_class.__name__.lower()`, so a class
-named `LLMProvider` declared inside the migration addresses the same
-table; `extra="allow"` then keeps every field the migration does not care
-about intact across the read-modify-write. `m002_model_profiles.py` is the
-worked example. `m010_default_workspace.py` is the one migration that
-delegates instead of rewriting rows itself: it calls
-`primer.bootstrap.prime.adopt_legacy_default_workspace`, the same function
-the ensure pass calls (a baselined database never runs the migration, so
-the rule lives in one function both call), and changes nothing on a fresh
-install. `m011_seeded_agents_core_kit.py` rewrites seeded rows by
-definition rather than by field: it reads the five seeded agents through a
-migration-local `Agent` view, upgrades a row in place only while it still
-equals a previously shipped definition (the frozen copy in
-`primer.bootstrap.seeded_agents_v1`), writes only `description`,
-`system_prompt` and `tools` through a `patch_if` guarded on the stored
-description, and names an edited row in one warning rather than
-overwriting it. `m014_approval_twin_policies.py` creates rows rather
-than rewriting them: it seeds the approval policy of each twin of a crud
-tool that has none, copying the gate fields of its crud sibling's
-policy as stored when that is a plain `required` gate (through a
-migration-local view, so a row the live model may reject is copied as
-it is) and the shipped gate otherwise. Like the views, the twin table
-and the policy ids it writes are frozen inside the migration rather
-than imported from live code. `m015_seeded_agents_v3.py` applies
-`m011`'s rule over every definition an earlier build seeded
-(`PREVIOUS_SHIPPED`: the 2026-08-19 to 08-22 builds as `m006` left them,
-v1 and v2) and moves an unedited row to the current definition. It
-exists because `m011` had already run on deployed installs when its
-v1-only "before" set was found too narrow, and a migration that has run
-is never edited: the fix is a new version.
-`m034_seeded_agents_v5.py` follows the same rule after the v4 wiki-loop
-upgrade in m030: v4 joins the frozen `PREVIOUS_SHIPPED` lineage, and only
-an unedited shipped definition moves to the current factory result. The
-operator gains the moderator and bookkeeper role paragraphs; the other
-four v5 definitions equal v4. The migration preserves the chosen profile
-and unrelated fields, warns for edited rows, and is idempotent. To protect
-concurrent prompt and tools edits despite scalar-only CAS, it acquires the
-row/write lock with a description-preserving guarded write, rechecks the
-returned current triple, and upgrades on that same transaction connection.
-A changed triple rolls back the locking write too; prompt order matters,
-tool order does not. No JSON text equality is used. Fresh
-installs baseline to 34 and the ensure pass creates the same v5 definitions.
-`m016_admin_run_gates.py` creates rows as `m014` does, for the
-admin-tier writes (the approval policy writes, the toolset writes
-whose body runs code on the server host, the harness install, sync
-and uninstall): it creates the shipped gate of each tool that has no
-policy under any id or spelling, and carries its own frozen copy of
-the table and of the toolset gate's Rego text.
-`m017_orphan_mcp_oauth_rows.py` deletes rather than writes: it removes
-the MCP OAuth token rows, registered clients and pending sign-ins whose
-toolset no longer exists (left by the toolset deletes before #852),
-reading the toolsets and the three OAuth tables through migration-local
-views (`extra="allow"`, so no sealed value is opened and a row of an
-older shape still reads), every row before any delete, and looking the
-toolset up right before each delete. A row whose toolset exists is never
-touched.
-`m019_drop_chat_relay_mode.py` removes one dropped field from stored
-rows, the way `m003_session_cutover` removed the retired agent fields
-from the same block: `ChatConfig` dropped `relay_mode` (stored, never
-read) and forbids extras, so a channel row that still carries it does
-not decode. It removes the key from every stored channel's
-`config.chats` through a migration-local `Channel` view
-(`extra="allow"`, `config` as a plain dict or null, so a row stored before the live model's default reads). It reads every row before
-it writes any, and a row without the key is left alone.
-`m020_harness_policy_rekey.py` rekeys the stored harness tool references
-from the scoped id to the bare tool id (the approval gates' `tool_name`,
-the MCP exposure allowlist, and the agent tool grants), so a harness
-install keeps working after the harness rows moved to bare ids.
-`m021_entity_ownership.py` gives seeded agents and the seeded workspace
-template public access, and gives other unset agents, graphs, toolsets,
-workspace templates and channels to the first enabled admin by
-`created_at`. `m022_workspace_ownership.py` gives every unset workspace
-to that first admin. Both leave a row alone when no eligible admin exists.
-`m023_admin_default_workspace.py` records the install-wide default
-workspace on the first admin's `User.default_workspace_id`.
-`m024_cross_workspace_list_field.py` stamps `workspace_id` onto stored
-external tool calls and tool approval records, taken from each row's
-session, so the cross-workspace lists can filter on the column.
-`m025_collection_ownership.py` makes the `system` wiki collection public,
-keeps `_internal_*` collections ownerless and admin-only, and gives other
-unset collections to the first admin. `m026_trigger_ownership.py` prefers
-the enabled user behind a trigger's run-as principal, falling back to the
-first admin; it also gives each ownerless subscription its trigger's
-run-as principal (or the first admin) and disables the subscription for
-review. `m027_harness_ownership.py` gives unset harnesses to the first
-admin and copies each harness's access onto the agents, graphs, toolsets
-and collections it installed.
-`m028_infrastructure_public.py` makes the seven infrastructure tables
-public (model profiles and the LLM, embedding, cross-encoder,
-semantic-search, workspace and channel providers): a row with no sharing
-of its own becomes public through migration-local `extra="allow"` views,
-paged by id.
-`m029_mcp_oauth_per_user.py` turns the MCP OAuth browser token sets
-into the sign-in of the person who connected them: every per-person
-row is copied under the `u-<sha256(toolset NUL user)>` key, the
-bare toolset row is stamped and kept as the shared copy, the
-client-credentials rows stay shared, and every pending sign-in is
-dropped. `m030_seeded_agents_v4.py` is the next application of
-`m011`'s rule: the frozen "previously shipped" set grows with the
-v3 builds, and an unedited row still equal to a shipped definition
-is rewritten to the current one.
+**Adding number 50.** Create `m050_<slug>.py` exposing a class with `version`,
+`description` and `async apply(sp)`, then append an instance to `MIGRATIONS`.
+Page rows with `primer.storage.migrations._rows` (keyset, no COUNT). A
+migration reads rows written by the OLD schema from inside a build where the
+models have already changed, so it may need its own view classes: the table
+name is derived from `model_class.__name__.lower()`, so a class named
+`LLMProvider` declared inside the migration addresses the same table, and
+`extra="allow"` keeps every field the migration does not care about intact
+across the read-modify-write. A shipped step is never edited: a fix
+is a new version. If the step moves stored agent rows to a changed definition,
+freeze the previous definition beside it and move only rows that still equal it
+(`tests/bootstrap/test_ensure_seeded_agents.py` pins the current one).
 
 ### The `document_content` table
 
@@ -576,68 +487,6 @@ serial SQLite/fake checks alone do not establish PostgreSQL acceptance.
 - **The `TurnLogRecord` storage entity was added for the graph executor's turn-log path, materialised through the standard `Storage[T]` interface with no special semantics.** Why: turn-boundary observability data for the storage-backed graph executor fits the generic per-model table shape, so it needs no dedicated storage surface. Spec: docs/superpowers/specs/2026-06-05-per-session-turn-log-design.md.
 - **The env-var prefix is `PRIMER_` with `__` as the nested delimiter and `PRIMER_CONFIG_PATH` as the TOML override, not the spec-era `MATRIX_`.** Why: the implementation standardised on the `PRIMER_` namespace, so `PRIMER_DB__PROVIDER` and `PRIMER_DB__CONFIG__PATH` are the canonical keys for selecting a backend. Spec: docs/superpowers/specs/2026-05-24-sqlite-storage-and-optional-config-design.md.
 - **SQLite serves every request from one shared connection, and anything that unwinds on it rolls back without losing the exception it is unwinding.** Why: `SqliteStorageProvider` has one `aiosqlite` connection and one `_write_lock`; every writer holds the lock from its first statement to its commit (`_write_guard`, `transaction`, pinned structurally by `tests/storage/test_write_guard_coverage.py`) and `read_snapshot` holds it across a consistent pair of reads. `BEGIN` runs on aiosqlite's worker thread and a queued statement cannot be recalled, so a task cancelled while it awaits `BEGIN` (a browser leaving a page mid-request) used to leave the connection inside a transaction nothing tracked, after which every request failed with "cannot start a transaction within a transaction" until restart; `_begin` now rolls back on a cancellation, and `_rollback_while_unwinding` makes a rollback that itself fails log and let the original error or `CancelledError` propagate, on all four unwinding paths (`_begin`, `transaction`, `read_snapshot`, `_write_guard`). A `BEGIN` that fails on its own is untouched. The one residual is a future writer that executes on the connection without the guard: its uncommitted statement would be rolled back by a cancelled `BEGIN`, which the structural test exists to prevent. `tests/storage/test_sqlite_cancelled_begin.py` pins the mechanism with an injected cancellation and with a real task cancelled while `BEGIN` is queued behind a busy worker thread.
-
-### Workspace publisher approval migration
-
-`m035_workspace_publish_gate.py` creates the missing `publish_service` tool approval
-policy with required approval and admin-only approvers (a tool of the removed
-services feature; the row is inert data now that the tool is gone). It is a forward migration;
-M016's frozen table and text are unchanged. Existing policies under any id and
-`system` or `_system`, including disabled or custom operator choices, remain
-untouched. The canonical policy ID is the same as the fresh-install seed. A
-concurrent create is accepted only after confirming a policy exists. An unrelated
-row occupying that ID is preserved and fails the migration, so version35 is not
-stamped over a missing gate. Other storage failures likewise leave the version at
-34 for retry. Fresh-install seeding supplies the same gate without running old
-migrations. Migration lock serialization is not an operator-write transaction;
-concurrent custom duplicate policies retain the resolver's fail-closed behavior.
-
-### Shipped-gate disabling migration
-
-`m036_default_gates_disabled.py` switches every shipped default tool approval
-gate off (no tool is approval-gated by default; the rows keep their ids, gate
-shapes and approvers, so an operator who enables one gets the tuned gate). It
-carries a frozen table of every shipped id - the deterministic
-`tool-approval-policy-<toolset>-<tool>` of each `DEFAULT_GATED_TOOLS` entry as
-it ships (the curated writes and the generated route-tool mutators, 155 rows),
-the retired `_system` spelling of the `system` tools (12 rows an older boot
-seeded under it), and the three harness lifecycle ids migration 16 created
-under the scoped tool names (migration 20 re-keyed the tool name but kept the
-id) - as `(policy_id, toolset_id, tool_name)` triples, and per entry sets
-`enabled=False` on a row whose stored key matches. A row under any other id is
-an operator policy and is never touched; a row sitting on a shipped id with a
-different `(toolset_id, tool_name)` key is an occupant and is left alone, a
-missing row is skipped, an already-disabled row is a no-op, and a concurrent
-writer wins, so a second run changes nothing. It is update-only, one row at a
-time, and stamps version 36 only after success.
-
-### Read-doc-content reference drop migration
-
-`m037_drop_read_doc_content.py` drops the stored references to the removed
-system tool `read_doc_content` after the system toolset removed the tool (its
-workspace-file reads are `workspace__read`'s, and the document-shaped name
-implied the converter
-that stopped shipping with the v2 ingest package). No alias ships: the old
-scoped id is dead, so every stored reference is dropped or re-pointed in
-place. The agents' tool lists lose the id and nothing is re-bound in its
-place (the session file tools are agent-implicit, injected by the workspace
-binding, not picked from a registered toolset). A graph `tool_call` node that
-calls it is re-pointed at `workspace__read` (a node is a call site, not a
-binding; the executor dispatches a workspace-scoped id through the workspace
-session's tool manager). The approval policy rows at (`system`,
-`read_doc_content`) and at the retired (`_system`, `read_doc_content`)
-spelling are both deleted (the m035 both-spellings precedent: a gate row under
-either spelling is the same gate, and the live resolver reads both), and the
-MCP exposure allowlist loses the id (workspace tools have no MCP surface).
-Session transcripts are left as they are: a past tool call names the tool it
-was called under, a record, not a lookup. It works on frozen local views of the rows (the
-key plus the field it touches, every other stored field kept as it is, no
-live-module imports), so a stored row the live model might reject is still
-read and written back (the m002/m003/m019 pattern). Rows are paged by id
-(keyset), so a step may delete or rewrite the row it was handed without
-skipping or repeating a page, and a concurrent writer winning a lost update
-or delete is a no-op. It is idempotent, so a failed step can be retried, and
-stamps version 37 only after success.
 
 ## Dormant work-priority column
 

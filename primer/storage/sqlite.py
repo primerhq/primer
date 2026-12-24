@@ -982,7 +982,7 @@ class SqliteStorage(Storage[ModelT]):
         caller's request or of the backend, so it is classified as a
         :class:`primer.model.except_.RowDecodeError` whose message names the model and the row id,
         never the stored values (pydantic's own text carries the input, and the input is the stored
-        document -- the m008 rule). ``patch_if`` decodes through ``_from_row`` directly: there the
+        document). ``patch_if`` decodes through ``_from_row`` directly: there the
         unreadable document is the caller's own patch, reported as itself.
         """
         try:
