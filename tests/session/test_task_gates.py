@@ -1,4 +1,4 @@
-"""The list of job gates on a session row: rebuilt from the job rows, never edited in place (tool jobs, spec 7.2)."""
+"""The list of job gates on a session row: rebuilt from the job rows, never edited in place (tool jobs)."""
 
 from __future__ import annotations
 

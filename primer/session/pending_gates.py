@@ -161,11 +161,9 @@ def as_single_park(
 def pending_key_deadlines(session: Any) -> dict[str, datetime]:
     """When each key of a parked session's park is due (GR-4), for the timer and timeout sweeps.
 
-    A graph park's pending entry, and a job's gate, carry their own ``deadline``. The primary key of a park that is not a round of tool
-    jobs, when no entry gives it one, is due at the row's ``parked_until`` (a single park, or a graph park written before entries carried
-    a deadline). Any other key (a ``tool_wait`` batch, or an entry of such an older park) has no deadline here, and neither has an entry
-    whose key the row does not wait on. The key of a round of tool jobs is never due: its ``parked_until`` is the earliest of its jobs'
-    gate deadlines.
+    A graph park's entry and a job's gate carry their own ``deadline``; any other park's primary key is due at
+    ``parked_until``. A round of tool jobs' own key is never due (its ``parked_until`` is the earliest gate deadline),
+    and a key the row does not wait on, or with no deadline, is left out.
     """
     out: dict[str, datetime] = {}
     waited = {*(session.parked_event_keys or []), session.parked_event_key}
