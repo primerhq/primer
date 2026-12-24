@@ -48,7 +48,7 @@ from primer.workspace.local.confine import (
     build_policy,
 )
 from primer.workspace.local.tools.exec_ import Exec, ExecArgs
-from primer.workspace.local.pty_host import LocalPtySession
+from tests._support.terminal import run_in_terminal
 
 
 def _template(*, privileged: bool = False) -> WorkspaceTemplate:
@@ -149,23 +149,6 @@ async def _exec(env: _Live, command: str, *, privileged: bool = False, timeout_m
     )
 
 
-async def _pty(env: _Live, cmd: list[str]) -> bytes:
-    session = LocalPtySession(root=env.root, template=_template(), cmd=cmd)
-    await session.start()
-    out = b""
-
-    async def _drain() -> None:
-        nonlocal out
-        async for chunk in session.output():
-            out += chunk
-
-    try:
-        await asyncio.wait_for(_drain(), timeout=15)
-    finally:
-        await session.close()
-    return out
-
-
 #: What the server answers. The tests look for it in all a command wrote, traceback paths included, and the folders of a
 #: test have random names: no such name holds a hyphenated word like this one.
 _SERVER_SAYS = "the-server-was-reached"
@@ -245,9 +228,7 @@ async def test_the_terminal_shell_gets_the_workspace_home(live) -> None:
     """The confined shell's HOME is the per-workspace home, not the real
     one (Review Focus 2: ``confined_env`` rides last)."""
     env, _ = live
-    out = await _pty(env, ["/bin/sh", "-c", "echo $HOME"])
-    text = out.decode(errors="replace").replace("\r", "")
-    assert str(env.root / ".tmp" / "home") in text
+    assert str(env.root / ".tmp" / "home") in await run_in_terminal(env.root, "echo $HOME", template=_template())
 
 
 # ---- what a confined command CANNOT do ---------------------------------------------
