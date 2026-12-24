@@ -448,8 +448,8 @@ jobs:
     # either, so the runner's join/connect/policy/workspaces code and the
     # remote backend have no coverage without this job. The matrix label and
     # the Intel reason match the macos-sandbox job above.
-    # Primer itself does not run on Windows, so there only the runner and the
-    # two modules it shares with primer are tested.
+    # Primer itself does not run on Windows, so there only the runner, the two
+    # modules it shares with primer and the workspace runtime are tested.
     name: machine program (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -480,3 +480,13 @@ jobs:
         run: >-
           uv run pytest -o addopts= -n 0 -p no:cacheprovider -q
           tests/runner ${{ matrix.remote }}
+      # What the runtime does on Windows is checked nowhere else. Only the tests
+      # named in runtime/tests/conftest.py may be skipped there.
+      - name: Runtime tests on Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          PYTHONPATH: runtime
+        run: >-
+          uv run pytest -o addopts= -n 0 -p no:cacheprovider -q -rs --timeout=60
+          runtime/tests
