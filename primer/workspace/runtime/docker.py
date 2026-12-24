@@ -562,7 +562,7 @@ class DockerRuntimeAdapter(ContainerRuntimeAdapter):
         from aiodocker import DockerError
         try:
             if runtime_image == OLD_DOCKER_RUNTIME_IMAGE:
-                # The old default is published nowhere: the image this host has under it runs without a pull, whatever the
+                # The old default names an image built by hand: the one this host has runs without a pull, whatever the
                 # policy says, and a host without it runs the default.
                 try:
                     await self._docker.images.inspect(runtime_image)
