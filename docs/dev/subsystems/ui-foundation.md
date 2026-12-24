@@ -58,8 +58,19 @@ comes from the platform primitives rather than hand-rolled listeners.
 - **Push over polling.** The SSE client (`web/src/api/event-stream.ts`)
   consumes `/v1/events/stream` and maps event-type prefixes
   (`session.*`, `approval.*`, `workspace.*`, `agent.*`, `graph.*`) onto the
-  query keys they refresh (`web/src/api/query-client.ts`); the stream store
-  reports its own connection status for the shell's live indicator.
+  query keys they refresh (`web/src/api/query-client.ts`, and `PAGE_KEYS` in
+  the client for the Platform and System pages); the stream store reports its
+  own connection status for the shell's live indicator. The server does not
+  announce every list (triggers, channels, secrets, users and several provider
+  kinds among them): those are read every 30 s (`useListPollMs`). A query with
+  `meta.heldByForm` (the row behind an open edit form) is left alone, so a
+  refresh cannot overwrite what is being typed.
+- **A hidden tab holds no stream.** A browser allows six HTTP/1.1 connections
+  to one server and each stream holds one, so ten seconds after a tab is
+  hidden both the events stream and the workspace tap close
+  (`web/src/api/visibility.ts`). Shown again, they resume from `after_id` and
+  the tap cursor, and the active queries are read once. Windows that are all
+  visible still share the six connections.
 - **Generated wire types.** `web/scripts/gen-api-types.mjs` generates
   `web/src/api/schema.d.ts` from the running server's OpenAPI schema
   (`pnpm gen:api`); API types are generated, not hand-maintained.

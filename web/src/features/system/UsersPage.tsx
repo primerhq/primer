@@ -7,6 +7,7 @@ import {
   apiPost,
   readRefusal,
 } from "@/api/client";
+import { UNANNOUNCED_POLL_MS } from "@/api/event-stream";
 import {
   Badge,
   Button,
@@ -190,6 +191,7 @@ export function UsersPage() {
     queryKey: ["system", "users"],
     queryFn: ({ signal }) =>
       apiGet<{ items: UserRow[] }>("/admin/users", { signal }),
+    refetchInterval: UNANNOUNCED_POLL_MS,
   });
   const [createOpen, setCreateOpen] = useState(false);
   const [resetTarget, setResetTarget] = useState<UserRow | null>(null);

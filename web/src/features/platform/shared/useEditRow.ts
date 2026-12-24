@@ -100,6 +100,8 @@ export function useEditRow<Row>(
     // Every opening reads the row afresh, and nothing refetches it while open.
     gcTime: 0,
     staleTime: Number.POSITIVE_INFINITY,
+    // Not even the refreshes an event or a returning tab causes (event-stream).
+    meta: { heldByForm: true },
   });
   // The changed row the person has already been told about, for this opening.
   const told = useRef<{ opened: Row; row: Row } | null>(null);

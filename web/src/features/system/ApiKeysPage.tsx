@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiDelete, apiGet, apiPost, readRefusal } from "@/api/client";
+import { UNANNOUNCED_POLL_MS } from "@/api/event-stream";
 import { Badge, Button, Dialog, FormField, Input } from "@/components/ui";
 import { Copy } from "lucide-react";
 import { EntityListPage } from "@/features/platform/shared";
@@ -159,6 +160,7 @@ export function ApiKeysPage() {
     queryKey: ["system", "api-tokens"],
     queryFn: ({ signal }) =>
       apiGet<{ items: TokenRow[] }>("/auth/tokens", { signal }),
+    refetchInterval: UNANNOUNCED_POLL_MS,
   });
   const [createOpen, setCreateOpen] = useState(false);
   const [offset, setOffset] = useState(0);

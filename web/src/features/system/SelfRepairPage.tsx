@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiGet, apiPut, apiPost } from "@/api/client";
+import { UNANNOUNCED_POLL_MS } from "@/api/event-stream";
 import { Badge, Button, FormField, Select, Skeleton } from "@/components/ui";
 import { ConfirmDialog } from "@/features/platform/shared";
 import { notifyError, notifySuccess } from "@/lib/notify";
@@ -58,6 +59,7 @@ export function SelfRepairPage() {
     queryKey: ["system", "self-repair-patches"],
     queryFn: ({ signal }) =>
       apiGet<{ patches?: PatchRow[] }>("/self_repair/patches", { signal }),
+    refetchInterval: UNANNOUNCED_POLL_MS,
   });
   const preference = useQuery({
     queryKey: ["system", "self-repair-preference"],

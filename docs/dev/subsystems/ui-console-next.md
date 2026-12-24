@@ -32,8 +32,9 @@ Server state never lives in components: it lives in the TanStack Query cache,
 and freshness is PUSHED from the server, not polled. `GET /v1/events/stream`
 is a server-sent-events stream; each platform event maps onto the query keys
 it invalidates (`web/src/api/event-stream.ts`), so a session turn, an
-approval, or a workspace change repaints whatever screen holds that row
-without a timer. UI state (palette open, open dialogs, open tabs, theme
+approval, or an agent edit repaints whatever screen holds that row without a
+timer. Lists the server does not announce are polled, and a hidden tab holds
+no stream (see [ui-foundation](ui-foundation.md)). UI state (palette open, open dialogs, open tabs, theme
 preferences, stream status) lives in small Zustand stores.
 
 The build output (`web/dist`) is force-included into the wheel as
