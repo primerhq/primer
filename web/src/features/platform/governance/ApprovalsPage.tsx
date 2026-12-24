@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { apiGet, apiPost, apiPut, readRefusal } from "@/api/client";
+import { apiGet, apiPost, readRefusal } from "@/api/client";
 import {
   Badge,
   Button,
@@ -17,7 +17,12 @@ import {
   TabPanel,
   Textarea,
 } from "@/components/ui";
-import { EntityListPage, useBulkDelete, useEntityPage } from "../shared";
+import {
+  EntityListPage,
+  useBulkDelete,
+  useEditRow,
+  useEntityPage,
+} from "../shared";
 import { notifySuccess } from "@/lib/notify";
 
 interface PolicyRow {
@@ -57,6 +62,38 @@ const DECISION_TONE: Record<string, "success" | "danger" | "warn" | "neutral"> =
 
 // ---- policy editor -------------------------------------------------------
 
+const NEW_POLICY: PolicyRow = {};
+
+// What the form shows of a row, and the body it sends for what it shows. The
+// rest of a policy (who may decide, the timeout, the preview) stays as stored.
+function toForm(row: PolicyRow) {
+  return {
+    toolsetId: row.toolset_id ?? "",
+    toolName: row.tool_name ?? "",
+    enabled: row.enabled ?? true,
+    approvalType: row.approval?.type ?? "required",
+    rego: row.approval?.policy ?? "",
+    providerId: row.approval?.provider_id ?? "",
+    model: row.approval?.model ?? "",
+    prompt: row.approval?.prompt ?? "",
+  };
+}
+
+function toBody(form: ReturnType<typeof toForm>) {
+  const { approvalType, rego, providerId, model, prompt } = form;
+  return {
+    toolset_id: form.toolsetId.trim(),
+    tool_name: form.toolName.trim(),
+    enabled: form.enabled,
+    approval:
+      approvalType === "policy"
+        ? { type: "policy", policy: rego }
+        : approvalType === "llm"
+          ? { type: "llm", provider_id: providerId, model, prompt }
+          : { type: "required" },
+  };
+}
+
 function PolicyForm({
   open,
   onClose,
@@ -77,50 +114,52 @@ function PolicyForm({
   const [prompt, setPrompt] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [seededId, setSeededId] = useState<string | null>(null);
-  const currentId = editing?.id ?? null;
-  if (open && currentId !== seededId) {
-    setSeededId(currentId);
-    setToolsetId(editing?.toolset_id ?? "");
-    setToolName(editing?.tool_name ?? "");
-    setEnabled(editing?.enabled ?? true);
-    setApprovalType(editing?.approval?.type ?? "required");
-    setRego(editing?.approval?.policy ?? "");
-    setProviderId(editing?.approval?.provider_id ?? "");
-    setModel(editing?.approval?.model ?? "");
-    setPrompt(editing?.approval?.prompt ?? "");
+  const existing = useEditRow<PolicyRow>(
+    "/tool_approval_policies",
+    open && editing?.id ? editing.id : null,
+    (row) => toBody(toForm(row)),
+  );
+  // Filled once per opening: from the stored row for an edit, blank for a new
+  // policy and while the stored one loads.
+  const source = editing ? existing.row : NEW_POLICY;
+  const [seeded, setSeeded] = useState<PolicyRow | null | undefined>(null);
+  if (open && source !== seeded) {
+    const form = toForm(source ?? NEW_POLICY);
+    setSeeded(source);
+    setToolsetId(form.toolsetId);
+    setToolName(form.toolName);
+    setEnabled(form.enabled);
+    setApprovalType(form.approvalType);
+    setRego(form.rego);
+    setProviderId(form.providerId);
+    setModel(form.model);
+    setPrompt(form.prompt);
     setError(null);
   }
-  if (!open && seededId !== null) setSeededId(null);
-
-  const buildApproval = () => {
-    if (approvalType === "policy") return { type: "policy", policy: rego };
-    if (approvalType === "llm")
-      return { type: "llm", provider_id: providerId, model, prompt };
-    return { type: "required" };
-  };
+  if (!open && seeded !== null) setSeeded(null);
 
   const submit = async () => {
     setError(null);
     setBusy(true);
-    const body = {
-      toolset_id: toolsetId.trim(),
-      tool_name: toolName.trim(),
+    const body = toBody({
+      toolsetId,
+      toolName,
       enabled,
-      approval: buildApproval(),
-    };
+      approvalType,
+      rego,
+      providerId,
+      model,
+      prompt,
+    });
     try {
       if (editing?.id) {
-        await apiPut(
-          `/tool_approval_policies/${encodeURIComponent(editing.id)}`,
-          body,
-        );
+        await existing.save(body);
       } else {
         await apiPost("/tool_approval_policies", body);
+        await queryClient.invalidateQueries({
+          queryKey: ["platform", "/tool_approval_policies"],
+        });
       }
-      await queryClient.invalidateQueries({
-        queryKey: ["platform", "/tool_approval_policies"],
-      });
       notifySuccess(editing?.id ? "Policy saved" : "Policy created");
       onClose();
     } catch (err) {
@@ -216,6 +255,11 @@ function PolicyForm({
             onCheckedChange={setEnabled}
           />
         </div>
+        {existing.error ? (
+          <p role="alert" className="text-[13px] text-danger">
+            {readRefusal(existing.error).message}
+          </p>
+        ) : null}
         {error ? (
           <p role="alert" className="text-[13px] text-danger">
             {error}

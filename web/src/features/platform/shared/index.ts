@@ -14,3 +14,4 @@ export { CapabilityBanner } from "./CapabilityBanner";
 export { useEntityDelete } from "./useEntityDelete";
 export { useBulkDelete } from "./useBulkDelete";
 export { useEntityPage, type UseEntityPageOptions } from "./useEntityPage";
+export { useEditRow } from "./useEditRow";

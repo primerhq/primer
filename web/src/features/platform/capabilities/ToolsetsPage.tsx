@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router-dom";
-import { apiDelete, apiGet, apiPost, apiPut, readRefusal } from "@/api/client";
+import { apiDelete, apiGet, apiPost, readRefusal } from "@/api/client";
 import {
   Badge,
   Button,
@@ -28,6 +28,7 @@ import {
   EntityListPage,
   KeyValueEditor,
   useBulkDelete,
+  useEditRow,
   useEntityPage,
 } from "../shared";
 import type { KeyValueRow } from "../shared";
@@ -51,6 +52,53 @@ interface AuthStatus {
 }
 
 const TRANSPORTS = ["stdio", "http", "sse"] as const;
+
+// What the configuration form shows of a row.
+function toForm(row: ToolsetRow) {
+  const config = (row.config ?? {}) as Record<string, unknown>;
+  const inner = (
+    row.provider === "mcp" ? (config.config ?? {}) : config
+  ) as Record<string, unknown>;
+  return {
+    provider: row.provider ?? "mcp",
+    transport: String(config.transport ?? "stdio"),
+    command: Array.isArray(inner.command)
+      ? (inner.command as string[]).join("\n")
+      : "",
+    url: typeof inner.url === "string" ? inner.url : "",
+    envRows: rowsFromRecord(inner.env),
+    headerRows: rowsFromRecord(inner.headers),
+    source: typeof config.source === "string" ? config.source : "",
+    allowNetwork: Boolean(config.allow_network),
+  };
+}
+
+// The body the form sends for what it shows. `env` and `headers` are sent even
+// when empty, so that removing the last entry removes it.
+function toBody(form: ReturnType<typeof toForm>) {
+  const { provider, transport } = form;
+  const env = recordFromRows(form.envRows);
+  if (provider === "python") {
+    const { source, allowNetwork } = form;
+    return {
+      provider,
+      config: { source, allow_network: allowNetwork, env },
+    };
+  }
+  // An internal toolset takes no configuration at all.
+  if (provider !== "mcp") return { provider };
+  const server =
+    transport === "stdio"
+      ? {
+          command: form.command
+            .split("\n")
+            .map((c) => c.trim())
+            .filter(Boolean),
+          env,
+        }
+      : { url: form.url.trim(), headers: recordFromRows(form.headerRows) };
+  return { provider, config: { transport, config: server } };
+}
 
 // ---- list -----------------------------------------------------------------
 
@@ -511,12 +559,11 @@ function ToolsetDetail({ id }: { id: string }) {
   const [serverError, setServerError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const existing = useQuery({
-    queryKey: ["platform", "/toolsets", id],
-    queryFn: ({ signal }) =>
-      apiGet<ToolsetRow>(`/toolsets/${encodeURIComponent(id)}`, { signal }),
-    enabled: !isNew,
-  });
+  const existing = useEditRow<ToolsetRow>(
+    "/toolsets",
+    isNew ? null : id,
+    (row) => toBody(toForm(row)),
+  );
 
   const [provider, setProvider] = useState("mcp");
   const [transport, setTransport] = useState("stdio");
@@ -529,55 +576,32 @@ function ToolsetDetail({ id }: { id: string }) {
   const [newProvider, setNewProvider] = useState("mcp");
 
   useEffect(() => {
-    if (isNew) return;
-    const row = existing.data;
-    if (!row) return;
-    setProvider(row.provider ?? "mcp");
-    const config = (row.config ?? {}) as Record<string, unknown>;
-    if (row.provider === "mcp") {
-      setTransport(String(config.transport ?? "stdio"));
-      const inner = (config.config ?? {}) as Record<string, unknown>;
-      if (Array.isArray(inner.command)) {
-        setCommand((inner.command as string[]).join("\n"));
-      }
-      if (typeof inner.url === "string") setUrl(inner.url);
-      setEnvRows(rowsFromRecord(inner.env));
-      setHeaderRows(rowsFromRecord(inner.headers));
-    } else if (row.provider === "python") {
-      setSource(typeof config.source === "string" ? config.source : "");
-      setEnvRows(rowsFromRecord(config.env));
-      setAllowNetwork(Boolean(config.allow_network));
-    }
-  }, [isNew, existing.data]);
+    if (!existing.row) return;
+    const form = toForm(existing.row);
+    setProvider(form.provider);
+    setTransport(form.transport);
+    setCommand(form.command);
+    setUrl(form.url);
+    setEnvRows(form.envRows);
+    setHeaderRows(form.headerRows);
+    setSource(form.source);
+    setAllowNetwork(form.allowNetwork);
+  }, [existing.row]);
 
   const save = async () => {
     setServerError(null);
     setBusy(true);
     try {
-      let config: Record<string, unknown> = {};
-      if (provider === "mcp") {
-        const inner: Record<string, unknown> =
-          transport === "stdio"
-            ? {
-                command: command
-                  .split("\n")
-                  .map((c) => c.trim())
-                  .filter(Boolean),
-              }
-            : { url: url.trim() };
-        const env = recordFromRows(envRows);
-        if (Object.keys(env).length) inner.env = env;
-        if (transport !== "stdio") {
-          const headers = recordFromRows(headerRows);
-          if (Object.keys(headers).length) inner.headers = headers;
-        }
-        config = { transport, config: inner };
-      } else if (provider === "python") {
-        config = { source, allow_network: allowNetwork };
-        const env = recordFromRows(envRows);
-        if (Object.keys(env).length) config.env = env;
-      }
-      const body: Record<string, unknown> = { provider, config };
+      const body = toBody({
+        provider: isNew ? newProvider : provider,
+        transport,
+        command,
+        url,
+        envRows,
+        headerRows,
+        source,
+        allowNetwork,
+      });
       if (isNew) {
         const created = await apiPost<ToolsetRow>("/toolsets", body);
         queryClient.invalidateQueries({ queryKey: ["platform", "/toolsets"] });
@@ -586,11 +610,7 @@ function ToolsetDetail({ id }: { id: string }) {
           { replace: true },
         );
       } else {
-        await apiPut(`/toolsets/${encodeURIComponent(id)}`, body);
-        queryClient.invalidateQueries({ queryKey: ["platform", "/toolsets"] });
-        queryClient.invalidateQueries({
-          queryKey: ["platform", "/toolsets", id],
-        });
+        await existing.save(body);
       }
     } catch (err) {
       setServerError(readRefusal(err).message);
@@ -621,7 +641,7 @@ function ToolsetDetail({ id }: { id: string }) {
     );
   }
 
-  const isBuiltin = Boolean(existing.data?.builtin);
+  const isBuiltin = Boolean(existing.row?.builtin);
   const activeProvider = isNew ? newProvider : provider;
 
   return (
@@ -636,7 +656,7 @@ function ToolsetDetail({ id }: { id: string }) {
           Toolsets
         </Button>
         <h1 className="text-[18px] font-semibold text-text">
-          {isNew ? "New toolset" : existing.data?.label || id}
+          {isNew ? "New toolset" : existing.row?.label || id}
         </h1>
         {isBuiltin ? <Badge tone="neutral">built in</Badge> : null}
       </div>
