@@ -26,6 +26,7 @@ import pytest
 
 import primer.agent.stoppable_call as stoppable_call
 import primer.observability.metrics as metrics
+from primer.agent.job_plan import CallTraits
 from primer.agent.loop import run_agent_turn
 from primer.model.agent import Agent, AgentModel
 from primer.model.chat import (
@@ -197,6 +198,9 @@ class _Manager:
 
     async def is_task_claim_safe(self, call) -> bool:
         return True
+
+    async def call_traits(self, call) -> CallTraits:
+        return CallTraits(lane=None, read_only=False, starts_agent=False)
 
     async def list_tools(self, *, principal=None):
         return [TOOL]
@@ -1014,7 +1018,7 @@ class TestAStopThatLandsWhileACallAsksToPark:
             interrupt.set()
 
         manager = _Manager(notifying=frozenset({"notify_tool"}))
-        llm = _ScriptedLLM(_round_of(("n", "notify_tool"), ("a", "loop_tool")), _AFTER)
+        llm = _ScriptedLLM(_round_of(("n", "notify_tool"), ("a", "loop_tool"), ("b", "loop_tool")), _AFTER)
         events: list[StreamEvent] = []
         messages_out: list[Message] = []
         interrupted: list[bool] = []
@@ -1034,7 +1038,7 @@ class TestAStopThatLandsWhileACallAsksToPark:
         assert manager.executed == [], "the claimable call was started in-process"
         assert _client_actions(events) == ["n"], "the delivered notifying call's client action was lost"
         assert [(p.id, p.output, p.error) for p in _tool_results(messages_out)] == [
-            ("n", "delivered", False), ("a", STOPPED, True),
+            ("n", "delivered", False), ("a", STOPPED, True), ("b", STOPPED, True),
         ]
         history = [Message(role="user", parts=[TextPart(text="go")]), *messages_out]
         assert_anthropic_valid(history)

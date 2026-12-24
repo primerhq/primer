@@ -115,8 +115,11 @@ class _FakePool:
 
 @pytest.mark.asyncio
 async def test_resumed_node_dispatches_second_claims_batch_through_the_real_gate(
-    tmp_path,
+    tmp_path, monkeypatch,
 ) -> None:
+    # Each round here is one call, which the order rule would keep in the turn (it has nothing to overlap with).
+    # This test is about the resume path's rows, so every round becomes jobs; tests/agent/test_job_plan.py has the rule.
+    monkeypatch.setattr("primer.agent.loop.plan_jobs", lambda traits: [() for _ in traits])
     from primer.model.graph import (
         Graph, _AgentNodeRef, _BeginNode, _EndNode, _StaticEdge,
     )

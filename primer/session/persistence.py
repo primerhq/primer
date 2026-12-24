@@ -54,6 +54,7 @@ from primer.model.chat import (
     _LlmCall,
 )
 from primer.model.except_ import NotFoundError, WorkspaceUnreachableError
+from primer.model.principal import PrincipalRef
 from primer.model.workspace_session import SessionMessageKind, SessionMessageRecord
 from primer.observability import metrics as _metrics
 from primer.session import write_clock
@@ -1581,6 +1582,7 @@ async def materialize_pending_tool_wait_rows(
     pending_tool_waits: "list[dict[str, Any]]",
     *,
     strict: bool = True,
+    run_as: "PrincipalRef | None" = None,
 ) -> list[str]:
     """Materialize ``ToolCallTask`` rows for every co-pending tool_wait
     batch found in a graph checkpoint's own ``pending_tool_waits`` list
@@ -1651,6 +1653,8 @@ async def materialize_pending_tool_wait_rows(
         # earlier park (the checkpoint stores the qualified form). The transcript records are keyed on the scoped id,
         # the rows, leases and batch lists on the qualified one; both forms normalise here.
         call_ids: dict[str, str] = pw.get("call_ids") or {}
+        waits: dict[str, list[str]] = pw.get("after") or {}
+        repeatable: set[str] = set(pw.get("repeatable") or [])
         outstanding_scoped = [
             external_call_id(i, session_id) for i in pw["outstanding_task_ids"]
         ]
@@ -1687,6 +1691,9 @@ async def materialize_pending_tool_wait_rows(
                     call_id=call_ids.get(scoped_id),
                     created_at=parked_at,
                     batch_task_ids=node_batch_ids,
+                    after=[tool_call_task_id(session_id, waited) for waited in waits.get(scoped_id, [])],
+                    repeatable=scoped_id in repeatable,
+                    run_as=run_as,
                 ),
                 session_id=session_id,
                 strict=strict,

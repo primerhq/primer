@@ -971,6 +971,7 @@ async def run_one_session_turn(
 
         # Stamp parked_at_iso into resume_metadata so the resume hook can
         # compute elapsed without a separate read.
+        from primer.worker.executor_builders import session_run_principal
         from primer.worker.yield_runtime import stamp_parked_at
 
         yielded_stamped = stamp_parked_at(yielded, parked_at)
@@ -1012,6 +1013,7 @@ async def run_one_session_turn(
                 deps.storage_provider, deps.claim_engine, session.id, session.turn_no,
                 coalesce_state, parked_at,
                 (graph_checkpoint or {}).get("pending_tool_waits") or [],
+                run_as=session_run_principal(session),
             )
         except TurnInvariantError as exc:
             return await _end_turn_failed(exc)
@@ -1164,6 +1166,7 @@ async def run_one_session_turn(
             tool_call_task_id,
         )
         from primer.session.yields import tool_wait_event_key_or_none
+        from primer.worker.executor_builders import session_run_principal
         from primer.worker.yield_runtime import ToolWaitParkedState
 
         # The park exception carries SCOPED call ids (unique within one session only; the transcript records are
@@ -1215,10 +1218,7 @@ async def run_one_session_turn(
         )
 
         parked_at = _now()
-        # No per-batch timeout sentinel exists yet on ToolWaitPark - fall
-        # back to the same global yield cap the YieldToWorker branch uses.
-        timeout = 3600.0
-        parked_until = parked_at + timedelta(seconds=timeout)
+        # A round's park has no deadline: its jobs wake the session when they are all done, however long they take.
 
         # 01a0518b (graph-surface boundary d): a graph-bound park carries
         # its own executor snapshot (see _build_pending_tool_wait_park) -
@@ -1239,6 +1239,7 @@ async def run_one_session_turn(
                     deps.storage_provider, deps.claim_engine, session.id,
                     session.turn_no, coalesce_state, parked_at,
                     graph_checkpoint.get("pending_tool_waits") or [],
+                    run_as=session_run_principal(session),
                 )
                 # 01a0518b boundary d: mirrors the mixed (except-YieldToWorker)
                 # branch's own stash - a resumed node that dispatches a
@@ -1274,6 +1275,9 @@ async def run_one_session_turn(
                             call_id=tool_wait.call_ids.get(scoped_id),
                             created_at=parked_at,
                             batch_task_ids=all_batch_ids,
+                            after=[tool_call_task_id(session_id, waited) for waited in tool_wait.after.get(scoped_id, [])],
+                            repeatable=scoped_id in tool_wait.repeatable,
+                            run_as=session_run_principal(session),
                         ),
                         session_id=session_id,
                     )
@@ -1359,7 +1363,7 @@ async def run_one_session_turn(
             parked_state=parked_state.to_jsonable(),
             parked_event_key=wake_key,
             parked_event_keys=per_node_wake_keys or None,
-            parked_until=parked_until,
+            parked_until=None,
             parked_at=parked_at,
         )
         async with session_lifecycle_lock().acquire(session_id):

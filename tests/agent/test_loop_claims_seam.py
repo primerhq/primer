@@ -14,13 +14,25 @@ actually been exercised through the real code that implements them.
 
 from __future__ import annotations
 
-import pytest
+import asyncio
 from types import SimpleNamespace
 
+import pytest
+
+from primer.agent.job_plan import CallTraits
 from primer.agent.loop import _dispatch_as_claims, _dispatch_tool_calls
 from primer.agent.tool_manager import ToolExecutionManager
 from primer.model.chat import Tool, ToolCallPart, ToolResultPart
 from primer.model.yield_ import ToolWaitPark
+
+
+# By call name. A call with any other name starts an agent: two of them run together, so their round becomes jobs.
+_AGENT = CallTraits(lane="main", read_only=False, starts_agent=True)
+_TRAITS = {
+    "exec": CallTraits(lane="main", read_only=False, starts_agent=False),
+    "read": CallTraits(lane="main", read_only=True, starts_agent=False),
+    "fetch": CallTraits(lane=None, read_only=True, starts_agent=False),
+}
 
 
 class _FakeToolManager:
@@ -38,6 +50,12 @@ class _FakeToolManager:
 
     async def is_task_claim_safe(self, call: ToolCallPart) -> bool:
         return call.name not in self._task_claim_unsafe_names
+
+    async def call_traits(self, call: ToolCallPart) -> CallTraits:
+        return _TRAITS.get(call.name, _AGENT)
+
+    async def is_parallel_safe(self, call: ToolCallPart) -> bool:
+        return _TRAITS.get(call.name, _AGENT).read_only
 
     async def deliver_notifying(self, call: ToolCallPart, *, principal):
         self.delivered.append(call.id)
@@ -149,16 +167,68 @@ async def test_routing_falls_through_when_batch_is_entirely_notifying() -> None:
 
 
 @pytest.mark.asyncio
-async def test_routing_fires_claims_path_with_flag_and_resolver_and_claimable_call() -> None:
+async def test_routing_fires_claims_path_with_flag_and_resolver_and_two_calls_that_overlap() -> None:
     tm = _FakeToolManager()
     with pytest.raises(ToolWaitPark):
         await _dispatch_tool_calls(
-            [_call("c1")], tool_manager=tm, principal=None, actions_out=[],
+            [_call("c1"), _call("c2")], tool_manager=tm, principal=None, actions_out=[],
             tool_calls_as_claims_enabled=True,
-            resolve_scoped_call=_resolver({"c1": ("x:tool:0:1", 1)}),
+            resolve_scoped_call=_resolver({"c1": ("x:tool:0:1", 1), "c2": ("x:tool:0:2", 2)}),
         )
     # Never reaches the classic in-process execute path.
     assert tm.executed == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "names",
+    [["tool"], ["exec", "exec"], ["read", "read", "read"], ["exec", "read"]],
+    ids=["one call", "two commands in order", "reads only", "a command then a read"],
+)
+async def test_a_round_that_gains_nothing_from_jobs_stays_in_the_turn(names: list[str]) -> None:
+    tm = _FakeToolManager()
+    calls = [_call(f"c{i}", name=name) for i, name in enumerate(names)]
+    result = await _dispatch_tool_calls(
+        calls, tool_manager=tm, principal=None, actions_out=[], tool_calls_as_claims_enabled=True,
+        resolve_scoped_call=_resolver({c.id: (f"x:tool:0:{i}", i) for i, c in enumerate(calls)}),
+    )
+    assert sorted(tm.executed) == sorted(c.id for c in calls)
+    assert [p.id for p in result[0].parts] == [c.id for c in calls]
+
+
+@pytest.mark.asyncio
+async def test_with_the_switch_on_a_round_of_reads_runs_side_by_side() -> None:
+    running: list[str] = []
+    both_running = asyncio.Event()
+
+    class _Overlapping(_FakeToolManager):
+        async def execute(self, call: ToolCallPart, *, principal):
+            running.append(call.id)
+            if len(running) == 2:
+                both_running.set()
+            await asyncio.wait_for(both_running.wait(), 2.0)   # a serial loop would time out here
+            return await super().execute(call, principal=principal)
+
+    tm = _Overlapping()
+    await _dispatch_tool_calls(
+        [_call("c1", name="read"), _call("c2", name="read")], tool_manager=tm, principal=None, actions_out=[],
+        tool_calls_as_claims_enabled=True,
+        resolve_scoped_call=_resolver({"c1": ("x:tool:0:1", 1), "c2": ("x:tool:0:2", 2)}),
+    )
+    assert sorted(tm.executed) == ["c1", "c2"]
+
+
+@pytest.mark.asyncio
+async def test_the_park_carries_the_order_and_the_calls_that_may_run_again() -> None:
+    tm = _FakeToolManager()
+    calls = [_call("a1"), _call("a2"), _call("x", name="exec"), _call("f", name="fetch")]
+    with pytest.raises(ToolWaitPark) as excinfo:
+        await _dispatch_tool_calls(
+            calls, tool_manager=tm, principal=None, actions_out=[], tool_calls_as_claims_enabled=True,
+            resolve_scoped_call=_resolver({c.id: (f"s:{c.id}", i) for i, c in enumerate(calls)}),
+        )
+    assert excinfo.value.after == {"s:x": ["s:a1", "s:a2"]}
+    assert excinfo.value.repeatable == {"s:f"}
 
 
 @pytest.mark.asyncio
@@ -175,17 +245,15 @@ async def test_human_gated_batch_stays_on_classic_path() -> None:
 
 @pytest.mark.asyncio
 async def test_routing_fires_claims_path_for_mixed_batch_with_one_claimable() -> None:
-    """A batch with BOTH a notifying and a claimable call still routes
-    to the claims path (the gate only needs ONE claimable call, per
-    _dispatch_tool_calls' own `if claimable_calls:` check)."""
+    """A notifying call beside claimable ones does not keep a round in the turn: the claimable calls decide."""
     tm = _FakeToolManager(notifying_names=frozenset({"notify"}))
     with pytest.raises(ToolWaitPark):
         await _dispatch_tool_calls(
-            [_call("n1", name="notify"), _call("c1")],
+            [_call("n1", name="notify"), _call("c1"), _call("c2")],
             tool_manager=tm, principal=None, actions_out=[],
             tool_calls_as_claims_enabled=True,
             resolve_scoped_call=_resolver({
-                "n1": ("x:tool:0:1", 1), "c1": ("x:tool:0:2", 2),
+                "n1": ("x:tool:0:1", 1), "c1": ("x:tool:0:2", 2), "c2": ("x:tool:0:3", 3),
             }),
         )
     assert tm.executed == []

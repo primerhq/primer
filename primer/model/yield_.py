@@ -637,6 +637,8 @@ class ToolWaitPark(Exception):
         llm_messages: list | None = None,
         notifying_results: "list[tuple[str, ToolResultPart]] | None" = None,
         call_ids: "dict[str, str] | None" = None,
+        after: "dict[str, list[str]] | None" = None,
+        repeatable: "set[str] | None" = None,
     ) -> None:
         super().__init__(
             f"tool batch parked as {len(outstanding_task_ids)} "
@@ -646,6 +648,10 @@ class ToolWaitPark(Exception):
         # scoped call id -> the provider's raw id, for every call in the batch (claimable and notifying): the
         # only id the LLM knows a call by, carried to the rows so results are handed back under it.
         self.call_ids: dict[str, str] = dict(call_ids or {})
+        # scoped call id -> the scoped ids of the same round its job waits for (a call that waits for nothing has no
+        # entry), and the scoped ids whose job may run again after a worker died inside it. See primer.agent.job_plan.
+        self.after: dict[str, list[str]] = dict(after or {})
+        self.repeatable: set[str] = set(repeatable or ())
         self.event_key = event_key
         self.llm_messages: list | None = llm_messages
         self.frames: list = []

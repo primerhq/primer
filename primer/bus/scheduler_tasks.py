@@ -393,12 +393,14 @@ class TimeoutSweeper(_BackgroundTask):
 
         The sweeps above select on ``parked_until`` and ``parked_event_key``; a parked row
         missing either is skipped silently, so a park with no deadline would sit forever
-        with nothing recording that it is stuck. No current park writer produces one
-        (``ParkRequest.parked_until`` is typed optional, and a test pins that), so this is
-        a tripwire for a future writer, not a handled case.
+        with nothing recording that it is stuck. The one park with no deadline on purpose is
+        a round of tool jobs (``parked_state.kind == "tool_wait"``): its jobs wake it, so it
+        is skipped. Anything else without a deadline is a tripwire for a future writer.
         """
         current: set[str] = set()
         async for sess in _page_parked(self._storage, _unwakeable_parked_predicate()):
+            if sess.parked_event_key is not None and (sess.parked_state or {}).get("kind") == "tool_wait":
+                continue
             current.add(sess.id)
             if sess.id in self._reported_unwakeable:
                 continue

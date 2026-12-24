@@ -214,9 +214,13 @@ class _CheckpointMixin:
         outstanding: list[str] = []
         notifying: list[tuple[str, ToolResultPart]] = []
         call_ids: dict[str, str] = {}
+        after: dict[str, list[str]] = {}
+        repeatable: set[str] = set()
         for p in self._pending_tool_waits:
             outstanding.extend(p.outstanding_task_ids)
             call_ids.update(p.call_ids)
+            after.update(p.after)
+            repeatable.update(p.repeatable)
             for scoped_id, result_dict in p.notifying_results:
                 notifying.append(
                     (scoped_id, ToolResultPart.model_validate(result_dict))
@@ -226,6 +230,8 @@ class _CheckpointMixin:
             event_key=f"tool_wait:{outstanding[0]}",
             notifying_results=notifying,
             call_ids=call_ids,
+            after=after,
+            repeatable=repeatable,
         )
         park.graph_checkpoint = self.snapshot_state()  # type: ignore[attr-defined]
         return park
@@ -338,6 +344,8 @@ class _CheckpointMixin:
                     "llm_messages": list(p.llm_messages),
                     "iteration": p.iteration,
                     "call_ids": dict(p.call_ids),
+                    "after": dict(p.after),
+                    "repeatable": list(p.repeatable),
                     "context_edits": list(p.context_edits),
                 }
                 for p in self._pending_tool_waits
@@ -570,6 +578,8 @@ class _CheckpointMixin:
                 llm_messages=list(raw.get("llm_messages") or []),
                 iteration=raw["iteration"],
                 call_ids=dict(raw.get("call_ids") or {}),
+                after=dict(raw.get("after") or {}),
+                repeatable=list(raw.get("repeatable") or []),
                 context_edits=_list_or_empty(raw.get("context_edits")),
             )
             for raw in (payload.get("pending_tool_waits") or [])

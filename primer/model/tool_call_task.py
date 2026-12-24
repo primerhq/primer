@@ -28,6 +28,7 @@ from typing import Any, ClassVar
 from pydantic import Field
 
 from primer.model.common import Identifiable
+from primer.model.principal import PrincipalRef
 
 
 def tool_call_task_id(session_id: str, scoped_call_id: str) -> str:
@@ -318,7 +319,16 @@ class ToolCallTask(Identifiable):
     # has not been materialized.
     materialized_at: datetime | None = None
 
+    #: Ids of the jobs of the same round this one waits for: it may be claimed only when every one is done or failed.
+    after: list[str] = Field(default_factory=list)
+    #: A read-only call: it may run again when a worker died inside it. Any other call is not repeated.
+    repeatable: bool = False
+    #: The person of the turn when the round was split; the job runs as that person, whoever answers meanwhile.
+    run_as: PrincipalRef | None = None
+
     created_at: datetime
+    #: Written directly before the tool is called, never at claim time: a claim that finds it set on a live row knows a
+    #: worker died inside the call.
     started_at: datetime | None = None
     finished_at: datetime | None = None
 

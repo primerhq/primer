@@ -285,11 +285,13 @@ async def resume_graph_from_checkpoint(
             # calls, above).
             from datetime import datetime, timezone
             from primer.session.persistence import materialize_pending_tool_wait_rows
+            from primer.worker.executor_builders import session_run_principal
             await materialize_pending_tool_wait_rows(
                 pool._storage, pool._engine, session.id, session.turn_no,
                 tap.coalesce_state, datetime.now(timezone.utc),
                 repark.graph_checkpoint.get("pending_tool_waits") or [],
                 strict=False,
+                run_as=session_run_principal(session),
             )
 
     out_node_tool_call_seq = (
