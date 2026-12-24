@@ -27,7 +27,8 @@ MCP = CallTraits(lane="tickets", read_only=False, starts_agent=False)
         pytest.param([READ, READ, WRITE, FETCH], [(), (), (0, 1), ()], id="the write waits for both reads"),
         pytest.param([FETCH, FETCH], None, id="two quick reads stay in the turn"),
         pytest.param([WRITE, FETCH], [(), ()], id="a write beside a lone read"),
-        pytest.param([AGENT, READ, AGENT], [(), (0,), (1,)], id="a read between two agents separates them"),
+        pytest.param([AGENT, READ, AGENT, FETCH], [(), (0,), (1,), ()], id="a read between two agents separates them"),
+        pytest.param([AGENT, READ, AGENT], None, id="calls that only follow each other stay in the turn"),
         pytest.param([], None, id="no call"),
     ],
 )
