@@ -19,7 +19,9 @@ from primer.workspace.local.tools import Edit, EditArgs, Glob, GlobArgs, Grep, G
 from primer.workspace.sandbox.fake import FakeSandbox
 from primer.workspace.sandbox.tools import SandboxEdit, SandboxGlob, SandboxGrep
 
-_CTX = SimpleNamespace(session=SimpleNamespace(was_read=lambda p: True, mark_read=lambda p: None))
+async def _was_read_true(path: str) -> bool:
+    return True
+_CTX = SimpleNamespace(session=SimpleNamespace(was_read=_was_read_true, mark_read=lambda p: None))
 
 
 def _tree(root: Path) -> None:

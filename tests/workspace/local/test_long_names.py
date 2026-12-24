@@ -12,11 +12,13 @@ from primer.model.workspace import FileMount, LocalTemplateConfig, WorkspaceTemp
 from primer.workspace.local.backend import LocalWorkspaceBackend
 from primer.workspace.local.tools import Edit, EditArgs, Write, WriteArgs
 
+async def _was_read_true(path: str) -> bool:
+    return True
 _NAMES = {"255_bytes": "n" * 255, "80_cjk_characters": "\u6587" * 80}  # 240 bytes, fewer characters than any limit
 
 
 def _ctx() -> SimpleNamespace:
-    return SimpleNamespace(session=SimpleNamespace(was_read=lambda p: True, mark_read=lambda p: None))
+    return SimpleNamespace(session=SimpleNamespace(was_read=_was_read_true, mark_read=lambda p: None))
 
 
 @pytest.mark.parametrize("through", ["template_file", "write_file", "write_tool", "edit_tool"])

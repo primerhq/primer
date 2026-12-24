@@ -19,7 +19,9 @@ from primer.workspace.runtime.runtime_client import RuntimeError as RuntimeOpErr
 from primer.workspace.sandbox.fake import FakeSandbox
 from primer.workspace.sandbox.tools import SandboxGrep
 
-_CTX = SimpleNamespace(session=SimpleNamespace(was_read=lambda p: True, mark_read=lambda p: None))
+async def _was_read_true(path: str) -> bool:
+    return True
+_CTX = SimpleNamespace(session=SimpleNamespace(was_read=_was_read_true, mark_read=lambda p: None))
 
 
 async def test_glob_skips_a_symlink_leaving_the_root(tmp_path: Path) -> None:

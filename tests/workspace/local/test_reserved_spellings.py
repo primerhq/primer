@@ -72,7 +72,7 @@ async def test_the_folder_holding_the_state_tree_stays(tmp_path, call) -> None:
 
 
 class _Session:
-    def was_read(self, path: str) -> bool:
+    async def was_read(self, path: str) -> bool:
         return True
 
     def mark_read(self, path: str) -> None:

@@ -16,13 +16,15 @@ from primer.workspace.local import rooted
 from primer.workspace.local.tools import Edit, EditArgs, Ls, LsArgs, Read, ReadArgs, Write, WriteArgs
 
 # Root is not held back by folder permissions.
+async def _was_read_true(path: str) -> bool:
+    return True
 pytestmark = pytest.mark.skipif(
     os.open not in os.supports_dir_fd or os.geteuid() == 0, reason="needs openat and a user that permissions apply to",
 )
 
 
 def _ctx() -> SimpleNamespace:
-    return SimpleNamespace(session=SimpleNamespace(was_read=lambda p: True, mark_read=lambda p: None))
+    return SimpleNamespace(session=SimpleNamespace(was_read=_was_read_true, mark_read=lambda p: None))
 
 
 @pytest.fixture

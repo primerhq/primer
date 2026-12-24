@@ -34,7 +34,7 @@ class _StubSession:
     def mark_read(self, path: str) -> None:
         self._read.add(path)
 
-    def was_read(self, path: str) -> bool:
+    async def was_read(self, path: str) -> bool:
         return path in self._read
 
 
