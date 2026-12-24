@@ -50,7 +50,7 @@ Agents act on a workspace through a small, fixed set of tools:
 | `exec` | `command`, `workdir`, `timeout_ms`, `background` | Run a shell command |
 
 The `write` tool enforces a read-before-write rule: an agent must `read` a file before it
-may overwrite it, unless it passes `force`. The rule holds across workers: `was_read` also reads the session's durable log, so a file read on one worker may be written on another. That single rule is what lets several agents
+may overwrite it, unless it passes `force`. That single rule is what lets several agents
 share files without silently clobbering each other's work.
 
 ## A producer and a reviewer sharing a file
