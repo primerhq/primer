@@ -22,7 +22,7 @@ from primer.model.workspace_session import AgentBinding, SessionMessageKind, Ses
 import primer.workspace as _workspace_pkg  # noqa: F401
 from primer.workspace.local.cache import LocalTruncationStore as TruncationStore
 from primer.workspace.local.state import LocalStateRepo as StateRepo
-from primer.workspace.segments import set_segment_bytes_default
+from primer.workspace.segments import SessionLog, StateRepoSource, set_segment_bytes_default
 from primer.workspace.session import AgentSession
 from primer.workspace.tool import ToolCallContext
 from primer.workspace.local.tools import Write, WriteArgs
@@ -115,6 +115,16 @@ class TestReadMemoryAcrossWorkers:
                  _read_result(3, "c2")],
                 True, id="wrapped-call-tool-counts",
             ),
+            pytest.param(
+                [_read_call(1, "c1", "f.txt", name="github__read"), _read_result(2, "c1")],
+                False, id="other-toolset-read-refused",
+            ),
+            pytest.param(
+                [_record(1, SessionMessageKind.TOOL_CALL, {"id": "c1", "name": CALL_TOOL_NAME,
+                           "arguments": {"tool": "github__read", "arguments": {"path": "f.txt"}}}),
+                 _read_result(2, "c1")],
+                False, id="other-toolset-read-wrapped-refused",
+            ),
         ],
     )
     async def test_write_follows_the_log(self, two_sessions, records, expect_write) -> None:
@@ -133,25 +143,34 @@ class TestReadMemoryAcrossWorkers:
     async def test_a_line_that_is_not_an_object_is_skipped(self, two_sessions) -> None:
         root, repo, first, second = two_sessions
         (root / "i.txt").write_text("old")
-        # A valid JSON line that is not an object (a list) and a plain text
-        # line must not crash the scan; the real records after them count.
-        await _append_lines(repo, "sess-1", [_read_call(1, "c1", "i.txt"), _read_result(2, "c1")])
-        # The bad lines come first in the same append (the log is append-only).        blob = b"[]\nnot json\n" + _record(3, SessionMessageKind.TOOL_CALL, {"id": "c9", "name": READ_NAME, "arguments": {"path": "i.txt"}}).model_dump_json().encode() + b"\n" + _record(4, SessionMessageKind.TOOL_RESULT, {"call_id": "c9", "error": False, "output": "ok"}).model_dump_json().encode() + b"\n"
+        # A valid JSON line that is not an object (a list) and a plain text line
+        # come first; they must not crash the scan, and the real records after
+        # them must count. No earlier append, so a scan that stopped at the bad
+        # lines would find nothing and the write would be refused.
+        blob = (
+            b"[]\nnot json\n"
+            + _record(3, SessionMessageKind.TOOL_CALL, {"id": "c9", "name": READ_NAME, "arguments": {"path": "i.txt"}}).model_dump_json().encode()
+            + b"\n"
+            + _record(4, SessionMessageKind.TOOL_RESULT, {"call_id": "c9", "error": False, "output": "ok"}).model_dump_json().encode()
+            + b"\n"
+        )
         await repo.commit("sess-1", summary="log", op="message", appends={"messages.jsonl": blob})
         result = await _write(root, "i.txt", _ctx(second))
         assert result.is_error is False
 
-    async def test_result_in_a_newer_segment_than_its_call(self, two_sessions, monkeypatch) -> None:
+    async def test_result_in_a_newer_segment_than_its_call(self, two_sessions) -> None:
         root, repo, first, second = two_sessions
         (root / "g.txt").write_text("old")
         # The call and the result land in different segments, with an
         # unrelated segment in between; the scan must still pair them.
-        monkeypatch.setenv("PRIMER_SESSION_LOG_SEGMENT_BYTES", "10")
         set_segment_bytes_default(10)
         try:
             await _append_lines(repo, "sess-1", [_read_call(1, "c1", "g.txt")])
             await _append_lines(repo, "sess-1", [_record(2, SessionMessageKind.USER_INPUT, {"text": "unrelated"})])
             await _append_lines(repo, "sess-1", [_read_result(3, "c1")])
+            log = SessionLog(StateRepoSource(repo), "sessions/sess-1")
+            segments = await log.segments()
+            assert len(segments) == 3
             result = await _write(root, "g.txt", _ctx(second))
             assert result.is_error is False
         finally:
@@ -160,13 +179,16 @@ class TestReadMemoryAcrossWorkers:
     async def test_an_unreadable_log_is_refused_with_a_warning(self, two_sessions, monkeypatch, caplog) -> None:
         root, repo, first, second = two_sessions
         (root / "h.txt").write_text("old")
+        # The log must hold a segment first, or there is nothing to read and no
+        # warning: the scan only reaches the read that fails when a segment exists.
+        await _append_lines(repo, "sess-1", [_read_call(1, "c1", "h.txt")])
 
         async def boom(*args, **kwargs):
             raise OSError("log unreadable")
 
         monkeypatch.setattr(StateRepo, "read_state_file", boom)
-        with caplog.at_level(logging.WARNING):
-            result = await _write(root, "h.txt", _ctx(second))
+        # Write RAISES ConflictError on a read-before-write refusal; it returns no result.
+        with caplog.at_level(logging.WARNING), pytest.raises(ConflictError):
+            await _write(root, "h.txt", _ctx(second))
         # The write is refused (not read), not a crash, and a warning is logged.
-        assert result.is_error is True
-        assert any("read-before-write" in rec.message for rec in caplog.records)
+        assert "read-before-write" in caplog.text
