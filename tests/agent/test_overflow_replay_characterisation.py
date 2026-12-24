@@ -51,6 +51,18 @@ POSIX = pytest.mark.skipif(not Path("/usr/bin/env").exists(), reason="needs a PO
 QUESTION = "now do the thing"
 
 
+@pytest.fixture(autouse=True)
+async def _leftover_commits_end_before_the_loop_closes():
+    """Several tests end a turn while its marker commit is still running, and let that commit go as they finish.
+
+    Wait for it here. A loop that closes cancels every task, asyncio's own included: a commit that is just starting git
+    then waits for pipes nobody connects any more, and the close never returns."""
+    yield
+    async with asyncio.timeout(30):
+        while left := asyncio.all_tasks() - {asyncio.current_task()}:
+            await asyncio.wait(left)
+
+
 def _text(message) -> str:
     return "".join(p.text for p in message.parts if isinstance(p, TextPart))
 
