@@ -1,8 +1,4 @@
-"""The typed refusal of a request payload over a size cap (FS-04, FS-05).
-
-Its own leaf module so :mod:`primer.model.except_` (a CRLF file) stays
-untouched, the same way :mod:`primer.model.workspace_refusal` does it.
-"""
+"""The typed refusal of a payload over a size cap; its own module because ``primer.model.except_`` is a CRLF file."""
 
 from __future__ import annotations
 
@@ -10,12 +6,7 @@ from primer.model.except_ import PrimerError
 
 
 class PayloadTooLargeError(PrimerError):
-    """A request body, an uploaded archive, or what it inflates to is over a cap.
-
-    Maps to HTTP 413 with the ``/errors/payload-too-large`` problem type.
-    Exactly one of ``limit_bytes`` (a byte cap) or ``limit_entries`` (a cap
-    on the number of archive entries) names the cap that was exceeded.
-    """
+    """HTTP 413 ``/errors/payload-too-large``; exactly one of ``limit_bytes`` or ``limit_entries`` names the cap."""
 
     def __init__(
         self,

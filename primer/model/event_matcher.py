@@ -21,16 +21,9 @@ from primer.model.channel_event import ChannelEvent, NormalizedEventType
 
 logger = logging.getLogger(__name__)
 
-# A channel event is matched on the shared inbound path. The stdlib ``re``
-# engine has no execution budget, so an already-stored pattern must never be
-# allowed to monopolise that path. Ten milliseconds is generous for the
-# short message bodies handled here while keeping a hostile pattern bounded.
+# Channel events are matched on a shared path: each search is bounded, so a hostile stored pattern cannot monopolise it.
 _TEXT_PATTERN_TIMEOUT_SECONDS = 0.01
-# ...and the 10 ms is per search, so one event matched against many
-# subscriptions adds them up (50 hostile subscriptions cost 0.5 s per event).
-# Every text_pattern search and compile one channel event runs, across every
-# subscription of every trigger it fires, shares this total (G6-5), split
-# equally between the subscriptions' distinct owners (round 2, M1).
+# The total for every search and compile of one event, split equally between the subscriptions' owners.
 _EVENT_TEXT_BUDGET_SECONDS = 0.1
 # The longest text_pattern a subscription may store (G6-5).
 TEXT_PATTERN_MAX_LENGTH = MAX_PATTERN_LENGTH
@@ -53,13 +46,8 @@ def _unbounded_repeat_at(pattern: str, index: int) -> bool:
 
 
 def _contains_nested_unbounded_repeat(pattern: str) -> bool:
-    """Return whether *pattern* repeats a group containing an open repeat.
-
-    Nested backtracking repeats such as ``(a+)+`` are a common catastrophic
-    backtracking shape. This small scanner ignores escaped metacharacters and
-    character classes, propagating whether each open group contains an
-    unbounded repeat. The timed matcher below remains the backstop for other
-    costly shapes and for patterns stored before this validator existed.
+    """True for a repeated group holding an open repeat (``(a+)+``, catastrophic backtracking); the timed matcher
+    backstops other shapes.
     """
     groups = [False]
     in_character_class = False
@@ -99,20 +87,14 @@ def _compile_text_pattern(pattern: str):
 
 
 def validate_text_pattern(pattern: str | None) -> None:
-    """Reject malformed, oversized and costly patterns before they are stored.
+    """Reject malformed, oversized or costly patterns before storing, compiling with the matching engine so save and
+    match agree.
 
-    The pattern passes the same checks and is compiled with the engine that
-    matches it (``regex``, ``VERSION0``), so the save-time and match-time
-    dialects agree. The checks run first: at most
-    :data:`TEXT_PATTERN_MAX_LENGTH` characters, the refused constructs, and
-    the expansion cap read from the engine's parse tree. Only the matcher
-    caches a compile and its verdict.
+    Only the matcher caches a compile and its verdict.
     """
     if pattern is None:
         return
     try:
-        # The save path checks and compiles but never touches the verdict
-        # cache (#859 round 3, R2-8): only the match path fills it.
         compile_user_regex(pattern, max_length=TEXT_PATTERN_MAX_LENGTH, what="text_pattern")
     except UserRegexError as exc:
         if str(exc).startswith("invalid regex"):
@@ -138,17 +120,11 @@ class EventMatcher(BaseModel):
 
 
 class EventTextBudget(MatchBudget):
-    """The text_pattern budget of one channel event: :data:`_EVENT_TEXT_BUDGET_SECONDS` in total, 10 ms per search.
+    """One event's ``text_pattern`` budget: :meth:`for_owner` gives each owner an equal share of the pool, so one cannot
+    starve another.
 
-    ``owner_keys`` maps each text_pattern subscription the event will be
-    matched against to its owner (``primer.trigger.dispatch.owner_keys``:
-    an API token counts as its user, a row with no owner as itself), and
-    ``owners`` is the count to use without them. :meth:`for_owner` gives
-    each owner an equal share that draws on this pool, so one owner's slow
-    subscriptions cannot starve another owner's (a share left unused is not
-    handed to anyone else, and a share is charged to the pool at most what
-    it had left). ``subscriptions`` carries what the router read, by
-    trigger id, so ``fire_trigger`` does not read it again.
+    An unused share is not handed on. ``subscriptions`` carries what the router read, so ``fire_trigger`` does not read
+    it again.
     """
 
     def __init__(
@@ -198,12 +174,8 @@ def channel_event_text_budget(
     owner_keys: dict[str, Hashable] | None = None,
     subscriptions: dict[str, list] | None = None,
 ) -> Iterator[EventTextBudget]:
-    """Share one text_pattern budget across everything one channel event fires.
-
-    ``ChannelEventRouter`` opens it around its trigger fan-out, with the
-    subscriptions it read and the owner of each text_pattern subscription;
-    ``fire_trigger`` reads it with :func:`current_event_text_budget` (and
-    opens its own for a fire outside one).
+    """Share one budget across all a channel event fires: ``ChannelEventRouter`` opens it, ``fire_trigger`` reads it (or
+    opens its own).
     """
     budget = EventTextBudget(owners, owner_keys=owner_keys, subscriptions=subscriptions)
     token = _EVENT_TEXT_BUDGET.set(budget)
@@ -219,7 +191,7 @@ def current_event_text_budget() -> EventTextBudget | None:
 
 MatchOutcome = Literal["match", "no_match", "budget_exhausted"]
 
-# Digests of stored patterns the matcher refused to compile, so each is logged once per process.
+# Refused stored patterns, each logged once per process.
 _REFUSED_LOGGED: set[str] = set()
 
 
@@ -233,11 +205,8 @@ def _log_refused(pattern: str, exc: Exception) -> None:
 def match_outcome(
     matcher: EventMatcher, event: ChannelEvent, *, budget: MatchBudget | None = None,
 ) -> MatchOutcome:
-    """Whether ``event`` matches, and when not, whether the text budget is why.
-
-    ``budget_exhausted`` means the text_pattern search was cut because the
-    WHOLE ``budget`` ran out; a search that only hit its own 10 ms bound is a
-    plain ``no_match`` (#812). Without a ``budget`` a fresh one is used.
+    """Whether ``event`` matches; ``budget_exhausted`` only when the WHOLE budget ran out (a search over its own bound
+    is ``no_match``).
     """
     return _outcome(matcher, event, budget)
 
@@ -261,9 +230,7 @@ def _outcome(matcher: EventMatcher, event: ChannelEvent, budget: MatchBudget | N
         return "budget_exhausted"
     started = time.perf_counter()
     try:
-        # Compiled once per process (the cache validate_text_pattern filled),
-        # and a refusal is cached too. A legacy row that predates validation,
-        # or the caps, fails closed here instead of being checked again.
+        # Compiled once per process, refusals cached too; a stored pattern that predates the caps fails closed here.
         compiled = _compile_text_pattern(matcher.text_pattern)
     except UserRegexError as exc:
         _log_refused(matcher.text_pattern, exc)

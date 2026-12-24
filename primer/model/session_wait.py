@@ -1,11 +1,7 @@
-"""The stored wait (non-blocking waits, Task 1).
+"""The stored wait: one that returned at once instead of parking the turn.
 
-A wait that returned at once instead of parking the turn (spec
-2026-12-11-non-blocking-waits-design.md section 5.1): what the call waits
-for (one or more event keys, the tool's resume metadata), when it expires
-(``deadline``), and where it stands (``state``). It survives a restart; the
-routes that wake parks today fire it the same way (Task 3), and a fired wait
-delivers its result to the session as a machine message.
+It keeps the event keys, resume metadata, ``deadline`` and ``state``, survives a restart, and delivers its result to the
+session as a machine message.
 """
 
 from __future__ import annotations
@@ -16,10 +12,8 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
-#: The wait states: ``waiting`` until something fires it, then ``fired`` (an
-#: event), ``timed_out`` (the deadline) or ``cancelled`` (the session ended in
-#: a way a machine message may not reopen, or a person or the session's end
-#: dropped it). A wait fires once.
+#: ``waiting`` until ``fired`` (an event), ``timed_out`` or ``cancelled`` (session ended, or a person dropped it); a
+#: wait fires once.
 WaitState = Literal["waiting", "fired", "timed_out", "cancelled"]
 
 
@@ -54,16 +48,11 @@ class SessionWait(BaseModel):
     delivered: bool = False
     #: Why a wait ended without delivering (a refused reopen, a cancel).
     end_note: str | None = None
-    #: The result the resume hook produced when the wait fired (the hook's
-    #: output, as the hooks return it): the record a retry delivers, so a
-    #: redelivery after a restart carries the original event's result, not a
-    #: payload=None re-run of the hook. None while waiting, and on a row
-    #: fired before the result was stored.
+    #: What the resume hook returned at fire, delivered again by a retry instead of re-running the hook. None while
+    #: waiting, or on an old row.
     result: Any | None = None
-    #: The raw payload the wait fired with (the event as the route delivered
-    #: it, None for a timer or timeout fire): what the winner stored in the
-    #: flip write, and what a retry re-runs the hook with when a crash hit
-    #: between the flip and the result write.
+    #: The raw payload the wait fired with (None for timer or timeout): a retry re-runs the hook with it after a crash
+    #: between flip and result write.
     payload: Any | None = None
 
     def utcnow(self) -> datetime:

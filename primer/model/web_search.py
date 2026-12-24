@@ -1,19 +1,5 @@
-"""Pydantic models for the web search providers subsystem.
-
-Three groups:
-
-* :class:`WebSearchProvider` — persisted CRUD row carrying a provider
-  type enum and a discriminated config union. Mirrors
-  :class:`primer.model.provider.SemanticSearchProvider`'s pattern
-  (provider type + matching config class enforced by model validator).
-* :class:`ActiveWebSearchConfig` — singleton row at id
-  :data:`ACTIVE_WEB_SEARCH_CONFIG_ID`. Discriminated by ``mode`` into
-  single-provider or aggregated (priority-ordered fallback chain).
-* Constants — :data:`RESERVED_WEB_SEARCH_IDS` (the bootstrap-managed
-  DuckDuckGo provider id) and the singleton id.
-
-See ``docs/superpowers/specs/2026-06-03-web-search-providers-design.md``
-for the full design rationale.
+"""Web search providers: a CRUD row, a singleton active-config row (single or priority-ordered fallback by ``mode``),
+and the reserved ids.
 """
 
 from __future__ import annotations
@@ -32,21 +18,14 @@ from pydantic import (
 from primer.model.common import Identifiable, ReferenceAwareSecret
 
 
-# Reserved id of the bootstrap-managed DuckDuckGo provider row.
-# Operators cannot create another row at this id (POST 409) and
-# cannot delete this row (DELETE 403). Mirrors the SSP "lance" pattern.
+# Bootstrap-managed DuckDuckGo row: cannot be created again (409) or deleted (403).
 RESERVED_WEB_SEARCH_IDS: frozenset[str] = frozenset({"DuckDuckGo"})
 
 
-# Reserved row id of the singleton active-config row. Underscore-
-# prefixed because it's a non-CRUD-exposed singleton (matches
-# `_internal_collections_config`).
+# Reserved, non-CRUD singleton row id (underscore prefix).
 ACTIVE_WEB_SEARCH_CONFIG_ID = "_active_web_search_config"
 
 
-# ===========================================================================
-# Provider entity
-# ===========================================================================
 
 
 class WebSearchProviderType(str, Enum):
@@ -175,9 +154,6 @@ class WebSearchProvider(Identifiable):
         return self
 
 
-# ===========================================================================
-# Active-config singleton
-# ===========================================================================
 
 
 class WebSearchMode(str, Enum):

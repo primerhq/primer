@@ -1,11 +1,8 @@
-"""The Secret resource: a named, user-managed secret sealed at rest (design 2026-12-03, section 2.1).
+"""The Secret resource: a named secret sealed at rest.
 
-The ``value`` is write-only: it is accepted in plaintext on a write, sealed with
-:class:`~primer.common.secret_box.SecretBox` before storage (ciphertext only in the
-database) and no read of any kind ever returns it. Reads serve the mask :data:`MASK`
-and :func:`fingerprint_of`, so a person can tell two values apart without seeing them.
-``read`` on a secret means "may use it in a placeholder"; ``full`` means "may update,
-share or delete it" (spec 6.2 levels, enforced by the write surfaces).
+``value`` is accepted in plaintext on a write, sealed before storage, and no read returns it: reads serve :data:`MASK`
+and :func:`fingerprint_of`.
+``read`` on a secret means "may use it in a placeholder", ``full`` means "may update, share or delete it".
 """
 
 from __future__ import annotations
@@ -22,7 +19,6 @@ from primer.common.secret_box import SecretBox, is_sealed
 from primer.model.access import Owned
 from primer.model.common import Describeable
 
-#: The mask a read serves in place of the value (spec 2.1).
 MASK = "***"
 
 _NAME_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
@@ -39,16 +35,10 @@ def fingerprint_of(value: str) -> str:
 
 
 def prepare_secret_write(entity: Secret, existing: Secret | None, *, box: SecretBox | None) -> None:
-    """Seal a plaintext value and stamp its fingerprint before a write (spec 2.1).
+    """Seal a plaintext value and stamp its fingerprint before a write; the one rule the REST hooks and the system tool
+    share.
 
-    The one shared write-surface rule the REST pre-write hooks and the system tool pre-checks
-    call, with the row being replaced (``None`` on a create). A body that carries the mask a
-    read served keeps the stored value and fingerprint (nothing was re-entered); a plaintext
-    is sealed and its fingerprint stamped; a sealed value is refused (the platform seals, so
-    the fingerprint is always derived from the plaintext it sealed); a create carrying the
-    mask is refused (there is nothing stored to restore). A refusal raises
-    :class:`~primer.common.entity_checks.EntityCheckError` (kind ``validation``, the ``value``
-    field), which the REST hooks answer as a 422 and the tools as ``type=validation-error``.
+    The served mask keeps the stored value; a sealed value, or the mask on a create, raises ``EntityCheckError``.
     """
     incoming = entity.value.get_secret_value()
     if incoming == MASK:
@@ -126,9 +116,8 @@ class Secret(Owned, Describeable):
 
     @field_serializer("value")
     def _serve_mask(self, value, info: SerializationInfo):
-        # No return annotation: a ``str`` return type makes pydantic 2.13 warn (PydanticSerializationUnexpectedValue)
-        # on every python-mode dump (the masked_url.py trap). A python-mode dump keeps the SecretStr, which is
-        # what dump_for_storage un-masks for the storage round-trip.
+        # No return annotation: a ``str`` return type makes pydantic 2.13 warn on every python-mode dump (see
+        # masked_url.py).
         if not info.mode_is_json():
             return value
         return MASK

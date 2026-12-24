@@ -1,9 +1,5 @@
-"""Pydantic models for the web-fetch providers subsystem.
-
-Structurally mirrors primer/model/web_search.py: a CRUD provider row with a
-discriminated config union, plus a singleton active-config row discriminated by
-``mode`` into single / aggregated. The reserved built-in is the keyless LOCAL
-adapter (httpx + trafilatura).
+"""Web-fetch providers: a CRUD row with a config union and a single or aggregated active row, like web_search; the
+built-in is the keyless LOCAL adapter.
 """
 
 from __future__ import annotations

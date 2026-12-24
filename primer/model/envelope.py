@@ -1,9 +1,4 @@
-"""Provider-agnostic prompt/response envelopes.
-
-These are the channel-neutral payloads the agent runtime hands to any
-delivery surface (channel adapters, console). They live in core model
-so the agent/worker layers never import primer.channel.
-"""
+"""Channel-neutral prompt and response payloads, here so the agent and worker layers never import ``primer.channel``."""
 
 from __future__ import annotations
 
@@ -33,17 +28,13 @@ class PromptEnvelope:
     # Optional attribution context surfaced in channel gate posts.
     workspace_name: str | None = None
     session_label: str | None = None
-    # Platform thread this envelope must post into (S6 section 5). Set from
-    # the session's reply binding when the session is thread-mapped; None
-    # lets the adapter open or reuse its own per-session thread.
+    # The thread to post into (from the session's reply binding); ``None`` lets the adapter open or reuse its own.
     thread_anchor: str | None = None
-    # The id of the gate this prompt asks about (resume_metadata["gate_id"], C-033): a platform keeps it with the button or message it posts and
-    # brings it back on the click, so a decision for a gate that has since been replaced under the same tool_call_id is refused. None for a park
-    # from before gates had ids and for informs.
+    # The gate's id: the platform returns it on a click, so a decision for a replaced gate (same ``tool_call_id``) is
+    # refused. ``None`` for informs.
     gate_id: str | None = None
-    # A choices question (kind == "ask_user", resume_metadata["choices"]): the options as asked (each {label, description}), whether several may
-    # be picked, and whether a write-your-own answer is allowed. None for a free-text or schema question; channels draw a numbered list and read
-    # the reply back through primer.model.ask_choices.parse_choices_reply.
+    # A choices question: the options (``{label, description}``), multi-pick and free text; ``None`` otherwise. Read
+    # back by ``parse_choices_reply``.
     ask_choices: list[dict[str, Any]] | None = None
     ask_multiple: bool = False
     ask_allow_other: bool = True
@@ -61,8 +52,8 @@ class ResponseEnvelope:
     decision: str | None
     reason: str | None
     platform_metadata: dict[str, Any] = field(default_factory=dict)
-    # The gate id (or its first 12 characters, from a platform with a tight limit) the click or reply carried back; None for a button posted before
-    # gates had ids, and for a reply that answers whatever is pending in a thread.
+    # The gate id the click carried back (maybe its first 12 characters); ``None`` for a reply to whatever is pending in
+    # a thread.
     gate_id: str | None = None
 
 

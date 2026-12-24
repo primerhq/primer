@@ -58,12 +58,8 @@ class Identifiable(BaseModel):
         return self
 
     def _dump_storage_only_fields(self) -> dict[str, Any]:
-        """Serialize fields that are persisted but intentionally absent publicly.
-
-        A field named here must also use ``Field(exclude=True)`` so ordinary
-        ``model_dump`` calls and response schemas cannot expose it. Storage is
-        the one exception: each value is serialized through its declared type
-        with the same context as the rest of the row.
+        """Dump the storage-only fields; each must also be ``Field(exclude=True)`` so no ordinary dump or response
+        schema can show it.
         """
         out: dict[str, Any] = {}
         for name in self._storage_only_fields:
@@ -88,30 +84,20 @@ class Describeable(Identifiable):
     )
 
 
-# ===========================================================================
-# Serialization helpers
-# ===========================================================================
+# --- Serialization helpers ---
 
 
-# The ``context`` of the dump that writes a row to storage (and of anything that needs the row's IDENTITY): a field type that masks something in the JSON-mode dump
-# (the password of a provider ``url`` or of a template's url file source, :class:`primer.model.masked_url.MaskedUserinfoUrl`) returns the real value when its serializer sees this key.
+# The dump context for storage writes and identity: a field that masks in JSON mode (``MaskedUserinfoUrl``) gives the
+# real value for it.
 STORAGE_DUMP_CONTEXT: dict[str, Any] = {"storage": True}
 
-# Set for the duration of a non-admin's read of a global setting (``primer.api.deps.serve_global_settings``): the masking serializers then
-# serve every API key with no trailing characters and every URL with no userinfo at all (security review of P4, finding 6). Admins, the
-# storage dump and everything else keep their view. A ContextVar because FastAPI serializes a response model with no dump context.
+# Set while a non-admin reads a global setting: keys then show no trailing characters and URLs no userinfo. A
+# ContextVar, as FastAPI dumps with no context.
 SERVING_NON_ADMIN: ContextVar[bool] = ContextVar("primer_serving_non_admin", default=False)
 
-# The ``context`` the storage backends validate a row they read back with (``SqliteStorage._from_row`` and ``PostgresStorage._from_row``; ``patch_if``
-# decodes the document it wrote through the same method). A validator added after rows were stored, which such a row may fail, asks
-# :func:`reading_a_stored_row` and lets the stored value through: the row was accepted by the write that stored it, and refusing it on read would
-# make the whole row unreadable (a 500 on every list, get and delete of it). The refusal stays on the write path, where a REST body or a tool's
-# arguments are validated with no context, and on the use of the value (the workspace create refuses a template's stored size). Read path
-# tolerant, write path strict. Only a validator that asks is tolerant: every other rule of a model applies to a stored row as before. Because
-# ``patch_if`` decodes through the same method, a field-scoped ``patch_if`` of a row that holds such a value (a workspace whose template snapshot
-# predates the rule) still applies, and a ``patch_if`` is not refused by such a rule either: it writes what platform code chose, not a request.
-# Read-only: every validator of the row sees the context object, and one that wrote to a shared dict would change what the next row
-# reads (the review of #869, F10). The backends pass a fresh one per row (:func:`stored_row_context`).
+# Storage backends validate a read-back row with this, so a validator newer than stored rows lets them through
+# (:func:`reading_a_stored_row`): refusing would 500 every read. Writes and uses of the value stay strict.
+# Read-only and fresh per row (:func:`stored_row_context`), so a validator cannot change the next row through it.
 STORAGE_LOAD_CONTEXT: Mapping[str, Any] = MappingProxyType({"stored_row": True})
 
 
@@ -127,9 +113,8 @@ def reading_a_stored_row(info: ValidationInfo) -> bool:
 
 
 def _serve_masked_or_reference(secret: SecretStr) -> str:
-    """The JSON a plain credential field serves: the bare mask, or the reference itself when the whole value is exactly one ${secret:NAME} placeholder (spec 5.5).
-
-    A reference is a name, not a value, so it is shown as is: the console can name the secret a field uses and an edit can tell a reference from a value. Literals and mixed fields keep the bare ten-asterisk mask exactly as before.
+    """The served form of a credential: the mask, or the reference itself when the whole value is one ``${secret:NAME}``
+    (a name, not a value).
     """
     value = secret.get_secret_value()
     if placeholder_name(value) is not None:
@@ -137,8 +122,7 @@ def _serve_masked_or_reference(secret: SecretStr) -> str:
     return MASK
 
 
-#: A credential ``SecretStr`` that serves a whole-value reference as itself instead of masking it (spec 5.5).
-#: The storage dump and the mask-preserving update helpers are unaffected; they read the live value, never the served shape.
+#: A credential that serves a whole-value reference as itself; storage dumps and update helpers read the live value.
 ReferenceAwareSecret = Annotated[
     SecretStr,
     PlainSerializer(_serve_masked_or_reference, return_type=str, when_used="json"),
@@ -146,27 +130,10 @@ ReferenceAwareSecret = Annotated[
 
 
 def dump_for_storage(entity: BaseModel) -> dict[str, Any]:
-    """JSON-mode model dump that preserves SecretStr plaintext.
+    """JSON-mode dump with every secret (and masked URL password) in clear, for storage only: never serve it.
 
-    The default :meth:`BaseModel.model_dump` (mode='json') redacts every
-    :class:`SecretStr` field to ``'**********'`` — that is the right
-    behaviour for API responses but breaks the storage round-trip:
-    write -> read of a Provider would return masked credentials and the
-    application would fail every subsequent provider call.
-
-    This helper does the same dump and then walks the entity tree,
-    replacing each masked placeholder with the live secret value so that
-    the JSONB blob written to Postgres carries the real credential.
-
-    A URL field that masks the password of its userinfo in the JSON-mode dump
-    (:class:`~primer.model.masked_url.MaskedUserinfoUrl`) is dumped with
-    :data:`STORAGE_DUMP_CONTEXT`, which that serializer reads as "the real URL":
-    one mechanism, no second kind of leaf for the walk below.
-
-    Callers in API/router/serialization paths must NOT use this helper —
-    they want the redacted default. Anything that FINGERPRINTS or COMPARES a
-    row (cache key, reload detection) must use this form too: the served
-    form is the same for two URLs that differ only by password.
+    Anything that fingerprints or compares rows must use it too, since two URLs differing only by password serve the
+    same.
     """
     dumped = entity.model_dump(mode="json", context=STORAGE_DUMP_CONTEXT)
     if isinstance(entity, Identifiable):
@@ -176,13 +143,7 @@ def dump_for_storage(entity: BaseModel) -> dict[str, Any]:
 
 
 def _unmask_secrets(dumped: Any, entity: Any) -> None:
-    """Recursively walk ``entity`` and overwrite masked secrets in
-    ``dumped`` with their plaintext values.
-
-    Handles the four containers we encounter in practice: BaseModel
-    instances, lists of BaseModel/SecretStr, dicts whose values are
-    SecretStr, and dicts whose values are BaseModel.
-    """
+    """Overwrite the masks in ``dumped`` with ``entity``'s values, through models, lists and dicts."""
     if isinstance(entity, BaseModel):
         if not isinstance(dumped, dict):
             return
@@ -231,26 +192,17 @@ def _unmask_dict(dumped: Any, mapping: dict[Any, Any]) -> None:
 
 
 def _matches_served_mask(incoming_plain: str, existing_plain: str) -> bool:
-    """True when ``incoming_plain`` is what a GET could have served for
-    ``existing_plain``, under EITHER masking convention used across the
-    schema: the plain Pydantic default (``"**********"``, used by
-    password / access-key / token fields with no custom serializer) or
-    the tail-revealing ``ApiKeySecret`` shape
-    (:func:`primer.model.providers._shared._mask_with_tail`, used by
-    LLM/embedding ``api_key`` fields).
+    """True if ``incoming_plain`` could have been served for ``existing_plain``, as the bare mask or the tail-revealing
+    ``ApiKeySecret`` one.
 
-    Checking both shapes independently - rather than picking ONE based
-    on ``existing_plain``'s length - matters: a >4-character secret on a
-    plain (tail-less) field is served as bare ``"**********"``, not a
-    tail-form: computing only the tail-form for that length and
-    comparing against it would miss the real, actually-served mask.
+    Both are checked: a long secret on a tail-less field is served bare.
     """
     if incoming_plain == "**********":
         return True
     return len(existing_plain) > 4 and incoming_plain == "**********" + existing_plain[-4:]
 
 
-# The fields that name WHERE the credentials kept in the same model are sent. A secret restored from the stored row goes to the origin it was stored for and to no other (ticket 01a1212a).
+# Where a model's credentials are sent: a secret restored from the stored row goes to that origin and no other.
 _ORIGIN_URL_FIELDS = ("url", "base_url", "endpoint_url", "apiserver_url", "discovery_url", "git_url", "resource_uri", "token_endpoint")
 
 REENTER_KEY = "re-enter the secret: the stored one is kept only for the same origin (scheme, host and port)"
@@ -258,8 +210,9 @@ _NOT_A_SECRET = "this is the mask a GET serves, not a secret: re-enter the secre
 
 
 def _origin_of_model(model: BaseModel) -> tuple[Any, ...] | None:
-    """Where the credentials of ``model`` are sent: the origin (scheme, host, port; :func:`primer.common.origin.origin_of`) of each of its URL fields, and for a ``hostname`` field the host
-    with the ``port``. ``None`` when the model names no origin at all (a Hugging Face token, a web-search key): there is nothing to bind to."""
+    """Origins (scheme, host, port) of ``model``'s URL fields, or ``hostname`` + ``port``; ``None`` if it names no
+    destination.
+    """
     fields = model.__class__.model_fields
     parts: list[Any] = []
     for name in _ORIGIN_URL_FIELDS:
@@ -281,9 +234,10 @@ def _moved_origin(entity: BaseModel, existing: BaseModel, moved: bool) -> bool:
 
 
 def _restore_secret(name: str, new_value: SecretStr, old_value: Any, moved: bool) -> SecretStr | None:
-    """The stored secret when ``new_value`` is the mask a GET served for it, else ``None`` (the secret is left as the person sent it).
+    """The stored secret if ``new_value`` is its served mask, else ``None``.
 
-    A served mask under a MOVED origin is REFUSED with a 422, naming no secret: restoring it would send the stored credential to whatever host the update names.
+    A served mask under a MOVED origin is a 422: restoring it would send the stored credential to whatever host the
+    update names.
     """
     if not isinstance(old_value, SecretStr) or not _matches_served_mask(new_value.get_secret_value(), old_value.get_secret_value()):
         return None
@@ -293,44 +247,11 @@ def _restore_secret(name: str, new_value: SecretStr, old_value: Any, moved: bool
 
 
 def preserve_masked_secrets(entity: Any, existing: Any) -> None:
-    """Restore secret fields a full-replace PUT never actually changed.
+    """Put stored secrets back where a full-replace PUT carried a served mask; mutates ``entity``, so call before
+    ``storage.update``.
 
-    ``GET`` serves every :class:`SecretStr` field masked (see
-    :func:`_matches_served_mask`), and ``PUT`` on a
-    :func:`~primer.api.routers._crud.make_crud_router` route is a full
-    replace, not a merge. A client that round-trips the served value
-    back unchanged - or a UI that blanks the field when the operator
-    doesn't intend to touch it - would otherwise persist the literal
-    mask string (or an empty secret), corrupting or erasing the real
-    credential. Call this on the incoming entity BEFORE
-    ``storage.update()`` (an ``on_pre_update`` hook, mutating ``entity``
-    in place): any ``SecretStr`` field whose incoming plaintext equals
-    what would have been served for ``existing``'s CURRENT value is
-    swapped back for that real value. A field whose stored value is a
-    whole-value secret reference is served as itself, so a reference
-    sent back is kept unchanged; the masks a read served before the
-    reference started being shown still restore the stored reference.
-
-    A restored secret goes only where it was stored for: when the model, or a model it sits in,
-    names another origin than the stored one (the scheme, host or port of its ``url`` /
-    ``endpoint_url`` / ``apiserver_url`` / ``discovery_url`` / ``git_url`` / ``resource_uri`` / ``token_endpoint``, or its
-    ``hostname`` and ``port``; see :func:`_origin_of_model`), a served mask is REFUSED with a
-    :class:`~primer.model.except_.ValidationError` (a 422, ``re-enter the secret``) instead of being
-    restored: otherwise an update that points the base URL at a host the caller controls and leaves
-    the key's mask alone would store the real key next to that host. A secret the person typed is
-    theirs and is stored as sent, wherever the URL points; a model with no origin is unaffected.
-
-    Where there is NO stored value of the same shape to restore from (the config class changed,
-    a dict key is new, a list changed length) a served mask, a URL's password or a secret, is
-    REFUSED too: it would be stored as the value. A field of the same class that never held a
-    secret (``existing``'s value is ``None``) is the one case left: an incoming mask-shaped string
-    there is stored as a literal secret. This is a known, accepted limitation (nobody's real API
-    key IS the string ``"**********"``), not a bug this function tries to close.
-
-    Recurses into nested ``BaseModel`` fields (provider ``config``
-    unions), list items, and dict values - covering every ``SecretStr``
-    shape actually used in this schema, including ``dict[str,
-    SecretStr]`` (toolset ``env`` / ``headers``).
+    A mask is restored only to the origin it was stored for, else 422; a field that never held a secret keeps a
+    mask-shaped string as typed.
     """
     _preserve(entity, existing, False)
 
@@ -367,11 +288,10 @@ REENTER_URL = "re-enter the password: the stored one is kept only for the same o
 
 
 def _restored_url(name: str, new_value: AnyUrl, old_value: Any) -> AnyUrl | None:
-    """``new_value`` with the stored URL's credential put back when it is the mask a GET served for ``old_value`` AND the origin and user are the stored ones (see
-    :func:`primer.common.url_userinfo.restore_userinfo`), else ``None``: the URL is left as the person sent it.
+    """``new_value`` with the stored password back if it carries the served mask, else ``None``.
 
-    A mask that cannot be restored is REFUSED with a 422, whatever the reason (the origin or the user changed, nothing was stored): the stored credential is never given to another host,
-    and the literal mask is never stored as the password. A restored URL that is over the length limit although the masked one was not is a 422 too.
+    An unrestorable mask (other origin or user, nothing stored, too long once restored) is a 422: never stored, never
+    sent to another host.
     """
     if not isinstance(old_value, AnyUrl):
         if carries_mask(str(new_value)):
@@ -417,20 +337,15 @@ def _refuse_masks(value: Any, name: str, secrets: bool) -> None:
 
 
 def refuse_served_masks(entity: Any) -> None:
-    """Refuse a CREATE body that carries a mask a GET serves, as a URL's password or as a secret (a 422 whose text names no secret).
-
-    A create has nothing stored to restore a mask from, so the literal mask would be stored as the value: the copy-a-provider move (``get_*`` and then ``create_*`` under a new id) stored the
-    URL's ``**********`` and the key's ``**********abcd``. The person re-enters the secret.
+    """422 a CREATE body that carries a served mask (copying a ``get_*`` answer into ``create_*``): it would be stored
+    as the value.
     """
     _refuse_masks(entity, "", True)
 
 
 def restore_served_masked_url(incoming: str, stored: str | None, *, name: str = "url") -> str:
-    """``incoming`` with the stored URL's credential put back when it carries the mask a read served for ``stored``, else ``incoming`` as it is (ticket 01a1294c).
-
-    A router whose update hook restores a single plain-``str`` URL field by name (the OIDC ``discovery_url``) calls this: the field is not an :class:`~pydantic.AnyUrl`, so
-    :func:`preserve_masked_secrets` (which recurses the model) is not the call site. A mask that cannot be restored (the origin or the user changed, or nothing was stored)
-    raises a :class:`~primer.model.except_.ValidationError` (a 422, ``re-enter the password``); a real new URL or a removed credential carries no mask and comes back as sent.
+    """:func:`preserve_masked_secrets` for one plain-``str`` URL field (the OIDC ``discovery_url``): restore the
+    password behind a served mask, or 422.
     """
     if not carries_mask(incoming):
         return incoming

@@ -1,11 +1,4 @@
-"""RFC 7807 problem-details Pydantic model.
-
-Lives in the model layer so domain modules (e.g. ``primer.model.turn_log``)
-can use it as a field type without reaching upward into ``primer.api``.
-
-``primer.api.errors`` re-exports this same class so existing
-``from primer.api.errors import ProblemDetails`` callers keep working.
-"""
+"""RFC 7807 model, here so ``primer.model`` can use it without importing ``primer.api`` (which re-exports it)."""
 
 from __future__ import annotations
 
@@ -46,17 +39,8 @@ class ProblemDetails(BaseModel):
 
 
 def without_traceback(holder: Any) -> Any:
-    """Return ``holder`` with ``extensions.traceback`` removed.
-
-    The one place every reader of a served error record goes through:
-    ERROR records and turn-log FAILED events written before the envelope
-    stopped carrying a traceback still hold one on disk, and a traceback
-    exposes server paths and internals to any reader of the session (the
-    server log keeps it under the record's ``error_id``).
-
-    ``holder`` is a messages ERROR ``payload`` or a turn-log ``error``
-    dict. Returns it unchanged (same object) when there is nothing to
-    strip, otherwise a shallow copy, so a caller's record is never mutated.
+    """``holder`` without ``extensions.traceback``, a copy only when changed; every reader of a served error record uses
+    it (old records hold one).
     """
     if not isinstance(holder, dict):
         return holder

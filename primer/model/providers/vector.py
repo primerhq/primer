@@ -1,12 +1,4 @@
-"""VectorStore / SemanticSearch provider configuration.
-
-Defines the pgvector-family and LanceDB backend configs plus the two
-top-level entities that carry them: the internal
-:class:`VectorStoreProviderConfig` adapter shape and the public
-runtime-CRUD :class:`SemanticSearchProvider` entity. The Postgres base
-config + pool settings are shared with the storage family and imported
-from there.
-"""
+"""Vector-store and semantic-search provider configuration (pgvector family, LanceDB)."""
 
 from __future__ import annotations
 
@@ -270,9 +262,6 @@ class VectorStoreProviderConfig(BaseModel):
         return self
 
 
-# ===========================================================================
-# SemanticSearch provider entity (runtime-CRUD, replaces VectorStoreProviderConfig)
-# ===========================================================================
 
 
 class SemanticSearchProviderType(str, Enum):
@@ -287,17 +276,8 @@ class SemanticSearchProviderType(str, Enum):
     LANCE = "lance"
 
 
-# Shared by both validators below: which config class a given provider
-# kind requires. PgVectorScaleConfig extends PgVectorConfig's own base
-# (_PgVectorBaseConfig) purely by ADDING optional fields, so a config
-# dict carrying only the core connection fields (hostname/port/
-# username/password/database - exactly what GET /ssp/_types' minimal
-# form submits) validates equally well as either class. Without this
-# mapping, Pydantic's smart-union resolution on the bare
-# ``PgVectorConfig | PgVectorScaleConfig | LanceConfig`` field picks
-# PgVectorConfig regardless of ``provider``, and a pgvectorscale create
-# with only the core fields then 422s against _validate_config_matches
-# below (platform wave P3 follow-up).
+# The config class each provider needs: PgVectorScaleConfig only adds optional fields, so a bare union always picks
+# PgVectorConfig and a core-fields-only pgvectorscale create fails validation.
 _SSP_CONFIG_CLASS_BY_PROVIDER: dict["SemanticSearchProviderType", type[BaseModel]] = {
     SemanticSearchProviderType.PGVECTOR: PgVectorConfig,
     SemanticSearchProviderType.PGVECTORSCALE: PgVectorScaleConfig,
@@ -329,15 +309,7 @@ class SemanticSearchProvider(Grantable, Identifiable):
     @model_validator(mode="before")
     @classmethod
     def _coerce_config_to_provider(cls, data: object) -> object:
-        """Pre-validate: when ``config`` arrives as a dict, parse it with
-        the concrete config class matching ``provider`` rather than
-        letting the union's smart-resolution pick the wrong subclass.
-
-        Mirrors LLMProvider._coerce_config_to_provider
-        (primer/model/providers/llm.py) - same shape-ambiguity bug,
-        same fix: resolve the class from the sibling ``provider`` field
-        BEFORE the union ever has to guess.
-        """
+        """Parse ``config`` with the class that ``provider`` names, before the union can pick the wrong subclass."""
         if not isinstance(data, dict):
             return data
         provider = data.get("provider")
@@ -369,12 +341,10 @@ class SemanticSearchProvider(Grantable, Identifiable):
 
 
 def hnsw_bound_violation(config: object) -> str | None:
-    """The sentence naming the first HNSW setting pgvector refuses, or ``None`` (GI-22).
+    """The sentence naming the first HNSW setting pgvector refuses, or ``None``.
 
-    pgvector's limits: ``m`` 2 to 100, ``ef_construction`` 4 to 1000 and at least ``2 * m``, ``hnsw.ef_search`` 1 to 1000. The model takes any
-    positive int, so this is checked at the SAVE door (the REST routes and the system tools): an out-of-range value used to be saved and then fail
-    every vector operation of the provider (the ``SET`` on every pooled connection, the index DDL of every new collection). Loading a row saved before
-    never raises: this is not a model validator.
+    Limits: ``m`` 2..100, ``ef_construction`` 4..1000 and >= ``2 * m``, ``hnsw.ef_search`` 1..1000. Checked at the save
+    doors, not a validator, so old rows still load.
     """
     m = getattr(config, "hnsw_m", None)
     ef_construction = getattr(config, "hnsw_ef_construction", None)

@@ -1,11 +1,5 @@
-"""The answer shape of an ``ask_user`` prompt with ``choices``.
-
-A choices question is answered with ``{"choices": [<label>, ...], "other":
-<text> | null}``. The console builds that object directly; a chat channel
-builds it from the person's reply (a number, or numbers separated by
-commas or spaces when the question allows several).
-``validate_choices_answer`` enforces the rules the respond route answers
-422 for; ``parse_choices_reply`` reads one text reply into the same object.
+"""The answer to an ``ask_user`` prompt with ``choices``: ``{"choices": [<label>, ...], "other": <text> | null}``, from
+the console or a chat reply.
 """
 
 from __future__ import annotations
@@ -15,11 +9,7 @@ from typing import Any
 
 
 class ChoicesAnswerRefusedError(Exception):
-    """A channel reply cannot be read as an answer to a choices question.
-
-    ``notice`` is what the person who replied is told; the question stays
-    open (nothing is published, nothing is cleared).
-    """
+    """A chat reply that is not an answer: ``notice`` goes to the person and the question stays open."""
 
     __slots__ = ("notice",)
 
@@ -39,14 +29,8 @@ def validate_choices_answer(
     multiple: bool,
     allow_other: bool,
 ) -> dict[str, Any]:
-    """Validate ``answer`` as the answer to this question and return it normalised.
-
-    The rules: an object carrying only ``choices`` (a list of the question's
-    labels, each at most once) and ``other`` (a string or null, only when the
-    question allows it); at least one pick or a non-empty other; at most one
-    of them in total when the question is single. The returned object is the
-    full ``{choices, other}`` shape with ``other`` stripped - a blank one
-    becomes null - so the caller stores and resumes exactly that.
+    """Validate and normalise ``answer`` to ``{choices, other}``: labels used once, ``other`` only if allowed (blank is
+    null), at least one, at most one if single.
     """
     if not isinstance(answer, dict):
         raise ValueError("the answer must be an object {choices: [...], other: ...}")
@@ -87,13 +71,9 @@ def parse_choices_reply(
     multiple: bool,
     allow_other: bool,
 ) -> tuple[dict[str, Any] | None, str | None]:
-    """Read one text reply for a choices question.
+    """``(answer, None)`` for a reply that answers, else ``(None, notice)``.
 
-    Returns ``(answer, None)`` when the reply is an answer (the same object
-    the console posts) and ``(None, notice)`` for the person to be told when
-    it is not (the question stays open). A reply whose tokens are all 1-based
-    numbers picks those choices; any other text is the write-your-own answer
-    when the question allows one.
+    A reply of 1-based numbers only picks those choices; other text is the write-your-own answer when allowed.
     """
     presented = _labels(choices)
     stripped = (text or "").strip()

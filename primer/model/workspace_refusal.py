@@ -1,7 +1,5 @@
-"""The typed refusal of a workspace the deployment's topology forbids (ticket 01a1072f).
-
-Its own leaf module so the API's error map can import it without loading the workspace
-runtime, and so :mod:`primer.model.except_` (a CRLF file) stays untouched.
+"""The refusal of a workspace the topology forbids, in its own module so the error map need not load the workspace
+runtime.
 """
 
 from __future__ import annotations
@@ -12,16 +10,10 @@ from primer.model.except_ import ConflictError, PrimerError
 
 
 class WorkspaceRefusedError(ConflictError):
-    """A workspace on a local provider was asked for where no local workspace may be used.
+    """A local-provider workspace where none may be used: its write lock exists in one process only.
 
-    A local workspace's write lock exists only inside one process, so an API process and a worker
-    process (or two workers) writing the same directory would not exclude each other. The deployment
-    refuses to hand one out instead of letting that happen quietly.
-
-    This is a REFUSAL, not a loss: the workspace and its sessions are intact on disk and become usable
-    again once the workspace moves to a docker or kubernetes provider (or the deployment is single
-    process). Nothing that catches it may treat it as ``workspace_lost``: the probe must not count it
-    as a miss, and a turn that meets it must leave its session resumable.
+    A refusal, not a loss: the workspace and sessions are intact. Never treat it as ``workspace_lost``; leave the
+    session resumable.
     """
 
     def __init__(
@@ -58,14 +50,10 @@ class WorkspaceRefusedError(ConflictError):
 
 
 class MachineOfflineError(WorkspaceRefusedError):
-    """A remote workspace was asked for while its machine is offline, or cannot do it now (Docker stopped or switched off
-    on it: ``reason``) (spec 2026-12-22-remote-workspace-provider-design, 5.9).
+    """The machine is offline or cannot do it now (``reason``); the workspace is intact.
 
-    A ``WorkspaceRefusedError`` too (never ``workspace_lost``: the workspace is intact on the machine and becomes
-    usable again once the machine reconnects), but it needs its own entry in the API's error map and answers 503,
-    not its parent's 409, so a client can tell "retry later" from "move this workspace to another provider". The
-    remote backend's methods raise it directly, never ``get_backend``, because ``WorkspaceRegistry.destroy`` would
-    read a refusal there as "drop the row".
+    A ``WorkspaceRefusedError`` (never ``workspace_lost``) that answers 503, not 409. The backend's methods raise it,
+    never ``get_backend``: ``destroy`` would drop the row.
     """
 
     #: A turn this ends records it on the session row: its error record cannot be written, being on the machine.
@@ -92,11 +80,8 @@ class MachineOfflineError(WorkspaceRefusedError):
         self.reason = reason
 
     def for_workspace(self, workspace_id: str) -> "MachineOfflineError":
-        """The same refusal, naming the workspace the caller was resolving.
-
-        Overridden so the result is still a ``MachineOfflineError``: the inherited method
-        (:meth:`WorkspaceRefusedError.for_workspace`) builds the base class, which would lose
-        the type the 503 error-map entry dispatches on and silently turn this into a 409.
+        """Name the workspace, keeping this subclass (the inherited method builds the base, which would turn the 503
+        into a 409).
         """
         clone = MachineOfflineError(
             self.machine_name,
@@ -119,15 +104,8 @@ class MachineOfflineError(WorkspaceRefusedError):
 
 
 class ReservedWorkspaceError(PrimerError):
-    """The default workspace (prime) was asked to be deleted.
-
-    Raised by :meth:`primer.api.registries.workspace_registry.WorkspaceRegistry.destroy`, the one funnel every workspace delete
-    passes, before it reads the row or touches a backend. The REST route turns it into a 403 ``reserved_workspace`` and the
-    ``delete_workspace`` tool into a ``forbidden`` result; neither lets it escape (it is not in the API's error map, so an
-    uncaught one would be a 500). Nothing is torn down and no session is ended when it is raised.
-
-    The default workspace is the one the console opens on first login and the home of the prime operator, so it is protected
-    for as long as it is the default. Renaming it stays allowed: only the delete is refused.
+    """The default workspace cannot be deleted (REST 403 ``reserved_workspace``, tool ``forbidden``); raised before the
+    row or backend is touched.
     """
 
     def __init__(self, workspace_id: str) -> None:
@@ -140,8 +118,7 @@ class ReservedWorkspaceError(PrimerError):
         return {"error": "reserved_workspace", "workspace_id": self.workspace_id}
 
 
-#: What a create on a provider variant the platform does not build answers, from REST (501 ``not_implemented``) and the ``create_workspace`` tool
-#: (``type=not-implemented``) alike: the words the REST route has always used.
+#: The words REST (501) and the ``create_workspace`` tool answer for a provider variant the platform does not build.
 AGENT_SANDBOX_NOT_IMPLEMENTED = (
     "K8s provider variant=agent_sandbox is reserved "
     "(see redesign spec \u00a79). Implementation lands in a "
@@ -151,12 +128,8 @@ AGENT_SANDBOX_NOT_IMPLEMENTED = (
 
 
 class WorkspaceNotImplementedError(PrimerError):
-    """A workspace was asked of a provider variant the platform does not build yet: a Kubernetes provider with ``variant: agent_sandbox``.
-
-    The variant is accepted when the provider is created, but no backend materialises it. Raised by
-    :meth:`primer.api.registries.workspace_registry.WorkspaceRegistry.materialise`, the one point every create passes (the REST route, the
-    ``create_workspace`` tool and the bootstrap seed), before any backend is built, so a refused create builds and leaves nothing. The REST route
-    answers 501 ``not_implemented`` and the tool ``type=not-implemented``, both in :data:`AGENT_SANDBOX_NOT_IMPLEMENTED`'s words.
+    """A provider variant the platform does not build yet (``agent_sandbox``), raised before any backend is built, so
+    nothing is left behind.
     """
 
     def __init__(self, provider_id: str) -> None:

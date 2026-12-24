@@ -1,23 +1,6 @@
-"""Abstract base class for cross-encoder rerankers.
+"""Cross-encoder rerankers: one instance per provider, ``model`` chosen per call.
 
-Sibling of :class:`primer.int.LLM`, :class:`primer.int.Embedder`,
-:class:`primer.int.VectorStore`, :class:`primer.int.ToolsetProvider`,
-and :class:`primer.int.Storage`. A :class:`CrossEncoder` instance is
-bound to one provider (HuggingFace local, Cohere, Jina, …) at
-construction time and may serve multiple cross-encoder models — the
-``model`` parameter on :meth:`score` selects which one to use for a
-given call.
-
-Cross-encoders score a ``(query, document)`` pair jointly: unlike
-dual-encoders / embedders they do NOT produce a reusable vector
-representation, so this interface returns scalar relevance scores
-rather than vectors. Higher scores mean stronger matches.
-
-Score scale is provider-specific (raw logits for sentence-transformers
-``cross-encoder/*`` and ``BAAI/bge-reranker-*``; pre-sigmoided
-``[0, 1]`` for hosted Cohere / Jina rerankers). Callers MUST treat
-scores as backend-relative — use them only to sort or threshold within
-one call, never to compare across providers.
+Score scale is provider-specific: use scores only to sort or threshold within one call, never to compare providers.
 """
 
 from __future__ import annotations
@@ -31,11 +14,7 @@ class CrossEncoder(ABC):
 
     @abstractmethod
     async def list_models(self) -> Iterable[str]:
-        """Return the names of cross-encoder models served by this provider.
-
-        Returns an iterable rather than a list so adapters that
-        paginate the underlying SDK call can yield results lazily.
-        """
+        """The models this provider serves, lazily if the SDK paginates."""
 
     @abstractmethod
     async def score(
@@ -46,42 +25,9 @@ class CrossEncoder(ABC):
         documents: list[str],
         batch_size: int = 32,
     ) -> list[float]:
-        """Score every document against the query; return one score per document.
+        """One score per document, in input order; empty input means no model call. ``batch_size`` may be ignored.
 
-        Parameters
-        ----------
-        model
-            Provider-side cross-encoder model name. Must be one of
-            the names returned by :meth:`list_models`; adapters
-            should validate before dispatch and raise
-            :class:`primer.model.except_.ConfigError` on a miss.
-        query
-            The retrieval query as plain text.
-        documents
-            The candidate documents as plain text, in the order the
-            caller wants the scores returned.
-        batch_size
-            How many ``(query, doc)`` pairs the underlying predictor
-            scores per micro-batch. Defaults to 32 (the
-            sentence-transformers default and a safe CPU choice).
-            Adapters that don't batch internally MAY ignore this.
-
-        Returns
-        -------
-        list[float]
-            One relevance score per input document, **in input
-            order**. Empty input ⇒ empty list (no model call).
-
-        Raises
-        ------
-        primer.model.except_.ConfigError
-            ``model`` is not one of this provider's permitted models,
-            or the underlying backend library is misconfigured.
-        primer.model.except_.ProviderError
-            The remote provider (Cohere / Jina) returned an error
-            response or an unexpected payload.
-        primer.model.except_.NetworkError
-            Network failure communicating with a remote provider.
+        Raises ``ConfigError`` on an unknown model, ``ProviderError`` or ``NetworkError`` on a remote failure.
         """
 
     async def aclose(self) -> None:

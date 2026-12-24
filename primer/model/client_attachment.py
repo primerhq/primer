@@ -1,13 +1,8 @@
-"""Client attachment rows: which browsers currently hold a session open.
+"""Which browsers hold a session open (expires ``ATTACH_TTL_SECONDS`` after the last heartbeat); a turn with a live one
+carries the client toolset.
 
-An attachment is created when a client opens a session and refreshed by a
-heartbeat; it expires ``ATTACH_TTL_SECONDS`` after the last refresh so a
-silently-dead browser stops counting. A turn started while at least one
-attachment is live carries the client toolset (S3 spec section 4).
-
-``attached_seq`` is the session's high-water seq AT ATTACH TIME and never
-moves on refresh: it is the replay fence the browser dispatcher uses to
-tell a fresh delivery record (execute) from a replayed one (render only).
+``attached_seq`` is fixed at attach time: the fence by which the browser executes fresh delivery records and only
+renders replayed ones.
 """
 
 from __future__ import annotations

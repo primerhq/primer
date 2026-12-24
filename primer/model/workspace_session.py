@@ -1,27 +1,5 @@
-"""Session-related Pydantic models for the Workspace abstraction.
-
-A session is one execution of one agent on one workspace. The same
-agent can run many sessions on the same workspace; each session has
-its own state slot under ``.state/sessions/<session-id>/`` and its own
-truncation cache subdirectory under ``.tmp/<session-id>/``.
-
-Models exported:
-
-* :class:`SessionStatus` -- lifecycle enum (running / waiting / paused / ended).
-* :class:`SessionInfo` -- serialisable summary, persisted as
-  ``.state/sessions/<session-id>/session.json``.
-* :class:`AgentBinding` -- snapshot of agent metadata captured at
-  session start, persisted as
-  ``.state/sessions/<session-id>/agent.json``.
-* :class:`WaitingState` -- discriminated union describing what a
-  ``WAITING`` session is blocked on, persisted as
-  ``.state/sessions/<session-id>/waiting.json`` only when
-  ``status == WAITING``.
-* :class:`Instruction` -- one user-supplied turn appended to a running
-  session.
-
-See ``docs/superpowers/specs/2026-05-02-workspace-design.md`` for the
-full design.
+"""Session models: one execution of one agent on one workspace, with its state under
+``.state/sessions/<session-id>/``.
 """
 
 from __future__ import annotations
@@ -57,9 +35,6 @@ if TYPE_CHECKING:
     from primer.model.graph import Graph
 
 
-# ===========================================================================
-# Session status
-# ===========================================================================
 
 
 class LastTurnError(BaseModel):
@@ -111,34 +86,19 @@ SessionState = Literal["waiting", "running", "parked", "ended"]
 
 
 def NON_ENDED_STATUSES() -> list[str]:
-    """Every :class:`SessionStatus` value but ``ended``, for a ``patch_if`` ``where`` status term.
-
-    A FUNCTION despite its constant-style name: call it (``NON_ENDED_STATUSES()``); the bare name is the function
-    object, which a ``where`` would reject. The name is kept so the call sites read like the status sets they stand
-    for; a later change may rename both.
-
-    Computed from the enum on each call, never hand-written, so a status added later is included: a write guarded on
-    a typed list would silently refuse a row in the new status, where today's ``update_unless(status != ENDED)``
-    accepts it. Returns a fresh list each call.
+    """Every status but ``ended``, for a ``patch_if`` ``where`` term. Call it: despite the name it is a function,
+    computed so new statuses are included.
     """
     return [s.value for s in SessionStatus if s is not SessionStatus.ENDED]
 
 
 def NON_ENDED_STATUSES_NOT_PAUSED() -> list[str]:
-    """Every :class:`SessionStatus` value but ``ended`` and ``paused``, computed from the enum on each call.
-
-    A FUNCTION despite its constant-style name: call it (``NON_ENDED_STATUSES_NOT_PAUSED()``), see
-    :func:`NON_ENDED_STATUSES`.
-
-    For a write that must also refuse a row that became ``paused`` after it was read (a ``/pause`` writes PAUSED
-    directly on a WAITING or CREATED row, and a claim would resume a row it armed). Returns a fresh list each call.
+    """Every status but ``ended`` and ``paused`` (a function, see :func:`NON_ENDED_STATUSES`), for writes that must
+    refuse a row paused since it was read.
     """
     return [s.value for s in SessionStatus if s not in (SessionStatus.ENDED, SessionStatus.PAUSED)]
 
 
-# ===========================================================================
-# Waiting state (discriminated union)
-# ===========================================================================
 
 
 class _UserInputWaiting(BaseModel):
@@ -201,9 +161,6 @@ the runtime just writes a new ``kind`` into ``waiting.json``.
 """
 
 
-# ===========================================================================
-# Agent binding
-# ===========================================================================
 
 
 class AgentBinding(BaseModel):
@@ -250,9 +207,6 @@ class AgentBinding(BaseModel):
     )
 
 
-# ===========================================================================
-# Session info
-# ===========================================================================
 
 
 class SessionInfo(BaseModel):
@@ -355,9 +309,6 @@ class SessionInfo(BaseModel):
     )
 
 
-# ===========================================================================
-# Instruction
-# ===========================================================================
 
 
 class Instruction(BaseModel):
@@ -392,9 +343,6 @@ class Instruction(BaseModel):
     )
 
 
-# ===========================================================================
-# Persisted Session entity (scheduler-visible)
-# ===========================================================================
 
 
 class AgentSessionBinding(BaseModel):
@@ -567,10 +515,8 @@ if TYPE_CHECKING:
     PendingResponderIntentValue = PendingResponderIntent | None
     PendingResponderProofValue = PendingResponderProof | None
 else:
-    # Pydantic follows excluded nested types into FastAPI's component set even
-    # though their fields never appear. Validate explicitly below while making
-    # the runtime annotation opaque, so adding storage-only contracts leaves
-    # the public OpenAPI document byte-compatible.
+    # Pydantic pulls excluded nested types into FastAPI's component set, so these stay opaque ``Any`` to keep the
+    # OpenAPI document unchanged.
     PendingResponderIntentValue = Any
     PendingResponderProofValue = Any
 
@@ -887,10 +833,7 @@ class WorkspaceSession(Identifiable):
         ),
     )
 
-    # ----------------------------------------------------------------------
-    # Yielding-tool park state (M1 of the yielding-tools feature).
-    # See docs/superpowers/specs/2026-05-22-yielding-tools-design.md §5.
-    # ----------------------------------------------------------------------
+    # Yielding-tool park state.
     parked_status: Literal["parked", "resumable"] | None = Field(
         default=None,
         description=(
@@ -942,10 +885,7 @@ class WorkspaceSession(Identifiable):
             "resume_event_payload). Shape documented in spec §5.2."
         ),
     )
-    # Literal[True] | None, never a bool: a cleared row stores NULL, so a selector
-    # or partial index on the marker sees only marked rows whether it tests
-    # `= true` or IS NOT NULL. A stored False would be a second "unset" spelling
-    # (an IS NOT NULL index would hold every cleared row).
+    # ``Literal[True] | None``, never a bool: a cleared row stores NULL, so selectors and indexes see only marked rows.
     parked_tool_batches: Literal[True] | None = Field(
         default=None,
         description=(
@@ -975,10 +915,7 @@ class WorkspaceSession(Identifiable):
         ),
     )
 
-    # ------------------------------------------------------------------
     # Streaming lifecycle fields.
-    # See docs/superpowers/specs/2026-05-27-workspace-session-streaming-design.md.
-    # ------------------------------------------------------------------
     last_seq: int = Field(
         default=0,
         description=(
@@ -1352,29 +1289,11 @@ def _any_of(*parts: Predicate) -> Predicate:
 
 
 def session_state_predicate(state: SessionState) -> Predicate:
-    """The storage predicate matching exactly the rows whose ``session_state`` reads *state*.
+    """The predicate for rows whose ``session_state`` is *state*; ``test_session_state_filter_parity.py`` keeps the two
+    rules equal.
 
-    Filtering by the derived state has to be a second statement of
-    :attr:`WorkspaceSession.session_state`'s rule, because the state is
-    computed on read and never stored. Both are written over the same four
-    axes in the same precedence (``status`` ended, then ``parked_status``, then
-    ``turn_status == "running"``, then a resting WAITING/PAUSED session with
-    ``turn_no > 0``, otherwise waiting), and
-    ``tests/storage/test_session_state_filter_parity.py`` stores every
-    combination of them and requires the two to agree row for row on every
-    backend: change the rule in one place and that test fails until the other
-    follows.
-
-    "Not running" is spelled ``turn_status IS NULL OR turn_status != 'running'``
-    (and "not resting" likewise for ``turn_no``): a row written before an axis
-    existed has no such key, the model reads its default, and in SQL a bare
-    ``!=`` against the missing key is NULL, which would drop the row from every
-    state.
-
-    Do not filter on the stored ``session_state`` key instead: ``model_dump``
-    writes a snapshot of it on a whole-row write, and a field-scoped patch of
-    an axis does not refresh it, so it is whatever the last whole-row write
-    computed.
+    "Not running" is ``IS NULL OR !=`` (old rows lack the key). Never filter on the stored ``session_state``, a stale
+    snapshot.
     """
     ended = _compare("status", Op.EQ, SessionStatus.ENDED.value)
     not_ended = _compare("status", Op.NE, SessionStatus.ENDED.value)
@@ -1413,9 +1332,6 @@ def session_state_predicate(state: SessionState) -> Predicate:
     raise ValueError(f"unknown session state {state!r}")
 
 
-# ===========================================================================
-# Session message record
-# ===========================================================================
 
 
 class SessionMessageKind(StrEnum):
@@ -1427,136 +1343,55 @@ class SessionMessageKind(StrEnum):
     """
 
     USER_INPUT = "user_input"
-    # A message delivered inside the running turn (mid-turn steering): the
-    # text a queued message carried, recorded where the model saw it.
-    # Neither a USER_INPUT nor a terminal, so the turn pairing is unchanged.
+    # A message delivered inside the running turn; turn pairing is unchanged.
     STEER = "steer"
     ASSISTANT_TOKEN = "assistant_token"
-    # Model reasoning / thinking text, streamed alongside the answer by
-    # providers that expose it. Persisted for DISPLAY only: it is skipped
-    # when rebuilding the prompt, because replaying a model's own
-    # reasoning back to it is either rejected outright or degrades the
-    # next turn.
+    # Display only: never replayed into the prompt (a model's own reasoning is rejected or degrades the next turn).
     REASONING = "reasoning"
     TOOL_CALL = "tool_call"
     TOOL_RESULT = "tool_result"
-    # Push-frame for an invoker-supplied (external) tool call, written
-    # when a turn soft-yields on one so a live client sees the call
-    # immediately and again on reconnect replay. Display/protocol only:
-    # the paired tool_call/tool_result rows carry the history.
+    # Live and replay frame for an invoker-supplied tool call; display only, the tool_call/tool_result rows carry
+    # history.
     EXTERNAL_TOOL_CALL = "external_tool_call"
-    # Attribution row appended when a session's binding switches, so a
-    # shared transcript stays readable across hand-offs. Payload:
-    # ``{"from_binding": {...}, "to_binding": {...}, "actor": str,
-    #    "binding_epoch": int}``. Display only, never sent to the model.
+    # Binding switch: ``from_binding``, ``to_binding``, ``actor``, ``binding_epoch``. Display only.
     AGENT_MARKER = "agent_marker"
     YIELDED = "yielded"
     RESUMED = "resumed"
     DONE = "done"
     CANCELLED = "cancelled"
     ERROR = "error"
-    # Graph-runtime node lifecycle: one record at node ENTER and one at
-    # node EXIT during a graph run. Shared 1:1 with
-    # :class:`primer.tap.event.TapEventClass.GRAPH_TRANSITION` so these flow
-    # through the existing tap unchanged. Payload shape:
-    # ``{"node_id": str, "node_kind": str, "phase": "enter"|"exit",
-    #    "status": str | None}`` (status populated on exit with the node
-    # outcome, None on enter).
+    # Node enter and exit: ``node_id``, ``node_kind``, ``phase``, ``status`` (None on enter).
     GRAPH_TRANSITION = "graph_transition"
-    # Written by reset_session on ENDED->CREATED re-open. Payload:
-    # ``{"invocation": int}``. Rendered by the UI session adapter as a
-    # "- invocation N -" divider row (studio-agents-interact §5.2 / §3).
+    # ``{"invocation": int}``, written when ENDED is reopened.
     INVOCATION_DIVIDER = "invocation_divider"
-    # Appended (append-only, never a whole-file replace) by the workspace
-    # executor's ``_replace_compacted_head`` when history compaction fires.
-    # Payload mirrors the chat surface's compaction marker
-    # (primer/chat/executor.py): ``{"summary": str, "replaced_from_seq": int,
-    # "replaced_to_seq": int, "model": str, "tokens_before": int,
-    # "tokens_after": int, "created_at": str}``. The two history readers
-    # (``WorkspaceAgentExecutor._read_messages_jsonl`` and
-    # ``AgentSession.take_pending_messages``) fold every Message line
-    # physically at/before the LAST marker into one synthetic assistant
-    # summary; the event log and pre-compaction messages are NEVER deleted.
+    # Appended when history compaction fires (never a whole-file replace; nothing is ever deleted). Readers fold every
+    # Message line at or before the
+    # LAST marker into one summary. Payload as the chat compaction marker (``summary``, seq range, token counts).
     COMPACTION_MARKER = "compaction_marker"
-    # Structural marker appended by a rewind. Payload: ``{"to_seq": int,
-    # "actor": str}``. The read-time replay walk drops every currently
-    # visible row with ``seq > to_seq``; nothing is ever deleted, so the
-    # append-only invariant above holds for rewinds too. Consumed by the
-    # replay rule only, never sent to the model.
+    # ``{"to_seq", "actor"}``: replay drops visible rows past ``to_seq``; nothing is deleted. Never sent to the model.
     REWIND_MARKER = "rewind_marker"
-    # Delivery frame for a NOTIFYING tool call (S3). Payload:
-    # ``{"call_id": str, "name": str, "arguments": dict}``. Display and
-    # protocol only: the paired tool_call/tool_result rows carry the
-    # history, and this record is never sent to the model. Attached
-    # clients execute it best-effort off the tap.
+    # Notifying tool call: ``call_id``, ``name``, ``arguments``. Display only, never sent to the model.
     CLIENT_ACTION = "client_action"
-    # One record per model call at the shared agent-loop seam
-    # (primer/agent/loop.py). Payload: ``{"profile_id": str,
-    # "provider_id": str, "model": str, "input_tokens": int,
-    # "output_tokens": int, "estimated_input_tokens": int and
-    # "context_length": int (only when the provider reported usage),
-    # "cached_input_tokens": int (only when it reported them), "guard":
-    # "kept" | "reduced" (only when a prompt guard was installed),
-    # "duration_ms": int, "status": "ok"}``. Adds
-    # per-CALL resolution inside multi-call turns, which the turn log's
-    # per-TURN completed event cannot give. Display/derivation only:
-    # prompt rebuild never sees it (only role/parts Message lines are
-    # history), and transcript renderers hide it - it is Trace-tab
-    # material. Carries ``node_id`` when the call ran inside a graph node.
+    # One per model call (profile, provider, model, token counts, duration, ``node_id`` in a graph node). Trace-tab
+    # material, never history.
     LLM_CALL = "llm_call"
-    # A compaction ran and could not reduce the prompt, or deliberately did
-    # nothing, and wrote NO marker (nothing was summarised). Payload:
-    # ``{"outcome": "unreducible" | "skipped",
-    # "reason": "empty_head" | "fixed_over_budget" | "protected_over_budget"
-    # (unreducible) | "cannot_reach_trigger" | "recently_compacted" (skipped),
-    # "estimated_tokens":
-    # int, "trigger_tokens": int | None}``. A run of skips is noted once (until
-    # the next marker), not on every turn. Written through the normal event
-    # path (primer/session/persistence.py), so it carries a real seq. A
-    # compaction that summarised and was still over the trigger records
-    # ``outcome: "insufficient"`` in its marker's payload instead. Display and
-    # derivation only: never history, and the transcript renderers hide it.
+    # A compaction that wrote no marker: ``outcome`` (unreducible or skipped), ``reason``, token counts; skips are noted
+    # once until the next marker.
+    # Display only. A compaction that summarised yet stayed over records ``insufficient`` on its marker instead.
     COMPACTION_NOTE = "compaction_note"
-    # One record per agent-driven history edit (compaction controls).
-    # Payload: ``{"op": "delete" | "replace", "anchors": [int],
-    # "count": int, "tokens_before": int, "tokens_after": int, "text": str
-    # (a replace only), "summary_anchor": int (a replace only), "created_at":
-    # iso}``. The record rides the tap as the session's history-edited event
-    # (op, anchor count, tokens before and after); its replay data is what
-    # ``reconstruct_compacted_history`` applies after the last compaction
-    # marker, in log order: a delete hides the messages its anchors name, a
-    # replace hides its range and stands a summary-shaped message in at
-    # ``summary_anchor`` (the next anchor counted from the log when it was
-    # written). A later compaction marker supersedes every record before it,
-    # and a rewind to before one drops it, as for the markers. Never history:
-    # the fold derives the history.
+    # Agent-driven history edit (``op`` delete or replace, ``anchors``, ``summary_anchor``), replayed after the last
+    # compaction marker in log order.
+    # A later compaction marker supersedes earlier edits and a rewind past one drops it. Never history.
     HISTORY_EDIT = "history_edit"
-    # 01a08c08: written by wake_session whenever an operator's pause is
-    # touched by an incoming wake, so a superseded pause is never silent.
-    # Payload: ``{"action": "cleared" | "queued", "pending_id": str | None}``.
-    # "cleared" -- a human-intent wake (console send, channel reply) found
-    # pause_requested=True and resumed the session, mirroring an explicit
-    # /resume. "queued" -- a non-human wake (trigger fire, agent-to-agent
-    # steer, a queued message's own later realization) found the session
-    # paused and stored the instruction as a PendingSessionMessage
-    # (``pending_id``) instead of clearing the pause -- the pause holds.
+    # A wake met an operator's pause: ``cleared`` (human-intent wake resumed it) or ``queued`` (non-human wake stored as
+    # pending, pause holds).
     PAUSE_SUPERSEDED = "pause_superseded"
-    # An applied canvas batch (pivot P5, design 8.5). Payload: ``{"rev": int,
-    # "source": "agent" | "operator", "by": str, "changed": {"added": [id],
-    # "updated": [id], "removed": [id]}, "ops": [op] (or "ops_truncated": true
-    # past 16 KiB), "call_id": str (an agent batch only)}``. Written by
-    # primer.canvas.service: through the turn's own writer when the agent
-    # applies it inside a turn, else (an operator's batch) through a seq
-    # reserved on the row, and skipped while a turn is running, because the
-    # turn's writer owns the seqs then. Display only, never history, and
-    # never sent to the model.
+    # Applied canvas batch (``rev``, ``source``, ``changed``, ``ops``). Written through the turn's writer, else a
+    # reserved seq, and not while a turn runs
+    # (its writer owns the seqs). Display only, never sent to the model.
     CANVAS_OP = "canvas_op"
-    # A user interaction with the canvas that did not start a turn (pivot P5,
-    # design 8.5). Payload: a ``CanvasEvent`` dump without ``client_event_id``
-    # (primer.model.canvas.CanvasEvent.public) and without what the user
-    # entered, its ``value`` and ``data`` (primer.canvas.delivery.event_record:
-    # the transcript is read through the workspace's access, the lead's ruling 1 on pivot P5 S5).
-    # Display only, never history.
+    # A canvas interaction that started no turn: without ``client_event_id``, ``value`` and ``data`` (the transcript is
+    # read through workspace access).
     CANVAS_EVENT = "canvas_event"
 
 
@@ -1688,9 +1523,8 @@ class PeerAttribution(BaseModel):
 
     @classmethod
     def from_attribution(cls, attribution: dict[str, Any] | None) -> "PeerAttribution | None":
-        """The peer a queued message carries, or ``None`` when it carries none.
-
-        Raises :class:`pydantic.ValidationError` when the ``peer`` value is there but malformed; the caller decides what a malformed one means.
+        """The queued message's peer or ``None``; a malformed ``peer`` raises ``ValidationError`` for the caller to
+        judge.
         """
         if not isinstance(attribution, dict) or PEER_PAYLOAD_KEY not in attribution:
             return None
@@ -1718,23 +1552,12 @@ class PeerMessage(Identifiable):
     sent_at: datetime
 
 
-# ===========================================================================
-# Forward-reference resolution
-# ===========================================================================
-#
-# AgentSessionBinding.agent_snapshot and GraphSessionBinding.graph_snapshot
-# reference Agent / Graph, which we import only under TYPE_CHECKING above to
-# avoid a circular import (primer.model.graph already imports SessionStatus
-# from this module). Pydantic v2 needs concrete classes to build the schema,
-# so we resolve the forward refs lazily inside a deferred-import helper that
-# runs after this module has finished executing.
+# Agent and Graph are imported only under TYPE_CHECKING (graph imports SessionStatus from here), so their forward refs
+# are resolved below.
 
 def _rebuild_models() -> None:
-    # When this module is imported AS PART OF primer.model.graph loading
-    # (graph.py imports SessionStatus from us before it finishes
-    # defining Graph), the `from primer.model.graph import Graph` below
-    # would raise ImportError. Swallow it; pydantic will rebuild on
-    # first model use via the lazy resolver below.
+    # Imported while ``primer.model.graph`` is still loading, the import fails; swallow it, the resolver rebuilds on
+    # first use.
     try:
         from primer.model.agent import Agent  # noqa: F401
         from primer.model.graph import Graph  # noqa: F401
@@ -1749,9 +1572,6 @@ def _rebuild_models() -> None:
 _rebuild_models()
 
 
-# ===========================================================================
-# Re-exports
-# ===========================================================================
 
 
 __all__ = [

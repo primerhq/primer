@@ -1,13 +1,5 @@
-"""Pydantic models for the agent-graph runtime.
-
-A *graph* is a directed graph of agent nodes (and optionally
-sub-graph nodes), connected by static or conditional edges. The
-graph executor walks the graph in Pregel-style supersteps; each
-node produces a :class:`NodeOutput` consumed by downstream nodes
-through user-defined Jinja2 templates.
-
-See ``docs/superpowers/specs/2026-05-03-agent-graph-design.md`` for
-the surrounding design.
+"""Agent-graph models: agent and sub-graph nodes joined by static or conditional edges, run in Pregel-style supersteps
+with Jinja2 templates between them.
 """
 
 from __future__ import annotations
@@ -34,9 +26,6 @@ from primer.model.principal import PrincipalRef
 from primer.model.workspace_session import SessionStatus
 
 
-# ===========================================================================
-# Node-runtime status (per-node, distinct from the agent-level SessionStatus)
-# ===========================================================================
 
 
 class NodeRuntimeStatus(str, Enum):
@@ -80,15 +69,10 @@ class NodeRuntimeState(BaseModel):
     @field_validator("error")
     @classmethod
     def _error_carries_no_credentials(cls, value: str | None) -> str | None:
-        """The text is whatever the node's exception or error message printed (a tool's httpx error holds the request URL whole; a schema error
-        quotes the failing value), and this row is served by the node_states route and written to the git-committed state.json
-        (01a11fbc-ec5a): URL credentials, Bearer and Basic tokens are masked wherever the row is built."""
+        """Mask URL credentials and Bearer/Basic tokens: node_states serves this text and state.json commits it."""
         return redact_credentials(value) if isinstance(value, str) else value
 
 
-# ===========================================================================
-# NodeOutput + GraphContext (Jinja-rendering + router-input shape)
-# ===========================================================================
 
 
 class NodeOutput(BaseModel):
@@ -144,8 +128,7 @@ class NodeOutput(BaseModel):
     @field_validator("error")
     @classmethod
     def _error_carries_no_credentials(cls, value: str | None) -> str | None:
-        """A FanIn template renders ``n.error`` into the next prompt: URL credentials, Bearer and Basic tokens are masked wherever the output is
-        built (01a11fbc-ec5a)."""
+        """Mask credentials: a FanIn template renders ``n.error`` into the next prompt."""
         return redact_credentials(value) if isinstance(value, str) else value
 
 
@@ -217,14 +200,8 @@ def build_execution_context(
     now: str | None = None,
     workspace_is_prime: bool = False,
 ) -> "ExecutionContext":
-    """Single source of truth for an :class:`ExecutionContext`.
-
-    ``artifact_dir`` is derived as ``artifacts/<session_id>`` (workspace-root-
-    relative) when ``session_id`` is set, else ``None``. ``now`` defaults to the
-    current UTC time in ISO-8601, captured once here; callers pass an explicit
-    ``now`` for deterministic tests. ``workspace_is_prime`` is computed by the
-    build site from ``SystemState.default_workspace_id`` (the run's workspace
-    is the default one) and left to the default elsewhere.
+    """The single builder of an :class:`ExecutionContext`; callers decide ``workspace_is_prime`` (the run's workspace is
+    the default one).
     """
     artifact_dir = f"artifacts/{session_id}" if session_id else None
     if now is None:
@@ -284,9 +261,6 @@ class GraphContext(BaseModel):
     )
 
 
-# ===========================================================================
-# GraphNode discriminated union
-# ===========================================================================
 
 
 _DEFAULT_INPUT_TEMPLATE = (
@@ -295,13 +269,7 @@ _DEFAULT_INPUT_TEMPLATE = (
 
 
 def _validate_json_schema(value: dict[str, Any] | None) -> dict[str, Any] | None:
-    """Validate ``value`` against the JSON Schema 2020-12 meta-schema.
-
-    Returns the input unchanged when valid (or ``None``). Raises
-    :class:`ValueError` on a meta-schema violation so Pydantic surfaces
-    it as a field-level ``ValidationError``. Spec §7.2: malformed
-    schemas are rejected at save time rather than runtime.
-    """
+    """Reject a malformed JSON Schema (2020-12) at save time, not at run time."""
     if value is None:
         return value
     import jsonschema as _js
@@ -648,9 +616,6 @@ GraphNode = Annotated[
 ]
 
 
-# ===========================================================================
-# Router discriminated union
-# ===========================================================================
 
 
 class BranchCondition(BaseModel):
@@ -753,9 +718,6 @@ GraphRouter = Annotated[
 ]
 
 
-# ===========================================================================
-# GraphEdge discriminated union
-# ===========================================================================
 
 
 class _StaticEdge(BaseModel):
@@ -789,9 +751,6 @@ GraphEdge = Annotated[
 ]
 
 
-# ===========================================================================
-# Graph
-# ===========================================================================
 
 
 class Graph(Owned, Describeable):
@@ -848,25 +807,8 @@ class Graph(Owned, Describeable):
 
     @model_validator(mode="after")
     def _validate_topology(self) -> "Graph":
-        # Persist-time validation enforces only *referential integrity* —
-        # the rules that must hold for the stored row to make sense at
-        # all, regardless of whether the graph is a finished, runnable
-        # graph or a half-built draft:
-        #   - Unique node ids
-        #   - ``on_max_iterations`` (when set) references an existing node
-        #   - Every edge endpoint (static to_node, conditional router
-        #     branch to_node / default_to, from_node) references an
-        #     existing node id
-        #   - Begin has no incoming edges / End has no outgoing edges
-        #   - FanOut / FanIn structural rules (Spec B §1.3)
-        #
-        # The *runnability* invariants (exactly one Begin, >=1 End, every
-        # End reachable from Begin, bounded loops) are intentionally NOT
-        # enforced here: an empty or partial graph is a valid draft. Those
-        # are checked at session-start via :meth:`assert_runnable`.
-        #
-        # An empty graph (no nodes) trivially satisfies every referential
-        # rule below, so it early-returns as a valid draft.
+        # Referential integrity only, so a partial or empty graph is a valid draft; :meth:`assert_runnable` checks
+        # runnability at session start.
         ids: set[str] = set()
         for n in self.nodes:
             if n.id in ids:
@@ -883,22 +825,12 @@ class Graph(Owned, Describeable):
 
         begins = [n for n in self.nodes if n.kind == "begin"]
         ends = [n for n in self.nodes if n.kind == "end"]
-        # NOTE: exactly-one-Begin / >=1-End are *runnability* invariants
-        # (see assert_runnable), not persist-time rules. Resolve the unique
-        # Begin id only when there IS exactly one; the incoming-edge rule
-        # below is skipped for zero-or-many-Begin drafts.
+        # The incoming-edge rule applies only when there is exactly one Begin (more or fewer is a runnability problem).
         begin_id = begins[0].id if len(begins) == 1 else None
         end_ids = {e.id for e in ends}
 
-        # Build adjacency from static + conditional edges; conditional
-        # routers may name multiple targets (branches + default_to).
-        # ``incoming`` tracks STATICALLY KNOWN incoming edges only — it
-        # backs the "Begin has no incoming" rule, which can only be
-        # enforced against edges whose targets we can verify at
-        # validation time. ``outgoing`` is used for reachability and
-        # includes callable-router edges as connecting from the source
-        # to every non-Begin node (the callable can return any node id
-        # at run time, so we conservatively treat it as ``reaches any``).
+        # ``incoming`` holds statically known edges (for the Begin rule); ``outgoing`` also counts a callable router as
+        # reaching every non-Begin node.
         outgoing: dict[str, set[str]] = {n.id: set() for n in self.nodes}
         incoming: dict[str, set[str]] = {n.id: set() for n in self.nodes}
         for edge in self.edges:
@@ -933,12 +865,6 @@ class Graph(Owned, Describeable):
                         outgoing[edge.from_node].add(t)
                         incoming[t].add(edge.from_node)
                 else:
-                    # _CallableRouter: targets unknown at validation
-                    # time. Conservatively treat the router as
-                    # potentially routing to any non-Begin node for
-                    # reachability purposes; skip ``incoming`` so we
-                    # don't spuriously flag Begin as having a
-                    # statically-known incoming edge.
                     for nid in ids:
                         if nid == begin_id:
                             continue
@@ -954,7 +880,6 @@ class Graph(Owned, Describeable):
                     f"End node {end_id!r} must have no outgoing edges"
                 )
 
-        # ===== Spec B §1.3 rules =====
         fanout_ids = {n.id for n in self.nodes if n.kind == "fan_out"}
         begin_ids = {n.id for n in self.nodes if n.kind == "begin"}
 
@@ -979,7 +904,6 @@ class Graph(Owned, Describeable):
                     for tid in (sp.target_node_ids or []):
                         all_fanout_target_ids.add(tid)
 
-        # FanOut spec targets exist + are not Begin or another FanOut.
         for n in self.nodes:
             if n.kind != "fan_out":
                 continue
@@ -1025,28 +949,11 @@ class Graph(Owned, Describeable):
                     f"FanIn {n.id!r} must have at least one incoming edge"
                 )
 
-        # Runnability invariants (End reachability, loopability, exactly
-        # one Begin, >=1 End) are deliberately NOT enforced here — see
-        # :meth:`assert_runnable`, called at session-start.
         return self
 
     def assert_runnable(self) -> None:
-        """Raise ``ValueError`` if this graph cannot be executed.
-
-        Persist-time validation (:meth:`_validate_topology`) permits empty
-        and partial graphs as drafts; a graph must only satisfy these
-        *runnability* invariants when a session actually binds to it
-        (session-start):
-
-        * the graph has at least one node,
-        * exactly one Begin node,
-        * at least one End node,
-        * every End is forward-reachable from Begin, and
-        * any loop (directed cycle or callable router) is bounded by
-          ``max_iterations``.
-
-        The message enumerates *every* problem found so the operator can
-        fix them in one pass rather than one-at-a-time.
+        """Raise ``ValueError`` listing every problem: one Begin, an End, each End reachable from Begin, and any loop
+        bounded by ``max_iterations``.
         """
         problems = self._runnability_problems()
         if problems:
@@ -1071,15 +978,8 @@ class Graph(Owned, Describeable):
         if len(ends) < 1:
             problems.append("graph must have at least one End node")
 
-        # ===== Loopability =====
-        # A graph that can loop without an iteration ceiling runs unbounded
-        # (cyclic supersteps never terminate). Require ``max_iterations``
-        # whenever the graph can loop: either a directed cycle exists over
-        # the statically-known edges (static + json-path conditional +
-        # fanout-spec targets), OR a callable router is present (it can
-        # return ANY node id at run time). The callable router's synthetic
-        # "routes-to-any-node" edges are intentionally EXCLUDED from the
-        # cycle adjacency; its presence alone triggers the rule.
+        # A loop (static cycle or a callable router) needs ``max_iterations`` or supersteps never end; router edges stay
+        # out of the cycle search.
         has_callable_router = any(
             isinstance(e, _ConditionalEdge) and isinstance(e.router, _CallableRouter)
             for e in self.edges
@@ -1173,12 +1073,7 @@ class Graph(Owned, Describeable):
 
     @staticmethod
     def _has_cycle(adj: dict[str, set[str]]) -> bool:
-        """True if the directed graph in ``adj`` contains a cycle.
-
-        DFS with a three-colour (white/grey/black) visiting set; a
-        back-edge into a node currently on the recursion stack means a
-        cycle. Iterative to avoid recursion-depth limits on large graphs.
-        """
+        """True if ``adj`` has a directed cycle; iterative, so large graphs cannot hit the recursion limit."""
         WHITE, GREY, BLACK = 0, 1, 2
         colour: dict[str, int] = {n: WHITE for n in adj}
         for start in adj:
@@ -1218,9 +1113,6 @@ class Graph(Owned, Describeable):
         return True
 
 
-# ===========================================================================
-# GraphThread + GraphNodeMessage (storage-backed runtime; consumed by G2)
-# ===========================================================================
 
 
 class GraphThread(Identifiable):
@@ -1317,8 +1209,7 @@ class GraphNodeMessage(Identifiable):
     )
 
 
-#: The ``ended_reason`` values of a run that did not succeed and was not cancelled: a reader of a graph run's outcome that asks "did it fail"
-#: matches on these, never on ``failed`` alone (a capped run ends ``max_iterations_exceeded``: lead ruling 4 of ticket 01a16d48).
+#: A run failed: match these, never ``failed`` alone (a capped run ends ``max_iterations_exceeded``).
 FAILED_ENDED_REASONS: frozenset[str] = frozenset({"failed", "max_iterations_exceeded"})
 
 
@@ -1341,28 +1232,9 @@ __all__ = [
 ]
 
 
-# ===========================================================================
-# Forward-reference finalisation (import-order-independent)
-# ===========================================================================
-#
-# ``primer.model.workspace_session`` imports ``SessionStatus`` from *this*
-# module at its top level (it is the ``GraphThread.status`` field annotation
-# above). So when ``primer.model.graph`` is the FIRST module in an import chain
-# to load -- e.g. ``primer.agent.base`` -> ``primer.agent.prompt_render`` ->
-# ``from primer.model.graph import ExecutionContext`` -- Python runs
-# ``workspace_session`` to completion *while ``Graph`` here is still undefined*.
-# ``workspace_session._rebuild_models()`` fires at that moment, cannot
-# ``from primer.model.graph import Graph`` (this module is mid-load), swallows
-# the ImportError, and leaves ``AgentSessionBinding`` / ``GraphSessionBinding``
-# / ``WorkspaceSession`` with unresolved ``Agent`` / ``Graph`` forward refs.
-# That in turn leaves ``_CreateSessionArgs`` (in ``primer.toolset.workspaces``,
-# which embeds the ``SessionBinding`` union) permanently un-buildable.
-#
-# Now that ``Graph`` is defined, finish the rebuild that workspace_session had
-# to abandon. ``_rebuild_models()`` is idempotent, so this is a no-op when
-# workspace_session already resolved the refs on its own (it loaded standalone
-# first). Together the two call sites make forward-ref resolution independent
-# of which module loads first.
+# ``workspace_session`` imports ``SessionStatus`` from here, so when graph loads first its rebuild cannot see ``Graph``
+# and gives up.
+# Finish it here (idempotent), or ``SessionBinding`` stays unbuildable.
 from primer.model import workspace_session as _workspace_session  # noqa: E402
 
 _workspace_session._rebuild_models()

@@ -1,21 +1,9 @@
-"""User model - the operator accounts that can log in to the primer console.
+"""Operator accounts that can log in to the console.
 
-Multi-user is in place (access-control Phase 2 and on): a row is one
-person; ``role`` (``admin`` / ``user`` / ``restricted``) is their rank,
-``disabled`` locks the account out, ``must_change_password`` forces a
-reset before continued use, and ``session_epoch`` is the generation
-number every session cookie carries (a password change, an admin reset
-or "sign out everywhere" bumps it and ends all of the account's
-sessions). ``POST /v1/auth/register`` stays a FIRST-BOOT door: it is
-valid only when no user exists yet and creates the install's first
-admin; every other account is provisioned by an admin through
-``/v1/admin/users``.
-
-The ``password_hash`` field stores the full argon2 PHC-format string
-(``$argon2id$...``) including algorithm parameters and salt; the
-verifier uses the embedded parameters so we can rotate hash params
-without invalidating existing hashes. ``None`` marks an account
-provisioned without a password; it cannot authenticate.
+``role`` ranks a person, ``disabled`` locks them out, ``must_change_password`` forces a reset, and ``session_epoch`` is
+in every cookie (bumping it ends all sessions).
+``POST /v1/auth/register`` is valid only while no user exists. ``password_hash`` is the full argon2 PHC string (params
+kept for rotation); None cannot log in.
 """
 
 from __future__ import annotations

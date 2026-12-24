@@ -1,12 +1,5 @@
-"""Singleton row controlling MCP exposure. Spec §6.
-
-The MCP server endpoint exposes a curated subset of primer's internal
-tools to external clients. A single :class:`McpExposure` row in storage
-captures the operator's intent: whether the endpoint is live and which
-scoped tool ids are allowed through. The row's id is the literal
-``"singleton"`` -- there is never more than one.
-
-See ``docs/superpowers/specs/2026-06-02-mcp-server-endpoint-design.md`` §6.
+"""The single ``McpExposure`` row (id ``"singleton"``): whether the MCP endpoint is live and which scoped tool ids it
+allows.
 """
 
 from __future__ import annotations
@@ -35,9 +28,8 @@ class McpExposure(Identifiable):
 
     id: Literal["singleton"] = "singleton"
     enabled: bool = False
-    # ``allowlist`` is deliberately the model default: a row written by an
-    # older build has no mode field and must keep its legacy narrowing.
-    # Fresh rows are created explicitly as ``rbac`` by get_exposure().
+    # ``allowlist`` stays the model default: a row without the field is old and keeps its narrow set. New rows are
+    # created as ``rbac``.
     mode: Literal["allowlist", "rbac"] = "allowlist"
     allowed_tools: list[str] = Field(default_factory=list)
     updated_at: datetime

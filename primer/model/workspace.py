@@ -1,31 +1,4 @@
-"""Workspace-related Pydantic models.
-
-A workspace is one materialised sandbox: a filesystem root, a shell,
-a ``.state/`` git repo, a ``.tmp/`` cache directory, a list of
-workspace tools, and a registry of :class:`AgentSession`s currently
-running on it.
-
-Models exported:
-
-* :class:`WorkspaceTemplate` -- declarative recipe for materialising a
-  workspace. Stored as a ``Document`` in a templates ``Collection``.
-* :class:`FileMount` + :class:`FileSource` -- file seeding shape.
-* :class:`ResourceLimits` -- backend-enforced bounds (CPU / mem / network / disk).
-* :class:`WorkspaceTemplateOverrides` -- per-instantiation tweaks, including
-  :class:`WorkspaceResourceOverrides` (a per-workspace CPU / memory / disk size).
-* :class:`K8sToleration` + :class:`K8sGpu` -- typed Kubernetes placement fields of
-  :class:`KubernetesTemplateConfig`.
-* :class:`WorkspaceProviderChoice` / :class:`WorkspaceProviderChoices` -- the id, kind
-  and label of a provider, which any signed-in user may list (the provider row is admin-only).
-* :class:`RemoteWorkspaceConfig` -- a provider backed by a machine running ``primer-runner``,
-  and :class:`MachineKind` -- one backend kind as that runner reports it.
-* :class:`FileEntry` -- user-facing file listing entry returned from
-  :meth:`Workspace.list_files`.
-* ``WORKSPACE_ID_PATTERN`` -- the one rule for caller-supplied workspace ids.
-
-See ``docs/superpowers/specs/2026-05-02-workspace-design.md`` for the
-full design.
-"""
+"""Workspace models: templates, file mounts, resource limits, provider configs, status and the persisted record."""
 
 from __future__ import annotations
 
@@ -62,11 +35,8 @@ KUBERNETES_WORKSPACE_VOLUME_NAME = "ws"
 
 
 def validate_workspace_root(value: Any) -> str:
-    """Return an absolute canonical POSIX workspace root, or raise ``ValueError``.
-
-    Roots are persisted into runtime configuration and later trusted for file
-    and exec operations, so validation is lexical and never normalizes a value
-    on the caller's behalf.
+    """An absolute canonical POSIX root or ``ValueError``; lexical only, never normalises, as it is later trusted for
+    file and exec operations.
     """
     if not isinstance(value, str) or not value or "\x00" in value:
         raise ValueError(
@@ -85,53 +55,30 @@ def validate_workspace_root(value: Any) -> str:
     return value
 
 
-# A workspace id names a directory under the local workspace root
-# (``LocalWorkspaceBackend`` joins it to the root), a docker container-name
-# suffix and a k8s object-name component, and it becomes the durable row id,
-# a ``LocalStateRepo`` workspace id and a git trailer value. It is therefore
-# ONE DNS-1123 label: lowercase letters, digits and ``-``, starting and
-# ending with a letter or digit, at most 63 characters. No slash or dot
-# (no traversal, no nesting), no control character. Lowercase only because
-# on a case-insensitive filesystem (a macOS dev machine) ``Proj`` and
-# ``proj`` would be two rows over ONE directory - and the rule protects
-# NEW ids only: a new ``proj`` can still adopt a legacy ``Proj`` directory.
-# k8s label VALUES allow uppercase, ``_`` and ``.``; the lowercase
-# requirement comes from the Gateway API hostname (RFC 1123) and the k8s
-# object names, which - like docker DNS names - also need no ``_`` and an
-# alphanumeric end. The rule matches every id the platform generates
-# (the bootstrap default ``primer``; the generated ``ws-<hex>``) and the
-# generated ids always pass it; existing rows are NOT re-validated - the
-# rule bites on create only. Every workspace-create entry (the REST body,
-# the ``create_workspace`` tool args, ``WorkspaceRegistry.materialise``)
-# enforces it, and the local backend re-asserts the containment it implies
-# as defence in depth.
+# A workspace id names a directory, a docker name suffix, a k8s object name, the row id and a git trailer value, so it
+# is one DNS-1123 label.
+# Lowercase only: on a case-insensitive filesystem ``Proj`` and ``proj`` would share a directory. Create-only; existing
+# rows are not re-validated.
 WORKSPACE_ID_PATTERN = r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
 
 
-# The image a Docker template runs when it names none (platform revamp 2026-10, design 14.2): the runtime image this release
-# publishes. The release tool moves the tag in every release (``version_variables`` in pyproject.toml).
+# The release tool moves this tag (``version_variables`` in pyproject.toml).
 DOCKER_RUNTIME_IMAGE = "ghcr.io/primerhq/primer-runtime:1.0.1"
 # The default of earlier releases, a name for an image built by hand: it runs only where the host or the cluster's node already
 # has it, and is never pulled.
 OLD_DOCKER_RUNTIME_IMAGE = "primer/workspace-runtime:1.1"
 
-# The extended resource a Kubernetes template's ``gpu`` requests when it names none (NVIDIA's device plugin). It is the only GPU
-# resource name a role=user caller may write: any other name asks the cluster for some other device-plugin resource (a KVM or
-# FUSE device, say), which only an admin may do (lead ruling 15 of plan 08; ``primer.workspace.template_privilege``).
+# The only GPU resource name a ``user`` may write: another asks the cluster for some other device-plugin resource (admin
+# only).
 DEFAULT_GPU_RESOURCE_NAME = "nvidia.com/gpu"
 
-# The most one workspace may ask for (lead ruling 17 of plan 08, from the review of #782). 1e308 cores, 10**30 bytes and 10**30
-# GPUs were accepted by the models and came back as a generic 500 after the create had been rolled back, when the cluster refused
-# the manifest; they are a 422 with the field in ``loc`` now. The numbers are sane maxima, not what any cluster has: a node
-# cannot schedule 64 TiB, but a deployment with a bigger machine than these would say so by raising them here.
+# Sane maxima, so an absurd size is a 422 naming the field, not a late cluster refusal.
 MAX_WORKSPACE_CPU_CORES = 1024
 MAX_WORKSPACE_MEMORY_BYTES = 64 * 2**40    # 64 TiB
 MAX_WORKSPACE_DISK_BYTES = 64 * 2**40      # 64 TiB
 MAX_GPU_COUNT = 64
 
-# Kubernetes name rules for the template fields that become pod labels, selectors, tolerations, an extended resource name and
-# a service account. The patterns are the structure only; a label key and a resource name carry a prefix that is ALSO capped
-# at 253 characters, which a regular expression cannot say, so the validators below check it too.
+# Structure only; validators also cap the label-key and resource-name prefix at 253 characters.
 _K8S_NAME = r"[A-Za-z0-9](?:[-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?"
 _K8S_SUBDOMAIN = r"[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?)*"
 K8S_LABEL_KEY_PATTERN = rf"^(?:{_K8S_SUBDOMAIN}/)?{_K8S_NAME}$"    # the prefix is also capped at 253 characters
@@ -154,19 +101,14 @@ def _is_k8s_resource_name(name: str) -> bool:
 
 
 def _is_k8s_reserved_resource_name(name: str) -> bool:
-    """Whether the API server refuses ``name`` as an extended (device-plugin) resource of a container.
-
-    The same two tests as Kubernetes' own ``IsExtendedResourceName``: a name with ``kubernetes.io/`` in it is in the native
-    namespace, and a ``requests.`` prefix is the quota convention. Either is rejected when the pod is created, which used to
-    come back as a generic 500 after the create had been rolled back.
+    """Whether the API server refuses ``name`` as an extended resource (``kubernetes.io/`` or a ``requests.``
+    prefix).
     """
     return "kubernetes.io/" in name or name.startswith("requests.")
 
 
-# A Kubernetes quantity (``resource.Quantity``): a signed decimal number and at most one suffix, with no space: a binary SI unit (``Ki`` to
-# ``Ei``), a decimal SI unit (``m``, ``k``, ``M``, ``G``, ``T``, ``P``, ``E``) or a decimal exponent (``e3``, ``E-2``). ASCII digits only
-# (``\d`` would take other scripts' digits, which the API server refuses), and an exponent of at most four digits, so a value such as
-# ``1e999999`` is refused as written instead of being raised to its power.
+# A Kubernetes quantity. ASCII digits only, and an exponent of at most four digits so ``1e999999`` is refused, not
+# computed.
 _K8S_QUANTITY_RE = re.compile(
     r"(?P<number>[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+))(?P<suffix>Ki|Mi|Gi|Ti|Pi|Ei|[eE][+-]?[0-9]{1,4}|[mkMGTPE])?"
 )
@@ -179,11 +121,8 @@ _K8S_QUANTITY_SCALE: dict[str, Decimal] = {
 
 
 def parse_k8s_quantity(value: str) -> Decimal | None:
-    """The amount a Kubernetes quantity names (``10Gi`` is ``10 * 2**30``), or ``None`` when ``value`` is not one (``10 Gi``, ``lots``).
-
-    A known unit is looked up first, so ``Ei`` (exbibytes) is a unit and only ``e3`` / ``E-2`` is an exponent (the review of #869,
-    F2: ``Ei`` used to be read as an exponent and raised). The arithmetic is exact: it runs with enough precision for every digit of
-    the number, so a value a hair above a cap is not rounded down onto it.
+    """The amount a Kubernetes quantity names, or ``None``; units first, so ``Ei`` is not read as an exponent; exact
+    arithmetic.
     """
     match = _K8S_QUANTITY_RE.fullmatch(value)
     if match is None:
@@ -200,12 +139,7 @@ def parse_k8s_quantity(value: str) -> Decimal | None:
 
 
 def disk_quantity_problem(value: str) -> str | None:
-    """What is wrong with ``value`` as a workspace's disk (a Kubernetes PVC request), or ``None`` when nothing is.
-
-    A disk is a Kubernetes quantity of more than zero bytes and at most :data:`MAX_WORKSPACE_DISK_BYTES` (lead ruling 17). The answer is a
-    phrase that follows "is" (``pvc_size '10 Gi' is not a Kubernetes quantity ...``), so the model and the create-time check
-    (``primer.workspace.size_overrides``) say the same thing.
-    """
+    """What is wrong with ``value`` as a PVC disk request, as a phrase that follows "is", or ``None``."""
     try:
         amount = parse_k8s_quantity(value)
     except (ArithmeticError, ValueError):     # never a 500: whatever the parser cannot read is not a quantity
@@ -220,12 +154,8 @@ def disk_quantity_problem(value: str) -> str | None:
 
 
 def _positive_unless_stored(value: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> Any:
-    """Run a size field's own validation, ``gt=0`` included, and let a STORED row's value that fails only ``gt=0`` through.
-
-    A template size of zero or less was accepted until the G5 audit (the backend then made of it what it did: Docker's unlimited, a pod spec
-    the API server refuses). A request may no longer write one (a 422 naming the field), but a row stored before still loads
-    (:func:`~primer.model.common.reading_a_stored_row`), and the workspace create refuses the size it holds
-    (``primer.workspace.size_overrides.refuse_oversized_template_sizes``). A value that fails for any other reason fails as before.
+    """Run the field's validation, but let a stored row's value that fails only ``gt=0`` through; workspace create then
+    refuses the size.
     """
     try:
         return handler(value)
@@ -235,9 +165,6 @@ def _positive_unless_stored(value: Any, handler: ValidatorFunctionWrapHandler, i
         raise
 
 
-# ===========================================================================
-# File mounts (discriminated union over source kinds)
-# ===========================================================================
 
 
 class _InlineSource(BaseModel):
@@ -337,9 +264,6 @@ class FileMount(BaseModel):
     )
 
 
-# ===========================================================================
-# Resource limits
-# ===========================================================================
 
 
 class ResourceLimits(BaseModel):
@@ -390,9 +314,6 @@ class ResourceLimits(BaseModel):
         return _positive_unless_stored(value, handler, info)
 
 
-# ===========================================================================
-# Volume mounts (used by container/k8s template configs)
-# ===========================================================================
 
 
 class VolumeMount(BaseModel):
@@ -407,9 +328,6 @@ class VolumeMount(BaseModel):
     read_only: bool = False
 
 
-# ===========================================================================
-# State-repo shared types (used by ABC + every concrete StateRepo impl)
-# ===========================================================================
 
 
 Op = Literal[
@@ -508,9 +426,6 @@ class CommitInfo(BaseModel):
     )
 
 
-# ===========================================================================
-# Per-backend template configs (discriminated by ``kind``)
-# ===========================================================================
 
 
 class LocalTemplateConfig(BaseModel):
@@ -934,9 +849,7 @@ class KubernetesTemplateConfig(BaseModel):
     @field_validator("pvc_size")
     @classmethod
     def _pvc_size_is_a_disk_quantity(cls, value: str, info: ValidationInfo) -> str:
-        # Free text until the G5 audit: '10 Gi', 'lots', '-5Gi' and '1000Pi' were stored and reached the cluster, which refused them
-        # late (a generic 500 after the rollback) or never bound the claim. A row stored before still loads (read path tolerant); the
-        # workspace create refuses its disk (primer.workspace.size_overrides.refuse_oversized_template_sizes).
+        # A stored row still loads; workspace create refuses its disk (refuse_oversized_template_sizes).
         if reading_a_stored_row(info):
             return value
         problem = disk_quantity_problem(value)
@@ -969,9 +882,6 @@ WorkspaceTemplateBackendConfig = Annotated[
 ]
 
 
-# ===========================================================================
-# Workspace template
-# ===========================================================================
 
 
 class WorkspaceTemplate(Owned, Describeable):
@@ -1062,12 +972,7 @@ class WorkspaceTemplate(Owned, Describeable):
     @field_validator("state_path", "tmp_path")
     @classmethod
     def _validate_workspace_relative_path(cls, value: str) -> str:
-        # state_path and tmp_path MUST land INSIDE the workspace root.
-        # Reject absolute paths (pathlib's `root / "/etc/foo"` returns
-        # `/etc/foo`, escaping the root) and any `..` segments (would
-        # walk up out of the workspace root). Templates may be authored
-        # on one OS and materialised on another, so we reject both
-        # POSIX and Windows absolute shapes regardless of platform.
+        # state_path and tmp_path must stay inside the root: reject absolute (POSIX or Windows shaped) and ``..`` paths.
         from pathlib import PurePosixPath, PureWindowsPath
         if (
             PurePosixPath(value).is_absolute()
@@ -1090,8 +995,7 @@ class WorkspaceTemplate(Owned, Describeable):
     @model_validator(mode="before")
     @classmethod
     def _default_backend_for_legacy(cls, data: Any) -> Any:
-        """Templates serialised before this change lack ``backend``; default
-        to the local recipe so old configs keep parsing."""
+        """Old templates without ``backend`` get the local recipe."""
         if isinstance(data, dict) and "backend" not in data:
             data = {**data, "backend": {"kind": "local"}}
         return data
@@ -1099,12 +1003,7 @@ class WorkspaceTemplate(Owned, Describeable):
     @model_validator(mode="before")
     @classmethod
     def _drop_legacy_packages(cls, data: Any) -> Any:
-        """Silently drop the legacy ``packages`` field with a WARNING log.
-
-        Pre-redesign rows in storage may carry ``packages: [...]``; this
-        validator strips it before Pydantic field validation so the row
-        loads cleanly and operators see one warning per legacy row.
-        """
+        """Drop the legacy ``packages`` field with a warning, so old rows load."""
         if isinstance(data, dict) and "packages" in data:
             removed = data.pop("packages")
             _log.warning(
@@ -1186,9 +1085,6 @@ class WorkspaceTemplateOverrides(BaseModel):
     )
 
 
-# ===========================================================================
-# File entry (user-facing listing)
-# ===========================================================================
 
 
 class FileEntry(BaseModel):
@@ -1223,9 +1119,6 @@ class FileEntry(BaseModel):
     )
 
 
-# ===========================================================================
-# Workspace status (universal across backends)
-# ===========================================================================
 
 
 class WorkspaceDiagnosticResult(BaseModel):
@@ -1273,9 +1166,6 @@ class WorkspaceStatus(BaseModel):
     )
 
 
-# ===========================================================================
-# Workspace provider configuration
-# ===========================================================================
 
 
 class WorkspaceProviderType(str, Enum):
@@ -1798,9 +1688,6 @@ class WorkspaceProviderChoices(BaseModel):
     items: list[WorkspaceProviderChoice] = Field(..., description="Every provider, sorted by id.")
 
 
-# ===========================================================================
-# Persisted Workspace record
-# ===========================================================================
 
 
 class WorkspaceRuntimeMeta(BaseModel):
@@ -2027,10 +1914,9 @@ class Workspace(Owned, Identifiable):
 
 
 def env_uses_secret(row: Workspace) -> bool:
-    """Whether the workspace's own env names a secret (spec 2.4): a ``${secret:NAME}`` placeholder in the template snapshot's env or the row's override env.
-
-    The response-only flag the REST rows and the tool rows both serve (one derivation for both doors), because a literal env value is served
-    masked and a mixed literal-plus-placeholder value is indistinguishable from a literal; only a whole-value reference is shown as itself."""
+    """Whether the template or override env names a secret: REST and tools serve the flag, as a masked literal cannot be
+    told from a mixed value.
+    """
     envs: list[dict[str, SecretStr]] = []
     if row.template_snapshot is not None:
         envs.append(row.template_snapshot.env)
@@ -2039,9 +1925,6 @@ def env_uses_secret(row: Workspace) -> bool:
     return any(PLACEHOLDER_RE.search(value.get_secret_value()) for env in envs for value in env.values())
 
 
-# ===========================================================================
-# Re-exports
-# ===========================================================================
 
 
 __all__ = [

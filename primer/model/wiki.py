@@ -1,8 +1,5 @@
-"""The version stamp of the platform wiki.
-
-One row, id ``system-wiki``, records which wiki build wrote the ``system`` collection last, so
-a rolling deploy cannot flip pages back: every pod of every build regenerates the wiki at boot,
-and the stamp decides which of them may write (``primer.knowledge.wiki.stamp``).
+"""The platform wiki's version stamp (row ``system-wiki``): the last build to write the ``system`` collection, so a
+rolling deploy cannot flip pages back.
 """
 
 from __future__ import annotations

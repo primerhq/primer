@@ -1,9 +1,5 @@
-"""ToolApprovalPolicy entity + discriminated ApprovalConfig union.
-
-Stored entity keyed by ``(toolset_id, tool_name)``. The
-``ApprovalResolver`` (primer.agent.approval) looks up the policy at
-dispatch time; if one exists and ``enabled=True``, the configured
-evaluator decides whether the call requires operator approval.
+"""Stored ``ToolApprovalPolicy``, keyed by ``(toolset_id, tool_name)``: if enabled, its evaluator decides whether a call
+needs approval.
 """
 
 from __future__ import annotations
@@ -110,10 +106,8 @@ class ApproverSpec(BaseModel):
     @field_validator("users")
     @classmethod
     def _usernames_as_stored(cls, users: list[str]) -> list[str]:
-        """Usernames are stored ``strip().lower()`` (admin_users, auth), so a spec naming ``Alice`` must match the account ``alice`` (GI-21).
-
-        Applied on read as well as on save, so a spec stored before this still matches. Role names are checked at the save doors, not here:
-        a stored spec with a role this model does not know must still load.
+        """Lower-case and strip usernames as they are stored, on read too; role names are checked at the save doors so
+        old specs still load.
         """
         return [name.strip().lower() for name in users]
 

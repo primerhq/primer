@@ -1,16 +1,4 @@
-"""Collection and Document data models.
-
-A *collection* is a set of documents searchable by similarity, semantic,
-or hybrid search. The collection declares which embedding provider and
-model are used to vectorise its documents; documents reference their
-collection by id and carry free-form metadata.
-
-These types are configuration shapes only -- no storage backend, no
-search semantics, and no vectorisation pipeline ship in this module.
-Those concerns are handled by separate adapters (added in later
-sub-projects) that read these models and turn them into operations
-against a vector index.
-"""
+"""The ``Collection`` and ``Document`` models: configuration only, no storage, search or vectorisation."""
 
 from __future__ import annotations
 
@@ -32,9 +20,8 @@ def _utcnow() -> datetime:
 
 _SLUG_RE = _re.compile(r"[a-z0-9._-]+")
 
-#: A git source may point at a local path or a ``file://`` url only when the operator opts in
-#: (fix round 4): the default is remote forms alone, so a create cannot read any repository
-#: the server process can reach. The sync engine reads the same flag for its protocol set.
+#: Local paths and ``file://`` git sources need this opt-in, or a create could read any repository the server can. The
+#: sync engine reads it too.
 _GIT_LOCAL_URLS_ENV = "PRIMER_GIT_ALLOW_LOCAL_URLS"
 
 
@@ -44,9 +31,9 @@ def git_local_urls_allowed() -> bool:
 
 
 def _refuse_dash_starting(parts: tuple[str, ...]) -> None:
-    """A user, host or path beginning with a dash would reach ssh or git in option position
-    (a host such as ``-oProxyCommand=x`` is the CVE-2017-1000117 pattern). Refused in every
-    form: the validator must not rely on the installed git refusing it."""
+    """Refuse a leading dash: ssh or git would read it as an option (CVE-2017-1000117), and the installed git may not
+    refuse it.
+    """
     for part in parts:
         if part.startswith("-"):
             raise ValueError(
@@ -55,9 +42,8 @@ def _refuse_dash_starting(parts: tuple[str, ...]) -> None:
             )
 
 
-#: A ``<transport>::`` remote-helper form (``ext::sh -c ...``): git would hand the address
-#: to a helper and ``ext`` runs it through a shell. Matched on the transport prefix, so an
-#: IPv6 authority (``https://[::1]/x``) is not caught.
+#: ``<transport>::`` remote helpers (``ext::sh -c ...`` runs a shell), matched on the prefix so an IPv6 host is not
+#: caught.
 _TRANSPORT_FORM_RE = _re.compile(r"^[a-z0-9][a-z0-9+.-]*::")
 _SCHEME_RE = _re.compile(r"^([a-z][a-z0-9+.-]*)://")
 #: scp-like ``user@host:path`` (or ``host:path``): the remote is named before the first colon
@@ -230,21 +216,10 @@ class CollectionSource(BaseModel):
     @field_validator("url")
     @classmethod
     def _check_url(cls, v: str, info: ValidationInfo) -> str:
-        """Only remote forms, without a credential (fix round 4).
+        """A remote URL without a password: it reaches git as an argument and is stored, so option-like parts,
+        ``<transport>::`` helpers, control characters and (unless opted in) local paths are refused.
 
-        The url reaches a git subprocess as one argv item and is stored on the row. A value
-        in option position is command execution on the server; a ``<transport>::`` form
-        hands the address to a remote helper (``ext`` runs a shell); a password in the
-        userinfo lands in the row and in ``ps``; a user, host or path beginning with a dash
-        reaches ssh or git in option position (the CVE-2017-1000117 pattern). A local path
-        or ``file://`` url reads any repository the server can reach, so it is refused
-        unless the operator opts in. Control characters are refused like the branch's, and
-        the helper prefix and the scheme are matched case-insensitively, as git reads them.
-
-        A read-back of a stored row keeps the value the write that stored it accepted
-        (reading_a_stored_row, fix round 5): the refusal stays on the write path (REST
-        bodies and tool arguments are validated with no context) and on the use of the
-        value (the syncer re-validates the stored source right before every git call).
+        A stored row reads back as written; the write path and the syncer, before every git call, still refuse it.
         """
         if reading_a_stored_row(info):
             return v
@@ -255,9 +230,8 @@ class CollectionSource(BaseModel):
             raise ValueError("url must not contain control characters")
         if v.startswith("-"):
             raise ValueError("url must not start with -: git would read it as an option")
-        # git reads the transport-helper prefix and the scheme case-insensitively, so the
-        # validator matches them on the casefolded url (M-2): EXT::sh is a helper form and
-        # HTTPS:// is just https. casefold keeps the ASCII match span, so v[m.end():] is safe.
+        # git reads the helper prefix and scheme case-insensitively; casefold keeps ASCII spans, so ``v[m.end():]`` is
+        # safe.
         lc = v.casefold()
         if _TRANSPORT_FORM_RE.match(lc):
             raise ValueError(
@@ -305,12 +279,8 @@ class CollectionSource(BaseModel):
     @field_validator("branch")
     @classmethod
     def _check_branch(cls, v: str | None, info: ValidationInfo) -> str | None:
-        """Git ref-name rules for the values that reach ``--branch``, fetch and push (fix round 4).
-
-        A branch in option position (a leading ``-``) or a ref-name metacharacter would be
-        parsed by git, not followed. As with the url, a read-back of a stored row keeps the
-        stored value (reading_a_stored_row, fix round 5); the write path and the syncer's
-        re-validation before every git call still refuse it.
+        """Git ref-name rules for ``--branch``, fetch and push (a leading ``-`` or a metacharacter is parsed, not
+        followed). A stored row reads back as written.
         """
         if reading_a_stored_row(info):
             return v
@@ -368,9 +338,9 @@ class CollectionSource(BaseModel):
     @field_validator("writable")
     @classmethod
     def _check_writable(cls, v: bool, info: ValidationInfo) -> bool:
-        """A wiki-layout source is read-only (task 3.2 step B): a sync rebuilds the collection
-        from the repository, and there is no push to send the changes back. As with the url and
-        the branch, a read-back of a stored row keeps the stored value (reading_a_stored_row)."""
+        """A wiki-layout source is read-only (a sync rebuilds it and nothing pushes back); a stored row reads back as
+        written.
+        """
         if reading_a_stored_row(info):
             return v
         if v and info.data.get("layout") == "wiki":

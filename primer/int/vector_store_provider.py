@@ -1,23 +1,5 @@
-"""Abstract base class for VectorStore providers.
-
-A *VectorStore provider* owns the shared vector-database state
-(connection pool, extension setup, per-collection table cache) and
-exposes the single :class:`primer.int.VectorStore` handle that talks
-to it.
-
-In contrast to :class:`primer.int.StorageProvider` (which yields one
-:class:`Storage` per model class), a VectorStore provider yields one
-:class:`VectorStore` -- collections live as separate tables in the
-same database, and the single VectorStore dispatches to the right
-table by ``collection_id`` internally.
-
-The provider also exposes :meth:`maintain_indexes`, which scans every
-managed vector table and applies the appropriate vacuum / analyze /
-reindex action to keep HNSW (and similar approximate-NN) indexes
-performant. HNSW indexes degrade as the underlying table accumulates
-inserts, updates, and deletes; the analyzer surfaces tables that have
-crossed maintenance thresholds and the same call applies the
-recommended action concurrently (non-blocking).
+"""Vector-store providers: own the shared vector-DB state and hand out ONE :class:`VectorStore`, which dispatches to a
+table per ``collection_id``.
 """
 
 from __future__ import annotations
@@ -102,61 +84,26 @@ class MaintenanceReport(BaseModel):
 
 
 class VectorStoreProvider(ABC):
-    """Backend-agnostic factory + lifecycle owner for a :class:`VectorStore`.
-
-    Subclasses bind to one backend (pgvector, pgvectorscale, Qdrant,
-    Pinecone, etc.) and one provider-specific config. ``initialize``
-    opens the pool, installs required extensions (``vector`` and
-    optionally ``vectorscale`` for the Postgres-family providers), and
-    runs any one-time schema setup. ``aclose`` tears down the pool.
+    """Backend-agnostic lifecycle owner of a :class:`VectorStore`; ``initialize`` opens the pool and installs
+    extensions, ``aclose`` closes it.
     """
 
     @abstractmethod
     async def initialize(self) -> None:
-        """Open the connection pool, install required extensions, prepare schema.
-
-        Idempotent: calling on an already-initialised provider is a
-        no-op. MUST be awaited before the first :meth:`get_vector_store`
-        handle is used.
-        """
+        """Open the pool, install extensions and prepare the schema; idempotent, awaited before the store is used."""
 
     @abstractmethod
     async def aclose(self) -> None:
-        """Close the connection pool and release backend resources.
-
-        Idempotent: calling on a never-initialised or already-closed
-        provider is a no-op.
-        """
+        """Release backend resources; idempotent."""
 
     @abstractmethod
     def get_vector_store(self) -> VectorStore:
-        """Return the :class:`VectorStore` handle backed by this provider.
-
-        Cached: every call returns the same instance.
-        """
+        """The provider's single cached :class:`VectorStore`."""
 
     @abstractmethod
     async def maintain_indexes(self) -> list[MaintenanceReport]:
-        """Scan every managed vector table and apply maintenance where needed.
+        """Vacuum, analyze or reindex the managed vector tables as their dead tuples, changes and index growth call for;
+        one report per table.
 
-        Heuristic per table:
-
-        * If ``n_dead_tup / (n_live_tup + n_dead_tup) > 0.20`` and the
-          table has any rows -> ``VACUUM ANALYZE``.
-        * Otherwise, if ``n_mod_since_analyze > 0.10 * max(n_live_tup, 1)``
-          -> ``ANALYZE``.
-        * Otherwise, if the HNSW index size has grown out of proportion
-          to the underlying table (heuristic: index/table size ratio
-          drift past a threshold) -> ``REINDEX INDEX CONCURRENTLY``.
-        * Otherwise -> no action.
-
-        Returns one :class:`MaintenanceReport` per inspected table,
-        regardless of whether action was taken (``action="none"`` for
-        healthy tables). Failures on individual tables are logged and
-        captured in the corresponding report's ``detail`` field; one
-        bad table does not abort the run.
-
-        This method is intended to be invoked manually for ad-hoc
-        maintenance, AND to be scheduled periodically by an external
-        worker driven by the provider config's ``reindex_cron`` field.
+        A failing table is reported and does not abort the run. Run by hand or on ``reindex_cron``.
         """

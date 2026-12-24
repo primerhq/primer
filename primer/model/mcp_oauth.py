@@ -1,24 +1,10 @@
-"""The stored shapes of an MCP toolset's OAuth sign-ins (plan 07, Task 5; design 12.5 and 12.6; access-control plan P5 Task 2).
+"""Stored rows of an MCP toolset's OAuth sign-ins: the token set, the registered client and the pending browser sign-in.
 
-A browser (``authorization_code``) sign-in belongs to ONE person: its tokens are keyed by (toolset, user), and a call sends only the token of the person
-it acts for. A client-credentials sign-in is one shared row per toolset, and so is the sign-in of the system person of an auth-disabled install. Three
-kinds of row hold them:
-
-* :class:`McpOAuthTokenSet`: the tokens, their status and the cross-process refresh lease. A shared row's id is the toolset id; a person's row is stored
-  under :func:`primer.toolset.oauth.store.token_key` of (toolset, user), and its ``toolset_id`` / ``user_id`` are checked on every read;
-* :class:`McpOAuthClient`: the client a dynamic registration made at the authorization server (id = the toolset id). It is primer's registration, not a
-  person's, so it stays per toolset;
-* :class:`McpOAuthPendingSignIn`: one started browser sign-in, waiting for the provider's redirect (stored under a hash of its ``state`` value). It names
-  the person whose row the callback writes.
-
-Every secret in them is CIPHERTEXT: the ``*_enc`` fields hold what :class:`primer.common.secret_box.SecretBox` sealed, held in a ``SecretStr`` so that a
-serialisation, a log line or a ``repr`` shows a mask. Plaintext exists only in memory, between the store's ``unseal`` and the request it goes into.
-
-None of the three is a CDC kind (no event is written for a token change) and no route serves them. The status the API shows is built from them by the
-service, and carries no token, no client secret and no verifier.
-
-:class:`McpSignInRequiredError` is what a call raises when the toolset has no usable sign-in. It lives here, not in ``primer.model.except_``, whose file is
-stored with CRLF line endings.
+A browser sign-in belongs to one person (keyed by toolset and user; a call sends only the token of the person it acts
+for); client credentials, and the system person of an auth-disabled install, share one row per toolset.
+Every ``*_enc`` field is ``SecretBox`` ciphertext, plaintext only in memory. No row is a CDC kind or served by a route,
+and the status the API shows carries no secret.
+``McpSignInRequiredError`` lives here because ``except_`` is a CRLF file.
 """
 
 from __future__ import annotations
@@ -160,13 +146,10 @@ class McpOAuthPendingSignIn(Identifiable):
 
 
 class McpSignInRequiredError(PrimerError):
-    """The MCP toolset has no usable sign-in for this call: it was never connected (for a browser sign-in: by the person the call acts for, or the call
-    acts for nobody), its settings changed, the provider refused its refresh token, or the key that sealed its tokens changed.
+    """No usable sign-in for this call (never connected, settings changed, refresh refused, sealing key changed).
 
-    The message is the text a tool answers with, exactly: for a browser sign-in (``per_user``) ``the MCP server <id> needs the person this run acts for
-    to sign in (Toolsets > <id> > Connect in the console)``, for client credentials ``the MCP server <id> needs an operator to reconnect it``. ``reason``
-    is the longer account (what the toolset's status shows); it is not part of the message. The error carries no ``code`` and no ``status_code``, so
-    ``str()`` is the message; the API maps the class itself to its own problem type.
+    The message is what a tool answers, exactly; ``reason`` is the status text. No ``code`` or ``status_code``, so
+    ``str()`` is the message.
     """
 
     def __init__(self, toolset_id: str, *, reason: str | None = None, per_user: bool = False) -> None:

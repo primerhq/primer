@@ -1,14 +1,5 @@
-"""TurnLogEvent discriminated union + TurnLogRecord storage entity.
-
-See ``docs/superpowers/specs/2026-06-05-per-session-turn-log-design.md``
-for the full design. Six core kinds (started, completed, failed,
-yielded, resumed, cancelled) carry the same shape across agent
-sessions and graph nodes; two graph-only kinds (superstep_started,
-superstep_ended) land in the graph-level file. ``phase`` (01a04d91-a7a0)
-is a seventh core kind: one entry per agent_phase transition within a
-turn (thinking/responding/executing/waiting), audited alongside the
-WorkspaceSession row write and tap frame dispatch.run_one_session_turn
-makes at the same moment.
+"""TurnLogEvent union and the TurnLogRecord row: core turn events for sessions and graph nodes, plus two superstep kinds
+for graphs.
 """
 
 from __future__ import annotations
@@ -63,22 +54,14 @@ class TurnLogCompleted(_TurnLogBase):
     input_tokens: int | None = None
     output_tokens: int | None = None
     finish_reason: str | None = None
-    # The turn-continuation steps the turn spent (Agent.turn_continuation_steps):
-    # how many times the model's final message was asked to justify the completion
-    # condition before the turn may end. None when the gate never fired (off by
-    # default). The JSONL serializer below omits the key entirely when it is None,
-    # so the durable record stays byte-identical for turns the gate does not touch
-    # (see the model_serializer on this class).
+    # How many times the turn was asked to justify completion; the serializer below omits the key when None, so an
+    # untouched record is unchanged.
     continuations: int | None = None
 
     @model_serializer(mode="wrap", when_used="json")
     def _serialize_json(self, handler):
-        # The writer emits every field as-is (the pre-existing optional fields
-        # ship as null, and that shape must not change), but a NEW key on every
-        # completed record - even with the gate off - would breach the
-        # off-by-default byte-identity contract, so the key itself is dropped
-        # from the JSON line when the gate never fired. Python-mode dumps keep
-        # the field (None is the absent sentinel there, as elsewhere).
+        # Older optional fields ship as null and must keep that shape; only this new key is dropped, so records are
+        # unchanged while the gate is off.
         data = handler(self)
         if isinstance(data, dict) and data.get("continuations") is None:
             data = {k: v for k, v in data.items() if k != "continuations"}
@@ -93,10 +76,7 @@ class TurnLogFailed(_TurnLogBase):
 
 class TurnLogYielded(_TurnLogBase):
     kind: Literal[TurnLogKind.YIELDED] = TurnLogKind.YIELDED
-    # "tool_wait" (01a0518b): a batch park across N independently-
-    # claimable ToolCallTask rows, not a single Yielded sentinel - see
-    # primer.model.yield_.ToolWaitPark's own docstring for why it is
-    # structurally distinct from the other three kinds.
+    # "tool_wait": a batch park across independently claimable ToolCallTask rows, not one Yielded sentinel.
     yield_kind: Literal["ask_user", "subscribe_to_trigger", "approval", "tool_wait"]
     event_key: str
 
