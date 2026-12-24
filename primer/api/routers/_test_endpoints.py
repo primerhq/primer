@@ -91,6 +91,16 @@ class ParkSessionBody(BaseModel):
         default=None,
         description="Optional deadline; leave unset for parks with no timeout.",
     )
+    parked_event_keys: list[str] | None = Field(
+        default=None,
+        description=(
+            "The full key set of a MULTI-event park (a graph superstep that "
+            "suspended on several gates at once). A real park stamps it, and "
+            "it is what routes the resume into the accumulating branch that "
+            "keeps a second gate's answer instead of clobbering the first's. "
+            "Leave unset for a single-event park."
+        ),
+    )
 
 
 @router.post("/_test/park_session/{session_id}")
@@ -110,13 +120,16 @@ async def test_park_session(
     session = await storage.get(session_id)
     if session is None:
         raise NotFoundError(f"Session {session_id!r} does not exist")
-    updated = session.model_copy(update={
+    updates: dict[str, object] = {
         "parked_status": "parked",
         "parked_state": body.parked_state,
         "parked_event_key": body.parked_event_key,
         "parked_until": body.parked_until,
         "parked_at": datetime.now(timezone.utc),
-    })
+    }
+    if body.parked_event_keys is not None:
+        updates["parked_event_keys"] = body.parked_event_keys
+    updated = session.model_copy(update=updates)
     saved = await storage.update(updated)
     return {"ok": True, "parked_status": saved.parked_status}
 

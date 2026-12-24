@@ -225,6 +225,45 @@ async def test_park_session_stamps_the_real_model_fields(
 
 
 @pytest.mark.asyncio
+async def test_park_session_stamps_the_multi_event_key_set(
+    fake_storage_provider: _FakeStorageProvider,
+    fake_provider_registry: ProviderRegistry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A graph superstep that suspended on several gates at once parks with
+    the full key set, and it is what routes the resume into the accumulating
+    branch that keeps a second gate's answer. The endpoint must stamp it."""
+    app = _make_app_with_env(
+        storage_provider=fake_storage_provider,
+        provider_registry=fake_provider_registry,
+        enable_test_endpoints=True,
+        monkeypatch=monkeypatch,
+    )
+    await _seed_session(fake_storage_provider)
+    body = _park_body()
+    body["parked_event_keys"] = [
+        "tool_approval:sess-park-test:tc-1",
+        "tool_approval:sess-park-test:tc-2",
+    ]
+
+    async with httpx.AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        resp = await client.post(
+            "/v1/_test/park_session/sess-park-test", json=body,
+        )
+
+    assert resp.status_code == 200, resp.text
+    saved = await fake_storage_provider.get_storage(WorkspaceSession).get(
+        "sess-park-test",
+    )
+    assert saved.parked_event_keys == [
+        "tool_approval:sess-park-test:tc-1",
+        "tool_approval:sess-park-test:tc-2",
+    ]
+
+
+@pytest.mark.asyncio
 async def test_park_session_404s_for_an_unknown_session(
     fake_storage_provider: _FakeStorageProvider,
     fake_provider_registry: ProviderRegistry,
