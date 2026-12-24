@@ -166,12 +166,17 @@ async def _pty(env: _Live, cmd: list[str]) -> bytes:
     return out
 
 
+#: What the server answers. The tests look for it in all a command wrote, traceback paths included, and the folders of a
+#: test have random names: no such name holds a hyphenated word like this one.
+_SERVER_SAYS = "the-server-was-reached"
+
+
 def _loopback_server() -> tuple[http.server.HTTPServer, int, threading.Thread]:
     class _Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             self.send_response(200)
             self.end_headers()
-            self.wfile.write(b"ok")
+            self.wfile.write(_SERVER_SAYS.encode())
 
         def log_message(self, *args) -> None:
             pass
@@ -229,7 +234,7 @@ async def test_a_confined_command_reaches_a_loopback_server(live) -> None:
         (env.root / "client.py").write_text(_CLIENT)
         result = await _exec(env, f'"{sys.executable}" client.py http://127.0.0.1:{port}/')
         assert result.metadata["exit_code"] == 0, result.output
-        assert "ok" in result.output
+        assert _SERVER_SAYS in result.output
     finally:
         server.shutdown()
         thread.join(timeout=5)
@@ -295,7 +300,7 @@ async def test_macos_cannot_connect_to_the_server_port(live, monkeypatch) -> Non
         monkeypatch.setattr(confine_mod, "_POLICY", denied)
         result = await _exec(env, f'"{sys.executable}" client.py http://127.0.0.1:{port}/')
         assert result.metadata["exit_code"] != 0, result.output
-        assert "ok" not in result.output
+        assert _SERVER_SAYS not in result.output
     finally:
         server.shutdown()
         thread.join(timeout=5)
@@ -461,7 +466,7 @@ async def test_linux_timeout_kills_the_sandboxed_tree(live) -> None:
         pytest.skip("the tree-kill pin rides the bwrap line")
     env, policy = live
     if policy.level is not ExecIsolation.BWRAP:
-        pytest.skip("needs a working bwrap")
+        pytest.skip("cannot sandbox: needs a working bwrap")
     marker = "sbx-live-kill-marker"
     with pytest.raises(BadRequestError, match="timed out"):
         await _exec(
