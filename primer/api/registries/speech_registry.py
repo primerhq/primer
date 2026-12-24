@@ -1,16 +1,7 @@
-"""Per-row speech adapter registries.
+"""Per-row speech adapter registry, instantiated as ``app.state.stt_registry`` and ``tts_registry``.
 
-ONE generic class, instantiated twice: ``app.state.stt_registry`` and
-``app.state.tts_registry``. Speech adapters are stateless HTTP clients,
-so they are per-class SIBLINGS of
-:class:`primer.api.registries.web_search_registry.WebSearchRegistry`
-rather than members of :class:`ProviderRegistry`'s model-family
-invalidation web -- nothing about a speech row participates in profile
-or embedder invalidation.
-
-The get / invalidate / aclose triad, including the race-resilience
-pattern (concurrent gets for one id may construct twice but only one wins
-the cache; the loser is aclose()'d), is the web-search registry's.
+Same get / invalidate / aclose pattern as the web-search registry; speech rows take no part in profile or embedder
+invalidation.
 """
 
 from __future__ import annotations
@@ -60,11 +51,7 @@ class SpeechRegistry(BusInvalidated):
         self._generation = 0
 
     async def get(self, provider_id: str) -> Any:
-        """Resolve a row to its live adapter instance.
-
-        Cached per id. Storage lookup and construction run OUTSIDE the
-        lock so concurrent gets for different ids do not serialise.
-        """
+        """The row's live adapter, cached per id; built outside the lock."""
         async with self._lock:
             cached = self._instances.get(provider_id)
             if cached is not None:
@@ -111,8 +98,9 @@ class SpeechRegistry(BusInvalidated):
             self._retirement.retire(inst)
 
     def bind_rate_limiter(self, rate_limiter: "RateLimiter") -> None:
-        """Wire the factory to a shared limiter (the coordinator's in distributed mode), so adapters built after this enforce the row's ``limits.max_concurrency`` globally.
-        Mirrors ``ProviderRegistry.bind_rate_limiter``. Rebinding takes the latest limiter."""
+        """Wire the factory to a shared limiter so later adapters enforce the row's ``limits.max_concurrency``
+        globally.
+        """
         base = self._base_factory
         self._factory = lambda row: base(row, rate_limiter=rate_limiter)
 

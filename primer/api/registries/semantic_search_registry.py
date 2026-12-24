@@ -1,12 +1,4 @@
-"""Per-row SemanticSearchProvider registry.
-
-Caches one ``VectorStoreProvider`` instance per ``SemanticSearchProvider``
-row id, lazy-constructs from the row config, invalidates on demand.
-
-Mirrors :class:`primer.api.registries.provider_registry.ProviderRegistry`'s
-caching pattern for LLM/Embedding/CrossEncoder providers — same
-``get`` / ``invalidate`` / ``aclose`` triad, scoped per id.
-"""
+"""Per-row SemanticSearchProvider registry: one ``VectorStoreProvider`` per row, built on first use."""
 
 from __future__ import annotations
 
@@ -30,16 +22,8 @@ logger = logging.getLogger(__name__)
 
 
 def _default_factory(row: "SemanticSearchProvider") -> "VectorStoreProvider":  # pragma: no cover
-    """Dispatch a SemanticSearchProvider row to its concrete backend.
-
-    Adapts the SSP row into the existing VectorStoreProviderConfig
-    shape (the two type families share the same backend enum values
-    and the same config classes), so the existing
-    VectorStoreProviderFactory can dispatch without modification.
-    """
-    # NOTE: VectorStoreProviderConfig / VectorStoreProviderType are internal
-    # adapter shapes (not public API). They bridge the SSP row to the
-    # existing VectorStoreProviderFactory dispatch.
+    """Build the row's VectorStoreProvider through the existing factory (same backend enum and config classes)."""
+    # VectorStoreProviderConfig and Type are internal shapes that bridge the row to the factory.
     from primer.model.provider import (
         VectorStoreProviderConfig,
         VectorStoreProviderType,
@@ -54,13 +38,7 @@ def _default_factory(row: "SemanticSearchProvider") -> "VectorStoreProvider":  #
 
 
 class SemanticSearchRegistry(BusInvalidated):
-    """Cache + lifecycle for per-row SemanticSearchProvider instances.
-
-    ``get_provider(id)`` lazy-resolves the row from Storage, dispatches
-    to the configured backend factory, and caches the resulting
-    ``VectorStoreProvider``. ``invalidate(id)`` drops the cache entry
-    and calls ``aclose()`` on the instance.
-    """
+    """Per-row VectorStoreProvider cache; ``invalidate`` drops and closes the instance."""
 
     def __init__(
         self,
@@ -79,13 +57,9 @@ class SemanticSearchRegistry(BusInvalidated):
         self._generation = 0
 
     async def get_provider(self, ssp_id: str) -> "VectorStoreProvider":
-        """Resolve a row to its live VectorStoreProvider instance.
+        """The row's live VectorStoreProvider, cached per id.
 
-        Cached per id. Slow I/O (storage lookup, factory invocation,
-        initialize) runs OUTSIDE ``self._lock`` so concurrent calls for
-        different ids don't serialise on each other. Concurrent calls
-        for the SAME id may construct twice but only one wins the
-        cache; the loser is aclose()'d to avoid leaking resources.
+        Building runs outside ``self._lock``; the loser of a same-id race is closed.
         """
         # Fast path: cache hit.
         async with self._lock:
@@ -105,9 +79,8 @@ class SemanticSearchRegistry(BusInvalidated):
         provider = self._retirement.track(self._factory(row))
         await provider.initialize()
 
-        # Insert under the lock, with a re-check in case a concurrent
-        # caller beat us; an invalidate() in the meantime moved the
-        # generation, and then the instance is this caller's only.
+        # Re-check under the lock: a concurrent caller may have won, and an invalidate() makes this instance the
+        # caller's only.
         async with self._lock:
             winner = self._instances.get(ssp_id)
             if winner is not None:
@@ -137,12 +110,7 @@ class SemanticSearchRegistry(BusInvalidated):
         return p.get_vector_store()
 
     async def _invalidate_local(self, ssp_id: str) -> None:
-        """Drop the cached instance for one id (this process); retire it.
-
-        Called AFTER the provider row was updated or deleted, so a failing close is logged and swallowed, like every
-        other close in this registry: raising would report a write that already landed as failed. The instance is
-        already out of the cache, so the next ``get_provider`` rebuilds it either way.
-        """
+        """Drop one id's cached instance; a failing close is only logged, as the row write has already landed."""
         async with self._lock:
             self._generation += 1
             inst = self._instances.pop(ssp_id, None)

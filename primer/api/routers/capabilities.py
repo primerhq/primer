@@ -1,9 +1,4 @@
-"""Capability discovery: which optional extras this deployment has.
-
-Read-only and computed live from importability (primer.common.optional),
-so a pip install + restart is immediately reflected. Consumed by the
-workspace shell (capability-aware states).
-"""
+"""Which optional extras this deployment has, computed live from importability."""
 
 from __future__ import annotations
 

@@ -14,9 +14,8 @@ from primer.diagnostics.restart import install_restart_signal_handler
 
 def main() -> None:
     config = AppConfig()  # type: ignore[call-arg]
-    # Same pipeline as `primer api` (primer.cli._apply_logging): without it
-    # the URL-credential filter is never installed and uvicorn's access
-    # line logs webhook capability tokens.
+    # Same pipeline as `primer api`: without it the URL-credential filter is not installed and uvicorn's access line
+    # logs webhook capability tokens.
     configure_logging(
         level=getattr(logging, config.log_level.upper()),
         json_format=config.log_json,

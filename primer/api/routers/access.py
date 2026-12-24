@@ -1,6 +1,5 @@
-"""The access sub-resource of every owned entity, and the user lookup the Share dialog types into (spec 6.2, 9).
-
-Thin routes over :mod:`primer.access.service`; the system tools call the same service.
+"""The access sub-resource of every owned entity and the Share dialog's user lookup, over
+:mod:`primer.access.service`.
 """
 
 from __future__ import annotations
@@ -44,11 +43,9 @@ def make_access_router(
     tool_resource_id: str,
     on_change: Callable[[str, "Request"], Awaitable[None]] | None = None,
 ) -> APIRouter:
-    """``GET`` / ``PUT /{plural}/{entity_id}/access`` for an owned model. Include it BEFORE the model's CRUD router.
+    """``GET`` / ``PUT /{plural}/{entity_id}/access`` for an owned model; include BEFORE the model's CRUD router.
 
-    ``use_only`` is the
-    grantable-infrastructure shape (:func:`primer.access.service.set_access`): the route is on the user tier, and the service lets only
-    admins change it.
+    ``use_only`` is the grantable-infrastructure shape: user tier, and the service lets only admins change it.
     """
     router = APIRouter(tags=[tag])
     name = model_cls.__name__
@@ -95,7 +92,7 @@ def make_access_router(
             use_only=use_only,
         )
         if on_change is not None:
-            await on_change(entity_id, request)  # after the write landed (spec 5.7): a refusal never invalidates
+                    await on_change(entity_id, request)  # after the write landed: a refusal never invalidates
         return view
 
     return router

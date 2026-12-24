@@ -1,19 +1,6 @@
-"""FastAPI app factory + lifespan handler.
+"""FastAPI app factories; startup, routes, middleware and the MCP mount live in ``primer.api._app_*``.
 
-This module is a thin facade over the focused submodules the app was
-split into for maintainability:
-
-* :mod:`primer.api._app_bootstrap` - first-boot bootstrap helpers +
-  storage-provider construction.
-* :mod:`primer.api._app_lifespan` - the production lifespan handler.
-* :mod:`primer.api._app_routes` - router registration.
-* :mod:`primer.api._app_middleware` - middleware, static mounts, and
-  route-installer helpers.
-* :mod:`primer.api._app_mcp` - the /v1/mcp mount + auth gate.
-
-The factories (:func:`create_app`, :func:`create_test_app`) live here.
-Every symbol previously importable from ``primer.api.app`` is re-exported
-below so external call sites keep working unchanged.
+Their names are re-exported here so ``from primer.api.app import X`` keeps working.
 """
 
 from __future__ import annotations
@@ -38,11 +25,8 @@ from primer.api.version import API_VERSION, APP_VERSION
 from primer.api.route_tools import build_generated_route_toolsets
 from primer.api.registries.provider_registry import register_generated_api_toolset_ids
 
-# Importing these modules registers each channel adapter factory with
-# primer.channel.factory. Each platform SDK ships in the optional
-# ``channels`` extra, so a slim install may not have it; when a platform
-# package is absent we skip registering it, and ``build_adapter`` raises a
-# clear ConfigError if a Channel row later names that uninstalled provider.
+# Importing these registers each channel adapter factory. The SDKs are the optional ``channels`` extra: an absent one is
+# skipped, and ``build_adapter`` raises ConfigError for a Channel row that names it.
 for _channel_factory_mod in (
     "primer.channel.slack.factory",
     "primer.channel.telegram.factory",
@@ -66,10 +50,7 @@ from primer.toolset.workspaces import build_workspaces_toolset
 from primer.toolset.collections import build_collections_toolset
 from primer.toolset.trigger import build_trigger_toolset_provider
 
-# --- Facade re-exports -------------------------------------------------
-# Everything below was previously defined inline in this module. The
-# definitions moved into focused submodules; re-exporting them here keeps
-# the public ``from primer.api.app import X`` surface byte-stable.
+# --- Facade re-exports: ``from primer.api.app import X`` stays valid ---------
 from primer.api._app_bootstrap import (
     _bootstrap_web_fetch,
     _bootstrap_web_search,
@@ -110,17 +91,12 @@ logger = logging.getLogger(__name__)
 
 def create_app(config: AppConfig) -> FastAPI:
     """Production factory: builds the app + wires the lifespan handler."""
-    # The API and the worker both boot through here: the message writers' write bound is a deployment setting (ticket 01a11b58).
+    # The API and the worker both boot through here: the message writers' write bound is a deployment setting.
     from primer.session.persistence import configure_write_timeout
 
     configure_write_timeout(config.session_message_write_timeout_seconds)
 
-    # Disable Swagger / ReDoc UIs unless the operator opts back in via
-    # the log_level=debug setting; the OpenAPI JSON stays under the
-    # /v1/ prefix to match the rest of the versioned API surface.
-    # Swagger + ReDoc are always mounted: the API itself is exposed
-    # regardless of log_level, so hiding the doc surface is security
-    # theater and breaks the console's "View OpenAPI" affordance.
+    # Swagger and ReDoc are always mounted: the API is exposed whatever the log level, and the console links to them.
     app = FastAPI(
         title="Primer Microagents Framework API",
         version=APP_VERSION,
@@ -130,11 +106,7 @@ def create_app(config: AppConfig) -> FastAPI:
         docs_url=f"/{API_VERSION}/docs",
         redoc_url=f"/{API_VERSION}/redoc",
     )
-    # Gzip body for >=1KB responses. Negligible CPU for static UI
-    # assets (~700 KB total → ~120 KB on the wire), bypasses tiny
-    # JSON envelopes, and skips WebSockets entirely (different ASGI
-    # scope). Binary downloads (application/octet-stream) pass through
-    # with a small CPU hit but no corruption.
+    # Gzip bodies of 1 KB and up; binary downloads pass through intact and WebSockets are untouched.
     app.add_middleware(_GZipExceptMcp, minimum_size=1024)
     # Inside the security-header and request-id middleware, so a 413 for an oversized body (FS-05)
     # still carries both; outside the routes, so it runs before FastAPI buffers the body.
@@ -171,13 +143,8 @@ def create_test_app(
     web_toolset=None,
     start_chat_worker: bool = False,
 ) -> FastAPI:
-    """Test factory: skips the lifespan; stashes pre-built dependencies.
-
-    If any of ``system_toolset``, ``workspace_registry``,
-    ``workspaces_toolset``, or ``misc_toolset`` is omitted the factory
-    builds one against the supplied registries — the same wiring the
-    production lifespan performs. Pass an explicit instance to inject
-    a stub.
+    """Test factory: skips the lifespan and takes pre-built dependencies, building omitted toolsets as the lifespan
+    does.
     """
     app = FastAPI(
         title="Primer Microagents Framework API (test)",
@@ -214,8 +181,7 @@ def create_test_app(
         storage=storage_provider.get_storage(_TAP),
     )
     app.state.approval_resolver = _test_approval_resolver
-    # Artifact storage registry (parity with the lifespan, which builds it before the system toolset too): the toolset takes it so a tool edit of an
-    # artifact-storage provider evicts the cached store. The reserved default is seeded below.
+    # Built before the system toolset, as in the lifespan, so a tool edit of an artifact provider evicts its store.
     from primer.api.registries.artifact_storage_registry import (
         DEFAULT_ARTIFACT_PROVIDER_ID as _ART_DEFAULT,
         ArtifactStorageRegistry as _ArtReg,
@@ -253,7 +219,7 @@ def create_test_app(
             semantic_search_registry=_test_ssp_registry,
             indexing_jobs=_test_indexing_jobs,
             workspace_registry=workspace_registry,
-            # Same sharing invariant as the real lifespan (01a06610).
+            # Same sharing invariant as the real lifespan.
             approval_resolver=_test_approval_resolver,
             artifact_storage_registry=_test_artifact_registry,
             channel_registry=_test_channel_registry,
@@ -261,10 +227,7 @@ def create_test_app(
             secret_box=test_secret_box,
         )
     if workspaces_toolset is None:
-        # The test factory builds its scheduler/event_bus/claim_engine
-        # later (and only conditionally), so the session tools degrade to
-        # an ``unavailable`` error here. Tests that exercise them inject a
-        # pre-built ``workspaces_toolset`` instead.
+        # Scheduler and bus are built later here, so these session tools answer ``unavailable``; tests inject their own.
         workspaces_toolset = build_workspaces_toolset(
             storage_provider=storage_provider,
             workspace_registry=workspace_registry,
@@ -275,11 +238,7 @@ def create_test_app(
     if misc_toolset is None:
         misc_toolset = build_misc_toolset()
     if web_toolset is None:
-        # Build a real WebSearchService over the test storage so the
-        # web-search tool can dispatch in tests. Note: tests that
-        # exercise the tool end-to-end must seed the active-config row
-        # and at least one provider; tests that don't will see
-        # WebSearchProviderError surfaced as a tool error envelope.
+        # A real WebSearchService over the test storage; using it needs the active config row and a provider seeded.
         from primer.api.registries.web_search_registry import (
             WebSearchRegistry as _WSR,
             default_web_search_factory as _default_factory,
@@ -347,27 +306,21 @@ def create_test_app(
     workspace_ext_toolset = build_workspace_ext_toolset(
         storage_provider=storage_provider,
     )
-    # Always-on crud toolset (platform construction). No claim engine or
-    # event bus in the test app, matching how build_workspaces_toolset
-    # degrades here.
+    # Crud toolset: the test app has no claim engine or event bus.
     crud_toolset = build_crud_toolset(
         storage_provider=storage_provider,
         claim_engine=None,
         event_bus=None,
         provider_registry=provider_registry,
     )
-    # Always-on canvas toolset (pivot P5): the agent's door to the session canvas. No event bus in the test app (the canvas frame and the
-    # record ticks are skipped; the canvas itself, its events and its records work the same).
+    # Canvas toolset: with no event bus the frame and record ticks are skipped, everything else works.
     canvas_toolset = build_canvas_toolset(
         storage_provider=storage_provider,
         event_bus=None,
         workspace_registry=workspace_registry,
     )
-    # Always-on diagnostics toolset (self-repair, spec 5.1 to 5.5): the same
-    # wiring the lifespan performs, over the test app's default config. The
-    # patch store gets the lifespan's default (a real store over this
-    # process's data dir) so the self_repair routes and the tools agree;
-    # tests that need their own store swap app.state.self_repair_patch_store.
+    # Diagnostics toolset, wired as in the lifespan over the default config; tests may swap
+    # app.state.self_repair_patch_store.
     from primer.api.config import AppConfig as _DiagAppConfig
     from primer.diagnostics.installation import data_dir as _data_dir
     from primer.diagnostics.patches import PatchStore as _PatchStore
@@ -387,12 +340,7 @@ def create_test_app(
         workspace_registry=workspace_registry,
         patch_store=app.state.self_repair_patch_store,
     )
-    # Always-on collections toolset (document-tree navigation): the test
-    # ssp registry's stub factory degrades indexing, like the web
-    # toolset's stub above. Guarded because build_collections_toolset
-    # calls get_content_store() at build time, which the _SP stubs passed
-    # into create_test_app lack; left unregistered, the seed helper
-    # (builtin_toolset_providers) logs and skips the id.
+    # Collections toolset. Guarded because building it calls get_content_store(), which the _SP stubs lack.
     if hasattr(storage_provider, "get_content_store"):
         collections_toolset = build_collections_toolset(
             storage_provider=storage_provider,
@@ -400,11 +348,8 @@ def create_test_app(
             semantic_search_registry=_test_ssp_registry,
         )
         provider_registry._collections_toolset_provider = collections_toolset  # noqa: SLF001
-    # Always-on trigger toolset. No event bus or claim
-    # engine in the test app; it tolerates that (the lifespan builds
-    # it after the bus exists, so its session tools capture it).
-    # The in-memory scheduler, event bus and (with a worker) claim engine that app.state carries below: trigger__fire_now dispatches with the
-    # same collaborators as the REST fire_now route, which reads them from app.state.
+    # Trigger toolset: no claim engine here. The scheduler, bus and claim engine below are the ones app.state carries,
+    # so trigger__fire_now dispatches as the REST route does.
     from primer.bus.in_memory import InMemoryEventBus
     from primer.scheduler.in_memory import InMemoryScheduler
     _test_scheduler = InMemoryScheduler(storage_provider=storage_provider)
@@ -471,10 +416,7 @@ def create_test_app(
     # The in-memory scheduler built above, so the /workers router has something to depend on.
     app.state.scheduler = _test_scheduler
     app.state.worker_pool = None
-    # Attach the in-memory event bus built above so yielding-tool endpoints (ask_user,
-    # tool_approval respond) can publish without raising ConfigError.
-    # Tests that need to inspect published events may monkey-patch
-    # app.state.event_bus.publish before sending their request.
+    # The in-memory bus, so yielding-tool endpoints can publish; tests may patch app.state.event_bus.publish.
     app.state.event_bus = _test_event_bus
     # Optional worker pool for integration tests that need a live claim
     # loop (start_chat_worker=True).
@@ -528,21 +470,9 @@ def create_test_app(
     app.state.generated_route_toolsets = generated
     provider_registry.install_generated_api_toolsets(generated.providers)
 
-    # MCP mount helpers. ASGITransport doesn't drive the lifespan, so
-    # we expose explicit start/stop coroutines and let the test
-    # fixture call them around the yield. Mirrors the
-    # start_worker_pool pattern above.
-    #
-    # The mount's session manager runs an anyio task group, and anyio
-    # requires a cancel scope to be EXITED BY THE TASK THAT ENTERED IT.
-    # An async-generator fixture's setup and teardown run in different
-    # tasks, so entering in _start_mcp and exiting in _stop_mcp directly
-    # raised "Attempted to exit cancel scope in a different task" on every
-    # app, and anyio's module-level _task_states then pinned each finished
-    # setup task, and with it the whole app, for the life of the process.
-    # So one dedicated task owns the entire enter..exit span; _start_mcp
-    # waits until the mount is live and _stop_mcp releases the task and
-    # awaits it, which re-raises a failed teardown in the caller.
+    # MCP mount helpers, as ASGITransport drives no lifespan. anyio needs a cancel scope exited by the task that entered
+    # it, and fixture setup and teardown run in different tasks (which leaked every app), so one dedicated task owns
+    # enter..exit; _stop_mcp releases and awaits it.
     app.state.mcp_session_manager = None
     _mcp_runner: dict[str, object] = {"task": None, "release": None}
 
@@ -591,9 +521,7 @@ def create_test_app(
     app.state.start_mcp_mount = _start_mcp
     app.state.stop_mcp_mount = _stop_mcp
 
-    # When start_chat_worker=True, attach a lifespan so SyncTestClient
-    # (which drives the ASGI lifespan) starts the worker pool in the same
-    # event loop as the app, preventing cross-loop asyncio.Queue issues.
+    # A lifespan so SyncTestClient starts the worker pool on the app's own event loop.
     if start_chat_worker:
         @asynccontextmanager
         async def _test_lifespan(_a: FastAPI) -> AsyncIterator[None]:

@@ -1,28 +1,11 @@
-"""The canvas HTTP surface (pivot P5, Tasks 13 to 15; design 8.6).
+"""The canvas HTTP surface.
 
-``canvas_public_router`` holds the routes the sandboxed frame loads, mounted OUTSIDE ``/v1`` with no auth dependency and never in WORKER mode. The console's navigation of its ``<iframe>`` to ``/canvas/frame`` is same-site and carries the console's Lax session
-cookie, which these routes ignore; the requests made FROM the frame (an opaque origin, by its sandbox), such as an Image loading a file URL,
-carry no cookie at all, so a file URL is its own credential:
-
-* ``GET /canvas/frame``: the static frame shell with its own CSP (``primer.canvas.frame``);
-* ``GET /canvas/sessions/{session_id}/files/{token}``: a workspace file the session's canvas shows, by capability URL
-  (``primer.canvas.files``). Every refusal is the same 404, so it tells a caller nothing about which check failed.
-
-``canvas_router`` is the console's surface, under ``/v1`` for any signed-in user (``require_user``). Every route answers 404 for a
-session that does not exist or is on another workspace than the path names.
-
-* ``GET .../canvas`` READS the canvas: the elements, the ``values`` and the newest events WITH what the users entered (a value, an
-  Html emit's data). That is part of the session read: a session and its canvas are read through the session's workspace's access,
-  so anyone who may read the session may read its canvas, as the lead ruled on #892 round 2 for the session's own transcript
-  and queue, and on S6 (ruling 2) for this route.
-  It never marks an event read: only the agent's reads do. The event FEED (``GET /v1/events``) is another door and still removes
-  the input for a non-admin (#872).
-* ``POST .../canvas/ops`` and ``DELETE .../canvas`` write it (an operator's batch, a clear), and ``POST .../canvas/events`` records a
-  person's click or choice and hands it to the agent (``primer.canvas.delivery``). Each puts input into the session, which inherits the
-  access of the workspace it lives in (P2 Task 3): each needs full on that workspace before anything is read or written (a stranger
-  answers the session's missing-row text, a lower level a 403; an admin clears the gate).
-
-``canvas_settings_router`` is the admin's ``GET`` and ``PUT /v1/canvas_settings``.
+``canvas_public_router`` (outside ``/v1``, no auth, never in WORKER mode) serves the sandboxed frame shell and
+capability URLs of workspace files: the frame's origin sends no cookie, so a file URL is its own credential, and every
+refusal is the same 404.
+``canvas_router``: reading a session's canvas (its entered input too) is part of the session read and marks no event
+read; writing it or clicking puts input into the session and needs full on its workspace. ``canvas_settings_router`` is
+the admin's.
 """
 
 from __future__ import annotations
@@ -149,7 +132,7 @@ def _too_large() -> HTTPException:
 
 
 def _file_headers(media_type: str, *, expires_at: int) -> dict[str, str]:
-    """A served file: for the sandboxed frame (another origin), kept private and no longer than its URL lives, never run as a page."""
+    """A served file's headers: private, no longer lived than its URL, never run as a page."""
     return {
         "Content-Type": media_type,
         "Cache-Control": f"private, max-age={max(0, expires_at - int(time.time()))}",
@@ -200,9 +183,7 @@ async def canvas_file(
     return Response(content=raw, media_type=media_type, headers=_file_headers(media_type, expires_at=expires_at))
 
 
-# ===========================================================================
 # The console's routes (/v1)
-# ===========================================================================
 
 _CANVAS_PATH = "/workspaces/{workspace_id}/sessions/{session_id}/canvas"
 #: What an event's ``client_event_id`` may hold (a client's retry key).
@@ -396,8 +377,7 @@ async def get_canvas(
     (see the module docstring). Access (P2 Task 3): reading it needs read on the session's workspace; a stranger answers the
     session's missing-row text.
     """
-    # Access (P2 Task 3): the gate decides first, so a stranger answers the
-    # session's missing-row text before the workspace-scope 404.
+    # The gate first, so a stranger gets the missing session's text before the workspace-scope 404.
     await require_session(storage_provider, person_from_request(request), session_id, AccessLevel.READ)
     session = await _session_on(storage_provider, workspace_id, session_id)
     service = CanvasService(storage_provider)
@@ -443,8 +423,7 @@ async def apply_canvas_ops(
     """Apply ``source`` or ``ops`` as one atomic batch (source ``operator``, by the caller). 422 ``canvas_invalid`` names every bad line
     or op and applies nothing; 409 ``canvas_rev_conflict`` when ``base_rev`` is stale, with the users' changes since; full on the
     session's workspace (P2 Task 3) before anything is read or written."""
-    # Access (P2 Task 3): the gate decides first, so a stranger answers the
-    # session's missing-row text before the workspace-scope 404.
+    # The gate first, so a stranger gets the missing session's text before the workspace-scope 404.
     await require_session(storage_provider, person_from_request(request), session_id, AccessLevel.FULL)
     session = await _session_on(storage_provider, workspace_id, session_id)
     service = _service(storage_provider, event_bus, registry)
@@ -498,8 +477,7 @@ async def clear_canvas(
     event_bus: Any = Depends(get_event_bus),
 ) -> CanvasApplyResponse:
     """Empty the canvas (an operator's ``clear`` batch). Full on the session's workspace (P2 Task 3) before anything is written."""
-    # Access (P2 Task 3): the gate decides first, so a stranger answers the
-    # session's missing-row text before the workspace-scope 404.
+    # The gate first, so a stranger gets the missing session's text before the workspace-scope 404.
     await require_session(storage_provider, person_from_request(request), session_id, AccessLevel.FULL)
     session = await _session_on(storage_provider, workspace_id, session_id)
     outcome = await _service(storage_provider, event_bus, registry).clear(
@@ -508,11 +486,8 @@ async def clear_canvas(
     return _applied(outcome)
 
 
-#: How old a stored event must be before a retried POST redelivers it (W57c). Inside the grace the first
-#: POST's delivery may still be running - the wake is issued, the agent has not read the event - and a
-#: redelivery would send the click to the agent twice; the retry answers ``recorded`` instead. Generous on
-#: purpose: a healthy delivery is far shorter than the grace, so a failed one is judged failed well before
-#: the client's next retry lands.
+#: How old a stored event must be before a retried POST redelivers it: a younger one's first delivery may still be
+#: running, and a redelivery would send the click to the agent twice.
 REDELIVERY_GRACE_SECONDS = 30.0
 
 
@@ -560,8 +535,7 @@ async def post_canvas_event(
     from primer.canvas.wait import queued_steer_carries
     from primer.model.principal import PrincipalRef
 
-    # Access (P2 Task 3): the gate decides first, so a stranger answers the
-    # session's missing-row text before the workspace-scope 404.
+    # The gate first, so a stranger gets the missing session's text before the workspace-scope 404.
     await require_session(storage_provider, person_from_request(request), session_id, AccessLevel.FULL)
     session = await _session_on(storage_provider, workspace_id, session_id)
     if session.status == SessionStatus.ENDED:
@@ -584,10 +558,7 @@ async def post_canvas_event(
         if unread and await queued_steer_carries(storage_provider, session_id, event.id):
             delivery = DELIVERY_QUEUED               # the first POST queued it: it waits behind the turn, once
         elif unread and _redelivery_grace_expired(event.at):
-            # W57c: redeliver only once the stored event is older than the grace. While it is younger, the
-            # first POST's delivery may still be running (the wake is issued, the agent has not read it
-            # yet): redelivering now would send the click to the agent twice. The retry answers
-            # ``recorded`` and the click is redelivered by the next retry, or was never lost to begin with.
+            # Redeliver only once the stored event is older than the grace; a younger retry answers ``recorded``.
             deliver = True                           # the first POST's delivery failed long ago: deliver it now, or the click is lost
     if deliver and event is not None:
         actor = getattr(request.state, "actor", None)
@@ -602,7 +573,7 @@ async def post_canvas_event(
             claim_engine=engine,
             workspace_registry=registry,
             event_bus=event_bus,
-            # The clicker (spec §13 Q1): a click that wakes the session runs the turn as them.
+            # The clicker: a click that wakes the session runs the turn as them.
             by=by,
             trusted_responder_input=_trusted_canvas_responder_input(
                 event=event,
@@ -619,9 +590,7 @@ async def post_canvas_event(
     )
 
 
-# ===========================================================================
 # The admin's settings (/v1/canvas_settings)
-# ===========================================================================
 
 
 @canvas_settings_router.get(
@@ -658,8 +627,7 @@ async def put_canvas_settings(body: CanvasSettingsBody, storage_provider: Any = 
     return await write_canvas_settings(storage_provider, settings)
 
 
-# ACL-P4 Task 9: canvas settings are global settings - the GET mounts at the
-# user tier, the PUT stays admin.
+# Canvas settings are global settings: the GET mounts at the user tier, the PUT stays admin.
 canvas_settings_read_router, canvas_settings_write_router = read_write_routers(
     canvas_settings_router,
 )

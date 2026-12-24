@@ -1,17 +1,7 @@
-"""GET /v1/tools/catalogue — flat tool catalogue for the graph editor.
+"""``GET /v1/tools/catalogue``: every reachable tool as ``{id, description, input_schema}``, ``id`` scoped as
+``<toolset_id>__<tool_name>``, for the graph editor.
 
-Spec B §3.4. Returns a flat list of ``{id, description, input_schema}``
-records — one per tool exposed by any reachable toolset provider on the
-platform (built-in + user-defined). Each ``id`` is the scoped form
-``<toolset_id>__<tool_name>`` so the Phase 9 ToolCall picker can route
-invocations back to the right toolset.
-
-Distinct from the pre-existing ``GET /v1/tools`` endpoint in
-:mod:`primer.api.routers.providers`, which returns the same data
-grouped by toolset for the operator console's per-toolset views. The
-flat shape here is what Spec B §3.4 contracts, and it lives at
-``/tools/catalogue`` so both endpoints can coexist without breaking
-existing UI consumers.
+``GET /v1/tools`` (providers.py) serves the same tools grouped by toolset.
 """
 
 from __future__ import annotations
@@ -43,17 +33,10 @@ from primer.toolset.tool_catalog import default_gate, search_tool_document, sear
 logger = logging.getLogger(__name__)
 
 
-# The built-in toolset ids, taken from the ONE list in
-# :mod:`primer.api.routers.providers` (``_BUILTIN_TOOLSETS``, which also feeds
-# ``GET /v1/tools`` and the built-in toolset cards). This module used to keep a
-# hand-copied tuple "in step" with it, and the copy lacked ``trigger``: the flat
-# catalogue (and the Tools page built on it) omitted that toolset's tools while
-# every picker listed them.
+# Built-in ids come from ``_BUILTIN_TOOLSETS`` (providers.py), the one list: a second copy omits toolsets.
 tools_router = APIRouter(tags=["tools"])
 
-# Per-toolset ceiling for catalogue enumeration. A toolset backed by an
-# unreachable MCP server blocks rather than raising, so the skip-broken-
-# provider contract needs a clock behind it, not just except handlers.
+# An unreachable MCP server blocks instead of raising, so skipping broken providers needs a clock.
 _ENUMERATE_TIMEOUT_S = 10.0
 
 
@@ -103,11 +86,8 @@ async def list_tools(
     items: list[dict] = []
     seen_ids: set[str] = set()
 
-    # The per-row work (get_toolset + enumerate) is independent per row, so
-    # the rows overlap under the bound instead of serializing one toolset
-    # behind the next. A row answers its OWN list; the route merges the lists
-    # into ``items``/``seen_ids`` in row order (builtins first, then user rows
-    # in page order), so the first row to expose a scoped id still wins.
+    # Rows run in parallel but merge in order (builtins, then user rows by page), so the first row to expose a scoped id
+    # wins.
     sem = asyncio.Semaphore(_CATALOGUE_CONCURRENCY)
 
     async def _tools_for(
@@ -126,11 +106,7 @@ async def list_tools(
                             "id": scoped,
                             "description": tool.description or "",
                             "input_schema": tool.args_schema or {},
-                            # y/w/r/n capability badges, excluded from Tool's own
-                            # wire serialisation (chat.py) since they must never
-                            # reach the LLM-facing tool schema;
-                            # tool_catalogue_flags() is the one seam every
-                            # "list tools" route re-adds them from.
+                            # Capability badges, re-added through the one seam.
                             **tool_catalogue_flags(tool),
                             "origin": "generated" if toolset_id in generated_ids else "curated" if builtin else "user",
                             "reference_path": reference_path(toolset_id, tool.id),
@@ -147,9 +123,7 @@ async def list_tools(
                             }
                         own.append(item)
         except TimeoutError:
-            # An unreachable MCP server accepts the connection and then
-            # never answers; it does not raise. Without this bound one
-            # such toolset stalls the whole catalogue forever.
+            # A hung MCP server raises nothing; the timeout skips it.
             logger.warning(
                 "list_tools: enumerate %r timed out after %ss; skipped",
                 toolset_id, _ENUMERATE_TIMEOUT_S,
@@ -184,10 +158,7 @@ async def list_tools(
     for tools in await asyncio.gather(*(_tools_for(tid, builtin=True) for tid in builtin_ids)):
         _merge(tools)
 
-    # 2. User-defined Toolset rows. Page so the catalogue scales beyond
-    # the default 200-row cap. Rows the caller may not read stay out (spec
-    # anti-goal 4: filter in storage); admins get a None predicate and keep
-    # the unfiltered list.
+    # 2. User-defined rows, paged past the 200 cap and filtered in storage; admins get no predicate.
     access_pred = catalogue_predicate(person)
     ts_storage = storage_provider.get_storage(Toolset)
     offset = 0

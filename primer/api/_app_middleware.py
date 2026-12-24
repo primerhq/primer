@@ -1,13 +1,4 @@
-"""Middleware, static-asset mounts, and route-installer helpers.
-
-Extracted verbatim from :mod:`primer.api.app` as part of the app.py
-decomposition. Holds the gzip middleware, security/CSP/request-id
-middleware installers, the operator-console SPA static mount (the Vite
-build under ``web/dist``), the Prometheus metrics mount, the root
-redirect, and the cookie-auth middleware installer. Both
-``create_app`` and ``create_test_app`` consume these via re-exports
-from ``primer.api.app``.
-"""
+"""Middleware installers and the console and metrics mounts; re-exported from ``primer.api.app``."""
 
 from __future__ import annotations
 
@@ -33,19 +24,7 @@ logger = logging.getLogger(__name__)
 
 
 class _GZipExceptMcp(GZipMiddleware):
-    """Bypass gzip for the MCP and event-stream paths.
-
-    The global :class:`GZipMiddleware` buffers + compresses response
-    bodies, which breaks the chunked SSE stream the MCP
-    StreamableHTTP transport relies on (no flush boundaries; the
-    client never sees an event until the body completes). Other
-    endpoints continue to benefit from compression unchanged.
-
-    ``/v1/events/stream`` is the console's SSE invalidation tail; it is
-    skipped here by path as well (Starlette also excludes the
-    ``text/event-stream`` content type, so this is belt-and-braces):
-    an SSE frame must reach the client the instant it is generated.
-    """
+    """Bypass gzip for MCP and the event stream: compression buffers chunked SSE, so events never arrive."""
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
@@ -57,12 +36,9 @@ class _GZipExceptMcp(GZipMiddleware):
 
 
 async def _next_unless_the_client_left(request, call_next):
-    """``call_next``, except that "no response" from a client that has gone away is not an error (console review C-010).
+    """``call_next``, but "no response" from a client that has gone away is an empty 499, not a logged ERROR.
 
-    A stream whose first chunk is late (the workspace tap) can lose its client before the app has sent anything. The app then finishes without a response, and
-    Starlette's ``BaseHTTPMiddleware`` raises ``RuntimeError("No response returned.")`` in every layer, which reached the unhandled-exception handler and was
-    logged at ERROR with a traceback once per closed tap connection. When the client really is gone nobody receives the answer, so an empty 499 (the
-    "client closed request" status) stands in for it, quietly; when the client is still there the error is raised as before, so a real bug stays loud.
+    A client that is still there gets the error raised as before, so a real bug stays loud.
     """
     try:
         return await call_next(request)
@@ -73,20 +49,10 @@ async def _next_unless_the_client_left(request, call_next):
 
 
 def _mount_metrics(app: FastAPI, config: AppConfig) -> None:
-    """Mount the Prometheus ``/metrics`` endpoint when metrics are enabled.
+    """Mount ``/metrics`` when metrics and observability are enabled (else 404).
 
-    The endpoint is mounted via :func:`prometheus_client.make_asgi_app`
-    which returns a bare ASGI application wrapping the Primer-specific
-    :data:`primer.observability.metrics.registry`.  Mounting happens
-    *before* error handlers so the mount does not go through FastAPI's
-    exception machinery.
-
-    When ``config.observability.metrics_enabled`` is *False* or
-    ``config.observability.enabled`` is *False* the mount is skipped
-    entirely and ``GET /metrics`` returns a 404.
-
-    The mount sits outside every router, so no auth dependency ran on it; :class:`~primer.api.metrics_gate.MetricsGate` wraps it and
-    requires an authenticated admin unless ``observability.metrics_public`` is true.
+    The mount is outside every router, so no auth dependency runs on it: :class:`~primer.api.metrics_gate.MetricsGate`
+    requires an admin unless ``observability.metrics_public``. Mounted before the error handlers.
     """
     if not config.observability.enabled or not config.observability.metrics_enabled:
         return
@@ -101,12 +67,7 @@ def _mount_metrics(app: FastAPI, config: AppConfig) -> None:
 
 
 def _install_root_redirect(app: FastAPI) -> None:
-    """GET / -> 307 redirect to /console/.
-
-    Operators land at the host root expecting the console; without this
-    they get a bare 404 from FastAPI. The console mount handles its own
-    trailing-slash redirect from /console -> /console/.
-    """
+    """GET / -> 307 to /console/."""
     from starlette.responses import RedirectResponse
 
     @app.get("/", include_in_schema=False)
@@ -115,26 +76,14 @@ def _install_root_redirect(app: FastAPI) -> None:
 
 
 def _install_auth_middleware(app: FastAPI) -> None:
-    """Install the cookie-auth middleware.
-
-    Populates ``request.state.user`` / ``.principal`` from a signed
-    ``primer_session`` cookie. Does not itself 401; routers do that
-    via :func:`primer.api.deps.require_auth`.
-    """
+    """Populate ``request.state.user`` / ``.principal`` from the session cookie; it does not 401, routers do."""
     from primer.api.middleware.auth import AuthMiddleware
 
     app.add_middleware(AuthMiddleware)
 
 
 def _install_security_headers(app: FastAPI) -> None:
-    """Set conservative defensive headers on every response.
-
-    The API is JSON-only, so a strict ``no-sniff`` + deny-frame policy
-    is safe by default. ``Cross-Origin-Resource-Policy: same-origin``
-    blocks no-CORS embeds from other origins. CSP for the JSON surface
-    is handled by ``_install_console_csp`` which scopes the policy to
-    the ``/console/*`` mount only — JSON responses never carry one.
-    """
+    """Set defensive headers on every response; the console's CSP is separate (:func:`_install_console_csp`)."""
     @app.middleware("http")
     async def _security_headers(request, call_next):  # noqa: ARG001
         response = await _next_unless_the_client_left(request, call_next)
@@ -149,18 +98,8 @@ def _install_security_headers(app: FastAPI) -> None:
         return response
 
 
-# CSP header for the /console/* static mount (the Vite-built SPA).
-#
-# This is the STRICT policy: script-src carries neither 'unsafe-eval' nor
-# 'unsafe-inline', so the SPA gets full XSS containment for its scripts.
-# The theme bootstrap is a real external file (theme-init.js), so no inline
-# script keyword is needed. The remaining allowances are all non-script:
-#   * style-src 'unsafe-inline': Vite injects runtime style tags; styles are
-#     not a script-execution vector.
-#   * connect-src 'self' ws: wss:: the terminal/voice WebSocket endpoints.
-#   * img-src / media-src data: blob:: image previews and voice recording.
-#   * worker-src 'self' blob:: Web Worker syntax highlighting.
-#   * frame-src / frame-ancestors 'self': same-origin embedding only.
+# The console's STRICT CSP: script-src has neither 'unsafe-eval' nor 'unsafe-inline' (theme-init.js is a real file). The
+# other allowances are non-script: Vite's style tags, ws/wss for terminal and voice, data/blob media, blob workers.
 _CONSOLE_CSP = (
     "default-src 'none'; "
     "script-src 'self'; "
@@ -178,13 +117,7 @@ _CONSOLE_CSP = (
 
 
 def _install_console_csp(app: FastAPI) -> None:
-    """Apply a strict CSP only to ``/console/*`` responses.
-
-    JSON responses on ``/v1/*`` are not browser-renderable so CSP has no
-    effect on them. Scoping the policy to the static UI mount keeps the
-    JSON surface unchanged and avoids any unintended interaction with
-    OpenAPI / Swagger / ReDoc when log_level=debug is set.
-    """
+    """Apply the strict CSP to ``/console/*`` only: JSON responses are not browser-renderable."""
     @app.middleware("http")
     async def _console_csp(request, call_next):
         response = await _next_unless_the_client_left(request, call_next)
@@ -193,36 +126,18 @@ def _install_console_csp(app: FastAPI) -> None:
             # Direct assignment, not setdefault: the policy is strict
             # by intent; no downstream handler should be loosening it.
             response.headers["Content-Security-Policy"] = _CONSOLE_CSP
-            # Pair with frame-ancestors 'self': the X-Frame-Options
-            # header must agree with the policy. Direct assignment wins
-            # over the security-headers middleware's setdefault regardless
-            # of middleware order.
+            # X-Frame-Options must agree with frame-ancestors 'self'; assigning beats the headers middleware's
+            # setdefault.
             response.headers["X-Frame-Options"] = "SAMEORIGIN"
-            # Cache-Control is set per-file inside _ConsoleStaticFiles
-            # (immutable for assets/*, no-cache for index.html and the SPA
-            # fallback, short-lived public for everything else). Don't
-            # blanket it here or the StaticFiles values get clobbered.
+            # Cache-Control is set per file in _ConsoleStaticFiles; do not blanket it here.
         return response
 
 
-# Directory containing the canvas frame source (ui/canvas/). Computed
-# once at import time; the canvas router guards on .is_dir() so a
-# deployment that strips the directory still boots (the canvas frame
-# then reads as absent).
+# The canvas frame source (ui/canvas/); the router checks .is_dir(), so a deployment without it still boots.
 def _resolve_ui_dir() -> Path:
-    """Locate the tree that carries ``canvas/`` (the frame source).
+    """The tree that carries ``canvas/``: the packaged ``primer/_ui`` copy first, then the repo's ``ui/``.
 
-    Installed layout: ``ui/canvas`` is force-included into the wheel at
-    ``primer/_ui/canvas`` (one dir above the ``primer/api`` package). Dev
-    layout: the repo-root ``ui/`` sits two dirs above the package.
-    Prefer the packaged copy so a ``pip install primer`` serves the
-    frame.
-
-    The base path is read from the ``primer.api.app`` module's
-    ``__file__`` when available (it re-exports this helper and the
-    resolution tests monkeypatch it there); both that module and this
-    one live in ``primer/api`` so the path math is identical, and we
-    fall back to this module's location when ``app`` is not yet loaded.
+    The base path comes from ``primer.api.app.__file__`` when loaded, because the resolution tests monkeypatch it there.
     """
     app_mod = sys.modules.get("primer.api.app")
     base_file = getattr(app_mod, "__file__", None) if app_mod else None
@@ -236,28 +151,12 @@ def _resolve_ui_dir() -> Path:
 _UI_DIR = _resolve_ui_dir()
 
 
-# Request-id propagation. Honour an incoming X-Request-Id when it
-# parses as a safe token; otherwise mint a fresh one. Stashed on
-# request.state.request_id so error handlers can embed it into the
-# RFC 7807 envelope (extensions.request_id) and the UI's "Copy
-# request id" action has something to surface.
-#
-# Defensive guard on the incoming value: cap length + restrict to a
-# conservative character set so a malicious client cannot smuggle
-# control characters / log-injection payloads through the header
-# (the value is echoed on the response and logged structurally).
+# An incoming X-Request-Id is honoured only if it is short and from a safe character set (it is echoed and logged).
 _VALID_REQUEST_ID = _re.compile(r"^[A-Za-z0-9._:-]{1,100}$")
 
 
 def _install_request_id(app: FastAPI) -> None:
-    """Stamp X-Request-Id on every response; expose it via request.state.
-
-    Incoming X-Request-Id values are honoured when they match the
-    conservative regex above; otherwise a fresh ``req-<uuid hex[:12]>``
-    is generated. The id is set on the response header and stashed at
-    ``request.state.request_id`` for downstream consumers (the error
-    mapper threads it into ``extensions.request_id``).
-    """
+    """Echo or mint X-Request-Id, on the response and on ``request.state.request_id``."""
     @app.middleware("http")
     async def _request_id(request, call_next):
         incoming = request.headers.get("X-Request-Id")
@@ -274,15 +173,7 @@ def _install_request_id(app: FastAPI) -> None:
 # Directory containing the console SPA build. Resolved at mount time
 # (not import time) because the Vite build may not exist yet in a dev tree.
 def _resolve_console_dist_dir() -> Path:
-    """Locate the console SPA build output (``web/dist``).
-
-    Installed layout: the Vite build is force-included into the wheel at
-    ``primer/_ui_dist`` (one dir above the ``primer/api`` package). Dev
-    layout: the ``web/dist`` build sits at the repo root (three dirs above
-    the package). Prefer the packaged copy so a ``pip install primer`` serves
-    the SPA. The base path is read from the ``primer.api.app`` module's
-    ``__file__`` when available, mirroring :func:`_resolve_ui_dir`.
-    """
+    """The console build: the packaged ``primer/_ui_dist`` first, then ``web/dist``."""
     app_mod = sys.modules.get("primer.api.app")
     base_file = getattr(app_mod, "__file__", None) if app_mod else None
     here = Path(base_file if base_file else __file__).resolve()
@@ -292,10 +183,7 @@ def _resolve_console_dist_dir() -> Path:
     return here.parent.parent.parent / "web" / "dist"
 
 
-# File extensions that mark a /console path as a static asset rather than
-# an SPA history route. A missing path with one of these extensions (or under
-# ``assets/``) is a real 404; any other missing path is a client-side route
-# and falls back to index.html.
+# A missing path with one of these extensions (or under assets/) is a real 404; any other is a client-side route.
 _CONSOLE_ASSET_EXTS = frozenset({".js", ".css", ".png", ".svg", ".woff2", ".map", ".json", ".ico"})
 
 
@@ -308,33 +196,10 @@ def _console_looks_like_asset(path: str) -> bool:
 
 
 class _ConsoleStaticFiles(StaticFiles):
-    """StaticFiles for the console SPA: immutable hashed assets, a
-    no-cache ``index.html``, a short cache for other root files, SPA
-    history fallback so client-side routes survive a page reload, and a
-    hard 404 on the ``canvas/`` subtree.
+    """The console SPA: immutable ``assets/*``, ``no-cache`` index.html, history fallback, and 404 on ``canvas/``.
 
-    Caching strategy:
-
-    * ``assets/*`` (Vite content-hashed files) → ``public, max-age=1y,
-      immutable``: the filename changes whenever the bytes do.
-    * ``index.html`` / the bare prefix → ``no-cache`` so a deploy is picked
-      up on the next navigation.
-    * other root files (``theme-init.js``, favicons, fonts, brand) →
-      ``public, max-age=3600, must-revalidate``.
-
-    The canvas frame's source (``ui/canvas/*``) is served ONLY via
-    ``GET /canvas/frame``, which sets the frame's CSP - the canvas's only
-    script control. The raw static copy under the console origin must not
-    be reachable, so ``/console/canvas/*`` answers 404 (defense in depth;
-    the SPA build never contains a ``canvas/`` subtree anyway).
-
-    A request for a path that is not a file AND does not look like a static
-    asset is an SPA history route (e.g. ``/console/platform/agents/x``):
-    it is answered with ``index.html`` (``no-cache``) so the client-side
-    router renders it. A missing path that DOES look like a static asset
-    (``assets/missing.js``) is a real 404. Note: ``StaticFiles.get_response``
-    RAISES ``HTTPException(404)`` for a miss rather than returning one, so the
-    fallback hangs off the exception, not a status check.
+    The canvas source is served only by ``GET /canvas/frame``, which sets the frame's CSP (its only script control).
+    ``StaticFiles`` RAISES 404 for a miss, so the SPA fallback hangs off the exception.
     """
 
     async def get_response(self, path: str, scope):  # type: ignore[override]
@@ -365,17 +230,9 @@ class _ConsoleStaticFiles(StaticFiles):
 
 
 def _mount_console(app: FastAPI, *, console_dir: Path | None = None, docs_url: str = "") -> None:
-    """Serve the server config, mount the console SPA at ``/console``, and
-    redirect stale ``/console-next`` bookmarks.
+    """Serve ``/console/config.json`` (server flags, ``no-cache``), mount the SPA and redirect ``/console-next``.
 
-    ``GET /console/config.json`` returns the server-side flags (``docs_url``
-    and the running ``APP_VERSION``) as JSON with ``no-cache``; the SPA
-    reads it instead of needing an inline script. It is registered BEFORE
-    the static mount so it wins the route match for that exact path. The
-    static mount itself is skipped (config.json still served) when the
-    build output is absent, so a dev tree without ``web/dist`` boots
-    cleanly. The ``/console-next`` redirects keep old bookmarks alive;
-    they are thin 307s, not a second mount.
+    config.json is registered before the static mount so it wins that path; without ``web/dist`` the mount is skipped.
     """
 
     @app.get("/console/config.json", include_in_schema=False)

@@ -1,32 +1,7 @@
-"""CRUD router for programmatic-access tokens (Spec §7).
+"""Programmatic-access tokens (``/v1/auth/tokens``): mint, list, rename and revoke the caller's own.
 
-Endpoints (all under ``/v1/auth/tokens``):
-
-* ``POST   /``        — mint a token. Body ``{name, scopes?, expires_at?}``.
-                        Returns 201 with the plaintext ONCE
-                        (:class:`ApiTokenCreatedResponse`).
-* ``GET    /``        — list the caller's tokens. Plaintext NEVER
-                        included (:class:`ApiTokenSummary`).
-* ``DELETE /{id}``    — revoke. Idempotent. Returns 204. 404 if not
-                        owned by the caller (existence-leak hardening).
-* ``PUT    /{id}``    — rename. Body ``{name}``. Returns the updated
-                        summary row.
-
-All endpoints require a cookie session — bearer tokens cannot mint or
-manage other tokens. Operators do this from the console. The dep that
-runs at ``include_router`` time enforces this for the cookie case via
-``require_auth``; we additionally reject the request when
-``request.state.api_token`` is set (i.e. the caller authenticated with a
-bearer token), returning 403 ``token_minting_forbidden``.
-
-Validation:
-
-* ``name`` non-empty after strip, ≤128 chars. ``(user_id, name)`` is
-  unique — 409 ``token_name_conflict`` on duplicate.
-* ``scopes`` accepted open-set; unknown values logged as a warning and
-  retained on the row (forward-compat for future scope versions).
-* ``expires_at`` must be in the future at the moment of the call — 422
-  ``token_expires_in_past`` otherwise.
+Cookie sessions only: a bearer caller gets 403 ``token_minting_forbidden``. Plaintext is returned once, at creation, and
+another user's token answers 404. Unknown scopes are kept and logged.
 """
 
 from __future__ import annotations
@@ -65,9 +40,7 @@ from primer.storage.q import Q
 logger = logging.getLogger(__name__)
 
 
-# The auth router is mounted at ``/v1/auth`` (via the version prefix at
-# include time on the parent router); the api-tokens router uses the
-# same convention so its endpoints land under ``/v1/auth/tokens``.
+# Mounted under the version prefix, so the endpoints are /v1/auth/tokens.
 api_tokens_router = APIRouter(prefix="/auth/tokens", tags=["auth", "tokens"])
 
 
@@ -75,9 +48,7 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
-# ---------------------------------------------------------------------------
 # Request / response bodies
-# ---------------------------------------------------------------------------
 
 
 class ApiTokenCreateBody(BaseModel):
@@ -112,15 +83,11 @@ class ApiTokenCreatedResponse(BaseModel):
     expires_at: datetime | None = None
 
 
-# ---------------------------------------------------------------------------
 # Helpers
-# ---------------------------------------------------------------------------
 
 
 def _current_user(request: Request):
-    """Return the authenticated user. ``require_auth`` runs at the
-    include-router layer and 401s before we get here; this helper just
-    surfaces the typed user object for the handler body."""
+    """The authenticated user; ``require_auth`` at include time has already 401'd."""
     return getattr(request.state, "user", None)
 
 
@@ -137,9 +104,7 @@ async def _find_by_user_and_name(storage, user_id: str, name: str) -> ApiToken |
     return items[0] if items else None
 
 
-# ---------------------------------------------------------------------------
-# POST /v1/auth/tokens — create
-# ---------------------------------------------------------------------------
+# POST /v1/auth/tokens: create
 
 
 @api_tokens_router.post(
@@ -157,9 +122,7 @@ async def create_api_token(
     require_cookie_session(request)
     user = _current_user(request)
     if user is None:
-        # Defensive: require_auth at include-router level should have
-        # 401'd already; this guard means the handler is safe even when
-        # mounted without that dep.
+        # Safe even if mounted without require_auth.
         raise HTTPException(
             status_code=401,
             detail={
@@ -200,9 +163,7 @@ async def create_api_token(
             },
         )
 
-    # Forward-compat: unknown scopes accepted but logged. We rely on the
-    # model's own field validator to lowercase + dedupe, so we feed it
-    # the raw list verbatim.
+    # Unknown scopes are accepted and logged; the model's validator lowercases and dedupes.
     unknown = [s for s in body.scopes if s.strip().lower() not in KNOWN_SCOPES and s.strip()]
     if unknown:
         logger.warning(
@@ -242,9 +203,7 @@ async def create_api_token(
     )
 
 
-# ---------------------------------------------------------------------------
-# GET /v1/auth/tokens — list the caller's tokens
-# ---------------------------------------------------------------------------
+# GET /v1/auth/tokens: list the caller's tokens
 
 
 @api_tokens_router.get(
@@ -273,9 +232,7 @@ async def list_api_tokens(
     return ApiTokenListResponse(items=[to_summary(r) for r in rows])
 
 
-# ---------------------------------------------------------------------------
-# DELETE /v1/auth/tokens/{id} — revoke (idempotent)
-# ---------------------------------------------------------------------------
+# DELETE /v1/auth/tokens/{id}: revoke (idempotent)
 
 
 @api_tokens_router.delete(
@@ -320,9 +277,7 @@ async def revoke_api_token(
     return Response(status_code=204)
 
 
-# ---------------------------------------------------------------------------
-# PUT /v1/auth/tokens/{id} — rename
-# ---------------------------------------------------------------------------
+# PUT /v1/auth/tokens/{id}: rename
 
 
 async def rename_token_row(storage, row: ApiToken, new_name: str) -> ApiToken | None:

@@ -1,28 +1,7 @@
-"""Cookie-based auth router.
+"""Cookie auth (``/v1/auth``): status, register, login and logout.
 
-Endpoints (all under ``/v1/auth``):
-
-* ``GET  /status``    - returns ``{has_user, authenticated, username, principal}``.
-                        Used by the UI to decide register vs login vs main
-                        app on initial load. Public. It also says how the
-                        request is signed in (``sign_in_method`` and, for
-                        single sign-on, ``sign_in_provider``).
-* ``POST /register``  — body ``{username, password}``. Only valid when no
-                        user exists yet (single-user v1). 409 if any user
-                        already registered; 422 on weak password. Sets
-                        session cookie on success.
-* ``POST /login``     — body ``{username, password}``. 401 on bad creds.
-                        Sets session cookie on success. After repeated
-                        failures for one username from one client address
-                        it answers 429 ``too_many_attempts`` with a
-                        ``Retry-After`` header (``primer.auth.throttle``;
-                        in-process state).
-* ``POST /logout``    — clears the session cookie. 204. Idempotent.
-
-The router is registered without an auth guard so unauthenticated users
-can hit register/login. The middleware (Commit 5) populates
-``request.state.user`` if a valid cookie is present; this router uses
-that to decide whether ``status.authenticated`` is True.
+Registered without an auth guard. Register works only while no user exists (409 after); repeated login failures per
+username and client address get 429 ``too_many_attempts`` (in-process state).
 """
 
 from __future__ import annotations
@@ -65,13 +44,10 @@ _USERNAME_RE = re.compile(r"^[a-z0-9_.-]{1,64}$")
 _MIN_PASSWORD_LEN = 8
 
 
-# ---------------------------------------------------------------------------
 # Request / response bodies
-# ---------------------------------------------------------------------------
 
 
-#: The longest password any door takes (login, register, change-password): argon2 hashes whatever it is given, so the length is the only bound on the
-#: work one request can ask for besides the body limit, and no stored password is longer than a login accepts.
+#: The longest password any door takes: argon2 hashes whatever it is given, so this bounds the work one request can ask.
 _MAX_PASSWORD_LEN = 4096
 
 
@@ -182,9 +158,7 @@ class AuthOk(BaseModel):
     username: str
 
 
-# ---------------------------------------------------------------------------
 # Helpers
-# ---------------------------------------------------------------------------
 
 
 def _normalise_username(raw: str) -> str:
@@ -238,10 +212,7 @@ async def _find_user_by_username(
 
 
 def _login_throttle(request: Request) -> LoginThrottle:
-    """The app's sign-in throttle, created on first use (one per app object, so every test app starts clean).
-
-    In-process state: see :mod:`primer.auth.throttle` for what that means for a deployment with more than one API process.
-    """
+    """The app's sign-in throttle, one per app object; in-process (see :mod:`primer.auth.throttle`)."""
     state = request.app.state
     throttle = getattr(state, "login_throttle", None)
     if throttle is None:
@@ -302,12 +273,10 @@ def _too_many(wait: int, what: str) -> HTTPException:
 
 
 def _client_address(request: Request) -> str:
-    """The peer address the server sees, as a throttle key. Deliberately NOT ``X-Forwarded-For``: a client writes that header, so keying on it
-    would let an attacker pick a fresh key per attempt. Behind a proxy this is the real client only when uvicorn trusts the
-    proxy (``FORWARDED_ALLOW_IPS``).
+    """The peer address, as a throttle key; NOT ``X-Forwarded-For``, which a client writes.
 
-    An IPv6 client is keyed on its /64 (a host owns a whole /64 and can rotate addresses inside it for free); an IPv4-mapped IPv6 address is
-    the IPv4 address (review of gaps-security, GS-40)."""
+    An IPv6 client is keyed on its /64, which one host can rotate within, and an IPv4-mapped address as IPv4.
+    """
     host = request.client.host if request.client else "unknown"
     try:
         ip = ipaddress.ip_address(host.split("%", 1)[0])
@@ -334,11 +303,7 @@ def _set_session_cookie(
         user_id=user.id, username=user.username, secret=secret, src=src,
         epoch=user.session_epoch,
     )
-    # remember=False omits Max-Age so the browser treats it as a
-    # session cookie (cleared on browser close). The token's signed
-    # max-age stays at session_ttl_days either way — that's the
-    # server-side upper bound; browser persistence is the only thing
-    # remember actually toggles.
+    # remember=False omits Max-Age (a browser-session cookie); the token's signed max-age stays the server-side bound.
     max_age = cfg.session_ttl_days * 86400 if remember else None
     response.set_cookie(
         key=cfg.cookie_name,
@@ -351,20 +316,13 @@ def _set_session_cookie(
     )
 
 
-# ---------------------------------------------------------------------------
 # Endpoints
-# ---------------------------------------------------------------------------
 
 
 async def _sign_in_of(request: Request) -> tuple[str | None, str | None]:
-    """How the request is signed in, as ``(sign_in_method, sign_in_provider)``; ``(None, None)`` when it is not signed in.
+    """``(sign_in_method, sign_in_provider)`` from ``request.state.actor``, or ``(None, None)`` when not signed in.
 
-    Read from ``request.state.actor``, the ``Principal`` the auth middleware resolved from the auth path that won (see
-    :class:`primer.model.principal.Principal`): a ``system`` actor is auth switched off, an ``api_token`` actor is a bearer key, and
-    a ``user`` actor is a cookie session whose ``source`` is ``"local"`` for a password login or the OIDC provider id for a single
-    sign-on login (``primer/api/routers/sso.py`` mints that cookie with ``src=provider.id``). Only the SSO case reads storage, for the
-    provider's name. A provider deleted since the login, or a read that fails, falls back to its id, so this public boot probe still
-    answers.
+    Only SSO reads storage, for the provider name, falling back to its id so this public probe still answers.
     """
     actor = getattr(request.state, "actor", None)
     if actor is None:
@@ -450,10 +408,9 @@ async def _write_welcome(request: Request, user: User, role: Literal["admin", "u
         if current is None:
             raise NotFoundError(f"User {user.id!r} does not exist")
         async with provider.transaction() as conn:
-            # Ordinary role/disabled edits do not bump session_epoch. Obtain
-            # the row lock with a value-preserving guarded write, then check
-            # the CURRENT returned row and derive membership under that lock.
-            # This also protects a role ABA without comparing JSON arrays.
+            # Ordinary role and disabled edits do not bump session_epoch: take the row lock with a value-preserving
+            # guarded write, then check the CURRENT returned row and derive membership under it (also safe against a
+            # role ABA).
             locked = await patch_if_checked(
                 storage, user.id, {"session_epoch": current.session_epoch},
                 where={"session_epoch": [raw_generation(current, "session_epoch")]}, conn=conn,
@@ -507,27 +464,20 @@ def _registration_locked() -> None:
 
 
 def _registration_busy() -> HTTPException:
-    """503 for a registration whose wait for the provider's migration lock
-    used its bound (fix round 1): a migration on another replica, or a
-    registration from another process, holds the lock."""
+    """503 for a registration that used up its wait for the provider's migration lock."""
     return HTTPException(
         status_code=503,
         detail={"error": "registration_busy", "message": "registration is busy, retry"},
     )
 
 
-# How long one registration may wait for the provider's migration lock
-# before answering 503 (fix round 1). A Postgres waiter holds a pooled
-# connection while it polls, and the winner needs a SECOND connection for
-# its insert, so an unbounded wait by every concurrent first registration
-# can exhaust the pool and 500 the winner.
+# Longest wait for the migration lock before 503: a Postgres waiter holds a pooled connection and the winner needs a
+# second one, so unbounded waits could exhaust the pool.
 REGISTRATION_LOCK_WAIT_S = 15.0
 
 
 def _registration_gate(request: Request) -> asyncio.Lock:
-    """At most one registration at a time may wait on the provider's
-    migration lock; the rest queue here without holding a pool connection
-    (fix round 1, the same lazily-on-app.state shape as ``_hash_gate``)."""
+    """At most one registration waits on the migration lock; the rest queue here without a pool connection."""
     state = request.app.state
     gate = getattr(state, "registration_gate", None)
     if gate is None:
@@ -551,11 +501,8 @@ async def register(
     if await _has_any_user(request):
         _registration_locked()
 
-    # Hash through the app's HashGate like login does, BEFORE taking the
-    # lock (review 4.8 + fix round 1): the slow work stays out of the
-    # critical section, and while no user exists every concurrent
-    # anonymous register reaches this point, so without the gate a
-    # registration storm would run unbounded argon2 hashes.
+    # Hashed through the app's HashGate BEFORE the lock: while no user exists every anonymous register gets here, so
+    # ungated argon2 would be unbounded.
     try:
         async with _hash_gate(request).slot():
             pw_hash = await hash_password(body.password)
@@ -566,28 +513,14 @@ async def register(
         username=username,
         password_hash=pw_hash,
         created_at=datetime.now(timezone.utc),
-        # Single-user v1 register is only reachable when no user exists
-        # yet (see the 409 guard above), so this is always the first
-        # account -- Layer 1 RBAC requires there's always an admin.
+        # This is always the first account (guarded above), and there must always be an admin.
         role="admin",
     )
 
-    # Review 4.8: the check above and the insert are not atomic on their
-    # own -- two concurrent first registrations (an attacker racing the
-    # operator) can both pass it and both would become admin. The
-    # provider's global lock (the same primitive migrations take: a
-    # Postgres advisory lock / SQLite sidecar flock) serialises the
-    # re-check and the insert, so exactly one of them wins; the loser
-    # answers the same 409.
-    # Fix round 1: only one registration at a time may WAIT on that lock
-    # (a Postgres waiter holds a pooled connection while it polls); the
-    # rest queue on the per-app gate without a connection. X3.7: BOTH
-    # waits are bounded -- the gate wait (an unbounded ``gate.acquire()``
-    # would let a held gate park anonymous registrations forever) and
-    # the lock wait -- and the lock deadline covers the lock WAIT ONLY:
-    # once the lock is held, the critical section (the re-check + insert,
-    # a few milliseconds) runs to completion, so a committed insert never
-    # answers 503. Past either bound the call answers the retryable 503.
+    # The check and the insert are not atomic, so the provider's global lock serialises re-check and insert and one
+    # first registration wins; the loser gets the same 409. Only one request waits on the lock, the rest queue on the
+    # per-app gate. BOTH waits are bounded (503). The deadline covers the lock WAIT only, so a committed insert never
+    # answers 503.
     storage_provider = get_storage_provider(request)
     gate = _registration_gate(request)
     try:
@@ -683,9 +616,7 @@ async def login(
         )
 
     if user.password_hash is None:
-        # SSO-only account (no local password). Hash a throwaway value to
-        # keep timing consistent with the happy path, then reject
-        # indistinguishably from an unknown user.
+        # No local password (SSO only): hash a throwaway value for equal timing and reject like an unknown user.
         await gated(hash_password, body.password)
         logger.info("auth.login fail (no local password) username=%s", username)
         raise HTTPException(
@@ -722,10 +653,8 @@ async def login(
     throttle.succeeded(username, client)
     address_throttle.refund("", client)  # a success is not a failure of this address
 
-    # Stamp ONLY last_login_at (SEC-05 review): a whole-document write of the row read before the
-    # slow password check would put back the session_epoch a concurrent sign-out-everywhere or
-    # password change had moved, re-validating revoked cookies. The guard also refuses the login if
-    # the password changed or the account was disabled while the hash was being verified.
+    # Stamp ONLY last_login_at: a whole-row write would put back a session_epoch a concurrent sign-out moved. The guard
+    # also refuses the login if the password changed or the account was disabled during the hash.
     storage = get_storage_provider(request).get_storage(User)
     try:
         stored = await stamp_login(storage, user, at=datetime.now(timezone.utc))
@@ -850,7 +779,7 @@ async def change_password(
         raise _busy() from None
 
     def _still_verified(current: User) -> None:
-        # The password the caller proved is no longer the stored one: another change won the race.
+        # The password the caller proved is no longer the stored one: another change won.
         if current.password_hash != verified_hash:
             raise HTTPException(
                 status_code=401,

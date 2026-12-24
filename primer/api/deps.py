@@ -1,19 +1,7 @@
-"""FastAPI ``Depends`` helpers.
+"""FastAPI ``Depends`` helpers: ``app.state`` singletons, typed storage handles and the request principal.
 
-Three layers:
-
-1. Singleton resolvers that read pre-built dependencies from
-   ``app.state``.
-2. Per-model ``Storage[T]`` resolvers that use the
-   :class:`StorageProvider` to fetch the right typed handle.
-3. Principal passthrough that reads from ``request.state`` (populated
-   by :class:`primer.api.middleware.auth.AuthMiddleware` after
-   verifying the signed ``primer_session`` cookie).
-
-The lifespan handler (or test factory) MUST stash two attributes on
-``app.state`` before the first request: ``storage_provider`` and
-``provider_registry``. Each resolver defends against missing state by
-raising ``ConfigError``.
+The lifespan (or test factory) must set ``app.state.storage_provider`` and ``provider_registry`` before the first
+request, or a resolver raises ``ConfigError``.
 """
 
 from __future__ import annotations
@@ -93,11 +81,7 @@ def get_provider_registry(request: Request) -> ProviderRegistry:
 
 
 def get_semantic_search_registry(request: Request) -> "SemanticSearchRegistry":
-    """Return the per-process SemanticSearchRegistry stored on app.state.
-
-    Raises 503 ``/errors/subsystem-inactive`` if the registry wasn't
-    constructed at lifespan time (test paths that skip registry wiring).
-    """
+    """The per-process SemanticSearchRegistry; 503 ``/errors/subsystem-inactive`` when it was not built."""
     from primer.api.registries.semantic_search_registry import (
         SemanticSearchRegistry,
     )
@@ -135,13 +119,8 @@ def get_artifact_storage_registry(request: Request):
 
 
 def get_optional_artifact_storage_registry(request: Request):
-    """Same as :func:`get_artifact_storage_registry`, but ``None`` instead
-    of a 503 when unconfigured.
-
-    For routes where artifact storage is only used conditionally (e.g. a
-    steer body's optional ``attachments`` field): a request that carries
-    no attachments must not 503 just because the deployment never
-    configured artifact storage at all.
+    """Like :func:`get_artifact_storage_registry` but ``None`` instead of 503, for routes that need artifacts only
+    sometimes.
     """
     return getattr(request.app.state, "artifact_storage_registry", None)
 
@@ -163,11 +142,7 @@ def get_event_subscription_storage(
 def get_oidc_provider_storage(
     storage_provider=Depends(get_storage_provider),
 ) -> "Storage":
-    """Typed :class:`Storage` handle for :class:`OidcProvider` rows.
-
-    Mirrors :func:`get_artifact_storage_provider_storage`. Consumed by
-    the admin OIDC-providers CRUD router.
-    """
+    """Typed storage handle for :class:`OidcProvider` rows."""
     from primer.model.oidc import OidcProvider
     return storage_provider.get_storage(OidcProvider)
 
@@ -175,22 +150,13 @@ def get_oidc_provider_storage(
 def get_user_identity_storage(
     storage_provider: "StorageProvider" = Depends(get_storage_provider),
 ) -> "Storage":
-    """Typed :class:`Storage` handle for :class:`UserIdentity` rows.
-
-    Mirrors :func:`get_oidc_provider_storage`. Consumed by the SSO
-    callback route to resolve (or JIT-provision) the local account
-    bound to an OIDC ``(provider_id, sub)`` pair.
-    """
+    """Typed storage handle for :class:`UserIdentity` rows."""
     from primer.model.oidc import UserIdentity
     return storage_provider.get_storage(UserIdentity)
 
 
 def get_workspace_registry(request: Request) -> WorkspaceRegistry:
-    """Resolve the live :class:`WorkspaceRegistry`.
-
-    Stashed by the lifespan handler / ``create_test_app`` alongside the
-    other registries on ``app.state``.
-    """
+    """The live :class:`WorkspaceRegistry`."""
     _assert_app_state_initialized(request)
     registry = getattr(request.app.state, "workspace_registry", None)
     if registry is None:
@@ -210,12 +176,7 @@ def get_llm_provider_storage(
 def get_user_storage(
     sp: "StorageProvider" = Depends(get_storage_provider),
 ) -> "Storage[User]":
-    """Typed :class:`Storage` handle for :class:`User` rows.
-
-    Mirrors :func:`get_llm_provider_storage`. Consumed by the admin
-    users CRUD router and the change-password endpoint. ``User`` is
-    already imported at module top.
-    """
+    """Typed storage handle for :class:`User` rows."""
     return sp.get_storage(User)
 
 
@@ -276,16 +237,8 @@ def get_secret_storage(
 
 
 def get_document_service(request: Request):
-    """Request-scoped :class:`DocumentService` for the path-addressed
-    document routes.
-
-    Retained alongside :func:`get_document_tree_service` until S2 Task 21
-    ports the console off the flat document surface; deleting the routes
-    before their UI moves would break every knowledge page.
-
-    Wired like the tree service: the best-effort indexer, unindexer and chunk
-    path rewriter, so a delete or a move through this surface reaches the
-    vector store the way the tree routes' does (ticket 01a1131f).
+    """Request-scoped :class:`DocumentService`, wired to the indexer, unindexer and chunk path rewriter like the tree
+    one.
     """
     from primer.api.routers.knowledge import (
         build_document_indexer,
@@ -304,13 +257,8 @@ def get_document_service(request: Request):
 
 
 def get_document_tree_service(request: Request):
-    """Build a request-scoped :class:`DocumentTreeService` for the docs routes.
-
-    The tree routes do NOT go through ``make_crud_router`` (and so do not
-    fire a CDC indexing hook), so the service is wired with an explicit
-    best-effort ``indexer`` that re-indexes the body AFTER the atomic
-    entity + content write commits. The indexer is wired here rather than
-    in the route so the dependency owns the registry lookups.
+    """Request-scoped :class:`DocumentTreeService`. Its routes fire no CDC hook, so it gets a best-effort indexer that
+    runs AFTER the atomic write commits.
     """
     from primer.api.routers.knowledge import (
         build_document_indexer,
@@ -381,11 +329,7 @@ def get_ingest_failure_storage(
 
 
 def get_scheduler(request: Request) -> "Scheduler":
-    """Resolve the live :class:`Scheduler`.
-
-    Stashed by the lifespan handler / ``create_test_app`` on
-    ``app.state.scheduler``. Raises :class:`ConfigError` when absent.
-    """
+    """The live :class:`Scheduler`; :class:`ConfigError` when absent."""
     sched = getattr(request.app.state, "scheduler", None)
     if sched is None:
         raise ConfigError(
@@ -396,15 +340,7 @@ def get_scheduler(request: Request) -> "Scheduler":
 
 
 def get_event_bus(request: Request) -> "EventBus":
-    """Resolve the live :class:`EventBus`.
-
-    Stashed by the lifespan handler (or test fixture) on
-    ``app.state.event_bus``. The yielding-tool endpoints publish
-    operator responses + cancel markers through it; the listener
-    subscribes and flips parked rows to resumable. Raises
-    :class:`ConfigError` when absent — a deployment that wants the
-    yielding-tool API must wire a bus.
-    """
+    """The live :class:`EventBus`; :class:`ConfigError` when absent."""
     bus = getattr(request.app.state, "event_bus", None)
     if bus is None:
         raise ConfigError(
@@ -428,11 +364,7 @@ def get_mcp_oauth(request: Request) -> "ToolsetOAuthService":
 
 
 def get_worker_pool(request: Request) -> "WorkerPool":
-    """Resolve the live :class:`WorkerPool`.
-
-    Stashed by the lifespan handler when ``runtime_mode`` includes a
-    worker. Raises :class:`ConfigError` when absent.
-    """
+    """The live :class:`WorkerPool`; :class:`ConfigError` when absent."""
     pool = getattr(request.app.state, "worker_pool", None)
     if pool is None:
         raise ConfigError(
@@ -474,44 +406,20 @@ def get_channel_inbox(request: Request):
 
 
 def get_claim_engine(request: Request) -> "ClaimEngine | None":
-    """Return the live :class:`ClaimEngine` stored on ``app.state``.
-
-    Returns ``None`` when the engine hasn't been wired yet (Tasks 1-16
-    run without it; Task 17 lights it up in the lifespan). Callers MUST
-    treat ``None`` as a no-op — do not call engine methods on ``None``.
-    """
+    """The live :class:`ClaimEngine`, or None, which callers treat as a no-op."""
     return getattr(request.app.state, "claim_engine", None)
 
 
 def get_principal(request: Request) -> str | None:
-    """Per-request end-user identity.
-
-    Populated by :class:`primer.api.middleware.auth.AuthMiddleware`
-    from the signed session cookie. ``None`` when the request is
-    unauthenticated. Routers that need to enforce auth use
-    :func:`require_auth` instead.
-    """
+    """The end-user identity from the session cookie, None when unauthenticated; :func:`require_auth` enforces."""
     return getattr(request.state, "principal", None)
 
 
 def require_auth(request: Request = None) -> User | None:  # type: ignore[assignment]
-    """FastAPI dependency that enforces a valid session on HTTP routes.
+    """A valid session on HTTP routes, else 401.
 
-    Returns the logged-in :class:`primer.model.user.User`. Raises
-    HTTP 401 if the request didn't carry a valid signed cookie.
-    Apply this to routers whose endpoints require authentication
-    (i.e. everything under /v1/* except the auth router itself plus
-    /v1/health and the env-gated /v1/_test/*). ``/metrics`` is NOT in that
-    list any more: it is a mount outside every router, so this dependency
-    never runs on it, but ``MetricsGate`` (``primer/api/metrics_gate.py``)
-    requires a signed-in admin there unless ``observability.metrics_public``.
-
-    When a router serves BOTH HTTP and WebSocket endpoints, applying
-    this dep at ``include_router(dependencies=...)`` time only catches
-    the HTTP routes — FastAPI's dep resolver injects ``request=None``
-    for WebSocket routes (since there is no HTTP Request in that
-    scope), and we short-circuit to ``None`` for those. WS handlers
-    are responsible for calling :func:`require_auth_ws` themselves.
+    For a WebSocket scope FastAPI passes ``request=None`` and this returns None: WS handlers call
+    :func:`require_auth_ws` themselves. ``/metrics`` is outside every router and gated by ``MetricsGate``.
     """
     if request is None:
         # WebSocket scope — no Request to verify. WS handlers MUST call
@@ -530,17 +438,7 @@ def require_auth(request: Request = None) -> User | None:  # type: ignore[assign
 
 
 def require_user(request: Request = None) -> User | None:  # type: ignore[assignment]
-    """FastAPI dependency: valid session AND a non-restricted role.
-
-    Mirrors :func:`require_auth` — same WebSocket ``request is None``
-    short-circuit and the same 401 ``auth_required`` when no valid
-    session is present — then adds a role gate: ``role`` must be
-    ``"user"`` or ``"admin"``. A ``restricted`` user is rejected with
-    HTTP 403 ``{"error": "forbidden_role", "message": "Your role does not
-    allow this."}`` (the sentence the console reader already says for the
-    code). Apply to routers whose endpoints require an ordinary operator
-    (agents, graphs, chats, …).
-    """
+    """Like :func:`require_auth`, plus a role gate: a ``restricted`` user gets 403 ``forbidden_role``."""
     if request is None:
         # WebSocket scope — WS handlers call require_user_ws() instead.
         return None
@@ -565,8 +463,9 @@ def require_user(request: Request = None) -> User | None:  # type: ignore[assign
 
 
 async def serve_global_settings(request: Request):
-    """FastAPI dependency of the global-settings reads: a non-admin is served every API key with no trailing characters and every URL
-    with no userinfo (:data:`~primer.model.common.SERVING_NON_ADMIN`; security review of P4, finding 6). Admins see what they always saw."""
+    """Global-settings reads: a non-admin gets every API key without trailing characters and every URL without
+    userinfo.
+    """
     from primer.model.common import SERVING_NON_ADMIN
 
     user = getattr(request.state, "user", None)
@@ -578,14 +477,7 @@ async def serve_global_settings(request: Request):
 
 
 def require_admin(request: Request = None) -> User | None:  # type: ignore[assignment]
-    """FastAPI dependency: valid session AND ``role == "admin"``.
-
-    Mirrors :func:`require_auth` (WS short-circuit + 401 ``auth_required``)
-    then requires an admin role, rejecting every other authenticated
-    user with HTTP 403 ``{"error": "forbidden_role", "message": "Your role
-    does not allow this."}``. Apply to the provider / global-settings /
-    admin routers.
-    """
+    """Like :func:`require_auth`, plus ``role == "admin"``, else 403 ``forbidden_role``."""
     if request is None:
         return None
     user = getattr(request.state, "user", None)
@@ -609,27 +501,13 @@ def require_admin(request: Request = None) -> User | None:  # type: ignore[assig
 
 
 def require_auth_ws(websocket) -> User | None:
-    """WebSocket-side counterpart to :func:`require_auth`.
-
-    Returns the authenticated user, or ``None`` if the request was not
-    authenticated. WS handlers should close the socket with a 4401 code
-    when ``None`` is returned. Implemented as a plain helper rather than
-    a FastAPI dep because FastAPI's WS dependency resolver does not
-    inject :class:`Request` the same way it does for HTTP routes.
-    """
+    """WebSocket counterpart to :func:`require_auth`; None when unauthenticated (the handler closes with 4401)."""
     user = getattr(websocket.state, "user", None)
     return user if isinstance(user, User) else None
 
 
 def require_user_ws(websocket) -> User | None:
-    """WebSocket counterpart to :func:`require_user`.
-
-    Returns the authenticated user when its ``role`` is ``"user"`` or
-    ``"admin"``; returns ``None`` otherwise (unauthenticated OR a
-    ``restricted`` role). WS handlers close the socket — 4401 when the
-    request was never authenticated, or 4403 ``forbidden_role`` when a
-    seated user's role is insufficient.
-    """
+    """WebSocket counterpart to :func:`require_user`; None when unauthenticated (4401) or ``restricted`` (4403)."""
     user = getattr(websocket.state, "user", None)
     if not isinstance(user, User):
         return None
@@ -637,13 +515,7 @@ def require_user_ws(websocket) -> User | None:
 
 
 def require_role_ws(websocket, min_role: str) -> User | None:
-    """Role-ranked WebSocket gate (``restricted`` < ``user`` < ``admin``).
-
-    Returns the authenticated user when its role rank is at least
-    ``min_role``'s rank; ``None`` otherwise (including unauthenticated).
-    Fail-closed on unknown values: an unknown ``user.role`` ranks below
-    ``restricted``; an unknown ``min_role`` ranks above ``admin``.
-    """
+    """The user when its role ranks at least ``min_role``, else None; unknown values fail closed."""
     rank = {"restricted": 0, "user": 1, "admin": 2}
     user = getattr(websocket.state, "user", None)
     if not isinstance(user, User):
@@ -654,22 +526,7 @@ def require_role_ws(websocket, min_role: str) -> User | None:
 
 
 def require_scope(scope: str):
-    """FastAPI dep factory enforcing a bearer-token scope.
-
-    Cookie sessions bypass this check (``request.state.api_token is
-    None`` for cookie auth — they carry full user authority). Bearer
-    tokens MUST include ``scope`` in their ``scopes`` list or the
-    dep raises 403 with ``{"code": "scope_required", "scope": <scope>,
-    "message": "This API token lacks the required scope."}``.
-
-    Usage::
-
-        @router.get(
-            "/x",
-            dependencies=[Depends(require_auth), require_scope("mcp")],
-        )
-        async def handler(...): ...
-    """
+    """Require a bearer-token ``scope`` (403 ``scope_required``); a cookie session carries full authority and passes."""
     async def _dep(request: Request) -> None:
         api_token = getattr(request.state, "api_token", None)
         if api_token is None:
@@ -687,13 +544,10 @@ def require_scope(scope: str):
 
 
 async def check_secret_references_on_write(entity: "BaseModel", request: Request) -> None:
-    """The REST pre-write door of the shared reference check (spec 5.2): a 422 ``secret_not_usable`` when a credential
-    field of the write names a secret the writer may not use, before anything is stored.
+    """The REST pre-write door of the shared secret reference check: 422 ``secret_not_usable`` for a secret the writer
+    may not use.
 
-    Runs the shared :func:`primer.secret.references.check_secret_references` with the writer's identity
-    (:func:`primer.access.person.person_from_request`) and the process's :class:`SecretProvider`. A request
-    without a wired app (a unit test that drives the endpoint function directly) or an app without a
-    wired provider is a no-op, as :func:`primer.secret.placeholders.resolve_row` is for such an install.
+    A no-op without a wired app or secret provider.
     """
     app = getattr(request, "app", None)
     provider = getattr(getattr(app, "state", None), "secret_provider", None) if app is not None else None
@@ -706,10 +560,9 @@ async def check_secret_references_on_write(entity: "BaseModel", request: Request
 
 
 def stamp_secret_referrer_on_write(entity: "BaseModel", existing: "BaseModel | None", request: Request) -> None:
-    """The REST twin of the referrer stamp (spec 5.4), run on the same doors as the check: a new or changed
-    reference records the writer as the row's ``secret_referrer``, unchanged references keep the recorded
-    person. The server always assigns the field on a write, so a value a request body sends never survives
-    the save (the field is server-set)."""
+    """The REST twin of the referrer stamp: a new or changed secret reference records the writer; the server always sets
+    the field, so a value in the body never survives.
+    """
     entity.secret_referrer = secret_referrer_after_write(entity, existing, person_from_request(request).user_id)
 
 

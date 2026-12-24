@@ -1,63 +1,10 @@
-"""Public webhook inbound endpoint -- POST /v1/webhooks/{token}.
+"""Public webhook inbound endpoint, ``POST /v1/webhooks/{token}`` (no auth dependency).
 
-This router is mounted WITHOUT the auth dependency so any HTTP client can
-reach it. The capability token in the URL path serves as the primary
-authenticator; an optional HMAC-SHA256 signature header provides an
-additional layer.
-
-Security model:
-- The token is a 32-hex-char server-minted secret URL component. It is
-  never logged in full and never returned in responses after creation.
-- When ``hmac_secret`` is set on the trigger config, every inbound
-  request MUST carry ``X-Primer-Signature: sha256=<hex>``. With the
-  recommended ``X-Primer-Timestamp`` header (unix seconds, within a
-  5-minute window) the signature is computed over ``"<ts>\\n<raw body>"``;
-  the timestamp is inside the MAC, so a captured request cannot be
-  replayed past the window, and an exact replay inside the window is
-  refused by a short-lived signature cache with two levels: the
-  per-process in-memory dict (the fast path) and a row in the shared
-  store (a conditional insert keyed on (trigger id, canonical
-  signature), expiring with the signature's own timestamp), which is
-  what makes the refusal hold across API replicas.
-- The pre-timestamp body-only signature (HMAC of the raw body) is
-  accepted only while the trigger's ``legacy_body_hmac`` setting allows
-  it: stored rows that predate the flag load ``True`` so deployed
-  senders keep working, but a trigger created from now on stores
-  ``False`` (its creator must set the flag to keep body-only) and
-  refuses body-only signatures with ``timestamp_required``.
-- Refusals answer 401 with a code: ``hmac_mismatch`` (missing or wrong
-  signature), ``timestamp_invalid`` (non-numeric header),
-  ``timestamp_stale`` (outside the window), ``timestamp_required``
-  (body-only refused for this trigger), ``replayed`` (an accepted
-  signed request resubmitted inside the window).
-- A 403 is returned if the trigger is disabled.
-- A 404 is returned if no trigger matches the token.
-- The body is capped at 1 MB, checked BEFORE the read: a declared
-  Content-Length over the cap is refused without reading a byte, and a
-  streamed body is read only until it crosses the cap. Larger payloads
-  are rejected 413.
-- Rate limiting is per-token: 60 requests per minute (sliding window,
-  in-process; approximate in multi-worker deployments).
-- Internal errors are never surfaced to the caller -- a generic 500 body
-  is returned and the detail is logged server-side only.
-
-Payload delivery:
-- The webhook payload is passed as ``extra_context`` to ``fire_trigger``
-  which merges it into the fire_context. Dispatchers and payload
-  templates can reference ``webhook_body``, ``webhook_headers``,
-  ``webhook_query``, and ``webhook_method``.
-- A durable ``WebhookDelivery`` row (status ``pending``) is written
-  BEFORE the 202 is returned; the BackgroundTask dispatches immediately
-  and marks the row ``done``/``failed``. A crash between the 202 and
-  dispatch completion leaves the row ``pending``, and startup recovery
-  re-dispatches stale pending rows (senders never retry a 202). Delivery
-  is therefore at-least-once rather than fire-and-forget.
-- At-least-once is NOT idempotent. Every inbound POST gets its own
-  delivery row and its own dispatch, so a sender that retries a POST
-  fires the trigger a second time, and a recovery re-fire can
-  double-deliver when the process died after dispatching but before
-  marking the row. Suppressing genuine duplicates would require a
-  sender-supplied idempotency key to dedupe on; that is out of scope.
+The server-minted token in the path is the credential (never logged whole, never returned after creation);
+``hmac_secret`` adds a signature, replay-protected only in its timestamped form. Internal errors are never shown to the
+caller. A durable ``WebhookDelivery`` row is written before the 202, so delivery is at-least-once, NOT idempotent: see
+``docs/dev/subsystems/triggers.md``.
+Payload templates see ``webhook_body``, ``webhook_headers``, ``webhook_query`` and ``webhook_method``.
 """
 
 from __future__ import annotations
@@ -105,43 +52,24 @@ _BODY_LIMIT_BYTES = 1 * 1024 * 1024  # 1 MB
 _RATE_LIMIT_MAX = 60
 _RATE_LIMIT_WINDOW_SECS = 60
 
-#: How long a signed (timestamped) webhook request stays replayable. The
-#: same window the signature's ``X-Primer-Timestamp`` must stay inside: a
-#: captured request older than this is refused ``timestamp_stale`` anyway,
-#: so the replay cache only has to hold signatures that are still valid.
+#: The ``X-Primer-Timestamp`` window; older requests are ``timestamp_stale``, so the replay cache needs no longer.
 _SIGNATURE_WINDOW_SECONDS = 300
 
-#: Recently ACCEPTED timestamped signatures, keyed
-#: ``"<trigger_id>:<expected hex>"`` (the canonical signature the server
-#: computed, so the "sha256=" prefix form cannot dodge it), value: the
-#: WALL-CLOCK moment the signature's own timestamp stops being valid
-#: (``int(ts) + _SIGNATURE_WINDOW_SECONDS``). An exact resubmission of a
-#: captured request re-computes the same hex while its timestamp still
-#: validates and is refused ``replayed``. The entry must live as long as
-#: the timestamp itself (a future-dated ts stays valid past acceptance),
-#: and a refusal never removes an unexpired entry (otherwise every second
-#: replay would be accepted). Body-only (legacy) signatures are NOT
-#: cached: they carry no window, and a sender legitimately resending the
-#: same unsigned body must keep working. This dict is the FIRST-LEVEL
-#: check only (per process, cheap); the cross-replica arbiter is the
-#: shared-store conditional insert in :func:`_claim_signature`. Bounded by
-#: :func:`_evict_replayed`: a dropped entry can only make an old replay
-#: accepted again, never a fresh request refused.
+#: Accepted timestamped signatures, ``<trigger_id>:<canonical hex>`` to the wall-clock end of the signature's own
+#: timestamp. A refusal never removes
+#: an unexpired entry (every second replay would pass). Body-only signatures are not cached: a resend must work. First
+#: level only:
+#: :func:`_claim_signature` covers other replicas. A dropped entry can only let an old replay through, never refuse a
+#: fresh request.
 _replayed_signatures: dict[str, float] = {}
 _REPLAY_CACHE_MAX_KEYS = 10_000
-#: How many expired shared-store rows one accepted webhook may prune: a burst
-#: after a quiet period must not add an unbounded number of round trips to
-#: one request's latency; the rest wait for the next accept.
+#: Expired shared-store rows one accepted webhook may prune; the rest wait, so no request is slowed without bound.
 _PRUNE_MAX_PER_REQUEST = 100
 
 
 def _evict_replayed(now: float) -> None:
-    """Keep the replay cache bounded (wall clock).
-
-    Expired entries go first. If it is still over the bound, trim the
-    trigger holding the MOST entries from its oldest: the bound is global,
-    so one user with many triggers must not push another trigger's
-    still-valid entry out (round 1 M4).
+    """Expired entries go first, then the oldest of the trigger holding the most, so one user cannot push another
+    trigger's valid entries out.
     """
     for key in [k for k, expiry in _replayed_signatures.items() if expiry <= now]:
         del _replayed_signatures[key]
@@ -162,22 +90,10 @@ async def _claim_signature(
     body: bytes,
     ts_header: str,
 ) -> bool:
-    """Cross-replica replay guard (review 2026-11-23 6.11 follow-up): record an
-    accepted timestamped signature in the shared store.
+    """Record an accepted signature in the shared store; ``False`` (another replica accepted it) means ``replayed``.
 
-    True when this replica recorded it; False when an unexpired row for the
-    SAME (trigger id, canonical hex) is already committed - the request is
-    then a resubmission of a captured request accepted by another replica
-    and must be refused ``replayed``. The row id is derived from the key
-    pair, so two replicas' inserts conflict on the primary key on every
-    backend (the ``claim_thread`` pattern); the in-memory
-    ``_replayed_signatures`` dict is the first-level check, and only this
-    insert is authoritative across replicas.
-
-    Expired rows are pruned first, best effort: a conflicting row's expiry
-    is the resubmitter's OWN timestamp plus the window, and the timestamp
-    was validated inside the window just before, so a conflict here is
-    always a live refusal.
+    The row id derives from the key pair, so two replicas conflict on the primary key; only this insert is
+    authoritative. A conflict is always live: the timestamp was just checked.
     """
     from primer.model.storage import Op
     from primer.model.webhook_signature import WebhookSignature
@@ -188,15 +104,10 @@ async def _claim_signature(
     ).hexdigest()
     storage = storage_provider.get_storage(WebhookSignature)
     now_dt = datetime.now(timezone.utc)
-    # The storage layer holds datetimes in the pydantic dump's ISO form
-    # (UTC as ``...Z``) and compares that text lexicographically, so the
-    # prune bound is the wall clock as whole-second ISO text (the same
-    # convention as primer/bus/scheduler_tasks.py's due-parked predicate).
+    # Stored datetimes are ISO text (UTC as ``...Z``) compared lexicographically, so the bound is whole-second ISO text.
     bound = now_dt.astimezone(timezone.utc).replace(microsecond=0)
     bound = bound.isoformat().replace("+00:00", "Z")
-    # Bounded per request: a burst after a quiet period must not add an
-    # unbounded number of round trips to one webhook's latency; the rows
-    # past the bound stay harmless and go on the next accept.
+    # Bounded per request; rows past the bound are harmless and go on a later accept.
     try:
         stale_ids = [
             row_id for row_id, _ in await storage.find_ids(
@@ -251,8 +162,7 @@ _HEADER_BLOCKLIST = frozenset({
 # In-process per-token rate limiter (sliding window)
 # ---------------------------------------------------------------------------
 
-#: Least recently used first. The key is the caller-chosen path token, checked before the token is looked up, so
-#: the map is bounded (W45): past the cap the least recently used token's window is dropped.
+#: Least recently used first. The key is the caller's path token, checked before lookup, so the map is capped.
 _rate_windows: dict[str, list[float]] = {}
 _RATE_LIMIT_MAX_KEYS = 10_000
 
@@ -289,31 +199,14 @@ def _verify_webhook_signature(
     trigger_id: str,
     legacy_body_only: bool,
 ) -> tuple[bool, str | None]:
-    """Verify the inbound signature and refuse replays.
+    """``(ok, code)`` for the signature, refusing replays.
 
-    Returns ``(ok, code)``: on refusal ``code`` is one of
-    ``timestamp_invalid``, ``timestamp_stale``, ``hmac_mismatch``,
-    ``timestamp_required`` or ``replayed``.
-
-    With ``ts_header`` (unix seconds) present, the signature covers
-    ``"<ts>\\n<raw body>"`` and the timestamp is checked (strictly parsed,
-    within ``_SIGNATURE_WINDOW_SECONDS``) BEFORE the MAC: a stale request
-    is refused without doing the work of a signature check. Without it, the
-    signature covers the body only (the pre-timestamp scheme), accepted
-    only while ``legacy_body_only`` allows it. Both forms accept
-    ``sha256=<hex>`` and bare ``<hex>``. An accepted TIMESTAMPED
-    signature is recorded per trigger until its OWN timestamp stops being
-    valid (``int(ts) + window``, wall clock), so an exact resubmission
-    while the timestamp still validates is refused ``replayed``; the
-    lookup never removes an unexpired entry. Accepted body-only signatures
-    are not (they carry no window and a legitimate resend must work).
+    With ``ts_header`` it covers ``"<ts>\\n<body>"`` and the timestamp is checked first; without, the body only, while
+    ``legacy_body_only`` allows it. An accepted timestamped signature is ``replayed`` until its timestamp expires.
     """
     if ts_header is not None:
-        # Strict parse: isdigit() alone lets "²" through (int() raises)
-        # and 400/5000-digit strings (OverflowError / the int digit
-        # limit), which answered 500 with a logged traceback (round 1
-        # I2). Unix seconds fit in 10 digits; 12 leaves headroom for
-        # far-future clocks.
+        # Strict: ``isdigit()`` alone lets ``²`` through and huge digit strings overflow, both a 500. 12 digits leaves
+        # headroom over unix seconds.
         if not (ts_header.isascii() and ts_header.isdigit() and len(ts_header) <= 12):
             return False, "timestamp_invalid"
         ts_value = int(ts_header)
@@ -330,18 +223,14 @@ def _verify_webhook_signature(
     if not sig_header:
         return False, "hmac_mismatch"
     candidate = sig_header.removeprefix("sha256=")
-    # Bytes, not str: compare_digest raises TypeError on a non-ASCII str, which answered 500 (W46). "replace" turns
-    # anything unencodable (a lone surrogate) into "?", which is never hex, so it can only mismatch.
+    # Bytes: ``compare_digest`` raises on a non-ASCII str (a 500). ``replace`` turns unencodables into ``?``, never hex,
+    # so they only mismatch.
     if not hmac.compare_digest(candidate.encode("utf-8", "replace"), expected.encode()):
         return False, "hmac_mismatch"
 
     if ts_header is not None:
-        # Accepted: record it. Keyed on the server-computed (canonical)
-        # hex, per trigger: the same secret + body signed for a DIFFERENT
-        # trigger is not a replay of this one. The entry lives until the
-        # timestamp ITSELF stops being valid (round 1 I1), and the lookup
-        # never removes an unexpired entry - a refusal must not consume
-        # it, or every second replay would be accepted (round 1 C1).
+        # Record the canonical hex, per trigger. The entry lives until the timestamp expires and a refusal never
+        # consumes it.
         key = f"{trigger_id}:{expected}"
         now = time.time()
         if _replayed_signatures.get(key, 0.0) > now:
@@ -359,14 +248,8 @@ def _payload_too_large() -> HTTPException:
 
 
 async def _read_body_capped(request: Request, limit: int) -> bytes:
-    """Read the request body, refusing at *limit* before buffering it in full.
-
-    A declared ``Content-Length`` over the limit is refused without reading
-    a single byte (review 4.4: the old check ran only AFTER ``request.body()``
-    had already buffered whatever the app-wide cap allowed). Otherwise the
-    body is read chunk by chunk and the read stops, refusing, as soon as the
-    total crosses the limit, so an over-limit streamed body is never held in
-    memory in full.
+    """The body, refused at ``limit`` by its declared ``Content-Length``, else while streaming, so an over-limit body is
+    never held.
     """
     declared = request.headers.get("content-length")
     if declared is not None:
@@ -392,18 +275,9 @@ async def _finalize_delivery(
     fire_id: str | None = None,
     results: list[dict] | None = None,
 ) -> None:
-    """Best-effort flip of a WebhookDelivery row to done/failed.
+    """Best-effort ``done`` / ``failed`` mark; never raises, a missing row is fine.
 
-    Never raises: durability marking is advisory and must not turn a
-    successful dispatch into a logged failure (or vice versa). A missing
-    row (create failed earlier) is tolerated silently.
-
-    Deliberately does NOT touch ``attempts``: that counts attempts STARTED
-    and is written by whoever starts one (the endpoint on create, startup
-    recovery before each re-dispatch). Incrementing here would both
-    double-count every recovered attempt and, because this marking is
-    swallowed on failure, fail to count the very cases the attempt cap
-    guards against.
+    Leaves ``attempts`` alone: whoever STARTS an attempt counts it, since this mark can be lost.
     """
     from primer.model.webhook_delivery import WebhookDelivery
 
@@ -429,12 +303,9 @@ async def _finalize_delivery(
 
 
 async def _record_fire(storage_provider: Any, delivery_id: str | None, fire_id: str | None) -> None:
-    """Record on a still-pending delivery row that its trigger has fired (W12).
+    """Stamp ``fire_id`` on a still-``pending`` row, so recovery does not re-fire a held run that outlasts its grace.
 
-    The row stays ``pending`` (the poll endpoint reports the run as going) but carries the ``fire_id``, which the
-    recovery sweep reads as "already fired": an interactive hold keeps its row pending for as long as the run lasts,
-    well past the sweep's grace. A field patch guarded on ``pending``, so it never reopens or overwrites a finished
-    row. Best effort, like the finalize.
+    Guarded on ``pending``; best effort.
     """
     if delivery_id is None or fire_id is None:
         return
@@ -466,12 +337,7 @@ async def _finalize_hold(
 async def _finalize_when_done(
     storage_provider: Any, delivery_id: str | None, hold_task: Any,
 ) -> None:
-    """Await a hold that outlived its wait cap, then record its result.
-
-    Runs as a BackgroundTask after the 202 has been sent, so the poll
-    endpoint eventually serves the real result instead of a row stuck at
-    'pending'.
-    """
+    """Record the result of a hold that outlived its wait cap (after the 202), so polling ends."""
     try:
         held = await hold_task
     except Exception:  # noqa: BLE001 - the response already went out
@@ -493,21 +359,11 @@ async def _dispatch_webhook(
     *,
     delivery_id: str | None = None,
 ) -> None:
-    """Background task: fire subscriptions for a received webhook.
+    """Fire the subscriptions of a received webhook and mark ``delivery_id`` done or failed; startup recovery re-runs
+    this for a stale row.
 
-    ``claim_engine`` / ``scheduler`` / ``workspace_registry`` are resolved
-    from ``app.state`` by the request handler and threaded through here.
-    They MUST be real for the fresh-session subscription kinds
-    (``agent_fresh_session`` / ``graph_fresh_session``), which create an
-    ``auto_start=True`` session: a ``claim_engine=None`` there flips the
-    session to RUNNING but never claims it, hanging it forever (now a
-    loud ConfigError at create time rather than a silent hang).
-
-    When ``delivery_id`` names a persisted :class:`WebhookDelivery` row,
-    the row is marked done/failed after the dispatch completes (best
-    effort). This is the same code path startup recovery re-runs for a
-    stale ``pending`` row, so both the live fire and the crash-recovery
-    fire share one dispatch implementation.
+    ``claim_engine``, ``scheduler`` and ``workspace_registry`` must be real for the fresh-session kinds, or
+    ``create_session`` refuses.
     """
     ok = False
     try:
@@ -594,9 +450,7 @@ async def receive_webhook(
             detail={"code": "rate_limited", "message": "Too many requests for this webhook"},
         )
 
-    # Body size cap, checked BEFORE the read (review 4.4): a declared
-    # Content-Length over the cap is refused without reading a byte, and a
-    # streamed body is read only until it crosses the cap.
+    # Capped before and during the read.
     body = await _read_body_capped(request, _BODY_LIMIT_BYTES)
 
     # Resolve trigger by token
@@ -615,12 +469,8 @@ async def receive_webhook(
             status_code=500,
             detail={"code": "internal_error", "message": "Internal error"},
         )
-    # Spec 2.4: the trigger's hmac_secret may be ${secret:NAME}; the verify
-    # below is the process's one moment of knowing the value. A name the
-    # process may not use fails closed (503), before any signature compare.
-    # Spec 5.3: the reference resolves as the trigger's recorded referrer
-    # (their live user row), a disabled or deleted referrer failing closed
-    # above, naming the secret.
+    # ``hmac_secret`` may be ``${secret:NAME}``: resolved only here, as the trigger's recorded referrer; a name it may
+    # not use fails closed (503) before any compare.
     trigger = await resolve_row(
         trigger, getattr(request.app.state, "secret_provider", None),
         identity=await referrer_identity(
@@ -636,10 +486,8 @@ async def receive_webhook(
             detail={"code": "webhook_disabled", "message": "This webhook trigger is disabled"},
         )
 
-    # Signature verification: the timestamped scheme covers "<ts>\n<body>"
-    # and is replay-protected; the pre-timestamp body-only scheme is
-    # accepted only while the trigger's ``legacy_body_hmac`` is True (stored
-    # rows that predate the flag; new triggers default to False).
+    # Timestamped signatures are replay-protected; body-only ones pass only while ``legacy_body_hmac`` is True (new
+    # triggers default to False).
     hmac_secret = trigger.config.hmac_secret
     if hmac_secret is not None:
         sig_header = request.headers.get("x-primer-signature")
@@ -654,9 +502,7 @@ async def receive_webhook(
                 status_code=401,
                 detail={"code": code, "message": _SIGNATURE_REFUSAL_MESSAGES[code]},
             )
-        # Cross-replica replay guard: the check above is per process (its
-        # in-memory cache); the shared-store conditional insert is what a
-        # second replica already accepted.
+        # The check above is per process; the shared-store insert catches what another replica accepted.
         if ts_header is not None and not await _claim_signature(
             sp, trigger.id, hmac_secret.get_secret_value(), body, ts_header,
         ):
@@ -675,13 +521,8 @@ async def receive_webhook(
         body_str = ""
 
     fired_at = datetime.now(timezone.utc)
-    # The row id must be unique PER REQUEST. It used to be the bare fire_id
-    # (``fire-{trigger_id}-{ms}``), which keys on (trigger, arrival
-    # millisecond) and correlates with NEITHER the sender nor the payload:
-    # two DISTINCT events for one trigger in the same millisecond collided on
-    # the primary key, and the loser was silently accepted without dispatching
-    # (losing its body outright). Keep the fire_id as a readable correlation
-    # prefix and append a random suffix so distinct requests never collide.
+    # Unique per request: the bare ``fire_id`` collides for two events in one millisecond, and the loser would be
+    # accepted but never dispatched.
     delivery_id = f"{make_fire_id(trigger.id, fired_at)}-{uuid4().hex[:8]}"
 
     extra_context = {
@@ -691,21 +532,9 @@ async def receive_webhook(
         "webhook_method": request.method,
     }
 
-    # Durability: persist a pending WebhookDelivery BEFORE returning 202
-    # and BEFORE the fire-and-forget BackgroundTask. A crash between the
-    # 202 and dispatch completion leaves this row 'pending'; startup
-    # recovery re-dispatches stale pending rows (senders never retry a
-    # 202).
-    #
-    # This does NOT make the endpoint idempotent. Every inbound POST gets
-    # its own row and its own dispatch, so a genuine duplicate (a sender
-    # retrying seconds later) lands a different fire_id, hits no conflict,
-    # and fires the trigger again. Delivery is at-least-once; real
-    # duplicate suppression would need a sender-supplied idempotency key
-    # to dedupe on, which is out of scope.
-    #
-    # Best effort: if the write fails we still dispatch (behaviour then
-    # matches the old fire-and-forget path - no worse than before).
+    # Persist a ``pending`` row BEFORE the 202 so startup recovery can re-dispatch it: at-least-once, not idempotent (a
+    # sender's retry fires again).
+    # If the write fails, dispatch anyway.
     from primer.model.except_ import ConflictError
     from primer.model.webhook_delivery import WebhookDelivery
 
@@ -717,18 +546,13 @@ async def receive_webhook(
             extra_context=extra_context,
             status="pending",
             created_at=fired_at,
-            # The BackgroundTask queued below is attempt 1. Recording it here
-            # (before it runs) is what lets the recovery sweep's attempt cap
-            # bound a delivery whose dispatch keeps killing the process.
+            # The queued task is attempt 1, counted before it runs so the recovery cap bounds a dispatch that keeps
+            # killing the process.
             attempts=1,
         ))
         delivery_persisted = True
     except ConflictError:
-        # Not expected now that ids carry a random suffix. Treat it as the
-        # best-effort persist failure it is and dispatch anyway: returning
-        # an "accepted" 202 without dispatching would drop the delivery,
-        # which is the exact silent loss this durability path exists to
-        # eliminate.
+        # Not expected; dispatch anyway, as an accepted 202 that never dispatches loses the delivery.
         logger.exception(
             "webhook delivery %s conflicted on create; dispatching without "
             "durability", delivery_id,
@@ -739,15 +563,8 @@ async def receive_webhook(
             "durability", delivery_id,
         )
 
-    # Fire and forget. Resolve the live claim_engine / scheduler /
-    # workspace_registry from app.state HERE (request scope, where app.state
-    # is reachable) and thread them into the background task. The
-    # fresh-session subscription dispatchers create auto_start sessions that
-    # require a real ClaimEngine; passing None used to flip a session to
-    # RUNNING with no claimer (silent hang). Resolution is best-effort: a
-    # deployment that runs without these wired simply has no fresh-session
-    # subscriptions to dispatch (the create_session guard raises loudly if
-    # one is attempted).
+    # Resolve the engines HERE, where ``app.state`` is reachable, and pass them to the task: fresh-session subscriptions
+    # need them.
     event_bus = get_event_bus(request)
     claim_engine = get_claim_engine(request)
     scheduler = getattr(request.app.state, "scheduler", None)
@@ -755,10 +572,8 @@ async def receive_webhook(
     row_id = delivery_id if delivery_persisted else None
 
     if getattr(trigger.config, "interactive", False):
-        # Interactive: hold the response until the fired run(s) terminate.
-        # The hold runs as its own task so the caller-visible wait cap can
-        # expire without abandoning the wait: past the cap the task keeps
-        # running and a BackgroundTask records its result on the row.
+        # Interactive: hold the response. The hold is its own task, so past the wait cap it keeps running and a
+        # BackgroundTask records the result.
         hold_task = asyncio.create_task(
             fire_and_hold(
                 trigger_id=trigger.id,

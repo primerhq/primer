@@ -1,28 +1,7 @@
-"""Provider entity routers: LLM / Embedding / CrossEncoder / Toolset.
+"""Provider entity routers (LLM, Embedding, CrossEncoder, Toolset): CRUD + Find plus per-kind routes.
 
-Each entity follows the standard CRUD + Find shape from
-:mod:`primer.api.routers._crud`, plus entity-specific operations:
-
-* LLMProvider:           ``GET /v1/llm_providers/{id}/models``
-                         ``GET /v1/llm_providers/{id}/discovered_models``
-                         ``POST /v1/llm_providers/{id}/invalidate``
-                         ``POST /v1/llm_providers/_discover_models``
-* EmbeddingProvider:     ``GET /v1/embedding_providers/{id}/models``
-                         ``POST /v1/embedding_providers/{id}/invalidate``
-                         ``POST /v1/embedding_providers/_discover_models``
-* CrossEncoderProvider:  ``GET /v1/cross_encoder_providers/{id}/models``
-                         ``POST /v1/cross_encoder_providers/{id}/invalidate``
-* Toolset:               ``GET  /v1/toolsets/{id}/tools``
-                         ``POST /v1/toolsets/{id}/invalidate``
-
-PUT and DELETE on every entity cascade-invalidate the matching cached
-adapter in the per-request ProviderRegistry via the CRUD callbacks.
-
-The ``_discover_models`` endpoints accept a draft provider config
-(provider type + config block) and live-probe the upstream API to
-return the list of available models -- used by the console's "Fetch
-Models" button. They build a transient adapter, call its
-``list_models()``, then dispose. They do NOT persist anything.
+PUT and DELETE invalidate the cached adapter in ProviderRegistry. The ``_discover_models`` routes probe a draft config
+live and persist nothing.
 """
 
 from __future__ import annotations
@@ -189,9 +168,9 @@ def _make_reserved_delete_guard(reserved_ids: frozenset[str], kind: str):
 
 
 def _create_with_reference_check(reserved_ids: frozenset[str], kind: str):
-    """The provider-row create door (spec 5.2): the reserved-id refusal, then a credential field may
-    only name a secret the writer can use (422 ``secret_not_usable``), and the row's
-    ``secret_referrer`` is stamped (spec 5.4) when a reference enters it."""
+    """Create door: refuse a reserved id; a credential field may only name a secret the writer can use (422
+    ``secret_not_usable``); stamp the referrer.
+    """
     guard = _make_reserved_create_guard(reserved_ids, kind)
 
     async def _hook(entity, request: Request) -> None:
@@ -204,10 +183,9 @@ def _create_with_reference_check(reserved_ids: frozenset[str], kind: str):
 
 
 def _update_with_reference_check(kind: str):
-    """The provider-row update door (spec 5.2): restore the served masks, then a credential field may
-    only name a secret the writer can use. The check judges the restored value, so a full-replace PUT
-    that carries a served mask back is checked on the stored value it keeps (audit G2-01); the
-    ``secret_referrer`` stamp (spec 5.4) diffs that same restored value against the stored row."""
+    """Update door: restore the served masks first, so a PUT that carries a mask back is checked and stamped on the
+    stored value it keeps.
+    """
     async def _hook(entity, existing, request: Request) -> None:
         await preserve_masked_secrets_on_update(entity, existing, request)
         await check_secret_references_on_write(entity, request)
@@ -234,29 +212,19 @@ class _DiscoverModelsBody(BaseModel):
         ..., description="Provider-specific connection config.",
     )
 def _probe_failure(message: str) -> BadRequestError:
-    """The 400 a probe raises, with URL-borne credentials masked out of ``message``.
+    """The 400 a probe raises, URL-borne credentials masked.
 
-    A probe's text carries what the library printed about the failed call,
-    and httpx prints the whole request URL, the ``user:password@`` of a Base
-    URL included (pydantic does the same with a URL that does not validate).
-    The message goes on to the response, to the ``last_error`` stamped on the
-    stored row (kept until the next probe) and to the ``llm_provider``
-    predicate of ``GET /v1/setup/state``, so it is cleaned where it is made.
+    httpx and pydantic print ``user:password@`` URLs, and the message reaches the response, ``last_error`` and
+    ``/v1/setup/state``.
     """
     return BadRequestError(redact_url_secrets(message))
 
 
 def _reraise_masked(exc: BadRequestError, provider: Any) -> NoReturn:
-    """Re-raise a probe's 400 with the provider's CONFIGURED credentials masked out of its message (ticket 01a11eda-2031).
+    """Re-raise a probe's 400 with the stub ``provider``'s configured credentials masked too: h11 prints an invalid
+    header value (a key with a trailing newline) whole.
 
-    ``_probe_failure`` masks what a URL carries; the key itself is another matter. A key pasted with a trailing newline, space or tab is not a valid
-    header value, h11 refuses it with ``LocalProtocolError: Illegal header value b'Bearer sk-...\\n'`` and the library's message holds the key whole,
-    which the probes interpolate. ``provider`` is the stub the draft was validated into: ``describe_failure`` masks its configured key (itself, its
-    escaped form and its normalised form), password and Bearer / Basic tokens with the rules the adapters' in-stream failures use, and leaves a message
-    with no credential as it was.
-
-    ``provider`` is ``None`` when no stub was built (``_probe_llm_models``'s exhaustiveness net, a kind with no probe branch): there is no configured
-    credential to look for, so only the URL-borne ones are masked and the rest of the message is left as it was.
+    With no stub (``None``) only the URL-borne ones are masked.
     """
     if provider is None:
         text = redact_url_secrets(exc.message)
@@ -276,12 +244,8 @@ def _build_stub_provider(
     config: dict[str, Any],
     models: list[dict[str, Any]],
 ) -> Any:
-    """Construct a transient provider row for discovery probes.
-
-    Validates the draft via the canonical Pydantic model so config-
-    shape errors surface as a 400 with the field path, instead of an
-    obscure 500 from inside the adapter constructor. The id and limits
-    are synthesized -- neither matters for ``list_models()``.
+    """A transient provider row for a probe, validated by the real model so a bad config is a 400 with the field
+    path.
     """
     try:
         return model_cls.model_validate({
@@ -319,23 +283,8 @@ _invalidate_toolset = _make_invalidator("invalidate_toolset")
 # ---- LLMProvider router ----------------------------------------------------
 
 # ---------- _types: form metadata for the console's provider form ---------
-#
-# The console used to carry this table itself (ui/components/providers.jsx
-# PROVIDER_KINDS_FIELDS: "single source of truth mirroring the backend's
-# provider enums + per-provider Config models ... Keep these in sync when
-# the backend grows a new provider type"). Keeping them in sync by hand
-# failed: the table offered openresponses flavors ["openai", "lmstudio",
-# "other"] while OpenResponsesFlavor has carried VLLM all along. The enums
-# live here, so the field shape is served from here.
-#
-# Shape follows the web-search helper (routers/web_search.py:209-222):
-#   {provider_type: {label, config_fields, row_fields, discoverable}}
-# The field lists carry descriptor dicts rather than bare names; the
-# console normalises a bare string to {"key": <name>}, so the older
-# string-list helpers stay valid unchanged.
-#
-# These routers MUST be mounted before their CRUD siblings in
-# _app_routes.py, or GET /{provider_id} swallows "_types".
+# Served here because the enums live here. Mount these BEFORE their CRUD siblings (_app_routes.py), or
+# ``/{provider_id}`` swallows ``_types``.
 
 
 def _form_field(
@@ -415,13 +364,8 @@ def _models_row_field(example: str) -> dict[str, Any]:
 
 
 def _with_limits(types: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """Mark every type as carrying a Limits block.
-
-    ``limits`` is required on every model-family provider row and
-    ``max_concurrency`` inside it has no default
-    (primer/model/providers/_shared.py:44-49), so a form that omits it
-    can only ever produce a 422. Flagged once here rather than repeated
-    on every entry.
+    """``limits.max_concurrency`` has no default on any model-family row, so a form without the Limits block always gets
+    a 422.
     """
     for meta in types.values():
         meta["limits"] = True
@@ -483,12 +427,6 @@ async def list_llm_provider_types() -> dict[str, dict[str, Any]]:
             "label": "Anthropic",
             "config_fields": [_vendor_api_key_field("Anthropic")],
             "row_fields": [],
-            # Platform wave P2 addendum (A): _probe_llm_models' anthropic
-            # branch calls the real _discover_anthropic_models live probe
-            # (proven by TestDiscoverAnthropic's live-discovery tests
-            # below) - this was the stale side of the inconsistency, not
-            # the probe's own docstring, which already listed anthropic
-            # among the six discoverable kinds.
             "discoverable": True,
         },
         LLMProviderType.OLLAMA.value: {
@@ -689,20 +627,9 @@ async def list_cross_encoder_provider_types() -> dict[str, dict[str, Any]]:
 
 
 # ---- Draft tests: embedding and cross-encoder providers ---------------------
-#
-# ``POST /embedding_providers/_test`` and ``POST /cross_encoder_providers/_test`` answer, for a draft nobody has saved, whether the provider would work. They are the
-# counterpart of the speech and web ``_test`` routes (``speech.py``, ``web_search.py``): always HTTP 200, ``{"ok": true, ...}`` or ``{"ok": false, "error": ...}``, nothing
-# stored. Before them the console's Test on these classes answered 405, because the literal path fell through to the CRUD ``/{id}`` route, which has no POST.
-#
-# The draft is a row the form has not finished (every key optional, ``id`` and ``limits`` ignored). It is validated into a transient row of the REAL model class, so the
-# message for a draft that cannot be a row is the class's own, at the field. Then, by kind:
-#
-# * ``openai``: the server's own ``GET <url>/models``, the probe behind ``_discover_models`` (chat models included);
-# * ``gemini``: Google's ListModels, kept to the ``embedContent`` models (the same probe as ``_discover_models``);
-# * ``huggingface`` (embedding and cross encoder): there is no inventory to list, so each model the draft names is looked up on the Hub with the draft's token
-#   (``primer/common/hf_hub.py``; the answer is ``checks`` plus the names that passed).
-#
-# The route functions are not called ``test_*`` on purpose: pytest collects every ``test_*`` function a test module imports.
+# ``POST .../_test`` for an unsaved form always answers HTTP 200 ``{ok, ...}`` and stores nothing; the draft is
+# validated as the real model, so the message is its own.
+# Route functions are not named ``test_*``: pytest would collect them from any test module that imports them.
 
 
 class _ModelProviderDraft(BaseModel):
@@ -725,11 +652,10 @@ def _invalid_draft(text: str) -> dict[str, Any]:
 
 
 def _validated_draft(model_cls: type, draft: dict[str, Any], *, default_provider: str | None = None) -> Any:
-    """``draft`` validated into a transient ``model_cls`` row; ``pydantic.ValidationError`` says what is wrong, in the class's own words.
+    """``draft`` as a transient ``model_cls`` row, the class's own ``ValidationError`` if it cannot be one.
 
-    What the draft leaves out is filled in with what cannot matter to a test: no ``config`` is an empty one (so an ``openai`` draft is told it needs a ``url``, and a
-    Hugging Face or Gemini draft, whose keys are optional, is valid), no ``models`` is a placeholder model (a probe never reads the row's models; a Hub check reads the
-    DRAFT's, see :func:`_hub_draft_test`), and ``id`` and ``limits`` are synthesised, whatever the draft holds for them.
+    Missing ``config`` is empty and ``models`` gets a placeholder (a Hub check reads the draft's own); ``id`` and
+    ``limits`` are synthesised whatever the draft holds.
     """
     body: dict[str, Any] = {
         "id": f"_probe_{uuid4().hex[:8]}",
@@ -772,13 +698,9 @@ async def _hub_draft_test(draft: dict[str, Any], row: Any) -> dict[str, Any]:
 async def _resolve_draft_row(
     row: Any, identity: Person | None, provider: "SecretProvider | None", *, site: str,
 ) -> Any:
-    """Spec 2.4: a draft probe's typed credentials may hold ``${secret:NAME}``: resolve the row as the acting identity before the probe, so the upstream gets the key and nothing sends the placeholder.
+    """Resolve a draft's ``${secret:NAME}`` credentials as the acting identity before the probe.
 
-    A row without placeholders and an unwired secret provider (``provider``
-    of ``None``) leave the row itself; a name the identity may not use raises
-    the resolution's ``ConfigError`` naming the secret, before the probe's
-    dispatch. An identity of ``None`` (a call with no person) reads only
-    public and env secrets, so a private name is refused there too.
+    A name it may not use raises ``ConfigError``; a ``None`` identity reads only public and env secrets.
     """
     return await resolve_row(row, provider, identity=identity, site=site)
 
@@ -796,15 +718,11 @@ async def embedding_draft_test(
     draft: dict[str, Any], request: Request | None = None, *,
     identity: Person | None = None, provider: "SecretProvider | None" = None,
 ) -> dict[str, Any]:
-    """Test a draft embedding provider (``provider``, ``config``, ``models``; every key optional). Stores nothing.
+    """Test a draft embedding provider; stores nothing.
 
-    ``{"ok": true, "models": [names the server lists]}`` for ``openai`` and ``gemini``; ``{"ok": <all passed>, "models": [names that passed], "checks": [...]}`` plus an
-    ``error`` naming the models that failed for ``huggingface``; ``{"ok": false, "error": "invalid draft: ..."}`` for a draft that cannot be a row;
-    ``{"ok": false, "error": <text>}`` for an upstream failure, the configured secrets masked out of it. The one thing that RAISES is the resolution's
-    ``ConfigError`` of a secret the caller may not use: a ``${secret:NAME}`` the draft names is resolved as the caller before the probe, so the
-    upstream gets the key, and a refused name is the probe's error (naming the secret) instead of an upstream 401. A ``request`` of ``None``
-    (the draft-test system tools, which carry no live request) resolves as the ``identity`` with the given ``provider`` instead: the call's
-    acting person, the same identity the route takes from the request.
+    Answers ``{ok, models}`` (Hugging Face adds ``checks``) or ``{ok: false, error}`` with secrets masked. Only a secret
+    the caller may not use raises (``ConfigError``). With ``request=None`` (system tools) secrets resolve as
+    ``identity`` with ``provider``.
     """
     try:
         row = _validated_draft(EmbeddingProvider, draft)
@@ -832,12 +750,9 @@ async def cross_encoder_draft_test(
     draft: dict[str, Any], request: Request | None = None, *,
     identity: Person | None = None, provider: "SecretProvider | None" = None,
 ) -> dict[str, Any]:
-    """Test a draft cross-encoder provider: the Hub check of the models it names (see :func:`embedding_draft_test` for the answers).
+    """Hub check of the models a draft cross-encoder names (answers as :func:`embedding_draft_test`).
 
-    The one cross-encoder kind is ``huggingface``, so ``provider`` may be left out. The Hub token a draft carries resolves as the
-    caller before the check (the Hub is a real upstream): a refused name is the resolution's ``ConfigError``, not a literal send. A
-    ``request`` of ``None`` resolves as the ``identity`` with the given ``provider`` (the call's acting person), as
-    :func:`embedding_draft_test` does.
+    The Hub token resolves as the caller first; ``request=None`` uses ``identity`` and ``provider``.
     """
     try:
         row = _validated_draft(CrossEncoderProvider, draft, default_provider=CrossEncoderProviderType.HUGGINGFACE.value)
@@ -945,9 +860,7 @@ async def get_llm_provider_models(
     from primer.model.model_profile import ModelProfile
     from primer.model.storage import OffsetPage
 
-    # A provider with no profiles yet and a provider that does not exist
-    # are different answers ([] vs 404), so check the row explicitly
-    # rather than inferring absence from an empty profile list.
+    # No profiles yet ([]) and no such provider (404) are different answers, so check the row.
     if await providers.get(provider_id) is None:
         raise NotFoundError(f"LLMProvider {provider_id!r} does not exist")
 
@@ -1124,9 +1037,7 @@ async def discover_saved_llm_models(
     row = await providers.get(provider_id)
     if row is None:
         raise NotFoundError(f"LLMProvider {provider_id!r} does not exist")
-    # mode="json" would re-mask every SecretStr to "**********" -- the exact
-    # value this endpoint exists to avoid sending upstream. Dump in python
-    # mode and unwrap explicitly.
+    # ``mode="json"`` would re-mask SecretStr and send ``**********`` upstream: dump in python mode and unwrap.
     now = datetime.now(UTC)
     try:
         resolved = await registry.resolve_llm_row(row)
@@ -1148,15 +1059,9 @@ _PROBE_STAMP_FIELDS = frozenset({"last_probe_at", "last_probe_ok", "last_error"}
 
 
 async def _stamp_saved_probe(providers: Any, row: Any, *, at: datetime, ok: bool, error: str | None) -> None:
-    """Write ONLY the probe stamp (``last_probe_at``, ``last_probe_ok``, ``last_error``) onto the stored row (audit G2-10).
+    """Write ONLY the probe stamp: a probe takes seconds, and a whole-row write would revert an edit saved meanwhile.
 
-    The probe can run for seconds (Ollama asks ``/api/show`` once per model), and the stamp used to write back the whole row
-    read BEFORE it: an edit saved meanwhile (a rotated key, a new URL, new limits) was reverted, behind the cached adapter's
-    back. A field-scoped ``patch_if`` leaves every other field as it is now. It is guarded on what the probe ran against: the
-    provider kind, and the config's ``url`` where the config has one (ticket 01a16b64 R4), so a row whose kind or URL was
-    changed meanwhile is not stamped with a probe of the old one (the URL is compared as stored, credentials included, and the
-    drift tripwire logs the guarded field names only); a row deleted meanwhile is not stamped at all. Both routes that probe a
-    saved row reach this: ``GET /llm_providers/{id}/discovered_models`` and the system tool ``fetch_llm_provider_models``.
+    ``patch_if`` is guarded on the kind and ``url`` probed, so a changed or deleted row is not stamped.
     """
     from primer.model.except_ import NotFoundError
     from primer.storage import raw_generation
@@ -1179,11 +1084,8 @@ async def _stamp_saved_probe(providers: Any, row: Any, *, at: datetime, ok: bool
 
 
 def _unwrap_secrets(value: Any) -> Any:
-    """Recursively replace ``SecretStr`` with its real value.
-
-    The probe helpers interpolate config values straight into headers, so a
-    ``SecretStr`` that survives this would be sent literally as
-    ``Bearer **********`` -- an auth failure that looks like a bad key.
+    """Replace every ``SecretStr`` with its value: probes put config into headers, and a mask sent there looks like a
+    bad key.
     """
     from pydantic import SecretStr
 
@@ -1199,26 +1101,13 @@ def _unwrap_secrets(value: Any) -> Any:
 async def _probe_llm_models(
     provider: str, config: dict[str, Any], *, request: Request | None = None,
 ) -> dict:
-    """Dispatch a live list-models probe by provider type.
+    """Live list-models probe by provider type, via the native list endpoint and not the adapter; failures are masked.
 
-    Note: the adapters' ``list_models()`` method is not used here (anomaly
-    T0025); this bypasses the adapter and calls the provider's native list
-    endpoint directly.
-
-    Whatever the probe reports, the draft's configured credentials are masked
-    out of it (:func:`_reraise_masked`).
-
-    A DRAFT probe (``request`` carried) may hold ``${secret:NAME}`` in the
-    typed credentials (spec 2.4): the stub the probe validates through is
-    resolved as the CALLER before the dispatch, so the upstream gets the key
-    and the masking stub masks the resolved value. A saved probe's config
-    arrives already resolved (its row went through the registry), and ``None``
-    leaves the config exactly as given.
+    A draft probe (``request`` given) resolves ``${secret:NAME}`` as the caller first; a saved probe's config arrives
+    resolved.
     """
 
-    # Validate the draft via the canonical model so config shape errors
-    # surface cleanly. We never persist or run anything from the stub; it
-    # is what the probe's failure text is masked against.
+    # The stub surfaces config shape errors and is what failure text is masked against; it is never persisted or run.
     stub = _build_stub_provider(
         LLMProvider,
         provider=provider,
@@ -1293,11 +1182,8 @@ async def _dispatch_llm_probe(provider: str, config: dict[str, Any]) -> dict:
     elif provider == "gemini":
         result = await _probe_gemini_models(config, method="generateContent")
     elif provider == "claude_code":
-        # Agent-runtime provider: nothing to list upstream. The check IS the
-        # probe -- the CLI on THIS worker host must exist, be new enough and
-        # be logged in -- and its "model list" is the CLI's own aliases.
-        # The child env is Task 5's scrubbed child_env, so the CLI sees only
-        # the allowlist plus the operator-named pass_env (controller ruling).
+        # Agent runtime: nothing to list upstream. The probe checks the CLI on THIS host (present, new enough, logged
+        # in) and lists its aliases, in the scrubbed ``child_env``.
         try:
             cc_draft = ClaudeCodeConfig.model_validate(config)
         except ValidationError as exc:
@@ -1322,13 +1208,8 @@ async def _dispatch_llm_probe(provider: str, config: dict[str, Any]) -> dict:
             )
         result = {"models": list(CLAUDE_CODE_ALIASES), "runtime": asdict(st)}
     elif provider == "codex":
-        # Agent-runtime provider: nothing to list upstream. The check IS the
-        # probe -- the CLI on THIS worker host must exist, be new enough and
-        # be logged in -- and its "model list" is the app-server's
-        # ``model/list`` (the context windows come from the operator's
-        # models_cache.json). The child env is the scrubbed child_env, so
-        # the CLI sees only the allowlist plus the operator-named pass_env
-        # (controller ruling).
+        # Agent runtime, as above: the list is the app-server's ``model/list`` (context windows from the operator's
+        # models_cache.json), in the scrubbed ``child_env``.
         try:
             cx_draft = CodexConfig.model_validate(config)
         except ValidationError as exc:
@@ -1361,12 +1242,7 @@ async def _dispatch_llm_probe(provider: str, config: dict[str, Any]) -> dict:
             )
         result = {"models": models, "runtime": asdict(st)}
     elif provider == "antigravity":
-        # Agent-runtime provider: nothing to list upstream. The check IS the
-        # probe -- the CLI on THIS worker host must exist, be new enough and
-        # be logged in -- and its "model list" is the CLI's own ``models``
-        # table. The child env is the scrubbed child env, so the CLI sees
-        # only the allowlist plus the operator-named pass_env (controller
-        # ruling).
+        # Agent runtime, as above: the list is the CLI's own ``models`` table, in the scrubbed child env.
         try:
             ag_draft = AntigravityConfig.model_validate(config)
         except ValidationError as exc:
@@ -1399,42 +1275,15 @@ async def _dispatch_llm_probe(provider: str, config: dict[str, Any]) -> dict:
             )
         result = {"models": models, "runtime": asdict(st)}
     else:
-        # 01a06918: unreachable today. _build_stub_provider above already
-        # validated `provider` against LLMProvider's own LLMProviderType
-        # field, so by this point it is one of the 9 current members --
-        # ollama/openresponses/openchat/openrouter/anthropic/gemini/
-        # claude_code/codex/antigravity -- every one of which has its own
-        # elif above. The old
-        # reachable case was "aggregated" (an LLMProviderType member with no
-        # live probe of its own); it moved off LLMProvider entirely onto
-        # ModelProfile (01a067c4) and no longer exists as a value this
-        # function can even receive.
-        #
-        # Kept anyway as a dispatch-completeness guard: a FUTURE
-        # LLMProviderType member added without a matching elif here would
-        # otherwise fall through to an UnboundLocalError on `result`
-        # below instead of a clean 400. setup.py's _live_llm_provider_check
-        # matches this exact message string for the same "provider type
-        # with no live probe" case -- if this branch is ever removed,
-        # that fallback needs revisiting too.
+        # Unreachable today: a future ``LLMProviderType`` without an ``elif`` must be a 400, not an UnboundLocalError.
+        # setup.py's ``_live_llm_provider_check`` matches this exact message.
         raise BadRequestError(
             f"live model discovery is not supported for provider "
             f"{provider!r}; populate the models list manually or "
             f"use the UI's 'Suggest models' fallback.",
         )
-    # Dogfood round 2: a seeded fake (formerly a blanket 32000 here) is
-    # worse than an honest gap - it silently became the served
-    # context_length for a real deployment (a user's llm-openchat model
-    # profile carried it verbatim). Each probe helper above now reports
-    # a real per-model context_length when its upstream exposes one
-    # (_probe_openai_compatible_models' context_length/max_model_len/
-    # max_context_length check, _probe_ollama_models' per-model
-    # /api/show, _discover_gemini_models' inputTokenLimit,
-    # _discover_openrouter_models' verbatim catalogue value) and simply
-    # omits the key otherwise - Anthropic's /v1/models never exposes one
-    # at all. The operator fills an unknown value in on the profile
-    # form; a required field left blank is an honest prompt, not a
-    # confident-looking lie.
+    # No default ``context_length``: a probe reports one only when upstream does (Anthropic never), as a made-up value
+    # would be served as the real window.
     return result
 
 
@@ -1551,12 +1400,10 @@ async def discover_embedding_models(
 
 
 async def _probe_gemini_models(config: dict[str, Any], *, method: str) -> dict:
-    """List the models Gemini serves for ``method``: ``generateContent`` for the LLM form, ``embedContent`` for the embedding form.
+    """Models Gemini serves for ``method`` (``generateContent`` or ``embedContent``).
 
-    Both forms read the same ListModels catalogue with the same draft (a ``GoogleConfig``: one API key), so they share this body and its failure texts.
-    A refused key is a 400 in words of ours: HTTP 401 or 403, and the HTTP 400 ``INVALID_ARGUMENT`` whose ``ErrorInfo`` reason is ``API_KEY_INVALID``,
-    which is how Google answers a bad key (its Gemini API errors page; audit G2-19). Any other status and any transport error is a 400 built by
-    :func:`_probe_failure`, which masks URL-borne credentials. The caller masks the configured key (:func:`_reraise_masked`), as it does for every other probe.
+    A refused key is our own 400: HTTP 401/403, or 400 with ``ErrorInfo`` reason ``API_KEY_INVALID``, which is how
+    Google answers a bad key.
     """
     try:
         gem_draft = GoogleConfig.model_validate(config)
@@ -1621,12 +1468,7 @@ async def _probe_ollama_models_unbounded(config: dict[str, Any]) -> dict:
     api_key = config.get("api_key")
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
-    # config["url"] may arrive as a pydantic HttpUrl (not a plain str)
-    # when the caller built it from a validated config model rather
-    # than a raw request-body dict; the ollama SDK calls str-only
-    # methods on `host` internally and raises AttributeError on an
-    # HttpUrl. str() here is defensive regardless of which shape the
-    # caller passes.
+    # ``str()``: the url may be a pydantic ``HttpUrl``, and the ollama SDK calls str methods on ``host``.
     client = ollama.AsyncClient(
         host=str(config["url"]), headers=headers or None, timeout=httpx.Timeout(_OLLAMA_REQUEST_TIMEOUT_S),
     )
@@ -1646,13 +1488,8 @@ async def _ollama_models_of(client: Any) -> dict:
         raise _probe_failure(
             f"ollama probe failed: {type(exc).__name__}: {exc}",
         ) from exc
-    # ollama.list() returns a ListResponse with .models[].model (the
-    # name); context_length is not on that endpoint but IS on the
-    # per-model `/api/show` response (modelinfo's key naming is
-    # per-architecture - "llama.context_length", "qwen2.context_length",
-    # etc. - so the real one is found by suffix, not a fixed name). One
-    # extra call per model, but this only runs from the operator-
-    # initiated Fetch/Discover action, not a hot path.
+    # ``list()`` has no context length: ``/api/show`` does, under a per-architecture key found by suffix. One call per
+    # model, only on an operator's Fetch.
     models = getattr(resp, "models", None) or resp.get("models", [])
     out: list[dict[str, Any]] = []
     for m in models:
@@ -1668,12 +1505,7 @@ async def _ollama_models_of(client: Any) -> dict:
 
 
 async def _ollama_model_context_length(client: Any, name: str) -> int | None:
-    """Best-effort real context window for one Ollama model, or None.
-
-    A single model's /api/show failing (unpulled, a transient error) must
-    not fail the whole discovery probe - it just means that one model's
-    context_length stays unknown, same as any other provider gap.
-    """
+    """The model's context window, or ``None``: one failing ``/api/show`` must not fail the whole probe."""
     try:
         info = await client.show(name)
     except Exception:  # noqa: BLE001 -- network/SDK paths, one model at a time
@@ -1702,13 +1534,8 @@ async def _probe_openai_compatible_models(config: dict[str, Any]) -> dict:
             f"openai-compatible probe failed: {type(exc).__name__}: {exc}",
         ) from exc
     items = data.get("data") or []
-    # Real OpenAI itself never exposes context_length on /v1/models (it
-    # is model-specific and only surfaces via the chat-completions
-    # error path), but the OpenAI-compatible SERVERS this probe usually
-    # actually talks to (vLLM, llama.cpp server, LM Studio, text-
-    # generation-webui) commonly report the model's real window
-    # directly on each list entry, just under different field names -
-    # use it when present rather than seeding a guess when it isn't.
+    # OpenAI itself reports no context length; compatible servers (vLLM, llama.cpp, LM Studio) do, under varying field
+    # names.
     out: list[dict[str, Any]] = []
     for m in items:
         if "id" not in m:
@@ -1779,13 +1606,11 @@ async def get_cross_encoder_provider_models(
     return {"models": list(models)}
 
 
-# Register Toolset in the CDC kinds registry so the kind stays resolvable
-# via known_cdc_kinds(). Toolset has no internal-collections vector index
-# entry, so no CDC event hooks are wired.
+# Toolset has no internal-collections index, so no CDC hooks; registered only so ``known_cdc_kinds()`` knows it.
 register_cdc_kind("toolset", Toolset)
 
-# The provider kinds emit CRUD events too, so the seeded ``system-cdc`` subscription converges the live map's provider pages (and the agent pages that
-# name a profile) when one changes, without a restart (GI-16). Admin-only: not in the user-safe event kinds.
+# Provider kinds emit CRUD events so ``system-cdc`` refreshes the live map without a restart; admin-only, not user-safe
+# event kinds.
 from primer.model.model_profile import ModelProfile as _ModelProfile  # noqa: E402
 from primer.model.provider import SemanticSearchProvider as _SemanticSearchProvider  # noqa: E402
 
@@ -1803,35 +1628,13 @@ def _get_tool_approval_policy_storage(request: Request):
 
 
 # ---- Toolset create connectivity probe -------------------------------------
-#
-# Before persisting an MCP toolset that talks to a remote endpoint over the
-# network (transport=http), we drain a live tools/list to confirm the endpoint
-# can be REACHED. The reject means strictly "the backend could not connect" --
-# a connection refusal / DNS failure / network error, or the probe timing out.
-# It is rejected BEFORE storage.create so the operator gets an immediate,
-# actionable error instead of a blind save.
-#
-# A server that RESPONDS at all is reachable and is allowed through, even if it
-# responds with an error: OAuth-protected servers (401 -> AuthenticationError),
-# needs-consent (AuthRequiredError), 5xx (ProviderError/ServerError), or a
-# ConfigError are all "reachable" -- an OAuth toolset in particular MUST be
-# creatable so the user can then consent. The post-create TS_ConnectResult
-# probe + the T0711 banner surface those reachable-but-erroring toolsets after
-# creation, so nothing is lost by allowing them.
-#
-# Error contract (shared verbatim with ui/components/toolsets.jsx): the reject
-# is a ToolsetUnreachableError -> HTTP 400 + problem type
-# "/errors/toolset-unreachable". The Console matches on that `type` to render
-# the inline error plus a "Create anyway" button that re-POSTs with
-# ?allow_unreachable=true (which skips this probe).
+# An http MCP toolset is rejected only when its server cannot be reached; any answer (401, consent needed, 5xx) passes,
+# so an OAuth one can be created and then consented.
+# The console matches problem type ``/errors/toolset-unreachable`` and re-POSTs with ``?allow_unreachable=true``.
 
 
 def _toolset_probe_bypassed(request: Request) -> bool:
-    """Whether the caller opted out of the probe via ``?allow_unreachable``.
-
-    This is the "Create anyway" escape hatch: create the row regardless of
-    reachability. Accepts ``1`` / ``true`` / ``yes`` (case-insensitive).
-    """
+    """The console's "Create anyway": ``?allow_unreachable`` as ``1``, ``true`` or ``yes``."""
     raw = request.query_params.get("allow_unreachable")
     return str(raw).strip().lower() in ("1", "true", "yes")
 
@@ -1854,38 +1657,20 @@ def _toolset_unreachable(
     )
 
 
-# Per-toolset bound for the /v1/tools catalogue.
-#
-# The create-time probe above can afford 8s: it is one toolset, on an explicit
-# operator action, and the operator is watching. The catalogue enumerates EVERY
-# toolset on page load, so the same bound would be paid per row.
-#
-# It only has to be generous enough for a healthy MCP server's connect +
-# handshake + tools/list, which is well under a second on a LAN.
+# Per-toolset bound for the ``/v1/tools`` catalogue, which probes every toolset on page load.
 _CATALOGUE_PROBE_TIMEOUT_S = 5.0
 
-# The catalogue's per-row work (the probe, and the OAuth status of a row that
-# signs in with OAuth) is independent per row, so it overlaps instead of
-# serializing one toolset behind the next. The bound caps how many rows' worth
-# of work run at once: the page still waits for every row, but a page of 200
-# rows costs roughly page_size / bound probes, not page_size.
+# Caps how many catalogue rows probe at once; rows are independent and the page waits for all of them.
 _CATALOGUE_CONCURRENCY = 8
 
 
 async def _catalogue_tools(
     registry: Any, tid: str, principal: Any,
 ) -> tuple[list[dict], str | None]:
-    """Drain one toolset's tools under a time bound.
+    """``(tools, unavailable_reason)`` for one toolset, under a time bound.
 
-    Returns ``(tools, unavailable_reason)`` -- the reason is ``None`` when the
-    toolset answered.
-
-    The bound is the point. Catching exceptions is not enough to keep one bad
-    toolset from taking down the catalogue: an MCP server that accepts the TCP
-    connection and then never replies raises nothing at all, so an
-    ``except`` clause never runs and the request hangs forever. That is not
-    hypothetical -- it is what a Deployment whose pod is Running but whose
-    process is wedged looks like from the client side.
+    The bound matters: a server that accepts TCP and never replies raises nothing, so ``except`` alone would hang the
+    request.
     """
     import asyncio
 
@@ -1900,70 +1685,37 @@ async def _catalogue_tools(
                     "scoped_id": f"{tid}__{tool.id}",
                     "description": tool.description or "",
                     "input_schema": tool.args_schema or {},
-                    # y/w/r/n capability badges -- excluded from Tool's own
-                    # wire serialisation (chat.py) since they must never
-                    # reach the LLM-facing tool schema;
-                    # tool_catalogue_flags() is the one seam every "list
-                    # tools" route re-adds them from.
+                    # Capability badges are kept out of ``Tool`` serialisation (never in the LLM schema); each list
+                    # route re-adds them here.
                     **tool_catalogue_flags(tool),
                 })
         finally:
-            # Finalize the generator HERE, in the probe task, never via
-            # the event loop's deferred asyncgen finalizer. A failing
-            # STDIO MCP provider leaves the generator holding the mcp
-            # client's cancel scope; garbage finalization runs the
-            # athrow in a FRESH task, anyio then detects "cancel scope
-            # exited in a different task" and its wreckage cancels the
-            # route task at some later await - the whole catalogue
-            # answered 500 for one broken toolset.
+            # Close the generator HERE: GC finalization runs it in another task, and a failed stdio MCP client's cancel
+            # scope then cancels the route task (the whole catalogue 500s).
             try:
                 await agen.aclose()
             except BaseException:  # noqa: BLE001 - teardown wreckage
                 pass
         return drained
 
-    # The probe runs in its OWN task (asyncio.wait_for wraps the coro),
-    # and that isolation is load-bearing, not style: anyio cancel scopes
-    # are task-local, and a broken STDIO MCP server dies during the mcp
-    # client's task-group teardown in ways that poison the entering
-    # task - a leaked cancellation, or a cancel-scope RuntimeError at
-    # the NEXT await. Probing inline let that kill the route task after
-    # our except had already run, so the whole catalogue answered 500
-    # ("No response returned") the moment ONE stdio toolset was
-    # misconfigured. In a dedicated task the wreckage dies with the
-    # probe and arrives here as an ordinary awaited exception.
+    # ``wait_for`` gives the probe its own task on purpose: a broken stdio MCP server's teardown leaks a cancel or
+    # cancel-scope error into the task that entered it.
     try:
         tools = await asyncio.wait_for(_drain(), _CATALOGUE_PROBE_TIMEOUT_S)
     except (KeyboardInterrupt, SystemExit):
         raise
     except asyncio.CancelledError:
-        # The broken-stdio teardown does not merely fail - the mcp
-        # client's anyio scope CANCELS THE CALLING TASK (observed:
-        # "Cancelled via cancel scope ..." raised right here), and the
-        # leaked pending-cancel re-fires at every later await, so even
-        # a swallowed CancelledError still killed the route ("No
-        # response returned" 500). Absorb it: uncancel down to zero and
-        # report the toolset as unavailable.
-        #
-        # The trade: a GENUINE outer cancellation (client gone,
-        # shutdown) caught mid-probe is absorbed too and the request
-        # runs to its (bounded) end before the response is discarded.
-        # That costs at most the remaining probe bounds; the
-        # alternative was a whole catalogue that 500s whenever one
-        # stdio toolset is misconfigured.
+        # A broken stdio MCP teardown CANCELS this task and the pending cancel re-fires at every await, so uncancel to
+        # zero and report the toolset unavailable.
+        # A real outer cancel is absorbed too; that costs at most the remaining probe bounds.
         current = asyncio.current_task()
         if current is not None:
             while current.cancelling() > 0:
                 current.uncancel()
         return [], "cancelled during probe (broken toolset teardown)"
     except BaseException as exc:  # noqa: BLE001
-        # BaseException on purpose, not Exception: the teardown wreck
-        # includes BaseExceptionGroup whose leaves are GeneratorExit
-        # (a BaseException).
-        #
-        # HTTP MCP runs in anyio task groups, so the useful error is a leaf of
-        # a BaseExceptionGroup; reporting the group renders an unreadable
-        # "unhandled errors in a TaskGroup (1 sub-exception)" in the console.
+        # ``BaseException`` on purpose: the teardown wreck has ``GeneratorExit`` leaves. HTTP MCP errors are leaves of a
+        # ``BaseExceptionGroup``, unreadable reported whole.
         leaf = _informative_leaf(exc)
         if isinstance(leaf, TimeoutError):
             return [], (
@@ -1976,14 +1728,7 @@ async def _catalogue_tools(
 
 
 def _informative_leaf(exc: BaseException) -> BaseException:
-    """Unwrap anyio ``BaseExceptionGroup`` wrappers to the informative leaf.
-
-    HTTP MCP runs inside anyio task groups, which wrap any sub-exception in a
-    ``BaseExceptionGroup``. Prefer an already-classified :class:`PrimerError`
-    leaf (what :class:`McpToolsetProvider` raises for connection failures via
-    ``classify_mcp_exception``), exactly like :func:`list_toolset_tools` above;
-    otherwise fall back to the first leaf.
-    """
+    """The informative leaf of an anyio ``BaseExceptionGroup``: a classified ``PrimerError`` if any, else the first."""
     if not isinstance(exc, BaseExceptionGroup):
         return exc
     leaves: list[BaseException] = []
@@ -2001,43 +1746,23 @@ def _informative_leaf(exc: BaseException) -> BaseException:
 
 
 def _is_connection_failure(leaf: BaseException) -> bool:
-    """Pure decision: does this probe outcome mean "could not connect"?
-
-    Only a genuine transport-level failure counts as unreachable -> reject:
-
-    * :class:`NetworkError` -- connection refused / DNS failure / network error
-      (no response received), and
-    * :class:`TimeoutError` -- the 8s probe cap fired before the handshake
-      completed.
-
-    Every "the server responded" outcome is REACHABLE -> allow the create:
-    :class:`AuthenticationError` (401/403), :class:`AuthRequiredError`
-    (needs OAuth consent), :class:`ProviderError` / :class:`ServerError`
-    (5xx from a responding server), :class:`ConfigError`, or anything else.
+    """True only for ``NetworkError`` or ``TimeoutError`` (no response); any answer, auth or 5xx included, is
+    reachable.
     """
     return isinstance(leaf, (NetworkError, TimeoutError))
 
 
 async def _probe_mcp_reachable(entity: Toolset, request: Request) -> None:
-    """Fully drain ``list_tools`` to confirm the http MCP endpoint is reachable.
-
-    Builds a transient :class:`McpToolsetProvider` (no persistence, no
-    registry) and consumes the whole ``tools/list`` under an 8s cap. Rejects
-    the create with :class:`ToolsetUnreachableError` ONLY when the endpoint
-    could not be connected to (:func:`_is_connection_failure`); any outcome
-    where the server responded (auth / provider / config / other) is allowed
-    through -- the post-create probe surfaces those errors.
+    """Drain ``list_tools`` on a transient provider under the probe timeout; raise ``ToolsetUnreachableError`` only if
+    it cannot connect.
     """
     import asyncio
 
     from primer.toolset.mcp import McpEgressRefused, McpToolsetProvider
 
     principal = getattr(request.state, "principal", None)
-    # Transient provider: this path is only reached for http transport, so the
-    # stdio allowlist is irrelevant (None). McpToolsetProvider.list_tools opens
-    # and closes its own short-lived session per call, so nothing leaks.
-    # The probe connects from the server: for a caller below admin it goes through the egress guard (a name that resolves to an internal address
-    # is refused, as a literal one already was by ``toolset_admin_reason``), so it cannot scan the internal network (review of workspaces, W25).
+    # http only, so no stdio allowlist. The server makes this connection: a caller below admin goes through the egress
+    # guard, so cannot scan the internal network.
     provider = McpToolsetProvider(
         toolset_id=entity.id,
         config=entity.config,  # type: ignore[arg-type]  # http => McpConfig set
@@ -2074,11 +1799,7 @@ async def _probe_mcp_reachable(entity: Toolset, request: Request) -> None:
 
 
 def _require_admin_for_toolset(request: Request, reason: str) -> None:
-    """``require_admin`` with a message that says why (``reason``, from ``toolset_admin_reason``): the bare 403 would reach the
-    console as just ``forbidden_role``.
-
-    The code stays ``forbidden_role`` (what every admin-only route answers); a 401 passes through unchanged.
-    """
+    """``require_admin`` with ``reason`` in the message; the code stays ``forbidden_role`` and a 401 passes through."""
     try:
         require_admin(request)
     except HTTPException as exc:
@@ -2088,25 +1809,11 @@ def _require_admin_for_toolset(request: Request, reason: str) -> None:
 
 
 async def _toolset_on_pre_create(entity: Toolset, request: Request) -> None:
-    """Reject creating a network MCP toolset whose endpoint is unreachable.
+    """Admin-only for stdio MCP and python toolsets (they run code on the server), checked first so others learn nothing
+    else.
 
-    Runs before ``storage.create`` (raising aborts the create, persisting
-    nothing). Only network MCP transports are probed -- both ``http``
-    (streamable) and ``sse`` (legacy); the ``allow_unreachable`` bypass,
-    non-MCP toolsets, and stdio MCP (no remote endpoint -- probing it would
-    launch a subprocess) all skip the probe.
-
-    Also rejects every reserved toolset id (409): the built-in providers
-    the registry answers before it reads storage (system, workspaces, misc,
-    web, trigger, collections, crud, workspace_ext) and the
-    tool-manager scopes (``external`` is claimed by invoker-supplied
-    per-invocation tools, primer.agent.external_tools). A stored toolset
-    under one of those ids is a ghost nothing ever runs. Checked before
-    the probe bypass on purpose.
-
-    A stdio MCP toolset launches a command on the server host and a python toolset runs its source there, so creating one is
-    admin-only (403 ``forbidden_role``) even though the router sits on the user tier; checked first, so a caller below admin learns
-    nothing else about the body (architecture review A-02, security sweep AUTHZ-01, ``toolset_admin_reason``).
+    Then refuse reserved ids (409, even with ``allow_unreachable``), then probe http / sse MCP endpoints before anything
+    is stored.
     """
     reason = toolset_admin_reason(entity)
     if reason is not None:
@@ -2128,9 +1835,8 @@ async def _toolset_on_pre_create(entity: Toolset, request: Request) -> None:
         check_new_toolset_id(entity)
     except EntityCheckError as exc:
         raise RequestValidationError([{"type": "value_error", "loc": ("body", "id"), "msg": exc.message, "input": None}]) from exc
-    # A credential field (an MCP header, a stdio env value, an OAuth client secret) may only name a
-    # secret the writer can use (spec 5.2), on every toolset kind: before the probe bypasses, so a
-    # stdio or python toolset is checked too, and before the outbound probe, so a bad name fails fast.
+    # Secret references are checked on every kind, so before the probe bypasses, and before the outbound probe so a bad
+    # name fails fast.
     await check_secret_references_on_write(entity, request)
     stamp_secret_referrer_on_write(entity, None, request)
     _refuse_a_resource_uri_elsewhere(entity)
@@ -2152,9 +1858,10 @@ async def _toolset_on_pre_create(entity: Toolset, request: Request) -> None:
 
 
 async def _refuse_a_name_that_resolves_internal(entity: Toolset, request: Request) -> None:
-    """403 ``forbidden_role`` when a caller below admin saves an http / sse MCP toolset whose URL NAME resolves to an internal address
-    (:func:`primer.toolset.toolset_checks.check_mcp_url_resolves_public`; the system tools run the same check). Run on every save, the probe bypass
-    included: a grantee of an admin-owned toolset must not repoint it at an internal name."""
+    """403 ``forbidden_role`` when a non-admin saves an MCP URL whose name resolves internal.
+
+    Runs on every save: a grantee must not repoint an admin's toolset there.
+    """
     try:
         await check_mcp_url_resolves_public(entity, person_from_request(request))
     except EntityCheckError as exc:
@@ -2162,9 +1869,9 @@ async def _refuse_a_name_that_resolves_internal(entity: Toolset, request: Reques
 
 
 def _refuse_a_resource_uri_elsewhere(entity: Toolset) -> None:
-    """422 when an OAuth toolset's ``resource_uri`` is not on its URL's origin (audit G4-07; the rule the system tools apply too,
-    :func:`primer.toolset.toolset_checks.check_oauth_resource_uri`). Raised as a request validation error whose ``loc`` is the field, so the problem's
-    ``extensions.errors`` names it as a schema error would and the console shows it under the field."""
+    """422 when an OAuth ``resource_uri`` is off the URL's origin, as a validation error on that field (the system tools
+    apply the same rule).
+    """
     try:
         check_oauth_resource_uri(entity)
     except EntityCheckError as exc:
@@ -2173,13 +1880,7 @@ def _refuse_a_resource_uri_elsewhere(entity: Toolset) -> None:
 
 
 def _validate_python_toolset(entity: Toolset) -> None:
-    """Reject a python toolset whose source cannot produce tools.
-
-    Registration is where a bad tool must fail. Calling time is too late: an
-    agent mid-turn should never be the thing that discovers a docstring is
-    missing. The RFC7807 extensions carry ``field`` and ``lineno`` so the
-    console can point at the offending line.
-    """
+    """Fail a bad tool at registration, not mid-turn; the problem's extensions carry ``field`` and ``lineno``."""
     # The check is shared with the system tools (primer/toolset/toolset_checks.py); this re-raises exactly what it always raised.
     try:
         check_python_toolset(entity)
@@ -2198,24 +1899,10 @@ def _validate_python_toolset(entity: Toolset) -> None:
 async def _toolset_on_pre_update(
     entity: Toolset, existing: Toolset, request: Request
 ) -> None:
-    """Preserve unrotated secrets, then validate python source and own
-    ``source_version`` server-side.
+    """The role check (``toolset_admin_reason``) runs first, before masked secrets are restored.
 
-    01a05198: a full-replace PUT that never touched client_secret / env
-    / headers would otherwise persist the served mask placeholder (or
-    an empty value) over the real credential - see
-    :func:`primer.model.common.preserve_masked_secrets`.
-
-    The client's version is advisory. If two operators edit concurrently they
-    both send the version they read, and a parked resume could not tell which
-    code it was about to run. The server bumps instead, so the number always
-    moves when the source does.
-
-    Admin-only when either the stored row or the new body is a stdio MCP or python toolset (the code it runs on the server host is
-    what changes hands), when the URL or OAuth endpoints change while a secret is sent back masked (the stored secret would go to the
-    new endpoint), and when an OAuth toolset's URL or OAuth block changes. An accepted OAuth settings change forgets every sign-in of it.
-    See :func:`primer.toolset.toolset_checks.toolset_admin_reason`. The role check runs before anything else touches the body, in
-    particular before the masked secrets are restored.
+    Then keep unrotated secrets, validate python source, and bump ``source_version`` server-side (the client's is
+    advisory). An accepted OAuth change forgets every sign-in.
     """
     reason = toolset_admin_reason(entity, existing)
     if reason is not None:
@@ -2230,9 +1917,7 @@ async def _toolset_on_pre_update(
         service = getattr(request.app.state, "mcp_oauth", None)
         if service is not None:
             await service.forget(entity.id)
-    # Last, on the restored value (spec 5.2): preserve_masked_secrets put the stored credential back,
-    # so the check judges what will actually be stored, a carried-back mask included; the referrer
-    # stamp (spec 5.4) diffs that restored value against the stored row the same way.
+    # Last, on the restored value: check and stamp what will actually be stored.
     await check_secret_references_on_write(entity, request)
     stamp_secret_referrer_on_write(entity, existing, request)
 
@@ -2346,17 +2031,11 @@ async def list_toolset_tools(
     try:
         async for tool in provider.list_tools(principal=principal):
             entry = tool.model_dump(mode="json")
-            # y/w/r/n capability badges -- excluded from Tool's own wire
-            # serialisation (chat.py) since they must never reach the
-            # LLM-facing tool schema; tool_catalogue_flags() is the one
-            # seam every "list tools" route re-adds them from.
+            # Capability badges, re-added as in ``_catalogue_tools``.
             entry.update(tool_catalogue_flags(tool))
             tools.append(entry)
     except BaseExceptionGroup as group:
-        # HTTP/SSE MCP transports run inside anyio task groups, which
-        # wrap any sub-exception in BaseExceptionGroup. Unwrap to find
-        # the most informative inner exception, then map to the same
-        # ProviderError envelope as the plain-Exception path.
+        # Unwrap the anyio group to the informative leaf and map it to the same ``ProviderError`` envelope.
         from primer.model.except_ import PrimerError
         # Surface a documented PrimerError if any sub-exception is one
         for sub in group.exceptions:
@@ -2371,16 +2050,11 @@ async def list_toolset_tools(
             )
         ) from group
     except Exception as exc:
-        # Re-raise the documented primer error types so the registry
-        # mapper produces the correct envelope (NotFoundError → 404,
-        # AuthRequiredError → 401, etc.).
+        # Primer errors pass through, so the mapper picks the right status.
         from primer.model.except_ import PrimerError
         if isinstance(exc, PrimerError):
             raise
-        # MCP stdio transport failures (handshake refused, connection
-        # closed, subprocess crash) come back as third-party exception
-        # types like mcp.shared.exceptions.McpError. Map to 502
-        # provider-error rather than letting the 500 leak.
+        # Third-party MCP errors (``McpError``) become a 502 ``provider-error``, not a 500.
         raise ProviderError(
             redact_credentials(
                 f"toolset {toolset_id!r} provider failed to enumerate tools: "
@@ -2391,12 +2065,7 @@ async def list_toolset_tools(
 
 
 # ---------- Built-in toolsets registry --------------------------------------
-#
-# Every reserved built-in toolset id (provider_registry.RESERVED_TOOLSET_IDS),
-# in catalogue order, with its operator-facing metadata.
-# tests/api/test_builtin_toolsets_endpoint.py pins this list to
-# RESERVED_TOOLSET_IDS and to ProviderRegistry.get_toolset: a listed id
-# that no provider answers is a card that opens a 404.
+# Every id in ``RESERVED_TOOLSET_IDS``, in catalogue order; a test pins the two together.
 
 _BUILTIN_TOOLSETS: list[dict] = [
     {"id": "system", "tagline": "Operator + diagnostic tools", "icon": "settings", "always_on": True},
@@ -2430,13 +2099,9 @@ def _all_builtin_toolsets() -> list[dict]:
     return [*_BUILTIN_TOOLSETS, *generated]
 
 async def _internal_search_on(storage_provider) -> bool | None:
-    """Whether the internal collections subsystem has a config row.
+    """Is internal search configured? ``None`` if the read fails.
 
-    True when an ``InternalCollectionsConfig`` row exists, False when
-    none does, None when the storage read raises. The ``collections``
-    catalogue row serves this tri-state to the console, because
-    GET /v1/tools is open to every user while
-    GET /v1/internal_collections/config is admin-only.
+    Served here because ``GET /v1/tools`` is open while the config route is admin-only.
     """
     from primer.model.internal import InternalCollectionsConfig
 
@@ -2459,9 +2124,7 @@ async def _canvas_tools_on(storage_provider) -> bool:
         return False
 
 
-# A dedicated router registered BEFORE toolset_router in app.py so that
-# GET /toolsets/builtin is matched by this literal route rather than
-# being captured as toolset_id="builtin" by the CRUD GET-by-id.
+# Mounted before ``toolset_router``, or ``/toolsets/builtin`` reads as a toolset id.
 builtin_toolsets_router = APIRouter()
 
 
@@ -2547,9 +2210,7 @@ async def get_toolset_with_builtin_shim(
         raise NotFoundError(
             f"Toolset {toolset_id!r} does not exist"
         )
-    # This shim is the GET-by-id that actually runs (it is mounted before the
-    # CRUD router), so it enforces the same access level the owned CRUD route
-    # would: reserved ids are answered above and never reach the gate.
+    # This GET-by-id shadows the CRUD one, so it enforces the same access level (reserved ids are answered above).
     require(person_from_request(request), row.access, AccessLevel.READ, what=f"Toolset {toolset_id!r}")
     body = row.model_dump(mode="json")
     body["builtin"] = False
@@ -2588,9 +2249,7 @@ async def list_all_tools(
 
     out: list[dict] = []
 
-    # 1. Built-in toolsets (every id in _BUILTIN_TOOLSETS). The per-row probe
-    # is independent per row, so the rows overlap under the bound; the output
-    # keeps the list's order.
+    # 1. Built-in toolsets; probes overlap under the bound, output keeps list order.
     ic = await _internal_search_on(storage_provider)
     canvas_on = await _canvas_tools_on(storage_provider)
     sem = asyncio.Semaphore(_CATALOGUE_CONCURRENCY)
@@ -2622,23 +2281,15 @@ async def list_all_tools(
     ]
     out.extend(await asyncio.gather(*(_builtin_entry(spec) for spec in specs)))
 
-    # 2. User-defined Toolset rows. Page through storage so the
-    # catalogue scales beyond the default 200-row cap. Rows the caller
-    # may not read stay out of the catalogue (spec anti-goal 4: filter in
-    # storage, never a fetched page in Python); admins get a None predicate
-    # and keep the unfiltered list.
+    # 2. User-defined rows, paged past the 200 cap and filtered in storage, not in Python; admins get no predicate.
     person = person_from_request(request)
-    # The rows the person can see, plus the rows with public tools (``tools:public``): a row the person holds no level on shows only its public
-    # tools, with no auth status (access-control P4 Task 2).
+    # Plus rows with public tools: without a level on the row, only those tools show, and no auth status.
     access_pred = catalogue_predicate(person)
     ts_storage = storage_provider.get_storage(Toolset)
     seen_user_ids: set[str] = set()
     offset = 0
     page_size = 200
-    # The per-row work (the OAuth status, then the probe) is independent per
-    # row, so the page's rows overlap under the bound; the output keeps the
-    # storage order. A row's OAuth status and probe run inside the bound, so
-    # a page of rows costs roughly page_size / bound probes, not page_size.
+    # OAuth status and probe run inside the bound; output keeps storage order.
     from primer.toolset.oauth.service import OAuthTarget
 
     async def _user_entry(row: Toolset) -> dict | None:
@@ -2649,17 +2300,14 @@ async def list_all_tools(
             "id": row.id,
             "builtin": False,
             "label": row.id,
-            # Toolset rows inherit Identifiable (no `description`
-            # field); use a getattr-guard so we don't 500 when the
-            # row is built-in-style (id only).
+            # ``Toolset`` has no ``description`` field.
             "tagline": getattr(row, "description", "") or "",
             "available": True,
             "tools": [],
         }
         readable = level_of(person, row.access) is not None
         async with sem:
-            # The caller's own sign-in (the shared one for client credentials), for whoever may use a tool of it: a public tool needs the
-            # caller's own token too (access-control P5 Task 3).
+            # The caller's sign-in (shared for client credentials): a public tool needs their own token too.
             if (readable or row.access.public_tools) and OAuthTarget.from_toolset(row, person) is not None:
                 status = await mcp_oauth.status(row, person)
                 entry["auth"] = status.model_dump(
@@ -2770,9 +2418,7 @@ async def validate_python_source(
     if row is not None and isinstance(row.config, PythonConfig):
         default_timeout = row.config.default_timeout_seconds
 
-    # The parse runs off the event loop: a large source must not stall it.
-    # The registrar's source cap (review 4.2) is enforced inside it, right
-    # before ast.parse, so this route and the save path share one bound.
+    # Parse off the event loop; the source cap is enforced before ``ast.parse``, shared with the save path.
     try:
         registered = await asyncio.to_thread(
             register_module_report, body.source, toolset_id, default_timeout,
@@ -2800,11 +2446,7 @@ async def validate_python_source(
                 "id": reg.tool.id,
                 "fn_name": reg.fn_name,
                 "ok": True,
-                # y/w/r/n capability badges -- tool_catalogue_flags() is
-                # the one seam every "list tools" route re-adds them
-                # from (R4 review finding: this route and .../runtime
-                # had drifted, only re-adding "yields", before that seam
-                # existed).
+                # Capability badges, re-added through the one seam.
                 **tool_catalogue_flags(reg.tool),
                 "timeout_seconds": reg.timeout_seconds,
                 "description": reg.tool.description or "",
@@ -2866,11 +2508,7 @@ async def toolset_runtime(
     if row is not None:
         require(person_from_request(request), row.access, AccessLevel.READ, what=f"Toolset {toolset_id!r}")
     provider = await registry.get_toolset(toolset_id)
-    # y/w/r/n capability badges are not part of Tool's own serialisation
-    # (chat.py excludes them so they never reach the LLM-facing schema);
-    # tool_catalogue_flags() is the one seam every "list tools" route
-    # re-adds them from (R4 review finding: this route and .../validate
-    # had drifted, only re-adding "yields", before that seam existed).
+    # Capability badges, re-added through the one seam.
     tools = []
     async for t in provider.list_tools():
         entry = t.model_dump(mode="json")

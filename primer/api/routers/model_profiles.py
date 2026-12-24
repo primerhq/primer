@@ -1,40 +1,11 @@
-"""ModelProfile CRUD router.
+"""ModelProfile CRUD router: ``kind="single"``, or an ordered ``"aggregated"`` chain of two or more other profiles.
 
-A profile names one ``(provider, model)`` pair plus its API-level config
-(``kind="single"``), OR is itself an ordered aggregation of two or more
-other profiles (``kind="aggregated"``, no provider/model of its own) --
-see :class:`primer.model.model_profile.ModelProfile`. The profile id is
-what an :class:`~primer.model.agent.Agent` references either way.
-Standard CRUD + Find from :mod:`primer.api.routers._crud`, plus four
-additions:
+A single profile's ``provider_id`` must name an LLMProvider and its ``config.extended`` must fit that provider's
+settings catalogue (422 ``invalid_model_setting``, revalidated when the provider changes). An aggregated one needs two
+or more distinct ``single`` members, never itself; order is the failover chain, so duplicates are refused, not deduped.
 
-* ``provider_id`` must resolve to an existing :class:`LLMProvider`,
-  checked on create and update -- only for ``kind="single"``, since an
-  aggregated profile has no ``provider_id`` of its own. Without this an
-  operator can persist a profile that fails only at turn time, which is
-  a much worse place to discover a typo.
-* An aggregated profile's ``members`` are validated on create and
-  update: at least two (the user's literal directive -- "an aggregated
-  profile is an aggregation of two or more model profiles"), every
-  member id must exist, every member must itself be ``kind="single"``
-  (nested aggregation is REJECTED eagerly here, v1 -- closes the gap
-  where the old ``AggregatedLLM`` only discovered a bad member lazily at
-  resolve/stream time), no self-reference, and no duplicate member ids
-  (order is the routing/failover chain, so silently deduping would
-  silently change semantics -- reject instead of guessing).
-* Deleting a profile an Agent still references, OR that is named as a
-  member of any aggregated profile, returns 409 rather than silently
-  breaking that agent or that aggregate.
-* A single profile's ``config.extended`` is validated on create and
-  update against its provider's settings catalogue
-  (``primer/llm/settings_catalogue.py``): an unknown key, a value the
-  wire does not take, or a reserved ``body`` field is a 422
-  (``invalid_model_setting``) naming the key. A provider change
-  re-validates against the new wire. An aggregated profile carries no
-  config at all (the model's kind field group refuses a non-empty one).
-* The list route enriches each item with ``agent_count`` /
-  ``graph_node_count`` (platform wave P2, #19) so a profile card can
-  render "bound by N agents" from one fetch.
+Deleting a profile an Agent or aggregate still names is a 409. The list route adds ``agent_count`` /
+``graph_node_count``.
 """
 
 from __future__ import annotations
@@ -121,15 +92,8 @@ class ModelProfileWithUsage(ModelProfile):
 async def _enrich_with_usage(
     resp: OffsetPageResponse | CursorPageResponse, request: Request,
 ) -> OffsetPageResponse | CursorPageResponse:
-    """Attach agent/graph-node reference counts to one page of profiles.
-
-    Two full-table passes (Agent, Graph), each capped and paged at
-    ``_REF_COUNT_PAGE_SIZE`` rows, tallied in memory -- NOT one query
-    per profile in the current page. A page of profiles is typically
-    far smaller than the Agent/Graph tables, so this trades "always two
-    bounded scans" for "never N+1", which is the right side of that
-    trade at list-route scale (mirrors primer.api.routers.providers's
-    _catalogue_tools user-toolset paging).
+    """Add agent / graph-node reference counts to one page of profiles: two bounded full-table scans, never one query
+    per profile.
     """
     storage_provider = request.app.state.storage_provider
     agent_storage = storage_provider.get_storage(Agent)
@@ -185,8 +149,7 @@ def _as_rest_error(exc: EntityCheckError) -> HTTPException:
     return _aggregation_error(exc.code or "", exc.field or "", exc.message)
 
 
-# The three checks below are shared with the system tools (primer/model_profile/checks.py): each adapter calls the shared check and
-# re-raises exactly what it always raised, so the wire bodies are unchanged by construction.
+# The three checks below are shared with the system tools (primer/model_profile/checks.py).
 
 
 async def _check_provider_exists(entity: ModelProfile, request: Request) -> None:
@@ -236,21 +199,12 @@ def _agent_storage_from_request(request: Request):
 
 
 def _model_profile_storage_from_request(request: Request):
-    """Adapt the ``Storage[ModelProfile]`` handle to the ReferenceCheck
-    contract -- self-referential: a profile can be a MEMBER of another
-    profile, so the "child" kind here is ModelProfile itself.
-    """
+    """The ReferenceCheck child is ModelProfile itself: a profile can be a member of another."""
     return request.app.state.storage_provider.get_storage(ModelProfile)
 
 
-# Drops ProviderRegistry's cached AggregatedLLM for this profile id (a
-# no-op if it was never cached, e.g. a "single" profile, or an
-# "aggregated" one no turn has resolved yet) so the NEXT resolve_llm()
-# call rebuilds it against the row's current shape rather than serving a
-# stale member list / routing policy. Safe to wire unconditionally on
-# every update/delete, single or aggregated -- no need to branch on
-# entity.kind here (mirrors providers.py:203-206's _invalidate_llm
-# pattern for the LLMProvider-layer cache).
+# Drops the cached AggregatedLLM so the next resolve_llm() rebuilds from the row; a no-op for a single profile, so it is
+# wired unconditionally.
 _invalidate_aggregated_llm = _make_invalidator("invalidate_aggregated_llm")
 
 
@@ -296,10 +250,9 @@ model_profile_router = make_crud_router(
 )
 
 
-# The profile list a non-admin may see (audit G3-02, the lead's ruling). ``model_profile_router`` is admin-only because a profile is provider
-# configuration, but any signed-in user may create an agent and an agent names a profile, so every signed-in user gets the id, description,
-# kind and context length of each profile and nothing else. This router is included BEFORE ``model_profile_router`` (``_app_routes.py``): its
-# literal ``/model_profiles/choices`` would otherwise be read by ``GET /model_profiles/{id}`` as a profile id.
+# ``model_profile_router`` is admin-only, but any signed-in user's agent names a profile, so this serves id,
+# description, kind and context length only.
+# Mounted BEFORE it (``_app_routes.py``): ``/model_profiles/choices`` would otherwise read as a profile id.
 model_profile_choices_router = APIRouter(tags=["model-profiles"])
 
 

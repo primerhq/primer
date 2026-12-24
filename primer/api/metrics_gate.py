@@ -1,25 +1,8 @@
-"""Authentication gate for the Prometheus ``/metrics`` mount (architecture review A-11).
+"""Authentication gate for the ``/metrics`` mount, which sits outside every router.
 
-``/metrics`` is a bare ASGI app mounted outside every router, so no auth dependency ever ran on it and an anonymous ``GET`` on the shipped
-ingress answered 200. The registry carries workspace, provider, profile, model, tool and worker identifiers and how busy each is: an
-inventory of the deployment for anyone who can reach the host.
-
-:class:`MetricsGate` wraps the mount. :class:`~primer.api.middleware.auth.AuthMiddleware` runs first for the whole app, including mounts,
-and leaves the authenticated user on ``scope["state"]`` (cookie, or ``Authorization: Bearer <api token>``, which is what a Prometheus
-``authorization`` block sends). The gate then requires that user to be an ``admin``:
-
-* no authenticated user: ``401`` problem+json with ``WWW-Authenticate: Bearer`` and ``extensions.error`` ``auth_required``;
-* a user below admin: ``403`` problem+json with ``extensions.error`` ``forbidden_role`` (the two codes every other auth refusal in the API
-  carries, so a client or a log filter that keys on them needs no special case for ``/metrics``);
-* an admin: the request goes on to the metrics app unchanged;
-* a websocket scope: refused (closed before it is accepted) whoever sent it. The Prometheus app speaks only http, but the gate must not
-  depend on that. Any other scope kind (``lifespan``, which a mount is never sent) passes through: refusing it would stall startup.
-
-With auth disabled the middleware injects its synthetic admin, so the endpoint is open exactly as the rest of the API is. A deployment whose
-network already protects the port sets ``observability.metrics_public: true``: the mount is still wrapped (there is one code path), and the
-gate lets every request through.
-
-A refused request is answered here, so the body of a refusal carries no metric.
+:class:`MetricsGate` requires the user :class:`~primer.api.middleware.auth.AuthMiddleware` put on the scope to be an
+admin (401 ``auth_required``, 403 ``forbidden_role``) and refuses websockets; ``lifespan`` passes so startup does not
+stall. With auth off or ``observability.metrics_public``, everyone gets through.
 """
 
 from __future__ import annotations

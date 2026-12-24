@@ -1,32 +1,8 @@
-"""Cookie- and bearer-based auth middleware.
+"""Cookie and bearer auth, as pure ASGI middleware so ``http`` and ``websocket`` scopes share one path.
 
-Pure-ASGI implementation so the same auth logic runs for both ``http``
-and ``websocket`` scopes. Two paths populate the same scope state:
-
-1. **Cookie** (primary, existing): Reads the signed ``primer_session``
-   cookie, re-fetches the user from storage, populates
-   ``scope.state.user`` + ``.principal``. Cookie sessions implicitly
-   carry full user authority — ``scope.state.api_token`` stays ``None``.
-
-2. **Bearer fallback**: If the cookie path didn't authenticate, look for
-   ``Authorization: Bearer <token>``. The token is hashed (sha256) and
-   looked up in :class:`ApiToken` storage. Revoked / expired tokens are
-   rejected. On success, populates ``scope.state.user`` + ``.principal``
-   AND ``.api_token`` (so :func:`primer.api.deps.require_scope` can
-   distinguish bearer from cookie auth).
-
-Both ``request.state.user`` (HTTP) and ``websocket.state.user`` (WS) read
-through the same scope state, so handlers see a consistent view.
-
-We re-fetch the user every request so a deleted/disabled account can't
-keep using a still-valid cookie or token. The hot-path cost is one
-indexed read per auth path. A connection that is already OPEN (a terminal
-WebSocket, a tap or MCP stream) is re-checked at ``auth.revalidate_interval_s``
-and closed when its account stops being valid; see
-:mod:`primer.api.middleware.revalidate`.
-
-The ``last_used_at`` update on bearer auth is fire-and-forget via
-:func:`asyncio.create_task` — best-effort, doesn't block the request.
+The cookie is tried first, then ``Authorization: Bearer`` (hashed, looked up in :class:`ApiToken`); only bearer auth
+sets ``state.api_token``. The user is re-read on every request, so a disabled or deleted account stops at once; open
+connections are re-checked by :mod:`primer.api.middleware.revalidate`.
 """
 
 from __future__ import annotations
@@ -56,13 +32,7 @@ from primer.api.route_tools import (
 logger = logging.getLogger(__name__)
 
 
-# Synthetic operator used when auth is disabled (config.auth.enabled is
-# False, or no app config is present). Injecting it into request.state.user
-# lets ``require_auth`` accept the request so /v1/* routes run
-# unauthenticated as documented, instead of returning 401 everywhere.
-# Built once with a fixed timestamp so it stays deterministic; the
-# password_hash is a non-verifiable placeholder so this account can never
-# authenticate via password.
+# The operator injected when auth is off, so ``require_auth`` passes; its password hash cannot verify.
 _AUTH_DISABLED_USER = User(
     id="system",
     username="system",
@@ -76,23 +46,14 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
-# Review 4.6: a bearer client making N requests a second must not cause N
-# last_used_at UPDATEs a second on one row. The stamp only matters at the
-# minute scale, so write it at most once per interval per token.
+# At most one last_used_at write per token per interval.
 _LAST_USED_STALE_SECONDS = 60.0
-# X3.6: the per-token touch records are only ever added (one row per token
-# per window) and never removed, so every distinct bearer token ever used
-# would keep rows in them forever. They are pure throttling state: a record
-# whose window has closed reads exactly like a missing record, and evicting
-# a live one costs at most one duplicate stamp write (or one duplicate
-# failure WARNING) for that token this window. Bounded, not immortal.
+# Throttle records are capped: evicting a live one costs at most one duplicate stamp write or WARNING.
 _TOUCH_RECORD_MAX = 1024
 
 
 def _should_touch_last_used(api_token) -> bool:
-    """True when the token's last_used_at stamp is older than the interval
-    (or unset), so the fire-and-forget write runs at most once per interval
-    per token. A naive stored timestamp is read as UTC."""
+    """True when the token's last_used_at is older than the interval or unset; a naive stamp is UTC."""
     last_used = getattr(api_token, "last_used_at", None)
     if last_used is None:
         return True
@@ -102,23 +63,14 @@ def _should_touch_last_used(api_token) -> bool:
 
 
 class AuthMiddleware:
-    """Pure-ASGI middleware. Populates scope state from cookie or bearer.
-
-    Does NOT itself short-circuit on unauth — routers / WS handlers use
-    :func:`primer.api.deps.require_auth` (HTTP) or a manual close (WS).
-    """
+    """Populates scope state from cookie or bearer; never short-circuits, routers and WS handlers do."""
 
     def __init__(self, app) -> None:
         self.app = app
-        # Review 4.6: the fire-and-forget last_used_at tasks are kept in a set
-        # so the event loop (and nothing else) does not garbage-collect a
-        # task mid-write; done callbacks drop their own task.
+        # Referenced so a fire-and-forget task is not garbage-collected mid-write.
         self._touch_tasks: set[asyncio.Task] = set()
-        # Review 4.6 round 2: the row's last_used_at only changes when a
-        # write COMPLETES, so on a slow or failing store every request
-        # would start its own write. These per-token records hold a write
-        # back while one is in flight (pending) or was attempted since the
-        # last stamp (recent): at most one write per token per window.
+        # The row's stamp moves only when a write completes, so these records hold writes back: one per token per
+        # window.
         self._touch_inflight: dict[str, asyncio.Task] = {}
         self._touch_last_attempt: dict[str, float] = {}
         # A failing store answers every request, so the failure WARNING +
@@ -141,24 +93,15 @@ class AuthMiddleware:
         self._touch_last_attempt[token_id] = time.monotonic()
 
     def _prune_touch_records(self) -> None:
-        """Bound the per-token touch records (X3.6), called on the bearer
-        path before a new record is added. Records whose window has closed
-        are indistinguishable from missing ones to the readers (a stale
-        stamp and no stamp both open the window; a stale failure record and
-        no record both allow the WARNING) and go first. If the dicts are
-        still over the cap (a burst of fresh distinct tokens), the OLDEST
-        records are evicted: the cost is at most one duplicate stamp write
-        -- or one duplicate failure WARNING -- per evicted token this
-        window. In-flight write records go only once their task is done:
-        dropping a pending record would let a second write for the same
-        token start while the first is still running."""
+        """Bound the per-token touch records before adding one: closed windows go first, then the oldest.
+
+        A pending in-flight record goes only once its task is done, or a second write for that token could start.
+        """
         now = time.monotonic()
         stale_before = now - _LAST_USED_STALE_SECONDS
         for name in ("_touch_last_attempt", "_touch_last_failure"):
             records = getattr(self, name)
-            # Evict down to one under the cap: the record this request is
-            # about to add (or the in-flight done callback adds) fills the
-            # last slot, so the dicts never grow past _TOUCH_RECORD_MAX.
+            # Evict to one under the cap: this request's record fills the last slot.
             if len(records) >= _TOUCH_RECORD_MAX:
                 for token_id, stamp in list(records.items()):
                     if stamp < stale_before:
@@ -181,10 +124,7 @@ class AuthMiddleware:
                 await self.app(scope, receive, send)
             return
 
-        # Initialise scope state so downstream callers can rely on the
-        # attributes being present even when the user isn't authenticated.
-        # Use Starlette's State (attribute-access dict) so request.state.x
-        # and websocket.state.x both resolve via the same scope object.
+        # Starlette's State, so request.state.x and websocket.state.x read the same scope object.
         state = scope.get("state")
         if not isinstance(state, State):
             state = State()
@@ -197,20 +137,14 @@ class AuthMiddleware:
 
         app_state = scope.get("app").state if scope.get("app") is not None else None
 
-        # Generated route tools enter through the root FastAPI application,
-        # with an exact Person carried beside a private object-identity marker.
-        # Re-read a real user before any route dependency runs: the tool's
-        # persisted initiator cannot retain a deleted, disabled or old role.
+        # Generated route tools enter through the root app with a Person behind an identity marker: the user is re-read,
+        # so a deleted, disabled or demoted initiator is not kept.
         if scope["type"] == "http" and is_trusted_route_tool_scope(scope):
-            # Review 4.3: the trusted request carries no token of its own, so
-            # the cookie-only route rules learn the initiating credential's
-            # kind from the dispatch instead (a bearer-originated call must
-            # not pass them).
+            # The trusted request carries no token, so cookie-only rules learn the initiating credential's kind from the
+            # dispatch.
             state.originating_credential = trusted_route_tool_originating_credential(scope)
             person = trusted_route_tool_person(scope)
-            # Review 4.3 round 2: the originating PrincipalRef (kind AND
-            # id), used below to rebuild state.actor with the initiator's
-            # real kind.
+            # The originating PrincipalRef, to rebuild state.actor with the initiator's real kind.
             origin_ref = trusted_route_tool_origin_ref(scope)
             config = getattr(app_state, "config", None) if app_state is not None else None
             if person is not None and person.user_id is not None and app_state is not None:
@@ -221,22 +155,12 @@ class AuthMiddleware:
                         user = await storage_provider.get_storage(User).get(person.user_id)
                     except Exception:  # noqa: BLE001
                         logger.exception("auth middleware: trusted route-tool user lookup failed")
-                # The durable tool occurrence names both the user and the role
-                # it was authorised under. A role change invalidates that
-                # occurrence rather than silently expanding or changing its
-                # authority mid-call.
+                # A role change invalidates the durable tool occurrence instead of silently changing its authority.
                 if user is not None and not user.disabled and user.role == person.role:
                     state.user = user
                     state.principal = user.username
-                    # Review 4.3 round 2: rebuild the actor with the
-                    # initiator's real kind. Before the fix it was always
-                    # typed "user", so a call that originated from a bearer
-                    # token was saved as a user creator and could then mint
-                    # tokens on its own turns. A call that originated from
-                    # an api_token is an api_token actor everywhere,
-                    # exactly as a direct bearer REST call would be
-                    # recorded (the owner's role comes from the re-read row,
-                    # as on the bearer path).
+                    # A call that originated from an api_token is an api_token actor, or it would be saved as a user
+                    # creator and could mint tokens.
                     if origin_ref is not None and origin_ref.type == "api_token":
                         state.actor = Principal(
                             type="api_token",
@@ -244,9 +168,7 @@ class AuthMiddleware:
                             display=origin_ref.display,
                             role=user.role,
                             source=origin_ref.source or "internal",
-                            # The actor is the token, the person is its
-                            # owner: access decisions run as the owner's
-                            # re-read user row.
+                            # The actor is the token; access decisions run as its owner.
                             user_id=user.id,
                         )
                     else:
@@ -298,10 +220,8 @@ class AuthMiddleware:
                 with acting_as(person):
                     await self.app(scope, receive, send)
                 return
-            # A malformed marker, unattributed caller, missing user, disabled
-            # user or unavailable storage stays unauthenticated. The route's
-            # real dependencies produce the same 401/403 ProblemDetails as
-            # external REST; there is no synthetic fallback identity.
+            # Unattributed or invalid stays unauthenticated, so the route's own dependencies answer 401/403; no fallback
+            # identity.
             await self.app(scope, receive, send)
             return
 
@@ -311,11 +231,7 @@ class AuthMiddleware:
 
         config = getattr(app_state, "config", None)
         if config is None or not config.auth.enabled:
-            # Auth disabled (or unconfigured): inject the synthetic system
-            # user so require_auth accepts the request and routes run
-            # unauthenticated. principal/api_token stay None; actor becomes
-            # a system Principal so RBAC gates reading state.actor treat the
-            # request as fully authorised.
+            # Auth off: the synthetic system user, and a system Principal as actor so RBAC gates see full authority.
             state.user = _AUTH_DISABLED_USER
             state.actor = Principal(
                 type="system",
@@ -327,7 +243,7 @@ class AuthMiddleware:
                 # treat it as admin, never as a user row.
                 user_id=None,
             )
-            # The acting person (access-control P5 Task 1): what the OAuth token pick and the event writers read.
+            # The acting person: the OAuth token pick and the event writers read it.
             with acting_as(Person(None, "system")):
                 await self.app(scope, receive, send)
             return
@@ -347,9 +263,7 @@ class AuthMiddleware:
         if user is None:
             user, api_token = await self._try_bearer_auth(scope, storage_provider)
 
-        # A disabled account is treated as unauthenticated so deactivation
-        # takes effect on the very next request (spec §9), uniformly across
-        # REST, WebSocket, and MCP (all read scope.state.user).
+        # A disabled account is unauthenticated, so deactivation applies to the next request on REST, WebSocket and MCP.
         if user is not None and user.disabled:
             user = None
             api_token = None
@@ -372,9 +286,7 @@ class AuthMiddleware:
                     user_id=user.id,
                 )
             else:
-                # Cookie path: full user authority. source mirrors how the
-                # session was established — "local" for password login, or
-                # the OIDC provider id for SSO-minted sessions (task 5).
+                # Full user authority; source is "local" or the OIDC provider id that minted the session.
                 state.actor = Principal(
                     type="user",
                     id=user.id,
@@ -384,14 +296,12 @@ class AuthMiddleware:
                     user_id=user.id,
                 )
 
-        # The user was read once, when this request or WebSocket opened. A connection that outlives ``auth.revalidate_interval_s`` (a terminal
-        # shell, a tap or MCP stream) is re-checked against its account at that interval and ended when the account stops being valid
-        # (security ticket 01a11b97; see :mod:`primer.api.middleware.revalidate`). A request that finishes sooner never has a watcher.
+        # The user was read once at open, so a longer-lived connection is re-checked at ``auth.revalidate_interval_s``.
         interval_s = float(getattr(config.auth, "revalidate_interval_s", 0) or 0)
         if user is None:
             await self.app(scope, receive, send)        # nobody authenticated: nobody acts
             return
-        # The acting person is the user, for a bearer token its owner, never the token (access-control P5 Task 1).
+        # The acting person is the user (a bearer token's owner), never the token.
         with acting_as(Person(user.id, user.role)):
             if interval_s > 0:
                 from primer.api.middleware.revalidate import AuthSnapshot, run_with_revalidation
@@ -430,9 +340,7 @@ class AuthMiddleware:
             logger.exception("auth middleware: user lookup failed")
             return None, None, None
 
-        # Revocation (SEC-05): the user row is read on every request anyway, so comparing the
-        # cookie's session epoch with the stored one costs nothing extra and takes effect on the
-        # very next request after a password change, an admin reset or a sign-out-everywhere.
+        # The session epoch makes a password change, reset or sign-out-everywhere apply to the next request.
         if user is not None and payload.epoch != user.session_epoch:
             return None, None, None
 
@@ -480,23 +388,15 @@ class AuthMiddleware:
             logger.exception("auth middleware: bearer lookup failed")
             return None, None
 
-        # Fire-and-forget last_used_at update (review 4.6): one write per
-        # ~60 s per token, so N requests a second cause at most one UPDATE a
-        # minute on the row, and the task is referenced so it cannot be
-        # garbage-collected mid-write. Round 2: the row stamp only moves
-        # when a write completes, so the in-process records above also hold
-        # a write back while one is pending or was attempted this window.
+        # At most one UPDATE per token per window; see the records above.
         if _should_touch_last_used(api_token) and self._touch_window_open(
             api_token.id
         ):
             self._prune_touch_records()
             existing = self._touch_inflight.get(api_token.id)
             if existing is None or existing.done():
-                # The start-side cap (X3 round 1, B-M2): in-flight
-                # records evict only on completion, so a store whose writes
-                # never return would grow the dict by one per distinct token;
-                # at the cap a token with no write of its own starts none
-                # (the stamp is best-effort and the next request retries).
+                # In-flight records evict only on completion, so at the cap a token with no write of its own starts
+                # none.
                 if (
                     existing is not None
                     or len(self._touch_inflight) < _TOUCH_RECORD_MAX
@@ -528,9 +428,7 @@ class AuthMiddleware:
 
         storage = storage_provider.get_storage(ApiToken)
         predicate = Q(ApiToken).where_op("token_hash", Op.EQ, token_hash).build()
-        # CursorPage, not OffsetPage: the offset path issues an extra
-        # COUNT(*) on every bearer-authenticated request (to populate the
-        # page total we never read); the keyset cursor path issues none.
+        # CursorPage: the offset path costs a COUNT(*) on every bearer request.
         page = await storage.find(predicate, CursorPage(length=1))
         items = list(page.items)
         return items[0] if items else None
@@ -540,17 +438,14 @@ class AuthMiddleware:
         from primer.model.api_token import ApiToken
 
         try:
-            # last_used_at ONLY, and only while the token is not revoked: a whole-row write of the row read at authentication would put back a revoke
-            # that landed since (core review finding 4). A deleted token is not recreated (patch_if on a missing row writes nothing).
+            # last_used_at only, and only while not revoked: a whole-row write would put back a revoke that landed
+            # since.
             storage = storage_provider.get_storage(ApiToken)
             await storage.patch_if(
                 api_token.id, {"last_used_at": _utcnow().isoformat()}, where={"revoked_at": [None]},
             )
         except Exception:  # noqa: BLE001
-            # Review 4.6: a lost stamp write is an error an operator can act
-            # on, not debug noise -- but a failing store answers every
-            # request, so at most one WARNING + traceback per token per
-            # window (review 4.6 round 2).
+            # A failing store answers every request, so one WARNING and traceback per token per window.
             token_id = getattr(api_token, "id", "?")
             now = time.monotonic()
             last_failure = self._touch_last_failure.get(token_id)
@@ -581,12 +476,7 @@ def _read_cookie(scope, name: str) -> str | None:
 
 
 def _read_bearer(headers) -> str | None:
-    """Pull an ``Authorization: Bearer <token>`` value out of ASGI headers.
-
-    Works for both http and websocket scopes (both pass the same
-    raw-headers tuple shape). Returns the token string (no scheme
-    prefix, trimmed) or None.
-    """
+    """The token of ``Authorization: Bearer <token>`` in ASGI headers (http or websocket), or None."""
     for k, v in headers:
         if k == b"authorization":
             try:

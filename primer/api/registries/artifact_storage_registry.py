@@ -1,20 +1,8 @@
-"""Per-row ArtifactStorageProvider registry.
+"""Per-row ArtifactStorage registry, built lazily and invalidated across processes over the bus.
 
-Caches one live :class:`primer.int.artifact_storage.ArtifactStorage` per
-``ArtifactStorageProvider`` row id, lazy-constructs from the row config,
-invalidates on demand. Mirrors
-:class:`primer.api.registries.semantic_search_registry.SemanticSearchRegistry`.
-
-:meth:`ArtifactStorageRegistry.get_default` is the one entry point the artifact
-consumers use. It returns the routing store
-(:class:`primer.artifact.routing.RoutingArtifactStorage`), which writes to the
-active provider and finds an artifact again through its location record; the
-provider instances it routes to are the ones this registry caches.
-
-Every process has its own registry and so its own cache. :meth:`ArtifactStorageRegistry.bind_invalidation_bus` ties them together: an edit or a delete of a
-provider row, through the REST route or a system tool, publishes on the ``artifact_storage_provider`` topic (ticket 01a11358, the artifact half) and every
-process, the publisher included, drops its own copy from its subscription. The active-store setting is not cached anywhere (the routing store reads it on
-every put), so the topic carries provider-row evictions only.
+Consumers use :meth:`ArtifactStorageRegistry.get_default`, the routing store
+(:class:`primer.artifact.routing.RoutingArtifactStorage`). The active-store setting is not cached, so only provider-row
+evictions are published.
 """
 
 from __future__ import annotations
@@ -29,12 +17,8 @@ from primer.int.coordinator import InvalidationTopic
 from primer.secret.placeholders import resolve_row
 from primer.secret.references import referrer_identity
 
-# Reserved id of the auto-seeded default provider (the DB backend), so chat
-# media works with zero operator configuration. Re-exported: it is defined in
-# the leaf ``primer.model.providers.artifact`` (and re-exported by
-# ``primer.artifact.factory``) because ``primer.artifact`` must not import
-# ``primer.api`` (its check is imported by the system toolset, which
-# ``primer.api`` imports).
+# The reserved id of the auto-seeded DB provider, defined in ``primer.model.providers.artifact`` because
+# ``primer.artifact`` must not import ``primer.api``.
 from primer.artifact.factory import DEFAULT_ARTIFACT_PROVIDER_ID
 
 if TYPE_CHECKING:
@@ -69,15 +53,13 @@ class ArtifactStorageRegistry:
         self._instances: dict[str, "ArtifactStorage"] = {}
         self._lock = asyncio.Lock()
         self._routing: RoutingArtifactStorage | None = None
-        # Bumped by every eviction and flush. ``get_provider`` samples it before it reads the row and refuses to cache the instance it built if the value
-        # moved while it was suspended: that instance came from a row read BEFORE the eviction, so caching it would keep exactly the staleness the
-        # eviction exists to clear (the same guard as ``ProviderRegistry._cache_generation``).
+        # Bumped by every eviction and flush: ``get_provider`` will not cache an instance built from a row read before
+        # it.
         self._generation = 0
         self._invalidation_bus: "InvalidationBus | None" = None
         self._invalidation_subs: list["InvalidationSubscription"] = []
-        # Lease counts (slice D round 2, the lead's ruling on #899): every ``get_provider`` takes one lease on the store it returns and every
-        # ``release_provider`` returns it. A store is closed only when nothing holds a lease on it: an eviction or a flush never closes a store
-        # under a call in flight (an S3 store would fail the call, or a moved put could not remove its object).
+        # Every ``get_provider`` takes a lease and ``release_provider`` returns it; a store is closed only with no
+        # lease, so a call in flight never loses it.
         self._leases: dict["ArtifactStorage", int] = {}
         # Stores dropped from the cache (evicted, flushed, or built while an eviction raced the build) that are still leased. Each is closed when
         # its last lease is returned, or at ``aclose``.
@@ -86,12 +68,10 @@ class ArtifactStorageRegistry:
         self._closing: set[asyncio.Task[None]] = set()
 
     async def get_provider(self, provider_id: str) -> "ArtifactStorage":
-        """Resolve a row to its live ArtifactStorage instance (cached per id), with a LEASE on it.
+        """The row's live ArtifactStorage, cached per id, with a LEASE the caller returns via :meth:`release_provider`.
 
-        The caller returns the lease with :meth:`release_provider` once its call is over (the routing store does so after every put, get and
-        delete, the boot check after its check). While a lease is held the store stays open, even if an edit evicts it or a reconnect flushes the
-        cache meanwhile: it is retired instead, and closed when its last lease is returned. A store built while an eviction raced the build is
-        retired from birth (handed to this caller only, never cached).
+        A leased store stays open even if evicted or flushed (it closes on the last release); one built while an
+        eviction raced is retired from birth.
         """
         async with self._lock:
             cached = self._instances.get(provider_id)
@@ -107,9 +87,7 @@ class ArtifactStorageRegistry:
             raise NotFoundError(
                 f"ArtifactStorageProvider {provider_id!r} does not exist"
             )
-        # Spec 2.4: the provider's credential fields (an s3 secret key, a db
-        # password) may hold ${secret:NAME}; the build is the process's one
-        # moment of knowing the value.
+        # Credential fields may hold ${secret:NAME}; the build is the one moment the value is known.
         row = await resolve_row(
             row, self._secret_provider,
             identity=await referrer_identity(row, self._storage_provider, site=f"artifact storage provider {provider_id!r}"),
@@ -125,9 +103,8 @@ class ArtifactStorageRegistry:
                 provider = winner
             else:
                 close_loser = None
-                # An eviction or a flush landed while this instance was being built: it came from a row read BEFORE it. The caller still gets it
-                # (its request completes), but it is never cached: the next get builds a fresh one from the current row. It is retired from birth,
-                # so returning this lease closes it.
+                # An eviction or flush landed mid-build: this caller gets the instance, but it is never cached and
+                # closes on its release.
                 if self._generation == generation:
                     self._instances[provider_id] = provider
                 else:
@@ -144,11 +121,8 @@ class ArtifactStorageRegistry:
         return provider
 
     async def release_provider(self, store: "ArtifactStorage") -> None:
-        """Return a lease taken by :meth:`get_provider`, once the call that used the store is over.
-
-        A cached store stays open: the cache owns it. A retired store (evicted, flushed, or built during an eviction race) is closed when its last
-        lease is returned, here. A store that holds no lease (a second release, or one taken before ``aclose``) is left alone. A close that fails
-        is logged, never raised: the call it served is over.
+        """Return a lease from :meth:`get_provider`. A retired store closes on its last release; a close failure is
+        logged.
         """
         if self._drop_lease(store):
             await self._close_quietly(store, "a retired store")
@@ -197,12 +171,10 @@ class ArtifactStorageRegistry:
         task.add_done_callback(self._closing.discard)
 
     async def get_default(self) -> RoutingArtifactStorage:
-        """The store every artifact consumer uses: one routing store, built on first use and then returned every time.
+        """The routing store every consumer uses, built once: a put goes to the active provider, a get or delete to the
+        recorded one.
 
-        It routes a put to the active provider (resolved through :meth:`get_provider`) and a get or a delete to the provider recorded for the
-        artifact; an id with no record is read from the database directly. Each call holds a lease on the store it resolved for the WHOLE call
-        (a put's record write, re-read and clean-up included) and returns it through :meth:`release_provider`. It needs no provider row to exist
-        at construction, builds no provider instance, and holds nothing that an invalidation or a flush would have to drop.
+        An id with no record is read from the database. Each call holds a lease for the whole call.
         """
         if self._routing is None:
             from primer.artifact.db import DbArtifactStorage
@@ -221,11 +193,7 @@ class ArtifactStorageRegistry:
         return self._routing
 
     async def invalidate(self, provider_id: str) -> None:
-        """Drop the cached store of one provider row in every process.
-
-        With the invalidation bus bound this publishes, and each process (this one included) evicts its own copy from its subscription. With no bus
-        (a single process whose lifespan did not bind one, a standalone builder) it evicts here.
-        """
+        """Drop one provider row's cached store in every process (only here when no bus is bound)."""
         if self._invalidation_bus is not None:
             await self._invalidation_bus.publish(InvalidationTopic.ARTIFACT_STORAGE_PROVIDER, provider_id)
         else:
@@ -242,14 +210,10 @@ class ArtifactStorageRegistry:
             await self._close_quietly(inst, f"the dropped instance for {provider_id!r}")
 
     def _flush_local(self) -> None:
-        """Drop every cached store: the idle ones are closed, the leased ones retired (closed when their last lease returns).
+        """Drop every cached store, on a bus reconnect: idle ones are closed, leased ones retired.
 
-        Invoked (synchronously) when the invalidation subscription reconnects: a notification dropped during the blip may have left a stale store
-        cached (a changed root, bucket or key), so every cached store is treated as stale and rebuilt by the next get. A store in use by a call in
-        flight is never closed under it; one that is idle is closed in a task (this hook cannot await), which ``aclose`` waits for. No lock is
-        taken (the hook runs synchronously in the bus's supervisor task and none of this has an await point, so no coroutine sees a half-cleared
-        state), which is why a ``get_provider`` suspended at its row read can still land afterwards: bumping ``_generation`` makes it skip its
-        cache insert.
+        No lock, as it is synchronous with no await; bumping ``_generation`` stops a suspended ``get_provider``
+        re-caching.
         """
         self._generation += 1
         dropped = list(self._instances.values())

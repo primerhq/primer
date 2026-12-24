@@ -1,14 +1,8 @@
-"""Closing a replaced adapter without closing it under the calls that are using it (GX-1).
+"""Close a replaced adapter without cutting the calls that are using it.
 
-A registry hands an adapter to a turn and keeps no record of who holds it, so closing it when its row is edited cut every reply that was streaming
-from it (the SDK client, the speech stream, a pgvector pool). A replaced adapter is now RETIRED: out of the cache at once, so new requests build a
-fresh one, but closed only when no call of its is running and it has been idle for ``idle_seconds`` (a turn holds its adapter between two calls too).
-
-The calls are counted by wrapping the adapter's own coroutine and async-generator methods IN PLACE (instance attributes), so the adapter keeps its
-identity and its type; a method that returns a plain value, and an adapter that cannot take instance attributes, are simply not counted and fall
-back to the idle period. A call that goes silent (a stuck adapter or SDK) is the exception to the wait: after ``close_bound_seconds`` without any activity (an entry,
-an exit, or a streamed item) the adapter is closed anyway and the stuck call is logged, so a leaked stream cannot hold a retired client
-forever, while a long generation that keeps producing output is never cut.
+A replaced adapter leaves the cache at once but closes only when no call is running and it has been idle
+``idle_seconds``. Calls are counted by wrapping its coroutine and async-generator methods in place. After
+``close_bound_seconds`` with no activity it is closed anyway and the stuck call logged.
 """
 
 from __future__ import annotations
@@ -24,8 +18,7 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 RETIRE_IDLE_SECONDS = 30.0
-# An INACTIVITY bound, not a total one: the row's total timeout may be unset, so a healthy long generation can run for hours. It only fires for a
-# call that has produced nothing for this long and would otherwise leak the client.
+# An INACTIVITY bound, not a total one: a healthy generation can run for hours.
 RETIRE_CLOSE_BOUND_SECONDS = 900.0
 _STATE_ATTR = "_primer_in_flight"
 

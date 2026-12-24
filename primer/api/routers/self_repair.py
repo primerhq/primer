@@ -1,16 +1,5 @@
-"""REST routes for the self-repair subsystem (spec 5.5 and 5.9, plan Task 6).
-
-One admin-only router mounted under /v1 (the console's Self-repair section
-is its consumer):
-
-* ``/self_repair/preference`` -- the remote-action singleton
-  (:class:`SelfRepairPreference`), the same GET / PUT shape as the
-  ``web_search_active_config`` singleton.
-* ``/self_repair/patches`` -- the patches applied to the installed code
-  (GET) and the per-patch revert (POST), driven by the :class:`PatchStore`
-  the lifespan constructs on ``app.state.self_repair_patch_store``.
-* ``/self_repair/status`` -- the installation summary without secrets and
-  the last requested restart.
+"""Admin-only self-repair routes for the console: the remote-action preference singleton, applied patches and per-patch
+revert, and installation status (no secrets).
 """
 
 from __future__ import annotations
@@ -70,12 +59,7 @@ def _not_bootstrapped(message: str) -> HTTPException:
 
 
 def _refusal_problem(exc: PatchRefused) -> HTTPException:
-    """Map a store refusal onto its RFC7807 shape, on the refusal's kind.
-
-    The words in the body are the store's; the shape (status and error
-    code) follows :attr:`PatchRefused.kind`, set where the store raises
-    (review A, Minor 3), so a reworded message cannot change the status.
-    """
+    """Status and code follow ``PatchRefused.kind``, not the message text."""
     message = str(exc)
     if exc.kind == "not_found":
         return HTTPException(
@@ -103,12 +87,8 @@ def _refusal_problem(exc: PatchRefused) -> HTTPException:
 
 
 def _redacted_record(record: PatchRecord) -> dict:
-    """The record as the console serves it: the free-form agent text masked on the way out.
-
-    The manifest stores the verification verbatim (the audit record); the
-    response passes its command and result through the same mask the tools
-    apply, so a credential an operator typed into them never leaves the
-    route in the clear (review A, Minor 1).
+    """The record with its verification command and result masked, as the tools do; the stored manifest keeps them
+    verbatim.
     """
     data = record.model_dump(mode="json")
     verification = data.get("verification")
@@ -120,11 +100,7 @@ def _redacted_record(record: PatchRecord) -> dict:
     return data
 
 
-# The route_tool mapping (Tools Universal): the three agent-reachable
-# operations are curated onto the diagnostics toolset (the console keeps
-# these routes for its Self-repair section); the patches list and the
-# status are console-only (their agent-facing answers are the
-# diagnostics__installation and diagnostics__github_status tools).
+# Three operations are curated onto the diagnostics toolset; the patches list and status are console-only.
 @self_repair_router.get(
     "/self_repair/preference",
     responses=common_responses(503, 500),
@@ -199,8 +175,7 @@ async def status(request: Request) -> dict:
         "last_restart": (
             {
                 "requested_at": ticket.requested_at,
-                # The reason is free-form agent text (review A, Minor 1):
-                # mask it on the way out, the way the tools mask theirs.
+                # The reason is free-form agent text: mask it, as the tools do.
                 "reason": redact_text(ticket.reason),
                 "pid": ticket.pid,
             }

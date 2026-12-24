@@ -1,4 +1,4 @@
-"""Sign-in hook: make sure a full user has their private default workspace (access-control P2 T8, spec 6.7)."""
+"""Sign-in hook: make sure a full user has their private default workspace."""
 
 from __future__ import annotations
 
@@ -20,14 +20,11 @@ _BACKOFF_S = 60.0
 
 
 async def ensure_default_for_request(request: Request, user: User, *, fast: bool = False) -> str | None:
-    """The user's default workspace id after making sure it exists, or ``None`` for a user who has none (restricted, disabled).
+    """The user's default workspace id after ensuring it, ``None`` for a user with none (restricted, disabled). Never
+    raises: a sign-in must not fail on it.
 
-    Never raises: a sign-in must not fail because a workspace backend is down or the install is not set up yet (no default template,
-    no primer agent); the next sign-in or ``/auth/status`` tries again. ``fast`` returns a recorded id without touching storage
-    again, for the status probe that runs on every page load; after a failure the probe waits 60 s before retrying (a sign-in always retries).
-    The unseeded primer agent of a fresh install is an expected state, not a failure: the workspace is created and recorded even
-    before the seeding (only its main session is deferred, one info line, no backoff), and the first probe after the seeding ensures
-    the session. The ``AgentNotSeededError`` catch is the race guard for an agent removed mid-ensure.
+    ``fast`` (the per-page status probe) returns a recorded id without storage work, and backs off 60 s after a failure.
+    Before the primer agent is seeded the workspace is still made and only its session deferred.
     """
     if user.role not in ("user", "admin") or user.disabled:
         return None

@@ -208,8 +208,7 @@ async def create_session(
     session with its start time. Scheduler notification and claim registration
     follow commit. With ``auto_start=False``, it inserts a created, idle session.
     """
-    # Access (P2 Task 3): creating a session is a full act in the target
-    # workspace: a stranger answers its missing-row text, a reader a 403.
+    # Creating a session is a FULL act in the workspace: a stranger gets the missing-row answer, a reader a 403.
     await require_workspace(
         storage_provider, person_from_request(request), workspace_id, AccessLevel.FULL,
     )
@@ -225,12 +224,8 @@ async def create_session(
         scheduler=scheduler,
         workspace_registry=workspace_registry,
     )
-    # Attribution (spec §8.1): project the request's resolved actor (Layer 1
-    # AuthMiddleware, ``request.state.actor``) into the persisted
-    # PrincipalRef. ``actor`` is only absent when auth is enabled and the
-    # request carries no valid session/token -- require_auth already 401s
-    # that case before this handler runs, so the fallback below is a
-    # defensive belt-and-braces rather than a reachable production path.
+    # The request's actor becomes ``initiated_by``; it is only absent where ``require_auth`` already refused, so the
+    # fallback is defensive.
     actor = getattr(request.state, "actor", None)
     initiated_by = (
         PrincipalRef.from_principal(actor)
@@ -241,9 +236,8 @@ async def create_session(
     binding = await resolve_initial_binding(
         requested=body.binding, storage_provider=storage_provider,
     )
-    # The override names a profile the person may use (session model
-    # override plan, Task 1): unknown and unreadable answer the same
-    # missing-row 404, before anything is written.
+    # The override must be a profile the person may use: unknown and unreadable are the same 404, before anything is
+    # written.
     profile_id = getattr(binding, "profile_id", None)
     if profile_id is not None:
         from primer.model_profile.resolver import require_named_profile
@@ -278,7 +272,7 @@ async def create_session(
 
 
 # ===========================================================================
-# Task 20 - resume / pause / cancel + top-level list / find / get
+# resume / pause / cancel + top-level list / find / get
 # ===========================================================================
 
 
@@ -323,8 +317,7 @@ async def resume_session(
     await require_session(storage_provider, person_from_request(request), session_id, AccessLevel.FULL)
     return await _resume_session_helper(
         workspace_id=workspace_id, session_id=session_id, sessions=sessions, scheduler=scheduler, claim_engine=engine,
-        # The person whose input starts the turn (spec §13 Q1): the request's resolved actor. A resume of a parked turn keeps the parked
-        # turn's person (the helper writes nothing when the row already has one).
+        # The actor starts the turn; resuming a parked one keeps its person (the helper writes nothing when one is set).
         by=PrincipalRef.from_principal(request.state.actor) if getattr(request.state, "actor", None) is not None else None,
     )
 
@@ -474,9 +467,7 @@ async def cancel_session(
     result = await _cancel_session_helper(
         workspace_id=workspace_id, session_id=session_id, deps=deps,
     )
-    # Hard cancel abandons any invoker-supplied tool calls still pending;
-    # resolve their audit rows so orchestrators polling the global list
-    # see the terminal state.
+    # A hard cancel abandons pending external tool calls: close their rows so pollers see it.
     from primer.model.external_tool import ExternalToolCall
     from primer.session.external_tools import cancel_pending_external
 
@@ -485,8 +476,7 @@ async def cancel_session(
         session_id=session_id,
         reason="session cancelled",
     )
-    # The session's waiting waits end with it, with the reason (non-blocking waits, Task 3). Best-effort:
-    # the cancel is the act; the fired waits keep their records for the sweeper's retry.
+    # The session's waits end with it, best effort (a fired wait keeps its record for the sweeper).
     try:
         from primer.session.waits import drop_session_waits
 
@@ -569,11 +559,10 @@ async def delete_session(
         session_id=session_id,
         reason="session deleted",
     )
-    # The decision is made under the per-session lifecycle lock, like the Cancel route, on the row read INSIDE it: the row read above is a snapshot
-    # from before the cancel_pending_external awaits, and a steer that flipped WAITING to RUNNING in that gap (and was claimed) would otherwise
-    # be ended and have its lease deleted from under the worker (GS-21).
-    # The end this route lands (if any) with its session.ended event id: a report_back child's pending report must go out inline while the
-    # sender row still exists (review F1), against the exact event the end path lands.
+    # Decide under the lifecycle lock on a row re-read INSIDE it: a steer during the awaits above may have made it
+    # RUNNING and claimed.
+    # ``report_end`` is the end this route lands: a report_back child's report goes out inline, while the row still
+    # exists.
     report_end: tuple[str, int] | None = None
     async with session_lifecycle_lock().acquire(session_id):
         fresh = await sessions.get(session_id)
@@ -591,18 +580,12 @@ async def delete_session(
                 "evict an orphaned row"
             )
         if s.status == SessionStatus.RUNNING and force:
-            # Flag the row BEFORE the key goes out: the worker's cancel arm tells a
-            # Stop from a Cancel by cancel_requested alone (not set means a Stop, which
-            # lands the row WAITING), and it re-reads the row when the signal arrives.
-            # Without the flag this delete preempted the turn as a Stop and WAITING was
-            # written over ENDED/force_deleted until the row delete landed.
+            # Flag BEFORE the key goes out: the worker re-reads ``cancel_requested`` to tell a Cancel from a Stop, which
+            # would write WAITING over ENDED.
             s.cancel_requested = True
             s.cancel_requested_at = datetime.now(timezone.utc)
             await sessions.update(s)
-            # Publish cancel so any worker actually holding the lease
-            # preempts cleanly before its complete_turn CAS. Best-effort -
-            # if the bus publish fails we still proceed with the delete
-            # (force semantics).
+            # Best effort: a worker holding the lease preempts; a failed publish does not stop a force delete.
             if event_bus is not None:
                 try:
                     await event_bus.publish(f"session:{session_id}:cancel", {})
@@ -621,9 +604,8 @@ async def delete_session(
             if engine is not None:
                 from primer.int.claim import ClaimKind
                 await engine.delete_lease(ClaimKind.SESSION, session_id)
-            # This end never passes through a worker's terminal transition, so it lands session.ended itself (the report-back
-            # delivery, design 3.3) - before the row goes away below. A worker that still holds the lease ends it again through
-            # its own terminal (the double event is safe: the report's one-shot completes on the first).
+            # No worker terminal transition runs for this end, so publish ``session.ended`` here, before the row goes (a
+            # double event is safe).
             from primer.session.dispatch import publish_session_ended
 
             event_id = await publish_session_ended(
@@ -633,10 +615,7 @@ async def delete_session(
             if event_id is not None:
                 report_end = ("force_deleted", event_id)
 
-        # CREATED / WAITING / PAUSED: nobody's holding a lease, so we can
-        # transition to ENDED inline. Drop any stale lease and signal the
-        # scheduler - symmetric with cancel_session's CREATED/WAITING/PAUSED
-        # branch, then the row gets removed below.
+        # No lease holder in these states, so end inline and drop a stale lease, as ``cancel_session`` does.
         if s.status in {
             SessionStatus.CREATED,
             SessionStatus.WAITING,
@@ -672,10 +651,9 @@ async def delete_session(
                     },
                 )
 
-    # The slot, the thread mappings, the peer ledger and the canvas go with the row: the one cleanup the retention sweep and a workspace destroy share.
-    # A report_back child's pending report goes out INLINE first, while the sender row still exists (review F1): the delete removes the row, and
-    # the dispatcher's async delivery of the session.ended event would then find the source gone and consume the one-shot without a report. The
-    # recorded event id makes that later async delivery a no-op (it finds the record, sends nothing and completes the one-shot).
+    # The same cleanup as the retention sweep and a workspace destroy.
+    # A report_back child's report goes out INLINE first: async delivery would find the row gone and spend the one-shot
+    # unsent.
     if report_end is not None:
         from primer.events.dispatcher import deliver_pending_session_report
 
@@ -684,8 +662,7 @@ async def delete_session(
             workspace_registry=workspace_registry, event_bus=event_bus,
             session_id=session_id, ended_reason=report_end[0], event_id=report_end[1],
         )
-    # The session's waiting waits end with it, with the reason (non-blocking waits, Task 3). The row delete below takes the rest
-    # with the session; this cancels the waiting ones first so their end is recorded before the rows go. Best-effort.
+    # Cancel the waiting waits first, so their end is recorded before the rows go. Best effort.
     try:
         from primer.session.waits import drop_session_waits
 
@@ -700,11 +677,7 @@ async def delete_session(
 
 
 def _and(predicates: list[Predicate]) -> Predicate:
-    """Left-fold a list of predicates into a single AND tree.
-
-    The :class:`Predicate` tree is strictly binary, so multi-clause
-    AND/OR expressions nest. Caller guarantees the list is non-empty.
-    """
+    """AND a non-empty list into the strictly binary ``Predicate`` tree."""
     out = predicates[0]
     for p in predicates[1:]:
         out = Predicate(left=out, op=Op.AND, right=p)
@@ -819,9 +792,7 @@ async def list_sessions(
             )
         )
     if agent_id is not None:
-        # Nested JSONB path; the Postgres backend translates this to
-        # ``data->'binding'->>'agent_id'``. Backends that cannot express
-        # nested paths will reject the predicate with 400.
+        # Nested JSONB path; a backend that cannot express it rejects with a 400.
         filters.append(
             Predicate(
                 left=FieldRef(name="binding.agent_id"),
@@ -838,9 +809,7 @@ async def list_sessions(
             )
         )
     if graph_id is not None:
-        # Nested JSONB path; the Postgres backend translates this to
-        # ``data->'binding'->>'graph_id'``. Backends that cannot express
-        # nested paths will reject the predicate with 400.
+        # Nested JSONB path; a backend that cannot express it rejects with a 400.
         filters.append(
             Predicate(
                 left=FieldRef(name="binding.graph_id"),
@@ -848,7 +817,7 @@ async def list_sessions(
                 right=Value(value=graph_id),
             )
         )
-    # Access (P2 Task 5): a non-admin lists only the sessions of workspaces they read, pushed into the query so the page and the total count them.
+    # A non-admin's readable workspaces are ANDed into the query, so page and total count only them.
     nothing, scoped = await scope_to_readable_workspaces(
         storage_provider, person_from_request(request), _and(filters) if filters else None,
     )
@@ -871,7 +840,7 @@ async def find_sessions(
     sessions=Depends(get_session_storage),
     storage_provider=Depends(get_storage_provider),
 ):
-    # Access (P2 Task 5): ANDed with the caller's readable workspaces, so a predicate cannot widen it.
+    # ANDed with the caller's readable workspaces, so a predicate cannot widen it.
     nothing, scoped = await scope_to_readable_workspaces(
         storage_provider, person_from_request(request), body.predicate,
     )
@@ -957,8 +926,7 @@ async def recent_sessions(
     client-side normalisation already did (SH_api.allSessions), just
     moved server-side where the workspace join can happen too.
     """
-    # Access (P2 Task 5): the readable workspaces filter the candidate query itself, BEFORE the window: filtering the window afterwards would let
-    # 200 newer sessions of other users push a person's own out of it and leave their feed empty.
+    # Filter BEFORE the window, or 200 newer sessions of others would leave this person's feed empty.
     nothing, scoped = await scope_to_readable_workspaces(storage_provider, person_from_request(request))
     if nothing:
         return RecentSessionsResponse(items=[])
@@ -968,7 +936,7 @@ async def recent_sessions(
         await sessions.find(scoped, window, order_by=order) if scoped is not None else await sessions.list(window, order_by=order)
     )
 
-    # Only the workspaces of the candidate sessions are read (at most the window's worth), never the whole table (M1).
+    # Read only the candidates' workspaces, never the whole table.
     live_workspaces: dict[str, str] = {}
     wanted = sorted({session.workspace_id for session in candidates.items})
     if wanted:
@@ -1057,7 +1025,7 @@ _PENDING_PAGE = 100
 # read waiting; the row is the answer and usage is extra, so the extra is bounded.
 _USAGE_TIMEOUT_SECONDS = 10.0
 
-# The session detail's usage totals, kept per log identity (see ``_session_usage_totals``; architecture review A-05).
+# Usage totals per log identity (see ``_session_usage_totals``).
 USAGE_CACHE = UsageCache()
 
 # The parsed sources of a turn's timeline, per log identity (see ``get_session_turn_timeline``).
@@ -1065,12 +1033,11 @@ TIMELINE_CACHE = TimelineSources()
 
 
 async def _log_identity(workspace, slot: str, *siblings: str) -> tuple[list[SegmentInfo], tuple]:
-    """The segments of the session log in ``slot`` (the session's directory) and an identity for a cache key: ``(name, size, modified_at)`` of
-    every segment and of each of ``siblings`` (other files beside it), from ONE listing of the directory.
+    """The log's segments and a cache key of ``(name, size, modified_at)`` for each and for ``siblings``, from ONE
+    directory listing.
 
-    A rotation adds a name, an append grows the active segment, a rewrite moves its time; closed segments never change. A workspace that cannot
-    list is stat'ed file by file and its log is the one file, as the log facade reads it. Raises when there is no log, a file is missing, or the
-    workspace cannot answer: no identity, and the caller does not cache.
+    A workspace that cannot list is stat'ed per file. Raises when there is no identity, and then the caller does not
+    cache.
     """
     listing = getattr(workspace, "list_files", None)
     if listing is None:
@@ -1086,11 +1053,8 @@ async def _log_identity(workspace, slot: str, *siblings: str) -> tuple[list[Segm
 
 
 async def _load_session_timeline_sources(workspace, sess: WorkspaceSession, session_id: str):
-    """The parsed turn windows and turn-log envelopes of ``session_id``'s log, kept per log identity.
-
-    The parsed sources are cached under the usage totals' key (every segment of the message log, the turn log,
-    ``last_seq`` and ``turn_no``), so the next turn of the same session reads and parses nothing. A workspace that cannot stat a file is
-    never cached: the full read and parse, uncached.
+    """The parsed turn windows and turn-log envelopes, cached per log identity plus ``last_seq`` / ``turn_no``; uncached
+    if the workspace cannot stat.
     """
     slot = f"{getattr(workspace, 'state_path', '.state')}/sessions/{session_id}"
 
@@ -1166,24 +1130,16 @@ def _summarize_timeline(timeline: dict[str, Any]) -> dict[str, Any]:
 async def _session_usage_totals(
     session: WorkspaceSession, workspace_registry,
 ) -> dict[str, int] | None:
-    """Best-effort token totals for ``session``: the empty frame when the
-    log does not exist yet (a session that never ran a turn wrote no
-    log), or ``None`` if the log is otherwise unreadable -
-    mirrors build_usage_frame's own shape (tap.py), the only other place
-    session_usage() is assembled into a response."""
+    """Best-effort token totals: the empty frame before the first turn, ``None`` if the log is unreadable."""
     from primer.api.routers.tap import build_usage_frame, usage_frame
 
     workspace = await workspace_registry.get_workspace(session.workspace_id)
     if workspace is None:
         return None
     state_path = getattr(workspace, "state_path", ".state")
-    # The fold is a pure function of the log, so it is kept per log identity (architecture review A-05): every segment's name, size and
-    # modification time as the workspace lists them (_log_identity), and the row's last_seq and turn_no. The listing comes BEFORE the read: a log
-    # that grows in between is stored under the older identity and refolded by the next request, which is safe; the reverse order could file
-    # stale totals under a newer identity. A workspace that cannot list or stat the log is never cached: the full read and fold, as before. The
-    # key is sufficient only because the log GROWS (every writer appends, a rotation adds a segment and never rewrites a closed one; the state
-    # repo's whole-file rewrites keep the earlier content and add the new records): a trim or any rewrite that keeps or shrinks the size must
-    # change this key.
+    # Cached per log identity plus ``last_seq`` / ``turn_no``. List BEFORE reading, so a log that grows meanwhile is
+    # only refolded, never stale.
+    # The key works only because the log GROWS: a trim or a rewrite that keeps or shrinks the size must change the key.
     key = segments = None
     try:
         segments, identity = await _log_identity(workspace, f"{state_path}/sessions/{session.id}")
@@ -1209,33 +1165,18 @@ async def _session_usage_totals(
     return usage
 
 
-# Dogfood round 2: providers.py's discovery probes used to seed exactly
-# this value onto every model whose endpoint didn't report a real
-# window (removed there now - see _probe_openai_compatible_models /
-# _probe_ollama_models). A profile already carrying it from before that
-# fix is indistinguishable from "an operator genuinely typed 32000", so
-# this path treats it as "never learned" rather than serving it as fact
-# - it is the one number that shipped a real user a confident-looking
-# wrong meter denominator ("98k / 32k" against an actual 131k model).
+# Older profiles may hold a seeded 32000 that looks typed; treat it as unknown, or the context meter shows a wrong
+# denominator.
 _LEGACY_SEEDED_CONTEXT_LENGTH = 32000
 
 
 async def _session_context_length(
     session: WorkspaceSession, storage_provider,
 ) -> int | None:
-    """Best-effort context window size for session's bound model, or
-    None when nothing resolvable/trustworthy is available (graph-bound,
-    unbound, a deleted agent/profile, or the legacy-seeded fake above) -
-    the caller treats None as "unknown", not an error.
+    """The bound model's context window for display, ``None`` when unknown or untrustworthy.
 
-    Deliberately does NOT call primer.agent.compaction.lookup_context_length:
-    that helper's fallback chain (configured value wins, else the curated
-    table) stays exactly as-is for compaction's own budget math, where a
-    stale/fake number is low-stakes (a slightly early or late summarise).
-    Serving a number to the user's face is higher-stakes, so this applies
-    a stricter, different precedence: a curated known-model value always
-    wins (it is real by construction), then the stored value UNLESS it is
-    the exact legacy seed.
+    Stricter than compaction's ``lookup_context_length`` because a user sees it: a curated value wins, then the stored
+    one unless it is the legacy seed.
     """
     from primer.agent.compaction import MODEL_CONTEXT_FALLBACK
     from primer.model.agent import Agent
@@ -1278,8 +1219,7 @@ async def get_session_by_id(
     storage_provider=Depends(get_storage_provider),
     workspace_registry=Depends(get_workspace_registry),
 ) -> SessionDetail:
-    # Access (P2 Task 3): the session inherits its workspace's access; a
-    # stranger answers the session's missing-row text.
+    # The session inherits its workspace's access; a stranger gets the session's missing-row answer.
     s = await require_session(storage_provider, person_from_request(request), session_id, AccessLevel.READ)
 
     pending: list[PendingSessionMessage] = []
@@ -1378,13 +1318,7 @@ async def get_session_turn_log(
 
 
 def _extract_legacy_text(obj: dict) -> str | None:
-    """Join every text part of a legacy ``{role,parts}`` Message dict.
-
-    Mirrors WorkspaceAgentExecutor._fetch_last_assistant_text's own
-    part-walk (primer/agent/workspace_executor.py), just over a raw
-    dict instead of a validated Message. Returns None when the line
-    carries no text part (nothing to reconcile).
-    """
+    """The text parts of a legacy ``{role,parts}`` line joined, ``None`` when there are none."""
     texts: list[str] = []
     for part in obj.get("parts") or []:
         if isinstance(part, dict) and part.get("type") == "text":
@@ -1397,68 +1331,12 @@ def _extract_legacy_text(obj: dict) -> str | None:
 def _dedupe_legacy_user_input(
     items: list[dict], *, fallback_created_at: str | None,
 ) -> list[dict]:
-    """Reconcile messages.jsonl's dual-write asymmetry (01a04dde-b331).
+    """Turn legacy ``{role,parts}`` user lines of ``messages.jsonl`` (LLM context) into the ``seq`` / ``kind`` records
+    this API serves.
 
-    messages.jsonl deliberately interleaves two shapes for two different
-    consumers: legacy ``{role,parts}`` Message lines feed LLM context
-    reconstruction (WorkspaceAgentExecutor._read_messages_jsonl), and
-    modern seq/kind SessionMessageRecord lines feed this API + the live
-    tap. primer.session.enqueue.wake_session writes BOTH for every
-    steer; primer.workspace.session_factory.start_workspace_session now
-    does the same for a session's opening initial_instructions (the
-    01a04dde-b331 write-side fix) - but a session created BEFORE that
-    fix shipped has its opening instruction ONLY as a legacy line, and
-    nothing ever back-fills the missing modern counterpart for
-    already-persisted history. Dropping it would erase a real user
-    message from the transcript this route serves.
-
-    Scoped to role="user" legacy lines ONLY - every other legacy shape
-    (assistant text/tool_call, tool tool_result) is passed through
-    completely unchanged. A NORMAL (non-parked) turn already writes a
-    matching modern record for those during live streaming (confirmed:
-    ToolCallEnd's TOOL_CALL record lands before dispatch, the
-    ExtendedEvent(_ExecutorToolResult) that becomes TOOL_RESULT lands
-    right after). A PARKED-then-resumed turn's rehydrated tool-result
-    ALSO gets a matching modern record now -
-    session_resume_coordinator.py's _persist_resume_tool_result_record
-    (01a04e0a) writes it at resume time, correctly paired by the
-    display-record's scoped id since 01a068ea-dc95 fixed that write to
-    use it instead of the raw provider id. (An earlier revision of this
-    docstring claimed that write never happened at all - it was already
-    landed by the time that claim was written; corrected here rather
-    than left to mislead the next reader.) role="user" stays the only
-    shape this function reconciles regardless - that scoping is a
-    standalone choice, not a workaround for a missing write.
-
-    For each role="user" legacy line: if a modern record ANYWHERE in this
-    file already carries the exact same text, drop the legacy line
-    (redundant - the write-side fix means this is now the common case
-    for every NEW instruction). The coverage set is USER_INPUT and
-    STEER: a mid-turn steer writes its delivered text BOTH as a steer
-    record and as the user Message line _persist_turn commits at turn
-    end, so counting USER_INPUT alone re-synthesized every fresh steer
-    as a duplicate user_input - at the END of the log (the route serves
-    file order unsorted, so the synthesized seq landed after the turn's
-    records, out of order) and shown twice in the transcript.
-    Otherwise synthesize a USER_INPUT-shaped item so the message is
-    never lost. Synthesized items count DOWN from seq 0 (0, -1, -2,
-    ...) at the legacy line's file position: never collides with a real
-    record (those start at seq 1), and is naturally excluded from any
-    since_seq-filtered poll (any since_seq >= 0 already excludes
-    seq <= 0) - exactly the "not new" status this content actually
-    has. Only a genuine legacy line reaches synthesis now (a session
-    created before the write-side fix, whose opening instruction exists
-    ONLY as a legacy line at the head of the log), so a synthesized
-    item still precedes all real content in practice.
-
-    Known simplification: matching is by exact text equality anywhere
-    in the file, not file-position proximity to a specific candidate
-    counterpart. Two genuinely distinct user messages that happen to
-    share identical text could dedupe against each other's counterpart
-    instead of their own - the failure mode is a duplicate line
-    rendering once instead of twice, never data loss of distinct
-    content, so the simpler global check was chosen over a
-    proximity-windowed one.
+    One is dropped if a USER_INPUT or STEER record has the same text (a steer writes both shapes), else synthesized as
+    USER_INPUT at seq 0, -1, ... (never a real seq, excluded from every ``since_seq`` poll). Matching is exact text
+    anywhere; other legacy lines pass through.
     """
     covered_texts = {
         obj["payload"]["text"]
@@ -1493,11 +1371,9 @@ def _dedupe_legacy_user_input(
     return out
 
 
-# A workspace outage is logged ONCE with its traceback, not once per read: the console polls these routes every couple of seconds, so a
-# per-read traceback is a traceback every 2 s for as long as the outage lasts. One outage is one (workspace, file): a poll cycle reads
-# several files of the same workspace, and a file that is simply absent must not end the outage of the one that is failing. A read of
-# that file that is answered (it returns, or it is not there) ends its outage (the next failure logs its own traceback), and a long
-# outage repeats the traceback every _OUTAGE_LOG_WINDOW_S (300 s).
+# An outage is logged once with its traceback, not on every 2 s console poll. It is keyed per (workspace, file), so a
+# missing file does not end another's outage; it ends when that file is answered, and a long one re-logs every
+# ``_OUTAGE_LOG_WINDOW_S``.
 _OUTAGE_LOG_WINDOW_S = 300.0
 _outage_logged_at: dict[tuple[str, str], float] = {}
 
@@ -1519,8 +1395,9 @@ def _runtime_client_error() -> "type[BaseException] | None":
 
 @cache
 def _outage_errors() -> tuple[type[BaseException], ...]:
-    """What a workspace read raises when its runtime does not answer: OS and transport failures (``OSError`` covers connection and
-    permission errors), a timeout, and, when the runtime extras are installed, the runtime client's own errors and aiohttp's."""
+    """What an unanswering runtime raises: OS and transport errors, a timeout, and the runtime client's and aiohttp's
+    when installed.
+    """
     types: list[type[BaseException]] = [OSError, TimeoutError]
     runtime_error = _runtime_client_error()
     try:
@@ -1535,11 +1412,12 @@ def _outage_errors() -> tuple[type[BaseException], ...]:
 
 
 def _runtime_verdict(exc: BaseException) -> str:
-    """How a failed read reads, for the runtime client's own error (a plain ``Exception``: never a ``PrimerError``, so passed on raw it is a 500
-    and a logged traceback on every poll): ``"missing"`` (``ENOENT``: the log was never written), ``"not_a_file"`` (``EISDIR``, ``ENOTDIR``: a
-    request the runtime understood and refused) or ``"outage"`` for every other code (``EPROTOCOL``, ``ETIMEDOUT``, ``EINTERNAL``, ``EACCES``, as a
-    local ``PermissionError`` is, ``EEXIST``, ``EUNSUPPORTED``, and a code this code has never heard of: an unknown failure defaults to an outage, not to a 500).
-    Anything that is not the runtime client's error is an outage here (it already passed :func:`_outage_errors`)."""
+    """``"missing"`` (``ENOENT``), ``"not_a_file"`` (``EISDIR``, ``ENOTDIR``) or ``"outage"`` for the runtime client's
+    error code.
+
+    An unknown code is an outage, not a 500, and so is anything that is not a runtime client error (it already passed
+    :func:`_outage_errors`).
+    """
     runtime_error = _runtime_client_error()
     if runtime_error is None or not isinstance(exc, runtime_error):
         return "outage"
@@ -1573,16 +1451,10 @@ async def _read_log_bytes(
     session_id: str | None = None,
     log: SessionLog | None = None,
 ) -> bytes:
-    """Read one of a session's log files from its workspace; with ``log``, the session's message log, every segment in order (``relative_path``
-    then names the session's directory, for the outage log and the errors).
+    """Read a session log file (with ``log``, every segment; ``relative_path`` then names the session directory).
 
-    A file that is not there is a log that was never written: empty bytes. A domain error the workspace raised (``BadRequestError``,
-    ``ConflictError``, any other ``PrimerError``) is a request it understood and refused, so it keeps its own status. Only a failure of
-    the transport or the OS (:func:`_outage_errors`) means the workspace's runtime did not answer, which is not the same thing as an
-    empty log and must not look like it (an empty list read as "the history is gone", and a retry loop could not tell loss from
-    outage): it is logged (once per outage, :func:`_log_outage`) and raised as :class:`WorkspaceUnreachableError` (a typed 503).
-    The runtime client's own error is read by its code (:func:`_runtime_verdict`): ``ENOENT`` is a missing log, ``EISDIR`` and ``ENOTDIR`` a
-    ``BadRequestError``, anything else an outage. Anything that is none of these is a bug and propagates as one.
+    A missing file is empty bytes and a ``PrimerError`` keeps its status. A runtime that does not answer is a 503
+    ``WorkspaceUnreachableError``, never empty bytes (that reads as lost history).
     """
     key = (workspace_id or "?", relative_path)
     try:
@@ -1624,36 +1496,11 @@ async def _read_workspace_turn_log(
     session_id: str | None = None,
     log: SessionLog | None = None,
 ) -> dict:
-    """JSONL-parse the file at ``relative_path`` inside ``workspace`` (with ``log``, the session's message log: see :func:`_read_log_bytes`).
+    """Parse a JSONL log into rows in ascending ``seq`` order; a missing file is empty and bogus lines are skipped.
 
-    Missing file is treated as an empty log (a fresh session that's
-    written nothing yet); a workspace that cannot be read at all raises
-    :class:`WorkspaceUnreachableError` (see :func:`_read_log_bytes`). Bogus lines are skipped silently - the turn
-    log is observability data, not a contract.
-
-    ``tail`` flips the window to the *end* of the log: the console loads a
-    session transcript newest-page-first (most-recent ``limit`` rows) and pages
-    older rows on demand, instead of pulling the whole file at once (#3/#7).
-    With ``tail`` the ``offset`` counts rows from the tail - ``offset=0`` is the
-    most-recent ``limit`` rows, ``offset=limit`` the next-older page - so
-    paging is anchored to the end of the log, not a shifting start. Rows are
-    always returned in ascending ``seq`` order.
-
-    ``visible`` folds the log through the replay walk first, so the
-    caller sees what the conversation currently shows: rewound rows
-    disappear and a compacted span collapses to its marker. It defaults
-    off because the audit and trace views need the raw stream, and a
-    rewound span has to stay fetchable to render as a collapsed region.
-
-    ``dedupe_legacy_user_input`` (01a04dde-b331): reconciles the
-    messages.jsonl dual-write asymmetry (see :func:`_dedupe_legacy_user_input`)
-    before paging. Defaults off - this helper is SHARED with
-    turns.jsonl (get_session_turn_log) and other JSONL logs
-    (primer/api/routers/compute.py) that carry no such dual-shape
-    concept at all; only get_session_messages (the one reader of
-    messages.jsonl specifically) opts in. Folded BEFORE paging, same
-    reasoning as ``visible`` - offsets must describe the reconciled
-    conversation, not the raw file underneath it.
+    ``tail`` counts ``offset`` from the end (newest page first). ``visible`` applies the replay fold (rewinds,
+    compaction); ``dedupe_legacy_user_input`` is only for ``messages.jsonl``. Both fold BEFORE paging, so offsets
+    describe the result.
     """
     raw = await _read_log_bytes(
         workspace, relative_path, workspace_id=workspace_id, session_id=session_id, log=log,
@@ -1672,12 +1519,7 @@ async def _read_workspace_turn_log(
         # Legacy ERROR / FAILED rows still hold extensions.traceback on disk.
         items.append(record_without_traceback(obj))
     if dedupe_legacy_user_input:
-        # Before the visible fold: visible_records/_parse (primer/
-        # session/replay.py) only keeps kind+seq shaped lines, so
-        # reconciling legacy lines into that shape FIRST means a
-        # visible=true request also correctly sees a synthesized
-        # backfilled instruction instead of silently losing it the
-        # same way the raw legacy line would have.
+        # Before the visible fold, which keeps only ``kind`` + ``seq`` lines and would drop the legacy ones.
         items = _dedupe_legacy_user_input(
             items, fallback_created_at=fallback_created_at,
         )
@@ -1777,9 +1619,7 @@ async def get_session_messages(
     "/sessions/{session_id}/turns",
     summary="List turn execution summaries for a session",
     responses=common_responses(404, 500, 503),
-    # A console-facing summary list, not an agent tool: it stays out of the
-    # OpenAPI surface (and the generated route toolsets + frozen M0 manifest)
-    # the same way GET /v1/events/stream does.
+    # Console-only: kept out of the OpenAPI surface (and so out of the route toolsets), like ``GET /v1/events/stream``.
     include_in_schema=False,
 )
 async def list_session_turns(

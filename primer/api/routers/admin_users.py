@@ -1,49 +1,8 @@
-"""Admin CRUD router for User (/v1/admin/users).
+"""Admin CRUD for User (``/v1/admin/users``), require_admin at include time.
 
-Operator-only account management for multi-user RBAC. Mounted at
-``/v1/admin/users`` and gated by :func:`primer.api.deps.require_admin`
-at include-router time (see
-:func:`primer.api._app_routes._mount_routers`), so only ``role ==
-"admin"`` callers reach these endpoints.
-
-HAND-WRITTEN (not :func:`primer.api.routers._crud.make_crud_router`).
-The generic CRUD factory validates the raw request body as a full
-``User`` model, which means a caller has to supply ``id``,
-``created_at``, and a pre-hashed ``password_hash`` up front — fine for
-machine-to-machine provider CRUD, unworkable for a human operator
-provisioning an account from a "create user" form (Task 12's admin
-console posts ``{username, password, email, role, disabled}`` and
-expects the server to mint the id / hash the password), and its
-``response_model=User`` leaks ``password_hash`` (an argon2 PHC string)
-in every response body. This router:
-
-* Never accepts ``id`` / ``created_at`` / ``password_hash`` from the
-  wire — the server mints the id (mirrors ``POST /v1/auth/register``'s
-  ``f"user-{uuid.uuid4().hex[:12]}"`` scheme), stamps ``created_at``,
-  and hashes any plaintext ``password`` via
-  :func:`primer.auth.passwords.hash_password`.
-* Never returns ``password_hash`` — every response is
-  :class:`AdminUserOut`, which simply omits the field.
-* Enforces the anti-lockout guard (see :func:`_is_protected_admin` /
-  :func:`_count_protected_admins`) on PATCH and DELETE: refuses any
-  mutation that would leave the platform with zero *enabled admins
-  that still hold a password*. Returns 403 ``last_admin_protected``.
-* Supports ``generate_password`` on create/PATCH as an alternative to a
-  caller-supplied ``password``: the server mints a random temp
-  password, hashes it, sets ``must_change_password``, and returns the
-  plaintext exactly once as ``generated_password`` on the response.
-  Powers both "temp password shown once" at provisioning and a
-  one-click "force rotation" quick action on an existing row.
-* Rejects duplicate usernames on create with 409
-  ``user_already_exists``, mirroring the register route's uniqueness
-  check.
-
-CDC note: ``User`` has no CDC registration anywhere in the codebase —
-only ``agent``, ``graph``, ``document``, ``toolset``, and ``collection``
-are registered kinds (grep for ``register_cdc_kind`` /
-``cdc_kind=``), and the previous ``make_crud_router`` call here was
-made *without* a ``cdc_kind=`` argument. So there is no CDC side
-effect that this rewrite needs to preserve.
+Hand-written, not ``make_crud_router``, which would need the caller to supply ``id`` and ``password_hash`` and would
+return the hash. The server mints them, never returns the hash, refuses to leave no enabled admin with a password (403
+``last_admin_protected``), returns a generated temp password once, and 409s a duplicate username.
 """
 
 from __future__ import annotations
@@ -74,7 +33,9 @@ admin_users_router = APIRouter(prefix="/admin/users", tags=["admin-users"])
 
 
 async def _invalidate_referrer_builds(user_id: str, request: Request) -> None:
-    """Spec 5.7/5.3: a role change or the disabled flag changes what the builds that resolve AS this user may use, and a delete removes them - drop the cached builds that recorded them as ``secret_referrer`` so the next build fails closed instead of serving the old value."""
+    """A role change, disable or delete moves what builds resolving AS this user may use: drop those that recorded
+    them.
+    """
     from primer.secret.invalidation import invalidate_referrer_builds
 
     state = request.app.state
@@ -89,21 +50,15 @@ async def _invalidate_referrer_builds(user_id: str, request: Request) -> None:
         workspace_registry=getattr(state, "workspace_registry", None),
     )
 
-# Mirrors primer/api/routers/auth.py's RegisterBody rules — an
-# operator-provisioned account is held to the same username shape /
-# password strength as self-registration.
+# Mirrors RegisterBody in routers/auth.py.
 _USERNAME_RE = re.compile(r"^[a-z0-9_.-]{1,64}$")
 _MIN_PASSWORD_LEN = 8
 
-# Operator accounts are a small table; 200 is the storage layer's max
-# page size (see OffsetPage.length). list/count loop across pages so
-# behaviour stays correct even past that limit.
+# The storage layer's maximum page size; list and count page past it.
 _PAGE_SIZE = 200
 
 
-# ---------------------------------------------------------------------------
 # Wire shapes
-# ---------------------------------------------------------------------------
 
 
 class AdminUserOut(BaseModel):
@@ -194,9 +149,7 @@ class AdminUserUpdateBody(BaseModel):
     )
 
 
-# ---------------------------------------------------------------------------
 # Helpers
-# ---------------------------------------------------------------------------
 
 
 def _normalise_username(raw: str) -> str:
@@ -250,11 +203,7 @@ def _is_protected_admin(user: User) -> bool:
 
 
 async def _count_protected_admins(storage) -> int:
-    """Number of enabled admins with a non-null password_hash, counted
-    across ALL pages (fixes the previous ``make_crud_router``-era
-    implementation's single-page(200) limitation — loops the same way
-    :func:`primer.auth.bootstrap_admin.ensure_admin_exists` does, so the
-    anti-lockout floor stays accurate past 200 users)."""
+    """Enabled admins with a password, counted across all pages."""
     count = 0
     offset = 0
     while True:
@@ -303,15 +252,11 @@ def _reject_conflicting_password_fields(
 
 
 def _generate_password() -> str:
-    """A server-minted temp password, shown once in the response and
-    never persisted in plaintext. token_urlsafe(15) yields a ~20-char
-    base64url string, comfortably past _MIN_PASSWORD_LEN."""
+    """A server-minted temp password, shown once and never stored in plaintext."""
     return secrets.token_urlsafe(15)
 
 
-# ---------------------------------------------------------------------------
 # Endpoints
-# ---------------------------------------------------------------------------
 
 
 @admin_users_router.post(
@@ -345,9 +290,7 @@ async def create_admin_user(
         email=body.email,
         role=body.role,
         disabled=body.disabled,
-        # A password supplied (typed or generated) at provisioning time
-        # forces a rotation on first login — the operator picked it, not
-        # the end user.
+        # A password set at provisioning was picked by the operator: force a change at first login.
         must_change_password=bool(pw_plain),
     )
     # The hash took tens of ms: look again right before the write; the unique index on usernames is the backstop (GS-20).
@@ -436,25 +379,20 @@ async def update_admin_user(
         updated.must_change_password = True
         password_reset = True
 
-    # Anti-lockout: only fires when *existing* currently counts as a
-    # protected admin but *updated* would not. existing is still in
-    # storage at this point so it is itself counted — a count of <= 1
-    # means it is the sole protected admin.
+    # Anti-lockout: ``existing`` is still stored and counted, so a count of 1 means it is the sole protected admin.
     if _is_protected_admin(existing) and not _is_protected_admin(updated):
         if await _count_protected_admins(storage) <= 1:
             _raise_last_admin()
 
-    # Write ONLY the fields this edit changed (SEC-05 review): a whole-document write of the row read
-    # before the slow hash would put back a session_epoch a concurrent sign-out-everywhere moved. A
-    # reset also bumps the epoch, ending every session of the account (a stolen cookie included).
+    # Write ONLY the changed fields: a whole-row write would undo a session_epoch bump from a concurrent sign-out. A
+    # password reset bumps the epoch, ending every session of the account.
     fields = {
         name: getattr(updated, name)
         for name in ("email", "role", "disabled", "password_hash", "must_change_password")
         if getattr(updated, name) != getattr(existing, name)
     }
     saved = await write_user_fields(storage, user_id, fields, bump_epoch=password_reset)
-    # Spec 5.7: a role or disabled change moves the referrer's rights (spec 5.3's live lookup); a
-    # password-only write moves nothing, so it invalidates nothing.
+    # A role or disabled change moves the referrer's rights; a password change moves nothing.
     if "role" in fields or "disabled" in fields:
         await _invalidate_referrer_builds(user_id, request)
     if _is_protected_admin(existing) and not _is_protected_admin(saved) and await _count_protected_admins(storage) == 0:
@@ -495,9 +433,8 @@ async def delete_admin_user(
     sp = get_storage_provider(request)
     if not existing.disabled:
         await write_user_fields(storage, user_id, {"disabled": True}, bump_epoch=True)
-        # Spec 5.7: the disable itself moves the referrer's rights (the live lookup of spec 5.3), so a
-        # partial delete that fails between here and the row delete must not leave their cached builds
-        # serving. The post-delete drop below stays for the row-gone case.
+        # The disable itself moves the referrer's rights, so a delete that fails after it must not leave their builds
+        # serving.
         await _invalidate_referrer_builds(user_id, request)
         if _is_protected_admin(existing) and await _count_protected_admins(storage) == 0:
             # A concurrent change took the other admin while this one was disabled (GS-19): enable it again.
@@ -508,8 +445,7 @@ async def delete_admin_user(
     await forget_user_sign_ins(sp, user_id)
     await _forget_identities(sp, user_id)
     await storage.delete(user_id)
-    # Spec 5.7: the referrer is gone (or disabled above); the builds that resolved as them fail
-    # closed on the next build instead of sending what they resolved before.
+    # The referrer is gone: builds that resolved as them fail closed on the next build.
     await _invalidate_referrer_builds(user_id, request)
     logger.info("admin_users.delete id=%s heir=%s handed_over=%s", user_id, heir, summary)
 

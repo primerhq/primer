@@ -23,9 +23,7 @@ from primer.model.except_ import ConflictError
 
 
 
-# ---------------------------------------------------------------------------
 # Storage dependency helpers
-# ---------------------------------------------------------------------------
 
 
 def _get_channel_provider_storage(request: Request):
@@ -36,9 +34,7 @@ def _get_channel_storage(request: Request):
     return get_storage_provider(request).get_storage(Channel)
 
 
-# ---------------------------------------------------------------------------
 # Post-commit hints wake registries after the authorized storage operation.
-# ---------------------------------------------------------------------------
 
 
 def _channel_registry(request: Request):
@@ -59,14 +55,13 @@ async def _provider_changed(entity_id: str, request: Request) -> None:
         await registry.changed(InvalidationTopic.CHANNEL_PROVIDER, entity_id)
 
 
-# ---------------------------------------------------------------------------
 # ChannelProvider router
-# ---------------------------------------------------------------------------
 
 
 async def _channel_provider_on_pre_create(entity: ChannelProvider, request: Request) -> None:
-    """The secrets that will be stored must be real tokens (the create route has already refused a served mask), and a token field may only
-    name a secret the writer can use (spec 5.2). A reference that enters the row records the writer as its ``secret_referrer`` (spec 5.4)."""
+    """Stored secrets must be real tokens the writer may use (the create route refuses a served mask); record
+    ``secret_referrer``.
+    """
     try:
         check_channel_provider_secrets(entity)
     except EntityCheckError as exc:
@@ -76,11 +71,8 @@ async def _channel_provider_on_pre_create(entity: ChannelProvider, request: Requ
 
 
 async def _channel_provider_on_pre_update(entity: ChannelProvider, existing: ChannelProvider, request: Request) -> None:
-    """Restore first, then validate (audit G2-01).
-
-    An edit that leaves a token alone sends back the mask a GET served; the model lets it through, this puts the stored token back,
-    and then the value that will be stored is checked, so a mask that was not restored is refused and never stored. The same restored
-    value must only name a secret the writer can use (spec 5.2).
+    """Restore masked tokens first, then validate the value that will be stored, so an unrestored mask is never
+    stored.
     """
     preserve_masked_secrets(entity, existing)
     try:
@@ -115,10 +107,7 @@ def make_channel_provider_router() -> APIRouter:
         on_update=_provider_changed,
         on_delete=_provider_changed,
         references=[
-            # Cascade-block: a ChannelProvider must not be deleted while a
-            # Channel still references it via ``provider_id`` (§3 invariant).
-            # Restores the guard collaterally dropped in ddb91310 when the
-            # WorkspaceChannelAssociation routers were removed.
+            # A ChannelProvider must not be deleted while a Channel references it.
             ReferenceCheck(
                 child_kind="channel",
                 child_storage=_get_channel_storage,
@@ -128,36 +117,27 @@ def make_channel_provider_router() -> APIRouter:
     )
 
 
-# ---------------------------------------------------------------------------
 # Channel router
-# ---------------------------------------------------------------------------
 
 
 async def _channel_on_pre_create(entity: Channel, request: Request) -> None:
-    """Enforce (provider_id, external_id) uniqueness and provider existence.
-
-    Also defaults ``entity.provider`` from the referenced ChannelProvider
-    row when the caller omitted it.
+    """Enforce (provider_id, external_id) uniqueness and provider existence; default ``provider`` from the provider
+    row.
     """
-    # The check is shared with the system tools (primer/channel/checks.py); this re-raises exactly what it always raised: a 422 whose
-    # detail is a plain string for a refused body, a ConflictError for a duplicate.
+    # Shared with the system tools (primer/channel/checks.py): a 422 with a string detail, or a ConflictError.
     try:
         await check_channel_on_create(entity, storage_provider=get_storage_provider(request), person=person_from_request(request))
     except EntityCheckError as exc:
         raise _as_rest_error(exc) from exc
-    # The spec 2 door the Channel row stands on too: a credential field may only name a secret the writer can use. The row carries no
-    # SecretStr field today (the credentials live on the ChannelProvider row), so this walks nothing - the write is checked regardless,
-    # so a field added later is refused at save, not at the first dispatch - and the referrer stamp (spec 5.4) walks the same no-op.
+    # The row has no SecretStr field today, so this walks nothing; checked anyway, so a field added later is refused at
+    # save.
     await check_secret_references_on_write(entity, request)
     stamp_secret_referrer_on_write(entity, None, request)
 
 
 async def _channel_on_pre_update(entity: Channel, existing: Channel, request: Request) -> None:
-    """A replace must name an existing ChannelProvider, that provider's platform, and a ``(provider_id, external_id)`` pair no OTHER
-    channel holds (tickets 01a1139e and 01a11598-e1d7-7060-8fe9-d483dec4cf09).
-
-    The router had no pre-update hook, so a PUT could move a channel to another platform, onto a provider that does not exist, or onto
-    another channel's pair (a 409 now, where create always refused it).
+    """A replace needs an existing provider, its platform, and a ``(provider_id, external_id)`` no other channel
+    holds.
     """
     # The new pair is what counts (the row is rewritten whole); the saver is asked only about a provider the update adds.
     try:
@@ -166,19 +146,16 @@ async def _channel_on_pre_update(entity: Channel, existing: Channel, request: Re
         )
     except EntityCheckError as exc:
         raise _as_rest_error(exc) from exc
-    # The spec 2 door the Channel row stands on too (a no-op walk while the row carries no SecretStr field; see the create hook),
-    # and the referrer stamp on the same walk (spec 5.4).
+    # The secret check and referrer stamp, as in the create hook.
     await check_secret_references_on_write(entity, request)
     stamp_secret_referrer_on_write(entity, existing, request)
 
 
 def _as_rest_error(exc: EntityCheckError, *, at_field: bool = False) -> Exception:
-    """A ``ConflictError`` for a clash, else a 422.
+    """A ``ConflictError`` for a clash, else a 422 with a plain string detail.
 
-    The channel routes answer a 422 whose detail is the plain message (the shape they have always used). The channel provider's
-    secret check (``at_field``) answers a refusal that names its field as the request-validation envelope at that field's body
-    path, ``body.config.<name>`` (ticket 01a16b64 R5), the shape the routers answer for a refused body field, so a client can
-    show it under the field instead of a detail that does not say which one.
+    With ``at_field`` (the provider's secret check) the 422 names the body path ``body.config.<name>``, so a client can
+    show it under the field.
     """
     if exc.kind == "conflict":
         return ConflictError(exc.message)

@@ -55,8 +55,8 @@ class ChannelRegistry:
         secret_provider: "SecretProvider | None" = None,
     ) -> None:
         self._channels = channel_storage
-        #: False in a worker-only process (W7): its adapters take outbound-only connections (no poller, gateway or
-        #: socket) and install no inbound handlers, so they never compete with the API process for inbound events.
+        #: False in a worker-only process: outbound-only adapters, so they never compete with the API for inbound
+        #: events.
         self.owns_inbound = owns_inbound
         self._providers = channel_provider_storage
         self._inbox = inbox
@@ -92,20 +92,13 @@ class ChannelRegistry:
         self, *, workspace_registry: object | None, scheduler: object | None,
         stt_registry: object | None = None,
     ) -> None:
-        """Late-bind the session collaborators (built after this registry).
-
-        Mirrors :meth:`set_claim_engine`. Adapters cached before this call
-        keep the wiring they were built with, so call it before warming.
-        """
+        """Late-bind the session collaborators; call before warming, as cached adapters keep their wiring."""
         self._workspace_registry = workspace_registry
         self._scheduler = scheduler
         self._stt_registry = stt_registry
 
     def peek_adapter(self, channel_id: str) -> ChannelAdapter | None:
-        """Return the already-built adapter for ``channel_id``, or None.
-
-        This inspection never opens a connection or changes listener ownership.
-        """
+        """The already-built adapter for ``channel_id``, or None; never opens a connection."""
         return None if self._draining else self._adapters.get(channel_id)
 
     async def get_adapter(self, channel_id: str) -> ChannelAdapter:
@@ -129,11 +122,8 @@ class ChannelRegistry:
         for cid, (_, old) in list(self._rows.items()):
             if old.id == provider.id and old.config != provider.config:
                 await self._close_locked(cid)
-        # Spec 2.4: a channel token (bot/app token, signing secret) may hold
-        # ${secret:NAME}; the adapter build is the process's one moment of
-        # knowing the value. A whole-placeholder token skipped the model's
-        # platform check: the rule applies to the RESOLVED value here, and a
-        # miss fails closed naming the secret (never the value).
+        # A channel token may hold ${secret:NAME}. A whole-placeholder token skipped the model's platform check, so that
+        # applies to the RESOLVED value here and a miss fails closed, naming the secret.
         channel = await resolve_row(
             channel, self._secret_provider,
             identity=await referrer_identity(channel, self._storage_provider, site="channel"),
@@ -164,16 +154,10 @@ class ChannelRegistry:
         return adapter
 
     async def route_for_session(self, session) -> tuple["ReplyBinding | None", list[ChannelAdapter]]:
-        """Return ``session``'s reply binding and the channel adapter(s) it names.
+        """The session's reply binding and the adapters it names (the session's binding wins over the workspace's).
 
-        Resolves through :func:`resolve_reply_binding`, so the
-        session-ephemeral binding (``session.metadata``) takes precedence
-        over the workspace-standing :attr:`Workspace.reply_binding`. The
-        binding comes back with the adapters so the dispatcher can put its
-        anchor on every post. The adapter list is empty when no binding
-        resolves, when the binding is silent (a binding's ``reply_target``
-        ``none``) or when the adapter cannot be built (failure is isolated:
-        the binding is still returned).
+        The list is empty with no binding, a silent one, or an adapter that cannot be built (the binding is still
+        returned).
         """
         if self._storage_provider is None:
             return None, []
@@ -201,12 +185,7 @@ class ChannelRegistry:
         return binding, [adapter]
 
     async def route_for_workspace(self, workspace_id: str) -> tuple["ReplyBinding | None", list[ChannelAdapter]]:
-        """:meth:`route_for_session` for a post with no session: the workspace-standing binding.
-
-        Builds a lightweight stand-in carrying ``workspace_id`` and empty
-        ``metadata`` so the workspace-standing reply-binding path is
-        exercised through the one resolution path.
-        """
+        """:meth:`route_for_session` for a post with no session: the workspace-standing binding."""
         if self._storage_provider is None:
             return None, []
 

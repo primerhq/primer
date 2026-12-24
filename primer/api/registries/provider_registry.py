@@ -1,10 +1,4 @@
-"""Lazy, invalidatable adapter registry for provider rows.
-
-Holds one adapter instance per ``(LLMProvider, EmbeddingProvider,
-CrossEncoderProvider, Toolset)`` row id; constructs adapters on first
-read; drops the cached adapter (after calling its ``aclose``) when the
-underlying row is mutated or deleted.
-"""
+"""Lazy, invalidatable adapter registry: one adapter per LLM, embedder, cross-encoder and toolset row."""
 
 from __future__ import annotations
 
@@ -50,13 +44,10 @@ _agent_runtime_sweep_task: asyncio.Task | None = None
 
 
 def _sweep_agent_runtime_orphans_once() -> None:
-    """The agent-runtime crash sweep, once per process, at first build.
+    """The agent-runtime crash sweep, once per process: kills the process groups a crashed worker left and removes its
+    temp dirs.
 
-    A crashed worker leaves its ``primer-cc-<pid>-*``, ``primer-cx-<pid>-*``
-    and ``primer-ag-<pid>-*`` temp directories; the sweep kills any process
-    group they record and removes them. It runs off the running loop as a
-    detached task; a build with no running loop (a sync construction in a
-    test) defers to the next build that has one.
+    Runs detached off the loop; with no running loop it waits for the next build.
     """
     global _agent_runtime_sweep_done, _agent_runtime_sweep_task
     if _agent_runtime_sweep_done:
@@ -85,13 +76,7 @@ def _build_default_llm_factory(
     rate_limiter: "RateLimiter | None" = None,
     trace_llm_io: bool = False,
 ) -> Callable[[LLMProvider], LLM]:
-    """Build the default ``llm_factory`` closure.
-
-    ``rate_limiter`` is forwarded to every LLM adapter so all providers
-    participate in the global concurrency limiter. ``None`` causes each
-    adapter to fall back to a local :class:`~primer.coordinator.in_memory.InMemoryRateLimiter`.
-    ``trace_llm_io`` controls whether prompt messages are included in spans.
-    """
+    """The default ``llm_factory``; without a ``rate_limiter`` each adapter gets a local in-memory one."""
     def _construct(provider: LLMProvider) -> LLM:  # pragma: no cover
         match provider.provider:
             case LLMProviderType.OPENRESPONSES:
@@ -159,13 +144,7 @@ def _build_default_embedder_factory(
     *,
     rate_limiter: "RateLimiter | None" = None,
 ) -> Callable[[EmbeddingProvider], Embedder]:
-    """Build the default ``embedder_factory`` closure.
-
-    ``rate_limiter`` is forwarded to every embedder adapter so all
-    providers participate in the global concurrency limiter. ``None``
-    causes each adapter to fall back to a local
-    :class:`~primer.coordinator.in_memory.InMemoryRateLimiter`.
-    """
+    """The default ``embedder_factory``; ``rate_limiter`` as for the LLM factory."""
     def _factory(provider: EmbeddingProvider) -> Embedder:  # pragma: no cover
         match provider.provider:
             case EmbeddingProviderType.HUGGINGFACE:
@@ -191,13 +170,7 @@ def _build_default_cross_encoder_factory(
     *,
     rate_limiter: "RateLimiter | None" = None,
 ) -> Callable[[CrossEncoderProvider], CrossEncoder]:
-    """Build the default ``cross_encoder_factory`` closure.
-
-    ``rate_limiter`` is forwarded to every cross-encoder adapter so all
-    providers participate in the global concurrency limiter. ``None``
-    causes each adapter to fall back to a local
-    :class:`~primer.coordinator.in_memory.InMemoryRateLimiter`.
-    """
+    """The default ``cross_encoder_factory``; ``rate_limiter`` as for the LLM factory."""
     def _factory(provider: CrossEncoderProvider) -> CrossEncoder:  # pragma: no cover
         match provider.provider:
             case CrossEncoderProviderType.HUGGINGFACE:
@@ -226,12 +199,10 @@ _COLLECTIONS_TOOLSET_ID = "collections"
 _CRUD_TOOLSET_ID = "crud"
 # The session canvas (pivot P5, design 8.3): canvas_get, canvas_apply and canvas_wait.
 _CANVAS_TOOLSET_ID = "canvas"
-# The self-repair diagnostics toolset (spec 5.1 to 5.5, plan Task 7).
+# The self-repair diagnostics toolset.
 _DIAGNOSTICS_TOOLSET_ID = "diagnostics"
 
-# Public: ids that are always resolvable by the live registry (built-in
-# providers), so external reference-integrity checks can skip the
-# Toolset storage lookup for them.
+# Ids the live registry always resolves (built-ins), so reference checks need no Toolset storage lookup.
 _FIXED_RESERVED_TOOLSET_IDS: frozenset[str] = frozenset({
     _SYSTEM_TOOLSET_ID,
     _WORKSPACES_TOOLSET_ID,
@@ -282,11 +253,10 @@ def register_generated_api_toolset_ids(provider_ids: Set[str]) -> None:
 
 
 async def toolsets_off_by_design(storage_provider: "StorageProvider") -> frozenset[str]:
-    """The reserved toolsets this install has switched off on purpose, not through a failure.
+    """The reserved toolsets switched off on purpose (``canvas`` with agent tools off): readers leave them out rather
+    than report them missing.
 
-    ``canvas`` while ``CanvasSettings.agent_tools_enabled`` is off (an operator choice now that the canvas panel ships and the toolset is on by default).
-    ``get_toolset`` answers such an id as unknown; a reader that expects every reserved toolset (the boot wiki build, the seed, the MCP
-    catalogue) leaves these out instead of reporting them missing. Raises what ``read_canvas_settings`` raises for an undecodable row.
+    Raises what ``read_canvas_settings`` raises for an undecodable row.
     """
     from primer.canvas.settings import read_canvas_settings
 
@@ -295,17 +265,12 @@ async def toolsets_off_by_design(storage_provider: "StorageProvider") -> frozens
     return frozenset({_CANVAS_TOOLSET_ID})
 
 
-# Toolset ids that are SCOPES of the tool manager, not built-in providers: ``external`` is the invoker-supplied per-invocation
-# tool scope, ``workspace`` / ``workspace_ext`` the workspace-tool scopes, ``client`` the per-turn client tools (a grant scope the
-# manager exempts from the agent's allowlist, and a direct scope of the tool catalog). None of them may exist as a stored Toolset row:
-# a row under ``client`` was a second toolset behind the scope, listed past the allowlist and reached by call_tool while describe_tool
-# documented the static client tool (audit G6-9).
+# Tool-manager SCOPES, not providers: none may be a stored Toolset row, which would be a second toolset behind the
+# scope.
 RESERVED_TOOLSET_SCOPE_IDS: frozenset[str] = frozenset({"external", "workspace", "workspace_ext", "client"})
 
-# Every id a STORED Toolset row may not take: the built-in providers above (get_toolset answers them before it reads storage, so a
-# row under one is a ghost that GET /v1/toolsets lists and nothing ever runs) plus the tool-manager scopes. The toolset REST router
-# and the system toolset's ``create_toolset`` both refuse exactly this set (one definition, so they cannot drift). The REST hook
-# used to refuse only the scope ids, because a module-local alias rebound the name RESERVED_TOOLSET_IDS to them.
+# Every id a stored Toolset row may not take: built-in providers (such a row is a ghost nothing runs) plus the scopes.
+# The REST hook and ``create_toolset`` share this one definition.
 class _ReservedToolsetRowIds(Set[str]):
     @classmethod
     def _from_iterable(cls, values):
@@ -323,18 +288,8 @@ class _ReservedToolsetRowIds(Set[str]):
 
 RESERVED_TOOLSET_ROW_IDS: Set[str] = _ReservedToolsetRowIds()
 
-# ---------------------------------------------------------------------------
-# Reserved ids for auto-bootstrap provider kinds
-#
-# These ids are protected at the API layer (POST → 409, DELETE → 403).
-# The factory specs that describe how to create these rows live in
-# :mod:`primer.bootstrap.defaults`; the rows are upserted idempotently
-# by :class:`primer.bootstrap.runner.BootstrapRunner` at first boot.
-#
-# Design: factories are NOT consulted at lookup time.  After bootstrap
-# the row exists in storage like any other.  The reserved-id sets below
-# are used exclusively by the router guards (Task 3).
-# ---------------------------------------------------------------------------
+# Reserved ids for auto-bootstrap provider kinds, protected at the API (POST 409, DELETE 403). The rows come from
+# :mod:`primer.bootstrap.defaults` at first boot; these sets are only for the router guards.
 
 # Embedding providers: id "huggingface" is the local sentence-transformers
 # provider and must not be overwritten by operator POST.
@@ -346,16 +301,14 @@ RESERVED_SSP_IDS: frozenset[str] = frozenset({"lance", "pgvector"})
 # Cross-encoder providers: id "huggingface-ce" is the local reranker.
 RESERVED_CROSS_ENCODER_IDS: frozenset[str] = frozenset({"huggingface-ce"})
 
-# LLM providers: no reserved ids -- LLMs always require explicit operator
-# provisioning (API keys); the set is defined here for symmetry so
-# router guards can import a uniform name.
+# No reserved LLM ids (they always need operator keys); defined so router guards import a uniform name.
 RESERVED_LLM_IDS: frozenset[str] = frozenset()
 
 # Workspace providers: id "local" is the local-filesystem backend.
 RESERVED_WORKSPACE_PROVIDER_IDS: frozenset[str] = frozenset({"local"})
 
-# The retired `_*` toolset ids (`_system` for `system`, ...) and their mapping live in primer/common/toolset_ids.py, which the approval gate shares and which
-# imports nothing; `get_toolset` below resolves an old id to its current one through `canonical_toolset_id`, re-exported here as it always was.
+# Retired ``_*`` toolset ids live in primer/common/toolset_ids.py (which imports nothing); ``get_toolset`` resolves
+# them.
 
 
 def _build_default_toolset_factory(
@@ -365,22 +318,11 @@ def _build_default_toolset_factory(
     storage_provider: Any = None,
     workspace_registry: Any = None,
 ) -> Callable[[Toolset], ToolsetProvider]:
-    """Build the default ``toolset_factory`` closure.
+    """The default ``toolset_factory``.
 
-    ``allowed_stdio_commands`` is forwarded to every constructed
-    :class:`McpToolsetProvider` so stdio launches are restricted to the
-    operator-supplied safelist. ``None`` disables the check (acceptable
-    only when Toolset creation is operator-restricted upstream).
-
-    ``workspace_registry`` (the app's :class:`WorkspaceRegistry`) gives a
-    constructed python provider its per-call sandbox runner: a call from a
-    container/k8s workspace resolves that workspace's sandbox and runs in
-    it (isolation ``container``); without it every python toolset runs on
-    the local hardened runner only.
-
-    With a ``storage_provider``, an http / sse MCP provider connects through the egress guard unless an admin authored the toolset
-    (:func:`primer.toolset.mcp_egress.author_is_trusted`, read per dispatch): a user-authored toolset cannot reach internal addresses. Without one
-    (test fallbacks) nothing is guarded.
+    ``allowed_stdio_commands`` restricts MCP stdio launches (None: no check). ``workspace_registry`` gives python
+    toolsets a per-call sandbox runner. With a ``storage_provider``, http/sse MCP providers connect through the egress
+    guard unless an admin authored the toolset; without one nothing is guarded.
     """
     def _factory(toolset: Toolset) -> ToolsetProvider:  # pragma: no cover
         from primer.model.provider import ToolsetProviderType
@@ -434,15 +376,9 @@ def _build_default_toolset_factory(
 
 
 def _sandbox_runner_for(workspace_registry: Any, env: dict[str, str]):
-    """The per-call sandbox-runner resolver for a python toolset.
+    """The CALLING workspace's sandbox runner for a python toolset; None for a local workspace.
 
-    Resolves the CALLING workspace's runner: a workspace on a container
-    or k8s backend carries a live sandbox (``Workspace.sandbox``) and gets
-    a :class:`SandboxRunner` over it; a local workspace has no sandbox
-    and answers ``None`` (the provider then uses its local runner). A
-    workspace whose sandbox cannot be resolved RAISES (through
-    ``WorkspaceRegistry.get_workspace``) and the provider fails the call
-    rather than downgrading it to the host.
+    A sandbox that cannot be resolved RAISES, so the call fails rather than downgrading to the host.
     """
 
     from primer.toolset.python_runner.runners import SandboxRunner
@@ -458,9 +394,7 @@ def _sandbox_runner_for(workspace_registry: Any, env: dict[str, str]):
 
 
 def _default_toolset_factory(toolset: Toolset) -> ToolsetProvider:  # pragma: no cover
-    """No-allowlist default. Tests use this directly; the production
-    lifespan calls :func:`_build_default_toolset_factory` with the
-    AppConfig allowlist instead."""
+    """No-allowlist default for tests; the lifespan passes the AppConfig allowlist."""
     return _build_default_toolset_factory()(toolset)
 
 
@@ -530,19 +464,14 @@ class ProviderRegistry:
             raise ConfigError(
                 f"generated API providers collide with fixed built-ins: {sorted(collisions)}"
             )
-        # One canonical mapping owns every immutable provider. Aliases are
-        # canonicalised before this lookup; unavailable fixed providers remain
-        # absent and preserve the existing storage-fallback test seam.
+        # One canonical mapping owns every immutable provider; aliases are canonicalised before the lookup.
         self._builtin_toolset_providers: dict[str, ToolsetProvider] = {
             provider_id: provider
             for provider_id, provider in fixed_toolsets.items()
             if provider is not None
         }
         self._builtin_toolset_providers.update(generated_toolsets)
-        # Provenance for the generated subset of the canonical mapping. A
-        # test process may compile more than one app against one registry;
-        # only entries installed through the generated-provider seam may be
-        # replaced by the next app build.
+        # Provenance: only entries installed through the generated-provider seam may be replaced by the next app build.
         self._generated_api_toolset_ids = set(generated_toolsets)
 
         self._retirement = AdapterRetirement(retire_idle_seconds)
@@ -550,24 +479,13 @@ class ProviderRegistry:
         self._embedder_cache: dict[str, Embedder] = {}
         self._cross_encoder_cache: dict[str, CrossEncoder] = {}
         self._toolset_cache: dict[str, ToolsetProvider] = {}
-        # Keyed by ModelProfile id (kind="aggregated"), not LLMProvider id
-        # -- aggregation moved to the model-profile layer, so this is a
-        # SEPARATE cache from _llm_cache, not a reuse of it. Exists so
-        # AggregatedLLM's round-robin _cursor persists across calls: a
-        # fresh instance per resolve_llm() call (the alternative) would
-        # reset the cursor every time, so RANDOM/ROUND_ROBIN routing would
-        # never actually rotate past member[0]. See get_aggregated_llm.
+        # Keyed by ModelProfile id, apart from _llm_cache, so AggregatedLLM's round-robin cursor persists across calls.
         self._aggregated_llm_cache: dict[str, "AggregatedLLM"] = {}
         self._lock = asyncio.Lock()
-        # Bumped by every cache flush. Each ``get_*`` samples it before the
-        # storage await and refuses to cache the adapter it built if the
-        # value moved while it was suspended -- that adapter was built from
-        # a row read BEFORE the flush, so caching it would resurrect exactly
-        # the staleness the flush exists to clear (see arch-review batch 1,
-        # MEDIUM-2).
+        # Bumped by every flush: a ``get_*`` suspended at its storage read must not cache an adapter built from an older
+        # row.
         self._cache_generation = 0
-        # One lock per (cache, id) being built, held across that miss's storage read and build only: a hit takes no lock and a miss never
-        # waits for another id's (GX-7). Weak values: a lock lives only while a lookup holds it.
+        # One lock per (cache, id) being built; a hit takes none. Weak values: a lock lives while a lookup holds it.
         self._build_locks: weakref.WeakValueDictionary[tuple[str, str], asyncio.Lock] = weakref.WeakValueDictionary()
         self._invalidation_bus: InvalidationBus | None = None
         self._invalidation_subs: list[InvalidationSubscription] = []
@@ -575,12 +493,7 @@ class ProviderRegistry:
     def install_generated_api_toolsets(
         self, providers: Mapping[str, ToolsetProvider]
     ) -> None:
-        """Replace one app's generated subset in the canonical mapping.
-
-        Rebuilding a test app against the same registry replaces only the
-        providers whose generated provenance this registry recorded. Fixed
-        built-ins and unrelated occupants remain collision errors.
-        """
+        """Replace one app's generated providers; fixed built-ins and other occupants stay collision errors."""
 
         incoming = dict(providers)
         incoming_ids = set(incoming)
@@ -607,12 +520,8 @@ class ProviderRegistry:
         self._generated_api_toolset_ids = incoming_ids
 
     def builtin_toolset_providers(self) -> Mapping[str, ToolsetProvider]:
-        """The fixed built-in and installed generated providers as one map (M5).
-
-        Read by the curated-route liveness guard, which needs the providers
-        AS INSTALLED: a toolset an operator switched off by design is still
-        the live source of its tools, so the guard does not go through
-        :meth:`get_toolset` (whose canvas off-switch raises ``NotFoundError``).
+        """Fixed built-ins plus generated providers AS INSTALLED, for the curated-route guard (a switched-off toolset
+        counts).
         """
 
         return dict(self._builtin_toolset_providers)
@@ -719,10 +628,11 @@ class ProviderRegistry:
     async def _cached(
         self, kind: str, cache: dict[str, Any], key: str, build: Callable[[], Awaitable[Any]], *, retire_uncached: bool = False,
     ) -> Any:
-        """``cache[key]``, else what ``build`` makes, cached unless an eviction or a flush landed while it was built (the generation moved): that
-        adapter came from a row read before it, so it serves this caller only. ``retire_uncached`` (the kinds whose adapters are tracked for
-        in-flight calls) retires it too, so its client is closed once it has been idle; a kind that is not tracked is never retired, as a retire would
-        close it under a call that is still using it."""
+        """``cache[key]`` or what ``build`` makes; not cached if an eviction or flush landed while building.
+
+        ``retire_uncached`` (kinds tracked for in-flight calls) also retires it; an untracked kind would close under a
+        caller.
+        """
         cached = cache.get(key)
         if cached is not None:
             return cached
@@ -741,18 +651,11 @@ class ProviderRegistry:
 
     @property
     def secret_provider(self) -> "SecretProvider | None":
-        """The secret provider built credentials resolve against (spec 2.4).
-        The tool manager reads it for run-time argument resolution."""
+        """The secret provider that built credentials resolve against."""
         return self._secret_provider
 
     async def resolve_llm_row(self, row: LLMProvider) -> LLMProvider:
-        """Resolve an already-fetched LLM row's secret references (spec 2.4).
-
-        Spec 5.3: the references resolve as the row's recorded referrer (their
-        live user row), a disabled or deleted referrer failing closed with a
-        ``ConfigError`` naming the secret. A row without placeholders and an
-        unwired secret provider pass through unchanged.
-        """
+        """Resolve a fetched LLM row's secret references as its recorded referrer; a disabled referrer fails closed."""
         return await resolve_row(
             row, self._secret_provider,
             identity=await referrer_identity(row, self._sp, site=f"llm provider {row.id!r}"),
@@ -760,12 +663,7 @@ class ProviderRegistry:
         )
 
     async def llm_row(self, provider_id: str) -> LLMProvider:
-        """The stored LLM row with its secret references resolved (spec 2.4): the resolution of :meth:`get_llm` without the adapter.
-
-        A probe that reads the stored config directly (the ``discovered_models``
-        route and the system tool behind it) needs the resolved row, not an
-        adapter; building one here would cache and retire it for no call.
-        """
+        """The stored LLM row with secret references resolved, without building an adapter."""
         row = await self._sp.get_storage(LLMProvider).get(provider_id)
         if row is None:
             raise NotFoundError(
@@ -786,39 +684,10 @@ class ProviderRegistry:
         *,
         resolve_member: "Callable[[str], Any]",
     ) -> "AggregatedLLM":
-        """Return the cached :class:`AggregatedLLM` for ``profile_id``.
+        """The cached :class:`AggregatedLLM` for a ``kind="aggregated"`` profile, so its round-robin cursor persists.
 
-        Keyed by ModelProfile id (``kind="aggregated"``) in a cache
-        SEPARATE from :attr:`_llm_cache` -- aggregation lives at the
-        model-profile layer, not the LLMProvider layer, so there is no
-        provider row to key on. Exists so :attr:`AggregatedLLM._cursor`
-        (round-robin rotation state) persists across calls: without this,
-        a caller that builds a fresh ``AggregatedLLM`` on every
-        ``resolve_llm()`` call would reset the cursor every time, and
-        ROUND_ROBIN routing would never rotate past member[0].
-
-        Takes an id and re-fetches the row itself, after sampling the
-        cache generation, exactly mirroring :meth:`get_llm` -- an earlier version took the
-        caller's (:func:`primer.model_profile.resolve_llm`) already-fetched
-        row instead, on the reasoning that the caller's own fetch already
-        told it which branch to take. That was a real bug, not a style
-        choice: the caller's fetch happens OUTSIDE this lock, across a
-        multi-await window (its own row fetch plus per-member fetches in
-        ``_flatten``), so an invalidation landing in that window was
-        invisible here -- the generation sample below had zero awaits
-        between it and the cache insert, so it could never observe a
-        flush that happened before this method was even entered. Caching
-        is what introduces the race (a fresh-construction-per-call design
-        could never go stale); re-fetching after the sample is what closes it, the
-        same way it's already closed for every other cache in this class.
-        One redundant read per cache-miss is negligible at
-        once-per-turn-build call frequency.
-
-        ``resolve_member`` is only consulted on a cache MISS: a cache hit
-        reuses the instance (and its closure) built on the FIRST call for
-        this profile id, matching :meth:`get_llm`'s own precedent of
-        ignoring anything about the calling context beyond the id once
-        cached.
+        Re-fetches the row AFTER sampling the cache generation, as :meth:`get_llm` does: a row the caller fetched
+        earlier could hide an invalidation. ``resolve_member`` is used only on a miss.
         """
         async def build() -> "AggregatedLLM":
             row = await self._sp.get_storage(ModelProfile).get(profile_id)
@@ -873,9 +742,8 @@ class ProviderRegistry:
         toolset_id = canonical_toolset_id(toolset_id)
         builtin = self._builtin_toolset_providers.get(toolset_id)
         if builtin is not None:
-            # Canvas is the one immutable provider an operator may disable.
-            # Do not make every fixed/generated lookup read CanvasSettings:
-            # a broken optional setting must not take the whole catalogue out.
+            # Only canvas may be disabled by an operator; CanvasSettings is not read for every lookup, or a broken row
+            # would take the whole catalogue out.
             if (
                 toolset_id == _CANVAS_TOOLSET_ID
                 and toolset_id in await self.toolsets_off_by_design()
@@ -890,12 +758,8 @@ class ProviderRegistry:
                 raise NotFoundError(
                     f"Toolset {toolset_id!r} does not exist"
                 )
-            # Spec 2.4: MCP header/env and OAuth client_secret values may
-            # hold ${secret:NAME}; resolved before the provider is built.
-            # Spec 5.3: a user's toolset resolves its references as the row's
-            # recorded referrer (the user who last wrote a reference into it),
-            # a disabled or deleted referrer failing closed above, naming the
-            # secret.
+            # MCP header, env and OAuth client_secret values may hold ${secret:NAME}, resolved as the row's recorded
+            # referrer; a disabled referrer fails closed.
             row = await resolve_row(
                 row, self._secret_provider,
                 identity=await referrer_identity(row, self._sp, site=f"toolset {toolset_id!r}"),
@@ -938,9 +802,7 @@ class ProviderRegistry:
     async def _invalidate_toolset_local(self, toolset_id: str) -> None:
         # Transparently resolve old `_*` ids to new prefix-less ids.
         toolset_id = canonical_toolset_id(toolset_id)
-        # The reserved internal toolsets are immutable; invalidation
-        # is a no-op so the singletons survive any cascade triggered
-        # by an accidental write to the reserved ids.
+        # Reserved internal toolsets are immutable: invalidation is a no-op.
         if toolset_id in RESERVED_TOOLSET_IDS:
             return
         async with self._lock:
@@ -1016,32 +878,10 @@ class ProviderRegistry:
         self._cross_encoder_factory = _build_default_cross_encoder_factory(rate_limiter=rate_limiter)
 
     def _flush_caches_local(self) -> None:
-        """Drop every cached adapter WITHOUT closing it.
+        """Drop every cached adapter WITHOUT closing it, on a bus reconnect (invalidations may have been dropped).
 
-        Invoked (synchronously) when an invalidation subscription
-        reconnects: a NOTIFY dropped during the LISTEN blip may have left
-        a stale adapter (e.g. a rotated API key) cached, so treat all
-        cached adapters as potentially stale and force reconstruction on
-        the next ``get_*``. This mirrors the cache-clearing half of
-        :meth:`aclose` (minus the ``aclose()`` calls).
-
-        No lock is taken: the reconnect hook runs synchronously in the
-        bus supervisor task, and clearing dicts has no ``await`` points,
-        so no coroutine can observe a half-cleared state. We deliberately
-        do NOT ``aclose()`` the dropped adapters -- one may still be in
-        use by an in-flight request, and closing its transport out from
-        under it would break that request; dropping the cache entry alone
-        is enough to force a fresh build next time.
-
-        Because no lock is taken, this CAN land while a ``get_*`` is
-        suspended at its storage await (``get_*`` holds only its own id's
-        build lock across that await). That get
-        would then re-populate the cache with an adapter built from a
-        pre-flush row, leaving the stale adapter cached until restart --
-        the exact bug the flush exists to fix. Bumping the generation
-        makes any such in-flight get skip its cache insert (it still
-        returns its adapter to its caller, whose request completes
-        normally); the next get rebuilds from a post-flush row.
+        No lock (synchronous, no await). Not closed: one may serve an in-flight request. The generation bump stops a
+        suspended ``get_*`` re-caching.
         """
         self._cache_generation += 1
         # The flushed adapters are retired, not dropped: an in-flight request keeps working on its own, and the adapter is closed once it is idle.
@@ -1074,11 +914,7 @@ class ProviderRegistry:
         async def _tool(key: str) -> None:
             await self._invalidate_toolset_local(key)
 
-        # Every topic shares one broadcast channel, so a reconnect on any
-        # subscription means invalidations on ALL topics may have been
-        # dropped during the blip. Flush every cache on any reconnect --
-        # over-invalidation (an extra rebuild) is safe; a stale adapter
-        # (e.g. a rotated API key) cached until restart is not.
+        # All topics share one broadcast channel, so a reconnect on any subscription flushes every cache.
         self._invalidation_subs.append(
             await bus.subscribe(
                 InvalidationTopic.LLM_PROVIDER, _llm,

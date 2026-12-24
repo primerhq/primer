@@ -1,23 +1,10 @@
-"""The fence on a human decision: it must name the gate it answers (console review C-033, ticket 01a11f52-9d98).
+"""The fence on a human decision: a respond must name the gate it answers, by ``gate_id``.
 
-A provider repeats its ``tool_call_id`` across rounds, and the approval and ask_user event keys are built from it, so the raw id alone cannot say
-WHICH gate a decision is for: a card left open for round 1's gate decided whatever gate was pending under the same id in round 3. Every such gate
-now carries a ``gate_id`` minted when it was created (:func:`primer.model.yield_.new_gate_id`, stored in the pending entry's ``resume_metadata``),
-the pending responses serve it, and the respond routes take it back as ``gate_id``. A respond naming a gate that is no longer the pending one
-is refused with a 409 ``approval_stale`` BEFORE anything moves.
-
-A respond that names none is still accepted (a client that predates the token, a channel tag minted before this release): logged once without
-the call's arguments and counted in ``gate_respond_total{gate_token="absent"}`` (:func:`primer.session.gate_token.count_gate_token`, shared with the
-channel inbox), so the flip to a 422 can be scheduled once that count is zero.
-
-A gate takes ONE decision (ticket 01a12606): a respond for a gate that already holds one (another operator's, or this client's own earlier
-different answer) is refused by the durable flip and answered 409 ``already_decided``; nothing moves, and the first decision is the one that
-runs and the one the audit names. The same decision sent again is the one that landed, and is accepted again.
-
-A respond for a gate that is no longer pending at all (the session is there and its park reads, but no gate of the kind is pending under the
-``tool_call_id``: decided elsewhere and the session moved on, re-parked under a fresh id, parked on the tool's own yield) is a 404 with the code
-``gate_not_pending`` (:class:`GateNotPendingError`), so a client can reload instead of showing an error. A missing session, or a park that cannot
-be read (a gate without an event key, a park that names nothing), stays a plain 404: those are not a gate that moved on.
+A provider repeats ``tool_call_id`` across rounds, so a stale card could decide a later gate. Naming a gate that is not
+the pending one is refused 409 ``approval_stale`` before anything moves; a gate takes ONE decision (409
+``already_decided``, the first wins); no pending gate under the call id is 404 ``gate_not_pending``.
+A respond naming no gate is still accepted and counted (``gate_respond_total{gate_token="absent"}``), to become a 422
+once that count is zero.
 """
 
 from __future__ import annotations
@@ -43,11 +30,8 @@ _NOUN = {"approval": "approval", "ask_user": "question", "yield": "yield"}
 
 
 class GateNotPendingError(NotFoundError):
-    """The 404 of a respond that names a gate which is no longer pending: the session exists and its park reads, the gate has moved on.
-
-    Raised only there. The problem details carry ``extensions.code = "gate_not_pending"`` (the RFC 7807 handler merges ``problem_extensions``),
-    which is what the console's ``SH_isMovedOnGate`` matches; any other 404 (a missing session, a corrupt park, an unknown route) carries no
-    code and is shown as the error it is.
+    """404 for a respond naming a gate that moved on: ``extensions.code`` is ``gate_not_pending``, which the console
+    matches.
     """
 
     @property
@@ -56,11 +40,10 @@ class GateNotPendingError(NotFoundError):
 
 
 def stale_gate_error(kind: str, *, queued: bool = False) -> HTTPException:
-    """The 409 for a respond or cancel that named a gate or yield that is no longer the pending one.
+    """The 409 for a respond or cancel that named a gate or yield that is not the pending one.
 
-    ``kind`` is ``approval``, ``ask_user`` or ``yield`` (a park that is not a human gate: sleep, watch_files, an external wait); the words
-    follow it. ``queued`` is a cancel that named a gate which is still pending but is not the one the route reaches: a graph park cancels the
-    first pending entry under a call id, so a sibling queued behind it is not "replaced", it has to be decided with its own respond.
+    ``kind`` is ``approval``, ``ask_user`` or ``yield``. ``queued``: the named gate waits behind another under the same
+    call id and needs its own respond.
     """
     noun = _NOUN.get(kind, "request")
     if queued:

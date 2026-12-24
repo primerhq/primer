@@ -1,18 +1,7 @@
-"""Read surface for invoker-supplied (external) tool calls.
+"""Read surface for invoker-supplied tool calls: per-conversation pending lists and a global audit list.
 
-Write paths live on the invocation endpoints (session steer / chat
-send); this router only exposes discovery and audit:
-
-* per-conversation pending lists (what the invoker must answer),
-* the global cross-conversation list (the orchestrator poll point and
-  the audit trail of resolved calls).
-
-Timeout is materialised lazily here: worker resume hooks have no
-storage handle, so any read that touches a pending row whose
-``timeout_at`` passed flips it to ``timed_out`` first (the park itself
-is resumed by the existing ``parked_until`` sweeper). The flip is the
-guarded :func:`primer.session.external_calls.resolve_external_row`, so
-it never overwrites a row that a result or a cancel already resolved.
+The writes are the invocation endpoints. Timeouts are materialised lazily here, as resume hooks have no storage: a read
+that touches an expired pending row flips it to ``timed_out``, never over a result or a cancel.
 """
 
 from __future__ import annotations
@@ -53,12 +42,10 @@ class PendingExternalCall(BaseModel):
 
 
 async def _park_took_the_timeout(sessions, engine, row: ExternalToolCall) -> bool:
-    """Whether the timeout decided ``row``'s call at its park (GS-6: the first decision wins).
+    """Whether the timeout decided ``row``'s call at its park: the first decision wins.
 
-    The park decides first, through the same guarded flip a result and a cancel take, with the timeout marker the
-    timeout sweeper sends; a redelivery of a timeout the park already took answers True. A park that refused it holds
-    another decision, whose writer writes the row. A call no live park waits on (the session is gone or ended, or its park
-    moved on) can no longer be decided by anyone, so the timeout stands.
+    A park holding another decision leaves the row to that writer; with no live park (session gone or moved on) the
+    timeout stands.
     """
     from primer.session.external_tools import _pending_targets
     from primer.session.yields import durably_wake_session
@@ -74,19 +61,10 @@ async def _park_took_the_timeout(sessions, engine, row: ExternalToolCall) -> boo
 
 
 async def sweep_expired(storage, rows: list[ExternalToolCall], *, sessions=None, engine=None) -> None:
-    """Flip pending rows whose ``timeout_at`` has passed to timed_out.
+    """Flip pending rows past ``timeout_at`` to timed_out; with ``sessions``, only when the park took the timeout.
 
-    With ``sessions`` (the session storage) a row is timed out only when its
-    park took the timeout (:func:`_park_took_the_timeout`); a row whose park
-    holds a result or a cancel is left to that writer. Without it (a caller
-    with no session store) the row is timed out as before.
-
-    Each flip is one guarded write (``resolve_external_row``), so a row
-    that left ``pending`` since it was read (a result or a cancel landed)
-    keeps its status. Every row it tried to flip is then refreshed IN
-    PLACE, from the written row or, when the write was rejected, from one
-    fresh read: the callers filter and report ``rows`` after the sweep,
-    and must see the row's real status, not the ``pending`` they read.
+    Each flip is a guarded write. Tried rows are refreshed IN PLACE, so callers that filter ``rows`` after see the real
+    status.
     """
     now = datetime.now(UTC)
     for row in rows:
@@ -138,9 +116,7 @@ async def session_pending(
     storage_provider=Depends(get_storage_provider),
     engine: ClaimEngine | None = Depends(get_claim_engine),
 ) -> dict:
-    # Access (P2 Task 3): the pending list is a read of the session (it
-    # names its tool calls and their arguments), so it needs read on the
-    # workspace the session lives in; a stranger answers the missing-row text.
+    # The pending list names tool calls and arguments, so it needs read on the session's workspace.
     await require_session(storage_provider, person_from_request(request), session_id, AccessLevel.READ)
     return await _pending_for(
         storage, field="session_id", value=session_id,
@@ -165,9 +141,7 @@ async def list_external_tool_calls(
     storage_provider=Depends(get_storage_provider),
     engine: ClaimEngine | None = Depends(get_claim_engine),
 ) -> dict:
-    # The status filter is applied post-sweep on purpose: a pending row
-    # whose deadline passed must be reported (and persisted) as
-    # timed_out regardless of which status the caller asked for.
+    # Status is filtered after the sweep: an expired pending row must be reported as timed_out whatever was asked for.
     q = Q(ExternalToolCall)
     predicate = None
     if session_id:
@@ -176,7 +150,7 @@ async def list_external_tool_calls(
     if chat_id:
         q = q.where("chat_id", chat_id)
         predicate = q.build()
-    # Access (P2 Task 5): a non-admin lists only the calls of workspaces they read, in the query (a chat call, which has no workspace, is an admin's).
+    # A non-admin lists only the calls of workspaces they read, in the query (a call with no workspace is an admin's).
     nothing, predicate = await scope_to_readable_workspaces(storage_provider, person_from_request(request), predicate)
     if nothing:
         return {"items": [], "total": 0}
