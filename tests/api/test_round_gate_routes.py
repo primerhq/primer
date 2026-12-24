@@ -1,4 +1,4 @@
-"""The routes answer a gate of a round of tool jobs as they answer a classic gate (tool jobs, spec 7.2 and 7.3)."""
+"""The routes answer a gate of a round of tool jobs as they answer a classic gate (tool jobs)."""
 
 from __future__ import annotations
 

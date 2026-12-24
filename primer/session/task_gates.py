@@ -1,17 +1,8 @@
-"""The gates of a session's jobs, as the session row shows them.
+"""The gates of a session's jobs, as the session row shows them (``parked_state.pending_task_gates``).
 
-A job that waits (for an approval, an answer, a timer, an event) keeps its gate on its own row, as the blob a classic
-park stores (``ToolCallTask.gate``). The session row lists those gates at ``parked_state.pending_task_gates`` in the
-shape of :func:`primer.session.pending_gates.enumerate_pending_gates`, so every list, respond route, channel, sweep and
-wake reads them where it already looks.
-
-The list is never edited in place: :func:`project_task_gates` rebuilds it, with the keys the session waits on and its
-earliest deadline, from the job rows. Any number of writers may run it; each write stamps a fresh revision in the same
-blob and is guarded by the one it read, so a writer whose read is stale repeats from fresh rows. A new park has no
-revision, and the transaction that writes it projects too, so a stale write never lands on it.
-
-A reply is stored on the session row like a reply to a classic gate. The resume it wakes hands it to the job that asked
-(:func:`forward_task_wakes`) and, while jobs are still open, parks the round again (:func:`park_round_again`).
+The list is never edited in place: :func:`project_task_gates` rebuilds it from the job rows, guarded by a revision, so
+a writer with a stale read repeats. A reply is stored on the session row, and the resume it wakes hands it to its job
+(:func:`forward_task_wakes`). Long form: "Waiting jobs" in docs/dev/architecture/claim-machine.md.
 """
 
 from __future__ import annotations
