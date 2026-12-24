@@ -55,6 +55,20 @@ def test_publish_release_reads_the_committed_notes_path() -> None:
     assert ".github/release-notes/" in script
 
 
+def test_the_workflows_and_the_dockerfile_name_the_same_wiki_branch() -> None:
+    """A workflow's env does not reach ``docker build``, so the Dockerfile names the branch itself."""
+    workflows = ROOT / ".github" / "workflows"
+    refs = {
+        name: yaml.safe_load((workflows / name).read_text(encoding="utf-8"))["env"]["PRIMER_WIKI_REF"]
+        for name in ("ci.yml", "e2e.yml", "release.yml")
+    }
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8").splitlines()
+    refs["Dockerfile"] = next(
+        line.partition("=")[2] for line in dockerfile if line.startswith("ARG PRIMER_WIKI_REF=")
+    )
+    assert len(set(refs.values())) == 1, refs
+
+
 def test_the_release_notes_readme_and_1_0_0_file_exist() -> None:
     notes_dir = ROOT / ".github" / "release-notes"
     assert (notes_dir / "README.md").is_file()

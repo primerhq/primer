@@ -37,7 +37,7 @@ name: E2E
 # pointing at an unreachable URL (it exercises the UI, never the model).
 on:
   pull_request:
-    branches: [main]
+    branches: [main, release/1.0]
   # Also run on merge to main: a post-merge run catches regressions that only
   # surface once independently-green PRs land together (the per-PR run tests a
   # PR against main in isolation, not against its sibling merges).
@@ -53,6 +53,9 @@ permissions:
   contents: read
 
 env:
+  # The 1.0 line reads its own wiki branch: wiki main describes features 1.0
+  # does not have. This also wins over fetch_wiki.sh's paired-branch rule.
+  PRIMER_WIKI_REF: release/1.0
   # GitHub-hosted runners ship podman, but its socket isn't running -- and the
   # bring-up/teardown scripts autodetect podman first. Pin docker (the daemon
   # that IS running on ubuntu-latest) so `compose up -d postgres` connects.

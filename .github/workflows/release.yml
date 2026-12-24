@@ -42,6 +42,11 @@ permissions:
   contents: write
   packages: write
 
+env:
+  # A 1.0 release ships the wiki branch of its own line, not wiki main, which
+  # describes features 1.0 does not have. The Dockerfile's ARG names it too.
+  PRIMER_WIKI_REF: release/1.0
+
 jobs:
   test:
     runs-on: ubuntu-latest

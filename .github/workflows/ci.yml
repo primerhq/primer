@@ -1,13 +1,14 @@
 name: CI
 
-# Runs on every pull request and on pushes to main. This is the
-# substantive correctness gate: lint, docs hygiene, and the narrowed unit
-# sweep (the same commands `make lint` / `make docs-hygiene` / `make test`
-# run locally). Releasing is a separate, manually-dispatched workflow
-# (release.yml) so a merge never publishes by itself.
+# Runs on pull requests to main and release/1.0, and on pushes to main. This
+# is the substantive correctness gate: lint, docs hygiene, and the narrowed
+# unit sweep (the same commands `make lint` / `make docs-hygiene` / `make test`
+# run locally), plus the sandbox tests on Linux and macOS. Releasing is a
+# separate, manually-dispatched workflow (release.yml) so a merge never
+# publishes by itself.
 on:
   pull_request:
-    branches: [main]
+    branches: [main, release/1.0]
   push:
     branches: [main]
 
@@ -17,6 +18,11 @@ concurrency:
 
 permissions:
   contents: read
+
+env:
+  # The 1.0 line reads its own wiki branch: wiki main describes features 1.0
+  # does not have. This also wins over fetch_wiki.sh's paired-branch rule.
+  PRIMER_WIKI_REF: release/1.0
 
 jobs:
   checks:
@@ -319,3 +325,77 @@ jobs:
           tests/api/test_health.py tests/api/test_capabilities.py
           tests/common/test_optional.py tests/workspace/test_factory_guards.py
           "tests/llm/_tokenizer/test_hf.py" tests/model/test_envelope.py
+
+  linux-sandbox:
+    # On Linux the workspace sandbox is bubblewrap. The unit shards have none,
+    # so every test there that needs a working sandbox is skipped. This job
+    # installs it and fails when one of them is skipped after all.
+    name: Linux sandbox
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "latest"
+      - name: Install bubblewrap
+        # The image restricts user namespaces for programs without an AppArmor
+        # profile. bubblewrap has none, so this step lifts the limit.
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Sync (core, no extras)
+        run: uv sync
+      - name: Confirm this runner actually has a working bubblewrap
+        run: uv run python -c "from primer.workspace.local.confine import _detect_level, ExecIsolation; assert _detect_level() is ExecIsolation.BWRAP, _detect_level()"
+      - name: Give the tests that read the real home something to be denied
+        # Made-up content. Without these files the two tests are skipped.
+        run: |
+          mkdir -p ~/.ssh ~/.primer
+          echo made-up > ~/.ssh/probe
+          echo '{}' > ~/.primer/config.yaml
+      - name: Workspace sandbox tests
+        shell: bash
+        run: |
+          uv run pytest -o addopts= -n 0 -p no:cacheprovider -q -rs \
+            tests/workspace/test_confine.py \
+            tests/workspace/test_sandbox_live.py \
+            tests/workspace/test_sandbox_live_real_home.py | tee sandbox-tests.log
+          if grep "cannot sandbox" sandbox-tests.log; then
+            echo "::error::sandbox tests were skipped on a runner that has a sandbox"
+            exit 1
+          fi
+
+  macos-sandbox:
+    # The local workspace and python-runner confinement both resolve to a
+    # different mechanism on macOS (sandbox-exec) than on Linux (Landlock /
+    # seccomp / bwrap), and nothing else in this workflow runs on macOS, so
+    # the sandbox-exec path has no coverage without this job.
+    name: macOS sandbox
+    # Intel, because jobs for the arm64 image often wait past GitHub's limit
+    # and are cancelled. It is the same macOS version.
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "latest"
+      - name: Sync (core, no extras)
+        run: uv sync
+      - name: Confirm this runner actually has sandbox-exec confinement
+        # A skip is silent: the two suites below both skip their whole module
+        # on an UNAVAILABLE level, so this step fails loudly first rather than
+        # letting the job go green on a runner that cannot sandbox at all.
+        run: |
+          sandbox-exec -p '(version 1)(allow default)' /bin/echo ok
+          uv run python -c "from primer.workspace.local.confine import _detect_level, ExecIsolation; from primer.toolset.python_runner.runners import detect_local_isolation, IsolationLevel; assert _detect_level() is ExecIsolation.SANDBOX_EXEC, _detect_level(); assert detect_local_isolation() is IsolationLevel.SANDBOX_EXEC, detect_local_isolation()"
+      - name: Workspace and python-runner tests
+        run: >-
+          uv run pytest -o addopts= -n 0 -p no:cacheprovider -q
+          tests/workspace/test_confine.py
+          tests/workspace/test_sandbox_live.py
+          tests/workspace/test_sandbox_live_real_home.py
+          tests/workspace/local
+          tests/toolset/python_runner
