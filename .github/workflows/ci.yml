@@ -46,6 +46,8 @@ jobs:
         run: uv run ruff check .
       - name: Import contracts (import-linter)
         run: uv run lint-imports
+      - name: Growth limits (counts that may only go down)
+        run: uv run python scripts/check_growth.py
       # Docs run exactly once. Their raw coverage joins all unit shards.
       - name: Docs hygiene
         run: >-

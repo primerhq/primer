@@ -15,6 +15,7 @@ Closes #
       separate `primerhq/primerhq.github.io` repo** (under `src/content/docs/`),
       the agent-facing wiki lives in `primerhq/primer-wiki`, and the dev docs
       are under `docs/dev/`, not in this one. Doc hygiene passes
+- [ ] What this change removed or made unnecessary is named, and gone (`AGENTS.md` section 7)
 - [ ] No em-dash characters introduced
 - [ ] No secrets, tokens, or internal-only references added
 
