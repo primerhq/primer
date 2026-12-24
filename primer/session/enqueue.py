@@ -1044,21 +1044,39 @@ async def _still_queued(storage_provider: Any, pending_id: str) -> bool:
     return await storage_provider.get_storage(PendingSessionMessage).get(pending_id) is not None
 
 
+def _pending_question(row: WorkspaceSession) -> tuple[str, dict[str, Any]] | None:
+    """``(event_key, resume_metadata)`` of the question a message answers, or ``None``.
+
+    A single park's ``ask_user`` (an approval park never matches: its event key does not start with ``ask_user:``, so the message waits for
+    the decision), or, on a round of jobs, its ONLY open request when that is a question: with several, a message would answer whichever
+    one came first.
+    """
+    from primer.session.pending_gates import undecided_pending_gates
+    from primer.session.tool_wait_batches import is_tool_wait_park
+
+    blob = row.parked_state or {}
+    if is_tool_wait_park(blob):
+        gates = undecided_pending_gates(row)
+        if len(gates) != 1 or gates[0]["kind"] != "ask_user":
+            return None
+        return gates[0]["event_key"], gates[0]["resume_metadata"]
+    if row.parked_status != "parked" or not (row.parked_event_key or "").startswith("ask_user:"):
+        return None
+    return row.parked_event_key, (blob.get("yielded") or {}).get("resume_metadata") or {}
+
+
 def _owner_message_answers_ask_user(
     row: WorkspaceSession, *, by: PrincipalRef | None, peer: PeerAttribution | None, sent_by_a_person: bool,
 ) -> bool:
     """Whether this wake's message is the owner's person answering the ask_user the row is parked on (spec 5.6).
 
-    True only when the row is parked on an ``ask_user:`` event key, the session is not a graph session (a graph node keeps its park, so a
-    person's message to one still queues - Review Focus 4), the message is a person's (``sent_by_a_person``) and not from another session
-    (``peer`` is None), and it is from the person who owns the conversation (the row's ``initiated_by``). An approval park never matches:
-    its event key does not start with ``ask_user:`` (decision 4 keeps the message queued until the decision).
+    True only when a question is pending for the message (:func:`_pending_question`), the session is not a graph session (a graph node keeps
+    its park, so a person's message to one still queues - Review Focus 4), the message is a person's (``sent_by_a_person``) and not from
+    another session (``peer`` is None), and it is from the person who owns the conversation (the row's ``initiated_by``).
     """
     if not sent_by_a_person or peer is not None:
         return False
-    if row.parked_status != "parked":
-        return False
-    if not (row.parked_event_key or "").startswith("ask_user:"):
+    if _pending_question(row) is None:
         return False
     if row.binding.kind == "graph":
         return False
@@ -1088,13 +1106,11 @@ async def _answer_pending_ask_user(
     from primer.session.responder_attribution import classic_gate_responder_decision
     from primer.session.yields import durably_wake_session
 
-    blob = row.parked_state or {}
-    metadata = (blob.get("yielded") or {}).get("resume_metadata") or {}
-    event_key = row.parked_event_key
-    if not event_key:
-        # Defensive: every ask_user park carries its event key (the handler scopes it).
-        # Without it we cannot resolve the park, so leave the message to the queue.
+    question = _pending_question(row)
+    if question is None or not question[0]:
+        # The park moved on under this wake, or carries no key to answer on: leave the message to the queue.
         return False
+    event_key, metadata = question
     payload = with_wake_gate({ASK_USER_PERSON_SAID_KEY: instruction}, gate_id_of(metadata))
     # Record the answer the way the respond route does: the person's responder decision
     # (domain "ask_user"), so the message answer is indistinguishable from a console answer.

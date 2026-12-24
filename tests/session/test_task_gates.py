@@ -6,14 +6,21 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from primer.int.claim import ClaimKind, Lease, ParkRequest, ReleaseOutcome
+from primer.model.principal import PrincipalRef
+from primer.model.scheduler import WorkerConfig
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
 from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
 from primer.model.yield_ import Yielded
 from primer.session.pending_gates import enumerate_pending_gates, pending_key_deadlines
-from primer.session.task_gates import job_gate_blob, project_task_gates
-from primer.session.yields import tool_wait_event_key
+from primer.claim.adapters.sessions import SessionClaimAdapter
+from primer.session.responder_attribution import classic_gate_responder_decision
+from primer.session.task_gates import forward_task_wakes, job_gate_blob, project_task_gates
+from primer.session.yields import durably_mark_session_resumable, leaf_key_for, tool_wait_event_key
+from primer.worker.pool import WorkerPool
+from primer.worker.tool_wait_resume_coordinator import resume_engine_tool_wait
 from primer.worker.yield_runtime import ParkedState, ToolWaitParkedState
-from tests.conftest import _InMemoryStorage
+from tests.conftest import _FakeStorageProvider, _InMemoryStorage
 
 SESSION_ID = "sess-gates"
 IDS = [f"{SESSION_ID}/x:tool:0:1", f"{SESSION_ID}/x:tool:0:2"]
@@ -95,7 +102,7 @@ async def test_a_job_that_is_no_longer_gated_leaves_the_list():
 
     row = await sessions.get(SESSION_ID)
     assert enumerate_pending_gates(row.parked_state) == []
-    assert row.parked_event_keys is None, "the park is as it was before the gate"
+    assert row.parked_event_keys == [ROUND_KEY], "still a list: a wake that lands while the row is resumable is taken"
     assert row.parked_until is None
     assert pending_key_deadlines(row) == {}
 
@@ -173,3 +180,184 @@ async def test_a_write_that_lost_to_another_writer_is_repeated_from_fresh_rows()
 
     row = await sessions.get(SESSION_ID)
     assert [e["task_id"] for e in enumerate_pending_gates(row.parked_state)] == IDS
+
+
+class _Engine:
+    """Records the leases it is asked to wake."""
+
+    def __init__(self) -> None:
+        self.woken: list[tuple[ClaimKind, str]] = []
+
+    async def mark_resumable(self, kind: ClaimKind, entity_id: str) -> None:
+        self.woken.append((kind, entity_id))
+
+
+def _reply(key: str, decision: str = "approved") -> dict:
+    return {"event_key": key, "payload": {"decision": decision}}
+
+
+def _key(gate: dict) -> str:
+    return gate["yielded"]["event_key"]
+
+
+def _answered(*keys: str) -> WorkspaceSession:
+    """A round's park that holds one reply per key, not yet read."""
+    session = _session(parked_status="resumable", parked_event_keys=[ROUND_KEY, *keys])
+    replies = {leaf_key_for(key): _reply(key) for key in keys}
+    return session.model_copy(update={"parked_state": {**session.parked_state, "resume_event_payloads": replies}})
+
+
+async def test_each_stored_reply_goes_to_the_job_that_asked_and_queues_it():
+    gates = [_gate(task_id) for task_id in IDS]
+    session = _answered(*[_key(g) for g in gates])
+    _, jobs = await _stores(session, *[_task(i, gate=g) for i, g in zip(IDS, gates)])
+    engine = _Engine()
+
+    handed = await forward_task_wakes(session, jobs, engine=engine)
+
+    assert handed == {leaf_key_for(_key(g)) for g in gates}
+    for task_id, gate in zip(IDS, gates):
+        job = await jobs.get(task_id)
+        assert job.state is ToolCallTaskState.QUEUED
+        assert job.wakes == {leaf_key_for(_key(gate)): _reply(_key(gate))}
+    assert engine.woken == [(ClaimKind.TOOL_CALL, task_id) for task_id in IDS]
+
+
+async def test_a_reply_nobody_asked_for_counts_as_handed_over():
+    stray = f"tool_approval:{SESSION_ID}:gone:c9"
+    session = _answered(stray)
+    _, jobs = await _stores(session, _task(IDS[0], gate=_gate(IDS[0])), _task(IDS[1], state=ToolCallTaskState.RUNNING))
+
+    assert await forward_task_wakes(session, jobs) == {leaf_key_for(stray)}
+
+    job = await jobs.get(IDS[0])
+    assert (job.state, job.wakes) == (ToolCallTaskState.GATED, {})
+
+
+async def test_a_reply_a_job_already_holds_is_not_handed_over_again():
+    gate = _gate(IDS[0])
+    first = {leaf_key_for(_key(gate)): _reply(_key(gate), "rejected")}
+    session = _answered(_key(gate))
+    _, jobs = await _stores(
+        session, _task(IDS[0], gate=gate, wakes=first), _task(IDS[1], state=ToolCallTaskState.RUNNING),
+    )
+    engine = _Engine()
+
+    await forward_task_wakes(session, jobs, engine=engine)
+
+    job = await jobs.get(IDS[0])
+    assert (job.state, job.wakes, engine.woken) == (ToolCallTaskState.GATED, first, [])
+
+
+async def test_a_reply_for_a_running_job_is_kept_for_its_next_wait():
+    gate = _gate(IDS[0])
+    session = _answered(_key(gate))
+    _, jobs = await _stores(
+        session, _task(IDS[0], gate=gate, state=ToolCallTaskState.RUNNING), _task(IDS[1], state=ToolCallTaskState.RUNNING),
+    )
+    engine = _Engine()
+
+    await forward_task_wakes(session, jobs, engine=engine)
+
+    job = await jobs.get(IDS[0])
+    assert (job.state, list(job.wakes), engine.woken) == (ToolCallTaskState.RUNNING, [leaf_key_for(_key(gate))], [])
+
+
+async def test_a_hand_over_that_lost_to_the_jobs_release_is_repeated():
+    gate = _gate(IDS[0])
+    session = _answered(_key(gate))
+    _, jobs = await _stores(
+        session, _task(IDS[0], gate=gate, state=ToolCallTaskState.RUNNING), _task(IDS[1], state=ToolCallTaskState.RUNNING),
+    )
+    real = jobs.patch_if
+    raced = []
+
+    async def _patch_if(*args, **kwargs):
+        if not raced:
+            raced.append(True)
+            await real(IDS[0], {"state": "gated"}, where={"state": ["running"]})
+        return await real(*args, **kwargs)
+
+    jobs.patch_if = _patch_if
+
+    await forward_task_wakes(session, jobs)
+
+    job = await jobs.get(IDS[0])
+    assert (job.state, list(job.wakes)) == (ToolCallTaskState.QUEUED, [leaf_key_for(_key(gate))])
+
+
+def _lease() -> Lease:
+    return Lease(
+        kind=ClaimKind.SESSION, entity_id=SESSION_ID, claimed_by="w", claimed_at=NOW, expires_at=NOW,
+        attempt_count=1, last_error=None,
+    )
+
+
+async def test_a_round_with_open_jobs_parks_again_without_the_replies_it_handed_over():
+    gate = _gate(IDS[0])
+    session = _answered(_key(gate))
+    provider = _FakeStorageProvider()
+    sessions, jobs = provider.get_storage(WorkspaceSession), provider.get_storage(ToolCallTask)
+    await sessions.create(session)
+    await jobs.create(_task(IDS[0], gate=gate))
+    await jobs.create(_task(IDS[1], state=ToolCallTaskState.RUNNING))
+    pool = WorkerPool(
+        config=WorkerConfig(concurrency=1), scheduler=None, storage=provider,  # type: ignore[arg-type]
+        workspace_registry=None, provider_registry=None, engine=_Engine(), event_bus=None,  # type: ignore[arg-type]
+    )
+
+    outcome = await resume_engine_tool_wait(pool, _lease(), session)
+
+    assert (outcome.success, outcome.drop_lease) == (True, True)
+    assert outcome.park.parked_at == session.parked_at
+    assert outcome.park.drained_reply_keys == {leaf_key_for(_key(gate))}
+    await SessionClaimAdapter(session_storage=sessions, task_storage=jobs).on_release(
+        None, SESSION_ID, outcome=outcome,
+    )
+    row = await sessions.get(SESSION_ID)
+    assert (row.parked_status, row.parked_event_keys, row.parked_at) == ("parked", [ROUND_KEY], NOW)
+    assert "resume_event_payloads" not in row.parked_state
+    assert enumerate_pending_gates(row.parked_state) == []
+    assert (await jobs.get(IDS[0])).state is ToolCallTaskState.QUEUED
+
+
+async def test_a_reply_that_lands_while_the_round_parks_again_is_kept():
+    """Its key is not one the new park names: the gates are listed only after the park is written."""
+    first, second = _gate(IDS[0]), _gate(IDS[1])
+    session = _answered(_key(first), _key(second))
+    sessions, jobs = await _stores(session, _task(IDS[0], gate=first), _task(IDS[1], gate=second))
+    state = {k: v for k, v in session.parked_state.items() if not k.startswith("resume_")}
+    park = ParkRequest(
+        parked_state=state, parked_event_key=ROUND_KEY, parked_event_keys=[ROUND_KEY], parked_until=None,
+        parked_at=NOW, drained_reply_keys=frozenset({leaf_key_for(_key(first))}),
+    )
+
+    await SessionClaimAdapter(session_storage=sessions, task_storage=jobs).on_release(
+        None, SESSION_ID, outcome=ReleaseOutcome(success=True, drop_lease=True, park=park),
+    )
+
+    row = await sessions.get(SESSION_ID)
+    assert row.parked_status == "resumable"
+    assert list(row.parked_state["resume_event_payloads"]) == [leaf_key_for(_key(second))]
+
+
+async def test_a_reply_is_taken_although_a_job_moved_the_park_under_the_read():
+    """A running job writes records (``last_seq``) and another one's gate moves ``parked_until``."""
+    gate = _gate(IDS[0])
+    sessions, jobs = await _stores(_session(), _task(IDS[0], gate=gate))
+    await project_task_gates(sessions, jobs, SESSION_ID)
+    read = await sessions.get(SESSION_ID)
+    await sessions.patch_if(
+        SESSION_ID, {"last_seq": 7, "parked_until": (NOW + timedelta(seconds=1)).isoformat().replace("+00:00", "Z")},
+        where={"parked_status": ["parked"]},
+    )
+    decision = classic_gate_responder_decision(
+        read, domain="tool_approval", event_key=_key(gate), gate_id="xtool01",
+        payload={"decision": "approved"},
+        person=PrincipalRef(type="user", id="u1", display="u1", source="local", user_id="u1"),
+    )
+
+    assert await durably_mark_session_resumable(
+        read, event_key=_key(gate), payload={"decision": "approved"}, session_storage=sessions, engine=None,
+        responder_decision=decision,
+    )

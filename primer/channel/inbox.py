@@ -52,7 +52,8 @@ def _matching_event_keys(row: Any, env: ResponseEnvelope) -> list[str]:
     approval-gate fix, which a bare ``f"{kind}:{session_id}:{tcid}"``
     reconstruction can no longer reproduce. Searches every surface a
     pending item can live on: the single-park blob
-    (``parked_state['yielded']``) and, for a graph park, the checkpoint's
+    (``parked_state['yielded']``), the gates of a round's jobs
+    (``parked_state['pending_task_gates']``) and, for a graph park, the checkpoint's
     ``pending_agent_yields`` + ``pending_dispatch`` (mirrors
     ``primer.worker.yield_runtime.merge_pending_dispatch``'s combined
     view). Returns event_keys in no particular priority order; the caller
@@ -61,6 +62,8 @@ def _matching_event_keys(row: Any, env: ResponseEnvelope) -> list[str]:
     alone - the wire format has no other field to disambiguate, same as
     the REST respond routes).
     """
+    from primer.session.pending_gates import PENDING_TASK_GATES
+
     wanted_names = _KIND_TOOL_NAMES.get(env.kind, frozenset())
     blob = getattr(row, "parked_state", None) or {}
     keys: list[str] = []
@@ -72,6 +75,14 @@ def _matching_event_keys(row: Any, env: ResponseEnvelope) -> list[str]:
         and yielded.get("event_key")
     ):
         keys.append(yielded["event_key"])
+
+    for entry in blob.get(PENDING_TASK_GATES) or []:
+        if (
+            entry.get("kind") in wanted_names
+            and entry.get("tool_call_id") == env.tool_call_id
+            and entry.get("event_key")
+        ):
+            keys.append(entry["event_key"])
 
     checkpoint = blob.get("graph_checkpoint") or {}
     for entry in checkpoint.get("pending_agent_yields") or []:
@@ -266,7 +277,7 @@ class ChannelInbox:
             "gate": gate,
             "agent_id": getattr(row.binding, "agent_id", None),
             "workspace_id": row.workspace_id,
-            "parked_at": getattr(row, "parked_at", None),
+            "parked_at": gate.get("parked_at") or getattr(row, "parked_at", None),
         }
 
     async def _fence_ask_user(self, env: ResponseEnvelope) -> "dict | None":

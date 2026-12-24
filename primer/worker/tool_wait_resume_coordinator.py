@@ -10,10 +10,11 @@ peeks the park kind BEFORE ``session_resume_coordinator`` is ever
 entered — that module's own rehydration assumes a ``Yielded``-shaped
 blob and must stay untouched by this arc (see its own tripwire).
 
-Approved shape (leader ruling, 01a0518b): by the time this runs, every
-sibling ``ToolCallTask`` for the parked turn is already terminal (the
-last one's ``on_release`` is what re-armed the session's claim lease in
-the first place — ruling 2). This coordinator's job is a pure
+Two things wake a parked round: the last job ending (its ``on_release``
+re-arms the session's lease) and a reply to a job
+that waits. So the resume first hands stored replies to their jobs
+(``primer.session.task_gates.forward_task_wakes``) and, while a job is
+still open, parks the round again. Once all have ended it is a pure
 read-and-materialize step, NOT re-execution:
 
 1. Read every sibling task by id — the ids come straight from the
@@ -184,17 +185,17 @@ async def resume_engine_tool_wait(
 ):
     """Drive a tool_wait-parked session's batch to conclusion.
 
-    Read-and-materialize only (see module docstring): every sibling
-    ``ToolCallTask`` is already terminal by construction (that's what
-    re-armed this session's lease). Fails the session (ENDED/failed) on
-    any structural surprise — a missing task row, a non-terminal task,
-    or a persist failure — mirroring
+    Hands stored replies to their jobs, then parks again while a job is
+    open and otherwise gives the results to the turn (see module
+    docstring). Fails the session (ENDED/failed) on any structural
+    surprise (a missing task row or a persist failure), mirroring
     ``session_resume_coordinator.resume_engine_session``'s own
     fail-closed posture.
     """
     from primer.int.claim import ReleaseOutcome
     from primer.model.chat import Message, ToolResultPart
     from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
+    from primer.session.task_gates import forward_task_wakes, park_round_again
     from primer.worker.yield_runtime import ToolWaitParkedState
 
     sid = session.id
@@ -217,6 +218,9 @@ async def resume_engine_tool_wait(
         )
         return await pool._end_session(session, reason="failed")
 
+    task_storage = pool._storage.get_storage(ToolCallTask)
+    handed = await forward_task_wakes(session, task_storage, engine=pool._engine)
+
     if parked.graph_checkpoint is not None:
         # 01a0518b boundary d: a graph-bound park's flattened
         # outstanding_task_ids/notifying_task_ids span EVERY co-pending
@@ -227,9 +231,8 @@ async def resume_engine_tool_wait(
         # mid-flight (partial wake). Route to the dedicated graph
         # coordinator, which checks readiness PER NODE from
         # graph_checkpoint['pending_tool_waits'] instead.
-        return await resume_graph_tool_wait(pool, session, parked)
+        return await resume_graph_tool_wait(pool, session, parked, handed=handed)
 
-    task_storage = pool._storage.get_storage(ToolCallTask)
     all_ids = [*parked.outstanding_task_ids, *parked.notifying_task_ids]
     tasks: list[ToolCallTask] = []
     for task_id in all_ids:
@@ -241,14 +244,10 @@ async def resume_engine_tool_wait(
                 sid, task_id,
             )
             return await pool._end_session(session, reason="failed")
-        if task.state not in (ToolCallTaskState.DONE, ToolCallTaskState.FAILED):
-            logger.error(
-                "resume_engine_tool_wait: session %s task %r not terminal"
-                " (state=%s) - ending failed",
-                sid, task_id, task.state,
-            )
-            return await pool._end_session(session, reason="failed")
         tasks.append(task)
+
+    if any(task.state not in (ToolCallTaskState.DONE, ToolCallTaskState.FAILED) for task in tasks):
+        return park_round_again(session, handed=handed)
 
     result_parts: list[ToolResultPart] = []
     for task in tasks:
@@ -299,6 +298,7 @@ async def resume_engine_tool_wait(
 
 async def resume_graph_tool_wait(
     pool: "WorkerPool", session: "WorkspaceSession", parked: "ToolWaitParkedState",
+    *, handed: frozenset[str] = frozenset(),
 ):
     """Graph-bound sibling of :func:`resume_engine_tool_wait`'s agent-only
     path (01a0518b boundary d, graph third-list).
@@ -309,9 +309,9 @@ async def resume_graph_tool_wait(
     conflate every co-pending node's ids into one list) - a fan-out
     sibling node's last-task wake can fire while a DIFFERENT node's batch
     is still mid-flight, so "every pending entry is ready" is not a valid
-    assumption here the way it is for the agent-only path. A node with no
-    ready entries at all is a structural surprise (nothing should have
-    woken the session otherwise) and fails the session, mirroring
+    assumption here the way it is for the agent-only path. With no node
+    ready (a reply to a job woke the session) the round is parked again;
+    a missing task row fails the session, mirroring
     ``resume_engine_tool_wait``'s own fail-closed posture.
 
     Delegates the actual injection + superstep continuation to
@@ -325,6 +325,7 @@ async def resume_graph_tool_wait(
     results into ready node(s) and continue").
     """
     from primer.model.tool_call_task import ToolCallTask
+    from primer.session.task_gates import park_round_again
     from primer.worker.graph_resume import resume_graph_from_checkpoint
     from primer.worker.graph_resume_coordinator import end_graph
 
@@ -345,12 +346,15 @@ async def resume_graph_tool_wait(
     )
 
     if not resolved_tool_wait:
-        logger.error(
-            "resume_graph_tool_wait: session %s woke with NO node's batch"
-            " (of %d pending) fully terminal - ending failed",
-            sid, len(pending_tool_waits),
-        )
-        return await end_graph(pool, session, reason="failed")
+        for task_id in (i for pw in pending_tool_waits for i in pw["outstanding_task_ids"]):
+            if await task_storage.get(task_id) is None:
+                logger.error(
+                    "resume_graph_tool_wait: session %s missing ToolCallTask"
+                    " %r - ending failed",
+                    sid, task_id,
+                )
+                return await end_graph(pool, session, reason="failed")
+        return park_round_again(session, handed=handed)
 
     workspace = await pool._load_workspace_for_persist(session.workspace_id)
     try:

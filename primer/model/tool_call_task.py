@@ -204,6 +204,11 @@ class ToolCallTask(Identifiable):
     # The session row lists the gates of its jobs from these rows.
     gate: dict[str, Any] | None = None
 
+    # The replies handed to this job (primer.session.task_gates.forward_task_wakes), one per event key, in the shape
+    # of a session's ``resume_event_payloads``. Never removed: a reply handed over twice finds itself here, and the
+    # key of a later gate differs because it holds the claim that opened it.
+    wakes: dict[str, dict[str, Any]] = Field(default_factory=dict)
+
     # Set only while state == GATED (approval-required or a yielding tool
     # mid-execution) — the gate's own event_key, so the resume path knows
     # which wake event to wait for. Mirrors WorkspaceSession.parked_event_key

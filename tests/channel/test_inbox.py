@@ -214,6 +214,40 @@ async def test_lookup_finds_a_node_qualified_graph_event_key():
 
 
 @pytest.mark.asyncio
+async def test_lookup_finds_the_key_of_a_gate_a_tool_job_waits_on():
+    """A round of jobs lists its jobs' gates on the session row; a job gate's key carries the job's own scope."""
+    from tests.conftest import _FakeStorageProvider
+
+    sp = _FakeStorageProvider()
+    job_key = "tool_approval:s-5:x:tool:0:1:call_0:aaaaaaaa"
+    await sp.get_storage(WorkspaceSession).create(_session(
+        "s-5",
+        parked_state={
+            "kind": "tool_wait",
+            "pending_task_gates": [
+                {"kind": "_approval", "tool_call_id": "call_0", "event_key": job_key},
+                {"kind": "ask_user", "tool_call_id": "call_1", "event_key": "ask_user:s-5:other"},
+            ],
+        },
+    ))
+    bus = InMemoryEventBus()
+    await bus.initialize()
+    try:
+        inbox = ChannelInbox(event_bus=bus, storage_provider=sp)
+        event = await _handle_and_capture(
+            inbox,
+            ResponseEnvelope(
+                kind="tool_approval", workspace_id="ws-1", session_id="s-5",
+                tool_call_id="call_0", response=None, decision="approved", reason=None,
+            ),
+            bus,
+        )
+        assert event.event_key == job_key
+    finally:
+        await bus.aclose()
+
+
+@pytest.mark.asyncio
 async def test_lookup_falls_back_when_session_not_found():
     """A storage_provider is wired but env.session_id resolves to nothing
     (e.g. a chat-surface response, or a stale/duplicate webhook) - falls

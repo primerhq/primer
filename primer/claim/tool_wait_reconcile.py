@@ -11,13 +11,13 @@ from primer.int.claim import ClaimKind, PostReleaseWake
 from primer.model.storage import CursorPage
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
 from primer.model.workspace_session import SessionStatus, WorkspaceSession
-from primer.session.responder_attribution import ReservationFences
 from primer.session.tool_wait_batches import (
     strict_batches_referenced_by_park,
     task_is_live_for_session,
 )
 from primer.session.yields import (
     durably_mark_session_resumable,
+    park_fences,
     tool_wait_event_key_or_none,
 )
 from primer.storage import raw_generation
@@ -80,7 +80,7 @@ def _current_event_keys(session: WorkspaceSession) -> set[str]:
 
 
 def _occurrence_where(session: WorkspaceSession) -> dict[str, list[object]]:
-    where: dict[str, list[object]] = dict(ReservationFences.from_session(session).where())
+    where: dict[str, list[object]] = dict(park_fences(session))
     # parked_status is the one field the wake intentionally advances and
     # parked_at keeps its legacy equivalent-spelling support in yields.py.
     where.pop("parked_status", None)
