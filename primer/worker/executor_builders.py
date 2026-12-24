@@ -366,7 +366,7 @@ async def _resolve_bound_agent(pool: "WorkerPool", session: WorkspaceSession):
 
 @dataclass(frozen=True)
 class _AgentToolManagerContext:
-    """Authorized inputs shared by the full and narrow manager builders."""
+    """The authorized inputs of an agent's tool manager."""
 
     agent: object
     tools: list[str]
@@ -375,77 +375,26 @@ class _AgentToolManagerContext:
     initiated_by: PrincipalRef
 
 
-async def _task_resume_tools(
-    pool: "WorkerPool",
-    agent,
-    required_tool_name: str,
-) -> list[str]:
-    """Return the exact allowlist for one approved task resume.
-
-    Ordinary provider tools must already belong to the frozen agent surface.
-    Workspace tools and the external/client per-turn grants keep their
-    manager-native bypass semantics and are never appended.
-    """
-    from primer.agent.external_tools import EXTERNAL_TOOLSET_ID
-    from primer.agent.tool_manager import WORKSPACE_TOOLSET_ID
-    from primer.model.except_ import ConfigError
-    from primer.toolset.client import CLIENT_TOOLSET_ID
-
-    tools = list(agent.tools)
-    if required_tool_name in tools:
-        return tools
-    required_scopes = _toolset_ids_from_scoped([required_tool_name])
-    if required_scopes and required_scopes[0] in {
-        WORKSPACE_TOOLSET_ID,
-        EXTERNAL_TOOLSET_ID,
-        CLIENT_TOOLSET_ID,
-    }:
-        return tools
-    raise ConfigError(
-        f"resolved tool {required_tool_name!r} is not in the agent's registered tool list"
-    )
-
-
 async def _prepare_agent_tool_manager_context(
     pool: "WorkerPool",
     session: WorkspaceSession,
     workspace,
     *,
     agent,
-    existing_slot_only: bool,
-    required_tool_name: str | None = None,
 ) -> _AgentToolManagerContext:
     """Resolve the authorized context without constructing a manager.
 
-    This is the shared security boundary for a full agent executor and an
-    approved task-gate resume. It resolves the current acting principal,
-    workspace and bound-agent access, the agent's tool providers and existing
-    workspace slot. Manager construction stays separate so the full executor
-    preserves its historical LLM and graph-materialisation order.
+    It resolves the current acting principal, workspace and bound-agent access,
+    the agent's tool providers and its workspace slot. Manager construction stays
+    separate so the executor preserves its historical LLM and
+    graph-materialisation order.
     """
     from primer.model.agent import Agent
     from primer.model.except_ import NotFoundError
 
     binding = session.binding
-    tools = (
-        await _task_resume_tools(pool, agent, required_tool_name)
-        if required_tool_name is not None
-        else list(agent.tools)
-    )
-
+    tools = list(agent.tools)
     toolset_ids = _toolset_ids_from_scoped(tools)
-    if required_tool_name is not None:
-        # These scopes are assembled by the manager itself, rather than by the
-        # provider registry. Preserve the ordinary full-executor lookup path;
-        # only the narrow resume path needs to exclude manager-native grants.
-        from primer.agent.external_tools import EXTERNAL_TOOLSET_ID
-        from primer.agent.tool_manager import WORKSPACE_TOOLSET_ID
-        from primer.toolset.client import CLIENT_TOOLSET_ID
-
-        reserved = {WORKSPACE_TOOLSET_ID, EXTERNAL_TOOLSET_ID, CLIENT_TOOLSET_ID}
-        toolset_ids = [
-            toolset_id for toolset_id in toolset_ids if toolset_id not in reserved
-        ]
     toolset_providers: dict = {}
     for toolset_id in toolset_ids:
         toolset_providers[toolset_id] = (
@@ -453,16 +402,9 @@ async def _prepare_agent_tool_manager_context(
         )
     toolset_providers.update(await client_toolset_for(pool, session))
 
-    if existing_slot_only:
-        agent_session = await workspace.get_session(session.id)
-        if agent_session is None:
-            raise NotFoundError(
-                f"Agent session slot {session.id!r} not found for approved resume"
-            )
-    else:
-        from primer.workspace.session_factory import ensure_agent_slot
+    from primer.workspace.session_factory import ensure_agent_slot
 
-        agent_session = await ensure_agent_slot(workspace, session, agent)
+    agent_session = await ensure_agent_slot(workspace, session, agent)
 
     initiated_by = await resolve_run_principal(pool._storage, session)
     await refuse_run_without_workspace_access(
@@ -536,26 +478,6 @@ def _construct_agent_tool_manager(
     return manager
 
 
-async def build_agent_tool_manager(
-    pool: "WorkerPool",
-    session: WorkspaceSession,
-    workspace,
-    *,
-    required_tool_name: str,
-):
-    """Build only the authorized manager for one approved task-gate call."""
-    agent = await _resolve_bound_agent(pool, session)
-    context = await _prepare_agent_tool_manager_context(
-        pool,
-        session,
-        workspace,
-        agent=agent,
-        existing_slot_only=True,
-        required_tool_name=required_tool_name,
-    )
-    return _construct_agent_tool_manager(pool, session, context)
-
-
 async def build_agent_executor(pool: "WorkerPool", session: WorkspaceSession, workspace):
     """Build a turn-driver around :class:`WorkspaceAgentExecutor`.
 
@@ -590,7 +512,6 @@ async def build_agent_executor(pool: "WorkerPool", session: WorkspaceSession, wo
         session,
         workspace,
         agent=agent,
-        existing_slot_only=False,
     )
     initiated_by = manager_context.initiated_by
     agent_session = manager_context.agent_session

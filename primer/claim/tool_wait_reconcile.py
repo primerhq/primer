@@ -11,6 +11,7 @@ from primer.int.claim import ClaimKind, PostReleaseWake
 from primer.model.storage import CursorPage
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
 from primer.model.workspace_session import SessionStatus, WorkspaceSession
+from primer.session.task_gates import project_task_gates
 from primer.session.tool_wait_batches import (
     strict_batches_referenced_by_park,
     task_is_live_for_session,
@@ -240,6 +241,9 @@ async def reconcile_terminal_tool_wait_parks(
                 "tool-wait reconciliation refused corrupt batch proof for session %s",
                 session.id,
             )
+        elif outcome == "not_ready":
+            # Jobs are still open, so the row may list their gates: repair a list that lags behind their rows.
+            await project_task_gates(session_storage, task_storage, session.id, only_if_changed=True)
     _metrics.tool_wait_reconcile_candidates_total.labels(source).inc(len(page.items))
     return page.next_cursor, len(page.items)
 

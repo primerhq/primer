@@ -122,15 +122,16 @@ class WorkerConfig(BaseModel):
     tool_calls_as_claims_enabled: bool = Field(
         default=False,
         description=(
-            "Standalone non-gated agent batches are implemented with this boundary: "
+            "Agent-session rounds can run as jobs: "
             "a batch with at least one claimable call takes the claims path only when "
-            "two of its calls may overlap and they are not both read-only. It then "
+            "two of its calls may overlap and they are not both read-only, and no call is run by the client. It then "
             "creates a ToolCallTask for each claimable call, which runs after the "
             "calls it must follow, and a born-terminal row for each notifying sibling. "
+            "A call that waits (an approval, an answer, a timer) keeps its gate on its row and is answered like any other gate. "
             "Any other batch runs inside the turn, read-only ones side by side. An "
             "all-notifying batch stays in-process and creates no ToolCallTask rows. The "
-            "session wakes after the mixed batch becomes terminal. Default OFF. The graph binding "
-            "executor is unsupported, GATED decisions are unwired, and "
+            "session wakes after the mixed batch becomes terminal. Default OFF. Inside a graph node a batch with a call "
+            "that may wait stays in the turn: the graph binding executor is unsupported, and "
             "cancel fan-out and nested subagent or subgraph topology remain "
             "incomplete. Exact boot and leader-periodic reconciliation repairs "
             "marked terminal-batch wake loss. A round's park has no deadline; "
@@ -148,11 +149,9 @@ class WorkerConfig(BaseModel):
     task_gate_human_decisions_enabled: bool = Field(
         default=False,
         description=(
-            "Reserved responder-ordering capability for human task gates. "
-            "Default OFF. The capability is not available yet, so a "
-            "true value is rejected during configuration validation. Approval, "
-            "ask_user, and other yielding calls stay on the classic session "
-            "park path."
+            "No effect. It reserved a capability that the gates of tool jobs replaced: "
+            "a job's gate is answered like any other gate. Kept so a config that sets it still loads; "
+            "a true value logs a warning."
         ),
     )
 
@@ -186,12 +185,9 @@ class WorkerConfig(BaseModel):
     )
 
     @model_validator(mode="after")
-    def _human_task_gate_capability_is_not_yet_available(self) -> "WorkerConfig":
+    def _warn_that_the_task_gate_switch_does_nothing(self) -> "WorkerConfig":
         if self.task_gate_human_decisions_enabled:
-            raise ValueError(
-                "task_gate_human_decisions_enabled is reserved until responder "
-                "ordering P3 is implemented"
-            )
+            logger.warning("task_gate_human_decisions_enabled does nothing and can be removed from the config")
         return self
 
     @model_validator(mode="after")

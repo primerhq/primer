@@ -209,7 +209,7 @@ async def test_a_gated_row_of_an_ended_session_is_voided():
     _task(
         task_storage, f"{SESSION_ID}/x:tool:0:1",
         state=ToolCallTaskState.GATED,
-        gate_event_key="tool_approval:sess-sweep:call-1",
+        gate={"yielded": {"tool_name": "_approval", "event_key": "tool_approval:sess-sweep:call-1"}},
     )
     provider = _provider_for(task_storage, session_storage)
     engine = InMemoryClaimEngine(adapters={ClaimKind.TOOL_CALL: ToolCallClaimAdapter(task_storage=task_storage, session_storage=session_storage)})
@@ -218,7 +218,7 @@ async def test_a_gated_row_of_an_ended_session_is_voided():
     await sweep_orphaned_tool_call_tasks(engine, provider)
     task = task_storage._data[task_id]  # noqa: SLF001
     assert task.state is ToolCallTaskState.FAILED
-    assert task.gate_state is None  # the void clears the gate payload
+    assert task.gate is None  # the void clears the gate payload
 
 
 # ---- the keep cases ----------------------------------------------------------------
@@ -268,26 +268,13 @@ def test_the_lifespan_runs_the_sweep_before_the_pool_starts():
 
     src = inspect.getsource(_app_lifespan)
     sweep_call = src.index("await sweep_orphaned_tool_call_tasks(")
-    task_ask_call = src.index("await reconcile_staged_task_asks(")
     reconcile_call = src.index("await reconcile_terminal_tool_wait_parks(")
-    task_ask_leader_start = src.index(
-        "task_ask_reconciler.start(coordinator.leader_elector)",
-    )
     leader_start = src.index(
         "tool_wait_reconciler.start(coordinator.leader_elector)",
     )
     pool_start = src.index("await worker_pool.start()")
     recover_call = src.index("await recover_sessions(")
-    assert (
-        recover_call
-        < sweep_call
-        < task_ask_call
-        < reconcile_call
-        < task_ask_leader_start
-        < leader_start
-        < pool_start
-    )
-    assert '(task_ask_reconciler, "task_ask_reconciler")' in src
+    assert recover_call < sweep_call < reconcile_call < leader_start < pool_start
     assert '(tool_wait_reconciler, "tool_wait_reconciler")' in src
     assert src.index('(tool_wait_reconciler, "tool_wait_reconciler")') < src.index(
         "await scheduler.aclose()",

@@ -855,14 +855,8 @@ _HOT_FIELD_INDEXES: dict[str, list[tuple[str, bool, str]]] = {
         ("workspace_id", False, "((data->>'workspace_id'))"),
     ],
     "toolcalltask": [
-        # Task-gate decision surfaces resolve one occurrence through its
-        # GATED -> QUEUED -> RUNNING window, and list pending gates by session.
-        (
-            "gate_route",
-            False,
-            "((data->>'state'), (data->>'session_id'), "
-            "(data->>'gate_occurrence_token'))",
-        ),
+        # The list of a session's job gates is rebuilt from its gated rows (primer.session.task_gates).
+        ("gate_route", False, "((data->>'state'), (data->>'session_id'))"),
     ],
     "externaltoolcall": [
         # Same filter on the global external tool call list (access-control P2 Task 5).

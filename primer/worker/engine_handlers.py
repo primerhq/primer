@@ -324,11 +324,6 @@ async def run_engine_collection_sync(pool: "WorkerPool", engine_lease: "ClaimLea
 
 # ---- the TOOL_CALL executor (BPF wave 1; spec: A2 analysis section 6(a)) ---------
 
-# The global yield cap a task gate falls back to when the yielding tool named no
-# timeout of its own: the same 3600 s cap the session's own park arms (the
-# ToolWaitPark handler's fallback in primer.session.dispatch).
-_TASK_GATE_DEFAULT_TIMEOUT_SECONDS = 3600.0
-
 # A bounded retry for the step-2 fenced patch: the only writer that can move the
 # row between the step-1 read and the patch is a STALE release from the previous
 # holder (fenced on its own token), and that write is one statement.
@@ -338,11 +333,6 @@ _CLAIM_ROW_MAX_ATTEMPTS = 3
 _INTERRUPTED_CALL_TEXT = (
     "The worker stopped while this call was running. It may or may not have taken effect. Check before you repeat it."
 )
-
-
-def _task_gate_human_execution_enabled(pool) -> bool:
-    """Reserved S0 capability check, isolated for dormant-path tests."""
-    return bool(pool.config.task_gate_human_decisions_enabled)
 
 
 class _WorkspaceReadFileIO:
@@ -475,8 +465,7 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
        cancel-requested, or a live park that no longer references the task's id
        (the orphan, D-A2-06) is a VOID: the row is failed terminally WITHOUT
        running the tool (the lease drops, it is never QUEUED again). A GATED
-       row is left alone (entity-only hand-back; the gate is another slice's
-       state).
+       row is left alone (entity-only hand-back; it waits for its reply).
     2. MINT THE TOKEN AND CLAIM THE ROW: one fenced ``patch_if`` writes
        ``state=running`` and the fresh claim token (the takeover overwrites the
        dead previous holder's token by design and counts the unclean execution
@@ -493,20 +482,15 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
        FAILED carrying a SYNTHESIZED error result_state, so the resume
        coordinator hands the model a tool_result for its tool_use instead of
        the turn wedging on an unbounded requeue.
-    4. ROUTE RESOLVED GATES FIRST: a resolved occurrence is fresh-read and
-       fenced against its RUNNING row, claim token, live session park,
-       binding epoch and full canonical envelope before any ordinary-call
-       dependency is touched. Generic yields and refused approvals consume
-       without a workspace or manager; approved approvals build only the
-       authorized manager they need, without constructing a full executor.
-       A resolved setup or hook failure becomes one
-       terminal, credential-redacted result and never a transient requeue.
-    5. REHYDRATE AN ORDINARY CALL: the task row is ref-only; the durable
+    4. A JOB THAT WAITED: a row that still carries a gate goes to the resume of
+       that gate (:func:`primer.worker.job_gates.resume_job`); its call was
+       made, so it is never made again.
+    5. REHYDRATE THE CALL: the task row is ref-only; the durable
        TOOL_CALL record the ``record_seq`` points at carries the name and
        arguments (``read_tool_call_record`` fails loudly on any invariant
        break, which terminates the task instead of requeueing a known-bad
        row).
-    6. EXECUTE an ordinary call through the session's own executor build (the same
+    6. EXECUTE the call through the session's own executor build (the same
        ``build_agent_executor`` the turn path uses, so the tool surface and the
        approval gate are the turn's own), as the person the job was made for
        (``run_as``). ``started_at`` is written first, fenced on the claim token;
@@ -539,13 +523,6 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
     from primer.session.persistence import WorkspaceMessageWriter
     from primer.session.tool_wait_batches import task_is_live_for_session
     from primer.worker.job_gates import job_scope, park_job_on_gate, resume_job
-    from primer.worker.task_gate_runtime import (
-        TaskGateDecisionClass,
-        TaskGateState,
-        TaskGateStateError,
-        classify_task_gate_decision,
-        decode_task_gate_state,
-    )
 
     if pool._storage is None:
         # A pool built without storage (bare loop tests) cannot read the row,
@@ -576,26 +553,10 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
         )
         return
 
-    if (
-        not _task_gate_human_execution_enabled(pool)
-        and (task.gate_state is not None or task.gate_resolution is not None)
-    ):
-        logger.error(
-            "tool-call task %s carries a human gate while the reserved "
-            "task-gate decision capability is disabled; dropping its lease "
-            "without executing it",
-            task.id,
-        )
-        await pool._release_lease(
-            engine_lease,
-            ReleaseOutcome(success=True, drop_lease=True, entity_noop=True),
-        )
-        return
-
     if task.state is ToolCallTaskState.GATED:
         # Defensive: a gated row is not claimable in normal operation (the
-        # eligibility filter excludes it) and its gate is the decisions slice's
-        # state. Leave the gate alone; the hand-back is lease-only.
+        # eligibility filter excludes it) and waits for its reply. Leave the
+        # gate alone; the hand-back is lease-only.
         await pool._release_lease(
             engine_lease,
             ReleaseOutcome(
@@ -604,35 +565,6 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
             ),
         )
         return
-
-    resolved_gate = None
-    gate_error = None
-    if task.gate_state is not None or task.gate_resolution is not None:
-        try:
-            decoded_gate = decode_task_gate_state(task.gate_state, task=task)
-            decision_class = (
-                classify_task_gate_decision(task, decoded_gate.resolution)
-                if isinstance(decoded_gate, TaskGateState)
-                and decoded_gate.resolution is not None
-                else None
-            )
-            if (
-                not isinstance(decoded_gate, TaskGateState)
-                or decoded_gate.resolution is None
-                or not (
-                    decision_class is TaskGateDecisionClass.IDENTICAL
-                    or (
-                        task.state is ToolCallTaskState.RUNNING
-                        and decision_class is TaskGateDecisionClass.RUNNING
-                    )
-                )
-            ):
-                raise TaskGateStateError(
-                    "task does not carry one exact resumable v1 gate"
-                )
-            resolved_gate = decoded_gate
-        except TaskGateStateError as exc:
-            gate_error = exc
 
     session = await session_storage.get(task.session_id)
     live, void_reason = task_is_live_for_session(task, session)
@@ -652,7 +584,7 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
         await _hand_back_moved_row(pool, engine_lease, task_storage, task.id)
         return
 
-    if resolved_gate is None and gate_error is None and claimed_row.started_at is not None:
+    if claimed_row.started_at is not None:
         done = await _logged_result(pool, session.workspace_id, claimed_row)
         if done is not None:
             logger.warning("tool-call task %s: its call had finished; it ends with the result in the log", task.id)
@@ -701,32 +633,7 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
         )
         return
 
-    if gate_error is not None:
-        await _fail_claimed_tool_call_task(
-            pool, engine_lease, token, claimed_row,
-            f"resolved task gate is corrupt: {_short_error(gate_error)}",
-        )
-        return
-
-    if resolved_gate is not None:
-        # A resolved occurrence is already its own durable source of truth.
-        # Fence it against the freshly claimed row and live session before
-        # touching any ordinary-call dependency (workspace, transcript,
-        # executor or tool manager). Generic yields and rejected approvals do
-        # not need those dependencies at all; an approved approval builds only
-        # its narrow authorized manager after the fence holds.
-        await _run_resolved_task_gate(
-            pool,
-            engine_lease,
-            task_storage=task_storage,
-            session_storage=session_storage,
-            claimed_row=claimed_row,
-            token=token,
-            gate=resolved_gate,
-        )
-        return
-
-    # ---- 4. rehydrate the call ---------------------------------------------------
+    # ---- 4 and 5. a job that waited resumes; any other call is read ----------
     workspace = None
     if pool._workspace_registry is not None:
         workspace = await pool._workspace_registry.get_workspace(session.workspace_id)
@@ -777,7 +684,7 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
         arguments=record.payload.get("arguments") or {},
     )
 
-    # ---- 5. execute through the session's own tool surface ------------------------
+    # ---- 6. execute through the session's own tool surface ------------------------
     # The turn path's own seam: the executor build resolves the agent, the LLM
     # and the toolsets, and stamps the run's principal (resolve_run_principal);
     # the manager's initiated_by carries the authority, so execute is called
@@ -836,518 +743,10 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
     await _release_with_result(pool, engine_lease, token, claimed_row.attempts, result)
 
 
-async def _run_resolved_task_gate(
-    pool,
-    engine_lease,
-    *,
-    task_storage,
-    session_storage,
-    claimed_row,
-    token: str,
-    gate,
-) -> None:
-    """Fence and consume one resolved occurrence before ordinary-call setup."""
-    from primer.int.claim import ParkRequest, ReleaseOutcome
-    from primer.model.yield_ import YieldToWorker
-    from primer.worker.task_gate_runtime import (
-        TaskGateStateError,
-        new_task_gate_state,
-    )
-
-    snapshot, reason, transient = await _fresh_resolved_task_gate_snapshot(
-        task_storage=task_storage,
-        session_storage=session_storage,
-        claimed_row=claimed_row,
-        token=token,
-        gate=gate,
-    )
-    if transient:
-        assert snapshot is not None
-        await _hold_claimed_resolved_task_ask(
-            pool, engine_lease, task_storage=task_storage,
-            task=snapshot[0], token=token,
-        )
-        return
-    if snapshot is None:
-        await _fail_claimed_tool_call_task(
-            pool, engine_lease, token, claimed_row,
-            reason,
-        )
-        return
-    current_task, current_session, current_gate = snapshot
-
-    try:
-        if _is_resolved_task_ask(current_gate):
-            from primer.worker.executor_builders import (
-                refuse_run_without_workspace_access,
-                resolve_run_principal,
-            )
-
-            authorized_projection = _task_ask_projection_identity(current_session)
-            principal = await resolve_run_principal(pool._storage, current_session)
-            await refuse_run_without_workspace_access(
-                pool._storage, current_session, principal,
-            )
-            # Authorization can await storage. Re-read and repeat every
-            # occurrence and responder fence before the resume hook sees a
-            # byte of the decision.
-            snapshot, reason, transient = await _fresh_resolved_task_gate_snapshot(
-                task_storage=task_storage,
-                session_storage=session_storage,
-                claimed_row=claimed_row,
-                token=token,
-                gate=gate,
-            )
-            if transient:
-                assert snapshot is not None
-                await _hold_claimed_resolved_task_ask(
-                    pool, engine_lease, task_storage=task_storage,
-                    task=snapshot[0], token=token,
-                )
-                return
-            if snapshot is None:
-                await _fail_claimed_tool_call_task(
-                    pool, engine_lease, token, claimed_row, reason,
-                )
-                return
-            current_task, current_session, current_gate = snapshot
-            if _task_ask_projection_identity(current_session) != authorized_projection:
-                await _fail_claimed_tool_call_task(
-                    pool,
-                    engine_lease,
-                    token,
-                    claimed_row,
-                    "resolved task ask_user authority changed during access checks",
-                )
-                return
-
-        tool_manager = None
-        if _resolved_gate_needs_tool_manager(gate):
-            workspace = None
-            if pool._workspace_registry is not None:
-                workspace = await pool._workspace_registry.get_workspace(
-                    current_session.workspace_id,
-                )
-            if workspace is None:
-                raise RuntimeError(
-                    f"workspace {current_session.workspace_id!r} could not be resolved for approved task-gate resume"
-                )
-            tool_manager = await pool._build_agent_tool_manager(
-                current_session,
-                workspace,
-                required_tool_name=current_task.tool_name,
-            )
-        result = await _consume_resolved_task_gate(
-            pool, current_gate, current_session, tool_manager,
-        )
-    except asyncio.CancelledError:
-        # A lost lease or drain leaves the RUNNING row, its claim token and
-        # exact receipt intact. A later takeover re-fences and re-consumes it.
-        raise
-    except YieldToWorker as yld:
-        y = yld.yielded
-        now = _now()
-        timeout = (
-            y.timeout if y.timeout is not None
-            else _TASK_GATE_DEFAULT_TIMEOUT_SECONDS
-        )
-        deadline = now + timedelta(seconds=timeout)
-        try:
-            next_gate = new_task_gate_state(
-                yld,
-                task=claimed_row,
-                gate_seq=claimed_row.gate_seq + 1,
-                parked_at=now,
-                deadline=deadline,
-                binding_epoch=current_session.binding_epoch,
-                tool_arguments=gate.tool_arguments,
-            )
-        except TaskGateStateError as exc:
-            reason = _short_error(exc)
-            logger.error(
-                "tool-call task %s produced an unsupported resumed gate: %s",
-                claimed_row.id,
-                reason,
-            )
-            await pool._release_lease(
-                engine_lease,
-                ReleaseOutcome(
-                    success=False,
-                    drop_lease=True,
-                    claim_token=token,
-                    last_error=reason,
-                    entity_update={
-                        "result_state": {
-                            "id": claimed_row.wire_call_id,
-                            "output": reason,
-                            "error": True,
-                        },
-                        "attempts": claimed_row.attempts,
-                        "last_error": reason,
-                    },
-                ),
-            )
-            return
-        await pool._release_lease(
-            engine_lease,
-            ReleaseOutcome(
-                success=True,
-                drop_lease=True,
-                claim_token=token,
-                park=ParkRequest(
-                    parked_state=next_gate.to_jsonable(),
-                    parked_event_key=y.event_key,
-                    parked_until=deadline,
-                    parked_at=now,
-                ),
-            ),
-        )
-        return
-    except Exception as exc:  # noqa: BLE001 - resolved resumes fail terminally
-        logger.exception(
-            "resolved task gate for %s raised; synthesising an error result",
-            claimed_row.id,
-        )
-        from primer.worker.yield_runtime import resume_failure_result
-
-        result = resume_failure_result(
-            tool_call_id=claimed_row.wire_call_id,
-            tool_name=gate.yielded.tool_name,
-            exc=exc,
-        )
-
-    await pool._release_lease(
-        engine_lease,
-        ReleaseOutcome(
-            success=True,
-            drop_lease=True,
-            claim_token=token,
-            entity_update={
-                "result_state": result.model_dump(mode="json"),
-                "attempts": claimed_row.attempts,
-                "last_error": result.output[:300] if result.error else None,
-            },
-        ),
-    )
-
-
-async def _fresh_resolved_task_gate_snapshot(
-    *, task_storage, session_storage, claimed_row, token: str, gate,
-):
-    """Return one exact live resolved occurrence, including v2 authority."""
-    from primer.model.tool_call_task import ToolCallTaskState
-    from primer.model.workspace_session import SessionStatus
-    from primer.session.tool_wait_batches import (
-        batches_referenced_by_park,
-        task_is_live_for_session,
-    )
-    from primer.storage._patch import json_equal
-    from primer.worker.task_gate_runtime import (
-        TaskGateState,
-        TaskGateStateError,
-        decode_task_gate_state,
-    )
-
-    current_task = await task_storage.get(claimed_row.id)
-    current_session = await session_storage.get(claimed_row.session_id)
-    if current_task is None:
-        current_live = False
-        current_reason = "the task row disappeared after it was claimed"
-    else:
-        current_live, current_reason = task_is_live_for_session(
-            current_task, current_session,
-        )
-    park_holds_task = False
-    if current_session is not None:
-        park_holds_task = any(
-            claimed_row.id in (*ref.outstanding_ids, *ref.notifying_ids)
-            for ref in batches_referenced_by_park(
-                current_session.parked_state,
-            ).values()
-        )
-    if (
-        current_task is None
-        or current_task.state is not ToolCallTaskState.RUNNING
-        or current_task.claim_token != token
-        or not current_live
-        or not park_holds_task
-        or current_session is None
-        or gate.binding_epoch != current_session.binding_epoch
-    ):
-        return None, current_reason or (
-            "the resolved task gate no longer matches the live session binding"
-        ), False
-    try:
-        current_gate = decode_task_gate_state(
-            current_task.gate_state, task=current_task,
-        )
-    except TaskGateStateError as exc:
-        return None, (
-            f"resolved task gate changed after claim: {_short_error(exc)}"
-        ), False
-    if (
-        not isinstance(current_gate, TaskGateState)
-        or not json_equal(current_gate.to_jsonable(), gate.to_jsonable())
-    ):
-        return None, "resolved task gate changed after claim", False
-    try:
-        _validate_resolved_task_ask_authority(
-            current_task, current_session, current_gate,
-        )
-    except (TaskGateStateError, ValueError) as exc:
-        return None, (
-            f"resolved task ask_user authority is stale: {_short_error(exc)}"
-        ), False
-    status = getattr(current_session.status, "value", current_session.status)
-    if _is_resolved_task_ask(current_gate) and (
-        status == SessionStatus.PAUSED.value
-        or current_session.pause_requested
-        or current_session.interrupt_requested
-    ):
-        return (
-            (current_task, current_session, current_gate),
-            "the resolved task ask_user session is paused or interrupted",
-            True,
-        )
-    return (current_task, current_session, current_gate), "", False
-
-
-async def _hold_claimed_resolved_task_ask(
-    pool, engine_lease, *, task_storage, task, token: str,
-) -> None:
-    """Put an owned transient v2 ask back behind the repair boundary."""
-    from primer.int.claim import ReleaseOutcome
-    from primer.model.tool_call_task import TaskGateRepairStage, ToolCallTaskState
-    from primer.storage import raw_generation
-
-    fields = (
-        "state",
-        "session_id",
-        "turn_no",
-        "gate_occurrence_token",
-        "gate_seq",
-        "gate_event_key",
-        "gate_until",
-        "claim_token",
-        "gate_state_sha256",
-        "repair_stage",
-        "attempts",
-        "started_at",
-        "finished_at",
-    )
-    if (
-        task.state is not ToolCallTaskState.RUNNING
-        or task.repair_stage is not TaskGateRepairStage.PROMOTED
-        or task.claim_token != token
-    ):
-        return
-    held = await task_storage.patch_if(
-        task.id,
-        {
-            "state": ToolCallTaskState.GATED.value,
-            "repair_stage": TaskGateRepairStage.PROJECTED.value,
-            "claim_token": None,
-        },
-        where={field: [raw_generation(task, field)] for field in fields},
-    )
-    if held is None:
-        return
-    await pool._release_lease(
-        engine_lease,
-        ReleaseOutcome(success=True, drop_lease=True, entity_noop=True),
-    )
-
-
-def _is_resolved_task_ask(gate) -> bool:
-    receipt = gate.resolution
-    return (
-        gate.yielded.tool_name == "ask_user"
-        and receipt is not None
-        and receipt.schema_version == 2
-    )
-
-
-def _task_ask_projection_identity(session):
-    """The exact durable authority one dynamic access check authorized."""
-    return (
-        session.responder_epoch,
-        session.turn_person_seq,
-        session.turn_person_source_key,
-        session.turn_person,
-        session.turn_person_at,
-    )
-
-
-def _validate_resolved_task_ask_authority(task, session, gate) -> None:
-    """Fail closed unless a v2 ask receipt has durable current authority."""
-    if not _is_resolved_task_ask(gate):
-        return
-
-    from primer.model.tool_call_task import (
-        MalformedScopedIdError,
-        TaskGateRepairStage,
-        parse_scoped_task_id,
-    )
-    from primer.storage._patch import json_equal
-    from primer.worker.task_gate_runtime import TaskGateStateError
-
-    if task.repair_stage is not TaskGateRepairStage.PROMOTED:
-        raise TaskGateStateError("task ask_user receipt is not promoted")
-    try:
-        scoped = parse_scoped_task_id(task.id, task.session_id)
-    except MalformedScopedIdError as exc:
-        raise TaskGateStateError(str(exc)) from exc
-    if scoped.node != "x":
-        raise TaskGateStateError("graph-bound task ask_user is unsupported")
-    if task.turn_no != session.turn_no or scoped.turn_no != task.turn_no:
-        raise TaskGateStateError("task ask_user turn no longer matches the session")
-
-    receipt = gate.resolution
-    responder = receipt.responder
-    if responder is None:
-        raise TaskGateStateError("task ask_user receipt has no responder")
-    if responder.responder_epoch != session.responder_epoch:
-        raise TaskGateStateError("task ask_user responder epoch is stale")
-    reservations = session.responder_reservations or {}
-    reserved = reservations.get(responder.source_key)
-    if reserved is None:
-        raise TaskGateStateError("task ask_user responder reservation is missing")
-    if (
-        reserved.domain != responder.domain
-        or not json_equal(reserved.source_identity, responder.source_identity)
-        or reserved.person != responder.person
-        or reserved.accepted_at != responder.accepted_at
-    ):
-        raise TaskGateStateError("task ask_user responder reservation mismatches")
-
-    projected_fields = (
-        session.turn_person_seq,
-        session.turn_person_at,
-        session.turn_person_epoch,
-        session.turn_person_source_key,
-    )
-    if any(value is None for value in projected_fields):
-        raise TaskGateStateError("task ask_user responder is not projected")
-    if session.turn_person_epoch != session.responder_epoch:
-        raise TaskGateStateError("task ask_user projection epoch is stale")
-    projected = reservations.get(session.turn_person_source_key)
-    if projected is None or (
-        projected.seq != session.turn_person_seq
-        or projected.person != session.turn_person
-        or projected.accepted_at != session.turn_person_at
-    ):
-        raise TaskGateStateError("current responder projection is inconsistent")
-    if session.turn_person_seq < reserved.seq:
-        raise TaskGateStateError("task ask_user responder projection regressed")
-    if session.turn_person_seq == reserved.seq and (
-        session.turn_person_source_key != responder.source_key
-        or session.turn_person != responder.person
-        or session.turn_person_at != responder.accepted_at
-    ):
-        raise TaskGateStateError("same-sequence responder projection mismatches")
-
-
-def _resolved_gate_needs_tool_manager(gate) -> bool:
-    """Whether consuming ``gate`` can dispatch its approved original call."""
-    if gate.yielded.tool_name != "_approval":
-        return False
-    from primer.worker.yield_runtime import (
-        classify_approval_payload,
-        classify_marker_payload,
-    )
-
-    resume = classify_marker_payload(
-        gate.resolution.payload, parked_at=gate.parked_at,
-    )
-    decision, _reason, _kind = classify_approval_payload(resume.payload)
-    return decision == "approved"
-
-
-async def _consume_resolved_task_gate(pool, gate, session, tool_manager):
-    """Consume one already-validated v1 receipt through shared resume semantics."""
-    from primer.model.chat import ToolResultPart
-    from primer.worker.yield_resume_registry import ResumeContext, get_resume_hook
-    from primer.worker.yield_runtime import (
-        _resume_tool_approval,
-        classify_approval_payload,
-        classify_marker_payload,
-        stamp_parked_at,
-    )
-
-    receipt = gate.resolution
-    if receipt is None:  # defensive; the caller validated this already
-        raise ValueError("resolved task gate has no resolution receipt")
-    resume = classify_marker_payload(
-        receipt.payload, parked_at=gate.parked_at,
-    )
-    if gate.yielded.tool_name == "_approval":
-        from primer.agent.approval_record import (
-            gate_record_key,
-            record_from_parked_blob,
-            write_approval_record,
-        )
-        from primer.model.tool_approval import ToolApprovalRecord
-
-        decision, reason, _kind = classify_approval_payload(resume.payload)
-        record = record_from_parked_blob(
-            blob=gate.to_jsonable(),
-            decision=decision,
-            reason=reason,
-            agent_id=getattr(session.binding, "agent_id", None),
-            session_id=session.id,
-            workspace_id=session.workspace_id,
-            requested_at=gate.parked_at,
-            decided_by=(
-                resume.payload.get("decided_by")
-                if isinstance(resume.payload, dict) else None
-            ),
-            gate_event_key=gate.event_key,
-        ).model_copy(update={
-            "gate_event_key": gate_record_key(
-                gate.event_key, gate.occurrence_token,
-            ),
-        })
-        await write_approval_record(
-            pool._storage.get_storage(ToolApprovalRecord),
-            record,
-            warn_on_decision_mismatch=True,
-        )
-        return await _resume_tool_approval(
-            blob=gate.to_jsonable(),
-            payload=resume.payload,
-            tool_manager=tool_manager,
-        )
-
-    hook = get_resume_hook(gate.yielded.tool_name)
-    resume_metadata = stamp_parked_at(
-        gate.yielded, gate.parked_at,
-    ).resume_metadata
-    registry = getattr(pool, "_provider_registry", None)
-    hook_result = hook(
-        resume_metadata,
-        resume.payload,
-        ResumeContext(
-            tool_name=gate.yielded.tool_name,
-            tool_call_id=gate.tool_call_id,
-            session_id=session.id,
-            resolve_provider=(
-                registry.get_toolset if registry is not None else None
-            ),
-        ),
-    )
-    if asyncio.iscoroutine(hook_result):
-        hook_result = await hook_result
-    return ToolResultPart(
-        id=gate.tool_call_id,
-        output=hook_result.output,
-        error=hook_result.is_error,
-    )
-
-
 async def _fail_claimed_tool_call_task(
     pool, engine_lease, token: str, row, reason: str,
 ) -> None:
-    """Fail one claimed task terminally without clearing its gate early."""
+    """Fail one claimed task terminally, answering it with ``reason``."""
     from primer.int.claim import ReleaseOutcome
 
     reason = reason[:300]

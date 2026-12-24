@@ -17,7 +17,7 @@ import pytest
 from primer.claim.adapters.tool_calls import ToolCallClaimAdapter
 from primer.int.claim import ClaimKind, ParkRequest, PostReleaseWake, ReleaseOutcome
 from primer.model.chat import ToolResultPart
-from primer.model.tool_call_task import TaskGateRepairStage, ToolCallTask, ToolCallTaskState
+from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
 from primer.model.yield_ import Yielded
 from primer.session.task_gates import job_gate_blob
 from primer.session.yields import leaf_key_for
@@ -37,7 +37,6 @@ def _make_task(
     task_id: str,
     *,
     state: ToolCallTaskState = ToolCallTaskState.RUNNING,
-    gate_state: dict | None = None,
     batch_task_ids: list[str] | None = None,
     claim_token: str | None = "",
     **extra,
@@ -50,7 +49,6 @@ def _make_task(
         tool_name="workspace__write",
         state=state,
         record_seq=1,
-        gate_state=gate_state,
         batch_task_ids=batch_task_ids or [],
         claim_token=_token(task_id) if claim_token == "" else claim_token,
         created_at=_now(),
@@ -192,20 +190,13 @@ async def test_a_job_that_waits_on_a_key_already_answered_is_queued_at_once() ->
 
 @pytest.mark.asyncio
 async def test_on_release_terminal_success_sets_done() -> None:
-    # gate_state seeded non-None: a call that was gated earlier in its
-    # life, then resumed and ran to completion, must not leave a stale
-    # gate payload behind on the terminal row.
+    # gate seeded non-None: a call that was gated earlier in its life, then
+    # resumed and ran to completion, must not leave a stale gate payload
+    # behind on the terminal row.
     # batch_task_ids empty (not part of a tool_wait batch): no sibling
     # check, on_release returns None - a lone claimed call outside the
     # claim-based dispatch seam.
-    task = _make_task(
-        "t2",
-        gate_event_key="old-key",
-        gate_until=_now(),
-        gate_state={"resume_event_payload": {"decision": "approved"}},
-        gate_occurrence_token="a" * 32,
-        gate_resolution={"schema_version": 1},
-    )
+    task = _make_task("t2", gate={"yielded": {"event_key": "old-key"}})
     storage = FakeStorage(task)
     adapter = ToolCallClaimAdapter(task_storage=storage)
 
@@ -215,18 +206,9 @@ async def test_on_release_terminal_success_sets_done() -> None:
     assert result is None
     updated = await storage.get("t2")
     assert updated.state == ToolCallTaskState.DONE
-    assert (
-        updated.gate_event_key,
-        updated.gate_until,
-        updated.gate_state,
-        updated.gate_occurrence_token,
-        updated.gate_resolution,
-    ) == (None, None, None, None, None)
+    assert updated.gate is None
     assert updated.finished_at is not None
     assert updated.last_error is None
-    assert updated.gate_state is None
-    assert updated.gate_state_sha256 is None
-    assert updated.repair_stage is TaskGateRepairStage.NONE
 
 
 @pytest.mark.asyncio
@@ -298,10 +280,7 @@ async def test_on_release_retryable_failure_resets_to_queued() -> None:
     authoritative retry counter for the lease; this row just stops
     reading RUNNING once nobody is actually running it."""
     task = _make_task(
-        "t4", gate_event_key="old-key", gate_until=_now(),
-        gate_state={"resume_event_payload": {"decision": "approved"}},
-        gate_occurrence_token="a" * 32,
-        gate_resolution={"schema_version": 1},
+        "t4", gate={"yielded": {"event_key": "old-key"}},
         result_state={"id": "t4", "output": "from a run that never released cleanly"},
         attempts=1,
     )
@@ -314,11 +293,7 @@ async def test_on_release_retryable_failure_resets_to_queued() -> None:
     updated = await storage.get("t4")
     assert updated.state == ToolCallTaskState.QUEUED
     assert updated.started_at is None
-    assert updated.gate_state is None
-    assert updated.gate_event_key is None and updated.gate_until is None
-    assert updated.gate_occurrence_token is None and updated.gate_resolution is None
-    assert updated.gate_state_sha256 is None
-    assert updated.repair_stage is TaskGateRepairStage.NONE
+    assert updated.gate is not None, "a job that waited keeps its gate for the next claim"
     assert updated.result_state is None
     assert updated.claim_token is None, "a requeued row has no owner"
     assert updated.attempts == 1, "a bare requeue (drain, reclaim) does not count as an unclean attempt"
@@ -477,7 +452,7 @@ async def test_an_unknown_entity_update_key_fails_the_task_terminally_instead_of
     the release back and leave the lease claimed until it expires, for the same buggy handler to repeat for ever, so the
     task is failed TERMINALLY with the reason as its ``last_error``, the offending value is never written, and a
     sibling's last-sibling wake still fires. Two tasks of one batch: the second is untouched by the first's rejection."""
-    for key in ("state", "claim_token", "gate_seq", "id", "finished_at", "materialized_at"):
+    for key in ("state", "claim_token", "gate", "id", "finished_at", "materialized_at"):
         batch = ["b:tool:0:1", "b:tool:0:2"]
         first = _make_task("b:tool:0:1", batch_task_ids=batch)
         sibling = _make_task("b:tool:0:2", state=ToolCallTaskState.DONE, batch_task_ids=batch)
@@ -516,7 +491,7 @@ async def test_the_entity_update_allow_list_is_per_branch_and_a_violation_fails_
         assert failed.state == ToolCallTaskState.FAILED, branch
         assert f"on a {branch} release, which takes only" in failed.last_error
         assert f"it set ['{key}']" in failed.last_error
-        assert failed.attempts == 0 and failed.gate_event_key is None, "the rejected update or gate was applied"
+        assert failed.attempts == 0 and failed.gate is None, "the rejected update or gate was applied"
     # the terminal branch takes all three
     storage = FakeStorage(_make_task("t1"))
     adapter = ToolCallClaimAdapter(task_storage=storage)

@@ -273,19 +273,10 @@ def test_artifactlocation_index_covers_provider_id_counts():
 
 
 def test_tool_call_task_gate_route_index_matches_on_both_backends():
-    assert _HOT_FIELD_INDEXES["toolcalltask"] == [(
-        "gate_route",
-        False,
-        "((data->>'state'), (data->>'session_id'), "
-        "(data->>'gate_occurrence_token'))",
-    )]
-    assert _SQLITE_HOT_FIELD_INDEXES["toolcalltask"] == [(
-        "gate_route",
-        False,
-        "(json_extract(data,'$.state'), "
-        "json_extract(data,'$.session_id'), "
-        "json_extract(data,'$.gate_occurrence_token'))",
-    )]
+    assert _HOT_FIELD_INDEXES["toolcalltask"] == [("gate_route", False, "((data->>'state'), (data->>'session_id'))")]
+    assert _SQLITE_HOT_FIELD_INDEXES["toolcalltask"] == [
+        ("gate_route", False, "(json_extract(data,'$.state'), json_extract(data,'$.session_id'))"),
+    ]
 
 
 async def test_sqlite_creates_the_tool_call_task_gate_route_index(tmp_path):
@@ -310,7 +301,6 @@ async def test_sqlite_creates_the_tool_call_task_gate_route_index(tmp_path):
     assert row is not None
     assert "json_extract(data,'$.state')" in row[0]
     assert "json_extract(data,'$.session_id')" in row[0]
-    assert "json_extract(data,'$.gate_occurrence_token')" in row[0]
 
 
 def test_session_model_maps_to_the_sessions_table():

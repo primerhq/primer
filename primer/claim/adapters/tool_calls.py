@@ -15,9 +15,10 @@ and a release with no token never matches.
 
 BUILT: ``run_engine_tool_call`` (``primer/worker/engine_handlers.py``,
 registered unconditionally as ``WorkerPool._run_engine_tool_call``) claims
-and runs standalone non-gated agent batches. The transitions below are
-what its releases drive. The decisions side does not yet call the
-``gated -> queued`` helper, and graph-bound execution is unsupported.
+and runs the jobs of an agent session's round. The transitions below are
+what its releases drive; a gated job is queued again by the hand-over of its
+reply (``primer.session.task_gates.forward_task_wakes``). Graph-bound
+execution is unsupported.
 See "Tool-call claims" in docs/dev/architecture/claim-machine.md.
 """
 
@@ -237,11 +238,9 @@ class ToolCallClaimAdapter(ClaimAdapter):
 
         # Gate branch: the tool call hit an approval/yield gate mid-
         # execution (a yielding tool, or an approval-required call) -
-        # mirrors the session adapter's own park branch. The engine drops
-        # the lease (drop_lease=True on this outcome). The intended decision
-        # path would re-arm it later via engine.mark_resumable on THIS task's
-        # own entity_id, not the session's. That production decision wiring
-        # is not built yet.
+        # mirrors the session adapter's own park branch. The session's
+        # resume hands the reply to this job and re-arms its lease
+        # (engine.mark_resumable on THIS task's own entity_id).
         if outcome.park is not None:
             # Lazy imports keep the claim adapter importable without pulling
             # worker execution modules into every claim-engine process.
@@ -292,13 +291,6 @@ class ToolCallClaimAdapter(ClaimAdapter):
                 "finished_at": now,
                 "last_error": None if outcome.success else outcome.last_error,
                 "gate": None,
-                "gate_event_key": None,
-                "gate_until": None,
-                "gate_state": None,
-                "gate_state_sha256": None,
-                "repair_stage": "none",
-                "gate_occurrence_token": None,
-                "gate_resolution": None,
                 **update,
             }
             updated = await self._patch(entity_id, patch, fence, conn, handler_values=update)
@@ -321,13 +313,6 @@ class ToolCallClaimAdapter(ClaimAdapter):
         patch = {
             "state": ToolCallTaskState.QUEUED.value,
             "started_at": None,
-            "gate_event_key": None,
-            "gate_until": None,
-            "gate_state": None,
-            "gate_state_sha256": None,
-            "repair_stage": "none",
-            "gate_occurrence_token": None,
-            "gate_resolution": None,
             "result_state": None,
             "claim_token": None,
             **update,
@@ -384,13 +369,6 @@ class ToolCallClaimAdapter(ClaimAdapter):
                 "finished_at": datetime.now(timezone.utc),
                 "last_error": f"the worker's release was invalid: {exc.reason}",
                 "gate": None,
-                "gate_event_key": None,
-                "gate_until": None,
-                "gate_state": None,
-                "gate_state_sha256": None,
-                "repair_stage": "none",
-                "gate_occurrence_token": None,
-                "gate_resolution": None,
             },
             {"state": list(_LIVE_STATES), "claim_token": [token]},
             conn,
