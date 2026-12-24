@@ -165,11 +165,21 @@ const MESSAGES = {
   total: 5 + FILLER_ROWS,
 };
 
-const APPROVAL_PENDING = {
-  tool_call_id: "tc-2",
-  tool_name: "run_shell",
-  arguments: { command: "kubectl rollout restart deploy/api" },
-  gate_id: "gate-1",
+const SESSION_OPEN_REQUESTS = {
+  items: [
+    {
+      session_id: "sess-1",
+      kind: "approval",
+      tool_call_id: "tc-2",
+      gate_id: "gate-1",
+      event_key: "tool_approval:sess-1:tc-2",
+      parked_at: ISO,
+      approvers: null,
+      resume_metadata: {
+        original_call: { id: "tc-2", name: "run_shell", arguments: { command: "kubectl rollout restart deploy/api" } },
+      },
+    },
+  ],
 };
 
 // The turn summaries the trace drawer's turn navigator reads, and the tree
@@ -271,8 +281,7 @@ const API_ROUTES = {
   "GET /v1/workspace_providers/_choices": { items: [{ id: "p1", kind: "local", label: "Local" }] },
   "GET /v1/sessions/sess-1": SESSION_ROW,
   "GET /v1/sessions/sess-1/messages": MESSAGES,
-  "GET /v1/sessions/sess-1/tool_approval/pending": APPROVAL_PENDING,
-  "GET /v1/sessions/sess-1/ask_user/pending": null,
+  "GET /v1/workspaces/ws-1/sessions/sess-1/yields/pending": SESSION_OPEN_REQUESTS,
   "GET /v1/sessions/sess-1/waits": { items: [], total: 0 },
   "GET /v1/sessions/sess-1/turns": TURN_SUMMARIES,
   "GET /v1/sessions/sess-1/turns/1/timeline": TIMELINE_MOCK,
