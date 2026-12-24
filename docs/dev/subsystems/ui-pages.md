@@ -51,6 +51,10 @@ navigation, sessions, theme and the global actions.
   hook, the delete and bulk-delete hooks, the confirm dialog, the key-value
   editor and the capability banner. A new entity kind adds a page over the
   kit, not a new list implementation.
+- **An edit sends the whole row.** The CRUD `PUT` replaces the row, so an
+  edit form saves through `useEditRow`: the body is the stored row with only
+  what the person changed laid over it. The row is read again at save time; if
+  it is gone or changed, nothing is written and the form keeps what was typed.
 - **Lazy by area.** The heavy viewers (terminal, graph editor, code editors,
   canvas) and the dialogs are lazy chunks; the first paint carries the shell.
 - **Mobile is one bundle.** Below the `md` band the desktop rail yields to a

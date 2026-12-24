@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useLocation } from "react-router-dom";
-import { apiDelete, apiGet, apiPost, apiPut, readRefusal } from "@/api/client";
+import { apiDelete, apiGet, apiPost, readRefusal } from "@/api/client";
 import {
   Badge,
   Button,
@@ -20,7 +20,12 @@ import {
 } from "@/components/ui";
 import { ArrowLeft, Check } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { EntityListPage, useBulkDelete, useEntityPage } from "../shared";
+import {
+  EntityListPage,
+  useBulkDelete,
+  useEditRow,
+  useEntityPage,
+} from "../shared";
 
 // The agent create/edit form schema: description and a model profile are
 // required; the rest is optional.
@@ -50,6 +55,29 @@ interface SessionRow {
   workspace_id?: string;
   name?: string | null;
   status?: string;
+}
+
+type AgentForm = AgentFormValues & { tools: string[] };
+
+// What the form shows of a row, and the body it sends for what it shows.
+function toForm(row: Agent): AgentForm {
+  return {
+    description: row.description ?? "",
+    systemPrompt: (row.system_prompt ?? []).join("\n\n"),
+    profileId: row.model?.profile_id ?? "",
+    maxToolTurns: row.max_tool_turns != null ? String(row.max_tool_turns) : "",
+    tools: row.tools ?? [],
+  };
+}
+
+function toBody(form: AgentForm) {
+  return {
+    description: form.description.trim(),
+    model: { profile_id: form.profileId },
+    system_prompt: form.systemPrompt.trim() ? [form.systemPrompt.trim()] : [],
+    tools: form.tools,
+    max_tool_turns: form.maxToolTurns.trim() ? Number(form.maxToolTurns) : null,
+  };
 }
 
 // ---- list -----------------------------------------------------------------
@@ -151,12 +179,9 @@ function AgentDetail({ id }: { id: string }) {
   const [serverError, setServerError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const existing = useQuery({
-    queryKey: ["platform", "/agents", id],
-    queryFn: ({ signal }) =>
-      apiGet<Agent>(`/agents/${encodeURIComponent(id)}`, { signal }),
-    enabled: !isNew,
-  });
+  const existing = useEditRow<Agent>("/agents", isNew ? null : id, (row) =>
+    toBody(toForm(row)),
+  );
 
   // Form state via React Hook Form + Zod; the tools list is a composite
   // widget kept as local state.
@@ -214,20 +239,13 @@ function AgentDetail({ id }: { id: string }) {
     enabled: !isNew,
   });
 
-  // Populate the form once the row (or a new blank) is known.
+  // Populate the form once the row is known (a new one starts blank).
   useEffect(() => {
-    if (isNew) return;
-    const row = existing.data;
-    if (!row) return;
-    form.reset({
-      description: row.description ?? "",
-      systemPrompt: (row.system_prompt ?? []).join("\n\n"),
-      profileId: row.model?.profile_id ?? "",
-      maxToolTurns:
-        row.max_tool_turns != null ? String(row.max_tool_turns) : "",
-    });
-    setTools(row.tools ?? []);
-  }, [isNew, existing.data, form]);
+    if (!existing.row) return;
+    const { tools: rowTools, ...values } = toForm(existing.row);
+    form.reset(values);
+    setTools(rowTools);
+  }, [existing.row, form]);
 
   const allTools = useMemo(() => {
     const out: Array<{
@@ -257,17 +275,7 @@ function AgentDetail({ id }: { id: string }) {
     setServerError(null);
     setBusy(true);
     try {
-      const body: Record<string, unknown> = {
-        description: values.description.trim(),
-        model: { profile_id: values.profileId },
-        system_prompt: values.systemPrompt.trim()
-          ? [values.systemPrompt.trim()]
-          : [],
-        tools,
-      };
-      if (values.maxToolTurns.trim()) {
-        body.max_tool_turns = Number(values.maxToolTurns);
-      }
+      const body = toBody({ ...values, tools });
       if (isNew) {
         const created = await apiPost<Agent>("/agents", body);
         queryClient.invalidateQueries({ queryKey: ["platform", "/agents"] });
@@ -276,11 +284,7 @@ function AgentDetail({ id }: { id: string }) {
           { replace: true },
         );
       } else {
-        await apiPut(`/agents/${encodeURIComponent(id)}`, body);
-        queryClient.invalidateQueries({ queryKey: ["platform", "/agents"] });
-        queryClient.invalidateQueries({
-          queryKey: ["platform", "/agents", id],
-        });
+        await existing.save(body);
       }
     } catch (err) {
       setServerError(readRefusal(err).message);
@@ -326,9 +330,9 @@ function AgentDetail({ id }: { id: string }) {
           <h1 className="text-[18px] font-semibold text-text">
             {isNew ? "New agent" : id}
           </h1>
-          {!isNew && existing.data?.description ? (
+          {!isNew && existing.row?.description ? (
             <span className="line-clamp-1 text-[13px] text-text-secondary">
-              {existing.data.description}
+              {existing.row.description}
             </span>
           ) : null}
         </div>

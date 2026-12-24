@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router-dom";
-import { apiDelete, apiGet, apiPost, apiPut, readRefusal } from "@/api/client";
+import { apiDelete, apiPost, readRefusal } from "@/api/client";
 import {
   Button,
   FormField,
@@ -11,7 +11,12 @@ import {
   Textarea,
 } from "@/components/ui";
 import { ArrowLeft, Plus, Trash2 } from "lucide-react";
-import { EntityListPage, useBulkDelete, useEntityPage } from "../shared";
+import {
+  EntityListPage,
+  useBulkDelete,
+  useEditRow,
+  useEntityPage,
+} from "../shared";
 
 interface GraphNode {
   kind: string;
@@ -43,6 +48,11 @@ const NODE_KINDS = [
   "fan_out",
   "fan_in",
 ] as const;
+
+// The body the form sends for what it shows.
+function toBody(description: string, nodes: GraphNode[], edges: GraphEdge[]) {
+  return { description: description.trim(), nodes, edges };
+}
 
 // ---- list -----------------------------------------------------------------
 
@@ -307,21 +317,17 @@ function GraphDetail({ id }: { id: string }) {
   const [nodes, setNodes] = useState<GraphNode[]>([]);
   const [edges, setEdges] = useState<GraphEdge[]>([]);
 
-  const existing = useQuery({
-    queryKey: ["platform", "/graphs", id],
-    queryFn: ({ signal }) =>
-      apiGet<Graph>(`/graphs/${encodeURIComponent(id)}`, { signal }),
-    enabled: !isNew,
-  });
+  const existing = useEditRow<Graph>("/graphs", isNew ? null : id, (row) =>
+    toBody(row.description ?? "", row.nodes ?? [], row.edges ?? []),
+  );
 
   useEffect(() => {
-    if (isNew) return;
-    const row = existing.data;
+    const row = existing.row;
     if (!row) return;
     setDescription(row.description ?? "");
-    setNodes((row.nodes ?? []) as GraphNode[]);
-    setEdges((row.edges ?? []) as GraphEdge[]);
-  }, [isNew, existing.data]);
+    setNodes(row.nodes ?? []);
+    setEdges(row.edges ?? []);
+  }, [existing.row]);
 
   const selectedNode = nodes.find((n) => n.id === selectedNodeId) ?? null;
 
@@ -374,11 +380,7 @@ function GraphDetail({ id }: { id: string }) {
         finalNodes = parsed.nodes ?? nodes;
         finalEdges = parsed.edges ?? edges;
       }
-      const body: Record<string, unknown> = {
-        description: description.trim(),
-        nodes: finalNodes,
-        edges: finalEdges,
-      };
+      const body = toBody(description, finalNodes, finalEdges);
       if (isNew) {
         const created = await apiPost<Graph>("/graphs", body);
         queryClient.invalidateQueries({ queryKey: ["platform", "/graphs"] });
@@ -387,11 +389,7 @@ function GraphDetail({ id }: { id: string }) {
           { replace: true },
         );
       } else {
-        await apiPut(`/graphs/${encodeURIComponent(id)}`, body);
-        queryClient.invalidateQueries({ queryKey: ["platform", "/graphs"] });
-        queryClient.invalidateQueries({
-          queryKey: ["platform", "/graphs", id],
-        });
+        await existing.save(body);
       }
     } catch (err) {
       setServerError(readRefusal(err).message);
@@ -444,9 +442,9 @@ function GraphDetail({ id }: { id: string }) {
           <h1 className="text-[18px] font-semibold text-text">
             {isNew ? "New graph" : id}
           </h1>
-          {!isNew && existing.data?.description ? (
+          {!isNew && existing.row?.description ? (
             <span className="line-clamp-1 text-[13px] text-text-secondary">
-              {existing.data.description}
+              {existing.row.description}
             </span>
           ) : null}
         </div>

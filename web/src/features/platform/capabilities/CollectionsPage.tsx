@@ -35,7 +35,12 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { EntityListPage, useBulkDelete, useEntityPage } from "../shared";
+import {
+  EntityListPage,
+  useBulkDelete,
+  useEditRow,
+  useEntityPage,
+} from "../shared";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { MarkdownRenderer } from "@/features/studio/session/MarkdownRenderer";
 
@@ -176,6 +181,20 @@ function CollectionList() {
 
 // ---- detail -------------------------------------------------------------
 
+// The body the settings form sends for what it shows.
+function toBody(description: string) {
+  return { description: description.trim() };
+}
+
+// Written by the platform while a form is open (a sync, the indexer), not by a
+// person, so a change in one of these is no reason to refuse a save.
+const PLATFORM_WRITTEN = [
+  "next_fire_at",
+  "source.state",
+  "search.state",
+  "search.error",
+];
+
 function CollectionDetail({ id }: { id: string }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -185,30 +204,29 @@ function CollectionDetail({ id }: { id: string }) {
   const [busy, setBusy] = useState(false);
   const [description, setDescription] = useState("");
 
-  const existing = useQuery({
-    queryKey: ["platform", "/collections", id],
-    queryFn: ({ signal }) =>
-      apiGet<Collection>(`/collections/${encodeURIComponent(id)}`, { signal }),
-    enabled: !isNew,
-  });
+  const existing = useEditRow<Collection>(
+    "/collections",
+    isNew ? null : id,
+    (row) => toBody(row.description ?? ""),
+    PLATFORM_WRITTEN,
+  );
 
   // Keep the settings description in sync with the loaded row.
   useEffect(() => {
-    if (existing.data?.description != null) {
-      setDescription(existing.data.description);
-    }
-  }, [existing.data]);
+    if (existing.row) setDescription(existing.row.description ?? "");
+  }, [existing.row]);
 
-  const isSystem = Boolean(existing.data?.system);
+  const isSystem = Boolean(existing.row?.system);
 
   const saveSettings = async () => {
     setServerError(null);
     setBusy(true);
     try {
       if (isNew) {
-        const created = await apiPost<Collection>("/collections", {
-          description: description.trim(),
-        });
+        const created = await apiPost<Collection>(
+          "/collections",
+          toBody(description),
+        );
         queryClient.invalidateQueries({
           queryKey: ["platform", "/collections"],
         });
@@ -217,15 +235,7 @@ function CollectionDetail({ id }: { id: string }) {
           { replace: true },
         );
       } else {
-        await apiPut(`/collections/${encodeURIComponent(id)}`, {
-          description: description.trim(),
-        });
-        queryClient.invalidateQueries({
-          queryKey: ["platform", "/collections"],
-        });
-        queryClient.invalidateQueries({
-          queryKey: ["platform", "/collections", id],
-        });
+        await existing.save(toBody(description));
       }
     } catch (err) {
       setServerError(readRefusal(err).message);
@@ -271,9 +281,9 @@ function CollectionDetail({ id }: { id: string }) {
           <h1 className="text-[18px] font-semibold text-text">
             {isNew ? "New collection" : id}
           </h1>
-          {!isNew && existing.data?.description ? (
+          {!isNew && existing.row?.description ? (
             <span className="line-clamp-1 text-[13px] text-text-secondary">
-              {existing.data.description}
+              {existing.row.description}
             </span>
           ) : null}
         </div>

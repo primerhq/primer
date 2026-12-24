@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiGet, apiPost, apiPut, readRefusal } from "@/api/client";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { apiGet, apiPost, readRefusal } from "@/api/client";
 import {
   Button,
   DropdownMenu,
@@ -18,6 +18,7 @@ import {
   EntityListPage,
   FormSection,
   useBulkDelete,
+  useEditRow,
   useEntityDelete,
   useEntityPage,
 } from "../shared";
@@ -31,7 +32,12 @@ interface Profile {
   model_name?: string | null;
   context_length?: number | null;
   kind?: string;
-  config?: { reasoning?: string | null } | null;
+  // Named by a combined ("aggregated") profile only.
+  members?: string[] | null;
+  strategy?: string;
+  failover_point?: string;
+  failover_on?: string;
+  config?: { reasoning?: string | { custom: string } | null } | null;
 }
 
 const REASONING_LEVELS = [
@@ -53,22 +59,86 @@ const schema = z.object({
   reasoning: z.string(),
 });
 
+// A combined profile names members, not a provider and a model.
+const combinedSchema = schema.extend({
+  provider_id: z.string(),
+  model_name: z.string(),
+  context_length: z.string(),
+});
+
 type FormValues = z.infer<typeof schema>;
+
+const BLANK: FormValues = {
+  id: "",
+  description: "",
+  provider_id: "",
+  model_name: "",
+  context_length: "",
+  reasoning: "off",
+};
+
+// A hand-written reasoning value has no level to pick: the form names it and
+// leaves it as stored.
+const CUSTOM = "custom";
+
+function toForm(row: Profile): FormValues {
+  const reasoning = row.config?.reasoning;
+  return {
+    id: row.id ?? "",
+    description: row.description ?? "",
+    provider_id: row.provider_id ?? "",
+    model_name: row.model_name ?? "",
+    context_length:
+      row.context_length != null ? String(row.context_length) : "",
+    reasoning:
+      typeof reasoning === "object" && reasoning
+        ? CUSTOM
+        : (reasoning ?? "off"),
+  };
+}
+
+function toBody(form: FormValues, combined: boolean) {
+  const description = form.description.trim();
+  if (combined) return { description, kind: "aggregated" };
+  return {
+    description,
+    provider_id: form.provider_id,
+    model_name: form.model_name.trim(),
+    context_length: Number(form.context_length),
+    kind: "single",
+    config:
+      form.reasoning === CUSTOM
+        ? {}
+        : { reasoning: form.reasoning === "off" ? null : form.reasoning },
+  };
+}
+
+function reasoningLabel(row: Profile): string {
+  const reasoning = row.config?.reasoning;
+  return typeof reasoning === "object" && reasoning
+    ? `custom: ${reasoning.custom}`
+    : (reasoning ?? "off");
+}
 
 function ProfileForm({
   open,
   onOpenChange,
   row,
-  onSubmit,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   row: Profile | null;
-  onSubmit: (body: Record<string, unknown>) => Promise<void>;
 }) {
+  const queryClient = useQueryClient();
+  const combined = row?.kind === "aggregated";
+  const existing = useEditRow<Profile>(
+    "/model_profiles",
+    open && row?.id ? row.id : null,
+    (stored) => toBody(toForm(stored), stored.kind === "aggregated"),
+  );
   const form = useForm<FormValues>({
-    resolver: zodResolver(schema),
-    defaultValues: {},
+    resolver: zodResolver(combined ? combinedSchema : schema),
+    defaultValues: BLANK,
   });
   const [serverError, setServerError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -103,43 +173,24 @@ function ProfileForm({
   useEffect(() => {
     if (!open) return;
     setServerError(null);
-    if (row) {
-      form.reset({
-        id: row.id ?? "",
-        description: row.description ?? "",
-        provider_id: row.provider_id ?? "",
-        model_name: row.model_name ?? "",
-        context_length:
-          row.context_length != null ? String(row.context_length) : "",
-        reasoning: row.config?.reasoning ?? "off",
-      });
-    } else {
-      form.reset({
-        description: "",
-        provider_id: "",
-        model_name: "",
-        context_length: "",
-        reasoning: "off",
-      });
-    }
-  }, [open, row, form]);
+    // Blank while the stored row loads, never the last one's values.
+    form.reset(row && existing.row ? toForm(existing.row) : BLANK);
+  }, [open, row, existing.row, form]);
 
   const submit = form.handleSubmit(async (values) => {
     setServerError(null);
     setBusy(true);
     try {
-      await onSubmit({
-        ...(values.id?.trim() ? { id: values.id.trim() } : {}),
-        description: values.description.trim(),
-        provider_id: values.provider_id,
-        model_name: values.model_name.trim(),
-        context_length: Number(values.context_length),
-        kind: "single",
-        config:
-          values.reasoning && values.reasoning !== "off"
-            ? { reasoning: values.reasoning }
-            : {},
-      });
+      const body = toBody(values, combined);
+      if (row) {
+        await existing.save(body);
+      } else {
+        const id = values.id?.trim();
+        await apiPost("/model_profiles", id ? { id, ...body } : body);
+        await queryClient.invalidateQueries({
+          queryKey: ["platform", "/model_profiles"],
+        });
+      }
       onOpenChange(false);
     } catch (err) {
       setServerError(readRefusal(err).message);
@@ -147,6 +198,17 @@ function ProfileForm({
       setBusy(false);
     }
   });
+
+  const stored = existing.row?.config?.reasoning;
+  const reasoningOptions = [
+    ...REASONING_LEVELS.map((r) => ({
+      value: r as string,
+      label: r as string,
+    })),
+    ...(typeof stored === "object" && stored
+      ? [{ value: CUSTOM, label: `custom: ${stored.custom}` }]
+      : []),
+  ];
 
   return (
     <Sheet
@@ -184,7 +246,11 @@ function ProfileForm({
             label="ID"
             help="Optional. The server assigns one when left blank."
           >
-            <Input placeholder="auto" {...form.register("id")} />
+            <Input
+              placeholder="auto"
+              readOnly={row !== null}
+              {...form.register("id")}
+            />
           </FormField>
           <FormField
             label="Description"
@@ -194,79 +260,103 @@ function ProfileForm({
             <Input {...form.register("description")} />
           </FormField>
         </FormSection>
-        <FormSection
-          title="Model"
-          description="The provider and model this profile names."
-        >
-          <FormField
-            label="Provider"
-            required
-            error={form.formState.errors.provider_id?.message}
+        {combined ? (
+          <FormSection
+            title="Members"
+            description="This profile fails over across other profiles, in this order."
           >
-            <Select
-              options={(providers.data?.items ?? [])
-                .filter((p) => p.id)
-                .map((p) => ({ value: String(p.id), label: String(p.id) }))}
-              value={selectedProvider}
-              onValueChange={(v) =>
-                form.setValue("provider_id", v, { shouldValidate: true })
-              }
-              placeholder="Select a provider"
-              aria-label="Provider"
-            />
-          </FormField>
-          {discovered.data?.models?.length ? (
-            <div
-              className="flex flex-wrap gap-1"
-              data-testid="discovered-profile-models"
+            <p className="text-[13px] text-text">
+              {existing.row?.members?.join(", ")}
+            </p>
+            <p className="text-[12px] text-text-muted">
+              Strategy {existing.row?.strategy}, failover{" "}
+              {existing.row?.failover_point} on {existing.row?.failover_on}.
+              Change the members and these settings through the API.
+            </p>
+          </FormSection>
+        ) : (
+          <FormSection
+            title="Model"
+            description="The provider and model this profile names."
+          >
+            <FormField
+              label="Provider"
+              required
+              error={form.formState.errors.provider_id?.message}
             >
-              {discovered.data.models.map((m) => {
-                const name = m.name;
-                if (!name) return null;
-                return (
-                  <button
-                    key={name}
-                    type="button"
-                    className="rounded-full border border-border-control bg-bg-2 px-2 py-0.5 text-[12px] text-text-secondary hover:bg-bg-hover"
-                    onClick={() =>
-                      form.setValue("model_name", name, {
-                        shouldValidate: true,
-                      })
-                    }
-                  >
-                    {name}
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
-          <FormField
-            label="Model"
-            required
-            error={form.formState.errors.model_name?.message}
-          >
-            <Input placeholder="gpt-4o-mini" {...form.register("model_name")} />
-          </FormField>
-          <FormField
-            label="Context window"
-            required
-            help="Maximum tokens the model accepts in a request."
-            error={form.formState.errors.context_length?.message}
-          >
-            <Input type="number" {...form.register("context_length")} />
-          </FormField>
-          <FormField
-            label="Reasoning"
-            help="Reasoning effort for this profile."
-          >
-            <Select
-              options={REASONING_LEVELS.map((r) => ({ value: r, label: r }))}
-              value={form.watch("reasoning")}
-              onValueChange={(v) => form.setValue("reasoning", v)}
-              aria-label="Reasoning"
-            />
-          </FormField>
-        </FormSection>
+              <Select
+                options={(providers.data?.items ?? [])
+                  .filter((p) => p.id)
+                  .map((p) => ({ value: String(p.id), label: String(p.id) }))}
+                value={selectedProvider}
+                onValueChange={(v) =>
+                  form.setValue("provider_id", v, { shouldValidate: true })
+                }
+                placeholder="Select a provider"
+                aria-label="Provider"
+              />
+            </FormField>
+            {discovered.data?.models?.length ? (
+              <div
+                className="flex flex-wrap gap-1"
+                data-testid="discovered-profile-models"
+              >
+                {discovered.data.models.map((m) => {
+                  const name = m.name;
+                  if (!name) return null;
+                  return (
+                    <button
+                      key={name}
+                      type="button"
+                      className="rounded-full border border-border-control bg-bg-2 px-2 py-0.5 text-[12px] text-text-secondary hover:bg-bg-hover"
+                      onClick={() =>
+                        form.setValue("model_name", name, {
+                          shouldValidate: true,
+                        })
+                      }
+                    >
+                      {name}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+            <FormField
+              label="Model"
+              required
+              error={form.formState.errors.model_name?.message}
+            >
+              <Input
+                placeholder="gpt-4o-mini"
+                {...form.register("model_name")}
+              />
+            </FormField>
+            <FormField
+              label="Context window"
+              required
+              help="Maximum tokens the model accepts in a request."
+              error={form.formState.errors.context_length?.message}
+            >
+              <Input type="number" {...form.register("context_length")} />
+            </FormField>
+            <FormField
+              label="Reasoning"
+              help="Reasoning effort for this profile."
+            >
+              <Select
+                options={reasoningOptions}
+                value={form.watch("reasoning")}
+                onValueChange={(v) => form.setValue("reasoning", v)}
+                aria-label="Reasoning"
+              />
+            </FormField>
+          </FormSection>
+        )}
+        {existing.error ? (
+          <p role="alert" className="text-[13px] text-danger">
+            {readRefusal(existing.error).message}
+          </p>
+        ) : null}
         {serverError ? (
           <p role="alert" className="text-[13px] text-danger">
             {serverError}
@@ -290,20 +380,6 @@ export function ProfilesPage() {
   });
   const { requestDelete, dialog } = useEntityDelete("/model_profiles");
   const bulkDelete = useBulkDelete("/model_profiles");
-
-  const saveMutation = useMutation({
-    mutationFn: (body: Record<string, unknown>) =>
-      editing
-        ? apiPut(
-            `/model_profiles/${encodeURIComponent(String(editing.id))}`,
-            body,
-          )
-        : apiPost("/model_profiles", body),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: ["platform", "/model_profiles"],
-      }),
-  });
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -371,7 +447,7 @@ export function ProfilesPage() {
             hideOnMobile: true,
             render: (row) => (
               <span className="text-[13px] text-text-muted">
-                {row.config?.reasoning ?? "off"}
+                {reasoningLabel(row)}
               </span>
             ),
           },
@@ -425,14 +501,7 @@ export function ProfilesPage() {
         emptyHeading="No profiles yet"
         emptyGuidance="A profile pairs a provider with a model so agents and sessions can name it."
       />
-      <ProfileForm
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        row={editing}
-        onSubmit={async (body) => {
-          await saveMutation.mutateAsync(body);
-        }}
-      />
+      <ProfileForm open={formOpen} onOpenChange={setFormOpen} row={editing} />
       {dialog}
     </div>
   );
