@@ -370,7 +370,7 @@ jobs:
           version: "latest"
       - name: Install bubblewrap
         # The image restricts user namespaces for programs without an AppArmor
-        # profile, and bubblewrap needs one.
+        # profile. bubblewrap has none, so this step lifts the limit.
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q bubblewrap
@@ -379,6 +379,12 @@ jobs:
         run: uv sync
       - name: Confirm this runner actually has a working bubblewrap
         run: uv run python -c "from primer.workspace.local.confine import _detect_level, ExecIsolation; assert _detect_level() is ExecIsolation.BWRAP, _detect_level()"
+      - name: Give the tests that read the real home something to be denied
+        # Made-up content. Without these files the two tests are skipped.
+        run: |
+          mkdir -p ~/.ssh ~/.primer
+          echo made-up > ~/.ssh/probe
+          echo '{}' > ~/.primer/config.yaml
       - name: Workspace sandbox tests
         shell: bash
         run: |
