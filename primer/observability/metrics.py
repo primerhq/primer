@@ -1,23 +1,6 @@
-"""Prometheus metrics registry for Primer.
+"""Primer's Prometheus metrics, on a dedicated :data:`registry` so /metrics serves only these.
 
-All metrics are declared at module level, bound to a dedicated
-:class:`prometheus_client.CollectorRegistry` instance (``registry``).
-This means GET /metrics returns only Primer-defined metrics, not the
-default process/platform metrics that prometheus_client auto-registers
-on the global registry.
-
-Usage
------
-Import the named metric and call the prometheus_client API directly::
-
-    from primer.observability.metrics import llm_tokens_total
-    llm_tokens_total.labels(provider="anthropic", direction="in").inc(500)
-
-Test isolation
---------------
-Call :func:`reset_for_test` between tests to obtain a clean registry
-with all counters zeroed.  This avoids counter accumulation across the
-test suite.
+Call :func:`reset_for_test` between tests.
 """
 
 from __future__ import annotations
@@ -29,14 +12,10 @@ from prometheus_client import (
     Histogram,
 )
 
-# ---------------------------------------------------------------------------
-# Dedicated registry — isolates Primer metrics from the default process metrics
-# ---------------------------------------------------------------------------
+# Dedicated registry: only Primer's metrics, not the default process ones.
 registry = CollectorRegistry(auto_describe=True)
 
-# ---------------------------------------------------------------------------
 # LLM metrics
-# ---------------------------------------------------------------------------
 
 llm_tokens_total = Counter(
     "llm_tokens_total",
@@ -67,9 +46,7 @@ llm_retry_total = Counter(
     registry=registry,
 )
 
-# ---------------------------------------------------------------------------
 # Tool call metrics
-# ---------------------------------------------------------------------------
 
 tool_calls_total = Counter(
     "tool_calls_total",
@@ -85,9 +62,7 @@ tool_duration_seconds = Histogram(
     registry=registry,
 )
 
-# ---------------------------------------------------------------------------
 # Claim / queue metrics
-# ---------------------------------------------------------------------------
 
 claim_work_priority_total = Counter(
     "claim_work_priority_total",
@@ -125,9 +100,7 @@ claim_eligibility_read_errors_total = Counter(
     registry=registry,
 )
 
-# ---------------------------------------------------------------------------
 # Channel-event metrics
-# ---------------------------------------------------------------------------
 
 channel_events_normalized_total = Counter(
     "channel_events_normalized_total",
@@ -161,9 +134,7 @@ reply_binding_resolutions_total = Counter(
     registry=registry,
 )
 
-# ---------------------------------------------------------------------------
-# Human-gate decision metrics (C-033)
-# ---------------------------------------------------------------------------
+# Human-gate decision metrics
 
 gate_respond_total = Counter(
     "gate_respond_total",
@@ -196,12 +167,7 @@ discord_gate_token_dropped_total = Counter(
 )
 
 
-# ---------------------------------------------------------------------------
-# Worker / turn / session metrics (S7)
-# ---------------------------------------------------------------------------
-#
-# Turns and claim-lane tasks run for minutes, not the seconds the default
-# prometheus buckets cover, so both duration histograms share one explicit
+# Worker / turn / session metrics. Turns and claim-lane tasks run for minutes, so both duration histograms share one
 # bucket set.
 
 _TASK_BUCKETS = (0.5, 1, 2, 5, 10, 30, 60, 120, 300, 600)
@@ -415,9 +381,7 @@ task_ask_repair_outcomes_total = Counter(
 )
 
 
-# ---------------------------------------------------------------------------
-# Cardinality guard (S7 section 4, crosscheck m2)
-# ---------------------------------------------------------------------------
+# Cardinality guard
 
 ALLOWED_LABEL_NAMES = frozenset({
     # S7 taxonomy (12-s7-design.md section 4).
@@ -467,11 +431,9 @@ by session volume, and session-scoped stats come from the derived timeline
 
 
 def registered_label_names() -> set[str]:
-    """Every label name on every instrument registered on ``registry``.
+    """Every label name on every instrument of ``registry``.
 
-    Reads ``_labelnames`` off each collector rather than walking
-    ``registry.collect()``: a labelled instrument that has never been
-    incremented yields no samples, so collect() would silently miss it.
+    Reads ``_labelnames``: ``collect()`` yields nothing for a labelled instrument never incremented.
     """
     names: set[str] = set()
     for collector in list(registry._collector_to_names):  # noqa: SLF001
@@ -481,28 +443,18 @@ def registered_label_names() -> set[str]:
 
 
 def drop_idle_sessions_active(workspace_id: str) -> None:
-    """Remove ``workspace_id``'s ``sessions_active`` series once no turn of it runs in this process (GS-38): a deleted workspace's series
-    would otherwise stay for the process's life. Called right after the dec, with no await between them; only this process's turns move
-    its series, so this is right whichever process deleted the workspace."""
+    """Remove ``workspace_id``'s ``sessions_active`` series once no turn of it runs here, else a deleted workspace's stays for good.
+
+    Call right after the dec, with no await between them.
+    """
     if sessions_active.labels(workspace_id)._value.get() <= 0:
         sessions_active.remove(workspace_id)
 
 
-# ---------------------------------------------------------------------------
 # Test helpers
-# ---------------------------------------------------------------------------
 
 def reset_for_test() -> None:
-    """Reset all metrics to a pristine state for test isolation.
-
-    Creates a brand-new :class:`CollectorRegistry` and re-registers all
-    named metric objects against it.  After this call every counter/gauge/
-    histogram is zeroed and the module-level ``registry`` reference points
-    to the fresh registry.
-
-    Call this from a test fixture or ``setup_method`` before each test that
-    exercises metrics to prevent accumulation across the suite.
-    """
+    """Re-create the registry and every metric so each test starts from zero; the module-level ``registry`` is replaced."""
     global registry  # noqa: PLW0603
     global llm_tokens_total, llm_duration_seconds, llm_failure_total  # noqa: PLW0603
     global llm_retry_total  # noqa: PLW0603

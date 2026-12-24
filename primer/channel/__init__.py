@@ -1,1 +1,1 @@
-"""Provider-agnostic channels subsystem. See Spec 3.0."""
+"""Provider-agnostic channels subsystem."""

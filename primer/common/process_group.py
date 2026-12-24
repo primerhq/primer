@@ -1,26 +1,8 @@
-"""Kill a subprocess's whole PROCESS GROUP, not just the process asyncio holds.
+"""Kill a subprocess's whole process group: a shell's children otherwise keep the pipes open and outlive the kill.
 
-A command run through a shell (``sh -c ...``), a pipeline and a backgrounded job all FORK, so killing the process that was
-spawned (the shell) leaves its children running and holding the stdout/stderr pipes open. ``proc.wait()`` returns only
-when the pipes close, so a "kill, then wait" after a timeout blocks for the child's whole life (a command with a 0.5 s
-timeout and a 3 s child took 3.0 s), and a task that was merely cancelled killed nothing at all.
-
-The fix has two halves, and the caller must do both: start the process in its own session
-(``start_new_session=True``, which makes it the leader of a new group whose id is its pid) and, on a timeout or a cancel,
-:func:`kill_process_group` it. The ``exec`` tool, the local python runner, ``LocalWorkspace.diagnostic_exec`` and the
-workspace init command do both, on a timeout and on a cancel. A cancel can also land while the process is still being
-started, before there is anything to kill: ``exec``, run-as-program, init commands and terminals start theirs through
-:func:`start_to_the_end`, which holds the cancel until the start is over and then kills the group.
-
-The workspace runtime image cannot import ``primer``, so the change that gives it process-group handling (stop slice
-B0b) carries its own copy of the same idea, ``runtime/primer_runtime/process_group.py`` (it differs on purpose: it sends
-SIGTERM and a grace period before the SIGKILL, and has no Windows branch). Wherever that copy exists, keep the shared
-helpers (``_live_member_of``, ``_group_has_a_live_member``, ``_close_the_pipes``) in step with it.
-
-What the group kill does NOT reach, on purpose: a process that left the group by starting a session of its own
-(``setsid``, or a daemon that double-forks and calls ``setsid``) was detached deliberately and survives. ``nohup`` alone
-does not detach (it only ignores SIGHUP), so a job started with it stays in the group and is killed (SIGKILL cannot be
-ignored). Nothing here runs when the command FINISHES: a job it left behind is left alone.
+Start with ``start_new_session=True`` through :func:`start_to_the_end`, and :func:`kill_process_group` on a timeout or
+cancel. ``runtime/primer_runtime/process_group.py`` is a copy (it SIGTERMs first): keep the shared helpers in step.
+A process that ``setsid``s away survives on purpose.
 """
 
 from __future__ import annotations
@@ -38,46 +20,19 @@ logger = logging.getLogger(__name__)
 #: ``create_subprocess_*`` keyword that puts the child in its own session and process group (POSIX; ignored elsewhere).
 NEW_SESSION: dict[str, bool] = {"start_new_session": True} if os.name == "posix" else {}
 
-#: How long to wait for the killed group to be gone. SIGKILL cannot be ignored, so a member that is still there after it is
-#: one that cannot die yet (a process in uninterruptible I/O); that is all this bounds, and the kill has been sent either
-#: way. A ZOMBIE is not such a member (see :func:`_group_has_a_live_member`): it is already dead, only nobody has reaped it.
+#: Bounds the wait for the SIGKILLed group: only an uninterruptible member can outlast it (a zombie counts as dead).
 REAP_TIMEOUT_S = 2.0
 
 _REAP_POLL_S = 0.01
 
 
 async def kill_process_group(proc: asyncio.subprocess.Process, *, reap_timeout_s: float = REAP_TIMEOUT_S) -> None:
-    """SIGKILL the process group ``proc`` leads, wait for ``proc``'s own exit, bounded, and close its pipes.
+    """SIGKILL the group ``proc`` leads (started with :data:`NEW_SESSION`), wait for it and close its pipes.
 
-    ``proc`` must have been started with ``start_new_session=True`` (see :data:`NEW_SESSION`), so that its pid is its
-    group id: the kill reaches the whole tree it started, and nothing outside it. The signal is sent FIRST and
-    synchronously, so even a caller that is itself being cancelled has delivered the kill before any ``await`` can be
-    interrupted. A group that is already gone is not an error. The process itself is killed as well: a process that was
-    NOT started in its own session leads no group, so the group kill finds nothing and the process must still die.
-
-    It returns once the kill has TAKEN EFFECT: ``proc`` has exited and no member of the group is still alive (a caller
-    releases a write lock after this, and the lock must not be released while a member of the group still runs), bounded
-    by ``reap_timeout_s``. A member that is a ZOMBIE does not count as alive: when primer is PID 1 with no init (the
-    shipped image), the children this kills are orphaned to a process that never reaps them, and ``killpg(pgid, 0)``
-    reports a zombie present for ever, which would make every kill wait out the whole bound. The wait is on
-    ``proc.returncode`` and the group, NOT ``proc.wait()``: ``wait()`` also waits for the stdout/stderr pipes to close
-    whenever the exit has not been recorded yet (and it has not, right after the signal), and a process that left the
-    group (``setsid``) can hold those pipes open for as long as it lives. The pipes are then closed here, in a
-    ``finally``, so the caller never inherits them.
-
-    The process itself is signalled with ``os.kill``, not ``proc.kill()``: ``Popen.send_signal`` first POLLS the child
-    (``waitpid(WNOHANG)``), and a leader the group kill has already taken down is reaped by that poll, so asyncio's own
-    wait then finds nothing to read and reports exit code 255 (and logs "exit status already read") instead of -9.
-
-    An accepted edge: once the leader is gone and its group empty, its id is no longer reserved, so the group signal
-    (and the emptiness check) could in theory reach an unrelated group if the pid was recycled to a new group leader in
-    the meantime. That needs a pid wrap inside the caller's timeout; ``LocalWorkspace.diagnostic_exec`` and the init
-    command carry the same edge. The same class of edge covers the direct signal to the leader: ``proc.kill()`` used to
-    poll first, and an ECHILD meant "already reaped, do not signal"; ``os.kill`` has no such guard. Under asyncio's
-    pidfd child watcher (the default where ``pidfd_open`` exists) the reap and the recorded ``returncode`` happen in the
-    same loop callback, so there is no window; under the thread-based watcher the watcher thread can reap the leader
-    just before the loop records it, and the signal would then target a freed pid, which needs a pid wrap inside that
-    window.
+    The signal goes first and synchronously, so a cancelled caller has still sent it. Returns once only zombies are left
+    (callers then release a write lock), bounded by ``reap_timeout_s``; not ``proc.wait()``, which waits for pipes a
+    ``setsid`` process can hold. ``os.kill``, because ``proc.kill()`` would reap the child and make asyncio report 255. A
+    recycled pid could in theory be hit.
     """
     if os.name == "posix":
         try:
@@ -102,12 +57,10 @@ async def kill_process_group(proc: asyncio.subprocess.Process, *, reap_timeout_s
 
 
 async def start_to_the_end(start: Coroutine[Any, Any, asyncio.subprocess.Process]) -> asyncio.subprocess.Process:
-    """Await *start*, a ``create_subprocess_*`` call made with :data:`NEW_SESSION`, so that a cancel cannot cut it in half.
+    """Await a ``create_subprocess_*`` call made with :data:`NEW_SESSION` without letting a cancel cut it in half.
 
-    The child runs as soon as it is forked, while asyncio is still connecting its pipes. Cancelled there, asyncio kills
-    that one process and then waits for the pipes, which whatever it has started by then still holds: the cancel does
-    not return, and the caller keeps its lock. So the start is finished first, the group is killed, and then the cancel
-    goes on.
+    Cancelled mid-start, asyncio kills only the child and waits on pipes its children hold. So finish the start, kill the
+    group, then re-raise.
     """
     task = asyncio.ensure_future(start)
     try:
@@ -141,9 +94,7 @@ def _group_has_a_live_member(pgid: int) -> bool:
 
 
 def _live_member_of(pgid: int) -> bool | None:
-    """Is any process of group ``pgid`` alive, that is, in a state other than zombie (``Z``) or dead (``X``)? None where
-    ``/proc`` cannot say (not Linux, or no ``stat`` file could be read at all): the caller then has only ``killpg`` to go
-    on."""
+    """Whether group ``pgid`` has a process that is not a zombie; None where ``/proc`` cannot say."""
     try:
         names = os.listdir("/proc")
     except OSError:

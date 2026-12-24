@@ -1,17 +1,8 @@
-"""The path language of the Inbox approval preview allowlist (design note 01a11cd3-66b0, slice 1).
+"""The path language of the approval preview allowlist (a leaf module).
 
-An approval card shows the arguments of the call it asks about. WHICH of them it may draw is declared as DOTTED PATHS into the argument object (``path``,
-``entity.id``, ``entity.model.profile_id``) by the tool (``Tool.preview_args``) or by the operator's approval policy (``ToolApprovalPolicy.preview_args``). A path
-allows its whole subtree, and a list is transparent: ``entity.nodes.agent_id`` is the ``agent_id`` of every node. Everything not allowed is withheld.
-
-This module is a LEAF (it imports nothing from primer) and knows only the language:
-
-* :func:`path_syntax_error`: is a path well formed;
-* :func:`schema_has_path` / :func:`missing_paths`: does a tool's JSON Schema have it (a path that names nothing is a typo, and a typo hides more than was meant);
-* :func:`closed_set_names`: the top-level arguments that are safe to show with NO declaration (design ruling D2): a boolean, an integer, a number, ``null``, an
-  enum or a const cannot carry a free-form secret. A string, an object, an array, a schema without a type and a ``$ref`` that does not resolve are hidden;
-* :func:`classify`: at run time, is the value at a position shown whole, shown in part (an allowed path goes deeper) or hidden;
-* :func:`is_segment`: at run time, is a dictionary key one path segment (a key such as ``entity.id`` is not, and is never matched as a nested path).
+Dotted paths into the arguments (``entity.model.profile_id``), declared by the tool or the approval policy; a path
+allows its subtree and lists are transparent. All else is withheld, except top-level booleans, numbers, null, enums and
+consts, which cannot hold a free-form secret.
 """
 
 from __future__ import annotations

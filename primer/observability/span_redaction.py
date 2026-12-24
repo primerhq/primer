@@ -1,25 +1,8 @@
-"""A span exporter that masks the credential shapes listed below in a span's name, attributes, events, links and status (security ticket 01a12171-2d5a).
+"""Mask credentials in every finished span before it leaves: name, attributes, events, links and status.
 
-``primer.observability.tracing.span`` masks the failures of Primer's own spans. The spans the AUTO-instrumentors create are a different path: the httpx client
-instrumentor puts the whole request URL in ``http.url`` (a Telegram call is ``/bot<id>:<secret>/getMe``, a provider call may carry ``?key=``), a server
-instrumentor puts the request path and query in ``http.target`` (a webhook is ``/v1/webhooks/<token>``), and an exception that leaves an instrumented route is
-recorded on the server span by the SDK itself (message and a stacktrace with its causes). OTel's own URL redaction strips only userinfo and the AWS / Google
-signature parameters. With header capture on (``OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_*``) the instrumentors also record request and response headers.
-
-:class:`RedactingSpanExporter` wraps the real exporter, so every finished span crosses it once, whichever code created the span:
-
-* its name, attributes (a sequence or a mapping element by element, ``bytes`` as text), event and link attributes and status description pass through
-  :func:`primer.common.log.redact_credentials` (URL credentials, Bearer and Basic tokens) and the query-name rule below;
-* a captured header is masked unless its name is on a short list of headers that never carry a secret (default-deny: a header Primer sends itself, an
-  operator-named MCP header, has no shape to recognise);
-* ``url.query`` / ``http.query`` hold a bare query string, which has no ``?`` or ``&`` before its first parameter, so they are masked as a query.
-
-Not covered (the masker recognises SHAPES): a query name outside the rule; a capability token that is simply part of a URL path other than ``/bot<id>:<secret>/``
-and ``/v1/webhooks/<token>`` (an MCP server URL that embeds its key, a Slack or Discord webhook URL; ticket 01a1227f-ba04); header-shaped free text other than
-Bearer and Basic (``x-api-key: <key>``, ``Authorization: Token <key>``, ``Bot <token>``); a secret of no shape in an attribute a tool sets itself.
-
-A span with nothing to mask is exported as the very object the SDK made. A span with something to mask is exported as a thin view of it: the masked name,
-attributes, events, links and status, and everything else (ids, timing, kind, resource, scope, trace state, every dropped count) read from the original.
+The auto-instrumentors put URLs, routes, headers and exception text on spans, past :func:`primer.observability.tracing.span`.
+The masker recognises SHAPES only; what it misses is in docs/dev/architecture/observability.md. A span with nothing to mask is
+exported as the very object the SDK made.
 """
 
 from __future__ import annotations
@@ -46,10 +29,8 @@ _QUERY_STRING_KEYS = frozenset({"url.query", "http.query"})
 _PATH_KEYS = ("url.path", "http.target", "http.route", "http.url", "url.full")
 _OAUTH_CALLBACK = "/oauth/callback"
 
-# Query parameter NAMES that redact_credentials does not list: OAuth codes and tokens, signatures, presigned-URL parts (SigV4 ``X-Amz-*``, GCS ``X-Goog-*``), vendor
-# tokens. Matched whole and case-insensitively, after a ``?``, ``&`` or ``#`` (the first parameter of a URL fragment, ``#access_token=...``, is where an implicit-flow
-# OAuth token arrives); the value runs to the next ``&``, ``#`` or space, and through a JSON ``\uXXXX`` escape as the shared rule does. A name that merely ENDS in one
-# of these (``zipcode``, ``country_code``, ``msig``) is not matched: the boundary is the character before the name.
+# Query names redact_credentials does not list (OAuth codes and tokens, signatures, presigned-URL parts). Matched whole and
+# case-insensitively after ``?``, ``&`` or ``#``, so ``zipcode`` is not a ``code``.
 _SPAN_QUERY_SECRETS = re.compile(
     r"(?i)([?&#](?:signature|sig|code|auth[-_]?token|access[-_]?token|api_?token|access_?key|oauth_token|session_?token|id_token(?:_hint)?|private_token|jwt|passwd|hm"
     r"|hub\.verify_token|subscription[-_]key|x-amz-[a-z0-9-]+|x-goog-[a-z0-9-]+)=)"
@@ -69,11 +50,7 @@ _SAFE_HEADERS = frozenset({
 
 
 def redact_text(text: str) -> str:
-    """``text`` with credentials masked (the same string object when there is nothing to mask); a value the masker cannot check is not exported.
-
-    The same mask the spans cross, applied to plain text: the self-repair
-    buffers and tools send every outgoing string through it.
-    """
+    """``text`` with credentials masked (the same object when nothing needs it); a value the masker cannot check is not exported."""
     try:
         masked = redact_credentials(text)
         masked = _BOT_TOKEN_ENCODED.sub(r"\1" + _REDACTED, masked)
@@ -104,11 +81,7 @@ def _is_oauth_callback(attributes: Mapping[str, Any] | None) -> bool:
 
 
 def _value(key: str, value: Any, *, unsafe_header: bool, callback: bool = False) -> Any:
-    """One attribute value, masked; the SAME object when nothing changed.
-
-    Strings are masked (a captured header that is not on the safe list, whole), ``bytes`` as UTF-8 text and re-encoded only when something was masked, sequences
-    and mappings element by element, everything else (numbers, booleans) is returned as it was.
-    """
+    """One attribute value, masked; the SAME object when nothing changed. An unsafe header is masked whole."""
     if isinstance(value, str):
         if unsafe_header:
             return _REDACTED
@@ -163,10 +136,9 @@ class _RedactedLink(Link):
 
 
 class _RedactedSpan(ReadableSpan):
-    """A view of a finished span with a masked name, attributes, events, links and status; everything else is the original's.
+    """A view of a finished span with masked fields; the rest is read from the original.
 
-    ``ReadableSpan.__init__`` is deliberately not called: its signature (it still takes a deprecated argument) is the SDK's to change. The five masked fields are
-    set here; every other private field the SDK's properties and ``to_json`` read (ids, timing, kind, resource, scope) falls through to the source span.
+    ``ReadableSpan.__init__`` is deliberately not called: its signature is the SDK's to change.
     """
 
     def __init__(

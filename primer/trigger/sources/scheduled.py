@@ -1,4 +1,4 @@
-"""Scheduled (cron) trigger source — Spec §4.2, §8."""
+"""Scheduled (cron) trigger source."""
 
 from __future__ import annotations
 
@@ -9,13 +9,7 @@ from primer.trigger.cron import next_fire_at
 
 
 class ScheduledSource:
-    """Source for kind='scheduled' triggers.
-
-    Recurring cron-based fires. catchup policy (one|all|none) controls how
-    missed ticks are handled after downtime; the dispatcher uses
-    ``iter_missed_fires`` from ``primer/trigger/cron.py`` to enumerate when
-    catchup='all'.
-    """
+    """Source for kind='scheduled' triggers: recurring cron fires; ``catchup`` (one, all, none) handles missed ticks."""
 
     kind = "scheduled"
     eligible_for_claim = True

@@ -1,25 +1,8 @@
-"""EventDispatcher: delivers the durable event log to its subscribers.
+"""Delivers the durable event log to its subscribers, from one leader-elected loop per install.
 
-One leader-elected loop per install (the TimerScheduler idiom): every
-pod runs the supervisor, the LeaderElector picks the worker. The loop
-wakes on the ``events_appended`` bus hint and falls back to polling,
-reads each unpaused :class:`EventSubscription`'s events above its
-cursor in batches, applies the three-tier filter, invokes the sink per
-match in id order, and advances the cursor.
-
-Delivery is at-least-once. A sink failure holds the cursor (the next
-tick retries); after ``max_failures`` consecutive failures on the same
-event the dispatcher skips it with an error log - ``converge`` is
-idempotent, so a skip self-heals on the entity's next event. A
-``session_wake`` whose park is not durable yet (the wake beat the park
-write) is a RETRY, not a failure: it holds the cursor without touching
-the counter, so the one-shot subscription survives until the park lands
-(then it is delivered) or says the wait is over (then it is collected).
-
-A subscription seen without any stored cursor starts at the CURRENT
-max id: subscriptions consume from creation onward, they do not replay
-history (the bootstrap regeneration covers pre-existing state for the
-CDC case).
+At-least-once: a sink failure holds the cursor, and after ``max_failures`` on one event it is skipped (a converge sink
+heals itself). A ``session_wake`` whose park is not durable yet is a retry, not a failure. A subscription without a
+cursor starts at the CURRENT max id: history is not replayed.
 """
 
 from __future__ import annotations
@@ -50,23 +33,16 @@ from primer.model.yield_ import with_wake_entry, with_wake_park
 
 logger = logging.getLogger(__name__)
 
-#: ``_deliver``'s answer for "the park is not durable yet": a RETRY, not a
-#: failure. The one-shot GC the failure counter drives must not collect a
-#: wake just because the park row lagged the subscription write (the tools
-#: create the subscription BEFORE the park is durable). Held only while the
-#: session's turn is running (or has a park stashed): a session that is idle
-#: and unparked never lands one, so it counts failures like any sink failure.
-#: GC stays with the states that mean the wait is over: the session ended or
-#: vanished, the park names another entry, the row is parked under other keys.
+#: "The park is not durable yet": a retry, not a failure, or the counter would collect a wake whose park row lagged.
+#: Held only while the session's turn runs or a park is stashed; GC is for a session that ended or moved on.
 PARK_PENDING = object()
 
 #: How long a gap in the event ids must have been seen before it can be treated as permanent (a rolled-back insert), on top of the transactions that
 #: were running when it was first seen having finished.
 HOLE_GRACE_SECONDS = 1.0
 
-#: The longest a gap may hold delivery back. Transaction ids are cluster-wide, so a long write transaction anywhere (an index build, an idle-in-
-#: transaction connection, another database on the same cluster) keeps the horizon from clearing; delivery must not freeze behind it. A gap seen this
-#: long is passed even though the horizon has not cleared, and logged once.
+#: The longest a gap may hold delivery back. Transaction ids are cluster-wide, so any long write transaction delays the
+#: horizon; after this the gap is passed anyway, and logged once.
 HOLE_MAX_WAIT_SECONDS = 60.0
 
 if TYPE_CHECKING:
@@ -115,9 +91,7 @@ def session_report_text(
 
 
 async def _session_final_answer(workspace_registry: Any, workspace_id: str, session_id: str) -> str | None:
-    """The text of the session's last assistant message from the on-disk transcript tail (the report's final answer), or
-    None: the transcript is the LLM history's Message lines (role/parts), and a read failure degrades to "no final answer"
-    rather than failing the delivery."""
+    """The session's last assistant text from its transcript tail, or None (a read failure does not fail delivery)."""
     import json
 
     from primer.workspace.segments import session_log_for
@@ -162,16 +136,10 @@ async def deliver_pending_session_report(
     ended_reason: str,
     event_id: int,
 ) -> None:
-    """Deliver a deleted child's pending report INLINE, before its row goes (review F1).
+    """Deliver a deleted child's pending ``session_report`` INLINE, while its row still exists.
 
-    The async dispatcher would deliver the report from the durable ``session.ended`` event, but a delete removes the
-    sender row first: the dispatcher then finds the source gone and consumes the one-shot without a report. So, while
-    the row still exists, find the one-shot ``session_report`` subscription still pending for this session, send the
-    SAME report the dispatcher sends (a peer message from the still-existing child, design 3.2's text and guards), and
-    record ``event_id`` (the id of the ``session.ended`` the end path just landed) on the stored sink. The later async
-    delivery of that event then finds the record and sends nothing, completing the one-shot. A refused or failed send,
-    or a failed record, is logged and the delete proceeds (the report is lost, as on any sink failure; the later async
-    event consumes or retries by the dispatcher's normal rules).
+    The async dispatcher would find the sender gone and consume the one-shot. ``event_id`` is recorded on the sink, so the
+    later delivery sends nothing. A failure is logged and the delete proceeds.
     """
     from primer.model.event import EventSubscription
     from primer.model.workspace_session import WorkspaceSession
@@ -251,9 +219,7 @@ async def deliver_pending_session_report(
         )
         return
 
-    # The report went out: record the delivered event id (the at-most-once record; the guard refuses a delivery that a
-    # concurrent dispatcher drain already owns). The one-shot stays for the later async delivery, which finds the
-    # record, sends nothing and completes it.
+    # Record the delivered event id (at-most-once); the later async delivery sends nothing and completes the one-shot.
     try:
         await subs.patch_if(
             pending.id,
@@ -269,11 +235,9 @@ async def deliver_pending_session_report(
 
 
 class _EventWindow:
-    """A contiguous, forward-moving slice of the log shared by the subscriptions of one tick.
+    """A forward-moving slice of the log shared by one tick's subscriptions, trimmed to a few batches.
 
-    ``after(cursor)`` answers what ``store.read_after(cursor, limit=batch)`` would, from memory when the slice covers ``cursor`` and with one
-    more read at the slice's end when it does not. A cursor below the slice (a subscription far behind) restarts the slice there. The slice is
-    trimmed to a few batches so one lagging subscription cannot make it hold the whole log.
+    ``after(cursor)`` answers as ``store.read_after(cursor, limit=batch)`` would, from memory when the slice covers it.
     """
 
     _CAP_BATCHES = 5
@@ -344,7 +308,7 @@ class EventDispatcher(_BackgroundTask):
         self._fail_counts: dict[tuple[str, int], int] = {}
         # Cursors moved during the current tick, written once at its end (subscription id -> event id).
         self._pending_cursors: dict[str, int] = {}
-        # The stored waits this dispatcher's sinks fire (non-blocking waits, Task 3).
+        # The stored waits this dispatcher's sinks fire.
         self._wait_deps = wait_deps
 
     # -- loop -------------------------------------------------------------
@@ -403,11 +367,7 @@ class EventDispatcher(_BackgroundTask):
     # -- one pass ---------------------------------------------------------
 
     async def drain_once(self) -> int:
-        """Process every unpaused subscription once; return deliveries.
-
-        Public so tests (and fixtures that need synchronous CDC) can
-        drain without running the background loop.
-        """
+        """Process every unpaused subscription once and return the deliveries (for tests without the loop)."""
         subs_storage = self._sp.get_storage(EventSubscription)
         live = [sub for sub in await self._all_subscriptions(subs_storage) if not sub.paused]
         if not live:
@@ -469,13 +429,7 @@ class EventDispatcher(_BackgroundTask):
                 if await matches_async(event, sub.filter):
                     ok = await self._deliver(sub, event)
                     if ok is PARK_PENDING:
-                        # The park is not durable yet: hold the cursor and
-                        # retry WITHOUT counting a failure (see PARK_PENDING).
-                        # Only a running turn, a stashed park, or a RUNNING
-                        # row awaiting its resumed turn is held; when the
-                        # park lands the next tick delivers, and the
-                        # GC states (gone/orphan/abandoned) fire from the park
-                        # state itself the moment it says the wait is over.
+                        # Park not durable yet: hold the cursor and retry WITHOUT counting a failure (see PARK_PENDING).
                         self._pending_cursors[sub.id] = cursor
                         return delivered
                     if ok:
@@ -495,9 +449,7 @@ class EventDispatcher(_BackgroundTask):
                         )
                         self._fail_counts.pop(key, None)
                         if self._sub_completed(sub):
-                            # A one-shot wake that kept failing is an
-                            # orphan (timed-out or cancelled park): GC
-                            # it rather than letting it stalk the log.
+                            # A one-shot wake that kept failing is an orphan: collect it.
                             await self._complete_one_shot(sub)
                             return delivered
                     if ok:
@@ -510,11 +462,10 @@ class EventDispatcher(_BackgroundTask):
             self._pending_cursors[sub.id] = cursor
 
     async def _gap_resolved(self, first: int, last: int) -> bool:
-        """Whether the ids ``first..last`` (absent from the log, below an event that is there) can be passed.
+        """Whether the absent ids ``first..last`` can be passed.
 
-        Passed at once on a store with no horizon. Otherwise the gap is remembered with the next transaction id at first sight; it is passed only after
-        a grace period AND once every transaction that was running at first sight has finished (the oldest running one has reached that id): a
-        transaction that held one of these ids has then either committed (the row is in the log, no gap) or rolled back (the gap is permanent).
+        At once without a horizon; else after a grace period AND once every transaction running at first sight has finished,
+        so each has committed or rolled back.
         """
         if not self._horizon_supported:
             return True
@@ -582,13 +533,7 @@ class EventDispatcher(_BackgroundTask):
             return False
 
     async def _deliver_flip(self, event: Event) -> bool:
-        """Replay-safe wake: flip sessions parked on the wake key.
-
-        The same guarded core the YieldEventListener runs from the
-        volatile bus; a wake the listener already delivered is a
-        no-op here, and one whose publish was lost is delivered from
-        the cursor.
-        """
+        """Wake the sessions parked on the key (the YieldEventListener's guarded core); a no-op if it already did."""
         event_key = (event.payload or {}).get("event_key")
         if not event_key:
             return True  # malformed but consumable; nothing to wake
@@ -602,9 +547,7 @@ class EventDispatcher(_BackgroundTask):
             engine=self._claim_engine,
         )
         if self._wait_deps is not None:
-            # The same wake fires the WAITING waits on the key (non-blocking
-            # waits, Task 3); a failure counts as the sink's and the cursor
-            # is held, so the replay fires them.
+            # The same wake fires the WAITING waits on the key; a failure holds the cursor, so the replay fires them.
             from primer.session.waits import fire_waits_for_key
 
             await fire_waits_for_key(
@@ -633,11 +576,8 @@ class EventDispatcher(_BackgroundTask):
         self, sub: EventSubscription, sink: SessionWakeSink, event: Event,
     ) -> bool:
         if self._wait_deps is not None:
-            # A wait this subscription's key waits on fires BEFORE the park
-            # state decides the event is over: the sink's session detached
-            # its yield, so it has a wait instead of a park, and the park
-            # checks would call the event gone (or a failure) and collect
-            # the one-shot with no delivery (non-blocking waits, Task 3).
+            # A wait fires BEFORE the park state is judged: a detached yield has a wait and no park, and the park checks would
+            # collect the one-shot undelivered.
             from primer.session.waits import fire_waits_for_key
 
             envelope = with_wake_entry(
@@ -660,19 +600,13 @@ class EventDispatcher(_BackgroundTask):
             await self._complete_one_shot(sub)
             return True
         if park == "orphan":
-            # The session waits under this key, but on a wait ANOTHER subscription created: this subscription's own wait timed out and the session waited
-            # again under the same tool_call_id. It can never be answered by this subscription, and delivering would decide the later wait with an event
-            # its filter never asked for. Consume the event, deliver nothing, collect the subscription (ticket 01a1223f, #702 review N6).
+            # The wait under this key belongs to ANOTHER subscription (this one timed out and the call waited again): collect this
+            # one, deliver nothing.
             await self._complete_one_shot(sub)
             return True
         if park == "abandoned":
-            # The session is truly parked (not resumable: a resumed turn
-            # keeps its old park until release, and a wait made in that turn
-            # is live), but under keys this subscription never waited on
-            # (its wait timed out and the session re-parked elsewhere, or
-            # resumed and parked again on a different wait): this
-            # subscription can never be answered. Consume the event and
-            # collect the subscription on the FIRST pass.
+            # Truly parked under other keys (not 'resumable': a resumed turn keeps its old park): this subscription can never be
+            # answered. Consume the event and collect it.
             logger.info(
                 "event-dispatcher: not delivering event %d to session %s "
                 "(subscription %s): the session parks under other keys; "
@@ -682,20 +616,9 @@ class EventDispatcher(_BackgroundTask):
             await self._complete_one_shot(sub)
             return True
         if park == "pending":
-            # No park matching the key is durable yet. If the session's turn
-            # is still in flight (or has a park stashed for its release) the
-            # event beat the worker's park write (the tool creates the
-            # subscription before the park row is durable, and a resumed turn
-            # keeps its old park until its release): a retry, NOT a failure.
-            # A 'resumable' row on a RUNNING session is the same hold: its
-            # resolved park awaits the resumed turn, which has not been
-            # claimed yet and may still stash a park under this key before
-            # its release (review 2026-11-23, I1). Hold the cursor without
-            # touching the failure counter. Any other shape (paused, idle
-            # and unparked: a Stop during a machine wait, a reset that
-            # cleared the park; or a row read that keeps failing) will
-            # never land a park, so it counts failures like any sink failure
-            # and the one-shot is collected after max_failures.
+            # No matching park is durable yet. While the turn runs, a park is stashed, or a 'resumable' row on a RUNNING session
+            # awaits its resumed turn, the event beat the park write: hold without counting a failure. Any other shape never lands
+            # a park, so it counts failures and is collected after max_failures.
             from primer.model.workspace_session import SessionStatus
 
             if row is not None and (
@@ -706,11 +629,7 @@ class EventDispatcher(_BackgroundTask):
                 return PARK_PENDING
             return False
         if row is not None and await self._read_blocked(row, event):
-            # A revoked grant stops delivery (access-control Phase 2, Task 7):
-            # the park's turn person no longer reads the event's workspace.
-            # Consume the event (move the cursor past it) and leave the
-            # subscription alone: the park's timeout settles the wait, and
-            # a later event under a restored grant still may wake it.
+            # A revoked grant stops delivery: consume the event but keep the subscription, so the park's timeout settles the wait.
             logger.info(
                 "event-dispatcher: not delivering event %d to session %s "
                 "(subscription %s): the turn person no longer reads %r",
@@ -725,22 +644,12 @@ class EventDispatcher(_BackgroundTask):
                 sink.session_id, sub.id,
             )
             return False
-        # The envelope becomes the agent's tool result (wait_for_event):
-        # mask stored secrets exactly as GET /v1/events does (SEC-04).
-        # The envelope names the park the sink just read: a copy delivered after the session re-parked under the same key (another subscription's
-        # wait) is refused by the flip instead of becoming the new wait's result (ticket 01a1208d, #702 review B2).
-        # What a user entered (a canvas.event's value and data) is removed from EVERY wake, whoever waits (an admin's wait_for_event and canvas_wait
-        # included): the flip stamps this envelope on the waiting row, which any user may read, and the resume makes it the run's tool result. The
-        # input never leaves the session it belongs to; canvas_wait restores it from that session's own canvas (audit G8-08, rulings on #872).
+        # The envelope becomes the agent's tool result: stored secrets are masked as GET /v1/events does, what a user entered
+        # (canvas value and data) is removed from EVERY wake (any user can read the waiting row; canvas_wait restores it from
+        # its own canvas), and it names the park read, so the flip refuses a late copy for a session parked again.
         envelope = with_wake_entry(with_wake_park(without_input(redact_event(event)).model_dump(mode="json"), parked_at), sub.id)
-        # The durable dispatcher owns acknowledgement of this event.  Do the
-        # guarded storage flip before advancing its cursor or collecting a
-        # one-shot subscription; a successful NOTIFY only proves that
-        # Postgres accepted a volatile message, not that the listener applied
-        # the park flip or armed its claim.  If either storage or claim arming
-        # fails, _deliver returns False and this durable event is retried.  The
-        # bus publish below remains the compatibility path; the listener's
-        # duplicate flip is idempotent.
+        # The guarded storage flip comes before the cursor advances or a one-shot completes: a NOTIFY only proves a volatile
+        # message was accepted. If storage or claim arming fails, this durable event is retried.
         from primer.model.workspace_session import WorkspaceSession
         from primer.session.yields import durably_mark_session_resumable
 
@@ -756,16 +665,10 @@ class EventDispatcher(_BackgroundTask):
         return True
 
     async def _deliver_session_report(self, sub: EventSubscription, sink: SessionReportSink, event: Event) -> bool:
-        """Report the source session's end to the target, at most once (design 3.2).
+        """Report the source session's end to the target as a peer message, at most once.
 
-        The delivery is a peer message from the source to the target (``mode="auto"``, a machine message): an idle target
-        starts its next turn with it, a busy one reads it at its next turn boundary, a paused one keeps it queued.
-
-        At-most-once: the delivered event id is recorded on the stored sink BEFORE the one-shot completes, so a redelivery
-        of the same event after a crash (the record written, the completion lost) finds it and sends nothing. A REFUSAL that
-        can never succeed - the target ended or was deleted, the child's person reaches it no more, the hop or rate limit -
-        is logged at INFO and consumed (the one-shot completes), never retried; a transient failure returns False and the
-        dispatcher's normal failure counting retries it.
+        The delivered event id is recorded before the one-shot completes. A refusal that can never succeed is logged and
+        consumed; a transient failure returns False and is retried.
         """
         from primer.model.workspace_session import WorkspaceSession
         from primer.session.peer_messages import PeerMessageRefused, send_peer_message
@@ -824,8 +727,7 @@ class EventDispatcher(_BackgroundTask):
                 mode="auto",
             )
         except PeerMessageRefused as exc:
-            # A refusal that can never succeed (the target ended or was deleted, the source's person reaches it no more,
-            # the hop or the rate limit): log at INFO, consume, never retry (design 3.2 step 4; review focus 5).
+            # A refusal that can never succeed (target gone or out of reach, hop or rate limit): log, consume, never retry.
             logger.info(
                 "event-dispatcher: session report %s -> %s (subscription %s) refused (%s): %s; consuming",
                 sink.source_session_id, sink.target_session_id, sub.id, exc.error_type, exc.message,
@@ -841,12 +743,7 @@ class EventDispatcher(_BackgroundTask):
         return True
 
     async def _record_session_report(self, subscription_id: str, event_id: int) -> None:
-        """The at-most-once record: the delivered event id on the stored one-shot sink.
-
-        A guard that refuses (an already-recorded concurrent delivery) is fine - the other delivery owns the record and
-        this one completes on it; a write that RAISES propagates to the caller's failure path, which retries (and may
-        resend the report: the record is best-effort, the at-most-once promise holds across the record write).
-        """
+        """Record the delivered event id on the one-shot sink; a refused guard is fine, a failed write retries (may resend)."""
         await self._sp.get_storage(EventSubscription).patch_if(
             subscription_id,
             set_paths={("sink", "delivered_for_event_id"): event_id},
@@ -854,17 +751,10 @@ class EventDispatcher(_BackgroundTask):
         )
 
     async def _park_state(self, sink: SessionWakeSink, subscription_id: str | None = None) -> tuple[str, datetime | None, "WorkspaceSession | None"]:
-        """``(state, parked_at, row)``: state is 'parked' (deliver), 'pending' (retry later, NOT a failure), 'gone' (GC), 'orphan' (GC: the wait under this key was created by
-        another subscription) or 'abandoned' (GC: the row is truly 'parked' under other keys - this subscription's wait moved on; a 'resumable' row is 'pending', its running turn may have made this wait); ``parked_at`` is the park the row had when it was
-        read (``None`` unless 'parked'); ``row`` is the session row read (``None`` when the read failed).
+        """``(state, parked_at, row)``: "parked" (deliver), "pending" (retry, not a failure), or a GC state.
 
-        'orphan' needs both ends to carry an identity: the park's entry for the key names the subscription the tool created (``resume_metadata.subscription_id``)
-        and ``subscription_id`` is the one delivering. A park that names none (a wait from an older build) is delivered into by the key alone, as before.
-
-        'pending' is the wake-before-park race (and a transient read failure): the session is alive but no park matching the key is durable yet. The caller holds it
-        WITHOUT counting a failure only while the session's turn is running (or has a park stashed, or its resolved park awaits a resumed turn on a RUNNING
-        session); otherwise no park will land and it counts failures like any
-        sink failure.
+        GC: "gone", "orphan" (the wait under the key is another subscription's) or "abandoned" (truly parked under other keys).
+        "orphan" needs both the park's entry and the delivery to name a subscription; an unnamed park is matched by key.
         """
         from primer.model.workspace_session import (
             SessionStatus,
@@ -888,10 +778,8 @@ class EventDispatcher(_BackgroundTask):
             keys.add(row.parked_event_key)
         if row.parked_status in ("parked", "resumable"):
             if sink.event_key not in keys:
-                # Only a row truly 'parked' says the wait moved on. A
-                # 'resumable' row is a park being resumed: the turn that runs
-                # meanwhile may have made THIS subscription's wait, which is
-                # not durable until its release (pending, not abandoned).
+                # Only a truly 'parked' row says the wait moved on; a 'resumable' one is being resumed, and that turn's new wait is not
+                # durable until its release.
                 return ("abandoned" if row.parked_status == "parked" else "pending"), None, row
             if subscription_id:
                 from primer.model.yield_ import entry_id_of
@@ -909,13 +797,9 @@ class EventDispatcher(_BackgroundTask):
         return "pending", None, row
 
     async def _read_blocked(self, row: "WorkspaceSession", event: Event) -> bool:
-        """Whether ``event`` must not wake this non-admin park (access-control Phase 2, Task 7).
+        """Whether a non-admin park must not be woken by ``event``: its turn person is judged on the event's workspace.
 
-        The session's turn person (``turn_person``, else ``initiated_by``, else an unattributed user:
-        ``session_run_principal``) is judged on the event's workspace with ONE ``workspace_level``
-        call, keeping the re-check cheap. Admin persons are never blocked; an event without a
-        workspace names no readable workspace, so it never wakes a non-admin park. A storage
-        hiccup raises, and the caller's failure path holds the cursor and retries (fail closed).
+        An event without a workspace never wakes such a park; a storage error raises, so the cursor is held (fail closed).
         """
         from primer.trigger.owner import principal_is_gone
         from primer.trigger.reach import current_person
@@ -982,7 +866,7 @@ class EventRetentionPruner(_BackgroundTask):
         from datetime import datetime, timedelta, timezone
 
         store = self._sp.get_event_store()
-        # A cursor untouched for a day (a paused subscriber, an orphaned one-shot) no longer holds retention back (M10).
+        # A cursor untouched for a day (paused or orphaned) no longer holds retention back.
         floor = await store.active_cursor_floor(stale_after=timedelta(days=1))
         keep_after_id = floor if floor is not None else await store.max_id()
         return await store.prune(

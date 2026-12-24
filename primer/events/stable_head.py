@@ -1,8 +1,7 @@
-"""Where a NEW event subscriber starts reading (GS-34).
+"""Where a NEW event subscriber starts reading.
 
-``store.max_id()`` is the highest id that has committed, but on Postgres an id is taken at INSERT, so a transaction that holds a lower id may
-still be running: a cursor seeded at ``max_id()`` is then ABOVE an event that commits a moment later, and the event is never delivered. The
-dispatcher already refuses to move a cursor past such a hole (``EventDispatcher._gap_resolved``); a cursor must be seeded by the same rule.
+Not ``store.max_id()``: on Postgres an id is taken at INSERT, so a running transaction can still commit a lower id, and a
+cursor above it never delivers that event.
 """
 
 from __future__ import annotations
@@ -20,11 +19,10 @@ _WINDOW = 1000
 
 
 async def stable_head(store: "EventStore") -> int:
-    """The highest event id ``H`` such that no event with an id at or below ``H`` can still appear: the cursor a new subscriber starts from.
+    """The highest event id at or below which no event can still appear.
 
-    ``max_id()`` when the store has no commit-order hole (SQLite, memory), when no transaction is running, or when the gaps are all old (the
-    dispatcher passes a gap after ``HOLE_MAX_WAIT_SECONDS`` itself). Otherwise the id just below the first recent gap: an event above the gap that
-    committed before the call can then be seen again, which beats missing the one that commits after it. An unreadable horizon answers ``max_id()``.
+    ``max_id()`` without a commit-order hole (or when the horizon is unreadable), else the id just below the first recent gap:
+    seeing an event twice beats missing one.
     """
     head = await store.max_id()
     horizon = await store.read_horizon()

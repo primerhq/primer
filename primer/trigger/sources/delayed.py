@@ -1,4 +1,4 @@
-"""Delayed (one-off) trigger source — Spec §4.1."""
+"""Delayed (one-off) trigger source."""
 
 from __future__ import annotations
 
@@ -8,11 +8,7 @@ from primer.model.trigger import Trigger
 
 
 class DelayedSource:
-    """Source for kind='delayed' triggers.
-
-    Fires once at config.fire_at, then auto-disables (caller flips enabled=False
-    after release).
-    """
+    """Source for kind='delayed' triggers: fires once at ``config.fire_at``, then the caller disables it."""
 
     kind = "delayed"
     eligible_for_claim = True

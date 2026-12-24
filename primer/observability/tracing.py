@@ -1,11 +1,4 @@
-"""OTEL tracing setup + auto-instrumentation for the Primer API.
-
-Usage
------
-Call ``setup(config)`` once during application lifespan startup.
-Use ``get_tracer(name)`` to obtain a named :class:`opentelemetry.trace.Tracer`
-for custom spans in application code.
-"""
+"""OTEL tracing setup: call :func:`setup` once at startup, then :func:`get_tracer` for custom spans."""
 
 from __future__ import annotations
 
@@ -33,20 +26,9 @@ _provider: TracerProvider | None = None
 
 
 def setup(config: "ObservabilityConfig") -> None:
-    """Wire the OTEL TracerProvider and install auto-instrumentors.
+    """Wire the TracerProvider and auto-instrumentors; a no-op when tracing is disabled. Safe to call again.
 
-    Safe to call multiple times (later calls update the module-level
-    provider reference, useful in tests that reconfigure between runs).
-
-    When ``config.enabled`` or ``config.traces_enabled`` is *False* the
-    function is a no-op — the global OTEL provider is left as the default
-    SDK no-op proxy.
-
-    When ``config.otlp_endpoint`` is set a
-    :class:`~opentelemetry.exporter.otlp.proto.grpc.OTLPSpanExporter` is
-    attached.  When it is *None* spans are still recorded in-process (the
-    provider is wired) but nothing is exported — useful for testing and
-    for deployments that pull metrics only via Prometheus.
+    Without ``otlp_endpoint`` spans are recorded in-process and not exported.
     """
     global _provider  # noqa: PLW0603
 
@@ -68,8 +50,7 @@ def setup(config: "ObservabilityConfig") -> None:
             )
             from primer.observability.span_redaction import RedactingSpanExporter
 
-            # Every finished span crosses the wrapper once, whichever code made it: the auto-instrumentors' URLs, routes and exceptions carry credentials
-            # that the spans we open ourselves (``span``) never see (ticket 01a12171-2d5a).
+            # Every finished span crosses the wrapper once: the auto-instrumentors' spans carry credentials that ``span`` never sees.
             exporter = RedactingSpanExporter(OTLPSpanExporter(
                 endpoint=config.otlp_endpoint,
                 headers=config.otlp_headers or {},
@@ -83,9 +64,7 @@ def setup(config: "ObservabilityConfig") -> None:
                 "tracing: failed to wire OTLP exporter; traces will not be exported"
             )
 
-    # The in-memory span buffer runs whether or not OTLP is configured:
-    # the self-repair tools read recent spans from it, and every finished
-    # span still crosses the redacting wrapper once.
+    # The span buffer runs with or without OTLP (the self-repair tools read it), behind the redacting wrapper.
     from primer.observability.span_buffer import get_span_buffer
     from primer.observability.span_redaction import RedactingSpanExporter
 
@@ -96,9 +75,7 @@ def setup(config: "ObservabilityConfig") -> None:
     trace.set_tracer_provider(provider)
     _provider = provider
 
-    # --- Auto-instrumentation -------------------------------------------
-    # Each instrumentor is installed guarded: a failure to instrument one
-    # library must not prevent the others from loading.
+    # Each instrumentor is guarded, so one failing library does not stop the others.
     _install_auto_instrumentors()
 
 
@@ -127,12 +104,7 @@ def _install_auto_instrumentors() -> None:
 
 
 def get_tracer(name: str) -> trace.Tracer:
-    """Return a named OTEL :class:`~opentelemetry.trace.Tracer`.
-
-    Uses the module-level provider if :func:`setup` has been called;
-    falls back to the OTEL global (which may be a no-op proxy if setup
-    was never called, e.g. in unit tests that do not boot the full app).
-    """
+    """A tracer from the :func:`setup` provider, else from the OTEL global (possibly a no-op)."""
     if _provider is not None:
         return _provider.get_tracer(name)
     # Fall back to the OTEL global — this is the ProxyTracerProvider or the
@@ -141,15 +113,10 @@ def get_tracer(name: str) -> trace.Tracer:
 
 
 def record_failure(span: trace.Span, exc: BaseException) -> None:
-    """Record ``exc`` on ``span`` the way an OTLP exporter may send it: the type, and the message with credentials masked.
+    """Record ``exc`` on ``span`` as its type and a credential-masked message, with no stacktrace.
 
-    ``Span.record_exception`` exports the raw message AND a stacktrace that ends in the same message, and ``start_as_current_span`` records an escaping
-    exception that way on its own. A tool's exception text carries what a library printed (httpx prints a request URL whole, ``user:password@`` and
-    ``?api_key=`` included; an ``Authorization`` header is echoed back), so the message goes through :func:`redact_credentials` (URL credentials, Bearer
-    and Basic tokens) and no stacktrace is recorded (security ticket 01a1201c-8918). A credential-free message is recorded as it was.
-
-    The type is named as the SDK names it: the bare qualname for a builtin, ``module.qualname`` otherwise. A span that is not recording (tracing off, or
-    sampled out) records nothing, and the message is not rendered.
+    The SDK's ``record_exception`` exports the raw message and a stacktrace that ends in it. Nothing is rendered when the span is
+    not recording.
     """
     if not span.is_recording():
         return
@@ -165,13 +132,10 @@ def record_failure(span: trace.Span, exc: BaseException) -> None:
 
 @contextmanager
 def span(tracer: trace.Tracer, name: str) -> Iterator[trace.Span]:
-    """``tracer.start_as_current_span(name)`` that records a failure with :func:`record_failure` instead of the SDK's own recording.
+    """``start_as_current_span`` that records a failure with :func:`record_failure`, for blocks whose errors carry outside text.
 
-    An ``Exception`` that leaves the block is recorded (type, masked message, ERROR status) and re-raised; a ``BaseException`` (a cancellation) is not a
-    failure of the work and is not recorded. Use it wherever the exception that can leave the block carries text from a tool, a peer or a provider.
-
-    Use it in a ``with`` statement only: it is a plain context manager, so as a decorator on an ``async def`` it would cover the creation of the coroutine,
-    not its run.
+    A ``BaseException`` (cancel) is not recorded. Use it in a ``with`` statement only: as a decorator on an ``async def`` it would
+    cover creating the coroutine, not running it.
     """
     with tracer.start_as_current_span(name, record_exception=False, set_status_on_exception=False) as current:
         try:

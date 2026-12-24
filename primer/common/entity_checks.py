@@ -1,12 +1,6 @@
-"""The domain error of the pre-write checks the REST routers and the system tools share (task 01a111d1, D5 phase 2b).
+"""The error of the pre-write checks the REST routers and the system tools share.
 
-The REST routers run per-entity validators before a create or update (``make_crud_router``'s ``on_pre_create`` /
-``on_pre_update``). The system toolset's generic ``create_`` / ``update_<entity>`` tools used to store what those validators
-refuse. Each validator is now one function over ``(entity, storage_provider)`` that raises :class:`EntityCheckError`; the REST hook
-catches it and re-raises EXACTLY the exception it raised before (so the wire body is unchanged by construction), and the tool maps it
-to a typed tool error.
-
-This module is deliberately a leaf: it imports nothing from primer, so any layer may raise or catch it.
+A leaf module (it imports nothing from primer), so any layer may raise or catch it.
 """
 
 from __future__ import annotations
@@ -19,11 +13,8 @@ CheckKind = Literal["conflict", "validation", "forbidden"]
 class EntityCheckError(Exception):
     """A pre-write check refused an entity.
 
-    ``kind`` is ``"conflict"`` (the write clashes with a stored row: REST 409, tool ``conflict``), ``"validation"`` (the body is
-    well formed but semantically refused: REST 422, tool ``validation-error``) or ``"forbidden"`` (the field is owned by the platform and a
-    client may not write it: REST 403, tool ``forbidden``). ``code`` is a stable machine name some REST bodies
-    carry, ``field`` the dotted path of the offending field (``approval.policy``), and ``extra`` any additional fields the REST body
-    carries (``lineno`` of a python registration error).
+    ``kind``: "conflict" (409), "validation" (422) or "forbidden" (403, a platform-owned field). ``code``, ``field`` and
+    ``extra`` go into the REST body.
     """
 
     def __init__(

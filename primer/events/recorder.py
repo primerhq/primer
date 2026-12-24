@@ -1,17 +1,7 @@
-"""EventRecorder: the single seam action sites emit through.
+"""EventRecorder, the seam non-CRUD action sites emit through.
 
-Storage-layer CRUD emission is automatic; every other action calls
-``recorder.emit(...)``. Two contracts, chosen by the ``conn`` kwarg:
-
-* ``conn=None`` (the default): the append gets its own short
-  transaction and NEVER raises out of ``emit`` - an action must not
-  fail because the event log hiccuped. Failures are logged.
-* ``conn`` passed: the caller wants the event atomic with its own
-  open transaction, so errors propagate (atomicity is the point).
-
-After a successful append the recorder publishes a best-effort
-``events_appended`` hint on the wake bus so the dispatcher picks the
-rows up without waiting for its poll interval.
+Without ``conn`` the append is its own transaction and ``emit`` NEVER raises; with ``conn`` the event is atomic with
+the caller's transaction, so errors propagate.
 """
 
 from __future__ import annotations
@@ -53,12 +43,10 @@ class EventRecorder:
         correlation_id: str | None = None,
         conn: Any | None = None,
     ) -> int | None:
-        """Append one action event; return its id (None on swallowed
-        failure). Unknown ``event_type`` raises ValueError always - a
-        typo is a programming error, not an operational hiccup.
+        """Append one action event and return its id (None if the append failed); an unknown type raises ValueError.
 
-        ``actor=None`` names the acting person (``user:<id>``, else
-        ``system``: access-control P5 Task 1); an explicit actor wins."""
+        ``actor`` defaults to the acting person (``user:<id>``, else ``system``).
+        """
         if not is_known_event_type(event_type):
             raise ValueError(
                 f"unknown event type {event_type!r}: add it to "
@@ -102,22 +90,14 @@ class EventRecorder:
 
 
 def recorder_for(storage_provider: Any, bus: Any = None) -> EventRecorder:
-    """Tolerant factory: a provider without ``get_event_store`` (duck-
-    typed fakes in older test harnesses) yields a store-less recorder
-    whose emits validate and then no-op."""
+    """A recorder for the provider; one without ``get_event_store`` (test fakes) gets a no-op store."""
     getter = getattr(storage_provider, "get_event_store", None)
     store = getter() if callable(getter) else None
     return EventRecorder(store, bus)
 
 
 def actor_of(ref: Any) -> str:
-    """Compact actor string for the event envelope.
-
-    Accepts a PrincipalRef-shaped object (``type`` + ``id``) or None;
-    anything else degrades to "system" rather than raising. A ref that
-    carries a ``user_id`` names that user (``user:<id>``): for a bearer
-    token its owner, never the token (access-control P5 Task 1).
-    """
+    """``user:<user_id>`` for a ref with one (a token names its owner), else ``<type>:<id>``, else "system"."""
     user_id = getattr(ref, "user_id", None)
     if isinstance(user_id, str) and user_id:
         return f"user:{user_id}"

@@ -1,21 +1,7 @@
-"""Provider-agnostic media plumbing for channel chats.
+"""Provider-agnostic media for channel chats (no platform SDKs): size and type limits, artifact storage, upload.
 
-No platform SDKs here. This module:
-
-* maps a MIME type to the right chat :class:`Part` class,
-* compresses images before storage (best-effort),
-* enforces size + type limits,
-* stores inbound bytes as an artifact and builds the referencing part,
-* collects media parts from a turn's output (outbound), and
-* parses ``PromptEnvelope.media`` dicts and hydrates them for channel upload.
-
-``hydrate_part``/``hydrate_prompt_parts`` (resolving an artifact-referencing
-part back to inline ``data``) live in :mod:`primer.media.hydrate` and are
-re-exported here for backward compatibility -- the agent turn loop needs
-them too and may not import ``primer.channel``.
-
-Bytes live in the :class:`primer.int.artifact_storage.ArtifactStorage` backend;
-persisted parts carry only an ``artifact_id`` reference.
+Parts keep only an ``artifact_id``. Hydration lives in :mod:`primer.media.hydrate` (the agent loop may not import
+``primer.channel``) and is re-exported here.
 """
 
 from __future__ import annotations
@@ -49,9 +35,7 @@ class MediaTypeNotAllowed(MediaError):
 
 @dataclass
 class MediaConfig:
-    """Tunables for inbound media handling. Defaults are permissive; the
-    model + the existing rejection-remediation path handle types a given
-    model cannot consume."""
+    """Limits for inbound media; the model's own rejection handling covers unsupported types."""
 
     max_bytes: int = 20 * 1024 * 1024
     image_max_dimension: int = 2048
@@ -111,11 +95,7 @@ ATTACHMENT_CONCURRENCY = 4
 def compress_image(
     data: bytes, mime_type: str | None, config: MediaConfig,
 ) -> tuple[bytes, str]:
-    """Downscale + re-encode an image to keep inline storage small.
-
-    Best-effort: any failure (non-image MIME, format Pillow can't read,
-    animated GIF, etc.) returns the original bytes + MIME unchanged.
-    """
+    """Downscale and re-encode an image; best effort, returning the original on any failure."""
     mt = (mime_type or "").lower()
     if not mt.startswith("image/"):
         return data, mt or "application/octet-stream"
@@ -178,10 +158,7 @@ async def parts_from_tool_media(
     *,
     config: MediaConfig | None = None,
 ) -> list[Part]:
-    """Convert raw tool-result media blocks (MCP image/audio/embedded-resource
-    content) into artifact-backed chat Parts. base64 ``data`` is decoded,
-    stored, and returned as a media Part (artifact_id, no inline data). Bad or
-    oversized blocks are skipped (best-effort)."""
+    """Tool-result media blocks as artifact-backed Parts; bad or oversized blocks are skipped."""
     import base64
 
     out: list[Part] = []
@@ -224,13 +201,7 @@ async def media_from_workspace_files(
     config: MediaConfig | None = None,
     dropped: list[dict[str, str]] | None = None,
 ) -> list[Part]:
-    """Read each workspace-relative path, store it, and return an
-    artifact-backed media Part. ``workspace`` is any object with
-    ``async read_file(path) -> bytes``. MIME is guessed from the extension.
-    Missing/oversized/disallowed files are skipped (best-effort). When
-    ``dropped`` is given, each skipped path is appended to it as
-    ``{"path", "reason"}`` so the caller can report what the model will not
-    see instead of a log line only (audit G12-09)."""
+    """Store workspace files and return artifact-backed Parts; bad files are skipped, and listed in ``dropped``."""
     import mimetypes
     import os
 
@@ -274,9 +245,7 @@ def collect_media_parts(parts: list[Part]) -> list[Part]:
 
 
 async def hydrate_media_dicts(artifact_registry, media: list[dict] | None) -> list:
-    """Parse PromptEnvelope.media dicts into Parts and hydrate them to inline
-    bytes (via the registry's default store) so an adapter can upload them.
-    Returns [] when no media / no registry."""
+    """Parse and hydrate ``PromptEnvelope.media`` dicts for upload; ``[]`` without media or a registry."""
     if not media or artifact_registry is None:
         return []
     from pydantic import TypeAdapter

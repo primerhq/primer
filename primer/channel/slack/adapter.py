@@ -1,10 +1,4 @@
-"""SlackChannelAdapter — one per Channel row.
-
-Delegates connection lifecycle to the package-level
-``SLACK_CONNECTIONS`` registry. Holds the per-channel rendering
-+ inbound-routing logic. Multiple adapters for the same provider
-share one Socket Mode connection.
-"""
+"""SlackChannelAdapter, one per Channel row; adapters of one provider share one Socket Mode connection."""
 
 from __future__ import annotations
 
@@ -36,11 +30,7 @@ _SLACK_TEXT_MAX = 40_000
 
 
 def _get_web_client(conn: Any) -> Any:
-    """Return the AsyncWebClient on the connection.
-
-    slack_bolt exposes it as ``app.client``; we wrap that here so
-    tests can override the lookup with a stub.
-    """
+    """The connection's AsyncWebClient (``app.client``); a seam for test stubs."""
     return conn.app.client
 
 
@@ -64,9 +54,7 @@ class SlackChannelAdapter(ChannelAdapter):
         self._channel = channel
         self._inbox = inbox
         self._http_client: httpx.AsyncClient | None = None
-        # Chat-surface wiring. Optional so existing callers (session/workspace
-        # channels) keep working; the chat dispatch path stays inactive when
-        # _sp is None.
+        # Chat-surface wiring; optional, chat dispatch is inactive without _sp.
         self._sp = storage_provider
         self._bus = event_bus
         self._claim_engine = claim_engine
@@ -78,9 +66,7 @@ class SlackChannelAdapter(ChannelAdapter):
         # The bot's own Slack user id (auth.test user_id), cached by
         # verify() or bot_user_id() for the mentions_bot flag.
         self._bot_user_id: str | None = None
-        # session_id → root message ts (the per-session conversation thread).
-        # Bounded so a long-lived bot does not grow this map without limit; an
-        # evicted session simply re-opens its thread on the next prompt.
+        # session_id -> root message ts of its thread. Bounded; an evicted session opens a new thread.
         self._session_threads: BoundedDict = BoundedDict()
 
     def _user_id_key(self) -> str:
@@ -99,7 +85,7 @@ class SlackChannelAdapter(ChannelAdapter):
         entry = SLACK_CONNECTIONS.entry(self._provider.id)
         if entry is not None:
             entry.adapters_by_channel_id[self._channel.external_id] = self
-        # Handlers are registered once-per-connection in Task 6 (factory).
+        # Handlers are registered once per connection by the factory.
 
     async def aclose(self) -> None:
         if self._http_client is not None and hasattr(self._http_client, "aclose"):
@@ -131,13 +117,7 @@ class SlackChannelAdapter(ChannelAdapter):
             )
 
     async def bot_user_id(self) -> str | None:
-        """The bot's own Slack user id, for the ``mentions_bot`` flag.
-
-        Returns the cached id when ``verify()`` (or an earlier call here)
-        already ran ``auth.test``; otherwise calls ``auth.test`` once and
-        caches its ``user_id``. Before ``initialize()`` there is no client,
-        so the id is unknown and ``None`` is returned (a missing id is a
-        ``mentions_bot`` of False, never an error)."""
+        """The bot's Slack user id (cached ``auth.test``), or None before ``initialize()``."""
         if self._bot_user_id is not None:
             return self._bot_user_id
         if self._conn is None:
@@ -211,11 +191,7 @@ class SlackChannelAdapter(ChannelAdapter):
     async def post_thread_message(
         self, text: str, *, thread_ts: str | None = None,
     ) -> dict:
-        """Outbound chat relay: post the reply to the channel/thread.
-
-        Channel replies are not addressed to a single user, so native
-        ``chat.startStream`` (an assistant-only API needing a recipient) does
-        not apply; ``stream_or_post`` posts the message whole."""
+        """Post the reply to the channel or thread (native streaming needs a recipient, so it is posted whole)."""
         from primer.channel.slack.streaming import stream_or_post
         if self._conn is None:
             raise ProviderError("SlackChannelAdapter used before initialize()")
@@ -251,14 +227,7 @@ class SlackChannelAdapter(ChannelAdapter):
     async def _session_root_ts(
         self, client: Any, session_id: str, anchor: str | None = None, *, workspace_id: str = "",
     ) -> str:
-        """Get-or-create the root message ts for this session's thread.
-
-        The first prompt posts a small anchor message to the channel; its ts is
-        the thread root every later prompt for the session replies under.
-
-        A thread-mapped session (S6 section 5) already HAS its thread: the
-        anchor wins and no new anchor message is posted.
-        """
+        """The session's thread root ts: a thread-mapped session's ``anchor``, else a small first message posted for it."""
         if anchor:
             self._session_threads[session_id] = anchor
             return anchor
@@ -274,9 +243,7 @@ class SlackChannelAdapter(ChannelAdapter):
         await self._map_session_thread(ts, workspace_id=workspace_id, session_id=session_id)
         return ts
 
-    # ----- inbound helpers (called from handlers in factory.py) -----------
-    # _handle_decision / _handle_text_reply / _inbound_router / _event_router
-    # / _resolve_thread_chat are inherited from ChannelAdapter.
+    # Inbound helpers, called from factory.py (the shared ones are inherited from ChannelAdapter).
 
 
     async def collect_inbound_media(self, raw: Any) -> list:
@@ -288,13 +255,10 @@ class SlackChannelAdapter(ChannelAdapter):
     async def _collect_inbound_media(
         self, text: str, files: list[dict] | None,
     ) -> tuple[str, list]:
-        """Download each Slack file, store it as an artifact and build the
-        referencing chat Part. Returns ``(text, media_parts)`` where text may
-        gain a " [attachment skipped: too large]" note for rejected files.
+        """Store each Slack file as an artifact and build its chat Part; ``text`` gains a note for rejected ones.
 
-        Media is skipped wholesale when the artifact registry or the storage
-        provider is absent. Per-file: oversized/disallowed media (MediaError)
-        and non-200 downloads are skipped without raising."""
+        Nothing without an artifact registry and a storage provider; a bad or failed file is skipped.
+        """
         if not files:
             return text, []
         if self._artifacts is None or self._sp is None:

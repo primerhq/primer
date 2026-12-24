@@ -1,13 +1,6 @@
-"""Channel trigger source.
+"""Channel trigger source: fires on an inbound ``ChannelEvent``, not claim-driven.
 
-Channel triggers are the event-source anchor that channel subscriptions
-attach to. They fire when a normalized ``ChannelEvent`` arrives from an
-inbound channel provider. Like the webhook source, they are NOT
-claim-engine-driven (no next_fire_at; eligible_for_claim=False).
-
-The fire_context they produce carries the firing ``ChannelEvent`` (as a
-JSON-mode dict) under ``fire_context["event"]`` so matcher evaluation and
-payload templates can reference it.
+``fire_context["event"]`` carries the event for matchers and payload templates.
 """
 
 from __future__ import annotations
@@ -18,11 +11,7 @@ from primer.model.trigger import Trigger
 
 
 class ChannelSource:
-    """Source for kind='channel' triggers.
-
-    Channel triggers do not use the claim machine. Fires arrive from the
-    inbound channel router and are dispatched immediately.
-    """
+    """Source for kind='channel' triggers: no claim machine, dispatched on arrival."""
 
     kind = "channel"
     eligible_for_claim = False

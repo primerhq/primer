@@ -1,16 +1,8 @@
-"""The Hugging Face Hub model check: does this model exist, and can this token pull it?
+"""Checks that a Hugging Face model exists and the token can pull it, before a provider is saved.
 
-A Hugging Face embedding or cross-encoder provider names models that are pulled from the Hub (or a mirror) the first time they are used, in a worker, minutes after the
-provider was saved. A typo, a gated repository or a refused token otherwise shows up there. ``check_hf_models`` asks before the provider is registered, with the one request
-``huggingface_hub``'s ``HfApi.auth_check`` makes, ``GET {endpoint}/api/models/{name}/auth-check`` (a ``Bearer`` header when there is a token), and maps the answer the way the
-library's ``hf_raise_for_status`` does: the ``X-Error-Code`` and ``X-Error-Message`` headers are read before the status, because a gated repository, a disabled one and a
-refused token all arrive as a 401 or a 403 and only those headers tell them apart.
-
-It is one GET, so the library is not a dependency (it ships with the optional ``huggingface`` extra, which an API pod may not have; ``httpx`` is core). The endpoint is
-``HF_ENDPOINT``, the variable the Hub libraries already honour, so a deployment behind a mirror checks the mirror it will pull from.
-
-The helper serves ``POST /v1/huggingface/_check_models``, the ``check_huggingface_models`` system tool and the draft ``_test`` of the embedding and cross-encoder providers
-(``primer/api/routers/providers.py``). It stores nothing and never raises: every name gets a result.
+One ``auth-check`` GET as ``huggingface_hub`` does it, without that optional library: ``X-Error-Code`` is read before
+the status, since gated, disabled and refused all arrive as 401 or 403. ``HF_ENDPOINT`` picks the host. Stores nothing
+and never raises.
 """
 
 from __future__ import annotations
@@ -41,9 +33,7 @@ MAX_MODELS_PER_CHECK = 50
 #: Redirects followed for one name. The Hub redirects a renamed repository once; a longer chain is a loop or a misconfigured mirror, and is that name's error.
 _MAX_REDIRECTS = 3
 
-#: What a model name may be: ``name`` or ``namespace/name``. Narrower than ``huggingface_hub``'s ``validate_repo_id`` (ASCII only, and it must start with a letter or a digit);
-#: a name containing ".." or "--" fails as well (the library's rule), see :func:`_is_model_id`. Because only these characters reach the request path, a name cannot add a
-#: path segment, a query or an escape to the URL the Hub is asked.
+#: ``name`` or ``namespace/name`` (``..`` and ``--`` fail too, see :func:`_is_model_id`); nothing else reaches the URL.
 HF_REPO_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,95}(/[A-Za-z0-9][A-Za-z0-9._-]{0,95})?$")
 
 HfCheckStatus = Literal["ok", "gated", "not_found", "bad_token", "disabled", "invalid_name", "error"]
@@ -132,19 +122,10 @@ async def check_hf_models(
     endpoint: str | None = None,
     timeout: float = 10.0,
 ) -> list[HfModelCheck]:
-    """One verdict per name, in the order given, asked one request after another. Never raises.
+    """One verdict per name, in order; never raises.
 
-    ``endpoint`` is for tests. The route, the tool and the draft tests never pass it: the Hub is :func:`hf_endpoint` (``HF_ENDPOINT``, set by whoever runs the deployment), and an
-    endpoint taken from a request would turn this into a way to send a token to any host.
-
-    ``token`` is sent as a ``Bearer`` header and only when it is not empty. A name that is not a model id gets ``invalid_name`` and no request is made for it; a token that
-    cannot be a header value gets ``bad_token`` for every name that is a model id, also without a request (the HTTP library would refuse it and the failure would read as a
-    network error). A request that fails is that name's ``error``: its detail names the host and the kind of failure, never the library's text, which can quote the request
-    (the token, the URL of a mirror with credentials).
-
-    When the failure is one of reach (a connection that could not be made or kept, a timeout, DNS, a proxy, or a client that could not be built), the Hub is out of reach for
-    every name, so the names after it get the same ``error`` without a request of their own instead of a timeout apiece. A failure of one name only (a redirect loop,
-    something unforeseen) does not stop the rest, and neither does an answer from the Hub, whatever its status.
+    Only tests pass ``endpoint``: one taken from a request would send the token to any host. An error detail never quotes
+    the library's text, which can hold the token. Once the Hub is out of reach, the later names are not asked.
     """
     base = (endpoint if endpoint is not None else hf_endpoint()).rstrip("/")
     token = token or None
@@ -167,10 +148,9 @@ async def check_hf_models(
 
 
 async def _check_one(base: str, name: str, headers: dict[str, str], timeout: float) -> tuple[HfModelCheck, bool]:
-    """The verdict on ``name`` and whether the request found the Hub out of reach.
+    """The verdict on ``name``, and whether the Hub was out of reach.
 
-    The client is built here, inside the ``try``: what httpx reads to build one (a proxy variable it cannot parse) can raise, and nothing may raise out of a function
-    that never raises. One client per name costs about 5 ms and closes its connection with the name, which is all a request that never reads its body could reuse anyway.
+    The client is built inside the ``try``: a proxy variable httpx cannot parse makes building it raise.
     """
     built = False
     try:

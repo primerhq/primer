@@ -1,8 +1,6 @@
-"""Size caps on the free-text fields a USER writes into a row (D21, GI-26).
+"""Size caps on the free-text fields users write (descriptions and prompts are copied, sent in events, re-embedded).
 
-Only the 32 MiB request-body cap bounded a description or a prompt, and a public row's description is copied into the live map, carried by every CRUD
-event and re-embedded. The caps are generous and apply at the user write doors only (the REST routes and the system tools); internal writers do not
-pass through them, and a save that leaves an over-cap field unchanged still passes, so a row stored before the caps stays editable elsewhere.
+They apply at the user write doors only; a save that leaves an over-cap field unchanged still passes.
 """
 
 from __future__ import annotations

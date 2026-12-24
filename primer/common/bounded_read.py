@@ -1,28 +1,8 @@
-"""Read an HTTP response body only up to a byte cap (architecture review A-10).
+"""Read a streamed HTTP body only up to a byte cap.
 
-``response.content`` reads the WHOLE body before anything can trim it, so a URL that streams gigabytes is held in memory. The tools that
-fetch a URL on behalf of an agent open the response as a stream and read it through :func:`read_capped`, which stops at the cap and leaves
-closing the response to the ``async with`` that owns it.
-
-The cap counts DECODED bytes and bounds every decode STEP, not only what is kept: httpx decodes each raw chunk whole, so one small gzip chunk
-(64 MiB of zeros is about 64 KB on the wire) is inflated in a single step before anything can trim it. This module reads the RAW chunks
-(``aiter_raw``) and inflates them itself with ``zlib``'s ``max_length``, so a step never produces more than the room left under the cap plus
-one byte (that byte is how it knows more followed). It decodes ``gzip`` and ``deflate`` (zlib-wrapped, or raw as some servers send it) and
-identity; any other ``Content-Encoding`` (``br``, ``zstd``, a chain) raises :class:`UnsupportedContentEncoding` as soon as the first chunk of a
-non-empty body arrives (a HEAD reply, a 204 or a 304 carries the header and no body, and is not refused), because there is no decoder here whose
-output can be bounded, and :data:`ACCEPT_ENCODING` is what the tools send so that an honest server does not choose one.
-
-What else is bounded, and what is not:
-
-* A compressed stream is decoded to its end and no further: bytes after the end of the stream (trailing garbage, a second gzip member) raise
-  ``httpx.DecodingError`` and a finished decoder is never fed again (zlib keeps everything after the end in ``unused_data``, re-copied on each call,
-  so feeding it was unbounded memory and quadratic time). A body that ends before the end of its stream (a dropped connection under
-  connection-close framing) raises too, rather than reading as a complete body.
-* The RAW bytes read are capped as well, a little over the decoded cap (:func:`_raw_ceiling`): a body can decode to nothing for as long as the
-  server sends (a gzip header whose file name never ends), which the decoded cap never sees. An honest body is no larger on the wire than the
-  bytes it decodes to, give or take framing.
-* Time is the caller's (``asyncio.timeout`` around the request AND this read): the client's own timeouts are per operation, and a body that drips a
-  byte at a time never trips them. ``download`` has no total deadline today; its raw ceiling bounds the work, not the clock.
+The cap counts DECODED bytes and bounds every decode step: httpx inflates a raw chunk whole, so this inflates with
+zlib's ``max_length`` (gzip, deflate, identity; other encodings are refused, and tools send :data:`ACCEPT_ENCODING`).
+Raw bytes are capped too; data after, or a body ending before, the end of its stream raises. Time is the caller's.
 """
 
 from __future__ import annotations
@@ -108,14 +88,9 @@ def _decoder_for(content_encoding: str) -> _Identity | _Inflate:
 
 
 async def read_capped(response: httpx.Response, cap: int) -> tuple[bytearray, bool]:
-    """Read at most ``cap`` DECODED bytes of the open, streamed ``response``; the flag says more bytes followed the cap.
+    """At most ``cap`` decoded bytes of the open response, and whether more followed.
 
-    Returns a ``bytearray`` (a bytes-like: ``.decode()``, ``write_bytes`` and ``b64encode`` take it) so that the body is not copied a second time
-    on the way out. Raises :class:`UnsupportedContentEncoding` for an encoding it cannot bound and ``httpx.DecodingError`` for a body that does not
-    decode, has data after (or ends before) the end of its compressed stream, or is larger on the wire than its cap allows.
-
-    A response whose stream was already consumed (see below) is a TEST DOUBLE or a transport that buffers: production streams, which are what these
-    tools get from the network, never reach that branch.
+    Raises :class:`UnsupportedContentEncoding` or ``httpx.DecodingError``. An already consumed stream is a test double.
     """
     if response.is_stream_consumed:
         # Already read AND decoded, whole and unbounded, by whoever built the response (a test double built with ``content=``, a transport that

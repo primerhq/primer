@@ -24,10 +24,7 @@ async def prune_webhook_deliveries(
 ) -> int:
     """Delete up to ``batch`` terminal deliveries older than the cutoff.
 
-    ``pending`` covers in-flight dispatch, interactive holds, and deliveries
-    eligible for startup recovery, so it is never pruned regardless of age.
-    Terminal rows without ``completed_at`` are also retained: the terminal
-    timestamp, not acceptance time, is the retention clock.
+    ``pending`` (in flight, holds, recovery) is never pruned; terminal rows without ``completed_at`` are kept.
     """
     cutoff = (now or datetime.now(UTC)) - timedelta(days=retention_days)
     storage = storage_provider.get_storage(WebhookDelivery)
@@ -47,9 +44,7 @@ async def prune_webhook_deliveries(
         if not page.items:
             break
         for row in page.items:
-            # The backend predicate excludes NULL. The assertion documents
-            # that invariant for type checkers without weakening a corrupt
-            # backend into an unbounded Python-side skip loop.
+            # The predicate excludes NULL; the assert documents it for type checkers without an unbounded Python-side skip.
             assert row.completed_at is not None
             completed_at = row.completed_at
             if completed_at >= cutoff:

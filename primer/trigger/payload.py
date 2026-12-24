@@ -1,7 +1,4 @@
-"""Jinja2 sandboxed renderer for subscription payload templates.
-
-Bounded in time, output and repetition (``primer/common/bounded_template.py``).
-"""
+"""Sandboxed Jinja2 renderer for subscription payload templates, bounded (primer/common/bounded_template.py)."""
 
 from __future__ import annotations
 import json
@@ -29,11 +26,7 @@ def render_payload(
     template: str | None,
     fire_context: dict[str, Any],
 ) -> str:
-    """Render the subscription's payload template against the fire context.
-
-    If ``template`` is None, return ``json.dumps(fire_context, default=str,
-    sort_keys=True)``.
-    """
+    """Render the template against ``fire_context``; no template means the context as sorted JSON."""
     if template is None:
         return json.dumps(fire_context, default=str, sort_keys=True)
     env = _env()

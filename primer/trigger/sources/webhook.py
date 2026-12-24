@@ -1,11 +1,6 @@
-"""Webhook trigger source.
+"""Webhook trigger source: fires on a POST to ``/v1/webhooks/{token}``, not claim-driven.
 
-Webhook triggers are event-driven: they fire when an HTTP POST arrives
-at the public ``/v1/webhooks/{token}`` endpoint. They are NOT
-claim-engine-driven (no next_fire_at; eligible_for_claim=False).
-
-The fire_context they produce carries the webhook payload fields so
-downstream dispatchers and payload templates can reference them.
+The fire_context carries the webhook payload fields for dispatchers and templates.
 """
 
 from __future__ import annotations
@@ -16,11 +11,7 @@ from primer.model.trigger import Trigger
 
 
 class WebhookSource:
-    """Source for kind='webhook' triggers.
-
-    Webhook triggers do not use the claim machine. Fires arrive from the
-    public inbound endpoint and are dispatched immediately.
-    """
+    """Source for kind='webhook' triggers: no claim machine, dispatched on arrival."""
 
     kind = "webhook"
     eligible_for_claim = False

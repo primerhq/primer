@@ -1,14 +1,4 @@
-"""Run cleanup on its own task, with a bounded wait for the caller.
-
-The shape every "undo what an unfinished build left behind" needs: the cleanup must not be abandoned half done by a SECOND
-cancel (a drain, a bound landing again) while the caller waits for it, and the caller must not be held past its own bound by a
-peer that is slow or silent. ``asyncio.wait`` does not cancel what it waits on, so running the cleanup on its own task and
-waiting for it with a timeout gives both: a cancel of the caller leaves the cleanup running to its end, and past the bound the
-caller carries on with the error that ended the build while the cleanup finishes in the background.
-
-Used by the workspace backends (``close_shielded``, ``roll_back_shielded`` in ``primer.workspace.base_backend``, which own the
-bounds for a close and for a rollback) and by the Discord gateway start (``primer.channel.discord.connection``).
-"""
+"""Cleanup on its own task with a bounded wait: a second cancel cannot abandon it, a slow peer cannot hold the caller."""
 
 from __future__ import annotations
 
@@ -30,10 +20,9 @@ def _finished(task: "asyncio.Future", what: str, verb: str) -> None:
 
 
 async def run_in_background(work: "Awaitable[None]", *, what: str, verb: str, wait_s: float) -> None:
-    """Run ``work`` on its OWN task and wait for it for at most ``wait_s``; never raises what ``work`` raised (it is logged).
+    """Run ``work`` on its own task and wait at most ``wait_s``; what it raises is logged, never raised.
 
-    ``asyncio.wait`` does not cancel what it waits on, so a cancel of the caller (a second one, while it waits) leaves the work
-    running to its end instead of half done.
+    ``asyncio.wait`` does not cancel it, so a cancel of the caller leaves it running to the end.
     """
     task = asyncio.ensure_future(work)
     PENDING.add(task)

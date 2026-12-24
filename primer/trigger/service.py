@@ -1,19 +1,8 @@
-"""Trigger CRUD + fire orchestration service — Spec §12.2.
+"""Trigger and subscription CRUD and fire: the one mutation layer for the REST router and the trigger tools.
 
-The shared service layer is the single source of truth for
-trigger/subscription mutations. Both the REST router (``primer.api.routers.triggers``)
-and the management toolset (``primer.toolset.trigger``) call into it,
-so behaviour stays consistent across surfaces.
-
-Typed exceptions are mapped to HTTP error envelopes by the router.
-
-Access (access-control plan P3 Task 4, Decision 3): a trigger is owned and shareable, and its subscriptions inherit it. Every
-function that takes ``person`` enforces the level on the trigger: read sees it and its subscriptions, full edits it, fires it
-and manages its subscriptions, owner deletes it, rotates its webhook token and shares it. A trigger the person holds no level
-on raises :class:`TriggerNotFound` (exactly as an unknown id); too low a level raises
-:class:`primer.model.except_.AccessDeniedError`. ``person=None`` is an internal call (the platform: the dispatcher, the
-delete cascade), which is not gated; every REST route and tool passes the caller. Who a fire runs as is unchanged: the
-trigger's ``owner`` (its last saver) and each subscription's owner (:mod:`primer.trigger.owner`).
+Access: read sees, full edits, fires and manages subscriptions, owner deletes, rotates the token and shares. No level raises
+:class:`TriggerNotFound` like an unknown id, too low a level ``AccessDeniedError``. ``person=None`` is an internal call, not
+gated; every route and tool passes the caller.
 """
 
 from __future__ import annotations
@@ -57,9 +46,7 @@ from primer.trigger.cron import (
 from primer.trigger.sources import get_source
 
 
-# ---------------------------------------------------------------------------
-# Typed exceptions — router maps each to an HTTP envelope (code string)
-# ---------------------------------------------------------------------------
+# Typed exceptions: the router maps each to an HTTP envelope code.
 
 
 class TriggerNotFound(Exception):
@@ -75,9 +62,7 @@ class TriggerKindImmutable(Exception):
 
 
 class ParkedSessionOnlyFromYield(Exception):
-    """A subscription with ``kind='parked_session'`` was supplied through the
-    public create path. Those are only created via the ``subscribe_to_trigger``
-    yielding tool."""
+    """``parked_session`` supplied through a public create path; only ``subscribe_to_trigger`` creates those."""
 
 
 class WebhookTokenInvalid(ValueError):
@@ -107,12 +92,9 @@ class ReplyTargetAnchorInvalid(Exception):
 
 
 async def _validate_explicit_reply_target(reply_target: Any, deps: "ServiceDeps") -> None:
-    """Validate an explicit ``{channel_id, anchor}`` reply target at save time (round 2 of #932, item 3).
+    """Save-time check of an explicit reply target: a stored channel, and a numeric thread id for Discord.
 
-    A relative literal names no channel, so it validates as is. An explicit target must name a stored channel (refused with
-    :class:`ReplyTargetChannelNotFound`, a not-found the same way ``set_reply_binding`` refuses one), and a Discord anchor must be a
-    numeric thread id (:class:`ReplyTargetAnchorInvalid`). A dict is coerced through the model first, so a malformed target is a
-    validation error, not a channel lookup. ``None`` (no target) and a relative literal are returned as is.
+    A dict is coerced through the model first (a validation error, not a channel lookup). ``None`` and a relative literal pass.
     """
     if reply_target is None or isinstance(reply_target, str):
         return
@@ -137,26 +119,14 @@ class WebhookTokenNotFound(Exception):
     """No trigger found for the supplied webhook token."""
 
 
-# ---------------------------------------------------------------------------
 # Deps
-# ---------------------------------------------------------------------------
 
 
 @dataclass
 class ServiceDeps:
-    """Bundle passed through to every service function.
+    """What every service function needs. ``claim_engine`` and ``event_bus`` may be None (lease and bus work become no-ops).
 
-    ``claim_engine`` and ``event_bus`` may be None — the service then
-    treats lease upserts and deletions / bus pulses as no-ops. The REST surface in
-    tests does not wire a claim engine; production lifespan does.
-
-    ``scheduler`` and ``workspace_registry`` are only consumed by
-    :func:`fire_now`, which threads them into the dispatch ``DispatchDeps``.
-    The fresh-session dispatchers (``agent_fresh_session`` /
-    ``graph_fresh_session``) need a live ``workspace_registry`` to allocate
-    the on-disk session slot; without it a fired session is created but
-    never runs. They are optional here so the CRUD service functions (which
-    never fire) can keep building ``ServiceDeps`` without them.
+    ``scheduler`` and ``workspace_registry`` are used only by :func:`fire_now`: without a registry a fired session never runs.
     """
 
     storage_provider: Any
@@ -176,10 +146,9 @@ def _now() -> datetime:
 
 
 async def _require_trigger(trigger_id: str, person: Person | None, need: AccessLevel, deps: "ServiceDeps") -> Trigger:
-    """The trigger row, after enforcing ``need`` for ``person`` (``None``: an internal call, not gated).
+    """The trigger row after enforcing ``need`` for ``person`` (``None``: not gated).
 
-    No row, or no level, raises :class:`TriggerNotFound` (an out-of-access trigger answers exactly like an unknown id); too low
-    a level raises :class:`AccessDeniedError` (403 ``access_denied``, tool ``forbidden``).
+    No row or no level: :class:`TriggerNotFound`; too low a level: :class:`AccessDeniedError`.
     """
     trigger = await deps.storage_provider.get_storage(Trigger).get(trigger_id)
     if trigger is None:
@@ -199,11 +168,7 @@ def _mint_webhook_token() -> str:
 
 
 def _validate_config(cfg) -> None:
-    """Raise :class:`CronInvalid` / :class:`TimezoneInvalid` for scheduled configs.
-
-    Delayed configs need no further validation beyond Pydantic — ``fire_at``
-    is a datetime by type.
-    """
+    """Raise :class:`CronInvalid` or :class:`TimezoneInvalid` for a bad scheduled config."""
     if cfg.kind == "scheduled":
         validate_cron(cfg.cron)
         validate_timezone(cfg.timezone)
@@ -212,12 +177,7 @@ def _validate_config(cfg) -> None:
 async def _upsert_claim_if_eligible(
     trigger: Trigger, *, deps: ServiceDeps,
 ) -> None:
-    """Best-effort claim lease upsert.
-
-    No-op when ``deps.claim_engine`` is None, the trigger is disabled,
-    its source is not eligible for claim-driven fires, or
-    ``next_fire_at`` is None.
-    """
+    """Best-effort claim lease upsert; no-op without an engine, when disabled or with no ``next_fire_at``."""
     if deps.claim_engine is None:
         return
     if not trigger.enabled or trigger.next_fire_at is None:
@@ -235,22 +195,14 @@ async def _upsert_claim_if_eligible(
             next_attempt_at=trigger.next_fire_at,
         )
     except TypeError:
-        # Older engine signatures don't accept next_attempt_at kwarg -
-        # fall back to the basic upsert (still correct; the next_fire_at
-        # is also persisted on the trigger row itself).
+        # Older engine signatures lack next_attempt_at; the basic upsert is still correct (the row holds next_fire_at).
         await deps.claim_engine.upsert(
             ClaimKind.TRIGGER, trigger.id, priority=CLAIM_PRIORITY_OPERATOR,
         )
 
 
 async def _delete_claim_lease(trigger_id: str, *, deps: ServiceDeps) -> None:
-    """Claim lease deletion on the way out (ticket 01a16ede).
-
-    No-op when ``deps.claim_engine`` is None; both engines answer a missing lease with a no-op, so it is safe to
-    ask unconditionally. The claim loop reads the stored row of every armed lease on every poll: a disabled
-    trigger's lease is ineligible forever, and a deleted trigger's lease outlives its row, so neither may keep
-    paying that cost.
-    """
+    """Delete the claim lease (a missing one is a no-op): a disabled or deleted trigger's lease is read on every poll."""
     if deps.claim_engine is None:
         return
     from primer.int.claim import ClaimKind
@@ -258,9 +210,7 @@ async def _delete_claim_lease(trigger_id: str, *, deps: ServiceDeps) -> None:
     await deps.claim_engine.delete_lease(ClaimKind.TRIGGER, trigger_id)
 
 
-# ---------------------------------------------------------------------------
 # Trigger CRUD
-# ---------------------------------------------------------------------------
 
 
 async def create_trigger(
@@ -275,19 +225,10 @@ async def create_trigger(
     secret_referrer: str | None = None,
     deps: ServiceDeps,
 ) -> Trigger:
-    """Create a new Trigger row.
+    """Create a trigger. ``person`` becomes its sole owner (no user id: admin-only); a body never chooses access.
 
-    ``person`` (the caller) becomes its sole owner (access); with no user id (an admin-managed or internal create) the row is
-    admin-only. A body never chooses the access.
-
-    ``owner`` is the caller (the REST actor or the calling run's
-    ``initiated_by``); a fired run is ranked no higher than it (see
-    :mod:`primer.trigger.owner`). None records no owner, which fires as an
-    ordinary user.
-
-    Slug uniqueness is enforced via a pre-write find(); the storage
-    layer's create() also raises ConflictError on id clash but that
-    only protects the surrogate ``id``, not the human slug.
+    ``owner`` ranks its fired runs; None fires as an ordinary user. The slug is unique by a pre-write find (``create`` only guards
+    the id).
     """
     storage = deps.storage_provider.get_storage(Trigger)
     # Slug uniqueness
@@ -295,10 +236,7 @@ async def create_trigger(
     page = await storage.find(q.build(), OffsetPage(offset=0, length=1))
     if page.items:
         raise TriggerSlugConflict(f"slug {slug!r} already in use")
-    # Webhook triggers always get a server-minted token regardless of what
-    # the caller supplied. model_copy keeps every OTHER field (interactive,
-    # wait_timeout_seconds, hmac_secret) instead of re-listing them, which is
-    # what used to silently drop newly added config fields.
+    # Webhook tokens are always server-minted. model_copy keeps every other field, so new config fields are not dropped.
     if config.kind == "webhook":
         update: dict[str, Any] = {"token": _mint_webhook_token()}
         # A new trigger requires the timestamped (replay-protected) signature unless the creator chose otherwise; the model default (True) is for stored rows that predate the flag.
@@ -346,10 +284,9 @@ def _holds_owner_level(person: Person, trigger: Trigger) -> bool:
 
 
 async def _refuse_trigger_out_of_reach(trigger_id: str, reach: Person | None, deps: ServiceDeps) -> None:
-    """Raise :class:`TriggerNotFound` when a subscription of the trigger starts or feeds a session outside ``reach`` (review of #874, B1).
+    """Raise :class:`TriggerNotFound` when a subscription targets a workspace outside ``reach`` (``None``, an admin, passes).
 
-    ``reach`` is the calling session's (:func:`primer.trigger.reach.caller_scope`); ``None`` (an admin or the system principal) refuses
-    nothing. Asked right where the trigger is looked up, so the refusal is exactly what an unknown trigger answers.
+    Asked right where the trigger is looked up, so it answers exactly as an unknown trigger.
     """
     if reach is None:
         return
@@ -359,11 +296,7 @@ async def _refuse_trigger_out_of_reach(trigger_id: str, reach: Person | None, de
 
 
 async def _require_channel_read(sp: Any, config: Any, person: Person, *, as_target: bool = False) -> None:
-    """READ on the channel a channel trigger fires from (:func:`primer.trigger.channel_access.require_channel_trigger_access`).
-
-    An unreadable channel answers as a missing one (``NotFoundError``); ``as_target`` says it as a missing subscription target, the way a subscription's own
-    unreadable target is refused.
-    """
+    """READ on a channel trigger's channel. Unreadable answers as missing; ``as_target`` says a missing subscription target."""
     from primer.trigger.channel_access import require_channel_trigger_access
 
     try:
@@ -375,11 +308,9 @@ async def _require_channel_read(sp: Any, config: Any, person: Person, *, as_targ
 
 
 async def _refuse_credential_change_below_owner(trigger: Trigger, config, person: Person | None, deps: ServiceDeps) -> None:
-    """A webhook trigger's token and HMAC secret are changed by an OWNER only, as the rotate is (access-control P3 SEC, finding 3).
+    """A webhook trigger's token and HMAC secret are changed by an OWNER only; a full grantee's body may not differ from stored.
 
-    A full grantee may save the rest, but a body that carries a token different from the stored one (the mask, an empty one and the stored one echoed
-    back all keep it), or an HMAC secret different from the stored one (the mask keeps it; none clears it), is refused. Otherwise a full grantee would choose
-    the capability token of someone else's trigger. Admins hold owner, so they are unaffected. ``person`` None (an internal caller) is not checked.
+    The mask, an empty or echoed token keep the stored one; the HMAC mask keeps it, none clears it. ``person`` None is not checked.
     """
     if config.kind != "webhook" or trigger.config.kind != "webhook" or person is None:
         return
@@ -406,34 +337,11 @@ async def update_trigger(
     secret_referrer: str | None = None,
     deps: ServiceDeps,
 ) -> Trigger:
-    """Partial update; needs full on the trigger (Decision 3).
+    """Partial update, needs full. Whoever saves becomes the run-as owner (``owner=None`` clears it).
 
-    The caller becomes the owner: whoever last saved a trigger is who its
-    runs are ranked by. ``owner=None`` (a call with no identity) clears it,
-    so the trigger fires as an ordinary user.
-
-    The level is asked after the reach check; a refusal changes nothing (the
-    row keeps its owner, its timing and its subscriptions). A full grantee who
-    saves becomes the run-as owner, as anyone who saves does: they act as
-    themselves. When the save hands a webhook trigger to a different owner a
-    new token is minted, so nobody who knew the old one rides along at the new
-    owner's rank. A token equal to the mask (a body round-tripped from a masked
-    read) keeps the stored one. The row is written with
-    :func:`primer.access.service.update_keeping_access`: a sharing change made
-    meanwhile answers ``ConflictError`` and is never undone.
-
-    Changing the trigger's ``config.kind`` discriminator is rejected
-    with :class:`TriggerKindImmutable` (delete + recreate is the
-    operator path for kind changes).
-
-    ``reach`` is the calling session's: a trigger with a subscription that
-    starts or feeds a session outside it answers :class:`TriggerNotFound`
-    (re-enabling or re-timing it would fire that subscription).
-
-    The claim lease follows the enabled state (ticket 01a16ede): a save that
-    leaves the trigger enabled re-arms or refreshes it (:func:`_upsert_claim_if_eligible`),
-    and a save that disables it drops it (:func:`_delete_claim_lease`), so a
-    disabled trigger is not read, and found ineligible, on every poll.
+    Handing a webhook trigger to another owner mints a new token; the mask keeps the stored one. A concurrent sharing change
+    answers ``ConflictError``. ``config.kind`` is immutable. ``reach`` hides a trigger targeting outside it. The claim lease
+    follows the enabled state.
     """
     storage = deps.storage_provider.get_storage(Trigger)
     trigger = await _require_trigger(trigger_id, person, AccessLevel.FULL, deps)
@@ -450,9 +358,7 @@ async def update_trigger(
     adopted = not await same_owner(trigger.owner, owner, deps.storage_provider)
     trigger.owner = owner
     if secret_referrer is not None:
-        # The referrer stamp (spec 5.4): the write door computed it by diffing the body's references
-        # against this stored row (a new or changed reference records the saver; unchanged ones keep
-        # the recorded person). A None stamp (a write with no identity) leaves the row's stamp alone.
+        # The write door's referrer stamp: a new or changed secret reference records the saver. None (no identity) leaves the row's.
         trigger.secret_referrer = secret_referrer
     if name is not None:
         trigger.name = name
@@ -463,14 +369,8 @@ async def update_trigger(
     if config is not None:
         _validate_config(config)
         await _refuse_credential_change_below_owner(trigger, config, person, deps)
-        # For webhook triggers, preserve the existing token unless the
-        # caller has supplied a non-empty one (rotate path uses rotate_webhook_token
-        # explicitly; update is only used for hmac_secret set/clear).
-        # An empty token, the mask, or the stored token echoed back from a
-        # read all mean "keep the stored one" -- and the stored one is what
-        # the previous owner knows, so the change-of-owner re-mint below
-        # still applies to it. Only a token that differs from the stored one
-        # is caller-chosen (nobody else knew it).
+        # An empty, masked or echoed token keeps the stored one (the change-of-owner re-mint below still applies); only a different one
+        # is caller-chosen.
         if config.kind == "webhook" and config.token in (
             "", WEBHOOK_TOKEN_MASK, trigger.config.token,
         ):
@@ -496,8 +396,7 @@ async def update_trigger(
                 update={"hmac_secret": trigger.config.hmac_secret},
             )
         trigger.config = config
-    # Only an OWNER's save re-mints: a full grantee's rename must not swap the token out from under the owner's integration, and the token is never
-    # served to them anyway (final review F1).
+    # Only an OWNER's save re-mints: a full grantee's rename must not swap the token out from under the owner's integration.
     if trigger.config.kind == "webhook" and adopted and (person is None or _holds_owner_level(person, trigger)):
         trigger.config = trigger.config.model_copy(
             update={"token": _mint_webhook_token()},
@@ -513,8 +412,7 @@ async def update_trigger(
     if trigger.enabled:
         await _upsert_claim_if_eligible(trigger, deps=deps)
     else:
-        # A save that turns the trigger off drops its lease: it would be read, and found ineligible, on every poll (ticket 01a16ede).
-        # A re-enable re-arms it via the upsert above.
+        # A disabled trigger drops its lease, else it is found ineligible on every poll; re-enabling re-arms it.
         await _delete_claim_lease(trigger.id, deps=deps)
     return trigger
 
@@ -522,47 +420,34 @@ async def update_trigger(
 async def delete_trigger(
     *, trigger_id: str, person: Person | None = None, reach: Person | None = None, deps: ServiceDeps,
 ) -> None:
-    """Delete a trigger and cascade-delete its subscriptions; needs owner on the trigger (Decision 3).
+    """Delete a trigger and its subscriptions; needs owner. ``reach``: a subscription targeting outside it hides the trigger.
 
-    The level is asked after the reach check; a refusal deletes nothing.
-
-    ``reach`` is the calling session's: a trigger with a subscription that starts or feeds a session outside it answers :class:`TriggerNotFound`.
-
-    The trigger's claim lease goes with its row (:func:`_delete_claim_lease`, ticket 01a16ede): a deleted trigger's
-    lease would be read, and found gone, on every poll until it is dropped.
+    The claim lease goes with the row.
     """
     storage = deps.storage_provider.get_storage(Trigger)
     subs_storage = deps.storage_provider.get_storage(Subscription)
     await _require_trigger(trigger_id, person, AccessLevel.OWNER, deps)
     await _refuse_trigger_out_of_reach(trigger_id, reach, deps)
-    # Cascade-delete all subscriptions bound to this trigger. All of them are read BEFORE any is deleted: deleting
-    # while paging by offset shifts the remaining rows down, so every page after the first skipped as many rows as
-    # the page before it had deleted (a trigger with more than 200 subscriptions left orphans behind).
+    # All subscriptions are read BEFORE any is deleted: deleting while paging by offset skips rows and leaves orphans.
     for sub in await list_subscriptions(trigger_id=trigger_id, deps=deps):
         try:
             await subs_storage.delete(sub.id)
         except NotFoundError:
-            # Already gone (a concurrent delete) is fine; keep cascading. Any other failure propagates BEFORE the
-            # trigger row is deleted: swallowing it left the subscription behind as an orphan, silently, and the
-            # delete can be retried while the trigger is still there.
+            # Already gone is fine. Any other failure propagates BEFORE the trigger row is deleted, so no orphan is left and the delete can
+            # be retried.
             pass
     await storage.delete(trigger_id)
-    # The lease goes with the row: a deleted trigger's lease is read, and found gone, on every poll until it is dropped (ticket 01a16ede).
+    # A deleted trigger's lease would be read on every poll.
     await _delete_claim_lease(trigger_id, deps=deps)
 
 
 async def fire_now(
     *, trigger_id: str, person: Person | None, reach: Person | None = None, deps: ServiceDeps,
 ):
-    """Synchronously fire a trigger and return its :class:`FireResult`.
+    """Fire now, the one manual path (REST and tool): needs full, ``reach`` hides a trigger targeting outside it.
 
-    The one manual fire path: ``POST /v1/triggers/{id}/fire_now`` and the ``trigger__fire_now`` tool both call it. Delegates to
-    :func:`primer.trigger.dispatch.fire_trigger`. Needs full on the trigger (Decision 3): no level raises :class:`TriggerNotFound`, as does a
-    subscription of it that starts or feeds a session outside ``reach`` (the calling session's); too low a level raises
-    :class:`AccessDeniedError`. Either refusal fires nothing. Otherwise returns whatever ``fire_trigger`` reports (including the skipped=True
-    envelope when the trigger is disabled). The fire runs as the trigger's and its subscriptions' owners, as every fire does.
-
-    ``person`` is required (``None`` only for an internal call), so no door can fire without naming who fires.
+    Returns ``fire_trigger``'s result (``skipped=True`` when disabled); the fire still runs as the owners. ``person`` is required
+    (``None`` only internally).
     """
     await _require_trigger(trigger_id, person, AccessLevel.FULL, deps)
     await _refuse_trigger_out_of_reach(trigger_id, reach, deps)
@@ -584,20 +469,13 @@ async def fire_now(
     )
 
 
-# ---------------------------------------------------------------------------
 # Subscription CRUD
-# ---------------------------------------------------------------------------
 
 
 async def _validate_report_target(deps: ServiceDeps, owner: PrincipalRef | None, config: Any) -> None:
-    """The report-back target's save-time rule: the session must exist and the subscription's
-    owner must be allowed to message it - the same access check workspaces__message_session
-    applies (full on the target's workspace) - otherwise a 422 naming the field.
+    """The report-back target must exist and the subscription's owner must have full on its workspace, else a 422.
 
-    The config is immutable after create, so the update path's rule is the new owner: taking
-    over a subscription whose report target the new owner cannot message is refused with the
-    same answer, before anything is written. ``owner`` None (a save with no identity) checks
-    existence only, as everywhere else in the service.
+    The config is immutable, so on update the new owner is checked. ``owner`` None checks existence only.
     """
     from primer.access.person import person_from_ref
     from primer.access.workspaces import workspace_level
@@ -638,26 +516,15 @@ async def create_subscription(
     reach: Person | None = None,
     deps: ServiceDeps,
 ) -> Subscription:
-    """Create a subscription bound to ``trigger_id``; needs full on the trigger (Decision 3).
+    """Create a subscription; needs full on the trigger. Fresh-session runs are attributed to ``owner``.
 
-    ``owner`` is the caller; a fresh-session run the subscription fires is
-    attributed to it (see :mod:`primer.trigger.owner`). The owner must hold full on the target
-    workspace (access-control P2 T6): a target they hold no full on raises
-    :class:`SubscriptionTargetNotFound` and nothing is stored, and every fire checks the owner
-    again (:mod:`primer.trigger.reach`).
-
-    ``reach`` is the calling person (:func:`primer.trigger.reach.caller_scope`); it is not stored.
-
-    Subscriptions with ``kind='parked_session'`` are reserved for the
-    ``subscribe_to_trigger`` yielding tool — the REST + toolset create
-    paths reject them.
+    ``owner`` must hold full on the target (else :class:`SubscriptionTargetNotFound`, nothing stored); every fire rechecks.
+    ``reach`` is not stored. ``parked_session`` comes only from ``subscribe_to_trigger``.
     """
     if event_matcher is not None:
         validate_text_pattern(event_matcher.text_pattern)
     trigger = await _require_trigger(trigger_id, person, AccessLevel.FULL, deps)
-    # A named runbook must be a readable page before the schedule is saved: a typo or a
-    # deleted page would otherwise fail every fire (spec 7.9). 422/404 semantics come
-    # from the same primitive a session create uses.
+    # A named runbook must be readable at save time, else every fire would fail.
     if config.kind == "agent_fresh_session" and config.base_runbook is not None:
         from primer.session.runbook_seed import resolve_base_runbook  # local: the session package is imported lazily to keep the trigger layer independent of it
         await resolve_base_runbook(deps.storage_provider, config.base_runbook)
@@ -716,28 +583,17 @@ async def update_subscription(
     reach: Person | None = None,
     deps: ServiceDeps,
 ) -> Subscription:
-    """Partial update; needs full on the trigger (Decision 3).
+    """Partial update; needs full. The caller becomes the owner and must hold full on the target.
 
-    The caller becomes the owner, as in :func:`update_trigger`, and its
-    reach becomes the row's: from a session outside prime, a subscription
-    whose target is out of the caller's reach is refused with
-    :class:`SubscriptionNotFound`, exactly as an unknown subscription id
-    (review of #874, C1), and left as it was. The new owner must hold full
-    on the target workspace (access-control P2 T6): an update whose owner
-    does not is refused with :class:`SubscriptionTargetNotFound`, and left
-    as it was.
-
-    Nullable string fields (``payload_template``, ``description``) use
-    the ``_UNSET`` sentinel so callers can leave them untouched while
-    still being able to explicitly clear them by passing ``None``.
+    A subscription outside ``reach`` answers as an unknown id. ``_UNSET`` leaves a nullable string; ``None`` clears it.
     """
     if event_matcher is not _UNSET and event_matcher is not None:
         validate_text_pattern(event_matcher.text_pattern)
-    # The field is assigned below, which pydantic does not validate: an unchecked value used to be stored as given (ticket 01a16ddb).
+    # The field is assigned below without pydantic validation.
     if parallelism is not None and parallelism not in PARALLELISM_VALUES:
         raise ValueError(f"parallelism must be one of {', '.join(PARALLELISM_VALUES)}, not {parallelism!r}")
     if reply_target is not _UNSET:
-        refuse_retired_reply_target(reply_target)       # the same reason: a retired dm_sender is refused here too (ticket 01a16e37-b98e)
+        refuse_retired_reply_target(reply_target)  # a retired dm_sender is refused here too
         await _validate_explicit_reply_target(reply_target, deps)    # round 2 of #932, item 3: an explicit target names a real channel
     subs_storage = deps.storage_provider.get_storage(Subscription)
     sub = await _subscription_in_reach(trigger_id, subscription_id, reach, deps, person=person, need=AccessLevel.FULL)
@@ -770,14 +626,9 @@ async def _subscription_in_reach(
     trigger_id: str, subscription_id: str, reach: Person | None, deps: ServiceDeps,
     *, person: Person | None = None, need: AccessLevel = AccessLevel.READ,
 ) -> Subscription:
-    """The subscription ``subscription_id`` of ``trigger_id``, else :class:`SubscriptionNotFound`.
+    """The subscription of ``trigger_id``, else :class:`SubscriptionNotFound`; ``need`` on the trigger is checked first.
 
-    A subscription inherits its trigger's access: ``person`` needs ``need`` on the trigger (no level raises
-    :class:`TriggerNotFound`, too low a level :class:`AccessDeniedError`), asked before the subscription is looked up.
-
-    ``reach`` is the calling session's (:func:`primer.trigger.reach.caller_scope`): a subscription whose target is outside it raises the
-    same :class:`SubscriptionNotFound` as an unknown id or another trigger's subscription (ticket 01a16c22; review of #874, C1), so the single
-    subscription tools never confirm an id out of reach. ``None`` (an admin or the system principal) reaches every subscription.
+    Another trigger's, an unknown and an out-of-``reach`` subscription answer the same, so no id is confirmed.
     """
     await _require_trigger(trigger_id, person, need, deps)
     sub = await deps.storage_provider.get_storage(Subscription).get(subscription_id)
@@ -789,18 +640,12 @@ async def _subscription_in_reach(
 async def delete_subscription(
     *, trigger_id: str, subscription_id: str, person: Person | None = None, reach: Person | None = None, deps: ServiceDeps,
 ) -> None:
-    """Delete one subscription of ``trigger_id``; needs full on the trigger (Decision 3).
-
-    ``reach`` is the calling session's: a subscription whose target is outside it raises :class:`SubscriptionNotFound`, exactly as an unknown id,
-    and nothing is deleted (ticket 01a16c22).
-    """
+    """Delete one subscription; needs full. Outside ``reach`` answers as unknown and deletes nothing."""
     await _subscription_in_reach(trigger_id, subscription_id, reach, deps, person=person, need=AccessLevel.FULL)
     await deps.storage_provider.get_storage(Subscription).delete(subscription_id)
 
 
-# ---------------------------------------------------------------------------
 # Lookups
-# ---------------------------------------------------------------------------
 
 
 async def get_trigger(*, trigger_id: str, person: Person | None = None, deps: ServiceDeps) -> Trigger:
@@ -811,10 +656,7 @@ async def get_trigger(*, trigger_id: str, person: Person | None = None, deps: Se
 async def get_trigger_by_webhook_token(
     *, token: str, deps: ServiceDeps,
 ) -> Trigger:
-    """Resolve a webhook trigger by its capability token.
-
-    Raises :class:`WebhookTokenNotFound` when no trigger matches.
-    """
+    """The webhook trigger with this capability token, else :class:`WebhookTokenNotFound`."""
     storage = deps.storage_provider.get_storage(Trigger)
     q = Q(Trigger).where_op("config.token", Op.EQ, token)
     page = await storage.find(q.build(), OffsetPage(offset=0, length=1))
@@ -826,14 +668,9 @@ async def get_trigger_by_webhook_token(
 async def rotate_webhook_token(
     *, trigger_id: str, owner: PrincipalRef | None = None, person: Person | None = None, deps: ServiceDeps,
 ) -> Trigger:
-    """Rotate the capability token of a webhook trigger; needs owner on the trigger (Decision 3).
+    """Rotate a webhook token; needs owner. The caller becomes the run-as owner, so the new token never ranks above them.
 
-    The caller becomes the run-as owner: a rotate hands out the new token, so it can never leave the trigger ranked as
-    someone higher. The row is written with :func:`primer.access.service.update_keeping_access`.
-
-    Returns the updated trigger with the new token.
-    Raises :class:`TriggerNotFound` if missing, or ``ValueError`` if the
-    trigger is not of kind='webhook'.
+    Raises ``ValueError`` for a non-webhook trigger.
     """
     storage = deps.storage_provider.get_storage(Trigger)
     trigger = await _require_trigger(trigger_id, person, AccessLevel.OWNER, deps)
@@ -854,21 +691,12 @@ async def get_subscription(
     return await _subscription_in_reach(trigger_id, subscription_id, reach, deps, person=person)
 
 
-# Window size for the paginated list helpers below. Each list walks the
-# storage backend page by page until exhausted so NOTHING is silently
-# dropped past a single fixed cap (the previous fixed ``length=200`` lost
-# every row beyond the 200th). Memory stays bounded to one window at a
-# time while accumulating the full result.
+# Each list pages until exhausted so nothing is dropped past a fixed cap.
 _LIST_PAGE_SIZE = 200
 
 
 async def _drain_list(storage, *, predicate=None) -> list:
-    """Page through ``storage`` (``find`` with ``predicate``, or ``list`` when
-    ``predicate`` is None) until exhausted, returning every row.
-
-    Bounded memory: only one window of ``_LIST_PAGE_SIZE`` rows is held by
-    the backend per round-trip; the accumulator grows with the true result
-    size, which is the intended (un-truncated) behaviour."""
+    """Every row of ``storage`` (matching ``predicate``), page by page."""
     out: list = []
     offset = 0
     while True:
@@ -893,10 +721,7 @@ async def list_triggers(
     person: Person | None = None,
     deps: ServiceDeps,
 ) -> list[Trigger]:
-    """Return ALL triggers ``person`` can read (optionally filtered), paging through every row.
-
-    The access filter runs in the storage query (``visible_predicate``, GIN-indexed), never over fetched rows; an admin and an
-    internal call (``person=None``) are unfiltered."""
+    """Every trigger ``person`` can read. The access filter runs in the query, never over fetched rows; internal calls see all."""
     storage = deps.storage_provider.get_storage(Trigger)
     clauses = []
     if kind is not None:
@@ -917,17 +742,10 @@ async def list_triggers(
 async def list_subscriptions(
     *, trigger_id: str, person: Person | None = None, reach: Person | None = None, deps: ServiceDeps,
 ) -> list[Subscription]:
-    """Return ALL subscriptions for a trigger, paging through every row
-    (previously capped at the first 200).
+    """Every subscription of a trigger; with ``reach``, out-of-reach ones are left out.
 
-    ``reach`` is the calling session's: a subscription whose target is
-    outside it is left out (ticket 01a16c22). The filter runs over the
-    drained rows, never per page: the storage query cannot tell a session
-    target's workspace (that is the target session's row), and a page is
-    read in full whatever share of it is in reach, so no page short of
-    in-reach rows ends the read and no row is skipped. ``None`` (prime, a
-    person, an API client, and the trigger-level checks and the delete
-    cascade, which must see every subscription) returns them all.
+    The filter runs over the drained rows, never per page (a session target's workspace is on the session row). ``None`` returns
+    all, as the trigger checks and delete cascade must.
     """
     if person is not None:
         await _require_trigger(trigger_id, person, AccessLevel.READ, deps)
@@ -936,8 +754,7 @@ async def list_subscriptions(
     rows = await _drain_list(subs_storage, predicate=q.build())
     if reach is None:
         return rows
-    # Batch the reach reads: one read per DISTINCT target session/workspace,
-    # not one per row (M9). The answer is the one-row filter's, same order.
+    # One read per distinct target session and workspace, not one per row.
     return await subscriptions_in_reach(deps.storage_provider, reach, rows)
 
 

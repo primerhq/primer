@@ -1,9 +1,4 @@
-"""Single source of truth for optional-extra capability checks.
-
-Every missing-extra guard, the bootstrap skips, the /v1/capabilities
-endpoint, and the console hint text derive from the EXTRA_MODULES map
-here, so the extra -> marker-module wiring lives in exactly one place.
-"""
+"""The one optional-extra capability map; guards, bootstrap, /v1/capabilities and console hints derive from it."""
 
 from __future__ import annotations
 
@@ -14,9 +9,7 @@ from primer.model.except_ import ConfigError
 # Monkeypatch seam for tests; production code always goes through this.
 _find_spec = find_spec
 
-# Extra name (as published in pyproject [project.optional-dependencies])
-# -> import-marker module(s). "channels" is installed when ALL three
-# platform SDKs import; per-platform detail comes from channel_platforms().
+# Extra name (as in pyproject) -> marker module(s); "channels" needs all three SDKs.
 EXTRA_MODULES: dict[str, tuple[str, ...]] = {
     "huggingface": ("sentence_transformers",),
     "lance": ("lancedb",),
@@ -24,9 +17,7 @@ EXTRA_MODULES: dict[str, tuple[str, ...]] = {
     "docker": ("aiodocker",),
     "channels": ("slack_bolt", "telegram", "discord"),
     "s3": ("aiobotocore",),
-    # The machine-side program (primer-runner), not a server feature. It is here so the
-    # one extras matrix stays in lockstep with pyproject; the capabilities endpoint reports
-    # it but no server capability needs it, and the console never maps a provider type to it.
+    # The machine-side program, not a server feature; listed to stay in step with pyproject.
     "runner": ("aiodocker",),
 }
 

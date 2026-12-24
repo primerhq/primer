@@ -1,16 +1,7 @@
-"""Sealing a secret value for storage: Fernet over a key derived from one piece of key material (plan 07, Task 4; design 12.6).
+"""Sealing stored secrets (MCP OAuth tokens and client secrets): Fernet with an HKDF-SHA256 key.
 
-The MCP OAuth tokens and client secrets primer stores are sealed with a :class:`SecretBox`, so the database holds ciphertext only. The key material is
-``PRIMER_ENCRYPTION_KEY``, or the session secret when that is not set (see :func:`primer.auth.secret.resolve_secret_box`). Every server process derives
-the same key from the same material, so a value one process sealed another opens. Changing the material makes every sealed value unreadable
-(:class:`SecretBoxError`); the owner of the value connects it again.
-
-Format. A sealed value is ``"v1." + <Fernet token>``. The key is HKDF-SHA256 (32 bytes, salt ``primer-secret-box-v1``, info ``primer/mcp-oauth``) over the
-UTF-8 key material, base64url-encoded as Fernet wants it. The derivation is part of the on-disk format: change the salt, the info or the framing and every
-stored value stops opening, so a new derivation is a new prefix (``v2.``), and ``tests/common/test_secret_box.py`` pins a value sealed by an earlier build.
-
-Fernet is AES-128-CBC with an HMAC-SHA256 tag and a random IV per value, so sealing the same text twice gives two different values and a damaged or
-foreign value fails the tag check instead of decrypting to garbage.
+The key material is ``PRIMER_ENCRYPTION_KEY``, else the session secret; changing it makes sealed values unreadable.
+The derivation (salt, info, ``v1.`` framing) is part of the stored format: change it only under a new prefix.
 """
 
 from __future__ import annotations
@@ -32,19 +23,12 @@ _SEALED_SHAPE = re.compile(r"v1\.gAAAA[A-Za-z0-9_-]{90,}={0,2}")
 
 
 def is_sealed(value: str) -> bool:
-    """True when ``value`` has the SHAPE :meth:`SecretBox.encrypt` gives: the ``v1.`` prefix and a Fernet token. It opens nothing and says nothing about the key.
-
-    A tripwire for a place that must only ever hold ciphertext (a stored token): plaintext handed to it is caught before it is written, instead of being stored and
-    found later. It is not a proof: only :meth:`SecretBox.decrypt` shows that a value really opens.
-    """
+    """Whether ``value`` has the shape of a sealed value: a tripwire against storing plaintext, not proof it opens."""
     return isinstance(value, str) and _SEALED_SHAPE.fullmatch(value) is not None
 
 
 class SecretBoxError(Exception):
-    """A sealed value could not be opened: another key sealed it, it was damaged, or it was never sealed by a :class:`SecretBox`.
-
-    The message is fixed and names neither the plaintext nor the sealed value.
-    """
+    """A sealed value could not be opened; the message names neither the plaintext nor the value."""
 
 
 class SecretBox:

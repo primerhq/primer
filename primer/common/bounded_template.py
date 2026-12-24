@@ -1,16 +1,7 @@
-"""Jinja renders with a time limit, an output cap and a repetition bound (W24, AG-M23; lead ruling D8).
+"""Jinja renders under a time limit, an output cap and a repetition bound, each raising SecurityError.
 
-A sandboxed template is still a program its author controls, and the sandbox bounds neither its time nor its size: two nested
-``range(100000)`` loops run for hours, ``'x' * 10**9`` allocates a gigabyte. Subscription payload templates (any FULL grantee of a
-trigger) and graph templates render here under three bounds, each refused with a
-:class:`~jinja2.exceptions.SecurityError` (a ``TemplateError``, so every caller's existing template-error path reports it):
-
-* time (:data:`RENDER_SECONDS`): a line tracer on the template's own frames raises once the deadline passes, so a runaway render
-  stops in its thread instead of being abandoned there still burning CPU;
-* output (:data:`RENDER_MAX_CHARS`): the chunks are summed as they stream and the render stops past the cap;
-* repetition: ``*`` and ``**`` are intercepted and refused when the result would exceed the cap.
-
-:func:`off_loop` runs a render in a worker thread, with an asyncio backstop for one long C call the tracer cannot interrupt.
+Templates are authored by users and the sandbox bounds neither time nor size. A line tracer enforces the deadline in
+the render's thread; :func:`off_loop` adds an asyncio backstop for one long C call.
 """
 
 from __future__ import annotations

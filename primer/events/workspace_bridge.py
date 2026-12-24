@@ -1,18 +1,7 @@
-"""WorkspaceEventBridge: runtime lifecycle frames onto the event log.
+"""Runtime file and exec events onto the platform event log, for workspaces that opt in.
 
-Leader-elected (the WatcherManager idiom): every pod runs the
-supervisor, one leads. The leader scans Workspace rows whose
-``events`` config is enabled, holds one lifecycle stream per opted-in
-workspace, and emits ``workspace.file_changed`` /
-``workspace.exec_started`` / ``workspace.exec_exited`` onto the
-platform event log, scoped by ``workspace_id``.
-
-Stream resolution is injected (``stream_resolver``) so the bridge
-stays transport-agnostic: sandbox workspaces stream over the runtime
-websocket's EVENTS_SUBSCRIBE op (file + exec kinds); local
-workspaces fall back to a host inotify probe (file events only).
-Streams reconnect with backoff on failure and are closed when the
-workspace opts out or disappears.
+Leader-elected. The stream is injected: a sandbox's runtime websocket (files and exec), else a host inotify probe for local
+workspaces (files only). Streams reconnect with backoff and close when the workspace opts out or disappears.
 """
 
 from __future__ import annotations
@@ -46,13 +35,7 @@ StreamResolver = Callable[
 
 
 def _is_state_noise(path: str, config: WorkspaceEventsConfig) -> bool:
-    """Drop the platform's own ``.state/`` bookkeeping churn.
-
-    A session turn writes dozens of git objects under ``.state/`` -
-    live, one exec produced 131 such events against 3 the operator
-    cared about. Excluded by default; an explicit path prefix into
-    ``.state`` opts back in.
-    """
+    """Drop the platform's own ``.state/`` churn (a turn writes dozens of git objects) unless a path prefix opts into it."""
     if "/.state/" not in path and not path.startswith(".state/"):
         return False
     return not any(

@@ -1,12 +1,6 @@
-"""Shared inbound resolver: route one normalized channel event.
+"""Resolve one normalized channel event behind every adapter: gate resume, thread steer or channel triggers.
 
-One method, :meth:`ChannelInboundRouter.route_event`, sits behind every
-adapter's inbound handler. It resolves the durable
-:class:`~primer.channel.correlation.ChannelCorrelation` for the message
-anchor and either resumes a parked session gate, steers the thread's mapped
-session, or fires the channel triggers that create one.
-
-There is no chat fallback: a platform thread IS a session (S6 section 5).
+There is no chat fallback: a platform thread IS a session.
 """
 
 from __future__ import annotations
@@ -42,10 +36,7 @@ class ChannelInboundRouter:
         self._correlation = correlation_store
         self._bus = event_bus
         self._claim_engine = claim_engine
-        # S6 section 5: an inbound thread CREATES a session (needs the
-        # workspace registry to allocate its on-disk slot) and STEERS it
-        # (needs it again to append the instruction), so the inbound path
-        # can no longer route with these unset.
+        # An inbound thread creates and steers sessions, which needs the workspace registry.
         self._scheduler = scheduler
         self._workspace_registry = workspace_registry
         self._artifacts = artifact_registry
@@ -54,12 +45,7 @@ class ChannelInboundRouter:
     async def route_event(
         self, *, event, channel: Channel, media_parts: list | None = None,
     ) -> "ChannelRouteOutcome":
-        """Route a normalized :class:`ChannelEvent`. Side-effects plus outcome.
-
-        Correlation-first (gate resume, then thread steer), else fire the
-        channel triggers. There is no chat fallback any more: a platform
-        thread IS a session (S6 section 5).
-        """
+        """Route a normalized ChannelEvent; see :class:`ChannelEventRouter`."""
         from primer.channel.event_dispatch import ChannelEventRouter
         from primer.observability import metrics
         from primer.trigger.subscribers import DispatchDeps

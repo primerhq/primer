@@ -23,9 +23,7 @@ from primer.model.except_ import ProviderError
 
 logger = logging.getLogger(__name__)
 
-# Backwards-compatible aliases. The bounded-map primitive now lives on the
-# adapter base (shared by every provider); these names are kept so existing
-# imports keep working.
+# Aliases kept for existing imports.
 _CACHE_MAXSIZE = DEFAULT_CACHE_MAXSIZE
 _BoundedDict = BoundedDict
 
@@ -45,9 +43,7 @@ class TelegramChannelAdapter(ChannelAdapter):
         self._provider = provider
         self._channel = channel
         self._inbox = inbox
-        # Chat-surface wiring. Optional so existing callers (session/workspace
-        # channels) keep working; the chat dispatch path stays inactive when
-        # _sp is None.
+        # Chat-surface wiring; optional, chat dispatch is inactive without _sp.
         self._sp = storage_provider
         self._bus = event_bus
         self._claim_engine = claim_engine
@@ -58,13 +54,9 @@ class TelegramChannelAdapter(ChannelAdapter):
         # Inbound media limits/compression tunables. Tests may override.
         self._media_config = None
         self._app: Any | None = None
-        # tag -> ids, for the Approve/Reject button callbacks. Bounded so a
-        # long-lived bot does not grow these caches without limit (one entry
-        # per prompt sent); the oldest correlations fall off first.
+        # tag -> ids for the Approve/Reject callbacks, bounded.
         self._tag_cache: _BoundedDict = _BoundedDict(maxsize=_CACHE_MAXSIZE)
-        # message_id -> {**ids, "kind": "ask_user" | "reject"}, so a text
-        # reply is correlated by the message it replies to (no visible
-        # token in the message body).
+        # message_id -> {ids, kind}: a text reply is matched by the message it replies to.
         self._reply_targets: _BoundedDict = _BoundedDict(maxsize=_CACHE_MAXSIZE)
 
     def _user_id_key(self) -> str:
@@ -73,18 +65,11 @@ class TelegramChannelAdapter(ChannelAdapter):
     def remember_reply_target(
         self, *, message_id: int, ids: dict[str, str], kind: str,
     ) -> None:
-        """Record a rejection-prompt reply target keyed by the bot message the
-        user will reply to. Only the tool-rejection text-reason flow uses this
-        (the reject prompt sent after the Reject button); ask_user replies are
-        correlated via the persistent CorrelationStore instead."""
+        """Key a rejection prompt by its bot message id (ask_user replies use the CorrelationStore)."""
         self._reply_targets[message_id] = {**ids, "kind": kind}
 
     def resolve_reply_target(self, message_id: int) -> dict[str, str] | None:
-        """Look up a rejection-prompt reply target by the bot message it replies to.
-
-        Only used for the tool-rejection text-reason flow (the reject prompt
-        sent after the user presses the Reject button). ask_user replies are
-        routed via the persistent CorrelationStore instead."""
+        """The rejection-prompt target a reply to that bot message belongs to, or None."""
         return self._reply_targets.get(message_id)
 
     async def initialize(self) -> None:
@@ -138,9 +123,7 @@ class TelegramChannelAdapter(ChannelAdapter):
         parts: list[str] | None = None
         if envelope.kind == "ask_user":
             if envelope.ask_choices:
-                # A choices question (prompt plus the numbered options) can exceed
-                # the 4096 UTF-16-unit single-message cap: the same multi-part
-                # split the inform path uses, so every post stays under it.
+                # A choices question can exceed the 4096 UTF-16 unit cap: split like the inform path.
                 plain = envelope.prompt + "\n\n" + "\n".join(
                     ask_choices_listing(envelope),
                 )
@@ -213,9 +196,7 @@ class TelegramChannelAdapter(ChannelAdapter):
         cached = self._tag_cache.get(tag)
         if cached is not None:
             return cached
-        # Cold-lookup fallback. Inject the session storage via the
-        # registry pattern (test will populate cache, so cold path
-        # only runs in real deployments after restart).
+        # Cache miss (after a restart): nothing to resolve.
         return None
 
 
@@ -224,13 +205,7 @@ class TelegramChannelAdapter(ChannelAdapter):
         return parts
 
     async def _extract_media_parts(self, msg) -> tuple[list, str]:
-        """Download every attachment on ``msg`` and build artifact-backed
-        chat media parts. Returns ``(parts, skipped_note)`` where
-        ``skipped_note`` is a short suffix to append to the caption when one
-        or more attachments were rejected (too large / disallowed type).
-
-        Media is skipped entirely (empty parts) when the adapter has no
-        artifact registry wired (text-only deployments)."""
+        """Store every attachment as artifact-backed Parts: ``(parts, skipped_note)``; empty without an artifact registry."""
         if self._artifacts is None or self._app is None:
             return [], ""
         from primer.channel.media import (

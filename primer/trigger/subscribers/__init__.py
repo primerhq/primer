@@ -1,16 +1,4 @@
-"""Subscription dispatcher registry + shared types.
-
-Spec §5: each subscription kind has its own dispatcher that knows how
-to deliver a fired trigger into the right downstream artefact (a chat
-turn, a fresh workspace session, a yielding-tool resume). The
-dispatchers share a result envelope and a deps bundle so the fire
-orchestrator (Phase 6) treats them uniformly.
-
-Kind-specific dispatchers live in sibling modules
-(``agent_fresh_session.py``, ``graph_fresh_session.py``,
-``parked_session.py``, ``session_append.py``) and self-register at
-import time by calling :func:`register`.
-"""
+"""Dispatcher registry and shared types: one dispatcher per subscription kind, self-registered by :func:`register` at import."""
 
 from __future__ import annotations
 
@@ -27,12 +15,8 @@ from primer.model.workspace_session import SessionStatus, WorkspaceSession
 from primer.storage.q import Q
 
 
-#: How long a session that has never run a turn may hold a ``parallelism="skip"``
-#: subscription closed. A session is created with ``auto_start=True`` and its first turn
-#: is claimed moments later; if the claim is lost (the worker died, the node OOM-killed it)
-#: the row stays non-terminal at ``turn_no == 0`` and nothing ever reaps it. Without a bound
-#: that one row wedges its subscription permanently - every later fire skips, silently, for
-#: as long as the row exists.
+#: How long a never-run session may hold a ``parallelism="skip"`` subscription closed: a lost first claim leaves the row at
+#: ``turn_no == 0`` forever, wedging the subscription.
 SKIP_GATE_START_GRACE = timedelta(minutes=10)
 
 
@@ -57,11 +41,7 @@ class SubscriptionDispatchResult(BaseModel):
 
 @dataclass(frozen=True, slots=True)
 class TriggerFireMetadata:
-    """Internal classification captured from the trigger row for one fire.
-
-    Classifies fresh-session creation using the snapshot at fire entry. It
-    grants no access and is independent of later edits and event payloads.
-    """
+    """The trigger row's classification at fire entry; grants no access and is unaffected by later edits or payloads."""
 
     trigger_id: str
     kind: TriggerKind
@@ -70,31 +50,10 @@ class TriggerFireMetadata:
 
 @dataclass
 class DispatchDeps:
-    """Collaborators the dispatchers may need.
+    """Collaborators of the dispatchers.
 
-    ``storage_provider`` and ``claim_engine`` are load-bearing for the
-    fresh-session dispatchers (``agent_fresh_session`` /
-    ``graph_fresh_session``), which create an ``auto_start=True`` session.
-    ``claim_engine`` is therefore typed ``Any`` (NOT ``Any | None``) and
-    has no default: a ``None`` here lets a fresh session flip to RUNNING
-    with no claimer and hang forever. The webhook background-task path
-    historically passed ``claim_engine=None`` -- that is fixed (it now
-    threads the live engine from ``app.state``), and
-    :func:`primer.workspace.session_factory.create_session` raises
-    ``ConfigError`` as the runtime backstop for any path that still
-    forgets it.
-
-    ``scheduler`` is legitimately optional: the channel-event and
-    manual-fire paths (``primer.trigger.service.fire_trigger_now``,
-    ``primer.channel.inbound_router``) pass ``scheduler=None`` because
-    they do not drive the scheduler -- the ClaimEngine upsert is the
-    worker's wake-up path there, and ``create_session`` swallows the
-    absent-scheduler enqueue best-effort.
-
-    ``workspace_registry`` and ``event_bus`` are optional because not
-    every dispatcher uses them -- ``parked_session`` reaches for the event
-    bus, the fresh-session and ``session_append`` dispatchers want the
-    workspace registry for slot allocation.
+    ``claim_engine`` is required: with None a fresh session flips to RUNNING with no claimer and hangs. ``scheduler`` is optional
+    (the claim upsert wakes the worker); ``workspace_registry`` and ``event_bus`` matter only to the dispatchers that use them.
     """
 
     storage_provider: Any
@@ -130,20 +89,12 @@ DISPATCHERS: dict[str, Dispatcher] = {}
 
 
 def register(kind: str, dispatcher: Dispatcher) -> None:
-    """Register *dispatcher* under *kind*.
-
-    Sibling modules call this at import time. The fire orchestrator
-    looks dispatchers up via :func:`get_dispatcher`.
-    """
+    """Register a dispatcher under ``kind`` (modules call this at import)."""
     DISPATCHERS[kind] = dispatcher
 
 
 def get_dispatcher(kind: str) -> Dispatcher:
-    """Return the dispatcher registered for *kind*.
-
-    Raises ``KeyError`` for unknown kinds — the caller is expected to
-    surface that as a structured fire error.
-    """
+    """The dispatcher for ``kind``; ``KeyError`` if unknown."""
     if kind not in DISPATCHERS:
         raise KeyError(f"unknown subscription kind: {kind!r}")
     return DISPATCHERS[kind]
@@ -152,26 +103,11 @@ def get_dispatcher(kind: str) -> Dispatcher:
 def session_holds_skip_gate(
     session: WorkspaceSession, *, now: datetime | None = None,
 ) -> bool:
-    """Whether *session* should keep a ``parallelism="skip"`` subscription from firing.
+    """Whether ``session`` still blocks a ``parallelism="skip"`` subscription.
 
-    Only sessions that are plausibly still doing work hold the gate:
-
-    * ``ENDED`` never holds it.
-    * A cancelled-requested session never holds it. Cancel is a flag the worker reads on
-      its next step, so a session that never started has nobody to read it; without this
-      an operator asking to cancel could not reopen the gate at all.
-    * ``turn_no >= 1`` always holds it, for as long as the turn runs. A started turn may
-      legitimately take hours (a graph build, a long exec), and firing a second session
-      beside it is worse than skipping - two runs writing the same workspace state can
-      clobber each other. Elapsed time is deliberately NOT consulted here.
-    * A PARKED session always holds it. A park does not bump ``turn_no``, so a first turn
-      waiting on a human approval, ``ask_user`` or a timer reads turn 0 for as long as it
-      waits; judged by the next bullet alone it would lose the gate after the grace and a
-      second session would start beside the one still waiting on its human. A park is
-      bounded by its own ``parked_until`` (``TimeoutSweeper`` / ``TimerScheduler``).
-    * ``turn_no == 0`` holds it only within :data:`SKIP_GATE_START_GRACE`. The first turn
-      is claimed moments after creation, so a row still at turn 0 well past that lost its
-      claim and will never run.
+    Never if ENDED or cancel-requested. Always if parked (a park does not bump ``turn_no``; ``parked_until`` bounds it) or
+    ``turn_no >= 1`` (a long turn must not get a second session beside it). At ``turn_no == 0`` only within
+    :data:`SKIP_GATE_START_GRACE`.
     """
     if session.status == SessionStatus.ENDED:
         return False
@@ -195,16 +131,10 @@ async def check_subscription_busy(
     *,
     fire_context: dict | None = None,
 ) -> SubscriptionDispatchResult | None:
-    """Return a ``skipped`` result if a live session attributed to *sub* exists, else ``None``.
+    """A ``skipped`` result if a live session of ``sub`` holds the skip gate, else ``None``.
 
-    Shared by the agent_fresh and graph_fresh dispatchers so the busy-check
-    semantics stay identical; liveness is decided by
-    :func:`session_holds_skip_gate`.
-
-    A fire carrying an inbound channel event is EXEMPT (crosscheck M7):
-    channel dispatch is thread-mapped, so a fire only reaches a fresh-session
-    subscriber when the thread has no session yet. Skipping there would
-    silently drop the user's first message in a brand-new thread.
+    A fire carrying a channel event is exempt: it reaches a fresh subscriber only when the thread has no session, and skipping
+    would drop the first message of a new thread.
     """
     if fire_context is not None and fire_context.get("event") is not None:
         return None

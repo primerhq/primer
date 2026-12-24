@@ -26,9 +26,7 @@ _DISCORD_MESSAGE_MAX = 2000
 
 
 def format_approval_content(envelope: PromptEnvelope) -> str:
-    """Render a tool-approval prompt as Discord markdown: tool name plus a
-    pretty-printed JSON code block, instead of the raw ``prompt`` string.
-    """
+    """A tool-approval prompt as Discord markdown: the tool name plus a JSON code block."""
     tool_name = envelope.tool_name or "(unknown tool)"
     args_json = format_tool_args(envelope.tool_args)
     if len(args_json) > _DISCORD_ARGS_MAX:
@@ -51,9 +49,7 @@ class DiscordChannelAdapter(ChannelAdapter):
         self._provider = provider
         self._channel = channel
         self._inbox = inbox
-        # Chat-surface wiring. Optional so existing callers (session/workspace
-        # channels) keep working; the chat dispatch path stays inactive when
-        # _sp is None.
+        # Chat-surface wiring; optional, chat dispatch is inactive without _sp.
         self._sp = storage_provider
         self._bus = event_bus
         self._claim_engine = claim_engine
@@ -62,9 +58,7 @@ class DiscordChannelAdapter(ChannelAdapter):
         self._workspace_registry = workspace_registry
         self._scheduler = scheduler
         self._client: Any | None = None
-        # session_id → discord Thread id (one conversation thread per session).
-        # Bounded so a long-lived bot does not grow this map without limit; an
-        # evicted session simply re-opens its thread on the next prompt.
+        # session_id -> Discord thread id. Bounded; an evicted session opens a new thread.
         self._session_threads: BoundedDict = BoundedDict()
 
     def _user_id_key(self) -> str:
@@ -174,14 +168,9 @@ class DiscordChannelAdapter(ChannelAdapter):
     async def _session_thread(
         self, channel: Any, session_id: str, anchor: str | None = None, *, workspace_id: str = "",
     ) -> Any:
-        """Get-or-create the one conversation thread for this session.
+        """Get or create the session's one thread.
 
-        The first prompt posts a small anchor message and opens a named thread
-        off it; every later prompt for the same session (ask or approval) is
-        sent into that thread.
-
-        A thread-mapped session (S6 section 5) supplies its thread id as
-        ``anchor``; resolve it instead of opening a new thread.
+        A thread-mapped session passes its thread id as ``anchor``; otherwise one is opened off a small first message.
         """
         try:
             anchor_id = int(anchor) if anchor else None
@@ -258,16 +247,10 @@ class DiscordChannelAdapter(ChannelAdapter):
 
 
     async def _resolve_chat_thread(self, thread_ts: str | None) -> Any:
-        """Resolve (or create) the discord.py thread for a chat's anchor id.
+        """The thread for a chat's anchor id (``None``: the parent channel).
 
-        ``thread_ts`` is the string id stored in
-        ``ChatChannelBinding.thread_external_id``: for a top-level message it is
-        the anchor MESSAGE id (no thread exists yet); for an in-thread reply it
-        is the thread id. We first look up an existing thread/channel with that
-        id; if none exists we treat ``thread_ts`` as the anchor message and open
-        a thread off it (Discord gives the thread the anchor message's id, so it
-        matches both this binding and inbound thread replies). ``None`` -> the
-        parent channel.
+        ``thread_ts`` is a message id or a thread id. With no such thread, one is opened off that message; Discord gives it
+        the message's id, so the binding and inbound replies match.
         """
         if self._client is None:
             raise ProviderError("DiscordChannelAdapter used before initialize()")
@@ -321,13 +304,10 @@ class DiscordChannelAdapter(ChannelAdapter):
     async def _build_media_parts(
         self, attachments: list, text: str,
     ) -> tuple[list, str]:
-        """Turn discord Attachments into persisted, artifact-backed chat Parts.
+        """Artifact-backed chat Parts from Discord attachments; ``text`` gains a note for each rejected one.
 
-        Returns ``(parts, text)`` where ``text`` may gain a
-        " [attachment skipped: ...]" note for any attachment the media layer
-        rejects (too large / disallowed type). Media is skipped entirely (parts
-        empty, text unchanged) when no artifact store is wired or chat is off
-        (``self._artifacts is None`` / ``self._sp is None``)."""
+        No parts without an artifact store and a storage provider.
+        """
         from primer.channel.media import MediaError, store_inbound_media
 
         if not attachments or self._artifacts is None or self._sp is None:

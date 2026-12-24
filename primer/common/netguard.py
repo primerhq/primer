@@ -1,46 +1,9 @@
-"""Outbound-request guard: refuse internal addresses (SSRF-03).
+"""Outbound-request guard: refuse internal addresses (SSRF).
 
-Agent tools (``http_request``, ``web_fetch``'s local adapter, ``download``)
-fetch URLs chosen by a user or by an agent that may be prompt-injected. Without a guard those requests reach whatever the
-platform process can reach: cloud metadata (169.254.169.254), the
-Kubernetes API, the Postgres host, localhost admin ports.
-
-The rule, applied to every new connection (so to every redirect hop of a
-client that follows redirects; ``http_request`` and ``download`` do not,
-the local ``web_fetch`` adapter does):
-
-* resolve the host to ALL its A/AAAA records;
-* refuse when ANY record is not a public unicast address (loopback,
-  RFC1918, link-local incl. metadata, CGNAT, ULA, multicast, unspecified,
-  reserved, and the IPv4-mapped / NAT64 / 6to4 forms of those);
-* connect to the vetted address itself, so a second DNS answer (DNS
-  rebinding) cannot swap in an internal one. The Host header and the TLS
-  SNI / certificate check still use the original name.
-
-The operator opts internal targets back in on two halves. The env baseline
-(``egress_allow`` in :class:`~primer.api.config.AppConfig`, env
-``PRIMER_EGRESS_ALLOW``, a JSON list of CIDRs, IPs or exact host names, empty
-by default) is handed to :func:`configure_egress_allow` once at boot; the stored
-setting (the ``EgressPolicy`` row an admin changes without a restart) is handed
-to :func:`install_stored_allow` by the PUT route in its own process and by the
-lifespan's 5 second refresh task in every process. The effective allowlist is
-the union of both. The policy is process-wide because the guarded clients are
-built deep inside factories that never see the config.
-
-Public surface:
-
-* :func:`vet_host` - resolve and check, return the addresses to connect to.
-* :func:`guarded_async_client` - an :class:`httpx.AsyncClient` whose every
-  connection goes through :func:`vet_host`.
-* :func:`guarded_transport` - the transport under it, for a caller that
-  routes requests itself; ``vet`` swaps in another address rule (the MCP
-  OAuth client applies :mod:`primer.common.ssrf`'s policy this way).
-* :class:`GuardedResolver` - the same rule as an aiohttp resolver (for the
-  workspace url file mounts, which still use aiohttp; not wired yet).
-* :func:`vet_ip_literal` - the literal-address check aiohttp needs (it
-  bypasses its resolver for IP literals).
-* :func:`url_targets_internal_literal` - the save-time form: a URL that writes an internal address (or localhost) out, no DNS involved.
-* :func:`url_resolves_internal` - the save-time form for a name: one bounded lookup, for callers below admin.
+Agent tools fetch URLs a user or a prompt-injected agent chooses. Every new connection resolves ALL the host's
+addresses, refuses if any is not public unicast, and connects to the vetted address (Host and TLS keep the name), so a
+second DNS answer cannot swap it. The allowlist is the env baseline (:func:`configure_egress_allow`) plus the stored
+policy (:func:`install_stored_allow`), process-wide because clients are built deep inside factories.
 """
 
 from __future__ import annotations
@@ -77,12 +40,7 @@ _HOSTNAME_RE = re.compile(
 
 
 class EgressRefused(httpx.RequestError):
-    """An outbound request was refused because its target is internal.
-
-    A subclass of :class:`httpx.RequestError` so every existing
-    ``except httpx.RequestError`` handler turns it into a tool error rather
-    than a crash.
-    """
+    """Refused: the target is internal. An httpx.RequestError, so existing handlers make it a tool error."""
 
 
 # ---- operator allowlist ------------------------------------------------------
@@ -103,13 +61,7 @@ def _norm_host(host: str) -> str:
 def parse_egress_allow(
     entries: Iterable[str],
 ) -> tuple[tuple[_IPNetwork, ...], frozenset[str]]:
-    """Split allowlist entries into networks and host names.
-
-    An entry is a CIDR (``10.0.0.0/8``), a single address (``127.0.0.1``)
-    or an exact host name (``registry.internal``). Raises ``ValueError``
-    for anything else, so a typo fails at boot instead of silently
-    allowing nothing.
-    """
+    """Split entries (CIDR, address or exact host name) into networks and hosts; anything else raises ``ValueError``."""
     nets: list[_IPNetwork] = []
     hosts: set[str] = set()
     for raw in entries:
@@ -137,14 +89,7 @@ def configure_egress_allow(entries: Iterable[str]) -> None:
 
 
 def install_stored_allow(entries: list[str]) -> None:
-    """Install the stored setting's half of the allowlist (the PUT route and the lifespan refresh task).
-
-    The env baseline is untouched: the guard unions both. An entry that fails
-    its check (unparseable, or under the metadata floor of
-    :mod:`primer.common.egress_policy`) is a condition of the stored data, not
-    of this process, so it is logged and the stored half stays empty (the
-    baseline only) rather than crashing the guard or partly applying.
-    """
+    """Install the stored half of the allowlist. A bad entry is logged and the stored half stays empty."""
     global _stored_networks, _stored_hosts
     from primer.common.egress_policy import check_allow_entries
 
@@ -213,9 +158,9 @@ def vet_ip_literal(host: str) -> None:
 
 
 def url_targets_internal_literal(url: str) -> bool:
-    """Whether ``url``'s host is an internal address written out in the URL: an IP literal that is not public (and not on the operator allowlist),
-    or ``localhost`` / ``*.localhost`` (not on it). The check a save can make without a DNS lookup; a NAME that resolves to an internal address is
-    refused at connect time by :func:`vet_host`, which is the enforcement (a name can be re-bound after any save-time check).
+    """Whether the URL writes out an internal address (a non-public IP literal or ``localhost``) that is not allowed.
+
+    No DNS: :func:`vet_host` at connect time is what enforces the rule.
     """
     from urllib.parse import urlsplit
 
@@ -237,13 +182,10 @@ RESOLVE_TIMEOUT_SECONDS = 2.0
 
 
 async def url_resolves_internal(url: str) -> bool:
-    """Whether ``url``'s host NAME resolves, now, to an address that is internal and not allowed (any one answer counts, as for :func:`vet_host`).
+    """Whether the URL's host NAME resolves now to an internal address that is not allowed (the save-time check).
 
-    The save-time half of the rule for a name (:func:`url_targets_internal_literal` is the half that needs no lookup). The lookup is bounded
-    (:data:`RESOLVE_TIMEOUT_SECONDS`) and runs off the event loop (``getaddrinfo`` on a thread). A name that does not resolve, a timeout, a literal address
-    (its own rule) and an allowlisted name all answer ``False``: this check never refuses on doubt, the connect-time guard still applies.
-    It is a snapshot: a name can be re-bound after it (an admin-owned toolset edited by a grantee keeps that residual window, because the
-    toolset's trusted author skips the connect-time guard).
+    Bounded and off the loop, and it never refuses on doubt (failure, timeout, literal). A snapshot: a name can be
+    re-bound later.
     """
     from urllib.parse import urlsplit
 
@@ -267,12 +209,8 @@ async def url_resolves_internal(url: str) -> bool:
 
 
 async def vet_host(host: str, port: int) -> list[str]:
-    """Resolve ``host`` and return the addresses it is safe to connect to.
-
-    Raises :class:`EgressRefused` when any address is internal and not on
-    the operator allowlist (one bad record refuses the whole name: the
-    client could otherwise be steered to it). An allowlisted host name
-    skips the address check.
+    """The addresses safe to connect to; :class:`EgressRefused` if ANY is internal and not allowed (one bad record refuses
+    the name). An allowlisted host name skips the check.
     """
     literal = _parse_ip(host)
     if literal is not None:
@@ -297,20 +235,10 @@ async def vet_host(host: str, port: int) -> list[str]:
 
 
 class GuardedNetworkBackend(httpcore.AsyncNetworkBackend):
-    """httpcore network backend that vets, then connects to the vetted IP.
+    """Vets every new connection, then connects to the vetted IP; TLS still gets the original name as SNI.
 
-    httpcore calls ``connect_tcp`` with the URL's host for every new
-    connection (the first request and each redirect hop to a new origin);
-    a reused pooled connection was vetted when it was opened. The TLS
-    handshake that follows still gets the original name as SNI, so the
-    certificate is checked against the name, not the IP.
-
-    ``timeout`` (httpx's connect timeout) is ONE budget for the whole call:
-    the resolution runs inside it, and the vetted addresses are tried in
-    order with the time left split evenly across the attempts still to
-    make (the last one gets all that remains). A blackholed first address
-    therefore costs a share of the budget, not all of it. Addresses are
-    tried one after another, not raced.
+    The connect timeout is ONE budget: resolution runs inside it, then the addresses in turn with the time left split
+    evenly.
     """
 
     def __init__(
@@ -375,23 +303,9 @@ class GuardedNetworkBackend(httpcore.AsyncNetworkBackend):
 def _cached_ssl_context(
     verify: bool, trust_env: bool, cert_file: str | None, cert_dir: str | None,
 ) -> ssl.SSLContext:
-    """httpx.create_ssl_context for the bool-verify path, cached per input set.
-
-    The cache-key inputs, named for the security review: the verify MODE
-    (True/False), trust_env, and the two environment variables httpx reads
-    at build time - SSL_CERT_FILE, and SSL_CERT_DIR when SSL_CERT_FILE is
-    unset. The default branch's CA bundle (certifi.where()) is a
-    per-process constant, not a key input, and netguard never passes
-    httpx's ``cert`` parameter - a future caller that does must add the
-    cert paths to the key.
-
-    Two verify shapes deliberately bypass this cache: an ssl.SSLContext is
-    returned as-is by httpx (nothing is built, nothing to cache), and the
-    deprecated str-verify path keeps its per-call DeprecationWarning.
-
-    Residual, per the key spec: a CA bundle swapped in place under the same
-    path is not seen until the process restarts (the key carries the path,
-    not the file's contents).
+    """``httpx.create_ssl_context`` for a bool ``verify``, cached on everything httpx reads (verify, trust_env,
+    SSL_CERT_FILE, SSL_CERT_DIR); passing httpx ``cert`` would need it in the key. A CA bundle swapped in place is not seen
+    until restart.
     """
     return httpx.create_ssl_context(verify=verify, trust_env=trust_env)
 
@@ -417,15 +331,9 @@ def transport_over(
     trust_env: bool = True,
 ) -> httpx.AsyncHTTPTransport:
     """An httpx transport whose connections are opened by ``network_backend`` (httpx's defaults otherwise: HTTP/1.1, default limits)."""
-    # The throwaway below exists only to type-check httpx's pool before the
-    # guarded pool replaces it; its TLS context is discarded unread, so it is
-    # built with verify=False to skip the CA-bundle parse (the context the
-    # pool below carries comes from _transport_ssl_context, cached per input
-    # set). The isinstance check does not depend on verify.
+    # A throwaway only to type-check httpx's pool before ours replaces it, so verify=False (its context is never used).
     transport = httpx.AsyncHTTPTransport(verify=False, trust_env=trust_env)
-    # httpx exposes no network_backend knob; swap in a pool built with one.
-    # Fail loudly if an httpx upgrade changes what the transport holds, rather
-    # than silently keeping an unguarded pool.
+    # httpx has no network_backend knob: swap the pool, and fail loudly if an upgrade changes what the transport holds.
     if not isinstance(transport._pool, httpcore.AsyncConnectionPool):  # noqa: SLF001
         raise RuntimeError(
             "netguard: httpx.AsyncHTTPTransport._pool is "
@@ -464,12 +372,8 @@ def guarded_async_client(
 ) -> httpx.AsyncClient:
     """An :class:`httpx.AsyncClient` whose connections all pass :func:`vet_host`.
 
-    ``network_backend`` is the backend the vetted connection is opened on
-    (tests pass an httpcore mock). An explicit transport also means httpx
-    ignores the ``HTTP(S)_PROXY`` environment, so the guard always sees
-    the real destination. ``verify`` and ``trust_env`` reach the TLS
-    context as they would on a plain httpx client (``trust_env`` there only
-    means ``SSL_CERT_FILE`` / ``SSL_CERT_DIR``).
+    ``network_backend`` is for tests. The explicit transport also makes httpx ignore ``HTTP(S)_PROXY``, so the guard sees
+    the real destination.
     """
     transport = guarded_transport(network_backend=network_backend, verify=verify, trust_env=trust_env)
     return httpx.AsyncClient(transport=transport, trust_env=trust_env, **client_kwargs)
@@ -479,11 +383,7 @@ def guarded_async_client(
 
 
 class GuardedResolver(AbstractResolver):
-    """aiohttp resolver applying :func:`vet_host`; aiohttp connects to its answer.
-
-    aiohttp does not call the resolver for an IP-literal URL, so callers
-    must also run :func:`vet_ip_literal` on each hop's host.
-    """
+    """aiohttp resolver applying :func:`vet_host`. aiohttp skips it for IP literals: also run :func:`vet_ip_literal`."""
 
     async def resolve(
         self, host: str, port: int = 0, family: socket.AddressFamily = socket.AF_INET,

@@ -1,34 +1,8 @@
-"""What a non-admin may see of the platform event log: ONE rule, for the REST feed and for ``wait_for_event``.
+"""What a non-admin may see of the platform event log: one rule, for ``GET /v1/events`` and ``wait_for_event``.
 
-``GET /v1/events`` (``primer/api/routers/events.py``) gives a non-admin a workspace feed of the operational lifecycle, never entity CRUD
-(whose payloads mirror stored rows). ``system__wait_for_event`` is open to user-role runs, and the event that wakes it becomes the run's
-tool result, so a run whose principal is not an admin may wait only on those same kinds (``primer/toolset/events_wait.py``). Both read
-this module, so the two cannot drift. Prefixes and exact names, checked against the event type: the allowlist bounds the SHAPE of what a
-non-admin sees, redaction (:mod:`primer.events.redaction`) bounds the values.
-
-The canvas events (``canvas.updated`` and ``canvas.event``, pivot P5) are visible like the session events: the canvas belongs to
-the session, and the session is read through the workspace's access. Their values are bounded where they are recorded (``primer.canvas.service``) and masked by the same
-redaction as the rest. ``canvas.event`` is the first user-safe kind that carries what a user ENTERED (a value, Html emit data), so a
-non-admin ``wait_for_event`` on it must also name the workspace or the session it is for (:func:`needs_scope`; audit G8-08).
-
-The input never leaves the session it belongs to through the event log (audit G8-08, the lead's rulings on #872). A session and its
-transcript are read through the workspace's access, so the event log does not scope canvas events to sessions; it drops the input. :data:`INPUT_KEYS` names it: a ``canvas.event``'s ``value`` and ``data``
-(the Html emit ``name`` is chosen by the Html code, not typed by the user, and is kept). The keys are removed, not masked:
-
-* ``GET /v1/events`` removes them for every non-admin reader, whoever's session the event is from (:func:`without_input`). An admin reads
-  the full event there; it is the one door that serves another session's input.
-* Every session wake removes them, for every park (an admin's ``wait_for_event`` and ``canvas_wait`` included), BEFORE the dispatcher
-  publishes: the flip stamps the published envelope on the waiting row (``parked_state``, which ``GET /v1/sessions/{id}`` serves to
-  every reader of the session's workspace) and the resume makes it the run's tool result. ``canvas_wait``'s resume restores the input from the stored event on the calling
-  session's own canvas, so a session's own input reaches its own tool result (accepted: the transcript is the session's own); an event
-  the canvas ring evicted before the resume comes back without it, beside the canvas's current ``values``.
-* ``wait_for_event``'s resume hook removes them again (:func:`payload_without_input`), as defence in depth.
-
-And a non-admin canvas wait may not match on the input (:func:`reads_input`): whether the wait wakes would tell the run what was entered.
-
-The one exact type the safe prefixes exclude is ``session.wake`` (:data:`UNSAFE_TYPES`): it carries no workspace and holds the wake payload,
-so it never reaches a non-admin (access-control Phase 2, Task 7). A non-admin may still WAIT on ``session.*``: what keeps the wake envelope
-out of the wake is the subscription's workspace pin and the dispatcher's delivery re-check, not the kind rule.
+The allowlist bounds the SHAPE a non-admin sees, redaction (:mod:`primer.events.redaction`) bounds the values. What a user
+entered on a canvas (:data:`INPUT_KEYS`) is removed, not masked, from every session wake and every non-admin read, and a
+non-admin wait may not match on it. Full rules: docs/dev/subsystems/triggers.md.
 """
 
 from __future__ import annotations
@@ -43,9 +17,7 @@ if TYPE_CHECKING:
 USER_SAFE_PREFIXES: tuple[str, ...] = ("session.", "workspace.", "canvas.")
 #: Exact event types a non-admin may see.
 USER_SAFE_TYPES: frozenset[str] = frozenset({"tool.called", "turn.started", "trigger.fired", "llm.called"})
-#: Exact event types a non-admin may NOT see even though a safe prefix reaches them (access-control Phase 2, Task 7):
-#: ``session.wake`` carries no workspace (a workspace-less event never matches a non-admin's workspace-pinned
-#: subscription) and holds the wake payload.
+#: Never user-safe though a safe prefix reaches it: ``session.wake`` carries no workspace and holds the wake payload.
 UNSAFE_TYPES: frozenset[str] = frozenset({"session.wake"})
 #: Event-type prefixes a non-admin may wait on only with a workspace or session matcher: the canvas events carry user-entered content.
 SCOPED_PREFIXES: tuple[str, ...] = ("canvas.",)
@@ -68,12 +40,10 @@ def user_safe(event_type: str) -> bool:
 
 
 def user_safe_glob(glob: str) -> bool:
-    """Whether EVERY event type the ``fnmatch`` glob ``glob`` can match is one a non-admin may see (:func:`user_safe`).
+    """Whether EVERY event type the ``fnmatch`` glob can match is one a non-admin may see.
 
-    A glob with no wildcard names one type and is judged as that type. Any other glob can match every type that begins with its literal
-    head (the text before its first wildcard), so it passes only when that head already begins with a safe PREFIX (``session.*``,
-    ``workspace.file_*``). A glob that could also reach another kind (``*``, ``agent.*``, ``turn.*``, ``session*``) does not pass, even
-    when part of what it matches would: name the safe kinds instead.
+    A wildcard glob is judged by its literal head, which must already begin with a safe PREFIX: ``session.*`` passes, ``*``,
+    ``agent.*`` and ``session*`` do not.
     """
     cut = min((glob.find(c) for c in _GLOB_CHARS if c in glob), default=-1)
     if cut < 0:
@@ -83,11 +53,7 @@ def user_safe_glob(glob: str) -> bool:
 
 
 def needs_scope(glob: str) -> bool:
-    """Whether the ``fnmatch`` glob ``glob`` can match a kind of :data:`SCOPED_PREFIXES` (``canvas.event``, ``canvas.*``, ``canvas.e?ent``).
-
-    Judged on the literal head, as :func:`user_safe_glob` is: a head that begins with a scoped prefix, or that the prefix begins with
-    (``canv*``, which :func:`user_safe_glob` refuses anyway), can reach one.
-    """
+    """Whether ``glob`` can match a kind of :data:`SCOPED_PREFIXES`, judged on its literal head."""
     cut = min((glob.find(c) for c in _GLOB_CHARS if c in glob), default=-1)
     head = glob if cut < 0 else glob[:cut]
     return any(head.startswith(p) or p.startswith(head) for p in SCOPED_PREFIXES)
@@ -119,11 +85,9 @@ def input_glob(glob: str) -> bool:
 
 
 def reads_input(path: str) -> bool:
-    """Whether a field matcher on the dotted ``path`` reads what a user entered: an input key, a key under one, or the whole payload.
+    """Whether a matcher on the dotted ``path`` reads what a user entered: an input key, a key under one, or the whole payload.
 
-    A path is looked up in the envelope first and then in the payload (``primer.events.filters._lookup_path``), and the envelope has no
-    input key, so ``value`` reads ``payload.value``. ``payload`` alone is the whole payload, whose JSON holds the input (a ``prefix``
-    matcher on it reads the input in order).
+    A path is looked up in the envelope first, then in the payload, so ``value`` reads ``payload.value``.
     """
     parts = path.split(".")
     if parts[0] == "payload":

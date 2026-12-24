@@ -36,20 +36,11 @@ DISCORD_CONNECTIONS.on_close = lambda provider_id: _HANDLERS_INSTALLED.discard(p
 async def _route_channel_event(
     adapter: Any, provider_id: str, message: "discord.Message",
 ) -> bool:
-    """Normalize a fresh inbound Discord message and, when a channel-trigger
-    rule matches it, fire that rule.
+    """Normalize a fresh inbound message and fire a matching channel-trigger rule.
 
-    Returns ``True`` iff a rule matched and was dispatched - in which case the
-    caller MUST skip the legacy chat-surface dispatch, so the message is not
-    delivered twice (once as a rule action, once as a default chat message).
-    Returns ``False`` for correlated replies and unmatched messages, leaving
-    the caller's chat dispatch to own delivery.
-
-    Builds the small dict envelope ``{"type": "message", "payload": {...}}`` the
-    provider :class:`DiscordEventNormalizer` consumes (so the normalizer stays
-    SDK-free) - deriving the channel ``kind`` discriminator from the runtime
-    ``discord`` channel type. Best effort: any failure is logged and swallowed
-    (returning ``False``) so it never breaks the chat-surface dispatch."""
+    ``True`` when one was dispatched: the caller must skip chat dispatch. Best effort: failures are logged and give
+    ``False``.
+    """
     router = adapter._inbound_router()
     if router is None:
         return False
@@ -67,11 +58,7 @@ async def _route_channel_event(
             ch_kind = "text"
             parent_id = None
         author = message.author
-        # mentions_bot: True only when the bot user is named directly;
-        # @everyone / @here and role mentions never appear in
-        # ``message.mentions`` (they live in mention_everyone /
-        # mention_roles), so they cannot count. A missing client or bot
-        # user (before initialize()) is False.
+        # mentions_bot: only a direct mention counts; @everyone and role mentions are not in ``message.mentions``.
         client = getattr(adapter, "_client", None)
         bot_user = getattr(client, "user", None) if client is not None else None
         bot_id = getattr(bot_user, "id", None) if bot_user is not None else None
@@ -80,9 +67,7 @@ async def _route_channel_event(
             bot_id is not None
             and any(getattr(u, "id", None) == bot_id for u in mentions)
         )
-        # The sender's guild role ids as strings, without @everyone (its id
-        # is the guild's own id). A DM sender is a bare User and has no
-        # roles attribute, so a DM carries an empty list.
+        # The sender's guild role ids without @everyone (its id is the guild's); a DM has none.
         guild_id = getattr(getattr(message, "guild", None), "id", None)
         roles: list[str] = []
         for role in (getattr(author, "roles", None) or []):
@@ -136,9 +121,8 @@ def _install_handlers(provider_id: str, client: Any, channel: Channel) -> None:
     callbacks = ListenerCallbacks()
     if entry is not None:
         entry.callbacks = callbacks
-    # The reject modals opened on this connection, by custom id. discord.py hands a modal submit to the modal's on_submit
-    # AND to on_interaction, so the fallback below decides only a modal this connection did not open: one left open
-    # across a restart or a reconnect, which has no on_submit any more (W56c).
+    # Reject modals opened on this connection. A submit reaches both on_submit and on_interaction, so the latter decides
+    # only a modal not opened here (one left open across a restart).
     opened_modals = BoundedDict()
 
     @callbacks.guard
@@ -151,9 +135,7 @@ def _install_handlers(provider_id: str, client: Any, channel: Channel) -> None:
         if parsed is None:
             return
         verb, ws, sid, tcid, gate_id = parsed
-        # Approval buttons now live inside the session thread, so the
-        # interaction's channel is the Thread; resolve the adapter via the
-        # thread's parent channel (where the adapter is registered).
+        # Buttons live in the session thread: resolve the adapter by the thread's parent channel.
         ch = interaction.channel
         parent = getattr(ch, "parent_id", None)
         channel_id = str(parent) if parent else str(interaction.channel_id or "")
@@ -164,9 +146,7 @@ def _install_handlers(provider_id: str, client: Any, channel: Channel) -> None:
         if verb == "approve":
             if adapter is None:
                 return
-            # Discord drops any interaction not answered within ~3s, so the click is acknowledged with a DEFERRAL (nothing visible
-            # changes), the decision is recorded, and only an ACCEPTED decision edits the message: the edit used to be the
-            # acknowledgement and went out first, so a refused approval still read "Approved by".
+            # Discord drops an interaction not answered within about 3 s: defer first, edit only for an ACCEPTED decision.
             try:
                 await interaction.response.defer()
             except Exception:
@@ -206,9 +186,7 @@ def _install_handlers(provider_id: str, client: Any, channel: Channel) -> None:
 
             @callbacks.guard
             async def _on_modal_submit(submitted: discord.Interaction, reason_text: str):
-                # Defer the modal submission first (3s window), then record the
-                # decision. Only an ACCEPTED rejection is confirmed to the clicker
-                # and strips the buttons on the original message.
+                # Defer the modal submit first (3 s window); only an accepted rejection is confirmed and strips the buttons.
                 try:
                     await submitted.response.defer(ephemeral=True)
                 except Exception:
@@ -292,10 +270,8 @@ def _install_handlers(provider_id: str, client: Any, channel: Channel) -> None:
             adapter = entry.adapters_by_channel_id.get(parent_id)
             if adapter is None:
                 return
-            # A reply to an OPEN question: the thread's row names the ask_user gate (tool_call_id set) that the prompt posted into this
-            # thread parked on. The store is the authoritative source. A row with no gate is just the thread's mapping to its session: such
-            # a reply is the next message of that session and goes to the router below, which steers it (ticket 01a16e37-a555: it used to
-            # be taken for an answer, published to a key nothing waits on, and the mapping deleted, so the next message started a new session).
+            # A row with an open gate takes the reply as its answer; a row without one is only the thread's session mapping, and
+            # the router below steers it.
             sp = getattr(adapter, "_sp", None)
             if sp is not None:
                 from primer.channel.correlation import CorrelationStore
@@ -347,13 +323,8 @@ def _install_handlers(provider_id: str, client: Any, channel: Channel) -> None:
             return
         await _route_channel_event(adapter, provider_id, message)
 
-    # Bind the handlers to the real gateway event names. The base
-    # ``discord.Client`` dispatches by looking up ``self.on_<event>`` (this is
-    # exactly what ``@client.event`` does via setattr on the coroutine's
-    # __name__). Our handlers are named ``_on_interaction``/``_on_message``, so
-    # ``client.event`` would store them under the wrong attribute and they'd
-    # never fire; ``add_listener`` doesn't exist on the base Client. Assigning
-    # the correctly-named attributes directly is the supported registration.
+    # discord.Client dispatches to ``self.on_<event>``; ``client.event`` would store these under their own names and they
+    # would never fire.
     client.on_interaction = _on_interaction
     client.on_message = _on_message
 

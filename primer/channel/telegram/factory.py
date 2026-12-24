@@ -25,21 +25,11 @@ TELEGRAM_CONNECTIONS.on_close = lambda provider_id: _HANDLERS_INSTALLED.discard(
 
 
 async def _route_channel_event(adapter: Any, provider_id: str, msg: Any) -> bool:
-    """Normalize a fresh inbound PTB message and, when a channel-trigger rule
-    matches it, fire that rule.
+    """Normalize a fresh PTB message and fire a matching channel-trigger rule.
 
-    Returns ``True`` iff a rule matched and was dispatched - in which case the
-    caller MUST skip the legacy chat-surface dispatch, so the message is not
-    delivered twice (once as a rule action, once as a default chat message).
-    Returns ``False`` for correlated replies and unmatched messages, leaving
-    the caller's chat dispatch to own delivery.
-
-    Builds the small dict envelope ``{"type": "message", "payload": {...}}`` the
-    provider :class:`TelegramEventNormalizer` consumes (so the normalizer stays
-    SDK-free), normalizes it, and - when a :class:`ChannelEvent` results - hands
-    it to the adapter's event router. A best-effort path: any failure is logged
-    and swallowed (returning ``False``) so it never breaks the chat-surface
-    dispatch."""
+    ``True`` when a rule was dispatched: the caller must skip chat dispatch. Best effort: failures are logged and give
+    ``False``.
+    """
     try:
         router = adapter._inbound_router()
         if router is None:
@@ -48,10 +38,7 @@ async def _route_channel_event(adapter: Any, provider_id: str, msg: Any) -> bool
 
         chat = msg.chat
         sender = msg.from_user
-        # The bot's own id and username (available after
-        # Application.initialize, no extra call) let the normalizer
-        # decide mentions_bot from the entities. A missing identity is
-        # an unknown bot, which the normalizer reads as no mention.
+        # The bot's id and username let the normalizer decide mentions_bot; unknown means no mention.
         app_obj = getattr(adapter, "_app", None)
         bot = getattr(app_obj, "bot", None) if app_obj is not None else None
         bot_id = getattr(bot, "id", None) if bot is not None else None
@@ -130,8 +117,7 @@ def _install_handlers(provider_id: str, app: Any) -> None:
                 tag = data[2:]
                 ids = await adapter._resolve_tag(tag)
                 if ids is None:
-                    # The cache no longer knows this button (the process restarted, or the entry aged out): nothing is decided, and silence would
-                    # leave the person guessing. Only the clicker sees the alert.
+                    # The button is no longer cached (restart or eviction): nothing is decided, so tell the clicker.
                     notice = BUTTON_EXPIRED_NOTICE
                     return
                 accepted = await adapter._handle_decision(
@@ -188,9 +174,7 @@ def _install_handlers(provider_id: str, app: Any) -> None:
         adapter = entry.adapters_by_chat_id.get(chat_id)
         if adapter is None:
             return
-        # Chat-surface dispatch: a non-reply message on a chat-enabled adapter
-        # is a chat turn or a /command. Reply messages (and adapters without a
-        # storage_provider) fall through to the session gate-reply path below.
+        # A non-reply is a chat turn or /command; replies (or no storage) fall through to the gate-reply path.
         has_media = any((
             msg.photo, msg.document, msg.audio, msg.voice, msg.video,
         ))
@@ -243,9 +227,7 @@ def _install_handlers(provider_id: str, app: Any) -> None:
                 # Remove from in-memory cache if it was also stored there.
                 adapter._reply_targets.pop(replied_mid, None)
                 return
-        # Fallback: in-memory cache for the tool-rejection reason path.
-        # (The Reject button sends a follow-up text prompt; that reply target
-        # is stored in _reply_targets with kind="reject".)
+        # Fallback: the tool-rejection reason prompt's reply target, cached in memory.
         target = adapter.resolve_reply_target(replied_mid)
         if target is None:
             # A quote-reply that answers no question and no reject prompt is an ordinary message (W36): every inbound

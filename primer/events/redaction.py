@@ -1,23 +1,7 @@
-"""Event-payload redaction (2026-08-23 three-view console wiring, P6).
+"""Event-payload redaction: CRUD events carry the stored row with secrets unwrapped, so every event read passes through here.
 
-CRUD events carry the stored row's own JSON dump, and storage
-deliberately unwraps ``SecretStr`` to plaintext before persisting
-(:func:`primer.storage.sqlite._append_crud_event`), so provider API
-keys, template env values and channel tokens sit in event payloads in
-the clear. Every event read passes through here - the admin gate is an
-access control, not an excuse to ship secrets to a browser.
-
-Two defenses, both over-inclusive by design (masking a non-secret is
-harmless; missing one is the incident):
-
-* **Model registry**: every field name any ``primer.model`` class
-  declares with ``SecretStr`` anywhere in its annotation (``api_key``,
-  ``env`` as ``dict[str, SecretStr]``, ...) is masked wherever it
-  appears in a payload.
-* **Key-name defense**: any key that *looks* secret-bearing
-  (key/token/secret/password/credential/dsn/authorization/cookie) is
-  masked even when no model declares it - the payload may predate the
-  current schema or come from a source outside the model package.
+An admin's read too. Over-inclusive on purpose: a field any ``primer.model`` class declares ``SecretStr``, and any key that looks
+secret (key, token, secret, password, credential, dsn, authorization, cookie), is masked.
 """
 
 from __future__ import annotations
@@ -57,21 +41,16 @@ def _mentions_secretstr(annotation: Any) -> bool:
 
 
 def secret_field_names() -> frozenset[str]:
-    """Field names declared with ``SecretStr`` anywhere in primer.model
-    and its subpackages.
+    """Field names declared with ``SecretStr`` anywhere in ``primer.model``.
 
-    Computed once per process; import errors in a model module are a
-    bug elsewhere, so they propagate rather than silently shrinking the
-    redaction set.
+    An import error in a model module propagates rather than shrinking the set.
     """
     global _secret_field_names
     if _secret_field_names is None:
         import primer.model as model_pkg
 
         names: set[str] = set()
-        # walk_packages, not iter_modules: secret-bearing models live in
-        # subpackages too (primer.model.providers.toolset declares the MCP
-        # headers/env and the OAuth client_secret).
+        # walk_packages, not iter_modules: secret-bearing models live in subpackages too.
         for modinfo in pkgutil.walk_packages(
             model_pkg.__path__, prefix="primer.model.",
         ):
@@ -83,11 +62,8 @@ def secret_field_names() -> frozenset[str]:
                 ):
                     continue
                 for fname, finfo in cls.model_fields.items():
-                    # The Secret model's write-only field is named "value": a
-                    # generic payload key (a canvas event's value, a message
-                    # body), not a secret marker. Real secret values are
-                    # masked by the in-flight registry (spec 2.2), never by
-                    # field name.
+                    # "value" is a generic payload key (canvas events, message bodies), not a secret marker; the in-flight registry
+                    # masks real values.
                     if mod.__name__ == "primer.model.secret" and fname == "value":
                         continue
                     if _mentions_secretstr(finfo.annotation):
@@ -101,13 +77,7 @@ def _is_sensitive_key(key: str) -> bool:
 
 
 def _mask_value(value: Any) -> Any:
-    """Mask a sensitive field's VALUE while keeping its shape readable.
-
-    A dict keeps its keys (an env override's KEY names are config, not
-    secrets) with every value masked; a list masks each element; any
-    scalar becomes the mask. ``None`` stays ``None`` - "unset" is not a
-    secret, and masking it would fake one.
-    """
+    """Mask a sensitive field's value keeping its shape: dict keys stay, list elements are masked each, ``None`` stays ``None``."""
     if value is None:
         return None
     if isinstance(value, dict):
@@ -118,20 +88,14 @@ def _mask_value(value: Any) -> Any:
 
 
 def _mask_inflight(text: str) -> str:
-    """Mask the values a secret resolution put in flight (spec 2.2), in the
-    events mask: the console shows one redaction shape. Runs before the URL
-    leaf handling so a value inside a URL is never handed to the URL
-    redactor in the clear. A no-op outside a resolution."""
+    """Mask in-flight secret values. Runs before the URL handling so no value inside a URL reaches the URL redactor in the clear."""
     from primer.secret.placeholders import mask_values
 
     return mask_values(text, mask=MASK)
 
 
 def redact_payload(payload: Any) -> Any:
-    """Deep-copy ``payload`` with every sensitive field masked, and the password of every string leaf that is a URL with userinfo
-    (a provider's ``config.url``: :func:`primer.common.url_userinfo.mask_userinfo`, the same helper the served row uses) and the userinfo of a credentialed URL
-    inside a longer text (:func:`primer.common.log.redact_url_secrets`, which also masks the URL query secrets it knows), and every in-flight
-    secret value masked wherever a string leaf holds it (spec 2.2)."""
+    """Deep copy of ``payload`` with sensitive fields, URL credentials and in-flight secret values masked."""
     if isinstance(payload, dict):
         return {
             k: _mask_value(v) if _is_sensitive_key(str(k)) else redact_payload(v)
@@ -151,12 +115,9 @@ _LEADING_URL = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*://[^/?#\s]*")
 
 
 def _redact_leaf(text: str) -> str:
-    """The leading URL's password masked as the served row masks it (the username stays when there is a password), and whatever FOLLOWS it redacted like free text.
-
-    ``mask_userinfo`` reads the whole leaf as one URL, so a leaf that begins with a credentialed URL and goes on (a second URL in an error text, a query token) kept the rest in clear.
-    """
-    # The whitespace-aware reading goes FIRST: a password that holds a raw "@" before its whitespace ('https://u:p@ss word@host/x') makes the whitespace-free lead hold an "@" too, so the lead
-    # branch ran first and masked only up to the first space, leaving 'word@' in clear (round 2 review, B2r). For a leaf whose password holds no whitespace both readings give the same text.
+    """Mask a leading URL's password as the served row does (the username stays when there is one); redact the rest as free text."""
+    # The whitespace-aware reading goes FIRST: a password with a raw "@" before its whitespace would otherwise be masked
+    # only up to the first space.
     spaced = _mask_spaced_userinfo(text)
     if spaced is not None:
         return spaced
@@ -171,11 +132,10 @@ _AUTHORITY = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*://([^/?#]*)")
 
 
 def _mask_spaced_userinfo(text: str) -> str | None:
-    """A leaf that begins with a URL whose PASSWORD holds whitespace (``https://bot:correct horse battery@mcp.example/mcp``; ``httpx`` percent-encodes it, so such a URL works), masked as the
-    served row masks it, with what follows redacted like free text; ``None`` when the leaf is not that.
+    """Mask a leaf beginning with a URL whose PASSWORD holds whitespace, redacting what follows; ``None`` when it is not that.
 
-    The whitespace-free lead of such a leaf has no ``@``, and ``redact_url_secrets`` stops at whitespace, so the password stayed in clear (main masked it, because ``mask_userinfo`` reads the
-    whole authority). The user is a single token (a space before the first ``:`` means the text is a sentence that happens to begin with a scheme and holds an e-mail address, which stays as it is).
+    ``redact_url_secrets`` stops at whitespace, so it would leave such a password in the clear. The user is one token: a space
+    before the first ``:`` means a sentence that begins with a scheme, which stays as it is.
     """
     whole = _AUTHORITY.match(text)
     if whole is None:
@@ -190,9 +150,7 @@ def _mask_spaced_userinfo(text: str) -> str | None:
 
 
 def redact_event(event: Any) -> Any:
-    """Return a copy of an :class:`~primer.model.event.Event` with its
-    payload redacted. Envelope fields (ids, types, timestamps) are not
-    secret-bearing and pass through untouched."""
+    """A copy of the :class:`~primer.model.event.Event` with its payload redacted."""
     return event.model_copy(update={"payload": redact_payload(event.payload)})
 
 

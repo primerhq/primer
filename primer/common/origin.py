@@ -1,16 +1,8 @@
-"""The origin a credential is sent to: scheme, host and port (ticket 01a1212a).
+"""The origin (scheme, host, port) a secret was stored for: a masked secret is restored only while it is unchanged.
 
-A stored secret that a GET served masked is put back by a full-replace PUT (:func:`primer.model.common.preserve_masked_secrets`) only while the config still points at the origin the secret
-was stored for; this module is the comparison. It is a LEAF (it imports nothing from primer) and knows only the text.
-
-Two URLs have the same origin when their scheme, host and port are equal after the normalisation a client would do anyway: the scheme and the host are case-insensitive, and the default
-port of the scheme (80 for ``http`` / ``ws``, 443 for ``https`` / ``wss``) is the same as no port. The userinfo, path, query and fragment are not part of an origin. A value that is not
-``scheme://host...`` (a typo, a bare word) is its own origin, compared as the text: unchanged keeps the secret, any change is a move. So is a value whose AUTHORITY (the part between
-``://`` and the first ``/``, ``?`` or ``#``) holds a backslash, whitespace or a control character: ``urlsplit`` and the client that makes the request read such a host differently
-(``https://attacker.example\\@home.example`` is ``home.example`` to one and ``attacker.example`` to the other), so neither reading is trusted. The authority is judged TWICE, because a
-scan for the first ``://`` can be steered to the wrong one: a tab, CR or LF in the scheme separator (``https:<TAB>//attacker.example\\@home.example/x://y``) puts the first ``://`` in the path,
-while ``urlsplit`` drops the control character and reads ``home.example`` and a WHATWG client (``HttpUrl``) reads ``attacker.example`` (review of #711, round 2, N4b). So the netloc ``urlsplit``
-itself read is checked for the same characters, and a value that holds a tab, CR or LF anywhere is compared as text.
+Scheme and host are case-insensitive and a default port equals none. Text that is not ``scheme://host``, an authority
+with a backslash, whitespace or control character, or a value with a tab, CR or LF (parsers disagree on those) is
+compared as text: unchanged keeps the secret, any change is a move.
 """
 
 from __future__ import annotations

@@ -1,17 +1,7 @@
-"""Interactive webhook hold: fire, then await the fired runs' terminals.
+"""Interactive webhook hold: fire, then await the fired runs' terminals on the completion bus.
 
-S6 section 9 fixes the mechanism: the hold is an async wait on the
-completion bus, never a poll. The subscription opens BEFORE the fire so a
-run that reaches a terminal state while ``fire_trigger`` is still returning
-cannot be missed.
-
-The bus is the fast path but a completion NOTIFY is volatile (a Postgres
-NOTIFY the process is not listening on when it is published, or a dropped
-queue entry, never arrives). The session ROW is the durable state, so the
-hold ALSO re-checks the pending rows on a bounded poll (review
-2026-11-23 6.10): a lost NOTIFY is noticed within one poll interval
-instead of waiting the caller's full wait_timeout and answering as a
-timeout.
+Subscribes BEFORE firing so an early terminal is not missed. A bus NOTIFY is volatile, so the session rows are also polled: a
+lost one is noticed within a poll interval instead of after the whole wait_timeout.
 """
 
 from __future__ import annotations
@@ -31,54 +21,27 @@ from primer.trigger.subscribers import DispatchDeps
 
 logger = logging.getLogger(__name__)
 
-#: Hard upper bound on one hold, matching the worker's global yield cap
-#: (primer/session/dispatch.py). The caller-visible wait cap is shorter and
-#: is applied by the endpoint; this only stops an orphaned wait living
-#: forever.
+#: Hard upper bound on one hold (the worker's global yield cap), so an orphaned wait cannot live forever.
 HOLD_MAX_SECONDS = 3600.0
 
 _TERMINAL_PREFIX = "session:"
 _TERMINAL_SUFFIX = ":terminal"
 
-#: Cadence of the durable row re-check: how often the hold asks the
-#: session ROW whether a pending run reached a terminal state when the
-#: bus has delivered no terminal. The poll runs on a FIXED deadline that
-#: events cannot move (a busy stream of other sessions' terminals must
-#: not starve it, round 1 I3) and the deadline advances only after a
-#: poll. Small enough that a lost NOTIFY is noticed promptly (the run's
-#: row is updated by the worker on the same path that publishes the
-#: wake), large enough to cost nothing on the normal bus-driven path.
+#: How often the hold re-checks pending session rows, on a FIXED deadline that other sessions' events cannot move, so a lost
+#: NOTIFY is noticed promptly without starving the poll.
 _HOLD_ROW_POLL_SECONDS = 2.0
 
-#: ``ended_reason`` values of a run that did not produce a result. The row is checked as well as the transcript
-#: because the CANCELLED record of a cancelled turn is best-effort (skipped when the workspace does not take the
-#: write in time), and without it the log reads as a completed turn whose answer the user had cancelled.
+#: ``ended_reason`` values with no result. The row is checked too: a cancelled turn's CANCELLED record is best-effort, and
+#: without it the log reads as a completed turn.
 _NO_RESULT_ENDED_REASONS = frozenset({"cancelled", "failed", "force_deleted", "workspace_lost"})
 
-#: The statuses the bus's ``:terminal`` announcement can carry. The
-#: announcement is a TURN boundary (primer/session/dispatch.py::
-#: _publish_terminal), never a lifecycle snapshot: every call site runs
-#: after the turn's final row write, so it carries WAITING (a turn that
-#: completed, or rested after a transport failure) or PAUSED (a pause that
-#: landed while the turn ran) as well as ENDED - never CREATED/RUNNING.
+#: Statuses the ``:terminal`` announcement can carry: it marks a TURN boundary, so WAITING or PAUSED as well as ENDED, never
+#: CREATED or RUNNING.
 _BOUNDARY_STATUSES = (SessionStatus.WAITING, SessionStatus.PAUSED)
 
-#: How old a target's row may be for the poll's non-ENDED arm to apply
-#: (J minor M3). The row alone cannot date a turn boundary, so the poll
-#: completes a WAITING/PAUSED row only when the row was BORN around this
-#: fire (the fire created the session) and the boundary is the FIRED
-#: TURN'S OWN (round 2 M1): the row's turn_no one past the turn number
-#: captured at fire time, since a row's turn_no moves only when a turn's
-#: effects commit and a later turn (a user append or a pause during the
-#: fired turn) may have reached the boundary first. A target that predates
-#: the fire (an append into an idle session, a parked resume) may sit in
-#: WAITING/PAUSED from BEFORE the fire, and its terminal is the
-#: appended/resumed turn's: for such a target only ENDED (or a gone row)
-#: completes the hold, as before (a lost NOTIFY there degrades to the wait
-#: cap; the bus fast path is unaffected). A fresh row whose fired turn
-#: failed or parked (neither bumps turn_no) degrades the same way on the
-#: row-only path: its boundary is indistinguishable from a still-running
-#: one, so the hold waits the cap there.
+#: The poll completes a WAITING/PAUSED row only if it was born around this fire AND its turn_no is one past the turn number
+#: captured at fire time (the fired turn's own boundary, not a later turn's). Any other target needs ENDED or a gone row, as
+#: does a fired turn that failed or parked (neither bumps turn_no): the hold then waits the cap.
 _FRESH_ROW_AGE_SECONDS = 60.0
 
 
@@ -124,13 +87,11 @@ async def fire_and_hold(
 ) -> HeldFire:
     """Fire ``trigger_id`` and hold until every fired run reaches a terminal.
 
-    ``on_fired`` is awaited as soon as the fire returns, before the hold waits: the webhook endpoint records the fire
-    on its delivery row there, so a recovery sweep that runs while the hold is still waiting does not fire again (W12).
+    ``on_fired`` is awaited as soon as the fire returns: the webhook endpoint records it there, so a recovery sweep during the
+    hold does not fire again.
     """
     if deps.event_bus is None:
-        # No bus, no completion signal: fire and report the timeout shape so
-        # the caller falls back to the 202 + poll path rather than claiming
-        # a result it never observed.
+        # No bus, no completion signal: report the timeout shape so the caller falls back to 202 and polling.
         result = await fire_trigger(
             trigger_id=trigger_id, scheduled_for=None, deps=deps,
             extra_context=extra_context,
@@ -152,18 +113,8 @@ async def fire_and_hold(
         if not targets:
             return HeldFire(fire_result=result)
         pending = set(targets)
-        # Capture each target's age and turn number at fire time: the poll's
-        # non-ENDED arm (_BOUNDARY_STATUSES) applies only to rows this fire
-        # brought into a live state (a fresh session) and only to the FIRED
-        # TURN'S OWN boundary (round 2 M1): a row born around the fire may
-        # carry a LATER turn's boundary (a user append or a pause during the
-        # fired turn), and the row alone cannot date a boundary - but a
-        # row's turn_no moves only when a turn's effects commit, so the
-        # fired turn's boundary is the one with turn_no one past the fire's.
-        # A row that predates the fire may sit in WAITING/PAUSED from before;
-        # only ENDED (or a gone row) completes such a target. A failed read
-        # keeps the target on the ENDED-only poll (the pre-M3 behaviour),
-        # never the other way round.
+        # Each target's age and turn number at fire time, for the poll's non-ENDED arm (see _FRESH_ROW_AGE_SECONDS). A failed read
+        # leaves the target on the ENDED-only poll, never the other way round.
         fresh_at_fire: dict[str, bool] = {}
         turn_no_at_fire: dict[str, int] = {}
         fire_now = datetime.now(timezone.utc)
@@ -186,16 +137,11 @@ async def fire_and_hold(
             turn_no_at_fire[sid] = row0.turn_no
         timed_out = False
         sub_alive = True
-        # The bus as a task: the fast path. Drained one event at a time so
-        # a poll timeout below can also be decided (an ``async for`` cannot
-        # be raced against a clock without re-implementing the wait).
+        # The bus as a task, drained one event at a time, so a poll timeout can be raced against it.
         event_task = asyncio.create_task(_next_event(sub))
         try:
-            # A FIXED poll deadline, not a timer re-armed by every event
-            # (round 1 I3): while other sessions kept ending every <2 s
-            # the re-armed 2 s wait never expired and the row poll never
-            # ran. Events decide the fast path; the deadline alone
-            # decides the poll, and it advances only after a poll.
+            # A FIXED poll deadline that events cannot re-arm (sessions ending every <2 s would starve the row poll); it advances only
+            # after a poll.
             next_poll_at = time.monotonic() + _HOLD_ROW_POLL_SECONDS
             async with asyncio.timeout(wait_timeout):
                 while pending:
@@ -215,19 +161,13 @@ async def fire_and_hold(
                                     pending.discard(sid)
                                 event_task = asyncio.create_task(_next_event(sub))
                             else:
-                                # The subscription itself ended: no event
-                                # will ever arrive again, so the deadline
-                                # below paces the row polls by hand.
+                                # The subscription ended: no event will come, so the deadline below paces the row polls.
                                 sub_alive = False
                     elif time.monotonic() < next_poll_at:
                         await asyncio.sleep(next_poll_at - time.monotonic())
                     if time.monotonic() >= next_poll_at:
-                        # The wake may have been lost (a NOTIFY never
-                        # delivered to this process). The session ROW is
-                        # the durable state, so re-check the pending
-                        # rows. One failed read keeps the session pending
-                        # and keeps waiting (round 1 I4): it must not
-                        # abort a hold whose fire already happened.
+                        # The wake may be lost, so re-check the pending rows. A failed read keeps the session pending: it must not abort a hold whose
+                        # fire already happened.
                         for sid in list(pending):
                             try:
                                 row = await deps.storage_provider.get_storage(
@@ -239,17 +179,8 @@ async def fire_and_hold(
                                     sid, exc_info=True,
                                 )
                                 continue
-                            # The bus treats a turn boundary as terminal with
-                            # WHATEVER status _publish_terminal carried (J
-                            # minor M3): ENDED, or a WAITING/PAUSED row born
-                            # by this fire whose boundary is the FIRED TURN'S
-                            # OWN (round 2 M1): the row's turn_no one past
-                            # the turn number captured at fire time, so a
-                            # later turn's boundary (a user append or a
-                            # pause during the fired turn) is not passed off
-                            # as the fired run's result. A row older than the
-                            # fire keeps the ENDED-only rule: its WAITING/
-                            # PAUSED may predate the fired run.
+                            # ENDED, a gone row, or (born by this fire) a WAITING/PAUSED boundary of the FIRED turn: turn_no one past the fire's, so a
+                            # later turn's result is not passed off as the fired run's.
                             if (
                                 row is None
                                 or row.status == SessionStatus.ENDED

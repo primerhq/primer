@@ -1,25 +1,7 @@
-"""Final-result session relay: post the last-turn outcome to the reply binding.
+"""Post a session's final result to its reply binding.
 
-Symmetric with the outbound gate helpers on each platform adapter,
-but for workspace sessions. When a channel event spawns a session the inbound
-router stamps a per-session reply binding into ``session.metadata`` (see
-:data:`primer.channel.reply_binding.SESSION_REPLY_BINDING_KEY`); otherwise the
-session resolves the workspace-standing :attr:`Workspace.reply_binding`. This
-helper lets the worker turn loop post one lifecycle signal to that binding:
-
-* :func:`post_session_final_result` -- the last-turn assistant text when the
-  session reaches a clean terminal completion.
-
-There is deliberately NO start acknowledgement: the first eager post to a
-binding is what GET-OR-CREATES the per-session Discord/Slack thread, so an
-unconditional "started" ack opened an empty thread for every session running in
-a binding-bearing workspace. Threads now form LAZILY -- only on the first real
-gate forward / ``inform`` (``post_prompt``) or a non-empty final result.
-
-:func:`post_session_final_result` no-ops (returns ``False``) when the derived
-text is empty, when the session has no reply binding (a non-channel session
-stays silent), or when the resolved binding is marked ``quiet`` (per-binding
-suppression, spec 8).
+There is deliberately no start acknowledgement: the first post creates the platform thread, so a thread appears only
+for a real gate, ``inform`` or final result.
 """
 
 from __future__ import annotations
@@ -68,13 +50,7 @@ async def _post_lifecycle(
     text: str,
     binding=_RESOLVE,
 ) -> bool:
-    """Resolve the binding, honour ``quiet``, post an ``inform`` envelope.
-
-    Returns whether any channel was reached. No-ops (returns ``False``) when
-    no binding resolves or the binding is quiet, so a non-channel session is
-    silent. Never raises: a dispatch failure is logged and reported as
-    ``False`` rather than propagated into the turn loop.
-    """
+    """Resolve the binding, honour ``quiet``, post an ``inform``; True when a channel was reached. Never raises."""
     if binding is _RESOLVE:
         binding = await resolve_reply_binding(
             session, storage_provider=storage_provider,
@@ -111,12 +87,9 @@ async def post_session_final_result(
     text: str,
     binding=_RESOLVE,
 ) -> bool:
-    """Post the final-result ``text`` to the session's reply binding.
+    """Post ``text`` to the session's binding, unless it is empty or the binding is absent or quiet.
 
-    No-ops (returns ``False``) when ``text`` is empty, when the session has
-    no binding, or when the binding is quiet. A caller that has already
-    resolved the binding (the dispatch does, to decide whether to read the
-    text at all) passes it as ``binding`` and it is not resolved again.
+    Pass an already resolved ``binding`` to avoid resolving it twice.
     """
     if not text:
         return False
@@ -130,40 +103,18 @@ async def post_session_final_result(
 
 
 def derive_session_final_text(records: list[dict]) -> str | None:
-    """Re-derive the final-result text from session ``messages.jsonl`` records.
+    """The text of the LAST completed turn in ``messages.jsonl`` records, or None.
 
-    Ports the chat ``derive_final_relay_text`` window scan to the session
-    surface: ``records`` is the ordered list of parsed ``messages.jsonl`` rows
-    (dicts with ``kind`` + ``payload``). The text relayed is the joined
-    ``assistant_token`` text of the LAST completed turn, i.e. the rows between
-    the previous terminal record and the final ``done`` row. Returns ``None``
-    when there is no completed turn, when the LATEST turn did not complete (the
-    last terminal record is a ``cancelled``, an ``error`` or a ``done`` whose
-    ``stop_reason`` is ``error``), or when the window carries no assistant text.
-    A ``done`` with ``stop_reason`` ``max_tokens`` is a truncated answer, not a
-    failure, and is relayed.
-
-    A terminal record is a ``done``, a ``cancelled`` or an ``error``. A turn
-    that was stopped or failed has no ``done``, but what it had streamed is
-    written as ``assistant_token`` records before its ``cancelled`` / ``error``
-    record (``flush_partial_output``), and that text must not be joined onto the
-    NEXT turn's reply.
-
-    Session assistant tokens carry their text under ``payload['text']`` (the
-    coalesced buffer; see :mod:`primer.session.persistence`).
+    None when the latest turn did not complete (``cancelled``, ``error``, or a ``done`` with stop_reason ``error``) or has
+    no text; ``max_tokens`` counts as completed. A failed turn's partial tokens precede its terminal and must not join the
+    next reply.
     """
-    # A window ends at a terminal of the SESSION's own run (a ``done`` / ``cancelled`` / ``error``; a model call that ended in
-    # a tool call is one, so what is relayed is the text after the last round). A subagent's terminal (payload.delegated)
-    # is the end of the subagent's turn: as a boundary it made the subagent's last words the session's result whenever
-    # the parent died after it (its own ``cancelled`` / ``error`` write is best-effort).
+    # A window ends at the SESSION's own terminal (every model call has one, so only the last round's text is relayed). A
+    # subagent's (payload.delegated) would make its last words the result when the parent died after it.
     boundaries = [i for i, r in enumerate(records) if is_session_terminal(r)]
     if not boundaries:
         return None
-    # The LATEST turn must have completed. If the last terminal record is a ``cancelled`` or an ``error``,
-    # the turn did not finish cleanly and there is no final text, even though an earlier ``done`` (the same
-    # turn's, when a Cancel landed after the model's terminal event: ``tokens, done, cancelled``; or an
-    # earlier turn's) is in the log. Handing that answer to the webhook hold would present the output of a
-    # run the user cancelled, or the previous turn's answer, as this run's result.
+    # The LATEST turn must have completed, or an earlier answer would be handed over as this run's result.
     last_done = boundaries[-1]
     if records[last_done].get("kind") != "done":
         return None
@@ -171,9 +122,8 @@ def derive_session_final_text(records: list[dict]) -> str | None:
     # that ``done`` is a terminal record but the turn did not complete, and its partial text is not a result.
     if (records[last_done].get("payload") or {}).get("stop_reason") == "error":
         return None
-    # A GRAPH run's own end (a node-less ``done`` the writers append after the End node's output) is the verdict above, not a text boundary: the text of the run is the End output
-    # written BEFORE it and, for a pass-through End, the last node's answer, so the windows below are read as if it were not there. Only the FINAL one is dropped: an earlier
-    # invocation's end still separates that invocation's text from this one's.
+    # A graph run's final node-less ``done`` gives the verdict but is not a text boundary, so drop only that one (an
+    # earlier run's still separates its text from this one's).
     end_only = False
     end_output_start = last_done + 1
     if is_graph_end(records[last_done]):
@@ -187,22 +137,10 @@ def derive_session_final_text(records: list[dict]) -> str | None:
         # The new last boundary was not checked above: with ``on_failure: collect`` the worker that finishes last may have FAILED, and its partial text is not the graph's result. Then only an End
         # output (the graph's own result, rendered after the nodes) counts, and a pass-through End relays nothing.
         end_only = last_done >= 0 and (records[last_done].get("kind") != "done" or (records[last_done].get("payload") or {}).get("stop_reason") == "error")
-    # Assistant text AFTER the last terminal record is a turn that streamed output and never ended. Its
-    # ``cancelled`` record is best-effort (skipped when the workspace does not take the write in time), and
-    # without this the previous turn's ``done`` would stand for it and that turn's answer would be handed over
-    # as this run's result. A user message after the ``done`` is not such a signal (a steer typed as the
-    # answer finished), and neither are tool results. The exception is a graph End node's output: it is an
-    # ``assistant_token`` carrying ``end_node_id`` that is written AFTER the last node's ``done`` and is the
-    # graph's canonical result, so it is not an unfinished turn; it IS the text (a pass-through template
-    # writes no such record, and then the last node's answer below stands in).
-    # Only TOP-LEVEL End outputs are the result. A subgraph's End output forwarded by its parent is marked
-    # ``nested`` and is left out (joining it would read "Inner: ...\n\nOuter: ..."). The one exception: when no
-    # top-level End output was written at all, the last nested one stands in, because the parent's End that
-    # echoed it was suppressed as a duplicate of it (see persistence's _GraphEndOutputEvent branch), so it
-    # carries exactly that End's text.
-    # First validate the unfinished tail after the last node terminal. End
-    # outputs before later completed nodes are still canonical graph results,
-    # so they are collected separately from the whole current invocation.
+    # Text after the last terminal is a turn that never ended (its ``cancelled`` write is best-effort): no result then.
+    # A graph End output (``assistant_token`` with ``end_node_id``, written after the last ``done``) IS the result. Only
+    # top-level ones count; a ``nested`` subgraph one stands in only when there is none. End outputs before later nodes
+    # are collected from the whole invocation.
     for r in records[last_done + 1:]:
         if r.get("kind") != "assistant_token":
             continue
@@ -239,12 +177,9 @@ def derive_session_final_text(records: list[dict]) -> str | None:
 
 
 def _lines_from_the_end(raw: "bytes | str"):
-    """The ``\\n``-terminated lines of ``raw``, last first, without splitting the whole text into a list.
+    """The ``\\n``-terminated lines of ``raw``, last first, without splitting it all.
 
-    ``messages.jsonl`` is one JSON record per ``\\n``-terminated line (the writers append ``model_dump_json() + "\\n"``); splitting
-    on that byte alone, not on ``str.splitlines()``, keeps a record whole when its text holds a character ``splitlines`` also
-    breaks at (U+2028, U+0085, a form feed): ``model_dump_json`` writes those unescaped, and cutting the line there made the
-    record unparseable, so it was silently dropped.
+    Split on ``\\n`` only: ``splitlines`` also breaks at U+2028 and friends, which ``model_dump_json`` writes unescaped.
     """
     newline = b"\n" if isinstance(raw, bytes) else "\n"
     end = len(raw)
@@ -255,15 +190,10 @@ def _lines_from_the_end(raw: "bytes | str"):
 
 
 def _parse_tail(lines_last_first) -> list[dict]:
-    """Parse ``messages.jsonl`` lines, last first, only as far back as the final-text window reaches; return them in file order.
+    """Parse lines, last first, only as far back as the final-text window needs; returned in file order.
 
-    Ordinary sessions stop once two terminal records have been seen, with the
-    second included. When the newest terminal is a graph-final End, every End
-    output in that graph invocation is part of the result, even when later
-    nodes wrote terminal records. That scan instead stops after including the
-    nearest preceding graph-final End, ``user_input``, or
-    ``invocation_divider``. Lines that are blank, malformed, or not records
-    are skipped.
+    Two terminals are enough, except when the newest is a graph-final End: then back to the previous graph-final,
+    ``user_input`` or ``invocation_divider``. Blank and malformed lines are skipped.
     """
     tail: list[dict] = []
     boundaries = 0
@@ -300,10 +230,7 @@ def _parse_tail(lines_last_first) -> list[dict]:
 
 
 async def _read_final_window(log) -> bytes | None:
-    """Read enough of the segmented log to contain the final relay window.
-
-    The bytes returned start at a line boundary unless they are the whole log.
-    """
+    """Read enough of the segmented log to hold the final window, starting at a line boundary."""
     from primer.workspace.tail_read import read_window
 
     def enough(lines: list[bytes]) -> bool:
@@ -336,22 +263,9 @@ async def _read_final_window(log) -> bytes | None:
 
 
 async def read_session_final_text(workspace_io, session_id: str) -> str | None:
-    """Read ``messages.jsonl`` for ``session_id`` and derive the final text.
+    """The final text from ``messages.jsonl``, or None; never raises.
 
-    Reads the per-session ``messages.jsonl`` through whichever read surface the
-    workspace IO exposes (the concrete backends offer ``read_file`` over the
-    state path; test fakes expose ``read_lines``), parses the records of the
-    last window, and runs :func:`derive_session_final_text`. When the newest
-    terminal is ordinary, that window starts at the second-to-last terminal.
-    When the newest terminal is graph-final, it retains the whole current
-    graph invocation back to the nearest prior graph final, ``user_input``, or
-    ``invocation_divider`` (see :func:`_parse_tail`). Returns ``None`` and never
-    raises on any read/parse error so the relay degrades silently.
-
-    A workspace that can read a range gives only the end of the file (see
-    :func:`_read_final_window`), so the bytes that cross a docker or k8s runtime
-    connection do not grow with the session either; one that cannot (a test
-    fake, an old runtime) is read whole, as before.
+    Reads only the end of the file when the workspace can read a range (:func:`_read_final_window`).
     """
     lines_last_first = None
     read_lines = getattr(workspace_io, "read_lines", None)

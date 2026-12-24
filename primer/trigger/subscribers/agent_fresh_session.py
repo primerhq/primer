@@ -1,16 +1,6 @@
-"""agent_fresh_session subscription dispatcher — Spec §5.2.
+"""agent_fresh_session: on fire, a new session on the agent with the rendered payload as its instruction.
 
-An ``agent_fresh_session`` subscription points at one workspace +
-agent pair. On fire, the dispatcher spins up a brand-new
-:class:`WorkspaceSession` bound to that agent and seeds it with the
-rendered payload as the initial user instruction. The factory
-(:mod:`primer.workspace.session_factory`) owns the persist + claim +
-auto-start steps so this dispatcher and the REST router share a
-single canonical create path.
-
-Parallelism: ``skip`` queries for any non-terminal session attributed
-to this subscription via ``metadata.subscription_id`` and returns a
-skip if one is in flight; ``queue`` always creates.
+``skip`` declines while a session of this subscription holds the gate; ``queue`` always creates.
 """
 
 from __future__ import annotations
@@ -56,14 +46,12 @@ class AgentFreshSessionDispatcher:
         fire_id: str,
         deps: DispatchDeps,
     ) -> SubscriptionDispatchResult:
-        # A target outside the reach recorded on the subscription (saved from a session outside prime) is refused before anything else: no
-        # session is made in a workspace its saver could not reach (review of #870, F1).
+        # A target the owner cannot reach is refused before anything else.
         out_of_reach = await refuse_fire_out_of_reach(sub, deps.storage_provider)
         if out_of_reach is not None:
             return SubscriptionDispatchResult(ok=False, error_code=TARGET_OUT_OF_REACH, error_message=out_of_reach)
 
-        # A gone subscription owner (deleted, disabled, revoked or expired token) refuses the fire up front: the run would be
-        # theirs and could never run, so no session is made and the failure shows on the subscription (review of #853 B1).
+        # A gone owner (deleted, disabled, revoked or expired token) refuses up front: no session, the subscription records it.
         gone = await unresolvable_subscription_owner(sub, deps.storage_provider)
         if gone is not None:
             return SubscriptionDispatchResult(ok=False, error_code=OWNER_UNRESOLVABLE, error_message=gone)
@@ -75,17 +63,8 @@ class AgentFreshSessionDispatcher:
             if skip is not None:
                 return skip
 
-        # Go through start_workspace_session (NOT create_session) so the
-        # on-disk session slot is allocated via the workspace backend before
-        # the row is auto-started. create_session alone persists the
-        # scheduler-visible row but never allocates the
-        # .state/sessions/<sid>/ directory, so the worker's
-        # workspace.get_session(sid) returns None and the agent turn never
-        # runs (the session silently ends with no transcript). This is the
-        # same canonical path the REST route + create_workspace_session MCP
-        # tool use. Requires a live workspace_registry: fire paths that lack
-        # one (and so cannot allocate a slot) surface a loud dispatch_failed
-        # below rather than a silent never-runs.
+        # start_workspace_session, not create_session: only it allocates the on-disk session slot, without which the worker finds no
+        # session and the turn silently never runs. Needs a live workspace_registry.
         if deps.workspace_registry is None:
             return SubscriptionDispatchResult(
                 ok=False,
@@ -102,11 +81,7 @@ class AgentFreshSessionDispatcher:
             scheduler=deps.scheduler,
             workspace_registry=deps.workspace_registry,
         )
-        # A report-back target: when the config names one and it exists and has not ended,
-        # the fired session reports its end to it (report_back true, the target as its
-        # parent). A target gone or ended by fire time degrades gracefully: the session is
-        # still created, without the report, with one warning naming the subscription and
-        # the target - a fire never fails on its report target.
+        # Report-back target: if it is gone or ended by fire time the session is still created without the report, with one warning.
         report_back = False
         report_parent = None
         if sub.config.report_to_session_id:
@@ -131,15 +106,10 @@ class AgentFreshSessionDispatcher:
                 base_runbook=sub.config.base_runbook,
                 graph_input=None,
                 auto_start=True,
-                # Trigger/webhook-fired agent sessions are one-shot: no
-                # interactive human is driving them, so they must END on a
-                # clean turn. Without this, studio-agents-interact's
-                # interactive-by-default (agent ⇒ interactive) downgrades the
-                # terminal ENDED to WAITING and the session parks forever,
-                # hanging every caller that waits for a terminal state.
+                # Fired sessions are one-shot: without this the interactive default turns a clean ENDED into WAITING and callers hang.
                 autonomous=True,
                 metadata=None,
-                # Trigger provenance is system metadata: a caller's metadata may not set these keys (security review GS-1).
+                # Trigger provenance is system metadata: a caller's metadata may not set these keys.
                 system_metadata={
                     "trigger_id": sub.trigger_id,
                     "subscription_id": sub.id,
@@ -148,14 +118,11 @@ class AgentFreshSessionDispatcher:
                 },
                 parent_session_id=report_parent,
                 report_back=report_back,
-                # The run is the owners', ranked by their current roles,
-                # never an internal actor (security review A-20); the
-                # trigger provenance rides in the metadata above.
+                # The run is the owners', ranked by their current roles, never an internal actor.
                 initiated_by=await principal_for_fire(
                     sub, deps.storage_provider,
                 ),
-                # The configured priority rides the fire as an override of the
-                # agent default (spec 7.10); None keeps the fire's own choice.
+                # The configured priority overrides the agent default; None keeps the fire's choice.
                 fire_priority=sub.config.priority,
                 fire_metadata=deps.require_fire_metadata(sub.trigger_id),
                 deps=factory_deps,

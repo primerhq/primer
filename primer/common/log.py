@@ -1,31 +1,7 @@
-"""Stdlib logging configuration for primer.
+"""Stdlib logging configuration: the application calls :func:`configure_logging` once; library code never does.
 
-Single configuration entry point. The library never auto-configures
-logging; the application calls :func:`configure_logging` once at startup.
-Per-file pattern: every code file in ``primer/`` does
-``logger = logging.getLogger(__name__)`` immediately after its imports.
-
-Two output formats:
-
-* **JSON** (default) — one self-contained JSON object per line. Safe for
-  log aggregators. Carries ``timestamp`` (ISO 8601 UTC), ``level``,
-  ``logger``, ``message``, plus any keyword passed via ``extra={...}``.
-  Stack traces from ``logger.exception(...)`` land under ``traceback``.
-* **Dev** — single-line human-readable
-  ``<timestamp> [<level>] <logger>: <message>`` with stack traces inline.
-  Intended for local hacking only.
-
-Configuring the *root* logger means every ``logging.getLogger(name)``
-call in primer code AND in dependencies (openai, anthropic, google.genai,
-ollama, httpx, etc.) inherits this configuration. The application can
-silence or re-route specific logger names afterwards via stdlib
-``logging``.
-
-Credentials carried in URLs (``?key=``, ``?token=``, the ``user:password@``
-of a Base URL, Telegram ``/bot<token>/``, webhook ``/v1/webhooks/<token>``,
-the ``code`` and ``state`` of an MCP OAuth callback)
-are masked on the configured handler and on uvicorn's self-handled loggers, so the httpx
-INFO request line and the uvicorn access line never write them out.
+JSON lines by default, or a readable dev format. It configures the root logger, so dependencies are covered. Credentials
+in URLs are masked on the configured handler and on uvicorn's own loggers.
 """
 
 from __future__ import annotations
@@ -52,15 +28,10 @@ _RESERVED_RECORD_ATTRS = frozenset({
 })
 
 
-# Credentials that travel in URLs (SEC-06). httpx logs every request URL
-# at INFO and uvicorn logs every request path, so a URL-borne credential
-# would otherwise land in the server log on every call.
+# Credentials that travel in URLs: httpx logs request URLs at INFO and uvicorn logs request paths.
 _URL_SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
-    # Query-string credentials: ?key=..., &access_token=..., etc. The value stops at a backslash: in text that is already a JSON string the
-    # closing quote of the URL is `\"`, and a class that ate the backslash turned the envelope into invalid JSON (#676 review, B2). A backslash that
-    # starts a four-digit unicode escape is part of the value: json.dumps writes every non-ASCII character of a secret that way, and a class that
-    # stopped at it kept the tail of the secret (#676 review, round 2). A real secret with another backslash in it keeps the part after it, which is
-    # the lesser harm.
+    # Query-string credentials. A backslash ends the value (in a JSON string the URL's closing quote is escaped), except a
+    # four-digit unicode escape, which json.dumps writes for each non-ASCII character of a secret.
     (
         re.compile(
             r"(?i)([?&](?:key|api_key|apikey|api-key|token|access_token|"
@@ -76,31 +47,21 @@ _URL_SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
         re.compile(r"(/v1/webhooks/)[A-Za-z0-9_-]*([A-Za-z0-9_-]{4})\b"),
         r"\1***\2",
     ),
-    # The capability token of a canvas file URL (/canvas/sessions/<sid>/files/<token>, pivot P5): an itsdangerous token, so its class
-    # holds the "." between its parts, and it may end in "-", so the end is "no more token characters", not a word boundary. The last 4
-    # chars are kept for correlation, as for a webhook. uvicorn's access line logs the path of every request, and this route takes no
-    # cookie: the URL alone serves the file while it lives.
+    # A canvas file URL's capability token (the route takes no cookie): itsdangerous, so it holds "." and may end in "-".
+    # The last 4 characters stay for correlation.
     (
         re.compile(r"(/canvas/sessions/[^/\s'\"<>\\?#]{1,256}/files/)[A-Za-z0-9_.-]*([A-Za-z0-9_-]{4})(?![A-Za-z0-9_.-])"),
         r"\1***\2",
     ),
 )
 
-# Userinfo of a URL: https://user:password@host/... httpx prints a Base URL whole, credentials included, in an error ("Server error '500 ...' for url
-# '...'") and in its INFO request line. The userinfo runs to the LAST "@" before the first "/", "?" or "#", because a password may hold an
-# apostrophe and, in a hand-built string, a raw "@". An "@" after the authority (a path, a query, a fragment) is not userinfo. The scheme and the host
-# stay.
-#
-# The scheme is `[a-z][a-z0-9]*`, NOT `[a-z][a-z0-9+.-]*`: with "+", "." and "-" in the class every letter after one of them is a new word start (\b), so
-# a run like "a.a.a." is rescanned from each start and the match is QUADRATIC (100k characters took 24 s). This runs on every log record, including
-# uvicorn.access, which logs the request path of an unauthenticated request. Without the extras the output is the same for git+ssh, mongodb+srv and
-# postgresql+asyncpg: the scheme is kept as it is and only the part after the last "+" is matched.
+# URL userinfo (httpx prints a Base URL whole): up to the LAST "@" before "/", "?" or "#", as a password may hold one.
+# The scheme class has no "+.-": each would add a word start and make the match QUADRATIC, on every log record.
 _USERINFO = re.compile(r'(\b[a-z][a-z0-9]*://)[^/?#\s"]*@', re.IGNORECASE)
 
 
-# The query of an MCP toolset's OAuth callback (``/v1/toolsets/{id}/oauth/callback?code=...&state=...``, audit G4-13): the authorization code and the
-# state are capabilities until they are spent, and uvicorn's access line and httpx's request line would write them out. Masked on that path only: a
-# ``code`` or ``state`` parameter of any other URL is ordinary. The query runs to a quote, a space, a ``#``, ``<``, ``>`` or a backslash (a JSON escape).
+# The ``code`` and ``state`` of an OAuth or SSO callback are capabilities until spent; masked on those paths only. The
+# query ends at a quote, a space, ``#``, ``<``, ``>`` or a backslash.
 _OAUTH_CALLBACK_QUERY = re.compile(r"(/oauth/callback\?|/auth/sso/[^/\s'\"<>\\?#]{1,256}/callback\?)([^\s'\"<>#\\]*)")
 _OAUTH_CALLBACK_SECRET = re.compile(r"(?i)((?:^|&)(?:code|state)=)[^&]*")
 
@@ -110,9 +71,7 @@ def _mask_oauth_callback(match: re.Match[str]) -> str:
 
 
 def redact_url_secrets(text: str) -> str:
-    """Mask URL-borne credentials (userinfo, query keys, Telegram bot
-    tokens, webhook and canvas file capability tokens, the code and state
-    of an MCP OAuth callback) in ``text``."""
+    """Mask URL-borne credentials in ``text``."""
     # Userinfo needs both "://" and "@": a substring test is far cheaper than the regex on the text of every record.
     if "@" in text and "://" in text:
         text = _USERINFO.sub(r"\1[REDACTED]@", text)
@@ -123,9 +82,8 @@ def redact_url_secrets(text: str) -> str:
     return text
 
 
-# Bearer and Basic tokens in free text (the Authorization header a library echoes back in an error, a provider quoting the credential it received).
-# A Bearer token is masked from 8 characters up. A ``Basic`` token is masked only when it base64-decodes to printable text containing a ``:``
-# (``user:password``), so the words after "Basic" in prose ("Basic authentication is required") are left alone.
+# Bearer (8+ characters) and Basic tokens in free text; Basic only when it decodes to ``user:password``, so prose such
+# as "Basic authentication" stays.
 _BEARER = re.compile(r"(?i)(\bbearer\s+)[A-Za-z0-9._~+/=-]{8,}")
 _BASIC = re.compile(r"(?i)(\bbasic\s+)([A-Za-z0-9+/]{4,}={0,2})")
 _REDACTED = "[REDACTED]"
@@ -142,11 +100,9 @@ def _mask_basic(match: re.Match[str]) -> str:
 
 
 def redact_credentials(text: str) -> str:
-    """``text`` with the credentials a failure message can carry masked: URL-borne ones (:func:`redact_url_secrets`) and Bearer / Basic tokens.
+    """``text`` with URL-borne credentials and Bearer / Basic tokens masked, for text from a library or peer.
 
-    For text that came from a library or a peer and is about to be stored, shown to a model or returned over MCP (a tool's exception, a child agent's
-    or graph's failure body). It knows no provider, so it cannot mask a configured key that is not URL- or header-shaped; the LLM adapters do that
-    with ``primer.llm._failure.scrub``, which ends in this function.
+    A configured key of any other shape is ``primer.llm._failure.scrub``'s job.
     """
     return _BASIC.sub(_mask_basic, _BEARER.sub(r"\1" + _REDACTED, redact_url_secrets(text)))
 
@@ -167,16 +123,9 @@ def _redact_arg(arg: Any) -> Any:
 
 
 class _UrlSecretFilter(logging.Filter):
-    """Masks credentials in a record's message, args, string extras and
-    exception text before any formatter sees it: URL-borne ones (userinfo,
-    query keys, bot and webhook tokens) and the Bearer / Basic tokens a
-    library echoes back in an error (:func:`redact_credentials`; security
-    ticket 01a1201c-8918).
+    """Masks credentials in a record's message, args, extras and exception text before any formatter sees them.
 
-    Rewrites args element-wise first rather than collapsing them into
-    the message: uvicorn's AccessFormatter unpacks a 5-tuple of args.
-    Only a credential that spans the format string and its args is
-    caught by collapsing the formatted message.
+    Args are rewritten one by one: uvicorn's AccessFormatter unpacks a 5-tuple of them.
     """
 
     def filter(self, record: logging.LogRecord) -> bool:
@@ -190,9 +139,7 @@ class _UrlSecretFilter(logging.Filter):
         return True
 
     def _mask_secret_values(self, record: logging.LogRecord) -> None:
-        """Mask the values a secret resolution put in flight (spec 2.2),
-        wherever the record carries them: the message, string extras, format
-        args and the traceback text. A no-op outside a resolution."""
+        """Mask the values a secret resolution has in flight, wherever the record carries them."""
         from primer.secret.placeholders import mask_values
 
         if isinstance(record.msg, str):
@@ -242,9 +189,7 @@ class _UrlSecretFilter(logging.Filter):
         elif isinstance(record.args, dict):
             record.args = {k: _redact_arg(v) for k, v in record.args.items()}
         if record.args:
-            # A URL split across the format string and its args (e.g.
-            # "...?%s=%s") is only visible once formatted: collapse it.
-            # uvicorn's access args are whole URLs, so they never get here.
+            # A URL split across the format string and args shows only once formatted: collapse it (never uvicorn's access args).
             try:
                 message = record.getMessage()
             except Exception:  # noqa: BLE001 - a bad format is logging's to report
@@ -270,11 +215,7 @@ _URL_SECRET_FILTER = _UrlSecretFilter()
 
 
 class _NoFrameDumps(logging.Filter):
-    """Drop the websockets library's DEBUG lines.
-
-    uvicorn gives that library its own logger, and at DEBUG it prints every frame and handshake line: what is typed
-    into a terminal, a workspace's environment values sent to a remote machine.
-    """
+    """Drop the websockets library's DEBUG lines: they print every frame, terminal input and environment values included."""
 
     _LIBRARY = f"{os.sep}websockets{os.sep}"
 
@@ -284,9 +225,7 @@ class _NoFrameDumps(logging.Filter):
 
 _NO_FRAME_DUMPS = _NoFrameDumps()
 
-# Loggers that write through their own handlers (propagate=False under
-# uvicorn's logging config), so the root handler's filter never sees
-# their records: the filter goes on the logger itself.
+# These loggers have their own handlers (propagate=False), so the filter goes on each of them.
 _SELF_HANDLED_LOGGERS = ("uvicorn.access", "uvicorn.error")
 
 
@@ -306,10 +245,7 @@ class _JsonFormatter(logging.Formatter):
         for key, value in record.__dict__.items():
             if key in _RESERVED_RECORD_ATTRS or key.startswith("_"):
                 continue
-            # Block payload-key collisions: 'level', 'logger', 'timestamp'
-            # are payload keys but NOT in _RESERVED_RECORD_ATTRS, so they
-            # would otherwise be silently overwritten by extras with the
-            # same name.
+            # Extras must not overwrite payload keys that are not reserved record attributes.
             if key in payload:
                 continue
             payload[key] = value
@@ -318,9 +254,7 @@ class _JsonFormatter(logging.Formatter):
             payload["traceback"] = (
                 record.exc_text or self.formatException(record.exc_info)
             )
-        # The filter masked the strings it knows (the message, the string extras, the traceback). An extra that is a dict, a list or an object is rendered
-        # only here (``default=str``), so the finished line is masked once more: a credential in any extra, whatever its type, never reaches the log.
-        # redact_credentials leaves the line valid JSON (its rules stop at a quote or a backslash that is not part of a \uXXXX escape) and is idempotent.
+        # An extra that is a dict, list or object is rendered only here, so mask the finished line too (it stays valid JSON).
         return redact_credentials(json.dumps(payload, default=str))
 
 
@@ -343,33 +277,10 @@ def configure_logging(
     file_backup_count: int = 5,
     log_buffer_records: int = 5000,
 ) -> None:
-    """Idempotent root-logger configuration.
+    """Replace the root logger's handlers.
 
-    Replaces any existing handlers on the root logger so repeated calls
-    don't stack up handlers. The application calls this once at startup;
-    library code never calls it.
-
-    Parameters
-    ----------
-    level
-        Minimum log level the root logger emits. Defaults to ``INFO``.
-    json_format
-        When True (default), use the JSON formatter. When False, use the
-        human-readable dev formatter.
-    file_path
-        When provided, logs are written to a rotating file at this path
-        instead of stderr. The parent directory is created on demand.
-        When ``None`` (default), logs continue to go to stderr.
-    file_max_bytes
-        Per-file rotation size cap. Only consulted when ``file_path`` is set.
-    file_backup_count
-        Number of rotated backups to retain. Only consulted when
-        ``file_path`` is set.
-    log_buffer_records
-        Size of the in-memory diagnostics ring buffer installed on the
-        root logger (the newest records, redacted and capped). Consulted
-        only when the buffer is created by this call; a buffer already
-        installed keeps its size.
+    ``file_path`` writes a rotating file instead of stderr. ``log_buffer_records`` sizes the diagnostics ring buffer, only
+    when this call creates it.
     """
     root = logging.getLogger()
     # Idempotent — drop existing handlers rather than stacking new ones.
@@ -390,17 +301,12 @@ def configure_logging(
     handler.setFormatter(_JsonFormatter() if json_format else _DevFormatter())
     handler.addFilter(_URL_SECRET_FILTER)
     root.addHandler(handler)
-    # Diagnostics ring buffer: the newest records stay in memory (redacted,
-    # capped) for the self-repair tools. Imported here (not at module level)
-    # because the buffer's redaction lives in primer.observability, which
-    # imports this module. The filter stamps record.session_id from the
-    # turn runner's current_session context when a record has none.
+    # The diagnostics ring buffer (redacted, capped), for the self-repair tools. Imported here: primer.observability
+    # imports this module.
     from primer.observability.log_buffer import SessionIdFilter, get_log_buffer
 
     buffer = get_log_buffer(maxlen=log_buffer_records)
-    # The buffer is the process-wide singleton: stamping it with a fresh
-    # SessionIdFilter on every call would stack one per reconfiguration, so
-    # the stamp is added only when the buffer carries none yet.
+    # The buffer is a process-wide singleton: add the session stamp once, or each reconfiguration stacks another.
     if not any(isinstance(f, SessionIdFilter) for f in buffer.filters):
         buffer.addFilter(SessionIdFilter())
     root.addHandler(buffer)
@@ -411,16 +317,8 @@ def configure_logging(
     logging.getLogger("uvicorn.error").addFilter(_NO_FRAME_DUMPS)  # addFilter adds one filter once
     root.setLevel(level)
 
-    # Per-library noise floors: even at DEBUG, these libraries produce
-    # one log line per SQL statement / per HTTP frame which drowns out
-    # the primer-level signal that operators actually use. Pin them at
-    # INFO regardless of the application level. Override by setting the
-    # logger explicitly elsewhere if you really want the firehose.
-    # botocore and aiobotocore (the S3 artifact store) also write, at DEBUG,
-    # every request's SigV4 signature, the access key id (Credential=) and
-    # the metadata headers, an artifact's filename among them. httpx2 and
-    # httpcore2 are google-genai 3.x's transport and log every request at
-    # INFO; without the floor a Gemini call prints every request URL.
+    # Noise floors, even at DEBUG: one line per statement or frame; botocore also writes signatures, key ids and file names,
+    # and httpx2 (google-genai 3.x) every request URL. Set a logger explicitly to override.
     _noisy_loggers = (
         "aiosqlite", "asyncio", "httpcore", "httpx",
         "botocore", "aiobotocore", "httpcore2", "httpx2",

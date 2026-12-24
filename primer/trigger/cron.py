@@ -1,7 +1,4 @@
-"""Cron helpers — timezone-aware croniter wrapper.
-
-Spec §4.2, §8. Pure functions; all I/O-free.
-"""
+"""Timezone-aware cron helpers: pure, no I/O."""
 
 from __future__ import annotations
 from datetime import datetime, timedelta, timezone
@@ -36,10 +33,9 @@ def validate_timezone(tz: str) -> None:
 
 
 def _runs_once_in_a_repeated_hour(cron_expr: str) -> bool:
-    """Whether the expression is a fixed-hour job, which classic cron runs ONCE when clocks fall back and an hour repeats.
+    """Whether ``cron_expr`` has a fixed hour, which classic cron runs once when clocks fall back and an hour repeats.
 
-    A job whose hour field is a plain number, list or range (``30 1 * * *``, ``0 1,3 * * *``) runs in the first pass only; a wildcard or stepped
-    hour (``*``, ``*/2``, ``@hourly``) is a recurring job and runs in both passes, as every hourly job should.
+    A plain number, list or range (``30 1 * * *``) runs in the first pass only; ``*``, ``*/2`` and ``@hourly`` run in both.
     """
     fields = cron_expr.split()
     if len(fields) == 1:  # an alias: only @hourly recurs within the day
@@ -59,10 +55,7 @@ def next_fire_at(
     *,
     after: datetime,
 ) -> datetime:
-    """Return the next cron occurrence strictly after ``after``, as UTC datetime.
-
-    Cron is evaluated in ``tz_name``; result is converted to UTC.
-    """
+    """The next occurrence strictly after ``after``: evaluated in ``tz_name``, returned in UTC."""
     validate_cron(cron_expr)
     validate_timezone(tz_name)
     tz = ZoneInfo(tz_name)
@@ -89,10 +82,7 @@ def iter_missed_fires(
     now: datetime,
     limit: int = 64,
 ) -> Iterator[datetime]:
-    """Yield every cron occurrence in (from_, now], up to ``limit`` items.
-
-    Used by catchup='all' to enumerate missed ticks after downtime.
-    """
+    """Every occurrence in ``(from_, now]``, at most ``limit``; used by ``catchup='all'``."""
     validate_cron(cron_expr)
     validate_timezone(tz_name)
     tz = ZoneInfo(tz_name)
@@ -119,10 +109,9 @@ def previous_fire_at(
     *,
     at_or_before: datetime,
 ) -> datetime:
-    """Return the latest cron occurrence at or before ``at_or_before``, as UTC datetime.
+    """The latest occurrence at or before ``at_or_before``, in UTC (evaluated in ``tz_name``).
 
-    Cron is evaluated in ``tz_name``. ``croniter.get_prev`` answers strictly before its start, so the start is nudged one microsecond past
-    ``at_or_before``: an instant that is itself a tick is its own answer.
+    ``croniter.get_prev`` is strictly before its start, so the start is nudged a microsecond: a tick is its own answer.
     """
     validate_cron(cron_expr)
     validate_timezone(tz_name)
@@ -143,8 +132,7 @@ def previous_fire_at(
 #: The most missed ticks one claim of a ``catchup: all`` trigger replays (the oldest first), besides the due tick.
 CATCHUP_LIMIT = 64
 
-#: How far a claim's tick may lie ahead of the worker's clock and still be fired: the engine claims on the database's clock, which may run a
-#: little ahead of the worker's. A claim whose tick is further ahead is early and fires nothing (ticket 01a16ddb, review of #915).
+#: How far a claim's tick may be ahead of the worker's clock and still fire: the engine claims on the database's clock.
 CLOCK_SKEW = timedelta(seconds=5)
 
 
@@ -158,20 +146,11 @@ def scheduled_ticks_to_fire(
     limit: int = CATCHUP_LIMIT,
     skew: timedelta = CLOCK_SKEW,
 ) -> list[datetime]:
-    """The ticks one claim of a ``scheduled`` trigger fires, oldest first: the missed ticks its ``catchup`` keeps, then the due tick.
+    """The ticks one claim of a ``scheduled`` trigger fires, oldest first: the missed ones ``catchup`` keeps, then the due one.
 
-    ``first_unfired`` is the trigger's ``next_fire_at``: the first tick no claim has fired. It is computed after each claim's fire, on create
-    and on every update, so a trigger enabled again has missed nothing while it was disabled.
-
-    * The due tick is the latest tick at or before the claim: at or before ``now``, or at ``first_unfired`` when the worker's clock reads at
-      most ``skew`` before the tick the claim was made for (the engine claims on the database's clock). It fires in every policy, exactly
-      once. A claim whose ``first_unfired`` is further ahead than ``skew`` is early: nothing is due, and the answer is ``[]`` (a future tick
-      is never fired early).
-    * A missed tick is one the platform did not fire when it came: from ``first_unfired`` up to, not including, the due tick.
-    * ``none`` fires no missed tick; ``one`` fires the most recent one; ``all`` fires each, at most ``limit``, the oldest first.
-
-    Ticket 01a16ddb (ruling 3): ``all`` used to replay from ``last_fired_at`` THROUGH the due tick and then fire the current tick again (every
-    tick twice, with or without downtime), and ``one`` and ``none`` both fired the current tick alone.
+    ``first_unfired`` (``next_fire_at``, recomputed after each fire and on create and update) is the first tick no claim fired.
+    Due: the latest tick at or before the claim, fired once in every policy; ``[]`` if ``first_unfired`` is over ``skew`` ahead.
+    Missed: ``first_unfired`` up to the due tick; ``none`` fires none, ``one`` the latest, ``all`` at most ``limit``, oldest first.
     """
     if first_unfired is not None and first_unfired > now + skew:
         return []

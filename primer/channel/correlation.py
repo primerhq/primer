@@ -1,23 +1,7 @@
-"""Persistent routing store: (channel_id, anchor) -> ChannelCorrelation.
+"""Persistent routing store: ``(channel_id, anchor)`` -> ChannelCorrelation, across restarts and processes.
 
-Replaces in-memory adapter correlation with a durable SQLite/Postgres-backed
-store so routing survives process restarts and works across multi-process
-deployments.
-
-Concurrency guarantee
-----------------------
-``(channel_id, anchor)`` is unique: a DB-level unique index over the JSONB
-``data->>'channel_id'`` / ``data->>'anchor'`` expressions is created lazily on
-the ``channelcorrelation`` table, and the ``upsert_*`` writes use an atomic
-``INSERT ... ON CONFLICT (...) DO UPDATE`` (Postgres) / ``INSERT ... ON
-CONFLICT (...) DO UPDATE`` against the SQLite expression index. This makes the
-read-modify-write race -- where two workers both observe "no row" and each
-insert their own, yielding two correlations for one gate and a double resume --
-impossible: the second writer's INSERT collapses onto the first row.
-
-Storage backends without a raw connection (e.g. an in-memory test double)
-fall back to the original lookup-then-create/update path, which is still
-single-row under the GIL within one process.
+The pair is unique (a lazily created index and atomic upserts), so two workers cannot make two rows for one gate and
+resume it twice. Backends without a raw connection (test doubles) fall back to lookup-then-write.
 """
 
 from __future__ import annotations
@@ -40,10 +24,7 @@ logger = logging.getLogger(__name__)
 
 
 
-# Name of the JSONB table the ChannelCorrelation model is stored in
-# (model class name lowercased -- see primer.storage.{postgres,sqlite}
-# ._table_name_for). Hoisted here so the unique-index DDL targets the
-# same table the generic Storage[T] handle writes to.
+# The JSONB table of ChannelCorrelation (see the storage backends' _table_name_for); the index DDL targets it.
 _TABLE = "channelcorrelation"
 _UNIQUE_INDEX = "channelcorrelation_channel_anchor_uniq"
 
@@ -53,21 +34,12 @@ _INDEX_ENSURED: "weakref.WeakSet[object]" = weakref.WeakSet()
 
 
 class CorrelationStore:
-    """CRUD wrapper around :class:`~primer.model.channel_correlation.ChannelCorrelation`.
-
-    Parameters
-    ----------
-    storage_provider:
-        A :class:`~primer.int.storage_provider.StorageProvider` instance
-        (SQLite or Postgres) that has already been initialized.
-    """
+    """CRUD over ChannelCorrelation on an initialized storage provider."""
 
     def __init__(self, storage_provider: object) -> None:
         self._sp = storage_provider
 
-    # ------------------------------------------------------------------
     # Internal helpers
-    # ------------------------------------------------------------------
 
     def _storage(self):
         return self._sp.get_storage(ChannelCorrelation)
@@ -93,19 +65,10 @@ class CorrelationStore:
         )
         return page.items[0] if page.items else None
 
-    # ------------------------------------------------------------------
     # Atomic upsert plumbing
-    # ------------------------------------------------------------------
 
     async def _ensure_unique_index(self) -> None:
-        """Create the ``(channel_id, anchor)`` unique index once per storage provider.
-
-        Targets the JSONB ``data`` column's extracted scalars because the
-        generic :class:`Storage` lays every model out as ``(id, data)`` with
-        the model's own fields living inside ``data`` (see the storage docs).
-        Idempotent (``IF NOT EXISTS``). Ensures the underlying table exists
-        first by touching the handle.
-        """
+        """Create the unique ``(channel_id, anchor)`` index once per storage provider, on the JSONB ``data`` scalars."""
         if self._sp in _INDEX_ENSURED:
             return
         backend = self._backend()
@@ -130,24 +93,13 @@ class CorrelationStore:
                 "(json_extract(data, '$.channel_id'), "
                 "json_extract(data, '$.anchor'))"
             )
-            # _write_guard is taken for lock discipline AND correctness:
-            # SQLite DDL is NOT immune to an already-open enclosing
-            # transaction() - once that block's manual BEGIN is in effect,
-            # this CREATE INDEX participates in it like any other statement
-            # and rolls back with it. Mirrors _ensure_table's own pattern
-            # (primer/storage/sqlite.py).
+            # Under _write_guard: SQLite DDL joins an open transaction() and rolls back with it.
             async with self._sp._write_guard() as should_commit:  # noqa: SLF001
                 await self._sp.connection.execute(sql)
                 if should_commit:
                     await self._sp.connection.commit()
-            # Only cache "ensured" when the DDL was actually COMMITTED, not
-            # merely executed. Caching True on a deferred (should_commit=
-            # False) run would skip re-creating the index the next time
-            # this store is used, if the enclosing transaction() then rolls
-            # back - the next upsert's INSERT...ON CONFLICT (unique-index
-            # expression) fails outright since the index never actually
-            # exists ("does not match any... constraint"; live-caught by
-            # test_atomic_upsert_inside_a_rolled_back_transaction_is_undone).
+            # Cache only a COMMITTED index: if an enclosing transaction rolls back, every later upsert would fail on the missing
+            # index.
             if should_commit:
                 _INDEX_ENSURED.add(self._sp)
 
@@ -159,13 +111,7 @@ class CorrelationStore:
         return entity_id, json.dumps(dumped)
 
     async def _atomic_upsert(self, record: ChannelCorrelation) -> ChannelCorrelation:
-        """Insert *record*, or atomically update the existing row that shares
-        its ``(channel_id, anchor)``.
-
-        Returns the persisted record. On conflict the existing row's ``id`` is
-        preserved (only ``data`` is replaced), so concurrent writers converge
-        on a single row rather than racing to create two.
-        """
+        """Insert ``record``, or update the row sharing its ``(channel_id, anchor)``; that row keeps its ``id``."""
         await self._ensure_unique_index()
         backend = self._backend()
         entity_id, data_json = self._to_row(record)
@@ -202,9 +148,7 @@ class CorrelationStore:
         data["id"] = row[0]
         return ChannelCorrelation.model_validate(data)
 
-    # ------------------------------------------------------------------
     # Write helpers
-    # ------------------------------------------------------------------
 
     async def upsert_session(
         self,
@@ -216,14 +160,10 @@ class CorrelationStore:
         tool_call_id: str,
         gate_id: str | None = None,
     ) -> ChannelCorrelation:
-        """Create or update a ``kind="session"`` correlation record.
+        """Create or update the ``kind="session"`` row, atomically on ``(channel_id, anchor)``.
 
-        ``gate_id`` is the id of the gate ``tool_call_id`` names (C-033), kept so a reply to this message is judged against the prompt it was
-        posted for.
-
-        Atomic on (channel_id, anchor): two concurrent callers cannot create
-        two rows for the same gate, so a parked session is never double-resumed
-        by colliding correlations."""
+        ``gate_id`` is the gate ``tool_call_id`` names; a reply is judged against it.
+        """
         now = datetime.now(timezone.utc)
         record = ChannelCorrelation(
             channel_id=channel_id,
@@ -247,13 +187,9 @@ class CorrelationStore:
         workspace_id: str,
         session_id: str,
     ) -> ChannelCorrelation:
-        """Bind a platform thread to its session (S6 section 5).
+        """Bind a platform thread to its session, with no gate (``tool_call_id`` None).
 
-        ``tool_call_id`` is deliberately None: the record says "this thread
-        IS this session" and nothing about an open gate. A later ask_user on
-        the same anchor upgrades the SAME row with a tool_call_id; answering
-        it clears the field again via :meth:`clear_gate`, so the thread stays
-        mapped for the next reply.
+        A later ask_user upgrades the same row; :meth:`clear_gate` clears it again.
         """
         now = datetime.now(timezone.utc)
         record = ChannelCorrelation(
@@ -270,13 +206,10 @@ class CorrelationStore:
         return await self._atomic_upsert(record)
 
     async def claim_thread(self, *, channel_id: str, anchor: str) -> bool:
-        """Claim a conversation that has no session yet: insert its row, with no session, only if it has none (W6).
+        """Claim a conversation with no session yet: insert its row only if it has none. True when this call did.
 
-        True when this call inserted it; False when the conversation already has a row (mapped, or claimed by another
-        process that is starting its session). The row id is derived from the key, so two claims conflict on every
-        backend; on the SQL backends the ``(channel_id, anchor)`` unique index also refuses a claim beside a mapping.
-        The claimer's :meth:`upsert_thread_session` turns the row into the mapping; :meth:`release_claim` drops it
-        when no session came of it.
+        The row id derives from the key, so two claims conflict on every backend. The claimer then calls
+        :meth:`upsert_thread_session`, or :meth:`release_claim` when no session came of it.
         """
         if self._backend() != "other":
             await self._ensure_unique_index()
@@ -291,11 +224,7 @@ class CorrelationStore:
         return True
 
     async def release_claim(self, *, channel_id: str, anchor: str) -> None:
-        """Drop a conversation's claim row if no session was mapped onto it.
-
-        Best effort: a claim left behind only makes the conversation's next message wait out the router's claim wait
-        before starting a session of its own.
-        """
+        """Drop a claim row no session was mapped onto. Best effort: a leftover only makes the next message wait."""
         try:
             record = await self.lookup(channel_id, anchor)
             if record is not None and record.session_id is None:
@@ -304,15 +233,9 @@ class CorrelationStore:
             logger.warning("channel: releasing the claim on %s/%s failed", channel_id, anchor, exc_info=True)
 
     async def clear_gate(self, channel_id: str, anchor: str, tool_call_id: str | None = None) -> None:
-        """Blank a resolved gate's ``tool_call_id``, keeping the mapping.
+        """Blank a resolved gate's ``tool_call_id``, keeping the mapping so the next reply steers the session.
 
-        Without this the next reply in the thread would re-publish onto a
-        resume key nobody is waiting on any more, instead of steering the
-        mapped session.
-
-        ``tool_call_id`` is the gate the reply answered (default: the one open now). Only the gate fields are written,
-        and only while that gate is still the open one: a newer question the session asked on the same thread since
-        the reply is left open (W56h).
+        Only while ``tool_call_id`` (default: the open one) is still open: a newer question on the thread stays open.
         """
         existing = await self.lookup(channel_id, anchor)
         if existing is None or existing.tool_call_id is None:
@@ -324,12 +247,7 @@ class CorrelationStore:
         )
 
     async def clear_for_session(self, session_id: str) -> int:
-        """Delete every mapping pointing at ``session_id``. Returns the count.
-
-        Called from the session DELETE path so a mapping never outlives its
-        session (S6 section 9: mappings are garbage-collected with their
-        sessions).
-        """
+        """Delete every mapping to ``session_id`` (session DELETE); returns the count."""
         removed = 0
         while True:
             page = await self._storage().find(
@@ -366,10 +284,7 @@ class CorrelationStore:
         return record
 
     async def list_for_channel(self, channel_id: str) -> list[ChannelCorrelation]:
-        """Return all correlation records for *channel_id*.
-
-        Pages internally using a window of 200 rows until exhausted.
-        """
+        """Every correlation record of ``channel_id``."""
         results: list[ChannelCorrelation] = []
         offset = 0
         while True:

@@ -1,14 +1,7 @@
-"""The channel READ a channel trigger needs on the channel it fires from (access-control Phase 3, Decision 5).
+"""Read on the channel a channel trigger fires from, required of whoever saves the trigger or binds a subscription to it.
 
-A channel trigger's events ARE channel content, so the person who saves the trigger - or binds a
-subscription onto it - must hold ``read`` on the channel it fires from. A channel the person holds
-no level on is refused exactly like a missing one (``NotFoundError``, spec 9: no leak of "exists
-but not yours"), and a provider-wide config (``channel_id`` null) listens to every channel the
-provider has, so it is admin-only (``AccessDeniedError``: 403 ``access_denied``).
-
-Every save door calls this before it stores: the REST create/update routes, the trigger tools
-(which the crud toolset re-exports) and ``system__create_channel_binding``. The check at bind time
-is the gate; nothing in ``primer.channel.event_dispatch`` is involved (P3 plan, Task 5).
+A channel the person holds no level on answers as a missing one; a provider-wide config (no ``channel_id``) is admin-only.
+Every save door calls this: the bind-time check is the only gate, the event dispatcher checks nothing.
 """
 
 from __future__ import annotations
@@ -38,7 +31,7 @@ async def require_channel_trigger_access(sp: Any, person: Person, config: Any) -
     if channel is None:
         raise NotFoundError(f"Channel {config.channel_id!r} does not exist")
     require(person, channel.access, AccessLevel.READ, what=f"Channel {config.channel_id!r}")
-    # The saver must also be able to use the channel's provider (access-control P4 Task 6): else the channel reads as missing.
+    # The saver must also be able to use the channel's provider, else the channel reads as missing.
     from primer.channel.checks import channel_for_binding
 
     if await channel_for_binding(sp, person, config.channel_id) is None:

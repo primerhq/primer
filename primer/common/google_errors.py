@@ -1,22 +1,6 @@
-"""Shared google-genai SDK exception classifier.
+"""Maps google-genai SDK exceptions to primer's, by the HTTP status in ``APIError.code``.
 
-Used by every primer adapter that wraps the google-genai client
-(currently GeminiLLM; the Gemini Embedder sub-project will share
-this when it ships). Maps the google-genai exception hierarchy to
-the primer exception hierarchy so callers see one universal error
-surface regardless of which adapter raised.
-
-Dispatches primarily on the HTTP status code carried by
-``google.genai.errors.APIError.code`` rather than on subclass identity
-(google-genai only distinguishes 4xx ``ClientError`` vs 5xx
-``ServerError`` via subclass; the granular semantic distinctions
-primer cares about — auth vs rate-limit vs bad-request — live in the
-HTTP code).
-
-Network failures from the underlying httpx transport (``TimeoutException``,
-``NetworkError``, ``ConnectError``), or from the httpx2 package (google-genai
-3.x's transport, whose exception classes share no ancestry with httpx's),
-are caught and mapped to ``primer.NetworkError``.
+Network errors of httpx and of httpx2 (google-genai 3.x's transport) map to ``NetworkError``.
 """
 
 from __future__ import annotations
@@ -35,13 +19,8 @@ from primer.model.except_ import (
     ServerError,
 )
 
-# google-genai 2.x's async calls ran over httpx/aiohttp, 3.x runs over the
-# httpx2 package, whose exception classes share NO ancestry with plain httpx
-# (isinstance(httpx2.ConnectError(), httpx.ConnectError) is False). A network
-# blip under either major raises the family of the version installed, so the
-# classifier matches both - the same pattern as primer/common/mcp_errors.py.
-# httpx2 is a hard dependency of mcp (always installed), so the unconditional
-# import fails loudly if the dependency tree ever breaks.
+# google-genai 3.x runs over httpx2, whose exceptions share no ancestry with httpx's: match both. httpx2 is a hard
+# dependency of mcp, so a broken dependency tree fails loudly here.
 _NETWORK_ERRORS = (
     httpx.TimeoutException,
     httpx.NetworkError,
@@ -51,19 +30,8 @@ _NETWORK_ERRORS = (
 
 
 def classify_google_exception(exc: Exception) -> PrimerError:
-    """Map a google-genai SDK exception to the primer exception hierarchy.
-
-    Mapping rules:
-
-    | google-genai exception | primer exception |
-    |---|---|
-    | ``APIError`` with code in {401, 403} | ``AuthenticationError`` |
-    | ``APIError`` with code == 429 | ``RateLimitError`` |
-    | ``APIError`` with code in 4xx (other) | ``BadRequestError`` |
-    | ``APIError`` with code in 5xx | ``ServerError`` |
-    | Any other ``APIError`` | ``ProviderError`` |
-    | ``httpx.TimeoutException`` / ``httpx.NetworkError``, and the ``httpx2`` twins (google-genai 3.x's transport) | ``NetworkError`` |
-    | Anything else | ``ProviderError`` |
+    """401/403 -> Authentication, 429 -> RateLimit, other 4xx -> BadRequest, 5xx -> Server, httpx and httpx2 timeouts and
+    network errors -> Network, anything else -> Provider errors.
     """
     if isinstance(exc, gerrors.APIError):
         code = getattr(exc, "code", None) or 0
