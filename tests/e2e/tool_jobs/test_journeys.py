@@ -95,6 +95,13 @@ async def test_two_agents_in_one_message_run_at_the_same_time(api, mock_llm, req
     results = tool_results(registry, model)
     assert "alpha" in results["call_a"] and "bravo" in results["call_b"], results
 
+    log = (await api.get(f"/v1/sessions/{session_id}/messages", params={"limit": 500})).json()["items"]
+    records = [item for item in log if "kind" in item]
+    inner = {r["payload"].get("delegate_tool_call_id") for r in records if r["payload"].get("delegated")}
+    assert inner >= {"call_a", "call_b"}, "what an agent did inside its job is not in the session's log"
+    ends = Counter(r["payload"]["call_id"] for r in records if r["kind"] == "tool_result" and not r["payload"].get("delegated"))
+    assert sorted(ends.values()) == [1, 1], ends
+
 
 async def test_a_write_then_a_command_run_in_that_order_on_two_workers(
     cluster: TestCluster, api, mock_llm, tmp_path: Path,
