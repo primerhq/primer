@@ -8,6 +8,7 @@ failure, an async tool, a yielding tool, and a tool that uses threads (``clone``
 from __future__ import annotations
 
 import json
+import sys
 
 import pytest
 
@@ -86,6 +87,12 @@ async def test_a_timeout_answers_the_fixed_text() -> None:
     assert res.extended == {"traceback": ""}
 
 
+@pytest.mark.skipif(
+    sys.platform == "darwin",
+    reason="macOS's resource module cannot lower RLIMIT_AS to a finite value; "
+    "the shim's setrlimit call raises ValueError and is silently swallowed, "
+    "so the allocation below succeeds instead of raising MemoryError",
+)
 async def test_a_memory_limit_failure_answers_memory_error() -> None:
     res = await _provider().call(tool_name="hog", arguments={"a": "x"})
     assert (res.is_error, res.output) == (True, "MemoryError: ")

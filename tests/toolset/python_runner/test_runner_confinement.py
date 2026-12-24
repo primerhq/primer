@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -109,11 +110,32 @@ async def test_each_call_gets_its_own_scratch_dir_that_is_removed_after():
 def test_the_profile_closes_the_process_info_read_right_after_sysctl_read():
     """The shared process-info rules ride immediately after the profile's
     existing ``(allow sysctl-read)``, in order (last-match-wins)."""
-    profile = runners_mod._MACOS_SANDBOX_PROFILE
+    profile = runners_mod._macos_sandbox_profile("/tmp/does-not-need-to-exist")
     anchor = "(allow sysctl-read)"
     expected = anchor + "".join(hardening.MACOS_PROCESS_INFO_RULES)
     assert expected in profile
     assert "(allow file-read*)" + hardening.MACOS_OWN_TERMINAL_RULE in profile
+
+
+@SANDBOX_EXEC
+async def test_a_tool_cannot_write_outside_its_scratch_dir():
+    outside = tempfile.mkdtemp()
+    try:
+        module = (
+            "import os\n"
+            "def run(outside):\n"
+            "    path = os.path.join(outside, 'evil.txt')\n"
+            "    try:\n"
+            "        open(path, 'w').write('x')\n"
+            "        return 'allowed'\n"
+            "    except PermissionError:\n"
+            "        return 'denied'\n"
+        )
+        value = await _run(module, {"outside": outside})
+        assert value == "denied"
+        assert not os.path.exists(os.path.join(outside, "evil.txt"))
+    finally:
+        shutil.rmtree(outside)
 
 
 # A throwaway probe tool: reads a target pid's argv and environment through
