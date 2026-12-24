@@ -13,21 +13,13 @@ from primer.workspace.sandbox.tools._common import resolve_sandbox_path
 from primer.workspace.tool import ToolCallContext, ToolResult, WorkspaceTool
 
 
-# 01a065f1: bounds a recursive=True walk's own entry count - max_depth
-# alone does not (a wide-but-shallow tree is uncapped by depth). Kept
-# at the same magnitude as primer.workspace.local.tools.ls.Ls's cap
-# (01a0645c) for the same reason: this tool has no offset/limit at all,
-# so the cap also bounds how much plain-text output lands in the
-# model's context in one shot, not just walk cost.
+# Caps a recursive walk (max_depth does not bound a wide tree); with no offset or limit, it also bounds the output.
 _MAX_ENTRIES = 1_000
 
 
 def _basename(path: str) -> str:
-    # The real container/k8s runtime's list_dir returns each entry's
-    # ABSOLUTE path (/workspace/foo); FakeSandbox and (per SandboxWorkspace's
-    # own _walk, which this mirrors) possibly other backends return a bare
-    # basename. Take the basename either way so descending doesn't
-    # double-anchor the workspace root.
+    # The real runtime returns absolute entry paths, FakeSandbox basenames: take the basename, or the root is anchored
+    # twice.
     return path.rsplit("/", 1)[-1]
 
 
@@ -40,14 +32,8 @@ async def _walk(
     max_depth: int | None,
     max_entries: int,
 ) -> list[tuple[str, FileStat]]:
-    """Collect (path-relative-to-root, FileStat) pairs.
-
-    Mirrors primer.workspace.local.tools.ls.Ls's own _walk/_visit: the
-    entry-count cap stops BOTH appending and descending into further
-    subdirectories the moment it's hit, not just a post-hoc slice, and
-    non-recursive callers get the exact same hidden-file filtering
-    recursive ones do (a single _visit(root_abs, "", 0) call with
-    recursive=False never looks past its one iterdir-equivalent).
+    """(path relative to root, FileStat) pairs; the cap stops the descent too, and hidden files are filtered at every
+    level.
     """
     out: list[tuple[str, FileStat]] = []
 
@@ -99,10 +85,7 @@ class SandboxLs(WorkspaceTool):
         if info.kind != "dir":
             raise BadRequestError(f"{args.path!r} is not a directory")
 
-        # Over-fetch by one so a truncated walk is detected precisely
-        # (len(results) > _MAX_ENTRIES) rather than guessed from
-        # equality, which would also misfire when a tree's true entry
-        # count happens to equal the cap exactly.
+        # Over-fetch by one, so a truncated walk is told from a tree of exactly the cap's size.
         results = await _walk(
             self._sandbox, target,
             show_hidden=args.show_hidden, recursive=args.recursive,

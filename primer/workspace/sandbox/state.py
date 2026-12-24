@@ -1,18 +1,7 @@
-"""SandboxStateRepo -- runtime-backed state repo inside a Sandbox.
+"""State repo kept inside a sandbox: every state operation goes to the workspace runtime over :class:`WSSandbox`.
 
-Delegates every state operation to the workspace runtime via the
-:class:`WSSandbox` thin passthroughs ``state_commit`` / ``state_read`` /
-``state_history`` (which in turn delegate to :class:`RuntimeClient`).
-
-Runtime protocol requirement: the connected runtime must report protocol
-version >= 1.1.  If it reports an older version, ``create_session``,
-``commit``, and ``commit_arbitrary`` raise a :class:`ValidationError`
-so the API layer returns HTTP 422 instead of letting callers hit an
-``EUNSUPPORTED`` from the runtime.
-
-File layout and commit message format are byte-compatible with
-:class:`primer.workspace.local.state.LocalStateRepo` so the conformance
-suite (Task 4.1) can compare the two implementations.
+It needs runtime protocol 1.1 or later (older: the mutating methods raise ``ValidationError``, a 422). File layout and
+commit messages are byte-compatible with :class:`primer.workspace.local.state.LocalStateRepo`.
 """
 
 from __future__ import annotations
@@ -58,27 +47,14 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-# Trailer keys, the valid-op set, the commit-message builder, and the path /
-# session-id validators are shared with LocalStateRepo via
-# :mod:`primer.workspace.state_helpers` (imported above under the same private
-# names so call sites stay unchanged; the message format MUST stay
-# byte-compatible with the local backend for the conformance suite).
+# The commit message format MUST stay byte-compatible with the local backend (shared helpers in state_helpers).
 
 _waiting_state_adapter: TypeAdapter[WaitingState] = TypeAdapter(WaitingState)
 
 
-# ---------------------------------------------------------------------------
-# Minimal structural protocol for a state-capable sandbox
-# ---------------------------------------------------------------------------
-
-
 @runtime_checkable
 class _StateCapableSandbox(Protocol):
-    """Structural protocol: a Sandbox that also exposes runtime state ops.
-
-    :class:`WSSandbox` satisfies this protocol once the passthroughs are
-    defined.  Tests can inject any mock that provides these attributes.
-    """
+    """A Sandbox that also exposes the runtime state ops (:class:`WSSandbox` does, and test mocks may)."""
 
     @property
     def protocol_version(self) -> str: ...
@@ -104,17 +80,8 @@ class _StateCapableSandbox(Protocol):
     ) -> list[dict]: ...
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
 def _parse_version(version_str: str) -> tuple[int, int]:
-    """Parse ``"MAJOR.MINOR"`` into ``(major, minor)`` integers.
-
-    Returns ``(0, 0)`` for any string that does not conform to the
-    ``major.minor`` pattern so that comparisons degrade gracefully.
-    """
+    """``"MAJOR.MINOR"`` as ``(major, minor)``; ``(0, 0)`` for anything else."""
     try:
         parts = version_str.split(".", 1)
         major = int(parts[0])
@@ -142,22 +109,10 @@ def _build_arbitrary_message(
 
 
 def _map_commit_dict(raw: dict, *, with_files: bool = False) -> CommitInfo:
-    """Map a raw commit dict (from state_history) to :class:`CommitInfo`.
+    """A raw commit dict from ``state_history`` as :class:`CommitInfo`.
 
-    Handles two wire shapes:
-
-    * **Trailer-nested** -- the runtime emits trailer key/value pairs under a
-      ``"trailers"`` sub-dict keyed by ``"X-Primer-*"`` header names.  This
-      was the originally planned shape.
-    * **Flat** -- the runtime ops.py ``_parse_log_records`` function extracts
-      the trailer values directly into top-level fields
-      (``"workspace_id"``, ``"session_id"``, ``"agent_id"``, ``"op"``,
-      ``"tool"``, ``"call_id"``).  This is the actual shape the real runtime
-      returns, so we must handle it first.
-
-    The flat shape takes priority; the nested shape acts as a fallback.
-    File counts are parsed only when explicitly requested and supported.
-    Legacy transports may include bare filenames in header-only responses.
+    The runtime returns the trailer values flat; nested ``"trailers"`` is the fallback. File counts only when asked for
+    and supported (old transports put bare filenames in header-only replies).
     """
     ts_raw = raw.get("committed_at") or raw.get("timestamp") or raw.get("ts")
     if isinstance(ts_raw, (int, float)):
@@ -209,21 +164,9 @@ def _map_commit_dict(raw: dict, *, with_files: bool = False) -> CommitInfo:
     )
 
 
-# ---------------------------------------------------------------------------
-# SandboxStateRepo
-# ---------------------------------------------------------------------------
-
-
 class SandboxStateRepo:
-    """Runtime-backed state repo -- full StateRepo protocol via state ops.
-
-    Every git operation is dispatched as a ``state_commit`` / ``state_read``
-    / ``state_history`` RPC to the in-container runtime server over the
-    existing WebSocket connection.  No shell access is required.
-
-    Protocol requirement: the connected runtime must report protocol
-    version >= 1.1 (introduced the state ops).  On older runtimes the
-    mutating methods raise :class:`ValidationError` with a clear message.
+    """The StateRepo protocol over runtime state ops (no shell access needed); the mutating methods need protocol
+    1.1.
     """
 
     def __init__(
@@ -239,27 +182,15 @@ class SandboxStateRepo:
         self._state_path = state_path
         self._workspace_id = workspace_id
         self._commit_lock = asyncio.Lock()
-        # Serialises the messages.jsonl read->rewrite window (session
-        # instruction appends, the executor's turn persist) against the
-        # append-file event-row writes (``Workspace.append_message_line``).
-        # Distinct from ``_commit_lock`` (which the rewrite still takes
-        # internally) to avoid re-entrancy. Keyed by session id so unrelated
-        # sessions never contend. Mirrors LocalStateRepo._messages_locks.
+        # Serialises a session's messages.jsonl read-and-rewrite against the event-row appends; per session, and not
+        # _commit_lock (the rewrite takes that inside).
         self._messages_locks = KeyedLock()
         # session_id -> agent_id cache (populated by create_session /
         # initialize scan; used by commit() to resolve the agent trailer).
         self._agent_by_session: dict[str, str] = {}
-        # Steer-deferral state, keyed by session id. Mirrors
-        # LocalStateRepo: while a session compacts, an arriving steer is
-        # recorded PENDING here and drained (FIFO) after the compaction marker.
-        # Always mutated under the caller's messages_lock (the accessors below
-        # take no lock of their own -- the non-reentrant messages_lock must not
-        # be re-taken).
-        #
-        # The flag is OWNED: ``begin_compaction`` returns a token and records it as the window that is open for the session;
-        # ``end_compaction(token)`` closes only that window. A close whose window is no longer the open one (a cancelled
-        # turn's deferred close, running after a later turn on the same session opened its own window) is a no-op, so it can
-        # neither clear the later turn's flag nor drain the steers deferred inside it.
+        # Steers arriving while a session compacts wait here (FIFO), as in LocalStateRepo. Changed only under the
+        # session's messages_lock, which is not reentrant; end_compaction(token) closes only the window that token
+        # opened.
         self._compaction_owner: dict[str, int] = {}
         self._compaction_tokens = 0
         self._pending_steers: dict[str, list["Message"]] = {}
@@ -273,12 +204,10 @@ class SandboxStateRepo:
         return self._compaction_tokens
 
     def end_compaction(self, session_id: str, token: int) -> bool:
-        """Close the window ``token`` opened. Caller MUST hold messages_lock.
+        """Close the window ``token`` opened (caller holds messages_lock).
 
-        Returns whether the caller may go on to drain the deferred steers: ``True`` when ``token`` is the open window (the
-        flag is cleared) or when no window is open (nothing to clear; a close whose steers failed to persist retries them).
-        ``False`` when ANOTHER window is open: ``token`` is stale, the flag stays set, and the steers belong to the window
-        that is still open.
+        True: go on to drain the deferred steers. False: another window is open, so the flag and the steers stay with
+        it.
         """
         owner = self._compaction_owner.get(session_id)
         if owner is not None and owner != token:
@@ -295,12 +224,8 @@ class SandboxStateRepo:
         self._pending_steers.setdefault(session_id, []).append(message)
 
     def peek_pending_steers(self, session_id: str) -> list["Message"]:
-        """Return the pending steers WITHOUT clearing them (FIFO).
-
-        Caller holds messages_lock. Used to drain-after-commit: read the
-        queued steers, persist them durably, and only then call
-        :meth:`drain_pending_steers`, so a failed write leaves them queued
-        instead of dropping them.
+        """The pending steers, FIFO, left in place (caller holds messages_lock): persist them, then drain, so a failed
+        write loses none.
         """
         return list(self._pending_steers.get(session_id, []))
 
@@ -317,26 +242,13 @@ class SandboxStateRepo:
         return self._state_path
 
     def messages_lock(self, session_id: str) -> AbstractAsyncContextManager[None]:
-        """Mutual exclusion for one session's messages.jsonl writers.
-
-        Acquired by :meth:`Workspace.append_message_line` and by every
-        full-file rewriter across its read->rewrite window, so the two never
-        interleave. Keyed by ``session_id`` so unrelated sessions do not
-        contend. Mirrors ``LocalStateRepo.messages_lock``.
-        """
+        """Mutual exclusion for one session's messages.jsonl writers: the event-row appender and every full rewrite."""
         return self._messages_locks.acquire(session_id)
 
-    # ------------------------------------------------------------------
-    # Version guard
-    # ------------------------------------------------------------------
 
     def _require_state_ops(self) -> None:
-        """Raise ValidationError if the runtime is too old for state ops.
-
-        Reads :attr:`WSSandbox.protocol_version` (the server-negotiated
-        version captured during the hello handshake).  Any runtime that
-        does not expose the state ops will have version < 1.1 and will
-        cause a clean 4xx error rather than an obscure runtime error.
+        """Raise ``ValidationError`` (a clean 4xx) if the runtime's protocol is older than 1.1, which has no state
+        ops.
         """
         if not isinstance(self._sandbox, _StateCapableSandbox):
             raise ValidationError(
@@ -353,35 +265,16 @@ class SandboxStateRepo:
             )
 
     def _state_sandbox(self) -> _StateCapableSandbox:
-        """Return the sandbox cast to :class:`_StateCapableSandbox`.
-
-        Callers MUST call :meth:`_require_state_ops` first.
-        """
+        """The sandbox as :class:`_StateCapableSandbox`; call :meth:`_require_state_ops` first."""
         return self._sandbox  # type: ignore[return-value]
 
-    # ------------------------------------------------------------------
-    # initialize
-    # ------------------------------------------------------------------
 
     async def initialize(self) -> None:
-        """Ensure the in-container git state repo exists.
+        """Ensure the state repo exists (idempotent).
 
-        If the sandbox satisfies :class:`_StateCapableSandbox` (i.e. it
-        exposes the runtime state-ops protocol -- ``state_commit``,
-        ``state_read``, ``state_history``), the runtime server manages its
-        own git repo lifecycle; no host-side git invocation is needed and
-        this method is a no-op.
-
-        For exec-only sandboxes that do NOT expose the state ops (e.g. a
-        hypothetical thin exec-only shim), we fall back to running
-        ``git init`` inside the sandbox via ``exec``.  The operation is
-        idempotent: if the ``.git`` directory already exists ``git init``
-        is a no-op.
+        A state-capable sandbox runs git on its own side; only an exec-only sandbox gets ``git init`` through ``exec``.
         """
-        # Runtime-backed sandboxes (WSSandbox and any _StateCapableSandbox
-        # implementation) initialize their own git repo on the server side.
-        # Skip the exec-based git init to avoid running host-side git
-        # against in-container absolute paths.
+        # The runtime initialises its own repo: no git from here against in-container paths.
         if isinstance(self._sandbox, _StateCapableSandbox):
             return
 
@@ -391,9 +284,7 @@ class SandboxStateRepo:
             return
 
         state_dir = self._state_path  # e.g. /workspace/.state
-        # Create the directory and initialise the git repo in one shell
-        # invocation.  We configure user.name/user.email locally so that
-        # commits never fail due to a missing global git config.
+        # user.name and user.email are set locally, so a missing global git config cannot fail a commit.
         init_script = (
             f"mkdir -p {state_dir} && "
             f"git -C {state_dir} init --initial-branch=main && "
@@ -409,19 +300,13 @@ class SandboxStateRepo:
                 f"(rc={result.exit_code}): {result.stderr}"
             )
 
-    # ------------------------------------------------------------------
-    # create_session
-    # ------------------------------------------------------------------
 
     async def create_session(
         self,
         session_info: SessionInfo,
         agent_binding: AgentBinding,
     ) -> str:
-        """Write session.json + agent.json and commit with op ``attach``.
-
-        Returns the SHA of the attach commit.
-        """
+        """Write session.json and agent.json, commit with op ``attach``; returns the SHA."""
         self._require_state_ops()
         session_id = session_info.session_id
         _validate_session_id(session_id)
@@ -444,32 +329,12 @@ class SandboxStateRepo:
             self._agent_by_session.pop(session_id, None)
             raise
 
-    # ------------------------------------------------------------------
-    # delete_session
-    # ------------------------------------------------------------------
 
     async def delete_session(self, session_id: str) -> None:
-        """Reap a session's persisted slot from the runtime state repo.
+        """Remove the session's slot files with a ``git rm`` commit, so a rehydrating list no longer finds it.
 
-        Removes ``sessions/<session_id>/session.json``, ``agent.json`` and
-        ``waiting.json`` via a state-op commit (a ``git rm`` inside the pod).
-        Dropping ``session.json`` / ``agent.json`` is sufficient to make
-        :meth:`SandboxWorkspace._rehydrate_locked` skip the session on the
-        next :meth:`SandboxWorkspace.list_sessions`: ``load_session_info`` /
-        ``load_agent_binding`` then read the (now absent) files and return
-        ``None``.
-
-        Uses the state ops -- not an ``exec rm`` or file ``delete`` -- on
-        purpose: the slot lives in the runtime-managed working tree that
-        ``state_read`` consults, so a ``git rm`` commit removes exactly the
-        file ``state_read`` would otherwise return. A raw filesystem delete
-        of a separately-computed path could miss (or, in FakeSandbox, never
-        touch) the tracked copy. Idempotent: git rm uses
-        ``--ignore-unmatch`` and the commit is ``--allow-empty``, so
-        deleting an already-gone slot is a harmless no-op.
-
-        Best-effort at the caller: exceptions propagate so the workspace
-        layer can log-and-continue when the workspace is unreachable.
+        State ops, not ``exec rm`` or a file delete: ``state_read`` reads the runtime's working tree. Idempotent
+        (``--ignore-unmatch``, ``--allow-empty``); an unreachable workspace raises, for the caller to log.
         """
         self._require_state_ops()
         _validate_session_id(session_id)
@@ -485,9 +350,6 @@ class SandboxStateRepo:
         # Drop the agent-id cache entry so a stale binding can't linger.
         self._agent_by_session.pop(session_id, None)
 
-    # ------------------------------------------------------------------
-    # commit
-    # ------------------------------------------------------------------
 
     async def commit(
         self,
@@ -501,15 +363,12 @@ class SandboxStateRepo:
         delete_files: list[str] | None = None,
         log_rewrite: LogRewrite | None = None,
     ) -> str:
-        """Stage files under sessions/<session_id>/, commit with trailers.
+        """Write under ``sessions/<session_id>/``, commit with trailers, return the SHA (serialised by
+        ``_commit_lock``).
 
-        Returns the new commit SHA. Acquires ``_commit_lock`` for the
-        duration so concurrent commits are serialised.
-
-        This repo cannot append, so the session log is written whole: ``log_rewrite`` carries the active segment as the caller read it
-        (``existing``) and the new lines. They go out as ``existing + new`` to the active segment, or, when that segment already holds
-        ``session_log_segment_bytes``, as ``new`` ALONE to the next segment (the closed one is not sent again). The runtime's ``state_commit``
-        already takes any relative path in ``files``: no protocol change.
+        This repo cannot append, so the log is written whole: ``log_rewrite`` carries the segment as read and the new
+        lines. They go to the active segment as ``existing + new``, or, at ``session_log_segment_bytes``, the new lines
+        alone to the next.
         """
         self._require_state_ops()
         _validate_session_id(session_id)
@@ -585,9 +444,6 @@ class SandboxStateRepo:
         )
         return sha
 
-    # ------------------------------------------------------------------
-    # commit_arbitrary
-    # ------------------------------------------------------------------
 
     async def commit_arbitrary(
         self,
@@ -597,11 +453,7 @@ class SandboxStateRepo:
         delete_files: list[str] | None = None,
         trailers: dict[str, str] | None = None,
     ) -> str:
-        """Commit arbitrary files relative to the state repo root.
-
-        Returns the new commit SHA. Acquires ``_commit_lock`` for the
-        duration so concurrent commits are serialised.
-        """
+        """Commit files relative to the state repo root; returns the SHA (serialised by ``_commit_lock``)."""
         self._require_state_ops()
 
         commit_files: dict[str, bytes] = {}
@@ -633,9 +485,6 @@ class SandboxStateRepo:
             )
         return sha
 
-    # ------------------------------------------------------------------
-    # history
-    # ------------------------------------------------------------------
 
     async def history(
         self,
@@ -645,10 +494,7 @@ class SandboxStateRepo:
         limit: int = 100,
         with_files: bool = False,
     ) -> list[CommitInfo]:
-        """Return headers and optional file counts (runtime 1.6+).
-
-        Older runtimes keep files=None, never a fabricated empty file list.
-        """
+        """Commit headers, and file counts from runtime 1.6 (older: ``files=None``, never a fabricated empty list)."""
         if limit < 1:
             raise ValueError("limit must be >= 1")
         if not isinstance(self._sandbox, _StateCapableSandbox):
@@ -673,9 +519,6 @@ class SandboxStateRepo:
             raise
         return [_map_commit_dict(c, with_files=include_files) for c in raw_commits]
 
-    # ------------------------------------------------------------------
-    # show_commit
-    # ------------------------------------------------------------------
 
     async def show_commit(self, sha: str) -> dict:
         """Inspect a state commit through the version-gated runtime transport."""
@@ -699,9 +542,6 @@ class SandboxStateRepo:
                 raise ValidationError(str(exc)) from exc
             raise
 
-    # ------------------------------------------------------------------
-    # load helpers
-    # ------------------------------------------------------------------
 
     async def load_session_info(self, session_id: str) -> SessionInfo | None:
         """Read ``sessions/<session_id>/session.json`` if present."""
@@ -733,29 +573,15 @@ class SandboxStateRepo:
         return binding
 
     async def list_session_ids(self) -> list[str]:
-        """Enumerate every session id persisted in the runtime state repo.
+        """Every session id in the runtime's state repo, read from the commit trailers (empty without state ops).
 
-        The ``.state`` tree is a runtime-managed git repo, so the canonical
-        way to discover sessions without raw filesystem access is the
-        ``state_history`` op: every session's ``attach`` commit (and every
-        subsequent turn commit) carries a ``Session:`` trailer. We collect
-        the distinct, non-empty session ids across the commit log.
-
-        This is the enumeration source :meth:`SandboxWorkspace.get_session`
-        and :meth:`SandboxWorkspace.list_sessions` use to rehydrate handles
-        that were created in another process (the API/worker split) or
-        before a platform restart -- the parallel to
-        :meth:`LocalStateRepo._scan_existing_sessions` on the local backend
-        (which scans ``sessions/`` on disk). Returns an empty list on an
-        exec-only sandbox that does not expose the state ops.
+        Rehydrates sessions made by another process or before a restart.
         """
         if not isinstance(self._sandbox, _StateCapableSandbox):
             return []
         sandbox = self._state_sandbox()
-        # A high limit so we don't miss sessions whose only commit is the
-        # initial attach buried under many turn commits from busier
-        # siblings. The history is bounded by workspace lifetime; the
-        # runtime returns newest-first.
+        # A high limit, so a session whose only commit is its attach, buried under busier ones, is not missed (newest
+        # first).
         raw_commits = await sandbox.state_history(limit=10_000)
         seen: dict[str, None] = {}
         for raw in raw_commits:
@@ -779,10 +605,7 @@ class SandboxStateRepo:
         return _waiting_state_adapter.validate_json(raw)
 
     async def read_state_file(self, path: str) -> bytes | None:
-        """Read a file by path relative to the state repo root.
-
-        Returns the file bytes, or ``None`` if the file is absent.
-        """
+        """The bytes of a file under the state repo root, or ``None`` when absent."""
         _validate_relative_path(path)
         if not isinstance(self._sandbox, _StateCapableSandbox):
             return None

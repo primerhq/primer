@@ -66,11 +66,8 @@ class SandboxEdit(WorkspaceTool):
                 target, updated.encode("utf-8", errors="surrogateescape")
             )
         else:
-            # Compare-and-swap (protocol 1.8): the write lands only while the
-            # file still holds the bytes we read, so a concurrent edit fails
-            # with a clear error instead of silently clobbering ours (review
-            # 2026-11-23, 5.9). On a mismatch, retry ONCE against a fresh
-            # read; a second mismatch is a clear failure.
+            # Compare-and-swap (protocol 1.8): the write lands only on the bytes read; on a mismatch retry ONCE against
+            # a fresh read.
             try:
                 applied = await cas(
                     target,
@@ -78,9 +75,8 @@ class SandboxEdit(WorkspaceTool):
                     updated.encode("utf-8", errors="surrogateescape"),
                 )
             except RuntimeOpError as exc:
-                # A runtime below protocol 1.8 answers the op EUNSUPPORTED:
-                # the legacy read-modify-write, as on a Sandbox without the
-                # method (a WSSandbox over an older image has it).
+                # A runtime below 1.8 answers EUNSUPPORTED: plain read-modify-write, as for a Sandbox without the
+                # method.
                 if exc.code != ErrorCode.EUNSUPPORTED:
                     raise
                 await self._sandbox.write_file(

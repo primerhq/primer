@@ -39,14 +39,8 @@ class GlobArgs(BaseModel):
 
 
 class Glob(WorkspaceTool):
-    """Find files by glob pattern.
-
-    Output: one matching path per line (relative to the workspace
-    root), sorted by modification time newest-first. Pagination via
-    ``offset`` + ``limit``.
-
-    Sets :attr:`ToolResult.truncated` to True when more matches exist
-    beyond the returned window so the runtime skips outer truncation.
+    """Files matching a glob, relative to the root, newest first, paged by ``offset`` and ``limit`` (``truncated`` if
+    more).
     """
 
     read_only: ClassVar[bool] = True

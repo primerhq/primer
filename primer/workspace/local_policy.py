@@ -1,19 +1,9 @@
-"""Where a local-provider workspace may be used (ticket 01a1072f).
+"""Where a local-provider workspace may be used: its write lock (:mod:`primer.workspace._locks`) is in-process only.
 
-A local workspace's write lock (:mod:`primer.workspace._locks`) is in-process only, so two processes writing
-one local workspace do not exclude each other. A docker or kubernetes workspace carries its own locking inside
-its sandbox. The deployment therefore refuses a local workspace wherever more than one process could touch it.
-
-The rule is static and testable, not a count of live workers (a worker can start after the workspace exists):
-
-* DISTRIBUTED when ``runtime_mode`` is not ``api+worker`` (an API-only or worker-only process implies the other
-  role lives elsewhere) OR the scheduler is Postgres (the claim state is shared, so another process may claim);
-* the operator may assert ``local_workspaces.single_process`` when exactly one process runs everything on a Postgres
-  scheduler, the one case the rule would otherwise refuse wrongly. It is logged at boot and shown on health;
-* the whole refusal sits behind ``local_workspaces.refuse_when_distributed`` (default OFF) so it can ship before
-  the existing local workspaces are migrated.
-
-The single place it is enforced is :meth:`primer.api.registries.workspace_registry.WorkspaceRegistry.get_backend`.
+So a local workspace is refused wherever more than one process could touch it: DISTRIBUTED when ``runtime_mode`` is not
+``api+worker`` or the scheduler is Postgres. ``local_workspaces.single_process`` asserts one process runs everything
+(logged and shown on health); the refusal sits behind ``local_workspaces.refuse_when_distributed`` (default OFF).
+Enforced only in :meth:`primer.api.registries.workspace_registry.WorkspaceRegistry.get_backend`.
 """
 
 from __future__ import annotations
@@ -53,10 +43,7 @@ def _signals(runtime_mode: RuntimeMode, scheduler_provider: SchedulerProviderTyp
 
 @dataclass(frozen=True)
 class LocalWorkspacePolicy:
-    """Whether this process may hand out a workspace on a local provider.
-
-    The default is the permissive one (switch off), so a registry built without a policy behaves as before.
-    """
+    """Whether this process may hand out a workspace on a local provider (permissive by default: switch off)."""
 
     enforce: bool = False
     single_process: bool = False
@@ -135,10 +122,9 @@ class LocalWorkspacePolicy:
 async def validate_default_template(
     policy: LocalWorkspacePolicy, storage_provider: Any, template_id: str,
 ) -> None:
-    """Fail the boot when the default workspace would be seeded on a provider the policy refuses.
+    """Fail the boot with :class:`ConfigError` if the default workspace's template is on a refused provider.
 
-    Only meaningful once the template row exists (bootstrap writes the reserved ones); an absent template is left
-    to the seed, which defers it. Raises :class:`ConfigError`.
+    An absent template is left to the seed, which defers it.
     """
     if not policy.refuses_local:
         return

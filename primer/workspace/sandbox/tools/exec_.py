@@ -1,8 +1,4 @@
-"""``exec`` for the sandbox backend.
-
-Module name is ``exec_`` (trailing underscore) because ``exec`` is a
-Python builtin. The tool's ``id`` is still ``"exec"``.
-"""
+"""``exec`` for the sandbox backend (module ``exec_`` because ``exec`` is a builtin)."""
 
 from __future__ import annotations
 
@@ -18,11 +14,8 @@ from primer.workspace.tool import ToolCallContext, ToolResult, WorkspaceTool
 
 
 class SandboxExec(WorkspaceTool):
-    """Run a shell command via the sandbox.
-
-    Output: ``<exit code>\\n<stdout>\\n<stderr>``. On timeout, kills the
-    process and raises :class:`BadRequestError`. ``ctx.abort`` is wired
-    through to the underlying :meth:`Sandbox.exec`.
+    """Run a shell command via the sandbox; a timeout kills it (``BadRequestError``) and ``ctx.abort`` reaches the
+    exec.
     """
 
     self_bounded: ClassVar[bool] = True  # the runtime client keeps only a head and tail of each stream
@@ -60,11 +53,7 @@ class SandboxExec(WorkspaceTool):
                 f"{args.command!r}"
             ) from exc
         body = f"{result.exit_code}\n{result.stdout}\n{result.stderr}"
-        # Without `check`, a command that fails still produces a SUCCESSFUL tool
-        # call, so the graph node wrapping it records status=completed, error=None.
-        # A run whose script raised is then indistinguishable from one that
-        # succeeded, and the only trace is an exit code buried at the head of the
-        # output text.
+        # Without `check`, a failing command is a SUCCESSFUL tool call, and the graph node records status=completed.
         if args.check and result.exit_code != 0:
             raise BadRequestError(
                 nonzero_exit_message(

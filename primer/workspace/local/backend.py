@@ -1,21 +1,7 @@
-"""LocalWorkspaceBackend — workspace provider backed by ordinary host dirs.
+"""LocalWorkspaceBackend: workspaces backed by ordinary host folders, one under ``<root>/<workspace_id>/``.
 
-Each workspace is materialised under ``<root>/<workspace_id>/``.
-Workspaces materialised in one process are tracked in memory only;
-provider re-discovery on restart is a future enhancement.
-
-Per the spec, this backend skips capabilities it cannot enforce:
-
-* Resource limits (CPU / memory / disk) — startup warning if any set.
-* Network mode — startup warning, no enforcement.
-* Package installation — init_commands still run.
-
-File sources of all kinds (``inline``, ``url``, ``document``, ``secret``)
-are resolved by :func:`primer.workspace.files.resolve_file_sources`
-before they are written to the workspace directory.
-
-See ``docs/superpowers/specs/2026-05-02-workspace-design.md`` and
-``docs/superpowers/specs/2026-05-11-workspace-backends-design.md`` §12.
+It cannot enforce resource limits or a network mode (a startup warning) and installs no packages (init commands still
+run). Every file source is resolved by :func:`primer.workspace.files.resolve_file_sources` before it is written.
 """
 
 from __future__ import annotations
@@ -63,12 +49,7 @@ def _generate_workspace_id() -> str:
 
 
 class LocalWorkspaceBackend(BaseWorkspaceBackend):
-    """:class:`WorkspaceProvider` backed by ordinary directories on disk.
-
-    Stores every workspace under ``<root>/<workspace_id>/``. Workspaces
-    materialised in one process are tracked in memory only; provider
-    re-discovery on restart is a future enhancement.
-    """
+    """:class:`WorkspaceProvider` backed by folders on disk; materialised workspaces are tracked in memory only."""
 
     def __init__(
         self,
@@ -86,14 +67,10 @@ class LocalWorkspaceBackend(BaseWorkspaceBackend):
         return self._root
 
     def _one_segment(self, workspace_id: str) -> Path:
-        """The unresolved join, refused unless the id is exactly one segment under the configured root.
+        """The join of the root and one segment, checked lexically only (no resolve, no link test).
 
-        Lexical only: no resolve(), no is_symlink(). ``self._root`` itself may be a
-        symlink (an operator mount point), so the parent is compared against the
-        CONFIGURED root, not a resolved one. Re-attach uses this alone, so a
-        workspace DIRECTORY that is a symlink (an operator who moved a big workspace
-        to another disk and left a link) still loads; create layers the resolved
-        containment and the symlink refusal on top of it.
+        The root may itself be a link, so the parent is compared with the CONFIGURED root. Re-attach uses this alone, so
+        a moved and linked workspace folder still loads; create adds the resolved containment and link checks.
         """
         joined = self._root / workspace_id
         if joined.parent != self._root or workspace_id in (".", ".."):
@@ -107,15 +84,10 @@ class LocalWorkspaceBackend(BaseWorkspaceBackend):
         return joined
 
     def _refuse_escaping(self, workspace_id: str) -> Path:
-        """Create's check on top of :meth:`_one_segment`: resolved containment, and no symlinked id.
+        """Create's check on top of :meth:`_one_segment`: resolved containment and no linked id.
 
-        Defence in depth behind the entry-layer id rule (#680 N7): resolve both
-        sides for the containment test - but RETURN the unresolved join, so the
-        create rollback's ``rmtree`` and ``destroy`` must see the symlink itself
-        and refuse it, not follow it into another workspace's directory. A
-        resolve()/is_symlink() failure (a looping link, a name the filesystem
-        cannot hold, a NUL byte) is a validation error, not a 500. Refusal
-        messages carry no host paths; the paths go to the server log at WARNING.
+        The UNRESOLVED join is returned, so rollback and destroy see the link and refuse it. A bad name or a looping
+        link is a validation error; refusals carry no host paths (they go to the log).
         """
         root = self._root.resolve()
         joined = self._one_segment(workspace_id)
@@ -183,12 +155,7 @@ class LocalWorkspaceBackend(BaseWorkspaceBackend):
         merged = self.merge_overrides(template, overrides)
         env_str = merged.env_unwrapped()
 
-        # The up-front refusal (spec 2026-12-09-sandboxed-workspace-exec
-        # 5.4): on a host that cannot sandbox, a non-privileged template's
-        # init commands would be refused at materialisation anyway, so the
-        # create fails BEFORE anything is materialised, in the words naming
-        # the fix. A template without init commands creates normally (its
-        # exec and terminal are refused later, with the same message).
+        # A host that cannot sandbox refuses a non-privileged template's init commands before anything is materialised.
         if (
             merged.init_commands
             and confinement_applies(template)
@@ -196,22 +163,15 @@ class LocalWorkspaceBackend(BaseWorkspaceBackend):
         ):
             raise BadRequestError(EXEC_UNAVAILABLE_FIX)
 
-        # Pin the live instance to the caller-supplied id when given so the
-        # durable row id and the on-disk workspace dir agree -- otherwise
-        # re-attach after cache eviction looks up the wrong id and 404s.
+        # The caller's id is used when given, so the row id and the folder agree and a re-attach finds it.
         workspace_id = workspace_id or _generate_workspace_id()
         ws_root = self._refuse_escaping(workspace_id)
-        # A directory left by an earlier install used to crash the seed on
-        # EVERY boot of a fresh database (FileExistsError out of
-        # ensure_default_workspace). The durable row is authoritative and
-        # the files are materialised below, so adopt the directory; but a
-        # failed create removes only a directory it made itself (review W53).
+        # A folder left by an earlier install is adopted (the row is authoritative); a failed create removes only a
+        # folder it made.
         made_root = await asyncio.to_thread(_make_dir, ws_root)
 
         try:
-            # Resolve every FileSource variant (inline/url/document/secret)
-            # up-front via the shared helper; the backend just writes the
-            # resulting bytes to disk.
+            # Every file source is resolved first; the backend just writes the bytes.
             await self.materialize_files_on_backend(
                 merged.files,
                 lambda rf: self._materialise_resolved_file(ws_root, rf),
@@ -254,24 +214,10 @@ class LocalWorkspaceBackend(BaseWorkspaceBackend):
         workspace_id: str,
         template: WorkspaceTemplate | None,
     ) -> Workspace | None:
-        """Re-attach a :class:`LocalWorkspace` from disk after a cache miss.
+        """Rebuild a :class:`LocalWorkspace` from disk after a cache miss; ``None`` without the template (paths and
+        env).
 
-        The on-disk directory ``<root>/<workspace_id>/`` survives api
-        restarts; rebuilding the in-memory ``LocalWorkspace`` from it
-        is what keeps existing workspaces usable after a process bounce.
-        Re-attach requires the template (so we know the state/tmp
-        sub-paths and the env to re-derive); when the caller doesn't
-        supply one and the workspace isn't already in the in-memory
-        cache, we cannot safely re-attach and return ``None``.
-
-        The id is checked LEXICALLY only (:meth:`_one_segment`) - no
-        resolve(), no is_symlink(): a workspace DIRECTORY that is a
-        symlink (an operator who moved a big workspace to another disk
-        and left a link) must still load. create keeps the stronger
-        check because it is where a bad id first touches the disk.
-
-        Called by :meth:`BaseWorkspaceBackend.get` only after the cache
-        lookup (with gone-eviction) misses.
+        The id is checked lexically only (:meth:`_one_segment`), so a linked workspace folder still loads.
         """
         if not self._initialised:
             await self.initialize()
@@ -340,11 +286,10 @@ class LocalWorkspaceBackend(BaseWorkspaceBackend):
         await asyncio.to_thread(shutil.rmtree, ws.root, ignore_errors=True)
 
     async def _destroy_uncached(self, workspace_id: str) -> None:
-        """Remove the directory of a workspace this process never materialised (after a restart, or a delete run in a worker).
+        """Remove the folder of a workspace this process never materialised, or a re-create of the id would adopt its
+        state.
 
-        It went with the row only when cached, so a later create of the same id adopted the old files and ``.state``
-        history (review W2). The id gets create's check (:meth:`_refuse_escaping`): an escaping id or a symlinked
-        workspace is never followed, and counts as nothing on disk, as before. ``NotFoundError`` when nothing is there.
+        The id gets create's check, so a link or an escape is never followed; ``NotFoundError`` when nothing is there.
         """
         try:
             ws_root = self._refuse_escaping(workspace_id)
@@ -384,19 +329,14 @@ class LocalWorkspaceBackend(BaseWorkspaceBackend):
         env: dict[str, str],
         template: WorkspaceTemplate | None = None,
     ) -> None:
-        # Same curation rule as the Exec tool: only safelisted parent
-        # variables, plus the workspace template's own env. Do NOT
-        # inherit the API server's full environment (would leak DB +
-        # provider credentials to the init shell).
+        # As the Exec tool: only the safelisted parent variables plus the template's env, never the server's
+        # (credentials).
         from primer.workspace.local.tools.exec_ import _curated_subprocess_env
         proc_env = _curated_subprocess_env()
         if env:
             proc_env.update(env)
-        # The sandbox (spec 2026-12-09-sandboxed-workspace-exec 5.2): a
-        # non-privileged template's init command runs wrapped against the
-        # boot-time policy, the flag read from the stored template at
-        # spawn time. The up-front refusal in create() guarantees this
-        # never meets an UNAVAILABLE host.
+        # A non-privileged template's init command runs in the sandbox, the flag read from the stored template at spawn
+        # time.
         if confinement_applies(template):
             policy = current_policy()
             argv = confine(
@@ -441,8 +381,8 @@ class LocalWorkspaceBackend(BaseWorkspaceBackend):
                 f"{self._subprocess_timeout_seconds}s: {command!r}"
             ) from exc
         finally:
-            # The timeout, a cancel, anything but the command finishing: kill the whole group, so that nothing the shell
-            # started keeps running or holds the pipes. A job that a finished command left behind is left alone.
+            # On a timeout, a cancel or any failure, kill the whole group; a job a finished command left behind is left
+            # alone.
             if not finished:
                 await kill_process_group(proc)
         if proc.returncode != 0:
@@ -451,11 +391,6 @@ class LocalWorkspaceBackend(BaseWorkspaceBackend):
                 f"stderr: {stderr.decode('utf-8', errors='replace').strip()}"
             )
         del stdout  # success path does not surface stdout
-
-
-# ===========================================================================
-# Helpers
-# ===========================================================================
 
 
 def _make_dir(path: Path) -> bool:

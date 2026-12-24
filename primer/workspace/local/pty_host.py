@@ -1,21 +1,7 @@
-"""In-process PTY host for local-workspace terminals (Studio spec §6.5).
+"""The PTY of a local workspace terminal, hosted in the API process (cwd = the workspace root).
 
-Hosts an interactive pseudo-terminal directly in the API process for
-:class:`~primer.workspace.local.workspace.LocalWorkspace` terminals — the
-local backend has no WebSocket runtime, so the PTY lives here (cwd = the
-workspace root) instead of being proxied to a container.
-
-This is a self-contained mirror of ``primer_runtime.pty_op`` — the runtime
-package is intentionally NOT imported (the two packages stay decoupled; a
-little duplication is the price).  The mechanics are identical: spawn a
-login shell attached to an ``os.openpty`` master/slave pair, make the slave
-the controlling terminal (job control), and drain the master via
-``loop.add_reader`` into a queue.
-
-Availability (spec §13 open question): the terminal is **default-enabled**
-for every workspace in v1 — there is no per-workspace / per-role enable
-toggle yet.  The endpoint that hosts this session is auth-gated
-(``require_auth_ws``); the workspace is the sandbox boundary.
+A deliberate copy of ``primer_runtime.pty_op`` (the packages stay decoupled). The terminal is enabled for every
+workspace; its endpoint is auth-gated, and the workspace is the sandbox boundary.
 """
 
 from __future__ import annotations
@@ -46,29 +32,19 @@ logger = logging.getLogger(__name__)
 
 _READ_CHUNK = 65536
 
-# High-water mark for the master-fd -> WebSocket output queue. Each chunk is
-# up to ``_READ_CHUNK`` (64 KiB), so this caps buffered terminal output at
-# ~16 MiB. A runaway child (``yes``, a chatty build) paired with a slow or
-# blocked WebSocket consumer would otherwise grow the queue without bound.
-# When the cap is hit we drop the OLDEST buffered chunk (see
-# ``_enqueue_output``) — losing the stalest terminal output is the acceptable
-# degradation. Mirrors ``primer_runtime.pty_op``.
+# Bound on the output queue (about 16 MiB of 64 KiB chunks): a runaway child with a slow consumer drops the OLDEST
+# chunk.
 _OUTPUT_QUEUE_MAX_CHUNKS = 256
 
-# Cap on stdin bytes queued for a program that is not reading them (P3-N1). The master fd is non-blocking, so a paste
-# the pty cannot take yet waits here and the loop's writer callback drains it; a paste that would push the queue past
-# the cap is dropped whole with a warning. Mirrors ``primer_runtime.pty_op``, which refuses it instead.
+# Cap on stdin bytes queued for a program that is not reading: a paste past it is dropped whole with a warning (the
+# non-blocking master lets the rest wait for the loop's writer callback).
 _STDIN_PENDING_MAX = 1024 * 1024
 
 
 def _enqueue_output(queue: "asyncio.Queue[bytes]", data: bytes) -> bool:
-    """Put *data* on the bounded output *queue*, dropping the OLDEST buffered
-    chunk when the queue is already at its high-water mark.
+    """Put *data* on the bounded queue, dropping the OLDEST chunk when full (True if one was dropped).
 
-    Returns ``True`` iff a chunk was dropped. Drop-oldest keeps memory bounded
-    when a slow/blocked WebSocket consumer can't keep up with a runaway child.
-    The empty EOF sentinel is never starved out: a slot is always freed before
-    the re-put, so the terminating ``b""`` always lands.
+    The ``b""`` EOF sentinel always lands.
     """
     try:
         queue.put_nowait(data)
@@ -87,8 +63,7 @@ def _enqueue_output(queue: "asyncio.Queue[bytes]", data: bytes) -> bool:
         return dropped
 
 
-#: What the shell keeps of the API server's environment (review W43, lead ruling D9); every other server variable (database
-#: URLs, secret and provider keys) stays out. The workspace's own env is added on top.
+#: All the shell keeps of the server's environment: its database URLs and provider keys stay out.
 _SHELL_ENV_KEPT = frozenset({"PATH", "HOME", "LANG", "TERM", "USER", "SHELL", "TZ"})
 
 
@@ -111,12 +86,8 @@ def _default_shell() -> list[str]:
 
 
 def _set_winsize(fd: int, cols: int, rows: int) -> None:
-    """Apply a terminal window size to *fd* via ``TIOCSWINSZ``.
-
-    Clamps to [1, 1000] (the API endpoint's query bounds): resize values
-    arrive from client control frames, and ``struct.pack("HHHH")`` raises
-    ``struct.error`` — NOT OSError — outside uint16, which previously
-    escaped the ``except OSError`` resize guard.
+    """Set the window size (``TIOCSWINSZ``), clamped to [1, 1000]: client values outside uint16 raise ``struct.error``,
+    not OSError.
     """
     cols = max(1, min(int(cols), 1000))
     rows = max(1, min(int(rows), 1000))
@@ -124,21 +95,10 @@ def _set_winsize(fd: int, cols: int, rows: int) -> None:
 
 
 class LocalPtySession:
-    """A single interactive PTY rooted at a local workspace directory.
+    """One interactive PTY rooted at a local workspace folder.
 
-    Lifecycle::
-
-        session = LocalPtySession(root=ws.root, cols=80, rows=24)
-        await session.start()
-        async for chunk in session.output():   # pty stdout bytes
-            ...                                 # forward to the browser
-        await session.write(b"ls\\n")            # browser stdin -> pty
-        await session.resize(120, 40)
-        await session.close()                   # torn down on disconnect
-        session.exit_code                       # child return code (or -1)
-
-    ``output()`` yields raw bytes until the child exits (EOF), then returns;
-    :attr:`exit_code` is populated once it returns (or after :meth:`close`).
+    ``start()``, then ``output()`` yields bytes until the child exits; ``write``, ``resize``, ``close``; ``exit_code``
+    after.
     """
 
     def __init__(
@@ -156,9 +116,7 @@ class LocalPtySession:
         self._rows = rows
         self._env = env or {}
         self._cmd = cmd or _default_shell()
-        # The workspace's stored template. Its admin-only ``privileged``
-        # flag decides at spawn time whether the shell runs in the platform
-        # sandbox (spec 2026-12-09-sandboxed-workspace-exec 5.2-5.4).
+        # The template's admin-only ``privileged`` flag decides at spawn time whether the shell is sandboxed.
         self._template = template
 
         self._master_fd: int | None = None
@@ -184,11 +142,8 @@ class LocalPtySession:
         self._started = True
 
         proc_env = _shell_env(self._env)
-        # The sandbox (spec 2026-12-09-sandboxed-workspace-exec 5.2-5.4): a
-        # non-privileged template's shell runs wrapped against the boot-time
-        # policy, the flag read from the stored template at spawn time, and
-        # HOME moved to the per-workspace home. An UNAVAILABLE host raises
-        # ExecUnavailable here, before anything spawns.
+        # A non-privileged template's shell is sandboxed, with HOME moved; a host that cannot sandbox raises before any
+        # spawn.
         cmd = self._cmd
         if confinement_applies(self._template):
             policy = current_policy()
@@ -262,12 +217,10 @@ class LocalPtySession:
             yield chunk
 
     async def write(self, data: bytes) -> None:
-        """Write *data* (browser stdin) to the pty master without ever blocking the event loop.
+        """Write browser stdin to the non-blocking master without blocking the loop; the rest queues for the writer
+        callback.
 
-        The master fd is non-blocking: what the pty takes now is written (looping over short writes), and the rest
-        waits in ``_pending`` for the writer callback, so input stays in order and a program that is not reading
-        holds up only its own terminal (P3-N1). Input that would push the queue past ``_STDIN_PENDING_MAX`` is
-        dropped whole with a warning. ``OSError`` means the pty is gone (child exited), so the write is dropped.
+        Input past ``_STDIN_PENDING_MAX`` is dropped with a warning; ``OSError`` means the pty is gone.
         """
         if self._master_fd is None or self._finalized:
             return
@@ -343,14 +296,8 @@ class LocalPtySession:
         proc = self._proc
         if proc is not None:
             if proc.returncode is None:
-                # SIGHUP is the "terminal closed" signal an interactive shell
-                # honours (SIGTERM is ignored by interactive shells).
-                #
-                # killpg ONLY when the child is already its own process-group
-                # leader (pgid == pid, i.e. its post-fork setsid completed).
-                # Before that instant the child still shares OUR process
-                # group — killpg(getpgid(child)) would SIGHUP this whole
-                # process (it killed pytest-xdist workers intermittently).
+                # SIGHUP is what an interactive shell honours. killpg ONLY once the child leads its own group (pgid ==
+                # pid): before its setsid it still shares OUR group, and killpg would signal this whole process.
                 try:
                     pgid = os.getpgid(proc.pid)
                     if pgid == proc.pid:

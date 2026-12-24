@@ -1,9 +1,7 @@
-"""``read`` -- read a file with offset/limit pagination and an optional pattern filter.
+"""``read``: a file with offset/limit pagination and an optional pattern filter.
 
-The ``pattern`` argument (like ``grep``'s) is the user's: it is checked and compiled through
-:mod:`primer.common.user_regex` and matched on the window's lines under one
-:data:`primer.common.line_window.RANGED_MATCH_SECONDS` budget per call, so a catastrophic
-pattern ends in a bad request that names its cause instead of stalling the call.
+The user's ``pattern`` is compiled through :mod:`primer.common.user_regex` and matched under one time budget per call,
+so a catastrophic pattern is a bad request, not a stall.
 """
 
 from __future__ import annotations
@@ -65,34 +63,12 @@ class ReadArgs(BaseModel):
 
 
 class Read(WorkspaceTool):
-    """Read a file with offset/limit pagination.
+    """Read a file with offset/limit pagination, lines numbered ``%6d→%s``; binary files (NUL sniff) give a summary
+    string.
 
-    Output: each line prefixed with its 1-based line number in
-    ``%6d→%s`` format. Binary files (detected by NUL-byte sniff) emit
-    a stable summary string instead of raw bytes.
-
-    The tool sets :attr:`ToolResult.truncated` to True whenever it
-    returns less than the full file (either because the binary sniff
-    fired or because the offset/limit window doesn't cover the rest).
-    The runtime then honours that flag and skips outer truncation.
-
-    Any window of any file is served with bounded memory and a bounded
-    result: the file is read in text mode (universal newlines, so CRLF
-    and a lone CR are line breaks, and invalid bytes are replaced) in
-    ``readline`` calls bounded to ``TOOL_RESULT_CAP_BYTES`` characters,
-    so the whole file is never loaded and no single call buffers past
-    the bound. Lines are skipped to ``offset``, collected up to
-    ``limit``, and the returned text stops before it would exceed
-    ``TOOL_RESULT_CAP_BYTES`` (50 KiB, the same cap the runtime's outer
-    truncation applies to any tool result), measured in ENCODED bytes --
-    so non-ASCII text and invalid UTF-8 (a replaced byte is up to 3
-    encoded bytes) cannot return more than the cap plus the notes, and
-    a line whose head already outruns the cap is served cut at its head
-    (within whatever room the window has left), with a note naming the
-    cut. Text-mode ``readline`` splits only on ``\\n``, ``\\r\\n`` and a
-    lone ``\\r``: unlike ``str.splitlines()`` it does NOT split on
-    ``\\x0c``, ``\\x1c``, ``\\x85`` or ``\\u2028``. Time is proportional
-    to the offset; memory is bounded by the cap.
+    The file is streamed in text mode (universal newlines, invalid bytes replaced; unlike ``str.splitlines()`` no split
+    on ``\\x0c`` or ``\\u2028``) and cut at ``TOOL_RESULT_CAP_BYTES`` ENCODED bytes, so memory and result are bounded.
+    ``truncated`` is True whenever less than the whole file is returned, so the outer truncation is skipped.
     """
 
     read_only: ClassVar[bool] = True
@@ -126,11 +102,7 @@ class Read(WorkspaceTool):
                 truncated=True,
             )
 
-        # The pattern is the user's: it is checked and compiled before any
-        # file reading (a refusal is a bad request naming the pattern), and
-        # the window's lines are matched under one time budget per call, the
-        # way grep does, so a catastrophic pattern ends in an error instead
-        # of stalling the call.
+        # The user's pattern is compiled before any read and matched under one time budget per call, as grep does.
         rx = None
         if args.pattern is not None:
             try:
@@ -187,33 +159,11 @@ def _read_window(
     rx: "regex.Pattern | None" = None,
     budget: MatchBudget | None = None,
 ) -> tuple[list[str], bool, bool, bool, bool]:
-    """Serve the ``[offset, offset+limit)`` window of ``path`` with
-    bounded memory and a bounded result.
+    """The ``[offset, offset+limit)`` line window in text mode, memory and result bounded by ``TOOL_RESULT_CAP_BYTES``.
 
-    The file is read in text mode (``errors="replace"``, universal
-    newlines: CRLF and a lone CR are line breaks, as in the original
-    reader) and consumed with ``readline`` bounded to
-    ``_LINE_READ_CHARS`` characters per call, so the whole file is never
-    loaded and no single call buffers more than the bound. Lines are
-    skipped to ``offset`` (a skipped line is consumed to its end in
-    bounded reads and kept out of memory), the window holds at most
-    ``limit`` lines of the file (a line that exists past the window sets
-    the pagination flag instead of being served), and, when ``rx`` is
-    given, only the window's lines it matches are served: a non-matching
-    window line sets the ``dropped`` flag and is left out of the output.
-    The returned text stops, with a truncation note, before it would
-    exceed ``TOOL_RESULT_CAP_BYTES`` measured in ENCODED bytes, so
-    non-ASCII text and invalid UTF-8 (a replaced byte is up to 3 encoded
-    bytes) cannot return more than the cap plus the notes. A line whose
-    head already outruns the cap in encoded bytes is served cut at its
-    head (within the room the window has left), with a note naming the
-    cut, instead of read whole. Time is proportional to the offset;
-    memory is bounded by the cap. Returns
-    ``(formatted_lines, cut, had_more, line_cut, dropped)``: ``cut``
-    says the window or a line was cut by the byte cap, ``had_more`` says
-    the file continues past the window, ``line_cut`` says the last line
-    shown was served cut at its head, and ``dropped`` says the pattern
-    left a window line out of the output.
+    With ``rx`` only matching lines are served (their numbers kept). Returns ``(lines, cut, had_more, line_cut,
+    dropped)``: ``cut`` by the byte cap, ``had_more`` past the window, ``line_cut`` last line cut at its head,
+    ``dropped`` by the pattern.
     """
     formatted_lines: list[str] = []
     size = 0
@@ -238,9 +188,7 @@ def _read_window(
                         if not nxt or nxt.endswith("\n"):
                             break
                 else:
-                    # A line in the window: accumulate until its newline
-                    # (or EOF), stopping as soon as its ENCODED head
-                    # outruns the cap -- no more of it could ever fit.
+                    # A window line: accumulate to its newline, stopping once its ENCODED head outruns the cap.
                     enc = len(piece.encode("utf-8"))
                     while enc <= TOOL_RESULT_CAP_BYTES and not piece.endswith("\n"):
                         nxt = fh.readline(_LINE_READ_CHARS)
@@ -258,9 +206,7 @@ def _read_window(
             window_lines += 1
             line = piece[:-1] if piece.endswith("\n") else piece
             if rx is not None:
-                # One line search under the call's budget: past its bound
-                # this raises UserRegexTimeout, which the caller answers
-                # as a bad request.
+                # Past the search budget this raises UserRegexTimeout, which the caller answers as a bad request.
                 if budget.search(rx, line) is None:
                     dropped = True
                     continue
@@ -273,11 +219,8 @@ def _read_window(
                 formatted_lines.append(numbered)
                 size += numbered_size
             else:
-                # The line would push the window past the cap: show the
-                # part of it that fits the REMAINING room (cut on a
-                # character boundary) and stop, named as cut. A line
-                # that is itself over the cap also gets the "last line
-                # cut" note, when any of its head is shown.
+                # The line would pass the cap: show what fits the remaining room (on a character boundary), named as
+                # cut, and stop.
                 part = _cut_encoded(numbered, room)
                 if part:
                     formatted_lines.append(part)
@@ -289,9 +232,7 @@ def _read_window(
 
 
 def _cut_encoded(s: str, budget: int) -> str:
-    """The longest character prefix of ``s`` whose UTF-8 encoding is at
-    most ``budget`` bytes ("" for a non-positive budget), so the cut
-    never splits a multi-byte character."""
+    """The longest character prefix of ``s`` of at most ``budget`` UTF-8 bytes (never splits a character)."""
     if budget <= 0:
         return ""
     if len(s.encode("utf-8")) <= budget:

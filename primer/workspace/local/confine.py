@@ -1,41 +1,11 @@
-"""A platform sandbox for a local workspace's commands.
+"""The sandbox of a local workspace's commands (:func:`confine`): ``sandbox-exec`` on macOS, ``bwrap`` on Linux.
 
-The exec tool, the template init commands and the terminal wrap their
-spawn in one builder (:func:`confine`): a macOS ``sandbox-exec`` seatbelt
-profile or a Linux ``bwrap`` command line, from a policy computed once at
-boot (:func:`build_policy`, installed by the API lifespan). A template
-marked ``privileged`` by an admin runs unwrapped exactly as today (the
-flag is read from the stored template at spawn time, spec 5.3), and a
-host that cannot sandbox refuses a non-privileged command with the named
-fix (spec 5.4).
-
-Spec: docs/superpowers/specs/2026-12-09-sandboxed-workspace-exec-design.md
-section 5.2. The macOS profile is ordered for seatbelt's last-match-wins
-semantics (probed on this platform 2026-12-09): ``(deny default)``, the
-system allows, the home deny, and only then the allows for the workspace
-root, its per-workspace home, the ``PATH`` toolchains and the temp dir.
-A workspace root under the denied home is unreadable if the allows come
-before the deny.
-
-The workspace folder and the state repo's ``.git`` stay the server's: it
-runs git there, so a confined command may not change that repo, nor rename or
-remove the folder or the state folder. A folder reached through a link, or
-one that holds a closed home, is not sandboxed at all.
-
-The sandbox program is named by its full path, and loader settings from the
-command's env reach the command only, never the sandbox program.
-
-A confined command reaches the Unix sockets in its own workspace and the
-system's name lookup, no others (spec
-docs/superpowers/specs/2026-12-23-local-sandbox-sockets-design.md). Its
-TMPDIR is its own folder.
-
-A machine that runs workspaces for others asks for more: folders that are
-neither read nor written, no shared temp folders, and, for the program that
-serves a workspace, one port and terminals of its own
-(:class:`ServiceAccess`). That program runs git on the state repo inside the
-sandbox, with no more rights than a command has, so there the repo is
-writable, as in a container.
+The policy is computed at boot (:func:`build_policy`). Admin-``privileged`` templates run unwrapped; a host that cannot
+sandbox refuses the rest. The server keeps the workspace folder and the state repo's ``.git`` (it runs git there): a
+command may not change or move them, and a folder behind a link, or holding a closed home, is not sandboxed. The sandbox
+program is named by full path, and the command env's loader settings reach the command only. A command reaches its own
+workspace's Unix sockets and name lookup, no others, and its TMPDIR is its own. A machine serving others closes more
+(:class:`ServiceAccess`), and its serving program runs git inside the sandbox.
 """
 
 from __future__ import annotations
@@ -65,10 +35,7 @@ if TYPE_CHECKING:
     from primer.api.config import AppConfig
     from primer.model.workspace import WorkspaceTemplate
 
-#: The default config file location, mirroring ``primer.cli._DEFAULT_HOME_YAML``:
-#: the CLI auto-loads ``~/.primer/config.yaml`` whatever ``home_dir`` is, so
-#: that is the file the server reads by default and the one to deny; a config
-#: under the home is denied by the home rule either way. A file named with
+#: The default config file: the CLI auto-loads it whatever ``home_dir`` is, so it is the one to deny. A file named with
 #: ``--config`` or ``PRIMER_CONFIG_PATH`` is recorded on the AppConfig.
 _DEFAULT_CONFIG_YAML = Path("~/.primer/config.yaml")
 
@@ -77,23 +44,20 @@ _DEFAULT_DB_FILE = "db/data.sqlite"
 #: What SQLite keeps beside the database: recent pages live there.
 _DB_JOURNALS = ("-wal", "-shm", "-journal")
 
-#: The folders programs run and load from. A home that is one of these, or holds one ("/" holds them all), cannot
-#: be closed without breaking every command, so it is left open: service accounts often have such a home.
+#: Folders programs run and load from. A home that is one of them, or holds one, is left open: closing it breaks every
+#: command.
 _SYSTEM_FOLDERS = ("/bin", "/sbin", "/lib", "/lib64", "/usr/bin", "/usr/sbin", "/usr/lib", "/usr/local",
                    "/opt/homebrew", "/etc", "/dev", "/proc", "/sys", "/var/empty", "/System", "/Library")
 
-#: A non-privileged command may not write /dev/null (a shell redirect
-#: like ``cmd > /dev/null`` otherwise dies with EPERM, probed
-#: 2026-12-09); reads are covered by the broad system read.
+#: /dev/null is opened for writing by name: without it a redirect dies with EPERM. Reads come from the broad system
+#: read.
 _DEV_NULL = "/dev/null"
 
 #: Env names the dynamic loader and the C library read as a program starts. The sandbox program
 #: starts without them; bwrap sets them for the command inside.
 _LOADER_PREFIXES = ("LD_", "DYLD_", "GCONV_PATH", "LOCPATH", "GLIBC_TUNABLES")
 
-#: The refusal message a host that cannot sandbox answers with (spec
-#: 5.4): it names both fixes, so the exec tool, the create path and the
-#: terminal all refuse in the same words.
+#: What a host that cannot sandbox answers: it names both fixes, and exec, create and the terminal use the same words.
 EXEC_UNAVAILABLE_FIX = (
     "this host cannot sandbox local workspace commands; install bubblewrap "
     "(with user namespaces enabled), or have an admin mark the workspace "
@@ -120,8 +84,8 @@ _RESOLV_CONF = "/etc/resolv.conf"
 #: ``_CS_DARWIN_USER_TEMP_DIR``: Python's ``confstr`` has no name for it.
 _DARWIN_USER_TEMP_DIR = 65537
 
-#: Terminals of its own for a service on macOS: ``extension`` limits them to those it opened, so another
-#: program's stays closed. The read is named on its own, or ``MACOS_OWN_TERMINAL_RULE`` would beat it.
+#: A service's terminals on macOS: the extension limits them to those it opened, so another program's stays closed. The
+#: read is named on its own, or ``MACOS_OWN_TERMINAL_RULE`` would beat it.
 _MACOS_TERMINAL_RULES = (
     "(allow pseudo-tty)",
     '(allow file-read* file-write* file-ioctl (literal "/dev/ptmx"))',
@@ -156,15 +120,9 @@ class ConfinePolicy:
     #: The server's PATH dirs, resolved at boot (toolchains under the
     #: home included; they are re-allowed over the home deny).
     toolchain_dirs: tuple[Path, ...]
-    #: Read-only roots under the home whose trees are resolved at RUNTIME,
-    #: past their executable's PATH dir: an interpreter's symlink target
-    #: and its sibling lib/ (libpython, the lib-dynload modules), a shim's
-    #: toolchain, a pipx venv. The home deny would otherwise kill the
-    #: toolchain after its executable (EPERM on exec, SIGABRT in the
-    #: loader); these roots are re-allowed read-only over the deny, never
-    #: writable (the writes stay in the workspace and its HOME). Known
-    #: roots only: ~/.cargo (which can carry credentials), ~/.ssh, the
-    #: primer home and the config are never roots.
+    #: Read-only roots under the home that a command reaches at run time past its PATH dir (an interpreter's libraries,
+    #: a shim's toolchain, a pipx venv); without them the home deny kills it. Never writable. Known roots only:
+    #: ``~/.cargo`` (credentials), ``~/.ssh``, the primer home and the config are never roots.
     toolchain_roots: tuple[Path, ...]
     level: ExecIsolation
     #: ``bwrap``'s full path, found along the server's own PATH at boot.
@@ -215,17 +173,10 @@ def current_policy() -> ConfinePolicy:
 
 
 def confinement_applies(template: "WorkspaceTemplate | None") -> bool:
-    """True when this template's commands must run in the sandbox.
+    """Whether this template's commands run in the sandbox: the stored template decides, and only an admin's
+    ``privileged`` mark unwraps them.
 
-    The stored template decides (spec 5.3): a template an admin marked
-    ``privileged`` runs unwrapped; every other one is confined. A
-    template with no local config to read (``None``, or a non-local
-    backend) reads as non-privileged -- a caller that cannot name a
-    stored template gets the sandbox, not an exception.
-
-    A process without an installed policy confines nothing: the policy
-    is boot wiring (the API lifespan installs it), and its absence keeps
-    the pre-sandbox behaviour instead of failing every command.
+    A missing or non-local template is confined. Without an installed policy (boot wiring) nothing is.
     """
     if _POLICY is None:
         return False
@@ -268,11 +219,7 @@ def _bwrap_canary(bwrap: str) -> bool:
 
 
 def _detect_level() -> ExecIsolation:
-    """Which sandbox this host can actually provide.
-
-    The ``runners.py:108-119`` pattern: a ``shutil.which`` plus a
-    capability probe, reporting what is achieved rather than assumed.
-    """
+    """The sandbox this host can provide, found with ``shutil.which`` and a capability probe rather than assumed."""
     if sys.platform == "darwin":
         if shutil.which("sandbox-exec"):
             return ExecIsolation.SANDBOX_EXEC
@@ -345,20 +292,12 @@ def _denied_files(policy: ConfinePolicy) -> list[Path]:
 
 
 def _local_bin_symlink_roots(user_home: Path, homes: list[Path]) -> list[Path]:
-    """What the ``~/.local/bin`` symlinks of ``user_home`` expose.
+    """What the ``~/.local/bin`` links of ``user_home`` expose (without this, a link into a closed home is "command not
+    found").
 
-    A PATH lookup resolves a symlink before the sandbox check, so a
-    ``~/.local/bin`` entry pointing into a closed home is invisible
-    (rc 127, "command not found") without this. pipx keeps every tool
-    under ``~/.local/pipx/venvs/<name>`` and uv tools under
-    ``~/.local/share/uv/tools/<name>`` (the ``~/.local/share/uv`` root
-    already covers the latter). Of anything else under a home only a program
-    (a file this user may execute) is exposed: with its folder where folders
-    hold programs, which may start the files beside them (a folder named
-    ``bin``, or a tool's own folder below ``~/.local``, such as
-    ``~/.local/share/<tool>``) and do not hold a home, and alone anywhere
-    else. Targets outside every home are already readable under the broad
-    allow.
+    Only a program (a file this user may execute) is exposed: with its folder where folders hold programs and no home (a
+    ``bin``, or a tool's own folder below ``~/.local``), alone anywhere else. Targets outside every home are already
+    readable.
     """
     local_bin = user_home / ".local" / "bin"
     try:
@@ -426,12 +365,9 @@ def build_policy(config: AppConfig) -> ConfinePolicy:
             continue
         if resolved.is_dir() and resolved not in toolchains:
             toolchains.append(resolved)
-    # The home-installed toolchains a command reaches at RUNTIME, past
-    # their executable's PATH dir: uv-managed pythons (every primer venv
-    # symlinks into one; its sibling lib/ carries libpython and the
-    # lib-dynload modules the interpreter loads at startup), pyenv
-    # builds, and rustup toolchains (the ~/.cargo/bin shims exec into
-    # them; ~/.cargo itself is never a root - it can carry credentials).
+    # Home-installed toolchains reached at run time: uv pythons (venvs link into one, its lib/ beside), pyenv builds and
+    # rustup toolchains (the ~/.cargo/bin shims exec into them; ~/.cargo itself is never a root, it can hold
+    # credentials).
     account = _account_home()
     others = tuple(path for path in (account, primer_home.resolve()) if path is not None)
     homes = _closable((user_home, *others))
@@ -455,10 +391,8 @@ def build_policy(config: AppConfig) -> ConfinePolicy:
         base_prefix.is_relative_to(seen) for seen in toolchain_roots
     ):
         toolchain_roots.append(base_prefix)
-    # The narrow pipx variant: a ~/.local/bin symlink into the home is
-    # invisible to a PATH lookup (the kernel resolves it into the denied
-    # home); the tool's own install directory is re-allowed read-only,
-    # never the tree around it.
+    # pipx: a ~/.local/bin link into a closed home re-allows the tool's own install directory read-only, never the tree
+    # around it.
     for owner in owners:
         for root in _local_bin_symlink_roots(owner, homes):
             if not any(root.is_relative_to(seen) for seen in toolchain_roots):
@@ -692,25 +626,12 @@ def _macos_closing_rules(root: Path, policy: ConfinePolicy, service: ServiceAcce
 def _macos_profile(
     root: Path, policy: ConfinePolicy, state_path: str, service: ServiceAccess | None = None
 ) -> str:
-    """A seatbelt profile for one workspace root.
+    """A seatbelt profile for one workspace root. Seatbelt takes the LAST match, so the order is load-bearing.
 
-    Ordered for seatbelt's last-match-wins: the home deny precedes the
-    workspace allows, or a root under the home is unreadable. Toolchains
-    are read only (execute rides on process-exec; writes land in the
-    per-workspace HOME, decision 5); the home-installed toolchain roots
-    (``toolchain_roots``) are re-allowed read-only over the deny too: a
-    toolchain resolved at runtime - an interpreter's symlink target and
-    its sibling lib/, a shim's toolchain, a pipx venv - would otherwise
-    die under the deny. The config and DB file denies ride last so
-    nothing re-allows them.
-
-    Unix sockets: outbound is refused except in the workspace and name lookup,
-    and binding is allowed in the workspace only. The server's temp folder
-    stays writable for files, but what other programs keep in it stays there:
-    no socket, folder or link in it is renamed, moved or removed (the link a
-    moved workspace is known by may be there). A command's own
-    temporary files go to its TMPDIR (``mktemp`` too: the system's temp folder
-    lookup is refused in here, so it falls back to TMPDIR).
+    The home deny comes before the workspace and toolchain allows (a root under the home would be unreadable), and the
+    config and DB denies last. Unix sockets: connect only inside the workspace and to name lookup, bind only inside the
+    workspace. Nothing that is a socket, folder or link in the server's temp folder is renamed, moved or removed. The
+    system temp lookup is refused, so ``mktemp`` falls back to TMPDIR.
     """
     root = root.resolve()
     workspace_home = root / ".tmp" / "home"
@@ -724,9 +645,7 @@ def _macos_profile(
         hardening.MACOS_OWN_SIGNALS_RULE,
         "(allow sysctl-read)",
         *hardening.MACOS_PROCESS_INFO_RULES,
-        # Broad read: without it the dynamic loader cannot read its own
-        # libraries and the command aborts at start (the python runner's
-        # profile carries the same rule).
+        # Broad read: without it the dynamic loader cannot read its own libraries and the command aborts at start.
         "(allow file-read*)",
         hardening.MACOS_OWN_TERMINAL_RULE,
         f'(allow file-write* (literal "{_DEV_NULL}"))',
@@ -751,12 +670,7 @@ def _macos_profile(
     for home in _outermost(_homes(policy)):
         rules.append(f"(deny file-read* (subpath {_quoted(home)}))")
         rules.append(f"(deny file-write* (subpath {_quoted(home)}))")
-    # -- the home-installed toolchains, read-only, over the deny --
-    # A toolchain resolves past its PATH dir at runtime (an interpreter's
-    # symlink target, its sibling lib/ with libpython and the lib-dynload
-    # modules, a shim's toolchain, a pipx venv); without these the command
-    # dies there (EPERM on exec, SIGABRT in the loader). Read-only: the
-    # writes stay in the workspace and its HOME.
+    # Home-installed toolchains (ConfinePolicy.toolchain_roots), read-only, over the home deny.
     for toolchain_root in policy.toolchain_roots:
         rules.append(f"(allow file-read* (subpath {_quoted(toolchain_root)}))")
         rules.append(f"(allow process-exec (subpath {_quoted(toolchain_root)}))")
@@ -815,21 +729,13 @@ def _bwrap_read_roots(root: Path, policy: ConfinePolicy, service: ServiceAccess)
 def _bwrap_argv(
     root: Path, policy: ConfinePolicy, state_path: str, service: ServiceAccess | None = None
 ) -> list[str]:
-    """A bwrap command line for one workspace root.
+    """A bwrap command line for one workspace root: what is not mounted is not there, and later mounts cover earlier
+    ones.
 
-    Allow-by-mount: the host root is read-only, ``/run`` and the user's home
-    are covered by a tmpfs, the workspace gets its own folder as ``/tmp``, and
-    only the toolchains and the home-installed toolchain roots (read-only) and
-    the workspace root (read-write) are bound back on top. Mounts layer in
-    listed order, so a tmpfs precedes the re-binds. A socket elsewhere on the
-    host can still be reached: bwrap hides folders, it cannot refuse a
-    connection. The network stays shared (decision
-    4): bwrap cannot filter by port. A config or database file outside the
-    closed homes gets /dev/null mounted over it. Only a file that is there
-    when the command starts can be covered: one made later is not.
-
-    A hidden folder is an empty tmpfs, made read-only once the workspace is
-    bound back into it.
+    The host root is read-only, ``/run`` and the home are under a tmpfs, ``/tmp`` is the workspace's own folder; then
+    the toolchains (read-only) and the root (read-write) are bound back, and a hidden folder is made read-only after
+    that. Config and DB files outside the closed homes are covered with ``/dev/null``. bwrap limits mounts only, as they
+    are at start: it filters no connections, and the network stays shared.
     """
     root = root.resolve()
     argv = [
@@ -865,9 +771,7 @@ def _bwrap_argv(
     for toolchain in policy.toolchain_dirs:
         toolchain = toolchain.resolve()
         argv += ["--ro-bind", str(toolchain), str(toolchain)]
-    # The home-installed toolchains, resolved at runtime past their PATH
-    # dirs: the same read-only binds over the home tmpfs (the same gap as
-    # macOS).
+    # Home-installed toolchains, read-only, over the home tmpfs.
     for toolchain_root in policy.toolchain_roots:
         toolchain_root = toolchain_root.resolve()
         argv += ["--ro-bind", str(toolchain_root), str(toolchain_root)]
@@ -907,17 +811,12 @@ def confine(
     env: Mapping[str, str] | None = None,
     service: ServiceAccess | None = None,
 ) -> list[str]:
-    """Wrap a workspace command in the platform sandbox (spec 5.2).
+    """Wrap a workspace command in the platform sandbox. ``shell`` must match ``command``: True for a shell string,
+    False for an argv.
 
-    ``shell`` must match the shape of ``command``: True for a shell
-    string (the exec tool and init commands), False for an argv (the
-    terminal). ``workspace_root`` is the workspace's real folder,
-    ``state_path`` its template's, and ``env`` the command's env before
-    :func:`confined_env`, whose loader settings bwrap sets inside the sandbox.
-    ``service`` is for the program that serves the workspace.
-    Raises :class:`ExecUnavailable` when the
-    host has no sandbox or the folder cannot be sandboxed safely; a
-    PRIVILEGED policy returns the command unwrapped.
+    ``workspace_root`` is the workspace's real folder, ``env`` the command's env before :func:`confined_env`,
+    ``service`` the serving program's. Raises :class:`ExecUnavailable` when there is no sandbox or the folder cannot be
+    sandboxed safely; a privileged policy returns it unwrapped.
     """
     if isinstance(command, str) != shell:
         shape = "a shell string" if isinstance(command, str) else "an argv"
@@ -943,21 +842,11 @@ def confine(
 def confined_env(
     env: dict[str, str], *, workspace_root: Path, policy: ConfinePolicy,
 ) -> dict[str, str]:
-    """The command env with HOME and TMPDIR pointed at the workspace's own.
+    """The command env with HOME and TMPDIR (and ``TMP``, ``TEMP`` if set) set to the workspace's own.
 
-    Applied after the template env merges (all three spawn points merge
-    it last today), so a template env cannot bring the real HOME back
-    (spec 5.2). ``TMP`` and ``TEMP`` follow TMPDIR where they are set. The
-    rest of the env is unchanged.
-
-    A shim resolves its toolchain under its own root variable, defaulting
-    to HOME - which is now the per-workspace home, holding neither tree:
-    rustup under RUSTUP_HOME ($HOME/.rustup) and pyenv under PYENV_ROOT
-    ($HOME/.pyenv). When the boot policy makes the real tree a toolchain
-    root, the variable points at it (the policy's own record, so no
-    filesystem check here): the shim then finds its toolchains read-only,
-    which is all running needs. CARGO_HOME is never set: it names
-    ~/.cargo, which stays denied for its credentials.
+    Applied after the template env merge, so a template cannot bring the real HOME back. ``RUSTUP_HOME`` and
+    ``PYENV_ROOT`` point at the real trees when those are toolchain roots (read-only is enough to run); ``CARGO_HOME``
+    is never set, because ``~/.cargo`` stays denied.
     """
     # The env the sandbox program itself starts with, so without the loader settings.
     out = {name: value for name, value in env.items() if not name.startswith(_LOADER_PREFIXES)}

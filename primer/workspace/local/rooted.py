@@ -1,12 +1,8 @@
-"""The server's file operations below a local workspace root. None of them follows a link.
+"""The server's file operations below a local workspace root; none of them follows a link.
 
-A workspace's own commands write below its root and the server is not confined, so the server follows nothing they
-leave there. Each operation opens the root once, walks the path part by part (``openat`` with ``O_NOFOLLOW``) and acts
-relative to the parent's descriptor: nothing is checked first and used later. The root itself is the operator's and may
-be a link.
-
-A path is given below the root, absolute or relative, without ``..``. In the part of a workspace that belongs to the
-user, where links that stay inside are legitimate, resolve and contain first (:func:`contained`) and pass the result.
+A workspace's commands write below the root and the server is not confined, so each path is walked part by part
+(``openat`` with ``O_NOFOLLOW``) from the root and used relative to the parent descriptor, never checked then used.
+Paths have no ``..``. Where links that stay inside are legitimate, resolve and contain first (:func:`contained`).
 """
 
 from __future__ import annotations
@@ -29,10 +25,9 @@ _NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _DIRECTORY = getattr(os, "O_DIRECTORY", 0)
 _NONBLOCK = getattr(os, "O_NONBLOCK", 0)
 _BINARY = getattr(os, "O_BINARY", 0)
-# A folder on the way is only passed through, so it is opened to be searched, not read. O_DIRECTORY must stay with it:
-# O_PATH and O_NOFOLLOW alone open a link itself instead of failing.
-# macOS's O_SEARCH (sys/fcntl.h) is O_EXEC | O_DIRECTORY. Python names it only when it was built with a new enough SDK,
-# which python.org's was not. A kernel before macOS 13 ignores the O_EXEC bit and opens the folder to read it.
+# A folder on the way is opened to be searched, not read; O_DIRECTORY must stay (O_PATH and O_NOFOLLOW alone open a
+# link). macOS's O_SEARCH is O_EXEC|O_DIRECTORY; Python names it only when built with a new SDK (python.org's was not),
+# and a kernel before macOS 13 ignores O_EXEC.
 _WITHOUT_O_SEARCH = 0x40000000 | _DIRECTORY if sys.platform == "darwin" else os.O_RDONLY
 _SEARCH = getattr(os, "O_PATH", getattr(os, "O_SEARCH", _WITHOUT_O_SEARCH))
 # shortcut: a platform without dir_fd (Windows, which has no command sandbox either) uses the joined path as it is.
@@ -50,8 +45,9 @@ def _refuse(what: str, rel: str) -> Refused:
 
 
 def _below(path: Path, base: Path) -> list[str] | None:
-    """The names of ``path`` below ``base``, or ``None``. Not ``Path.relative_to``: on Python 3.12 that builds every parent
-    of the path, and this runs more than once for each file of a listing or an archive."""
+    """The names of ``path`` below ``base``, or ``None``; not ``relative_to``, which builds every parent (hot in
+    listings).
+    """
     depth = len(base.parts)
     if list(map(os.path.normcase, path.parts[:depth])) != list(map(os.path.normcase, base.parts)):
         return None
@@ -198,9 +194,9 @@ def _open_regular(name: str, dir_fd: int | None, rel: str, flags: int) -> int:
 
 
 class LastFolder:
-    """``lstat`` and ``open_read`` for many files taken folder by folder, inside one call and one thread. The folder of the
-    last file stays open, so it is walked to once and not for every file in it. It was reached without following a link,
-    and a link put in its place afterwards is not what the open descriptor refers to."""
+    """``lstat`` and ``open_read`` for many files folder by folder, keeping the last folder open (walked without
+    links).
+    """
 
     def __init__(self, root: Path) -> None:
         self._root = Path(root)
@@ -263,8 +259,10 @@ def append(root: Path, path: str | os.PathLike[str], data: bytes, *, end_previou
 
 
 def write(root: Path, path: str | os.PathLike[str], data: bytes, *, mode: int | None = None, fsync: bool = False) -> None:
-    """Replace a file in one step (a temp file beside it, renamed over it), so a reader never sees it half written and a
-    link in its place is replaced, not followed. An existing file keeps its mode unless ``mode`` says otherwise."""
+    """Replace a file in one step (temp file renamed over it): never seen half written, a link replaced, not followed.
+
+    An existing file keeps its mode unless ``mode`` says otherwise.
+    """
     with _entry(root, path, create=True) as (name, fd, _):
         if mode is None:
             with contextlib.suppress(OSError):

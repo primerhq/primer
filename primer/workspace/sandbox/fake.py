@@ -1,12 +1,7 @@
-"""FakeSandbox -- in-process :class:`Sandbox` implementation for tests + dev.
+"""An in-process :class:`Sandbox` for tests and single-process dev, backed by a host folder (``/workspace/...`` maps
+into it).
 
-Backs ops with a host ``tempfile.TemporaryDirectory`` (caller-supplied).
-Maps every ``/workspace/...`` path to ``<root>/...``. ``exec`` runs via
-``asyncio.create_subprocess_shell`` with ``cwd=<root>/<workdir-stripped>``.
-
-This file is production code (importable from non-test code) but is
-intended only for tests and single-process dev. It is excluded from the
-coverage gate the same way ``InMemoryScheduler`` is.
+Not coverage-gated, like ``InMemoryScheduler``.
 """
 
 from __future__ import annotations
@@ -40,15 +35,11 @@ _TAR_CHUNK_BYTES = 64 * 1024
 # and its default output cap (the grep tool sends both explicitly).
 _SEARCH_LINE_TIMEOUT_S = 2.0
 _SEARCH_MAX_OUTPUT_BYTES_DEFAULT = 4 << 20
-#: Binary sniff, the same one the runtime's _read_capped (primer_runtime.ops) and the
-#: local/sandbox read+grep tools apply: a NUL in the first 1024 bytes is a binary file,
-#: which a search skips rather than matching.
+#: A NUL in the first 1024 bytes marks a binary file, which a search skips (the runtime and both read and grep tools
+#: agree).
 _BINARY_SNIFF_BYTES = 1024
-#: Per-file read codes that mean "this entry is unreadable" rather than "the runtime
-#: failed" (a file that vanished, a permission, a symlinked directory listed as a
-#: file): the runtime's search op skips such a file - its per-file read failed the same
-#: way its os.open does - and only an op-level failure propagates. The legacy grep
-#: walk's read classification is the same set (sandbox/tools/grep.py _UNREADABLE).
+#: Per-file errors that mean "unreadable entry", not "the runtime failed": the runtime's search skips the file and only
+#: an op-level failure propagates (the grep tool's _UNREADABLE is the same set).
 _UNREADABLE = frozenset({ErrorCode.ENOENT, ErrorCode.EACCES, ErrorCode.EISDIR, ErrorCode.ENOTDIR})
 
 
@@ -58,14 +49,7 @@ def _strip_leading_slash(path: str) -> str:
 
 
 def _find_posix_shell() -> str | None:
-    """Find a POSIX-style shell for running shell-string commands.
-
-    Production sandboxes run Linux shells inside containers. FakeSandbox
-    is a test seam; on Windows we look for git-for-windows' bash so
-    POSIX shell scripts in tests behave the same as in real sandboxes.
-    Returns the shell path or ``None`` if no POSIX shell is found
-    (caller falls back to the OS default).
-    """
+    """A POSIX shell for shell-string commands (git-bash on Windows), or ``None`` for the OS default."""
     if os.name != "nt":
         # POSIX systems: just use ``sh`` via shell=True semantics.
         return None
@@ -85,13 +69,7 @@ _POSIX_SHELL = _find_posix_shell()
 
 
 def _parse_trailers(message: str) -> dict[str, str]:
-    """Extract ``Key: Value`` trailer lines from a git commit message.
-
-    Used by :meth:`FakeSandbox.state_history` to surface the
-    ``X-Primer-*`` trailers (workspace / session / agent / op) the state
-    repo embeds in every commit, matching the flat shape the real runtime
-    returns. Only lines of the form ``Key: Value`` are recognised.
-    """
+    """``Key: Value`` trailer lines of a commit message, in the runtime's flat shape."""
     trailers: dict[str, str] = {}
     for line in message.splitlines():
         if ":" not in line:
@@ -105,22 +83,12 @@ def _parse_trailers(message: str) -> dict[str, str]:
 
 
 class FakeSandbox(Sandbox):
-    """In-process Sandbox impl backed by a host tempdir.
+    """An in-process Sandbox for tests of the sandbox tools, state and cache; production code must not depend on it.
 
-    Used by every test that wants to exercise sandbox-tool / state /
-    cache code without standing up a real container. Production code
-    should not depend on this; it's exposed only because tests dispatch
-    real workspace tools through it.
-
-    Satisfies the :class:`~primer.workspace.sandbox.state._StateCapableSandbox`
-    structural protocol so that :meth:`SandboxStateRepo.initialize` skips
-    the exec-based git init (which would fail on host paths). The state ops
-    are in-memory stubs that return plausible no-op results.
+    It is state-capable (stub state ops), so :meth:`SandboxStateRepo.initialize` runs no git on host paths.
     """
 
-    #: Protocol version advertised to SandboxStateRepo.  Set >= "1.1" so
-    #: _require_state_ops() accepts this sandbox in tests that exercise the
-    #: full state-op surface.
+    #: At least "1.1", so _require_state_ops() accepts this sandbox.
     protocol_version: str = "1.1"
 
     def __init__(self, root: Path, *, sandbox_id: str = "fake") -> None:
@@ -260,14 +228,7 @@ class FakeSandbox(Sandbox):
         return await asyncio.to_thread(target.read_bytes)
 
     async def read_file_range(self, path: str, offset: int, limit: int) -> bytes:
-        """The ``[offset, offset + limit)`` byte window of *path* (host FS).
-
-        The sandbox ``read`` tool's bounded window read (review 2026-11-23,
-        5.12) runs through this in tests, as it runs through the runtime's
-        ``read_file(limit)`` in production. A missing file raises
-        ``FileNotFoundError`` (the ENOENT of the host filesystem), like
-        :meth:`read_file`.
-        """
+        """The ``[offset, offset + limit)`` bytes of *path*; ``FileNotFoundError`` when it is missing."""
         target = self._host_path(path)
 
         def _read() -> bytes:
@@ -285,17 +246,11 @@ class FakeSandbox(Sandbox):
         max_entries: int = 25000,
         timeout_s: float = 30.0,
     ) -> tuple[list[dict], bool]:
-        """One recursive, capped walk of *path* (host FS).
+        """One recursive walk of *path*, shaped as the runtime's ``walk`` (protocol 1.8).
 
-        Same shape as the runtime's ``walk`` op (protocol 1.8): entries with
-        their path RELATIVE to *path*, ``is_dir``, ``size`` (0 for
-        directories) and ``mtime``; directories and files both count against
-        *max_entries*. Symlinks are reported (a symlinked directory is a
-        non-directory entry) but never followed. A directory that vanishes
-        mid-walk is skipped, and a ``timeout_s`` deadline stops the whole
-        walk (``truncated``), as in the runtime. The all-entries walk has no
-        ``glob`` filter (the glob-aware files-only walk is the :meth:`search`
-        op's), so nothing here mirrors the runtime's glob-before-count order.
+        Paths relative to *path*; files and folders both count against *max_entries*; links are reported, never
+        followed; a folder that vanishes is skipped; *timeout_s* stops the walk (``truncated``). No ``glob`` filter
+        (:meth:`search` has it).
         """
         root = self._host_path(path)
         if not await asyncio.to_thread(root.is_dir):
@@ -362,23 +317,11 @@ class FakeSandbox(Sandbox):
         max_output_bytes: int | None = None,
         timeout_s: float = 30.0,
     ) -> dict:
-        """One recursive regex search of *path* (host FS).
+        """The runtime's ``search`` op (protocol 1.8) on the host: same walk, caps, stop reasons, line shapes and
+        answer.
 
-        The FakeSandbox twin of the runtime's ``search`` op (protocol 1.8):
-        the same breadth-first, name-sorted, files-only walk with the
-        ``glob`` filter applied BEFORE the file cap counts, the same caps
-        and stop reasons (``size_cap``, ``file_cap`` - flagged only when a
-        file was actually dropped -, ``match_cap``, ``time_cap``,
-        ``regex_timeout``, ``output_cap``; ``head_limit`` cuts the lines
-        only), the same line shapes (``files_with_matches`` is one path per
-        file, ``count`` is ``path:hits``, ``content`` is ``path:lineno:line``
-        with ``context`` merged, multiline ``content`` is ``path::snippet``
-        with newlines escaped) and the same
-        ``{lines, match_count, file_count, truncated, stop_reason,
-        stop_reasons, skipped_large}`` answer, with paths RELATIVE TO THE
-        WORKSPACE ROOT. The pattern is matched with the ``regex`` library
-        under a per-line timeout with the GIL released, exactly like the
-        runtime, so the 1.8 grep tool path is tested end to end.
+        Files only, breadth-first and name-sorted, ``glob`` applied BEFORE the file cap counts; paths relative to the
+        WORKSPACE root. The pattern runs with ``regex`` under a per-line timeout with the GIL released.
         """
         import regex
 
@@ -402,9 +345,7 @@ class FakeSandbox(Sandbox):
         if max_output_bytes is None:
             max_output_bytes = _SEARCH_MAX_OUTPUT_BYTES_DEFAULT
 
-        # The workspace-relative path of the search root, as the runtime
-        # computes it: output paths and the reserved-tree skip are both
-        # relative to the WORKSPACE, not to *path*.
+        # Output paths and the reserved-tree skip are relative to the WORKSPACE, not to *path*.
         try:
             base_rel = root.relative_to(self._root).as_posix()
         except ValueError:
@@ -422,10 +363,8 @@ class FakeSandbox(Sandbox):
         def _do_walk() -> list[str]:
             candidates: list[str]
             if root.is_dir():
-                # Breadth-first files-only walk, name-sorted children, the
-                # reserved trees skipped, the glob filter BEFORE the file
-                # cap counts: the runtime's _walk_tree(files_only=True,
-                # file_filter=...) order, host-side.
+                # The runtime's order: files only, breadth-first, name-sorted, reserved trees skipped, glob before the
+                # cap.
                 candidates = []
                 cap_pending = False
                 queue: deque[tuple[Path, str]] = deque([(root, "")])
@@ -467,9 +406,7 @@ class FakeSandbox(Sandbox):
                     # A tree of exactly max_files is not cut, so no flag.
                     note("file_cap")
             else:
-                # A file target searches the file itself (the platform sends
-                # directories, but a direct file stays a one-file search),
-                # as the runtime does.
+                # A file target is a one-file search, as in the runtime.
                 if glob is not None and not glob_matches(root.name, glob):
                     candidates = []
                 else:
@@ -479,10 +416,8 @@ class FakeSandbox(Sandbox):
         candidates = await asyncio.to_thread(_do_walk)
 
         async def _do_match() -> dict:
-            # The file reads run on the loop, one await per file through the
-            # sandbox read hook - the seam where a subclass simulates the
-            # runtime's per-file read failures (it can make a listed entry
-            # unreadable); the only host-FS sweep is the walk, off the loop.
+            # File reads go through the sandbox read hook (a subclass can simulate a per-file failure); only the walk is
+            # off the loop.
             out_lines: list[str] = []
             out_bytes = 0
             lines_cut = False
@@ -537,12 +472,8 @@ class FakeSandbox(Sandbox):
                         continue  # skip this file, keep searching the rest
                 finally:
                     os.close(fd)
-                # The body comes through the sandbox read hook, not a raw host read:
-                # it is the seam where a subclass simulates the runtime's per-file
-                # read failures (a symlinked directory listed as a file, a file that
-                # vanished), which the runtime's search op skips the same way its
-                # os.open does - and a runtime failure (any other code) raises, as
-                # the real runtime's op-level error response would.
+                # Read through the hook, not the host: the runtime skips an unreadable entry and raises for any other
+                # failure.
                 sandbox_path = path if rel == "" else f"{path}/{rel}"
                 try:
                     body = await self.read_file(sandbox_path)
@@ -643,13 +574,10 @@ class FakeSandbox(Sandbox):
         *,
         mode: int | None = None,
     ) -> bool:
-        """Compare-and-swap write (host FS), the FakeSandbox twin of the
-        runtime's ``write_file_cas`` op (protocol 1.8).
+        """Compare-and-swap write, as the runtime's ``write_file_cas``: written only when the current bytes equal
+        *expected*.
 
-        Under the same per-path write lock as :meth:`write_file`, the
-        current bytes are read and *content* written only if they equal
-        *expected*; a mismatch is ``False`` (the file is left untouched), a
-        missing file raises ``FileNotFoundError``.
+        Under the path's write lock; a mismatch returns False, a missing file raises ``FileNotFoundError``.
         """
         target = self._host_path(path)
 
@@ -780,9 +708,6 @@ class FakeSandbox(Sandbox):
         self._stopped = True
         await asyncio.to_thread(shutil.rmtree, self._root, ignore_errors=True)
 
-    # ------------------------------------------------------------------
-    # _StateCapableSandbox stub ops
-    # ------------------------------------------------------------------
 
     async def state_commit(
         self,
@@ -792,12 +717,7 @@ class FakeSandbox(Sandbox):
         message: str,
         allow_empty: bool = False,
     ) -> str:
-        """In-memory state commit stub.
-
-        Stores files in ``_state_files``, removes deleted paths, and
-        records a commit entry.  Returns a deterministic fake SHA derived
-        from the current commit count.
-        """
+        """Stub commit: files held in memory; returns a deterministic fake SHA."""
         for path, content in files.items():
             self._state_files[path] = content
         for path in deletes:
@@ -819,17 +739,7 @@ class FakeSandbox(Sandbox):
         agent_id: str | None = None,
         limit: int = 50,
     ) -> list[dict]:
-        """Return in-memory commit history (newest first, up to *limit*).
-
-        Mirrors the real runtime's *flat* commit shape: the
-        ``X-Primer-Session`` / ``X-Primer-Agent`` / ``X-Primer-Op`` trailers
-        embedded in the commit message are parsed out into top-level
-        ``session_id`` / ``agent_id`` / ``op`` fields, and the optional
-        ``session_id`` / ``agent_id`` filters are honoured. This keeps the
-        stub faithful enough for session-rehydration tests that drive
-        ``create_session`` and then expect ``list_session_ids`` to recover
-        the persisted ids.
-        """
+        """In-memory history, newest first, shaped as the runtime's flat commits, with the session and agent filters."""
         out: list[dict] = []
         for commit in reversed(self._state_commits):
             trailers = _parse_trailers(commit.get("message", ""))

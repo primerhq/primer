@@ -1,8 +1,5 @@
-"""SandboxWorkspace -- concrete :class:`Workspace` impl shared by
-Container and K8s backends.
-
-All file/exec operations delegate to a :class:`Sandbox`. Session
-lifecycle mirrors :class:`LocalWorkspace`.
+"""The :class:`Workspace` of the container and Kubernetes backends: file and exec operations go to a
+:class:`Sandbox`.
 """
 
 from __future__ import annotations
@@ -100,8 +97,8 @@ class SandboxWorkspace(Workspace):
         self._workspace_root = workspace_root.rstrip("/")
         self._sessions: dict[str, AgentSession] = {}
         self._lock = asyncio.Lock()
-        # Listing sessions costs a commit-history read and two RPCs per id; a repeated listing (the console pages) reuses the last id list for a
-        # few seconds, and an id with no slot (a deleted session) is not asked about again for a while (W42).
+        # A session listing costs a history read and two RPCs per id, so the id list is reused for a few seconds and a
+        # slotless (deleted) id is not asked about again for a while.
         self._ids_cache: tuple[float, list[str]] | None = None
         self._slotless_until: dict[str, float] = {}
 
@@ -167,32 +164,19 @@ class SandboxWorkspace(Workspace):
 
     @property
     def gone(self) -> bool:
-        """Delegate to the underlying sandbox's ``gone`` flag.
-
-        :class:`WSSandbox` exposes ``gone`` (true once its
-        :class:`RuntimeClient` self-evicts on a 404 handshake); sandbox
-        impls without a runtime client (e.g. the test ``FakeSandbox``)
-        don't expose it, so we default to ``False``. The backend cache
-        evicts a workspace whose ``gone`` is ``True``.
+        """The sandbox's ``gone`` flag (True once its runtime client dropped on a 404 handshake); the cache evicts such
+        a workspace.
         """
         return bool(getattr(self._sandbox, "gone", False))
 
     @property
     def sandbox(self) -> Sandbox:
-        """The underlying :class:`Sandbox` handle.
-
-        Exposed so backends performing teardown (``destroy``) can stop +
-        remove the sandbox without reaching into private attributes."""
+        """The underlying :class:`Sandbox`, for backend teardown."""
         return self._sandbox
 
     @property
     def state_repo(self) -> SandboxStateRepo:
-        """The workspace's git-backed state repository.
-
-        Exposes the :class:`SandboxStateRepo` so the graph executor and
-        other consumers that access ``workspace.state_repo`` obtain the
-        sandbox-backed implementation rather than the ABC default (None).
-        """
+        """The sandbox-backed state repo (the ABC default is ``None``)."""
         return self._state_repo
 
     def get_tools(self) -> list[WorkspaceTool]:
@@ -233,15 +217,7 @@ class SandboxWorkspace(Workspace):
         agent_id: str | None = None,
         status: SessionStatus | None = None,
     ) -> list[SessionInfo]:
-        # Rehydrate every persisted session into the in-memory registry so
-        # sessions created in another process (the API/worker split) or
-        # before a platform restart are visible. The container/k8s
-        # ``.state`` tree is a runtime-managed git repo, so we enumerate
-        # ids via ``state_history`` (see SandboxStateRepo.list_session_ids)
-        # and rebuild any handle we don't already hold. This brings the
-        # sandbox backends to parity with the local backend's cross-process
-        # session survival -- a session is no longer dropped just because a
-        # different process owns the in-memory slot.
+        # Sessions made by another process or before a restart are rebuilt from the state repo's commit history first.
         await self._rehydrate_all_sessions()
         out: list[SessionInfo] = []
         for session in self._sessions.values():
@@ -258,14 +234,8 @@ class SandboxWorkspace(Workspace):
         cached = self._sessions.get(session_id)
         if cached is not None:
             return cached
-        # Cross-process rehydration -- mirrors LocalWorkspace.get_session.
-        # The session may have been created on a different process (e.g. the
-        # API process allocated the slot via start_session; a worker process
-        # now needs to build its executor and run the turn) or before a
-        # platform restart. The slot is persisted inside the sandbox under
-        # ``<state_path>/sessions/<sid>/`` (session.json + agent.json) in the
-        # runtime-managed git repo, so rebuild the in-memory handle from it.
-        # Returns None when no slot exists.
+        # Another process, or an earlier run, may have created the session: rebuild it from its slot (None when there is
+        # none).
         async with self._lock:
             # Re-check under the lock in case a concurrent caller rehydrated.
             cached = self._sessions.get(session_id)
@@ -274,23 +244,15 @@ class SandboxWorkspace(Workspace):
             return await self._rehydrate_locked(session_id)
 
     async def remove_session(self, session_id: str) -> bool:
-        """Drop the in-memory handle for ``session_id`` and reap its slot.
+        """Drop the cached handle and remove the slot from the pod's state repo, so a rehydrating read cannot bring it
+        back.
 
-        Pops the cached handle, then best-effort removes the persisted slot
-        (``sessions/<sid>/session.json`` + ``agent.json``) from the pod's
-        runtime state repo so a rehydrating :meth:`list_sessions` /
-        :meth:`get_session` no longer surfaces the deleted session. The
-        sandbox backend keeps its slot inside the pod's ``.state`` git repo
-        (via ``_state_repo``), which the API handler's local-only host
-        rmtree never reached -- so the reap has to happen here. Returns
-        ``True`` when a cached entry was removed.
+        True when a cached entry was removed.
         """
         async with self._lock:
             removed = self._sessions.pop(session_id, None) is not None
         self._ids_cache = None
-        # Reap outside the lock: it's a runtime RPC round-trip that must
-        # never wedge the in-memory registry, and it's best-effort -- an
-        # unreachable workspace must not fail the delete.
+        # Outside the lock and best-effort: a runtime round-trip must not wedge the registry or fail the delete.
         try:
             await self._state_repo.delete_session(session_id)
         except Exception:  # noqa: BLE001
@@ -324,11 +286,9 @@ class SandboxWorkspace(Workspace):
         return session
 
     async def _rehydrate_all_sessions(self) -> None:
-        """Rebuild handles for every persisted session not already cached.
-
-        Best-effort: a slot whose ``session.json``/``agent.json`` can't be
-        read (mid-write race, partial create) is skipped rather than
-        failing the whole listing."""
+        """Rebuild a handle for every persisted session not cached; a slot that cannot be read (mid-write) is
+        skipped.
+        """
         now = time.monotonic()
         if self._ids_cache is not None and self._ids_cache[0] > now:
             session_ids = self._ids_cache[1]
@@ -388,11 +348,9 @@ class SandboxWorkspace(Workspace):
         return f"{self._workspace_root}/{'/'.join(parts)}" if parts else self._workspace_root
 
     def reserved_tree_of(self, path: str) -> str | None:
-        """The reserved tree (``state_path`` / ``tmp_path``) ``path`` lands in
-        when :meth:`_resolve_path` resolves it (``\\`` as a separator, ``.``,
-        ``..`` and a leading ``/`` anchored at the workspace root), else
-        ``None``. Raises ``BadRequestError`` on an escape, like the readers.
-        Used by the raw file routes and tools (A-22) and by the write guard."""
+        """The reserved tree ``path`` lands in as :meth:`_resolve_path` resolves it, else ``None``; ``BadRequestError``
+        on an escape.
+        """
         resolved = self._resolve_path(path)
         prefix = self._workspace_root.rstrip("/") + "/"
         rel = resolved[len(prefix):] if resolved.startswith(prefix) else ""
@@ -409,12 +367,10 @@ class SandboxWorkspace(Workspace):
         return None
 
     async def reserved_tree_of_resolved(self, path: str) -> str | None:
-        """The reserved tree ``path`` reaches once the RUNTIME resolves it (symlinks followed), else ``None``.
+        """The reserved tree ``path`` reaches once the RUNTIME resolves it (links followed), else ``None``.
 
-        :meth:`reserved_tree_of` reads the string; the runtime follows links, so after ``ln -s .state x`` the string ``x/...`` is the state tree.
-        The runtime's ``stat`` answers the resolved path; for a path that does not exist yet (a write creating a file) the nearest existing
-        ancestor is resolved and the rest appended (review of workspaces, W55d). A path that resolves outside the workspace is not a reserved tree
-        (the runtime refuses it itself).
+        The string check alone misses a link into the state tree. A path that does not exist yet resolves from its
+        nearest ancestor; one outside the workspace is refused by the runtime itself.
         """
         probe = self._resolve_path(path)
         rest: list[str] = []
@@ -447,9 +403,7 @@ class SandboxWorkspace(Workspace):
             raise BadRequestError(f"refusing to mutate path inside reserved tree {r!r}: {path!r}")
 
     def _refuse_reserved(self, path: str) -> None:
-        # Classify the RESOLVED path: comparing the raw string let
-        # './.state/x', 'a/../.state/x' and '.state\\x' through, and the
-        # resolver then wrote into the state tree.
+        # Classify the RESOLVED path, never the raw string.
         r = self.reserved_tree_of(path)
         if r is not None:
             raise BadRequestError(
@@ -497,11 +451,8 @@ class SandboxWorkspace(Workspace):
             out.sort(key=lambda fe: fe.path)
             return out
         for fs in await self._sandbox.list_dir(target):
-            # The runtime's list_dir returns each entry's ABSOLUTE path
-            # (/workspace/foo); FakeSandbox returns a basename. Take the
-            # basename either way so we don't double-anchor the workspace
-            # root (which yielded an absolute FileEntry.path that the read
-            # endpoint then re-anchored a second time -> ENOENT).
+            # The real runtime returns absolute entry paths and FakeSandbox basenames: take the basename, or the root is
+            # anchored twice.
             name = fs.path.rsplit("/", 1)[-1]
             child = f"{target}/{name}"
             out.append(self._file_entry_from_stat(fs, child))
@@ -510,11 +461,7 @@ class SandboxWorkspace(Workspace):
     async def _walk(
         self, dir_abs: str, out: list[FileEntry], *, max_entries: int | None = None, skip: frozenset[str] = frozenset(),
     ) -> None:
-        # Naive unbounded recursion otherwise -- max_entries stops both
-        # appending AND descending into further subdirectories the
-        # moment the cap is hit, same "bound the walk's own cost, not
-        # just a post-hoc slice" intent as the local backend's
-        # itertools.islice-over-rglob equivalent.
+        # max_entries stops the descent as well as the appending, so the walk itself costs no more than asked.
         for fs in await self._sandbox.list_dir(dir_abs):
             if max_entries is not None and len(out) >= max_entries:
                 return
@@ -533,9 +480,8 @@ class SandboxWorkspace(Workspace):
             raise NotFoundError(f"{path!r} not found")
         if info.kind != "file":
             raise BadRequestError(f"{path!r} is not a file")
-        # Only a regular file is read: a FIFO would block the runtime's read, and a socket or a device is no file content (the review of
-        # #869, F5: a socket or a device used to reach the runtime, whose refusal came back as a raw runtime error, a 500). The runtime
-        # checks again on the descriptor it opened, for a file swapped in between.
+        # Only a regular file is read: a FIFO would block the runtime, and a socket or device is no content. The runtime
+        # checks the opened descriptor again, for a file swapped in between.
         if not stat.S_ISREG(info.mode):
             kind = "a FIFO" if stat.S_ISFIFO(info.mode) else "not a regular file (a socket or a device)"
             raise BadRequestError(f"{path!r} is {kind} and cannot be read")
@@ -597,22 +543,13 @@ class SandboxWorkspace(Workspace):
                     f"directory {path!r} is not empty; pass recursive=true "
                     f"to delete it and its contents"
                 )
-            # The runtime ``delete`` op removes a single file or an EMPTY
-            # directory only -- it is NOT recursive, so a non-empty dir 500s.
-            # Empty the tree child-first so every delete lands on a leaf file
-            # or an already-emptied directory.
+            # The runtime's delete removes a file or an EMPTY directory only, so empty the tree child-first.
             await self._delete_tree(target)
         else:
             await self._sandbox.delete(target)
 
     async def _delete_tree(self, target: str) -> None:
-        """Depth-first delete of everything under ``target`` then ``target``.
-
-        Compensates for the non-recursive runtime ``delete`` op. ``target`` is
-        an absolute sandbox path; children are re-anchored from each entry's
-        basename (``list_dir`` returns absolute paths on the real runtime and
-        basenames on the fake -- taking the leaf handles both).
-        """
+        """Delete ``target`` and everything under it, depth first (the runtime's delete is not recursive)."""
         for fs in await self._sandbox.list_dir(target):
             name = fs.path.rsplit("/", 1)[-1]
             child = f"{target}/{name}"
@@ -651,14 +588,7 @@ class SandboxWorkspace(Workspace):
         )
 
     async def ping(self) -> bool:
-        """Delegate the liveness probe to the underlying sandbox.
-
-        Sandbox impls that speak the WS runtime protocol (i.e.
-        :class:`WSSandbox`) wrap a ``health`` request; impls without a
-        cheap probe should override :meth:`Sandbox.ping` directly.
-        Returns False on any error rather than propagating — the
-        Phase-7 probe task interprets False as "transport unhealthy".
-        """
+        """A ``health`` probe through the sandbox; False on any error (read as "transport unhealthy")."""
         ping = getattr(self._sandbox, "ping", None)
         if ping is None:
             return False
@@ -673,20 +603,10 @@ class SandboxWorkspace(Workspace):
         *,
         timeout_seconds: float = 5.0,
     ) -> WorkspaceDiagnosticResult:
-        """Delegate to the underlying :meth:`Sandbox.exec` with an argv LIST.
+        """Run a plain program through :meth:`Sandbox.exec` as an argv LIST; a timeout returns ``exit_code=-1``.
 
-        The Sandbox ABC already exposes a generic ``exec`` primitive
-        with ``timeout_seconds``; we re-wrap the
-        :class:`primer.int.sandbox.ExecResult` into a
-        :class:`WorkspaceDiagnosticResult` (same shape, different package
-        — the model lives next to the other workspace models so the API
-        surface doesn't import the sandbox ABC). A timeout from
-        :meth:`Sandbox.exec` (which raises :class:`TimeoutError`) is
-        caught and returned as ``exit_code=-1``.
-
-        A string would be wrapped in ``/bin/sh -c`` by the runtime client, so the command is split into an argv list
-        first (``shlex``) and shell syntax is refused with a ``ValueError``
-        (:class:`primer.workspace.diagnostic.DiagnosticCommandError`); the runtime executes a list directly.
+        A string would be run by ``/bin/sh -c``, so it is split with ``shlex`` and shell syntax is refused with
+        ``ValueError``.
         """
         from primer.workspace.diagnostic import parse_diagnostic_command
 
@@ -713,47 +633,33 @@ class SandboxWorkspace(Workspace):
         )
 
     async def append_message_line(self, session_id: str, line: bytes) -> None:
-        """Append ``line`` to the session's log, to its ACTIVE segment (``messages.jsonl`` until the log has rotated).
-
-        Directory inside the sandbox:
-        ``<workspace_root>/<template.state_path>/sessions/<session_id>/``
-
-        Delegates to :meth:`Sandbox.append_line`, the atomic single-line
-        primitive (native O_APPEND op on ``WSSandbox``; O_APPEND on
-        ``FakeSandbox``). ``append_line`` appends its own trailing newline,
-        so ``line`` is passed WITHOUT one — adding one here first would
-        double it on backends using the ABC's default ``append_line``.
+        """Append ``line`` (no trailing newline: :meth:`Sandbox.append_line` adds one) to the session log's active
+        segment.
         """
         if not line:
             return
         line = line[:-1] if line.endswith(b"\n") else line
 
         slot = f"{self._workspace_root}/{self._template.state_path}/sessions/{session_id}"
-        # Serialise against this session's messages.jsonl read->rewrite
-        # windows (AgentSession.append_instruction, the executor's turn
-        # persist), which race with this append regardless of the append
-        # primitive's own atomicity. Keyed by session id, so a flush for
-        # one session never waits on another session's commit.
-        # (locked_for_write tells the message writer when the lock was taken: its write bound starts there, not while a
-        # turn persist holds the lock.)
+        # The session's messages lock keeps this append out of a read-and-rewrite gap; per session, so no session waits
+        # on another. locked_for_write starts the writer's time bound when the lock is taken, not while a turn persist
+        # holds it.
         async with locked_for_write(self._state_repo.messages_lock(session_id)):
             # The active segment is listed afresh for every flush (the writer flushes at most every 100 ms); an event row never rotates the log.
             await self._sandbox.append_line(f"{slot}/{await self._active_log_name(slot)}", line)
 
     async def _active_log_name(self, slot: str) -> str:
-        """The newest segment of the session's log in the sandbox. ``messages.jsonl`` only when the session directory is ABSENT (no log yet): a listing that
-        fails (a runtime hiccup, a timeout) raises, because answering segment 0 for a rotated log would put the row in a closed segment."""
+        """The session log's newest segment: ``messages.jsonl`` only when the session folder is ABSENT.
+
+        A listing that fails raises, because segment 0 of a rotated log would put the row in a closed segment.
+        """
         if await self._sandbox.stat(slot) is None:
             return LOG_NAME
         found = ordered(e.path.rsplit("/", 1)[-1] for e in await self._sandbox.list_dir(slot))
         return found[-1][1] if found else LOG_NAME
 
     async def append_state_line(self, relative_path: str, line: bytes) -> None:
-        """Append ``line`` to ``<workspace_root>/<relative_path>``.
-
-        Delegates to :meth:`Sandbox.append_line`. Mirrors the
-        ``append_message_line`` shape but with operator-controlled path.
-        """
+        """Append ``line`` to ``<workspace_root>/<relative_path>`` with :meth:`Sandbox.append_line`."""
         if not line:
             return
         line = line[:-1] if line.endswith(b"\n") else line
@@ -761,23 +667,17 @@ class SandboxWorkspace(Workspace):
         await self._sandbox.append_line(path, line)
 
     async def write_state_file(self, relative_path: str, content: bytes) -> None:
-        """Overwrite ``<workspace_root>/<relative_path>`` via the sandbox.
+        """Overwrite a file in the workspace root without the reserved-tree refusal (the mount sidecar is in
+        ``.state``).
 
-        Privileged, guard-free sibling of :meth:`append_state_line`: the mount
-        sidecar (``.state/mounts.json``) lives under the reserved ``.state``
-        tree that the public :meth:`write_file` refuses to mutate, so it is
-        written straight through the sandbox rather than the guarded facade.
-        ``_resolve_path`` still rejects ``..``/absolute escapes (keeping the
-        write inside the workspace root); only ``_refuse_reserved`` is skipped.
+        ``_resolve_path`` still rejects ``..`` and absolute escapes.
         """
         target = self._resolve_path(relative_path)
         await self._sandbox.write_file(target, content)
 
     async def aclose(self) -> None:
-        """Release this handle: forget the cached session handles. Ends NO session.
-
-        Closing a handle is a process event (shutdown, a provider invalidate), not a statement about the sessions on the pod; see
-        :meth:`LocalWorkspace.aclose`. :meth:`end_all_sessions` is for a workspace that is going away (architecture review A-24).
+        """Forget the cached session handles; ends no session (:meth:`end_all_sessions` does, for a workspace going
+        away).
         """
         async with self._lock:
             self._sessions.clear()

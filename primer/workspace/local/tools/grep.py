@@ -1,14 +1,9 @@
-"""``grep`` -- regex search across workspace files.
+"""``grep``: regex search across workspace files.
 
-The pattern is the agent's (G6-4): it is checked and compiled through
-:mod:`primer.common.user_regex` (at most 1000 characters, the engine-parsed
-repeat cap, the ``regex`` engine, never cached) and matched on the user-regex
-bulk executor with the GIL released, under one :data:`GREP_MATCH_SECONDS` budget
-per call and a :data:`GREP_PER_SEARCH_SECONDS` bound per line search, so a
-catastrophic pattern ends in an error that names its cause instead of
-stalling every session on the worker. An ordinary pattern is matched with
-one timed scan per file (:func:`~primer.common.user_regex.line_scanner`).
-The sandbox backend shares :func:`compile_grep_pattern` and :func:`grep_text`.
+The pattern is the agent's: compiled by :mod:`primer.common.user_regex` (length and repeat caps, ``regex`` engine, never
+cached) and matched off the loop with the GIL released, under :data:`GREP_MATCH_SECONDS` per call and
+:data:`GREP_PER_SEARCH_SECONDS` per line, so a catastrophic pattern ends in an error instead of stalling the worker. The
+sandbox backend shares :func:`compile_grep_pattern` and :func:`grep_text`.
 """
 
 from __future__ import annotations
@@ -92,16 +87,8 @@ class GrepArgs(BaseModel):
 class Grep(WorkspaceTool):
     """Find content in workspace files.
 
-    Pure-Python implementation: walks files under ``path`` (or treats
-    ``path`` as a single file), applies the optional file ``glob``
-    filter, and matches each line (or each whole-file blob in
-    multiline mode) against the supplied regex. Output shape depends
-    on ``output_mode``.
-
-    Skips binary files (NUL-byte sniff) silently.
-
-    Sets :attr:`ToolResult.truncated` to True when the head_limit cap
-    fires so the runtime skips outer truncation.
+    Walks ``path`` (or one file), applies the ``glob`` filter and matches lines (the whole file in multiline mode),
+    skipping binary files. ``truncated`` is True when ``head_limit`` fired, so the outer truncation is skipped.
     """
 
     read_only: ClassVar[bool] = True
@@ -146,14 +133,8 @@ class Grep(WorkspaceTool):
         else:
             capped = lines
 
-        # UX reconcile wave 5: match_count/file_count used to be computed
-        # here and thrown away (`del full_count`) - a chip that wants to
-        # say "searched N files" (files_with_matches, the default mode)
-        # or "N matches" (count/content) needs the EXACT number, not a
-        # client-side parse of a capped, mode-shaped output string.
-        # truncated is duplicated into metadata (also on ToolResult itself)
-        # so a UI reading only `metadata` still knows to caveat the count
-        # ("250+ files") instead of presenting a capped total as exact.
+        # The exact counts go in metadata (with truncated), so the UI can say "250+ files" instead of parsing capped
+        # output.
         return ToolResult(
             output="\n".join(capped),
             truncated=truncated,
@@ -174,10 +155,8 @@ class GrepPattern:
 
 
 def compile_grep_pattern(args: GrepArgs) -> GrepPattern:
-    """The bounded, compiled pattern for ``args``; a refusal is a ``BadRequestError`` (an error result to the model).
-
-    A one-shot pattern: neither it nor its scanner enters the long-lived
-    pattern cache.
+    """The bounded, compiled pattern (a refusal is a ``BadRequestError``); it never enters the long-lived pattern
+    cache.
     """
     flags = 0
     if args.case_insensitive:
@@ -235,11 +214,7 @@ def grep_text(
     multiline: bool,
     budget: MatchBudget,
 ) -> tuple[list[str], int]:
-    """The output lines for one file and its match count (``([], 0)`` when nothing matched).
-
-    Raises :class:`~primer.common.user_regex.UserRegexTimeout` (a ``TimeoutError``) when ``budget`` runs out;
-    a :class:`GrepBudget` then records the file, the line and the lines done.
-    """
+    """One file's output lines and match count; raises ``UserRegexTimeout`` when the budget runs out."""
     pattern = rx if isinstance(rx, GrepPattern) else GrepPattern(rx=rx)
     out: list[str] = []
     if multiline:
@@ -292,11 +267,7 @@ def grep_text(
 
 
 def glob_matches(rel: str, pattern: str) -> bool:
-    """Whether grep's ``glob`` filter keeps the file at ``rel`` (relative to the search path).
-
-    A pattern without ``/`` matches the basename, one with ``/`` the relative path. fnmatch's ``*``
-    crosses ``/``, so ``**/`` must also be allowed to match no directory (``**/*.py`` keeps ``a.py``).
-    """
+    """Whether the ``glob`` filter keeps ``rel``: basename without ``/``, else the path; ``**/`` may match no folder."""
     if "/" not in pattern:
         return fnmatch.fnmatch(rel.rsplit("/", 1)[-1], pattern)
     return fnmatch.fnmatch(rel, pattern) or fnmatch.fnmatch(rel, pattern.replace("**/", ""))
