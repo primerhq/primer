@@ -62,12 +62,7 @@ def build_ask_user_message(
 
 
 def _approval_info_blocks(envelope: PromptEnvelope) -> list[dict[str, Any]]:
-    """The informational blocks for an approval prompt (no buttons).
-
-    Uses the structured ``tool_name`` / ``tool_args`` the envelope carries so
-    the call renders as a tool name plus a pretty-printed JSON code block,
-    instead of dumping the raw ``prompt`` string.
-    """
+    """Approval info blocks (no buttons): the tool name plus a JSON code block."""
     tool_name = envelope.tool_name or "(unknown tool)"
     args_json = format_tool_args(envelope.tool_args)
     if len(args_json) > _ARGS_MAX:
@@ -130,9 +125,7 @@ def build_decided_blocks(
     slack_user_id: str | None,
     reason: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Rebuild an approval message after a decision: keep the informational
-    blocks, drop the action buttons, and append a decision context line.
-    """
+    """The approval message after a decision: info blocks kept, buttons dropped, a decision line added."""
     kept = [
         b for b in (original_blocks or [])
         if b.get("type") != "actions"
@@ -160,9 +153,7 @@ def build_reject_modal(
     channel_id: str | None = None, message_ts: str | None = None,
     gate_id: str | None = None,
 ) -> dict[str, Any]:
-    # Thread the originating channel + message ts through private_metadata so
-    # the modal-submit handler can chat.update the original message (modal
-    # submissions don't carry the source message).
+    # Channel and message ts travel in private_metadata: a modal submit does not carry the source message.
     meta = f"reject:{workspace_id}:{session_id}:{attach_gate_suffix(tool_call_id, gate_id)}"
     meta += f":{channel_id or ''}:{message_ts or ''}"
     return {

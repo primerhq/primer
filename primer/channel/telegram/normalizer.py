@@ -12,13 +12,7 @@ from primer.model.channel_event import (
 
 
 def _mentions_bot(entities, text, *, bot_id, bot_username) -> bool:
-    """Whether the message mentions the bot.
-
-    A ``mention`` entity counts when it covers the text ``@<bot
-    username>`` (compared case-insensitively). A ``text_mention`` entity
-    counts when its user id equals the bot's id. A ``bot_command``
-    entity (``/cmd@botname``) is a command, not a mention, and never
-    counts. A missing bot id or username, or no text, is False."""
+    """A ``mention`` of ``@<bot username>`` or a ``text_mention`` of its id; a ``/cmd@bot`` command is not a mention."""
     if not text:
         return False
     target = f"@{bot_username}".lower() if bot_username else None
@@ -103,9 +97,7 @@ class TelegramEventNormalizer:
                 text=text,
                 command=command,
                 media=[],
-                # The bot identity (bot_id / bot_username) is what the
-                # factory read off the initialized application; a
-                # message with no entities, or no bot identity, is False.
+                # No entities or no bot identity reads as not mentioned.
                 mentions_bot=_mentions_bot(
                     entities, text,
                     bot_id=p.get("bot_id"),

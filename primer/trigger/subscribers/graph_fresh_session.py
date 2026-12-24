@@ -1,14 +1,6 @@
-"""graph_fresh_session subscription dispatcher — Spec §5.3.
+"""graph_fresh_session: on fire, a new graph session with the rendered payload (JSON) as ``graph_input``.
 
-A ``graph_fresh_session`` subscription points at one workspace + graph
-pair. On fire, the rendered payload is parsed as JSON to produce the
-graph's ``graph_input``; the dispatcher then spins up a fresh
-:class:`WorkspaceSession` bound to that graph through the shared
-:func:`primer.workspace.session_factory.create_session` factory.
-
-Parallelism semantics match the agent_fresh variant — ``skip``
-declines firing when any non-terminal session attributed to this
-subscription already exists; ``queue`` always creates.
+``skip`` declines while a session of this subscription holds the gate; ``queue`` always creates.
 """
 
 from __future__ import annotations
@@ -55,14 +47,12 @@ class GraphFreshSessionDispatcher:
         fire_id: str,
         deps: DispatchDeps,
     ) -> SubscriptionDispatchResult:
-        # A target outside the reach recorded on the subscription is refused before anything else (review of #870, F1).
+        # A target the owner cannot reach is refused before anything else.
         out_of_reach = await refuse_fire_out_of_reach(sub, deps.storage_provider)
         if out_of_reach is not None:
             return SubscriptionDispatchResult(ok=False, error_code=TARGET_OUT_OF_REACH, error_message=out_of_reach)
 
-        # The rendered payload IS the graph_input; the workspace graph
-        # executor reads ``session.metadata['graph_input']`` so the
-        # payload must parse as a JSON object.
+        # The payload is the graph_input (``session.metadata['graph_input']``), so it must parse as a JSON object.
         try:
             graph_input = json.loads(rendered_payload)
         except (TypeError, json.JSONDecodeError) as exc:
@@ -78,8 +68,7 @@ class GraphFreshSessionDispatcher:
                 error_message="graph_input must be a JSON object",
             )
 
-        # A gone subscription owner (deleted, disabled, revoked or expired token) refuses the fire up front: the run would be
-        # theirs and could never run, so no session is made and the failure shows on the subscription (review of #853 B1).
+        # A gone owner refuses up front: no session, the subscription records it.
         gone = await unresolvable_subscription_owner(sub, deps.storage_provider)
         if gone is not None:
             return SubscriptionDispatchResult(ok=False, error_code=OWNER_UNRESOLVABLE, error_message=gone)
@@ -91,14 +80,8 @@ class GraphFreshSessionDispatcher:
             if skip is not None:
                 return skip
 
-        # Use start_workspace_session (NOT create_session) so the on-disk
-        # graph-holder slot is allocated via the workspace backend before
-        # the row auto-starts. create_session alone never allocates the
-        # .state/sessions/<sid>/ directory, so the worker's
-        # workspace.get_session(sid) returns None and the graph never runs
-        # (the session silently ends with no transcript). This mirrors the
-        # canonical REST + create_workspace_session path and requires a live
-        # workspace_registry.
+        # start_workspace_session, not create_session: only it allocates the on-disk graph-holder slot, without which the graph
+        # silently never runs. Needs a live workspace_registry.
         if deps.workspace_registry is None:
             return SubscriptionDispatchResult(
                 ok=False,
@@ -115,11 +98,7 @@ class GraphFreshSessionDispatcher:
             scheduler=deps.scheduler,
             workspace_registry=deps.workspace_registry,
         )
-        # A report-back target: when the config names one and it exists and has not ended,
-        # the fired session reports its end to it (report_back true, the target as its
-        # parent). A target gone or ended by fire time degrades gracefully: the session is
-        # still created, without the report, with one warning naming the subscription and
-        # the target - a fire never fails on its report target.
+        # Report-back target: if it is gone or ended by fire time the session is still created without the report, with one warning.
         report_back = False
         report_parent = None
         if sub.config.report_to_session_id:
@@ -142,7 +121,7 @@ class GraphFreshSessionDispatcher:
                 graph_input=graph_input,
                 auto_start=True,
                 metadata=None,
-                # Trigger provenance is system metadata: a caller's metadata may not set these keys (security review GS-1).
+                # Trigger provenance is system metadata: a caller's metadata may not set these keys.
                 system_metadata={
                     "trigger_id": sub.trigger_id,
                     "subscription_id": sub.id,
@@ -152,9 +131,7 @@ class GraphFreshSessionDispatcher:
                 },
                 parent_session_id=report_parent,
                 report_back=report_back,
-                # The run is the owners', ranked by their current roles,
-                # never an internal actor (security review A-20); the
-                # trigger provenance rides in the metadata above.
+                # The run is the owners', ranked by their current roles, never an internal actor.
                 initiated_by=await principal_for_fire(
                     sub, deps.storage_provider,
                 ),

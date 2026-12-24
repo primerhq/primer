@@ -1,10 +1,4 @@
-"""Shared openai SDK exception classifier.
-
-Used by every primer adapter that wraps the openai.AsyncOpenAI client
-(currently OpenResponsesLLM and OpenAIEmbedder). Maps the openai
-exception hierarchy to the primer exception hierarchy so callers see
-one universal error surface regardless of which adapter raised.
-"""
+"""Maps openai SDK exceptions to primer's, for every adapter that wraps AsyncOpenAI."""
 
 from __future__ import annotations
 
@@ -32,27 +26,8 @@ from primer.model.except_ import (
 
 
 def classify_openai_exception(exc: Exception) -> PrimerError:
-    """Map an openai SDK exception to the primer exception hierarchy.
-
-    Mapping rules:
-
-    | openai SDK exception | primer exception |
-    |---|---|
-    | AuthenticationError (401), PermissionDeniedError (403) | AuthenticationError |
-    | RateLimitError (429) | RateLimitError |
-    | BadRequestError (400) | BadRequestError (carries error code) |
-    | UnprocessableEntityError (422) | BadRequestError (carries status 422) |
-    | InternalServerError (5xx) | ServerError |
-    | Other APIStatusError with status >= 500 | ServerError |
-    | Other APIStatusError with a 4xx (402, 404, 409, ...) | BadRequestError (provider code, else ``bad_request``) |
-    | Other APIStatusError | ProviderError |
-    | APIConnectionError, APITimeoutError | NetworkError |
-    | Anything else | ProviderError |
-
-    Used at adapter call sites that wrap the SDK's network/HTTP boundary.
-    Callers can either re-raise the result directly, or wrap it into
-    whatever shape their interface requires (e.g. a terminal
-    ``chat.Error(fatal=True)`` event for the streaming LLM adapter).
+    """401/403 -> Authentication, 429 -> RateLimit, 400, 422 and other 4xx -> BadRequest, 5xx -> Server, connection errors
+    and timeouts -> Network, anything else -> Provider errors.
     """
     if isinstance(exc, (OpenAIAuthenticationError, OpenAIPermissionDeniedError)):
         return AuthenticationError(
@@ -68,9 +43,7 @@ def classify_openai_exception(exc: Exception) -> PrimerError:
             status_code=getattr(exc, "status_code", 429),
             cause=exc,
         )
-    # A 422 is how an OpenAI-compatible server (vLLM, any FastAPI app)
-    # rejects a request that failed its validation: the request was refused,
-    # exactly as a 400 is, and the Anthropic classifier already maps it so.
+    # OpenAI-compatible servers reject a failed validation with 422: a refused request, like a 400.
     if isinstance(exc, (OpenAIBadRequestError, OpenAIUnprocessableEntityError)):
         return BadRequestError(
             getattr(exc, "message", str(exc)) or "OpenAI rejected the request",

@@ -1,8 +1,6 @@
-"""A memo of a pure, costly function of an object, keyed by the object's identity.
+"""Memo of a costly pure function of an object, keyed by identity (the token estimates).
 
-The per-turn token estimates run over the same message parts and tool definitions every round of a turn; serialising a tool schema or a call's
-arguments each time is the cost this removes. The entry holds a weak reference (an id is only trusted while the object it was taken from is alive,
-and the entry goes with it) and a cheap ``guard`` value, so a part or schema replaced or resized in place is recomputed, not served stale.
+A weak reference ties an entry to the object's life; a ``guard`` value recomputes one resized in place.
 """
 
 from __future__ import annotations

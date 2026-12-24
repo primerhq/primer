@@ -1,29 +1,8 @@
-"""ChannelEventRouter: correlation-first inbound precedence over channel triggers.
+"""Route a normalized inbound ChannelEvent: a known thread first, else the channel triggers.
 
-A normalized :class:`~primer.model.channel_event.ChannelEvent` arrives from a
-provider's inbound gateway and is routed here. The precedence is:
-
-  1. Correlation-first. When the event carries a ``thread_anchor`` and a durable
-     :class:`~primer.model.channel_correlation.ChannelCorrelation` exists for
-     ``(channel_id, thread_anchor)``, the event is a reply to a known artefact:
-
-       * ``kind="session"`` -> publish ``ask_user:{sid}:{tcid}`` so the parked
-         session gate resumes (mirrors the legacy
-         :class:`~primer.channel.inbound_router.ChannelInboundRouter` gate path).
-       * ``kind="session"`` with NO open gate -> the reply is the next user
-         message on that thread's mapped session, delivered through
-         :func:`~primer.session.steer_delivery.deliver_steer`.
-
-     Either way the router returns: a correlated reply NEVER fans out to
-     channel triggers.
-
-  2. Otherwise it is a fresh inbound event. Resolve every ``kind="channel"``
-     :class:`~primer.model.trigger.Trigger` whose ``provider_id`` matches and
-     whose ``channel_id`` is either unset (provider-wide) or equal to this
-     channel, and fire each via the injected ``fire_trigger`` with the event in
-     ``extra_context["event"]``. Per-trigger failures are isolated.
-
-Returns a :class:`ChannelRouteOutcome` naming what it did.
+A thread with a ChannelCorrelation is a reply: it answers the open gate, or is the session's next message, and NEVER
+fans out to triggers. Otherwise every matching ``kind="channel"`` trigger fires with the event in
+``extra_context["event"]``, failures isolated.
 """
 
 from __future__ import annotations
@@ -56,13 +35,7 @@ logger = logging.getLogger(__name__)
 
 
 def mapping_anchor(event: ChannelEvent) -> str | None:
-    """The correlation key for this event's conversation, or None.
-
-    A threaded message keys on its platform thread id. A DM has no thread,
-    but S6 section 5 makes the DM itself the thread for mapping purposes, so
-    it keys on the sender inside that channel. A bare room post that opened
-    no thread has no conversation to continue and always fires fresh.
-    """
+    """The correlation key of the event's conversation: the thread, else the sender for a DM, else None (fires fresh)."""
     if event.thread_anchor:
         return event.thread_anchor
     if event.surface == "dm" and event.sender is not None:
@@ -72,21 +45,15 @@ def mapping_anchor(event: ChannelEvent) -> str | None:
 
 @dataclass
 class ChannelRouteOutcome:
-    """What routing one inbound event actually did.
-
-    ``kind`` is ``"gate"`` (resumed a parked gate), ``"steer"`` (appended to
-    the thread's mapped session), ``"fired"`` (no mapping: fired the channel
-    triggers) or ``"ignored"`` (nothing matched).
-    """
+    """What routing did: ``kind`` is "gate", "steer", "fired" or "ignored"."""
 
     kind: str
     session_id: str | None = None
     fire_ids: list[str] = field(default_factory=list)
 
 
-#: Inbound events already routed by this process (W33), oldest first: ``(provider_id, room_external_id, type, event_id)``
-#: -> when first seen (monotonic). A platform redelivers an event it thinks was missed (a Slack ack later than 3 s, an
-#: unconfirmed Telegram update); routing it again would start a second session or steer twice.
+#: Events this process already routed, oldest first, to first-seen time. Platforms redeliver an event they think was
+#: missed; routing it again would start a second session or steer twice.
 _SEEN_EVENTS: OrderedDict[tuple, float] = OrderedDict()
 _SEEN_EVENTS_MAX = 10_000
 _SEEN_EVENTS_TTL_SECONDS = 600.0
@@ -106,9 +73,8 @@ def _first_delivery(key: tuple) -> bool:
     return True
 
 
-#: Conversations being routed in this process (W6): ``(channel_id, mapping anchor)`` -> ``[lock, users]``. One event of a
-#: conversation routes at a time, in arrival order, so a second quick message finds the session the first one started.
-#: An entry lives only while an event of its conversation is routing, so the map is bounded by the events in flight.
+#: ``(channel_id, anchor)`` -> ``[lock, users]``: a conversation routes one event at a time, in order, so a second
+#: quick message finds the session the first started. An entry lives only while routing.
 _CONVERSATION_LOCKS: dict[tuple[str, str], list] = {}
 
 #: Across processes the get-or-create of a conversation's session is a conditional insert (``CorrelationStore.claim_thread``).
@@ -140,8 +106,7 @@ def _artefacts(result) -> list[tuple[str, str | None]]:
     ]
 
 
-#: The binding kinds that START a session. A room whose ``chats.enabled`` is false does not fire them (ticket 01a16e37-b98e, ruling 4);
-#: ``session_append`` (feeds a running session) and ``parked_session`` (a session waiting on a channel event) fire as before.
+#: Binding kinds that START a session; a room with ``chats.enabled`` false does not fire them.
 SESSION_STARTING_KINDS: frozenset[str] = frozenset({"agent_fresh_session", "graph_fresh_session"})
 
 
@@ -153,9 +118,7 @@ _ROOM_DISABLED_REPORTED: set[str] = set()
 def _without_session_starts(triggers: list, subscriptions: dict, *, event: ChannelEvent, channel_id: str | None) -> tuple[list, dict]:
     """Drop the bindings that would start a session in a room whose ``chats.enabled`` is false.
 
-    The subscriptions are the ones ``fire_trigger`` reads through the text budget, so a dropped binding is never matched or dispatched.
-    A trigger left with no binding by the drop is not fired at all (it would record a fire that did nothing); one that had none to begin
-    with fires as before. Counted once per event in ``channel_events_skipped_total{reason="room_disabled"}``.
+    A trigger left with none by the drop is not fired (it would record a fire that did nothing). Counted once per event.
     """
     from primer.observability import metrics
 
@@ -201,20 +164,10 @@ def outbound_binding(
     maps_conversation: bool,
     subscription_id: str | None = None,
 ) -> dict | None:
-    """The reply binding (``session.metadata`` form) a session started or fed by a binding gets, or None for none at all.
+    """The reply binding (metadata form) for a session a binding starts or feeds, or None for none.
 
-    ``reply_target`` is the binding's (ticket 01a16e37-b98e, ruling 2):
-
-    * ``None`` (the default) is the behaviour from before reply targets were read: the session that maps the conversation (a
-      thread, a DM) answers in it, and any other session gets no binding of its own (a room post: the workspace's reply binding).
-    * ``source_thread``: the thread the message was posted in, else the room it was posted in (``thread_anchor`` None).
-    * ``source_room``: the room it was posted in, with no thread (Slack and Discord open a thread per session there).
-    * ``none``: a silent binding, so nothing is posted (``ReplyBinding.silent``) and the workspace's binding does not answer either.
-    * an explicit ``{channel_id, anchor, quiet}``: that channel and thread (Telegram ignores the anchor).
-    * a stored ``dm_sender`` (refused on save since) acts as ``source_thread``, with one warning per subscription.
-
-    ``quiet`` is the channel trigger's ``interactive`` flag inverted (an explicit target's ``quiet`` adds to it): a quiet binding
-    posts no turn answers, only questions, approval requests and updates.
+    Per ``reply_target`` (docs/dev/subsystems/channels.md); with none, only the session that maps the conversation gets
+    one. ``quiet`` (not ``interactive``) posts no turn answers, only questions, approval requests and updates.
     """
     quiet = not interactive
     if reply_target is None:
@@ -274,10 +227,7 @@ class ChannelEventRouter:
         channel: Channel | None,
         media_parts: list | None = None,
     ) -> ChannelRouteOutcome:
-        """Route one normalized inbound event and report what it did.
-
-        A redelivery of an event this process already routed (same provider, room, type and event id) is ignored.
-        """
+        """Route one inbound event; a redelivery this process already routed is ignored."""
         key = (event.provider_id, event.room_external_id, getattr(event.type, "value", event.type), event.event_id)
         if event.event_id and not _first_delivery(key):
             logger.info("channel event %s in %s was delivered again; already routed", event.event_id, event.room_external_id)
@@ -303,11 +253,7 @@ class ChannelEventRouter:
     ) -> ChannelRouteOutcome:
         channel_id = event.channel_id or (channel.id if channel is not None else None)
 
-        # The SDK-free normalizers only set ``room_external_id`` (the platform
-        # room id), not the internal ``channel_id``. Stamp the resolved
-        # internal id onto the event so the thread mapper and the reply
-        # binding it writes resolve back to this channel's adapter. Without
-        # it the created session has no reply route.
+        # Normalizers set only ``room_external_id``; stamp the internal channel id, or the session gets no reply route.
         if channel is not None and not event.channel_id:
             event.channel_id = channel.id
 
@@ -323,19 +269,8 @@ class ChannelEventRouter:
                     return await self._route(event=event, channel=channel, media_parts=media_parts, claim=False)
                 record = None  # the claimer never finished: start the conversation here
             if record is not None and record.kind == "session" and record.tool_call_id:
-                # The parked turn this gate would resume may no longer
-                # exist: the session can have ended (e.g. its yield timed
-                # out) before the reply arrived, and a stale correlation
-                # record still carries the dead tool_call_id. Publishing
-                # onto that event_key goes nowhere - nothing is listening
-                # for an ENDED session's resume key - so this used to
-                # silently drop the reply instead of erroring loudly, and
-                # if something DID still hold a lease it could re-arm the
-                # claim for an ENDED row, which is what raised "cannot
-                # invoke ENDED session" at turn time. Check first and, when
-                # ended, fall back to the SAME reopen-and-steer path a
-                # plain inbound message already uses below, so any inbound
-                # message reopens an ended session uniformly.
+                # The session may have ENDED before the reply arrived: publishing on its dead resume key drops the reply, and could
+                # re-arm an ENDED row. Reopen and steer it instead, like any plain message.
                 sessions = self._sp.get_storage(WorkspaceSession)
                 target = await sessions.get(record.session_id)
                 if target is not None and target.status == SessionStatus.ENDED:
@@ -349,15 +284,14 @@ class ChannelEventRouter:
                             fire_id=event.event_id,
                         ),
                         parallelism="queue",
-                        # 01a08c08: an ended-session reopen from an inbound
-                        # channel reply is still a person on the other end.
+                        # A reply from a chat is a person on the other end.
                         human_intent=True,
                         storage_provider=self._sp,
                         scheduler=self._fire_deps.scheduler,
                         claim_engine=self._fire_deps.claim_engine,
                         workspace_registry=self._fire_deps.workspace_registry,
                         event_bus=self._bus,
-                        # Channel-thread senders are not primer users: the turn runs as the session's creator (spec §13 Q1).
+                        # Channel senders are not primer users: the turn runs as the session's creator.
                         by=target.initiated_by,
                         # A channel's own answer routing (above) is the only thing that resolves an ask_user park;
                         # this steer must never be taken as that answer too.
@@ -379,9 +313,8 @@ class ChannelEventRouter:
                             "no event bus; dropping reply", channel_id,
                         )
                         return ChannelRouteOutcome(kind="ignored")
-                    # The reply goes through the inbox like every adapter's direct reply: the key the pending gate WAITS on is resolved from the row (an
-                    # ask_user inside a graph node waits on ``ask_user:{sid}:{node}:{tcid}``, which a key rebuilt here from the raw id would miss, so the
-                    # answer was lost) and the C-033 stale fence applies, so a reply to a prompt that has since been replaced does not answer the newer one.
+                    # Through the inbox: it resolves the key the gate waits on from the row (a graph node's key holds the node id) and
+                    # applies the stale-gate fence.
                     from primer.channel.inbox import ChannelInbox
                     from primer.model.ask_choices import ChoicesAnswerRefusedError
                     from primer.model.envelope import ResponseEnvelope
@@ -394,10 +327,8 @@ class ChannelEventRouter:
                             gate_id=getattr(record, "gate_id", None),
                         ))
                     except ChoicesAnswerRefusedError as refused:
-                        # A choices question whose reply is no answer (primer.model.ask_choices): the question stays
-                        # open (the gate is NOT cleared), so the next reply still reaches it.
-                        # shortcut: this router has no platform handle, so the person gets no "answer with a number"
-                        # notice here (the reply-to-the-question paths in the adapters do tell them); logged instead.
+                        # Not an answer to the choices question: the gate stays open.
+                        # shortcut: this router has no platform handle, so no notice is sent (the adapters' reply paths do); logged.
                         logger.warning(
                             "channel event: reply for %s/%s is not an answer to the choices question (%s); keeping it open",
                             channel_id, anchor, refused.notice,
@@ -411,21 +342,14 @@ class ChannelEventRouter:
                         )
                         await self._correlation.clear_gate(channel_id, anchor, record.tool_call_id)
                     else:
-                        # One reply answers one gate. Clearing it here is what
-                        # lets the NEXT reply in the same thread steer the
-                        # session instead of re-publishing onto a dead resume
-                        # key.
+                        # One reply answers one gate: clear it, so the next reply steers the session.
                         await self._correlation.clear_gate(channel_id, anchor, record.tool_call_id)
                         return ChannelRouteOutcome(
                             kind="gate", session_id=record.session_id,
                         )
             if record is not None and record.kind == "session":
-                # Thread-mapped session, no open gate: the reply is the next
-                # user message on that session (S6 section 5). Queueing is
-                # the parallelism a human conversation wants; a steer that
-                # lands mid-turn is realized at the drain checkpoint.
-                # Channel-thread senders are not primer users: the turn runs
-                # as the session's creator (spec §13 Q1).
+                # No open gate: the reply is the session's next user message (one landing mid-turn is taken at the drain checkpoint).
+                # Channel senders are not primer users: the turn runs as the session's creator.
                 target = await self._sp.get_storage(WorkspaceSession).get(record.session_id)
                 delivery = await deliver_steer(
                     session_id=record.session_id,
@@ -436,7 +360,7 @@ class ChannelEventRouter:
                         fire_id=event.event_id,
                     ),
                     parallelism="queue",
-                    # 01a08c08: a thread-mapped reply is a human conversation.
+                    # A thread reply is a human conversation.
                     human_intent=True,
                     storage_provider=self._sp,
                     scheduler=self._fire_deps.scheduler,
@@ -444,9 +368,8 @@ class ChannelEventRouter:
                     workspace_registry=self._fire_deps.workspace_registry,
                     event_bus=self._bus,
                     by=target.initiated_by if target is not None else None,
-                    # A channel's own answer routing (above) is the only thing that resolves an ask_user park;
-                    # this steer must never be taken as that answer too, including when the session is still
-                    # parked on an EARLIER question (nothing here cleared its park).
+                    # Only the routing above resolves an ask_user park: this steer must not be taken as that answer, even while the
+                    # session is still parked on an earlier question.
                     may_answer_ask_user=False,
                 )
                 if delivery.outcome != DELIVERED_MISSING:
@@ -467,13 +390,8 @@ class ChannelEventRouter:
         )
         event_payload = event.model_dump(mode="json")
         extra_context = {"event": event_payload}
-        # Every trigger this event fires shares ONE text_pattern match budget
-        # (G6-5): fire_trigger reads it, so N triggers cannot multiply it. It
-        # is split equally between the distinct owners of the text_pattern
-        # subscriptions about to be matched (round 2, M1).
-        # The subscriptions are read once here and handed to fire_trigger
-        # through the budget (#859 round 3, R2-11); an API token counts as
-        # its user when the shares are made (R2-1).
+        # All triggers of one event share ONE text_pattern match budget, split between the subscriptions' owners, so N triggers
+        # cannot multiply it. The subscriptions are read once here and handed to fire_trigger through the budget.
         subscriptions = {trigger.id: await enabled_subscriptions(self._sp, trigger.id) for trigger in triggers}
         if not await self._room_starts_sessions(channel_id, channel):
             triggers, subscriptions = _without_session_starts(triggers, subscriptions, event=event, channel_id=channel_id)
@@ -552,9 +470,7 @@ class ChannelEventRouter:
                 by_id = {sub.id: sub for sub in subscriptions.get(trigger.id, [])}
                 interactive = bool(getattr(trigger.config, "interactive", True))
                 for created, sub_id in _artefacts(result):
-                    # A conversation maps to exactly ONE session, so only the
-                    # first session a fire starts or feeds binds the thread. An
-                    # unthreaded room post has no conversation to bind at all.
+                    # A conversation maps to exactly ONE session: only the first one a fire starts or feeds binds the thread.
                     maps_conversation = mapped_session_id is None and anchor is not None
                     sub = by_id.get(sub_id) if sub_id is not None else None
                     binding = outbound_binding(
@@ -593,24 +509,10 @@ class ChannelEventRouter:
         session_id: str,
         interactive: bool,
     ) -> None:
-        """Bind the conversation and the replies of a session the fire started or fed.
+        """Bind the conversation (``anchor`` -> session) and the session's replies (``binding``).
 
-        With ``anchor`` it writes the inbound index (anchor -> session), so the
-        next message in the conversation goes to this session. With
-        ``binding`` (from :func:`outbound_binding`) it writes the outbound one,
-        the session's reply binding in ``session.metadata``. For a binding
-        with no ``reply_target`` both name the same conversation, so the 1:1
-        holds from both directions; a ``reply_target`` moves only the replies.
-
-        ``anchor`` is the MAPPING key from :func:`mapping_anchor` and may be
-        a synthetic ``dm:<sender>``; the binding's anchor is the real platform
-        thread id (None in a DM, where the channel root IS the conversation),
-        so the outbound side never tries to resolve a synthetic key as a
-        thread.
-
-        An interactive trigger relays every turn (S6 section 4); a quiet
-        binding (a non-interactive trigger) posts no answers, and
-        ``_post_lifecycle`` already no-ops on it.
+        ``anchor`` is the mapping key and may be a synthetic ``dm:<sender>``; the binding's anchor is the real thread id (None
+        in a DM), so the outbound side never resolves a synthetic key as a thread.
         """
         from primer.model.workspace_session import WorkspaceSession
 
@@ -635,11 +537,8 @@ class ChannelEventRouter:
         await sessions.patch_if(session_id, None, set_paths=leaves, where={"workspace_id": [row.workspace_id]})
 
     async def _room_starts_sessions(self, channel_id: str | None, channel: Channel | None) -> bool:
-        """Whether a message in this room may start a session: the room's ``chats.enabled`` (ticket 01a16e37-b98e, ruling 4).
-
-        Read from the stored row, not the adapter's copy: the system ``update_channel`` tool changes the row without rebuilding the
-        adapter, so the copy can be stale. A room with no row to read (``channel`` alone, or nothing) answers from what it has; an
-        unknown room starts sessions as before.
+        """Whether a message here may start a session (``chats.enabled``), read from the stored row: the adapter's copy can be
+        stale. An unknown room starts sessions.
         """
         row = None
         if channel_id is not None:
@@ -701,14 +600,7 @@ class ChannelEventRouter:
         )
 
     async def _artifact_store(self):
-        """Resolve the ArtifactStorage behind the injected registry, or None.
-
-        The adapters carry an artifact REGISTRY (``get_default()``), not a
-        store (``get(artifact_id)``); the same two-step the platform adapters
-        already do before ``store_inbound_media``
-        (`primer/channel/slack/adapter.py:282-285`). Passing the registry
-        straight through would make every artifact-backed part unresolvable.
-        """
+        """The ArtifactStorage behind the injected registry, or None; a registry passed as a store resolves no part."""
         if self._artifacts is None:
             return None
         try:

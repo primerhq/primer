@@ -1,10 +1,4 @@
-"""Inbound channel media: land attachments as workspace files.
-
-S6 section 6: an inbound attachment is written into the target session's
-workspace under ``media/<fire_id>/<filename>`` and the steer text references
-the path. Bytes reach here either inline on the part (small captures) or
-behind an ``artifact_id`` the platform adapter already stored.
-"""
+"""Inbound attachments, written to ``media/<fire_id>/<filename>`` in the session's workspace."""
 
 from __future__ import annotations
 
@@ -45,11 +39,7 @@ async def land_media_in_workspace(
     parts: list | None,
     artifact_storage,
 ) -> list[str]:
-    """Write each media part under ``media/<fire_id>/`` and return the paths.
-
-    Best-effort per part: an unresolvable or unwritable attachment is
-    skipped with a log rather than failing the whole inbound message.
-    """
+    """Write each media part under ``media/<fire_id>/`` and return the paths; a bad part is skipped."""
     written: list[str] = []
     names: set[str] = set()
     for index, part in enumerate(parts or []):
@@ -83,11 +73,7 @@ def compose_steer_text(
     transcript: str | None = None,
     note: str | None = None,
 ) -> str:
-    """Build the steer text: body, then attachment paths, then any note.
-
-    A transcript takes the body position (S6 section 6: the transcript IS
-    the steer text), with the original file still referenced below it.
-    """
+    """Body (the transcript when there is one), then attachment paths, then the note."""
     body = (transcript or text or "").strip()
     lines: list[str] = [body] if body else []
     if paths:
@@ -111,15 +97,7 @@ def is_voice_part(part) -> bool:
 
 
 class _BoundSTT:
-    """Adapt S4's ASR to the two-argument call this fork makes.
-
-    :meth:`primer.int.asr.ASR.transcribe` is keyword-only and needs the
-    model and mimetype the provider row configures; the media fork only
-    knows the bytes and a filename. This binder holds the rest and unwraps
-    the ``Transcription | SpeechError`` result to the plain text the fork
-    composes into the steer, so an errors-as-values SpeechError reads as
-    "no transcript" rather than escaping as an exception.
-    """
+    """Bind ``ASR.transcribe`` to (bytes, filename) -> text; a SpeechError value reads as "no transcript"."""
 
     def __init__(self, adapter, model: str) -> None:
         self._adapter = adapter
@@ -152,17 +130,9 @@ def _guess_mimetype(filename: str) -> str:
 
 
 async def resolve_active_stt(storage_provider, registry=None):
-    """Return the configured speech-to-text adapter, or None.
+    """The configured speech-to-text adapter, or None on any failure (the audio is then attached as is).
 
-    The provider rows and the ActiveSpeechConfig singleton are owned by S4
-    (06-s4-design.md section 3). Every failure to resolve one means "no
-    STT", which is the spec's attach-as-is fallback: an install with no
-    speech provider is a normal steady state, not a broken bootstrap.
-
-    ``registry`` is the app's STT :class:`SpeechRegistry`
-    (``app.state.stt_registry``), whose adapters are cached and closed at
-    shutdown (W56g). Without one (a router nobody wired) a registry is
-    built for this call, as before.
+    ``registry`` is the app's STT registry (cached adapters, closed at shutdown); without one it is built per call.
     """
     from primer.model.providers.speech import SpeechToTextProvider
     from primer.model.speech import ACTIVE_SPEECH_CONFIG_ID, ActiveSpeechConfig
@@ -200,12 +170,7 @@ async def resolve_active_stt(storage_provider, registry=None):
 async def transcribe_voice_parts(
     *, parts: list | None, artifact_storage, stt,
 ) -> tuple[str | None, str | None]:
-    """Transcribe the first audio attachment. Returns ``(transcript, note)``.
-
-    ``(None, None)`` when there is nothing to transcribe; ``(None, note)``
-    when there is but no usable provider, which is the attach-as-is branch
-    of S6 section 6.
-    """
+    """Transcribe the first audio attachment: ``(transcript, note)``; ``(None, note)`` without a usable provider."""
     voice = [p for p in (parts or []) if is_voice_part(p)]
     if not voice:
         return None, None

@@ -1,18 +1,7 @@
-"""The ONE address rule of the platform's SSRF guards (review of gaps-security, GS-44).
+"""The ONE address rule of the SSRF guards, used by :mod:`primer.common.netguard` and :mod:`primer.common.ssrf`.
 
-:mod:`primer.common.netguard` (connect-time guard of the agent web tools and the MCP client, with the operator's CIDR allowlist) and
-:mod:`primer.common.ssrf` (workspace url sources and the OAuth endpoints an MCP server names, with the url-source opt-in) used to carry their own
-idea of a public address, and each let loopback through an IPv6 form the other refused. Both now ask this module.
-
-An IPv6 address that carries an IPv4 one is judged by that IPv4 address, whichever way it is written:
-
-* IPv4-mapped ``::ffff:a.b.c.d``;
-* the NAT64 well-known prefix ``64:ff9b::/96`` (a gateway translates it to the embedded address);
-* 6to4 ``2002:a.b.c.d::/48``;
-* the deprecated IPv4-compatible ``::a.b.c.d`` (``::`` and ``::1`` are the unspecified and loopback addresses themselves);
-* SIIT, the IPv4-translated ``::ffff:0:a.b.c.d``.
-
-Python reports the compatible and SIIT forms as ``is_global``, so a rule that only asked ``is_global`` let ``::7f00:1`` through.
+An IPv6 address carrying an IPv4 one (mapped, NAT64, 6to4, IPv4-compatible, SIIT) is judged by the IPv4 address.
+Python calls some of those forms ``is_global``, so ``is_global`` alone is not enough.
 """
 
 from __future__ import annotations

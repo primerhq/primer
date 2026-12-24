@@ -1,10 +1,7 @@
-"""View + Modal classes for the Discord adapter.
+"""View and Modal classes for the Discord adapter.
 
-Each Button's ``custom_id`` carries the (verb, workspace_id,
-session_id, tool_call_id) tuple verbatim. Discord's 100-char
-limit on ``custom_id`` is plenty for short primer IDs. The id of the
-gate the button was drawn for (C-033) rides after the tool_call_id as
-``#<first 12 characters>`` when that still fits in the limit.
+A button's ``custom_id`` (100 characters at most) carries the verb and the workspace, session and tool call ids, plus
+the gate token as ``#<12 characters>`` when it fits.
 """
 
 from __future__ import annotations
@@ -38,12 +35,10 @@ _CUSTOM_ID_MAX = 100
 
 
 def _tcid_with_gate_token(ws: str, sid: str, tcid: str, gate_id: str | None, *, count: bool = True) -> str:
-    """``tcid`` with ``#<first 12 characters of the gate id>`` after it, when the LONGEST of the three custom ids still fits in 100 characters.
+    """``tcid`` plus ``#<gate token>`` when the LONGEST of the three custom ids still fits in 100 characters.
 
-    The ids are ``<verb>:ws:sid:tcid`` for approve, reject and the reject modal; the longest verb decides for all three (a token on Approve and none
-    on Reject would be odd). Without a gate id the id is exactly what it was. A token that would not fit is dropped, which is a decision the
-    operator never sees (a click without it is decided as an old button, not fenced), so it is logged and counted (``discord_gate_token_dropped_total``)
-    instead of vanishing. The count is per PROMPT, the buttons that were posted: the reject modal is rebuilt on every Reject click and passes ``count=False``.
+    The longest verb decides for all three. A token that does not fit is dropped (that click is not fenced), so it is
+    logged and counted; ``count=False`` for the reject modal, which is rebuilt on every click.
     """
     token = short_gate_token(gate_id)
     tail = attach_gate_suffix(
@@ -68,9 +63,7 @@ def build_approval_custom_ids(
 
 
 def decode_custom_id(custom_id: str) -> tuple[str, str, str, str] | None:
-    """Split a custom_id into (verb, ws, sid, tcid). Returns None
-    if the shape doesn't match.
-    """
+    """Split a custom_id into (verb, ws, sid, tcid), or None."""
     parts = custom_id.split(":", 3)
     if len(parts) != 4:
         return None
@@ -78,10 +71,7 @@ def decode_custom_id(custom_id: str) -> tuple[str, str, str, str] | None:
 
 
 def decode_custom_id_with_gate(custom_id: str) -> tuple[str, str, str, str, str | None] | None:
-    """Like :func:`decode_custom_id`, with the gate token (C-033) split off the tool_call_id: ``(verb, ws, sid, tcid, token)``.
-
-    ``token`` is ``None`` for a custom id posted before gates had ids.
-    """
+    """Like :func:`decode_custom_id`, with the gate token split off: ``(verb, ws, sid, tcid, token or None)``."""
     parsed = decode_custom_id(custom_id)
     if parsed is None:
         return None

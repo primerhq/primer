@@ -1,12 +1,4 @@
-"""Closed catalog of non-CRUD action event types.
-
-CRUD events (``<kind>.created/updated/deleted``) derive from the kind
-registry and are emitted by the storage layer; everything else an
-action can emit is named here. The recorder rejects unlisted types, so
-a typo'd emit fails loudly in tests instead of minting a new type, and
-``tests/events/test_action_sites_pinned.py`` pins that every type here
-has a real emitting site.
-"""
+"""The closed catalog of non-CRUD action event types; the recorder rejects any other, and a test pins each site."""
 
 from __future__ import annotations
 

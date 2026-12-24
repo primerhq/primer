@@ -1,8 +1,4 @@
-"""Provider-level shared Telegram Application registry.
-
-One PTB Application per ChannelProvider — Telegram permits only
-one concurrent ``getUpdates`` poll per bot token.
-"""
+"""Shared PTB Application per provider: Telegram allows one ``getUpdates`` poll per bot token."""
 
 from __future__ import annotations
 
@@ -26,20 +22,17 @@ _RETRY_AFTER_CAP_S = 30.0
 
 
 def _build_application(cfg: TelegramChannelProviderConfig) -> Any:
-    """Construct a PTB Application. Deferred import keeps the
-    module-import cheap when telegram isn't installed.
-    """
+    """Construct a PTB Application; imported here so the module imports without telegram installed."""
     from telegram.error import RetryAfter
     from telegram.ext import Application, BaseRateLimiter, BaseUpdateProcessor
 
     from primer.channel.event_dispatch import _conversation_lock
 
     class _PerChatOrder(BaseUpdateProcessor):
-        """Updates of different chats run concurrently; those of one chat one at a time, in arrival order (W37).
+        """Chats run concurrently, one chat's updates in arrival order.
 
-        PTB's default handles one update at a time across every chat, so one voice note (download plus STT) stalled
-        every chat and every button of the bot. The chat lock is taken before the concurrency slot, so a busy chat
-        queues on its own lock and holds one slot at most.
+        PTB's default handles one update at a time across all chats. The chat lock is taken before the concurrency slot, so a
+        busy chat holds one slot at most.
         """
 
         def __init__(self) -> None:
@@ -61,11 +54,7 @@ def _build_application(cfg: TelegramChannelProviderConfig) -> Any:
             pass
 
     class _RetryAfterOnce(BaseRateLimiter):
-        """A request answered 429 waits the delay Telegram names (capped) and is sent once more (W38).
-
-        PTB raises ``RetryAfter`` and the channel dispatcher logs and drops it, so the post was lost. ``getUpdates``
-        never comes through here (PTB does not rate-limit it).
-        """
+        """Retry a 429 once after the delay Telegram names (capped), or the post is lost."""
 
         async def initialize(self) -> None:
             pass
@@ -110,9 +99,7 @@ class _Entry:
             if request in self.closed_init_requests:
                 continue
             try:
-                # Our builder uses PTB's HTTPXRequest for both. HTTPX marks a
-                # client closed before draining transports. A subsequent no-op
-                # shutdown cannot establish that an interrupted close finished.
+                # HTTPX marks a client closed before draining, so a later no-op shutdown cannot prove an interrupted close finished.
                 if request._client.is_closed:
                     raise RuntimeError("Telegram HTTP transport teardown is uncertain")
                 await request.shutdown()
@@ -125,9 +112,8 @@ class _Entry:
         await self.stop()
 
     async def stop(self) -> None:
-        # Attempt independent stages even if an earlier one failed; retry only
-        # unfinished stages. Both PTB stop methods clear running BEFORE draining.
-        # Only a successful stop can release an attempted start's obligation.
+        # Try every stage even after a failure and retry only unfinished ones. PTB's stop methods clear ``running`` BEFORE
+        # draining, so only a successful stop releases an attempted start.
         try:
             if self.updater_needs_stop:
                 await self.app.updater.stop()
@@ -152,11 +138,9 @@ class _TelegramConnectionRegistry:
         self.on_close: Callable[[str], None] | None = None
 
     async def acquire(self, provider: ChannelProvider, *, inbound: bool = True) -> Any:
-        """The provider's shared Application; refcounted.
+        """The provider's shared Application, refcounted; ``inbound=False`` posts only, with no polling.
 
-        ``inbound=False`` initializes it for posting only: no update processing and no ``getUpdates`` poll (W7).
-        shortcut: the first acquire of a provider decides the mode and later ones share it; a process has one
-        ChannelRegistry, so one mode.
+        shortcut: the first acquire decides the mode for all; a process has one ChannelRegistry, so one mode.
         """
         async with self._lock:
             check_available(self, provider.id)

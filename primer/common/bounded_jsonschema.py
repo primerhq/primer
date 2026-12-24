@@ -1,25 +1,8 @@
-"""JSON Schema validation whose regex keywords run bounded, off the event loop (G6-4).
+"""JSON Schema validation with bounded regex keywords, off the event loop.
 
-A graph node's ``output_schema`` is the graph author's, and the instance it validates is model or tool output. jsonschema runs
-``pattern`` (and ``patternProperties``, which ``additionalProperties`` and ``unevaluatedProperties`` consult too) with stdlib
-``re.search``: no time bound, and the GIL held throughout, so ``{"pattern": "(a|aa)+$"}`` against a long string stalled the
-worker's event loop, the hazard #764 refused for ``ask_user``.
-
-jsonschema has no hook for its regex engine; its keyword modules call ``re.search`` through their module-level ``re``. Those
-names are pointed at :class:`_BoundedRe`, which is the stdlib module for every caller EXCEPT inside :func:`validate_bounded`,
-where a context variable holds a :class:`~primer.common.user_regex.MatchBudget`: there a pattern is compiled through
-:func:`~primer.common.user_regex.compile_user_regex` (1000 characters, the engine-parsed repeat cap, the ``regex`` engine;
-a stored pattern, so the compile and its verdict are cached) and searched under the budget with the GIL released, on the
-interactive user-regex executor. Every other jsonschema user in the process (the MCP argument check, the
-ask_user answer) sees no change. ``tests/common/test_bounded_jsonschema.py`` pins each keyword route, so
-a jsonschema release that stops reading ``re`` through those modules fails the suite instead of silently unbounding them.
-
-The rest of the validation is bounded as well (GS-17). An instance over its size bound - the default
-:data:`MAX_INSTANCE_BYTES` (1 MiB); callers validating bodies the app admits further pass a larger
-``max_instance_bytes``, measured as the instance's real UTF-8 JSON - or 64 levels deep is refused before
-validating, a ``RecursionError`` is a violation, and every subschema step and every ``uniqueItems`` comparison checks one
-deadline of the same ``seconds`` (a spent deadline raises :class:`ValidationTimeout`). Each bound raises ``jsonschema.ValidationError``,
-so callers report it as a violation.
+Schemas are authored by users and instances come from models, so stdlib ``re`` could stall the loop: inside
+:func:`validate_bounded` only, jsonschema's module-level ``re`` is a bounded one. Instance size, depth and total time
+are bounded too; every bound raises ``jsonschema.ValidationError``.
 """
 
 from __future__ import annotations
@@ -58,14 +41,9 @@ def _check_deadline() -> None:
 
 
 class ValidationTimeout(jsonschema.ValidationError):
-    """The whole-validation deadline expired mid-validation (GS-17).
+    """The whole-validation deadline expired. A ValidationError subclass, so existing handlers report it.
 
-    A :class:`jsonschema.ValidationError` subclass, so the handlers that
-    already catch ``ValidationError`` (the graph node checks, the yields
-    response_schema) keep reporting it as a violation with the same
-    message. Callers that can tell "the schema is too slow to run safely"
-    apart from "the arguments are wrong" (the MCP meta-tools) catch this
-    first and answer the tool-side refusal instead of blaming the caller.
+    Catch it first to tell "schema too slow to run" from "arguments wrong".
     """
 
 
@@ -83,7 +61,7 @@ class _BoundedRe:
         if budget is None or not isinstance(pattern, str) or not isinstance(string, str) or flags:
             return self._real.search(pattern, string, flags)
         if budget.exhausted:
-            # Spent: answer before compiling anything (#859 round 3, R2-9).
+            # Spent: answer before compiling anything.
             raise UserRegexTimeout(
                 f"{budget.what} matching used its {budget.seconds:g} s budget", seconds=budget.seconds,
             )
@@ -148,25 +126,14 @@ def _deeper_than(value: Any, limit: int) -> bool:
     return False
 
 
-# The size check's encoder (review 2026-11-23, X3.6.2): the same compact
-# form the old json.dumps call built (separators, ensure_ascii=False), but
-# iterencode yields the JSON in chunks, so the byte size is summed without
-# materializing the whole string. The old dumps + encode held ~2x a 32 MiB
-# body per validation thread (the string, then its UTF-8 encoding); the
-# chunk sum holds the largest chunk.
+# The size check sums ``iterencode`` chunks, never building the whole JSON string.
 _COMPACT = json.JSONEncoder(separators=(",", ":"), ensure_ascii=False)
 
 
 def _compact_json_size(instance: Any, max_bytes: int) -> int | None:
-    """The UTF-8 byte length of ``instance``'s compact JSON, summed over
-    ``iterencode`` chunks (never materialized), or ``None`` as soon as the
-    running total passes ``max_bytes``: the refusal needs no further
-    measuring (review 2026-11-23, X3.6.2). A chunk's UTF-8 length is its
-    ``len`` when it is ASCII, and the ``surrogatepass`` encoding otherwise
-    (a lone surrogate a ``json.loads`` admits is 3 bytes, never an encode
-    error). Serialization errors (a TypeError, a ValueError, a circular
-    structure's RecursionError) propagate exactly as the old dumps call's
-    did.
+    """The UTF-8 length of the compact JSON, summed chunk by chunk; None as soon as it passes ``max_bytes``.
+
+    A lone surrogate counts 3 bytes; serialization errors propagate.
     """
     total = 0
     for chunk in _COMPACT.iterencode(instance):
@@ -184,31 +151,11 @@ def validate_bounded(
     label: str = "output_schema pattern",
     max_instance_bytes: int = MAX_INSTANCE_BYTES,
 ) -> None:
-    """``jsonschema.validate``, its regex keywords under one ``seconds`` budget and the whole validation under ``seconds``.
+    """``jsonschema.validate`` with its regex keywords under one budget and the whole validation under ``seconds``.
 
-    ``label`` names the schema in the budget and pattern errors
-    (``output_schema pattern`` for the existing callers; ``input_schema``
-    for the session-create pre-check of a graph's ``input_schema``).
-
-    ``max_instance_bytes`` sizes the largest instance that validates: the
-    default is :data:`MAX_INSTANCE_BYTES` (the historical bound for the
-    model/tool-output callers). Callers that receive bodies the app lets
-    through further (the MCP meta-tools, which the body-cap middleware
-    admits up to the app's request-body cap) pass that cap, so a body the
-    middleware accepted is not refused here. The size is the instance's
-    real UTF-8 JSON (``ensure_ascii=False``), so a multi-byte string is
-    measured as its actual size, not its ASCII-escaped inflation; it is
-    summed over the stdlib encoder's chunks, so the check never holds a
-    copy of the instance's JSON (review 2026-11-23, X3.6.2).
-
-    Raises ``jsonschema.ValidationError`` as before, and also when the
-    instance is over ``max_instance_bytes`` or :data:`MAX_INSTANCE_DEPTH`,
-    when the schema or the instance nests too deeply to validate, or when the
-    validation runs past ``seconds`` (that one as
-    :class:`ValidationTimeout`); and
-    :class:`~primer.common.user_regex.UserRegexError` (a schema pattern over
-    the size caps) or :class:`~primer.common.user_regex.UserRegexTimeout`
-    (the regex budget ran out).
+    ``label`` names the schema in errors; ``max_instance_bytes`` bounds the instance's real UTF-8 JSON. Raises
+    ``ValidationError`` (also over size or depth; :class:`ValidationTimeout`), ``UserRegexError`` (pattern over the caps)
+    or ``UserRegexTimeout``.
     """
     try:
         # surrogatepass: a lone surrogate (json.loads accepts a \\ud800 escape) is a string to jsonschema, 3 bytes here, never an encode error.

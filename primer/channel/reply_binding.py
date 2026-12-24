@@ -1,19 +1,6 @@
-"""Unified reply binding: where a session's outbound traffic replies to.
+"""Where a session's outbound traffic (gates, ``inform``, the final result) is posted.
 
-A "reply binding" answers one question: when a workspace session emits
-something the operator should see (a gate forward, an ``inform`` message,
-the final result; there is no start acknowledgement), which channel (and
-optional anchor) does it post to?
-
-Two scopes resolve through :func:`resolve_reply_binding`, most-specific
-first:
-
-* a per-session ephemeral binding stored under
-  :data:`SESSION_REPLY_BINDING_KEY` in ``WorkspaceSession.metadata`` (set
-  by the inbound router when a channel event spawns the session); and
-* the workspace-standing :attr:`Workspace.reply_binding` link.
-
-When neither resolves the session is silent (non-channel session).
+The session's own binding in ``metadata`` wins over the workspace's; with neither the session is silent.
 """
 
 from __future__ import annotations
@@ -83,22 +70,14 @@ async def resolve_reply_binding(
     *,
     storage_provider,
 ) -> ReplyBinding | None:
-    """Resolve the outbound reply binding for ``session``.
-
-    Precedence: the session-ephemeral binding in
-    ``session.metadata[SESSION_REPLY_BINDING_KEY]`` wins, else the
-    workspace-standing :attr:`Workspace.reply_binding`, else None. The
-    workspace load is guarded so a storage error never raises into the
-    dispatcher.
-    """
+    """The session's binding, else the workspace's, else None. A storage error never raises."""
     from primer.observability import metrics
 
     meta = getattr(session, "metadata", None) or {}
     session_binding = meta.get(SESSION_REPLY_BINDING_KEY)
     if not (isinstance(session_binding, dict) and session_binding.get("channel_id")):
-        # The turn loaded the session row BEFORE the inbound router wrote the binding (the router maps the conversation only after
-        # fire_trigger returns, round 2 of #932, finding 2), so the in-memory metadata can miss it on the first turn of a session the
-        # event started: a silent reply_target then leaked through the workspace's binding. Re-read the one leaf from storage.
+        # The turn may have loaded the row before the router wrote the binding, so re-read it, or a silent reply target leaks
+        # through to the workspace's binding.
         session_id = getattr(session, "id", None)
         if session_id is not None:
             try:
@@ -127,10 +106,8 @@ async def resolve_reply_binding(
         return None
     if ws is not None and ws.reply_binding is not None:
         metrics.reply_binding_resolutions_total.labels(scope="workspace").inc()
-        # The anchor comes with it: the dispatcher puts it on every post, so a workspace bound with an anchor posts into that
-        # thread (ticket 01a16e37-b98e item 5; it used to be dropped here and every session opened its own thread). The anchor is a
-        # SHARED one (round 2, finding 1): several sessions post into it, so an ask_user question opens the session's own thread and
-        # the anchor carries no thread-to-session row.
+        # The anchor goes with it. Several sessions SHARE it, so an ask_user opens the session's own thread and the anchor
+        # carries no thread-to-session row.
         return ReplyBinding(channel_id=ws.reply_binding.channel_id, anchor=ws.reply_binding.anchor, shared_anchor=True)
     metrics.reply_binding_resolutions_total.labels(scope="none").inc()
     return None

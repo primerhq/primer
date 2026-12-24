@@ -1,28 +1,8 @@
-"""Three-tier event filter evaluation.
+"""Event filter evaluation, cheapest first: ``event_types``/``exclude_types`` globs, ``fields``, then rego ``expr``.
 
-Tier order is cheapest-first and short-circuits:
-
-1. ``event_types`` glob list (then ``exclude_types``),
-2. ``fields`` structural matchers (all must hold),
-3. ``expr`` - a rego module in package ``primer.event_filter``
-   defining a boolean ``match`` rule, evaluated with the event
-   document as ``input``.
-
-Failures fail CLOSED: a bad regex, a missing path, an expression that
-references the host ``opa`` package or uses a template string, does not
-compile, or does not produce a boolean ``match`` all mean "no match"
-(logged), mirroring the approval gate's conservative stance.
-
-Both user-written tiers run in the shared, leader-elected dispatcher, so
-both are bounded in time (G6-11): a ``regex`` field matcher runs through
-the timed ``regex`` engine (:mod:`primer.common.user_regex`, 10 ms per
-search, as the channel ``text_pattern``), and an ``expr`` is evaluated on
-a dedicated worker thread (regopy's calls release the GIL) that the caller
-waits on for at most :data:`_EXPR_TIMEOUT_SECONDS`. rego-cpp cannot be
-interrupted, so an evaluation that runs past the bound keeps its thread
-until it ends; while it runs, EVERY expression is answered "no match" at
-once (one WARNING per stuck evaluation) instead of queueing behind it. A
-killable evaluator (a subprocess) is the lead's ticket.
+``expr`` is a module ``primer.event_filter`` with a boolean ``match`` over ``input``. Failures fail CLOSED. Both
+user-written tiers run in the shared dispatcher, so both are time-bounded; rego cannot be interrupted, so while one
+evaluation is stuck every expression answers no match.
 """
 
 from __future__ import annotations
@@ -69,10 +49,8 @@ _OPA_PACKAGE_REFUSAL = (
     "event filter expr may use only the event document through input; "
     "references to the opa package are not allowed"
 )
-# Rego template strings ($"..." and $`...`) evaluate the code inside their
-# {...} parts, so a scan that blanks string contents cannot vet them (G6-2).
-# They are refused outright: outside strings and comments ``$`` has no other
-# use in Rego, so any ``$`` left in the code-only text opens one.
+# Rego template strings run the code inside {...}, which a scan that blanks strings cannot see: refused. Outside
+# strings and comments ``$`` has no other use, so any ``$`` in the code-only text is one.
 _TEMPLATE_STRING_REFUSAL = (
     "event filter expr may not use template strings ($\"...\" or $`...`): "
     "the code inside their {...} parts runs unchecked; compare input values "
@@ -87,13 +65,7 @@ _EXPR_SEEN: set[str] = set()
 
 
 def _rego_code_only(expr_text: str) -> str:
-    """Replace Rego strings and comments with spaces for a token check.
-
-    Rego has JSON-style quoted strings, raw backtick strings, and ``#``
-    line comments. Keeping the remaining characters in place lets the
-    package-reference check accept event values that merely contain the
-    text ``opa.`` while still catching whitespace around the access dot.
-    """
+    """Blank Rego strings and comments, so the token check sees only code."""
     chars = list(expr_text)
     index = 0
     while index < len(chars):
@@ -123,15 +95,9 @@ def _rego_code_only(expr_text: str) -> str:
 
 
 def validate_filter_expr(expr_text: str | None) -> None:
-    """Reject host-package references from an event-data expression.
+    """Refuse ``opa`` package references (builtins cannot be allow-listed) and template strings in an ``expr``.
 
-    regopy does not expose an allow-list for builtins. Event filters are
-    therefore limited to their ``input`` document and may not reference
-    the root ``opa`` package. The check ignores strings and comments, and
-    rejects both dotted and indexed root access. Template strings are
-    refused outright, because the code in their ``{...}`` parts is inside
-    the quotes the check blanks. The same function is the save-time check
-    and the evaluation backstop (:func:`evaluate_filter_expr`).
+    The save-time check and the evaluation backstop (:func:`evaluate_filter_expr`).
     """
     if not expr_text:
         return
@@ -155,25 +121,17 @@ def _compile_field_regex(pattern: str, *, stored: bool = True) -> regex.Pattern:
 
 
 def check_field_regex(pattern: str) -> None:
-    """The save-time check of one ``regex`` field pattern: at most 1000 characters, and the dispatcher's own compile (G6-11).
-
-    Raises :class:`~primer.common.user_regex.UserRegexError`.
-    """
+    """The save-time check of one ``regex`` field pattern: at most 1000 characters, compiled as the dispatcher does."""
     if len(pattern) > MAX_PATTERN_LENGTH:
         raise UserRegexError(
             f"event filter regex is {len(pattern)} characters long; the limit is {MAX_PATTERN_LENGTH}"
         )
-    # The save path never touches the verdict cache (#859 round 3, R2-8).
+    # The save path never touches the verdict cache.
     _compile_field_regex(pattern, stored=False)
 
 
 def _compiled(pattern: str) -> regex.Pattern | None:
-    """The field pattern compiled by the ``regex`` engine (cached), or ``None`` when it cannot be used.
-
-    No length cap here: the write paths (:func:`validate_filter`) cap what a
-    user stores, and the platform builds longer anchored alternations of
-    escaped words itself (``primer.canvas.wait``). The repeat cap applies.
-    """
+    """The field pattern compiled (cached), or None. No length cap: the platform builds longer alternations itself."""
     try:
         return _compile_field_regex(pattern)
     except UserRegexError as exc:
@@ -184,11 +142,7 @@ def _compiled(pattern: str) -> regex.Pattern | None:
 
 
 def validate_filter(filter_: EventFilter | None) -> None:
-    """The save-time check of a whole filter: its ``expr`` (:func:`validate_filter_expr`) and its ``regex`` field patterns.
-
-    A field pattern must compile with the engine that matches it and be at
-    most 1000 characters (G6-11). Raises ``ValueError`` naming the field.
-    """
+    """Save-time check of a filter's ``expr`` and field patterns; ``ValueError`` naming the field."""
     if filter_ is None:
         return
     validate_filter_expr(filter_.expr)
@@ -202,11 +156,7 @@ def validate_filter(filter_: EventFilter | None) -> None:
 
 
 def _lookup_path(doc: dict[str, Any], dotted: str) -> tuple[bool, Any]:
-    """Resolve a dotted path in the envelope, falling back to payload.
-
-    Returns ``(found, value)`` so a stored ``None`` is distinguishable
-    from a missing path.
-    """
+    """Resolve a dotted path in the envelope, else its payload: ``(found, value)``, so a stored None is found."""
 
     def _walk(root: Any, parts: list[str]) -> tuple[bool, Any]:
         node = root
@@ -281,9 +231,7 @@ def _start_expr(expr_text: str, input_doc: dict[str, Any]) -> "Future[bool] | bo
         return False
     with _RUNNING_LOCK:
         if _RUNNING_PAST_BOUND:
-            # The one worker is still held by an evaluation that ran past the
-            # bound: every expr answers no match at once instead of queueing
-            # behind it for the full bound (round 2, M2).
+            # The one worker is held by an overrunning evaluation: answer no match at once.
             return False
     return _REGO_EXECUTOR.submit(_run_expr, expr_text, input_doc)
 
@@ -323,14 +271,9 @@ def _answer(expr_text: str, future: "Future[bool]") -> bool:
 
 
 def evaluate_filter_expr(expr_text: str, input_doc: dict[str, Any]) -> bool:
-    """Evaluate a ``primer.event_filter`` rego module; fail closed.
+    """Evaluate the rego module, failing closed (no regopy, compile error, non-boolean, timeout).
 
-    The module must define a boolean ``match`` rule. Any failure -
-    regopy missing, compile error, non-boolean result - is logged and
-    treated as no-match, and so is an evaluation that runs past
-    :data:`_EXPR_TIMEOUT_SECONDS` (G6-11). This form blocks the calling
-    thread for at most that long; the dispatcher awaits
-    :func:`evaluate_filter_expr_async` instead.
+    Blocks the calling thread up to :data:`_EXPR_TIMEOUT_SECONDS`; the dispatcher uses :func:`evaluate_filter_expr_async`.
     """
     started = _start_expr(expr_text, input_doc)
     if isinstance(started, bool):

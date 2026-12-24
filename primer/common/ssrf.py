@@ -1,20 +1,7 @@
-"""Refuse outbound fetches to private, loopback, link-local and metadata addresses (security review 2026-10-08, AUTHZ-05).
+"""Refuses fetches of a user-supplied URL (workspace url sources, MCP OAuth endpoints) to internal addresses.
 
-A minimal resolve-then-check guard for the platform's own fetches of a user-supplied URL (a workspace template's
-``kind=url`` file source, and the OAuth endpoints an MCP server names on another host than its own: discovery documents and
-the token, registration and revocation URLs, audit G4-08). Three pieces:
-
-* :func:`refuse_private_literal` refuses a URL whose host is an IP literal in a blocked range, before any connection;
-* :class:`PublicOnlyResolver` is an ``aiohttp`` resolver that refuses a host name when ANY address it resolves to is in a
-  blocked range. The connector connects to the addresses this resolver returned, so a name re-bound between a check and
-  the connect cannot slip through.
-* :func:`public_addresses` is the same rule for an httpx connection: the MCP OAuth client
-  (:mod:`primer.toolset.oauth.egress`) vets each new connection with it through
-  :class:`primer.common.netguard.GuardedNetworkBackend`, which connects to the address that passed.
-
-aiohttp skips the resolver for an IP literal, so a caller that follows redirects must run :func:`refuse_private_literal`
-on every hop. The parallel SSRF change (branch ``fix/sec-ssrf-guard``) adds a shared egress guard; when it lands this
-module may be folded into it.
+ANY resolved address in a blocked range refuses the name, and the connection goes to the vetted address. aiohttp skips
+the resolver for an IP literal, so a caller that follows redirects runs :func:`refuse_private_literal` on every hop.
 """
 
 from __future__ import annotations
@@ -33,11 +20,8 @@ from primer.common import addrules
 _log = logging.getLogger(__name__)
 
 
-# Operator opt-in (AppConfig.workspace_allow_private_url_sources, env PRIMER_WORKSPACE_ALLOW_PRIVATE_URL_SOURCES):
-# a deployment that seeds workspaces from an internal file server, or whose MCP servers name an authorization server on a
-# private address, lets PRIVATE and loopback destinations through. It never opens link-local or cloud-metadata ones (169.254.0.0/16,
-# fe80::/10, 169.254.169.254, fd00:ec2::254, ...; lead ruling D19, review GS-44): an internal file server is not on link-local, and a hostile
-# MCP server's OAuth endpoints must not reach the metadata service because an operator wanted a file server. Set once at boot.
+# Operator opt-in (env PRIMER_WORKSPACE_ALLOW_PRIVATE_URL_SOURCES), set once at boot: private and loopback destinations
+# only. Link-local and cloud-metadata addresses stay refused.
 _ALLOW_PRIVATE = False
 
 
@@ -97,9 +81,9 @@ async def _resolve(host: str, port: int) -> list[str]:
 
 
 async def public_addresses(host: str, port: int) -> list[str]:
-    """The addresses to connect to for ``host``: refused (:class:`BlockedDestinationError`) when ANY address it resolves to, or the IP
-    literal it is, is in a blocked range, as :class:`PublicOnlyResolver` does for aiohttp. The operator's opt-in lets private and loopback
-    addresses through, never link-local or metadata ones (ruling D19). A name that does not resolve raises ``OSError``."""
+    """The addresses to connect to for ``host``; :class:`BlockedDestinationError` when ANY is blocked, ``OSError`` when it
+    does not resolve. The operator opt-in never admits link-local or metadata addresses.
+    """
     literal = host.strip("[]")
     if addrules.parse(literal) is None:
         addresses = await _resolve(host, port)

@@ -1,9 +1,4 @@
-"""Shared anthropic SDK exception classifier.
-
-Used by every primer adapter that wraps anthropic.AsyncAnthropic.
-Maps the anthropic exception hierarchy (which mirrors openai's class
-names) to the primer exception hierarchy.
-"""
+"""Maps anthropic SDK exceptions to primer's, for every adapter that wraps AsyncAnthropic."""
 
 from __future__ import annotations
 

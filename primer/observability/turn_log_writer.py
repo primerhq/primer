@@ -1,25 +1,6 @@
-"""TurnLogWriter ABC + three concrete implementations.
+"""Turn log writers (workspace JSONL, storage rows, no-op) and :func:`to_problem_details`.
 
-``WorkspaceTurnLogWriter`` serialises each :class:`TurnLogEvent` to a
-single JSON line and hands it to an injected ``append_line`` callable
-which is responsible for the actual file write. Write-through (no
-buffering) because turn events are low-frequency (one per turn boundary)
-and small (~500 bytes); operators benefit from immediate durability over
-the negligible per-event fs cost.
-
-``StorageTurnLogWriter`` persists ``TurnLogRecord`` rows via the standard
-``Storage[T]`` ABC; the seq counter is in-memory per writer instance.
-Each writer is scoped by ``(run_id, node_id)`` so the counter is
-authoritative within a single graph-run lifetime.
-
-``NoopTurnLogWriter`` is the test default - accepts every call, advances
-a counter, never touches IO.
-
-``to_problem_details(exc)`` translates a live exception into the same
-:class:`ProblemDetails` shape the FastAPI error handlers produce so the
-existing UI renderer just works. Mirrors ``_PRIMER_ERROR_MAP`` in
-:mod:`primer.api.errors`; duplicated here so this module does not import
-upward into the api layer.
+``_PRIMER_ERROR_MAP`` mirrors :mod:`primer.api.errors` and is copied so this module does not import upward into the api layer.
 """
 
 from __future__ import annotations
@@ -95,24 +76,10 @@ _PRIMER_ERROR_MAP: list[tuple[type[PrimerError], int, str, str]] = [
 
 
 def to_problem_details(exc: BaseException) -> ProblemDetails:
-    """Translate a live exception into a ProblemDetails envelope.
+    """A live exception as the ProblemDetails envelope the API handlers produce, served to every reader of the session.
 
-    For ``PrimerError`` subclasses uses the same map the FastAPI error
-    handlers use. For unknown exceptions returns a generic 500 envelope
-    with the exception class name as the title. ``extensions`` carries
-    the exception class name and a fresh ``error_id``.
-
-    The envelope is served to every reader of the session (the messages
-    ERROR record, the turn log, the tap), so it never carries the
-    traceback, and its ``detail`` passes through ``redact_credentials``
-    (an upstream error message can embed a ``?key=`` URL, a ``user:password@``
-    userinfo, or the Bearer or Basic token it was sent), as do the
-    top-level string values of ``problem_extensions`` (nested dict or
-    list values are not walked). The failure is
-    logged here, once, under the same ``error_id``: a mapped
-    ``PrimerError`` subclass (an expected failure class) as one WARNING
-    without a traceback; anything else, the bare ``PrimerError``
-    catch-all included, at ERROR with the traceback.
+    So it never carries a traceback, and ``detail`` and top-level string ``problem_extensions`` are credential-redacted. Logged
+    once under ``error_id``: a mapped ``PrimerError`` subclass as a WARNING, anything else at ERROR with the traceback.
     """
     error_id = uuid.uuid4().hex
     for exc_cls, status, type_uri, title in _PRIMER_ERROR_MAP:
@@ -132,10 +99,7 @@ def to_problem_details(exc: BaseException) -> ProblemDetails:
                 extensions={
                     "exception_class": type(exc).__name__,
                     "error_id": error_id,
-                    # Served with the envelope: string values get the same
-                    # credential redaction as the detail (URL credentials,
-                    # Bearer and Basic tokens). Top-level strings only: a
-                    # nested dict or list value is passed through unredacted.
+                    # Top-level string values get the detail's redaction; nested values pass through unredacted.
                     **{
                         k: redact_credentials(v) if isinstance(v, str) else v
                         for k, v in (
@@ -189,10 +153,7 @@ def _max_seq(raw: bytes) -> int:
 
 
 def _last_seq(tail: bytes) -> int | None:
-    """The ``seq`` of the last parsable line of a tail that starts mid-line, or ``None`` when no line of it parses.
-
-    Appends are ordered, so the last line carries the highest seq. The first segment may be cut and is never trusted.
-    """
+    """The ``seq`` of the last parsable line of a tail that starts mid-line (its first segment is never trusted), else ``None``."""
     lines = tail.decode("utf-8", errors="replace").splitlines()[1:]
     for line in reversed(lines):
         line = line.strip()
@@ -218,14 +179,10 @@ class TurnLogWriter(ABC):
 
 
 class BoundedTurnLogWriter(TurnLogWriter):
-    """Give every call of ``inner`` a bound, so a turn log over a dead connection cannot hold the turn's exits (ticket 01a11b58).
+    """Bound every call of ``inner``, so a turn log over a dead connection cannot hold the turn's exits.
 
-    ``WorkspaceTurnLogWriter`` appends (and, on its first append, reads the existing file to find its seq) over the same runtime
-    connection as the message log; ``safe_append`` swallows errors but not a call that never returns. The first call that misses the
-    bound breaks this wrapper for the rest of the turn: it is logged once, and every later entry is skipped at once without touching
-    the connection (a turn log is best-effort observability, and each skipped entry would otherwise cost the bound again). Closing
-    never raises and never hangs, so a ``finally`` that closes the log cannot mask the exception it runs for. A failure that is not a
-    timeout is the inner writer's own and passes through, as it did (``safe_append`` logs it).
+    The first timeout skips every later entry of the turn without touching the connection. Close never raises or hangs; other
+    errors pass through.
     """
 
     def __init__(self, inner: TurnLogWriter, *, timeout_s: float) -> None:
@@ -276,27 +233,10 @@ class NoopTurnLogWriter(TurnLogWriter):
 
 
 class WorkspaceTurnLogWriter(TurnLogWriter):
-    """JSONL appender backed by an injected ``append_line`` callable.
+    """JSONL appender over an injected ``append_line``; ``read_existing`` seeds seq after a restart so ``since_seq`` stays right.
 
-    The callable is path-bound by the construction site (typically a
-    closure that calls ``workspace.append_state_line(<rel_path>, line)``
-    or similar). Tests inject a list-capturing fake.
-
-    When a ``read_existing`` callable is supplied, the writer lazily
-    bootstraps its seq counter on the first append by reading the file
-    and finding ``max(seq)``. This makes the seq stream monotonic
-    across worker restarts mid-session -- without it, a restart would
-    write seq=1 on top of disk's existing seq space and break
-    ``since_seq`` pagination.
-
-    ``read_existing`` must distinguish "the file does not exist" (return
-    ``b""``, or raise :class:`NotFoundError`) from "the read failed" (raise
-    anything else). Only the first means a brand-new log. A failed read
-    propagates out of :meth:`append` WITHOUT writing and without marking the
-    bootstrap done, so the next append retries it: guessing ``seq=1`` over a
-    log that may already hold higher seqs would break ``since_seq``
-    pagination, and dropping one best-effort event (``safe_append`` logs it)
-    is the smaller harm.
+    ``read_existing`` returns ``b""`` or raises :class:`NotFoundError` for a missing file. Any other error propagates without
+    writing and the next append retries: guessing ``seq=1`` over an existing log would break pagination.
     """
 
     def __init__(
@@ -359,15 +299,7 @@ class WorkspaceTurnLogWriter(TurnLogWriter):
 
 
 class StorageTurnLogWriter(TurnLogWriter):
-    """Storage-backed writer for the StorageGraphExecutor variant.
-
-    Persists ``TurnLogRecord`` rows via the standard ``Storage[T]`` ABC.
-    Scoped by ``(run_id, node_id)``: each graph run gets one
-    graph-level writer (node_id=None) + one per-node writer.
-
-    Seq counter is in-memory for v1; correct for a single-process
-    executor lifetime. Cross-process resume is a deferred concern.
-    """
+    """``TurnLogRecord`` rows, one writer per ``(run_id, node_id)``. Seq is in memory: correct for one executor lifetime only."""
 
     def __init__(
         self,
@@ -413,12 +345,7 @@ class StorageTurnLogWriter(TurnLogWriter):
 
 
 async def safe_append(writer: TurnLogWriter, event: TurnLogEvent) -> None:
-    """Append `event` via `writer`; swallow + log any IO failure.
-
-    Turn logging is best-effort observability, not a correctness primitive.
-    Disk-full or other transient errors must not abort the live dispatch /
-    graph executor.
-    """
+    """Append, swallowing and logging any failure: turn logging is best-effort and must not abort a dispatch or a graph run."""
     try:
         await writer.append(event)
     except Exception:  # noqa: BLE001

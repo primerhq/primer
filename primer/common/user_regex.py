@@ -1,49 +1,10 @@
-"""Bounded compilation and matching for regular expressions a user wrote.
+"""Bounded compilation and matching of user-written regexes (grep, tap selector, schemas, event filters, channels).
 
-Every place the platform runs a pattern that came from a user (workspace
-``grep``, collection grep and the regex search mode, the tap ``LIKE``
-selector, graph ``output_schema`` patterns, event-filter field regexes and
-the channel ``text_pattern``) goes through this module, so the same bounds
-hold everywhere (G6-4, G6-5, G6-11; #812 introduced the timed matcher):
-
-* **Size, decided by the engine's own parse.** A pattern is at most
-  :data:`MAX_PATTERN_LENGTH` characters. The ``regex`` engine unrolls
-  counted repeats when it compiles (``(?:a{1000}){1000}`` builds a million
-  nodes; ``(?:a{65535}){65535}`` exhausts memory), so before anything is
-  compiled the pattern is PARSED by the engine's own parser
-  (``regex._regex_core``: ``Source``, ``Info``, ``_parse_pattern``, which
-  never unrolls) and the parse tree is walked: a repeat multiplies by its
-  largest finite count, alternatives and sequences add, and the leaves that
-  compile to more code weigh more (``\\X`` 8, a set 1 per property in it).
-  ``tests/common/test_user_regex_cost.py`` compiles near-cap shapes in a
-  capped child, so a ``regex`` release that changes per-node cost fails a
-  test. A pattern whose
-  tree costs more than :data:`MAX_REPEAT_EXPANSION` is refused. Because
-  the count comes from the tree the engine compiles, no spelling (a comment
-  group, verbose whitespace, an inline flag) can hide a repeat from it.
-  The parser is a private API, so this module refuses to import when the
-  names it uses are gone, and ``tests/common/test_user_regex.py`` proves
-  the walker sees every shape the review found.
-* **What a search box never needs is refused before parsing:** comment
-  groups ``(?#...)``, the verbose flag, inline flag groups anywhere but one
-  ``(?aimsu)`` group at the very start, group calls and recursion, and
-  (from the tree) fuzzy-matching constraints such as ``{e<=2}``.
-* **Engine and memory.** Patterns compile with the ``regex`` engine
-  (``VERSION0``, the stdlib ``re`` dialect; never into the engine's own
-  cache). A pattern the platform stores (a subscription's ``text_pattern``,
-  a filter's field regex, an ``output_schema`` pattern) is kept, on its
-  MATCH path only, in a cache bounded by the total expansion it holds,
-  together with the check's verdict, refusals included; a save-time check
-  and a one-shot pattern (grep, collection grep, the tap selector) never
-  touch the cache. ``MemoryError`` and ``RecursionError`` at compile are
-  refusals like an over-cap pattern, and are never cached.
-* **Time.** Matching passes ``timeout=`` (the engine raises
-  ``TimeoutError``) and ``concurrent=True``, which releases the GIL while
-  the engine runs. A :class:`MatchBudget` shares one total across many
-  searches (and may draw on a parent budget, charging it at most its own
-  remaining share); bounded work that must leave the event loop runs on
-  one of two small executors, :func:`run_interactive` (tap, output_schema)
-  and :func:`run_bulk` (grep), never the default ``to_thread`` pool.
+* Size: at most MAX_PATTERN_LENGTH characters. The unrolled size is read from the engine's own parse tree (a private
+  API: this module refuses to import without it), so no spelling hides a repeat. Over MAX_REPEAT_EXPANSION is refused,
+  as are comment groups, verbose mode, mid-pattern inline flags, group calls and fuzzy constraints.
+* Cache: only the MATCH path of a stored pattern, bounded by total expansion.
+* Time: matching passes ``timeout=`` and releases the GIL. Off-loop work uses its own executors, never ``to_thread``.
 """
 
 from __future__ import annotations
@@ -96,13 +57,7 @@ except (ImportError, AttributeError) as exc:  # pragma: no cover - exercised onl
 MAX_PATTERN_LENGTH = 1000
 MAX_REPEAT_EXPANSION = 10_000
 
-# The stored-pattern cache holds at most this much total expansion, and this
-# many entries. Measured worst case (a fresh process, RSS after one compile):
-# about 290 bytes per expansion unit for a plain near-cap pattern such as
-# (?:a{100}){100}, and about the same per WEIGHTED unit for the costly leaves
-# the walk weights up (\X, sets of several properties). So the bound holds
-# about 30 MB of compiled code at worst, and much less in practice: a typical
-# stored pattern weighs a few dozen units.
+# Cache bounds. About 290 bytes per expansion unit measured, so at worst about 30 MB of compiled code.
 _CACHE_EXPANSION_BUDGET = 100_000
 _CACHE_MAX_ENTRIES = 2048
 # Leaves that compile to far more code than one node (measured, see above):
@@ -120,11 +75,7 @@ class UserRegexError(ValueError):
 
 
 class UserRegexTimeout(TimeoutError):
-    """Matching a user pattern ran past its time bound.
-
-    ``cause`` is ``"budget"`` when the whole budget ran out and
-    ``"per_search"`` when one search hit its own bound.
-    """
+    """A match ran past its time bound; ``cause`` is "budget" or "per_search"."""
 
     def __init__(self, message: str, *, seconds: float, cause: str = "budget") -> None:
         super().__init__(message)
@@ -136,12 +87,9 @@ class UserRegexTimeout(TimeoutError):
 
 
 def _refuse_constructs(pattern: str, what: str) -> None:
-    """Refuse comment groups, verbose mode, mid-pattern inline flags and group calls, before the parser runs.
+    """Refuse comment groups, verbose mode, mid-pattern inline flags and group calls before the parser runs.
 
-    The scan only has to tell code from escapes and character sets. Without
-    comments and verbose mode (both refused here) that is all the dialect has,
-    and where it misreads a set it reads MORE of the pattern as code, so it
-    can refuse a little too much but never accept one of these constructs.
+    Where the scan misreads a set it reads MORE as code: it can refuse too much, never accept one of these.
     """
     index = 0
     length = len(pattern)
@@ -267,11 +215,7 @@ def _set_weight(node: Any) -> int:
 
 
 def repeat_expansion(pattern: str, flags: int = 0, *, what: str = "pattern") -> int:
-    """How far the engine unrolls ``pattern``, read from the engine's own parse tree (no length or cap check).
-
-    Raises :class:`UserRegexError` for a pattern the engine cannot parse or a
-    construct the tree walk refuses (fuzzy matching, group calls).
-    """
+    """The engine's unrolled size of ``pattern`` (no cap check); :class:`UserRegexError` for what it cannot accept."""
     try:
         tree = _parse(pattern, flags)
     except (regex.error, RecursionError, MemoryError, ValueError, KeyError, TypeError, IndexError) as exc:
@@ -285,11 +229,7 @@ def repeat_expansion(pattern: str, flags: int = 0, *, what: str = "pattern") -> 
 def check_user_pattern(
     pattern: str, flags: int = 0, *, max_length: int | None = MAX_PATTERN_LENGTH, what: str = "pattern",
 ) -> int:
-    """Refuse a pattern that is too long, uses a refused construct, or unrolls too far; return its expansion.
-
-    Nothing is compiled: the lexical refusals run first, then the engine's
-    parser builds the tree and the walk prices it. Raises :class:`UserRegexError`.
-    """
+    """Refuse a pattern that is too long, too large or uses a refused construct, without compiling it; its expansion."""
     if max_length is not None and len(pattern) > max_length:
         raise UserRegexError(f"{what} is {len(pattern)} characters long; the limit is {max_length}")
     _refuse_constructs(pattern, what)
@@ -384,17 +324,10 @@ def compile_user_regex(
     what: str = "pattern",
     stored: bool = False,
 ) -> regex.Pattern:
-    """Check and compile a user pattern with the ``regex`` engine.
+    """Check and compile a user pattern with ``regex``; :class:`UserRegexError` ("invalid regex..." for bad syntax).
 
-    ``flags`` are ``regex`` flags (``IGNORECASE``, ``DOTALL``, ``MULTILINE``).
-    ``stored=True`` is for the MATCH path of a pattern the platform keeps
-    and runs again (a subscription, a filter, a schema): its compile AND its
-    verdict (a refusal too) are cached, so a hit neither re-checks nor
-    recompiles. A save-time check and a one-shot pattern pass
-    ``stored=False`` and never touch the cache, and a refusal that depends on
-    the process's state (``MemoryError``, ``RecursionError``) is never cached.
-    Raises :class:`UserRegexError`, whose message starts with
-    ``invalid regex`` when the engine refuses the syntax.
+    ``stored=True`` is only for the MATCH path of a kept pattern: compile and verdict are cached, except a refusal that
+    depends on process state. Save-time checks and one-shot patterns never touch the cache.
     """
     key = (pattern, flags, max_length, what)
     if stored:
@@ -417,12 +350,7 @@ def compile_user_regex(
 
 
 def can_match_newline(node: Any) -> bool:
-    """Whether a leaf of the parse tree could consume ``\\n`` (refused by the line scanner).
-
-    ``.`` under DOTALL; a negated set; a character, range or property that
-    matches ``\\n`` (``matches(10)``: ``\\n``, ``\\s``, ``\\W``, ``[^y]``, ``[\\x00-z]``); a
-    string holding ``\\n``; a positive set with any such member.
-    """
+    """Whether a leaf of the parse tree could consume ``\\n`` (the line scanner refuses it)."""
     if isinstance(node, _core.AnyAll):
         return True
     if isinstance(node, _core.SetBase):
@@ -441,27 +369,10 @@ _LEADING_FLAGS = regex.compile(r"\(\?[aimsu]+\)")
 
 
 def line_scanner(pattern: str, flags: int = 0, *, what: str = "pattern") -> regex.Pattern | None:
-    """One pattern that finds, in ONE timed scan of a file, every line on which ``pattern`` matches by itself; or ``None``.
+    """One pattern that finds, in ONE timed scan, every line on which ``pattern`` matches by itself; or None.
 
-    The lines are joined by ``\\n`` and scanned with ``(?m)(?:pattern)[^\\n]*``:
-    each match starts where ``pattern`` first matches in a line and runs on
-    to the line's end, so the scan resumes at the next line, a line yields at
-    most one match (plus, at most, an empty one at its end), and ONE
-    ``finditer`` over the text lists exactly the matching lines: one timed
-    call per file, since the engine's ``timeout=`` alone costs about 1.4 us a
-    call, and with ``pattern`` first the engine keeps its fast skip to
-    ``pattern``'s literal text.
-
-    That holds only when nothing in ``pattern`` can see or cross a line end
-    (#859 round 3, R2-2: a leaf that can consume ``\\n``, such as ``[^y]``,
-    made round 2's fast path quadratic). So the scanner is offered only for a
-    backtracking-complete pattern built from literals, sets, ``.`` without
-    DOTALL, groups, alternatives, greedy and lazy repeats, line anchors and
-    word boundaries, with NO leaf that can match ``\\n``
-    (:func:`can_match_newline`). Anything else (lookaround, ``\\A``/``\\Z``,
-    atomic and possessive groups, backreferences, conditionals, ``\\G``,
-    backtracking verbs, ``\\X``) gets ``None`` and the caller searches line by
-    line.
+    Offered only when nothing in it can see or cross a line end (no leaf matching ``\\n``, lookaround, text anchors, atomic
+    or possessive groups, backreferences, conditionals, verbs or ``\\X``); else the caller searches line by line.
     """
     try:
         tree = _parse(pattern, flags | regex.MULTILINE)
@@ -514,16 +425,10 @@ def timed_search(compiled: regex.Pattern, text: str, *, timeout: float) -> regex
 
 
 class MatchBudget:
-    """One total time bound shared by many matches, optionally drawing on a ``parent`` budget too.
+    """One total time bound shared by many matches, optionally drawing on a ``parent`` too. Not thread-safe.
 
-    The budget counts only the time charged to it (engine time, and compile
-    time where a caller charges it), so file reads and walks around a grep do
-    not use it up. Each search runs with a timeout of what is left here and
-    in the parent (or ``per_search``, when smaller) and raises
-    :class:`UserRegexTimeout` when the engine stops it or nothing is left;
-    the exception's ``cause`` and :attr:`exhausted` say which bound ended
-    it. :attr:`searches` and :attr:`longest` record the work done. Not
-    thread-safe: use one budget from one thread at a time.
+    Only charged time counts (matching, and compiling where charged). A search gets what is left here and in the parent
+    (``per_search`` if smaller) and raises :class:`UserRegexTimeout`.
     """
 
     def __init__(
@@ -548,12 +453,7 @@ class MatchBudget:
         return self.spent >= self.seconds or (self.parent is not None and self.parent.exhausted)
 
     def charge(self, seconds: float) -> None:
-        """Count ``seconds`` of work (a compile, say) against this budget and its parent.
-
-        The parent is charged at most what was left of this budget, so work
-        that overshoots one share (a slow compile) cannot spend the time of
-        the parent's other shares (#859 round 3, R2-1).
-        """
+        """Count work against this budget and its parent; the parent is charged at most what was left here."""
         left = max(self.seconds - self.spent, 0.0)
         self.spent = min(self.spent + seconds, self.seconds)
         if self.parent is not None:
@@ -605,10 +505,7 @@ class MatchBudget:
         return self._run(lambda t: compiled.match(text, timeout=t, concurrent=True))
 
     def findall_matches(self, compiled: regex.Pattern, text: str) -> list[regex.Match]:
-        """Every match of ``compiled`` in ``text`` (``finditer``, materialised under ONE timeout).
-
-        A whole-text scan: bounded by the budget alone, not ``per_search``.
-        """
+        """Every match in ``text`` under ONE timeout, bounded by the budget alone (not ``per_search``)."""
         return self._run(lambda t: list(compiled.finditer(text, timeout=t, concurrent=True)), per_search=False)
 
 
@@ -620,15 +517,10 @@ def matching_lines(
     scanner: regex.Pattern | None = None,
     limit: int | None = None,
 ) -> list[int]:
-    """The indexes of the ``lines`` that ``compiled`` matches (a ``search`` of each line on its own), in order.
+    """Indexes of the ``lines`` that ``compiled`` matches, at most ``limit``.
 
-    With a :func:`line_scanner` the lines are joined by ``\\n`` and the answer
-    is ONE timed ``finditer`` of the scanner over the text, bounded by the
-    budget alone: each scanner match starts at the start of a matching line.
-    Without one, each line is searched on its own, under ``per_search``.
-
-    At most ``limit`` indexes. A :class:`UserRegexTimeout` carries ``line``:
-    the index being searched, or for a scan the last line found so far.
+    With a ``scanner`` it is one timed pass bounded by the budget alone; else each line under ``per_search``. A
+    :class:`UserRegexTimeout` carries ``line``: the index being searched, or the last one a scan found.
     """
     out: list[int] = []
     if not lines:
@@ -675,10 +567,8 @@ def matching_lines(
 
 # --------------------------------------------------------------------------- the executor
 
-# Bounded regex work that must leave the event loop runs on one of two small
-# executors, never the default to_thread pool. Bulk work (grep over files,
-# collection grep) cannot delay interactive work (a tap read's LIKE, a graph
-# node's output_schema): four hostile greps hold the bulk threads, not these.
+# Off-loop regex work runs on its own two executors, so hostile bulk work (greps) cannot delay interactive work (a tap
+# read's LIKE, an output_schema).
 _INTERACTIVE = ThreadPoolExecutor(max_workers=4, thread_name_prefix="user-regex-interactive")
 _BULK = ThreadPoolExecutor(max_workers=4, thread_name_prefix="user-regex-bulk")
 

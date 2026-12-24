@@ -1,11 +1,7 @@
-"""An in-memory ring buffer of finished spans for diagnostics.
+"""An in-memory ring buffer of finished spans, read by the self-repair tools.
 
-The self-repair tools read recent spans from here. ``SpanBuffer`` is an
-OTel ``SpanExporter`` kept behind a ``SimpleSpanProcessor`` and wrapped in
-the existing ``RedactingSpanExporter`` (wired by ``primer.observability.
-tracing.setup`` whether or not OTLP is configured), so every finished span
-crosses the redaction once and is then appended to a bounded deque, keeping
-the memory capped at ``maxlen`` spans.
+Fed behind ``RedactingSpanExporter`` (wired by ``tracing.setup``, with or without OTLP), so each span is masked first; capped
+at ``maxlen`` spans.
 """
 
 from __future__ import annotations
@@ -26,13 +22,7 @@ _buffer: "SpanBuffer | None" = None
 
 
 class SpanBuffer(SpanExporter):
-    """A ring buffer over a locked ``deque(maxlen=n)`` of stored spans.
-
-    Every stored span is a dict with ``trace_id`` and ``span_id`` (hex,
-    as in the log correlation attributes), ``parent_id`` (hex or
-    ``None``), ``name``, ``status`` (the status code name, or ``None``),
-    ``start`` and ``end`` (epoch microseconds) and ``attributes``.
-    """
+    """A ring buffer over a locked ``deque(maxlen=n)`` of span dicts (hex ids, ``start``/``end`` in epoch microseconds)."""
 
     def __init__(self, maxlen: int = DEFAULT_SPANS) -> None:
         self._spans: deque[dict[str, Any]] = deque(maxlen=maxlen)
@@ -53,12 +43,9 @@ class SpanBuffer(SpanExporter):
         since: datetime | None = None,
         limit: int | None = None,
     ) -> list[dict[str, Any]]:
-        """The buffered spans, in the order they ended.
+        """The buffered spans in the order they ended (a child before its parent); filters are ANDed, ``limit`` keeps the last.
 
-        A child span ends before its parent, so the order is completion
-        order, not start order. Every filter is optional and ANDed;
-        ``since`` compares the span's start; ``limit`` keeps the last
-        ``n`` of the filtered result (the most recently ended).
+        ``since`` compares the span's start.
         """
         since_micros = int(since.timestamp() * 1_000_000) if since is not None else None
         with self._lock:
@@ -98,11 +85,7 @@ def _span_dict(span: ReadableSpan) -> dict[str, Any]:
 
 
 def get_span_buffer(maxlen: int | None = None) -> SpanBuffer:
-    """The process-wide buffer, created on first call (default size).
-
-    A ``maxlen`` given while a buffer already exists is ignored, so
-    reconfiguring the tracing never drops the buffered spans.
-    """
+    """The process-wide buffer. A ``maxlen`` given once it exists is ignored, so reconfiguring tracing keeps the spans."""
     global _buffer
     if _buffer is None:
         _buffer = SpanBuffer(maxlen=maxlen if maxlen is not None else DEFAULT_SPANS)

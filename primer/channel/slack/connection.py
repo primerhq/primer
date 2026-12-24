@@ -1,9 +1,4 @@
-"""Provider-level shared Slack Socket Mode connection.
-
-Slack allows ~2 concurrent Socket Mode connections per app. To
-keep primer's connection count bounded, every ChannelAdapter for
-the same ChannelProvider shares ONE connection.
-"""
+"""Shared Slack Socket Mode connection per provider: Slack allows about 2 per app."""
 
 from __future__ import annotations
 
@@ -97,10 +92,9 @@ class _SlackConnectionRegistry:
         self.on_close: Callable[[str], None] | None = None
 
     async def acquire(self, provider: ChannelProvider, *, inbound: bool = True) -> Any:
-        """Return the (shared) connection. Increments the refcount.
+        """The shared connection, refcounted; ``inbound=False`` opens no Socket Mode connection.
 
-        ``inbound=False`` opens no Socket Mode connection (W7). shortcut: the first acquire of a provider decides the
-        mode and later ones share it; a process has one ChannelRegistry, so one mode.
+        shortcut: the first acquire decides the mode for all; a process has one ChannelRegistry, so one mode.
         """
         async with self._lock:
             check_available(self, provider.id)

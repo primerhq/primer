@@ -1,9 +1,4 @@
-"""In-memory :class:`EventStore` for tests and bus-less harnesses.
-
-Pairs with the in-memory storage fakes the unit suites run: same
-contract as the SQLite/Postgres stores, no durability. ``conn`` is
-accepted and ignored (pool-less parity, like the SQLite store).
-"""
+"""In-memory :class:`EventStore` for tests and bus-less harnesses; same contract, no durability."""
 
 from __future__ import annotations
 

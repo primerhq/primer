@@ -1,15 +1,7 @@
-"""Ranged reads: one text body's line window, with its pattern index.
+"""A line window of a text body with its pattern matches, shared by the document tool and route so they agree.
 
-Shared by ``system__get_document_content`` and the REST route it is curated over
-(``GET /v1/collections/{id}/documents?path=``), so the tool and the route cannot drift.
-``workspace__read`` does not use this: it serves numbered lines from a streaming, byte-capped
-reader and matches its ``pattern`` in its own loop.
-
-The pattern is the user's: it is checked and compiled through
-:func:`primer.common.user_regex.compile_user_regex` (at most 1000 characters, the engine-parsed
-repeat cap, never cached) and matched line by line under one :class:`MatchBudget` per call, the
-way workspace ``grep`` does, so a catastrophic pattern ends in an error that names its cause
-instead of stalling the call.
+The user's pattern goes through :mod:`primer.common.user_regex`, under one budget per call. ``workspace__read`` has its
+own reader.
 """
 
 from __future__ import annotations
@@ -41,21 +33,11 @@ def ranged_read(
     limit: int | None = None,
     pattern: str | None = None,
 ) -> dict[str, Any]:
-    """The body's line window, and its matching lines when a pattern is asked.
+    """The body's lines from ``offset`` (0-based), at most ``limit``, and those matching ``pattern``.
 
-    ``offset`` is the 0-indexed first line (the ``workspace__read`` meaning) and ``limit`` the most
-    lines to return (``None`` is no cap). With none of the three set the body comes back under
-    ``text`` and nothing else, so an ordinary read is byte-identical to the unranged one. With
-    any set, ``text`` holds the window's lines joined with ``"\\n"`` and the result adds
-    ``total_lines``, ``start_line`` and ``end_line`` (1-indexed, inclusive, of the window) and
-    ``truncated`` (true when lines exist after the window). With ``pattern``, ``text`` holds only
-    the window's matching lines and the result adds ``matches`` (``[{"line", "text"}]``, the
-    1-indexed body line and its text, at most :data:`RANGED_MATCH_CAP`; a cap that cut the list
-    sets ``truncated``). The pattern is compiled through :func:`compile_user_regex` (a refusal or
-    an invalid pattern raises :class:`~primer.common.user_regex.UserRegexError`) and each window
-    line is matched under ONE :class:`MatchBudget` for the call (a match past its bound raises
-    :class:`~primer.common.user_regex.UserRegexTimeout`); the caller answers both as a bad
-    request naming the problem.
+    With none of the three set, only ``text``, unchanged. Else also ``total_lines``, ``start_line``, ``end_line`` (1-based,
+    inclusive) and ``truncated``; a pattern adds ``matches`` (at most :data:`RANGED_MATCH_CAP`) and keeps only matching
+    lines in ``text``. A bad or too slow pattern raises ``UserRegexError`` or ``UserRegexTimeout``.
     """
     if offset == 0 and limit is None and pattern is None:
         return {"text": text}

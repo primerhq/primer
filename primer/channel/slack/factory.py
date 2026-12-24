@@ -1,16 +1,4 @@
-"""Register the Slack adapter factory at import time.
-
-Imported once from ``primer/api/app.py`` (or wherever boot-time
-factory registration happens). The module body runs the
-``register_adapter_factory`` call so the channels core can
-build SlackChannelAdapter instances when asked.
-
-ALSO registers the bolt action / view / message handlers on each
-shared connection at first-use. Re-registration is idempotent
-because slack_bolt's app.action() uses a (constraint -> handler)
-map; the connection registry never registers twice for the same
-connection.
-"""
+"""Register the Slack adapter factory at import, and the bolt handlers once per shared connection."""
 
 from __future__ import annotations
 
@@ -44,24 +32,11 @@ async def _route_channel_event(
     adapter: Any, provider_id: str, event: dict, *,
     mentions_bot: bool = False,
 ) -> bool:
-    """Normalize a fresh inbound Slack message event and, when a channel-trigger
-    rule matches it, fire that rule.
+    """Normalize a fresh inbound message event and fire a matching channel-trigger rule.
 
-    ``mentions_bot`` is the flag the caller computed from the message text
-    (the bot user named as ``<@BOT_USER_ID>``); it is passed into the envelope
-    payload so the normalizer can stamp it on the event.
-
-    Returns ``True`` iff a rule matched and was dispatched - in which case the
-    caller MUST skip the legacy chat-surface dispatch, so the message is not
-    delivered twice (once as a rule action, once as a default chat message).
-    Returns ``False`` for correlated replies and unmatched messages, leaving
-    the caller's chat dispatch to own delivery.
-
-    The Slack ``event`` dict is already the raw provider payload, so the
-    normalizer envelope is ``{"type": "message", "payload": payload}`` with
-    ``payload`` the event plus the ``mentions_bot`` flag. Best effort: any
-    failure is logged and swallowed (returning ``False``) so it never breaks
-    the chat-surface dispatch."""
+    ``mentions_bot`` is the caller's, from the message text. ``True`` when a rule was dispatched: the caller must skip
+    chat dispatch. Best effort: failures are logged and give ``False``.
+    """
     router = adapter._inbound_router()
     if router is None:
         return False
@@ -90,11 +65,7 @@ async def _route_channel_event(
 async def _tell_the_approval_is_routed_elsewhere(
     client: Any, channel_id: str | None, user_id: str | None, notice: str = APPROVAL_ROUTED_NOTICE,
 ) -> None:
-    """Tell the clicker, and only the clicker (an ephemeral message), why the decision they tried to make was refused.
-
-    ``notice`` is the routed-to-approvers one unless the click was for an approval since replaced (C-033). The decision was refused by the
-    inbox, so the original message is left as it is. Best-effort: a failure to post the notice is logged.
-    """
+    """Tell only the clicker (ephemeral) why their decision was refused; the message stays. Best effort."""
     if not channel_id or not user_id:
         logger.warning("slack: a refused approval could not be reported to the clicker (no channel or user id)")
         return
@@ -249,10 +220,7 @@ def _install_handlers(provider_id: str, app: Any) -> None:
     @app.event("message")
     @callbacks.guard
     async def _on_message(event, client, context):
-        # Ignore bot/self messages and edits/deletes (no plain text payload).
-        # A "file_share" subtype carries the user's uploaded files and a
-        # "thread_broadcast" is a thread reply also sent to the channel, so
-        # they are let through (any other subtype - edits, deletes, joins - is dropped).
+        # Drop bot messages and other subtypes (edits, deletes, joins); file_share and thread_broadcast are real messages.
         subtype = event.get("subtype")
         if event.get("bot_id") or (subtype and subtype not in _ROUTED_SUBTYPES):
             return
@@ -261,10 +229,8 @@ def _install_handlers(provider_id: str, app: Any) -> None:
         adapter = entry.adapters_by_channel_id.get(channel_id) if entry else None
         if adapter is None:
             return
-        # A reply to an OPEN question: the thread's row names the ask_user gate (tool_call_id set) that the prompt posted into this thread
-        # parked on. The store is the authoritative source. A row with no gate is just the thread's mapping to its session: such a reply is
-        # the next message of that session and goes to the router below, which steers it (ticket 01a16e37-a555: it used to be taken for an
-        # answer, published to a key nothing waits on, and the mapping deleted, so the next message started a new session).
+        # A row with an open gate takes the reply as its answer; a row without one is only the thread's session mapping, and
+        # the router below steers it.
         if thread_ts is not None:
             sp = getattr(adapter, "_sp", None)
             if sp is not None:
@@ -299,18 +265,11 @@ def _install_handlers(provider_id: str, app: Any) -> None:
                     except Exception:
                         logger.warning("slack: clearing the answered question of thread %s failed", thread_ts, exc_info=True)
                     return
-        # Every inbound message is a routed event (S6 section 5): the
-        # thread IS the session, so there is no chat dispatch to fall back
-        # to and no matcher pre-pass to gate on.
+        # Every inbound message is a routed event: the thread IS the session, with no chat fallback.
         if getattr(adapter, "_sp", None) is None:
             return
-        # mentions_bot: true when the message text names the bot user,
-        # <@BOT_USER_ID>. The bot id comes from the bolt context (the
-        # authorization middleware resolves it from its one cached
-        # auth.test for bot tokens); the adapter's own cached auth.test
-        # is the fallback. An unknown bot id is False. Only the message
-        # event is routed - the app_mention event Slack sends alongside
-        # it is not, so one mention routes once.
+        # The bot id comes from the bolt context, else the adapter's auth.test; unknown is False. Only the message event is
+        # routed, not app_mention (Slack sends both), so one mention routes once.
         bot_user_id = getattr(context, "bot_user_id", None)
         if not bot_user_id:
             bot_user_id = await adapter.bot_user_id()

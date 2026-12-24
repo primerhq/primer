@@ -1,13 +1,7 @@
-"""An in-memory ring buffer of recent log records for diagnostics.
+"""An in-memory ring buffer of recent log records, read by the self-repair tools.
 
-The self-repair tools read the process's own recent logs from here instead
-of a file. The buffer is a ``logging.Handler`` installed on the root logger
-by ``primer.common.log.configure_logging``: every record the process logs
-is appended to a bounded deque, so the memory stays capped at ``maxlen``
-records no matter how long the process runs. Stored messages and exception
-texts are redacted with the span redaction's ``redact_text`` and capped at
-:data:`MAX_CHARS` characters, so one huge record cannot blow the buffer's
-memory (review focus 1).
+A ``logging.Handler`` on the root logger, capped at ``maxlen`` records. Messages and exception texts are redacted and capped
+at :data:`MAX_CHARS` characters.
 """
 
 from __future__ import annotations
@@ -29,11 +23,7 @@ MAX_CHARS = 8192
 
 DEFAULT_RECORDS = 5000
 
-# The session whose turn is running now (None outside a turn). The turn
-# runners set it via ``current_session``; ``SessionIdFilter`` stamps it onto
-# records that carry no session of their own, so the buffer's session_id
-# filter finds a session's records even when the call site did not pass
-# ``extra={"session_id": ...}``.
+# The session whose turn is running now (None outside a turn); SessionIdFilter stamps it onto records that carry none.
 current_session_id: ContextVar[str | None] = ContextVar("current_session_id", default=None)
 
 _buffer: "LogBuffer | None" = None
@@ -61,14 +51,7 @@ class SessionIdFilter(logging.Filter):
 
 
 class LogBuffer(logging.Handler):
-    """A ring buffer over a locked ``deque(maxlen=n)`` of stored records.
-
-    Every stored record is a dict with ``timestamp`` (epoch seconds),
-    ``level`` (the level name), ``logger`` (the logger name), ``message``
-    (redacted and capped), ``session_id`` and ``trace_id`` (the correlation
-    attributes already on the record, or ``None``), and ``exception``
-    (redacted and capped, only when the record carried an exception).
-    """
+    """A ring buffer over a locked ``deque(maxlen=n)``; messages and exceptions are stored redacted and capped."""
 
     def __init__(self, maxlen: int = DEFAULT_RECORDS) -> None:
         super().__init__()
@@ -105,11 +88,7 @@ class LogBuffer(logging.Handler):
         since: datetime | None = None,
         limit: int | None = None,
     ) -> list[dict[str, Any]]:
-        """The buffered records, oldest first.
-
-        Every filter is optional and ANDed; ``limit`` keeps the newest
-        ``n`` of the filtered result.
-        """
+        """The buffered records, oldest first; filters are ANDed and ``limit`` keeps the newest."""
         min_number = logging.getLevelName(min_level) if min_level else 0
         if not isinstance(min_number, int):
             raise ValueError(f"unknown log level: {min_level!r}")
@@ -132,11 +111,7 @@ class LogBuffer(logging.Handler):
 
 
 def get_log_buffer(maxlen: int | None = None) -> LogBuffer:
-    """The process-wide buffer, created on first call (default size).
-
-    A ``maxlen`` given while a buffer already exists is ignored, so
-    reconfiguring the logging never drops the buffered records.
-    """
+    """The process-wide buffer. A ``maxlen`` given once it exists is ignored, so reconfiguring logging keeps the records."""
     global _buffer
     if _buffer is None:
         _buffer = LogBuffer(maxlen=maxlen if maxlen is not None else DEFAULT_RECORDS)

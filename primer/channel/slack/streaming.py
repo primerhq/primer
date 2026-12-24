@@ -1,8 +1,4 @@
-"""Slack native token streaming with a single-postMessage fallback.
-
-chat.startStream / chat.appendStream / chat.stopStream shipped Oct 2025.
-On any stream error / 429 / missing method we post the full text once.
-"""
+"""Slack native token streaming, with one chat.postMessage as the fallback on any error."""
 
 from __future__ import annotations
 
@@ -15,15 +11,9 @@ async def stream_or_post(
     *, client, channel: str, thread_ts: str | None, text: str,
     team_id: str | None = None, recipient_user_id: str | None = None,
 ) -> None:
-    """Stream ``text`` into the thread, or post it whole when streaming does not
-    apply.
+    """Stream ``text`` into the thread, or post it whole.
 
-    ``chat.startStream`` is an assistant API: it streams a reply addressed to a
-    specific user and requires BOTH ``recipient_team_id`` and
-    ``recipient_user_id``. A channel relay has no single recipient, so without
-    both ids (the common case) we post the message whole - which is also the
-    failure fallback. This avoids a guaranteed ``missing_recipient_user_id``
-    round-trip on every channel reply.
+    ``chat.startStream`` needs BOTH ``recipient_team_id`` and ``recipient_user_id``; a channel reply has neither.
     """
     start = getattr(client, "chat_startStream", None)
     append = getattr(client, "chat_appendStream", None)

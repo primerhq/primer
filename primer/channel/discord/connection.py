@@ -38,19 +38,11 @@ def _build_client(cfg: DiscordChannelProviderConfig) -> Any:
 async def _start_client_as_task(
     client: Any, token: str, *, ready_wait: float = 30.0, retire_start=None,
 ) -> asyncio.Task:
-    """Start the gateway connection on a background task; await ready.
+    """Start the gateway on a background task and wait until ready.
 
-    ``login`` first so the client runs discord.py's async setup hook (which
-    creates the internal ready event) before we wait on it; only then run the
-    gateway loop via ``connect`` on a background task. Calling
-    ``wait_until_ready`` on an unlogged-in client raises "Client has not been
-    properly initialised", so ``client.start`` (login + connect) cannot be
-    create_task'd and immediately waited on.
-
-    A start that does not finish (a failed login, the ready timeout, a cancel or a caller's ``asyncio.timeout``: the relay builds
-    an adapter inside its 15-second post bound, shorter than the 30-second ready wait) is undone: the connect task is stopped and
-    the logged-in client closed, on their own task and with a bounded wait (``run_in_background``), so nothing keeps a gateway
-    session open that no registry entry points at, and the next acquire does not open a second one.
+    ``login`` comes first: ``wait_until_ready`` on an unlogged-in client raises. A start that does not finish (failure,
+    timeout, cancel: the relay's post bound is shorter than ``ready_wait``) stops the task and closes the client in the
+    background, bounded, so no unregistered gateway session stays open.
     """
     task: asyncio.Task | None = None
     try:
@@ -115,10 +107,9 @@ class _DiscordConnectionRegistry:
         self.on_close: Callable[[str], None] | None = None
 
     async def acquire(self, provider: ChannelProvider, *, inbound: bool = True) -> Any:
-        """The provider's shared client; refcounted. ``inbound=False`` logs in without a gateway (W7).
+        """The provider's shared client, refcounted; ``inbound=False`` logs in without a gateway.
 
-        shortcut: the first acquire of a provider decides the mode and later ones share it; a process has one
-        ChannelRegistry, so one mode.
+        shortcut: the first acquire decides the mode for all; a process has one ChannelRegistry, so one mode.
         """
         async with self._lock:
             check_available(self, provider.id)

@@ -1,18 +1,7 @@
-"""The password of a URL's userinfo: masking it, and putting it back (ticket 01a11cdf part 3, option A; lead rulings of 2026-10-09).
+"""Masks the password of a URL's userinfo, and puts it back on a full-replace PUT (a leaf module).
 
-A provider's Base URL may carry ``user:password@`` (an operator's reverse proxy): httpx sends it as Basic auth and pydantic accepts it, but it is a credential that every served copy of the
-row (API responses, CRUD events, tool results) used to carry in clear next to a masked ``api_key``. This module is a LEAF (it imports nothing from primer) and knows only the text:
-
-* :func:`mask_userinfo`: what every JSON-mode dump of such a URL writes. The scheme, host, port, path, query and fragment are never touched. The username stays visible ONLY when a password
-  is present (it tells an operator which account is configured, and is not the secret); a lone userinfo (``https://TOKEN@host``, the personal-access-token-in-the-username shape, and
-  ``user:@host`` whose empty password makes the username the only candidate secret) is masked whole. An ``@`` after the authority (a path, a query, a fragment) is not userinfo, and
-  neither is text that is not ``scheme://...``.
-* :func:`restore_userinfo`: what a full-replace PUT of the served body uses to put the STORED credential back, as ``preserve_masked_secrets`` does for a ``SecretStr``, but ONLY for
-  the origin (scheme, host, port) and the user the mask was served for: an update that moves the URL to another host with the mask left alone is refused, not given the password.
-  Known limit: the username stays visible when a password is present, so a token kept in the username slot with a dummy password
-  (``https://<token>:x-oauth-basic@github.com/``) shows the token; only a lone userinfo is masked whole.
-
-The userinfo runs to the LAST ``@`` of the authority (``http://svc:p@ss@host/`` has the password ``p@ss``) and the password is everything after the FIRST ``:``.
+The userinfo runs to the LAST ``@`` of the authority, the password follows the FIRST ``:``. A lone userinfo is masked
+whole; with a password the username stays visible (known limit: a token kept as the username shows).
 """
 
 from __future__ import annotations
@@ -63,11 +52,9 @@ def strip_userinfo(url: str) -> str:
 
 
 class MaskCannotBeRestored(ValueError):
-    """A URL carries the mask :func:`mask_userinfo` serves, but the stored URL cannot give the credential back to it.
+    """The served mask cannot be restored (origin or user changed, or nothing stored): refuse the update with a 422.
 
-    The text says why in words that name no credential: the origin (scheme, host, port) or the user is not the one the mask was served for, the stored URL holds no credential of
-    that kind, or there is no stored URL at all. The caller refuses the update (a 422): the literal mask must not be stored as the password, and the stored credential must not be
-    handed to a host the person controls.
+    Never store the literal mask, or give the credential to another host.
     """
 
 
@@ -81,13 +68,9 @@ def carries_mask(url: str) -> bool:
 
 
 def restore_userinfo(incoming: str, stored: str) -> str | None:
-    """``incoming`` with the STORED credential put back, when ``incoming`` carries the mask :func:`mask_userinfo` served for ``stored``; ``None`` when it carries no mask.
+    """``incoming`` with the stored credential put back when it carries the mask served for ``stored``; else None.
 
-    A mask is restored ONLY for the URL it was served for: the scheme, host and port equal the stored URL's, and ``user:**********`` finds the same username with a password stored
-    (a lone ``**********`` finds a lone userinfo). Everything after the authority (path, query, fragment) is the person's, so editing it with the mask left alone keeps the password.
-    A mask that cannot be restored, because the origin or the user changed, the stored URL has no credential of that kind, or it is not a URL, raises :class:`MaskCannotBeRestored`:
-    restoring it would give the stored credential to whatever host the update names, and leaving it would store the literal mask as the password. A real new password and a
-    removed credential carry no mask and come back ``None``: they are the person's change.
+    Only for the same origin and user (path, query and fragment may change); otherwise :class:`MaskCannotBeRestored`.
     """
     sent = _split(incoming)
     if sent is None or not carries_mask(incoming):

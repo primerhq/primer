@@ -1,23 +1,8 @@
-"""The cross-process skip-policy claim (review 2026-11-23 6.8 follow-up, X2.1).
+"""Cross-process claim that makes a ``parallelism="skip"`` subscription's busy check and create atomic.
 
-A ``parallelism="skip"`` subscription's fire is a check-then-act (is a live
-session in flight?) with no claim upstream on the webhook path: every POST
-gets its own background task, so two processes delivering the same burst
-each read "not busy" before either creates and both create. The claim makes
-the check and the create atomic ACROSS processes:
-
-* the row id is derived from the subscription id, so two claims conflict on
-  the primary key on every backend (the ``claim_thread`` pattern);
-* the winner holds the row from the busy check through the session create
-  and releases it on every exit (``release_skip_claim`` in a ``finally``,
-  guarded on the generation this acquire returned);
-* a holder that crashes leaves the row until its TTL expires; the next claim
-  takes a stale row over with ONE guarded write on the exact stale
-  ``claimed_at`` (``seed.py``'s claim pattern), so two takers cannot both win.
-
-The in-process asyncio lock (``primer/trigger/dispatch.py::_fire_lock``)
-stays as the fast path, narrowed to skip-policy subscriptions; the claim is
-the arbiter when the lock is not shared (another process).
+The row id derives from the subscription id, so claims conflict on the primary key. The winner releases on every exit, guarded
+on its generation; a crashed holder is taken over after the TTL by one guarded write on the stale stamp. The in-process fire
+lock (dispatch.py) is the fast path.
 """
 
 from __future__ import annotations
@@ -32,32 +17,18 @@ from primer.storage import raw_generation
 
 logger = logging.getLogger(__name__)
 
-#: Crash backstop for a holder that dies without releasing (a kill -9 between
-#: the claim and the release): a skipped fire is recoverable on the NEXT
-#: fire, so the TTL only bounds how long a crashed process wedges its
-#: subscription. Long enough that a legitimate dispatch (workspace
-#: allocation, session create) never outruns it; short enough that a dead
-#: replica un-wedges itself within a minute.
+#: Crash backstop: a holder killed before releasing wedges its subscription this long. Longer than a legitimate dispatch.
 _SKIP_CLAIM_TTL = timedelta(seconds=60)
 
 
 def _claim_id(subscription_id: str) -> str:
-    """The deterministic row id: derived from the subscription id, so two
-    claims of the same subscription conflict on the primary key on every
-    backend (``claim_thread``'s pattern)."""
+    """The row id, derived from the subscription id so claims of it conflict on the primary key."""
     digest = hashlib.sha256(subscription_id.encode()).hexdigest()[:32]
     return f"trigger-skip-claim-{digest}"
 
 
 async def acquire_skip_claim(storage_provider, subscription_id: str):
-    """Claim the skip gate for *subscription_id*.
-
-    Returns the holder's GENERATION - the row's ``claimed_at`` as the store
-    holds it (for :func:`release_skip_claim`'s guarded delete) - or ``None``
-    when another fire owns the claim: either an unexpired holder (its fire is
-    in flight and will release on exit) or a taker whose guarded write won
-    before this one.
-    """
+    """Claim the skip gate: the holder's generation (the stored ``claimed_at``), or ``None`` when another fire owns it."""
     storage = storage_provider.get_storage(TriggerSkipClaim)
     claim_id = _claim_id(subscription_id)
     for _attempt in range(2):
@@ -77,10 +48,7 @@ async def acquire_skip_claim(storage_provider, subscription_id: str):
             continue  # the row vanished under us; the retry's insert wins
         if row.expires_at > now:
             return None  # a live holder
-        # Expired: a crashed holder. Take the row over with ONE guarded write
-        # on the exact stale value (primer/bootstrap/seed.py's claim pattern):
-        # whoever's patch matches is the single winner; a guard mismatch or a
-        # vanished row means another taker won.
+        # Expired: take the row over with one guarded write on the exact stale value, so only one taker wins.
         try:
             taken = await storage.patch_if(
                 claim_id,
@@ -98,12 +66,9 @@ async def acquire_skip_claim(storage_provider, subscription_id: str):
 
 
 async def release_skip_claim(storage_provider, subscription_id: str, generation) -> None:
-    """Release the skip gate, only while the row still carries THIS fire's stamp.
+    """Release only while the row carries this fire's stamp, so an over-TTL holder cannot delete a taker's claim.
 
-    A holder whose dispatch outlived the TTL must not delete the claim a
-    taker now holds (the guard, ``seed.py``'s ``_release_claim`` pattern).
-    The TTL reaps a row whose release was lost, so a failure here only makes
-    the subscription's next fire wait out the TTL - it cannot fire twice.
+    A lost release just waits out the TTL; it cannot fire twice.
     """
     try:
         await storage_provider.get_storage(TriggerSkipClaim).delete_if(

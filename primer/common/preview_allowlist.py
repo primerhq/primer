@@ -1,17 +1,8 @@
-"""The allowlist an approval prompt may draw from (design note 01a11cd3-66b0).
+"""Applies the approval-preview allowlist (the path language is :mod:`primer.common.preview_paths`) to arguments.
 
-Which arguments an approval card may show is declared as DOTTED PATHS by the tool (``Tool.preview_args``) or by the operator's
-approval policy (``ToolApprovalPolicy.preview_args``); the PATH LANGUAGE (syntax, schema checks, closed sets, ``classify``) is
-:mod:`primer.common.preview_paths`. This module is where that language is APPLIED: the stamp a park writes into
-``resume_metadata["preview"]``, the walk that withholds every argument the allowlist does not name, the default rule for a park
-that stamped nothing (design ruling D5), and :func:`scrub_args_for_display`, the single place BOTH the console pending-yields
-route and the channel approval prompt (01a125ed-9ef6: the channel used to post the raw arguments) ask "what may this prompt
-show?".
-
-Everything withheld is replaced with ``<hidden>``. That word is DIFFERENT from the scrubber's ``<redacted>``: ``<redacted>`` says
-the scrubber FOUND a secret in a value it read; ``<hidden>`` says the value was never read at all. A withheld value is replaced
-WITHOUT being looked at: it is not stringified, measured, iterated or compared, so it cannot leak through anything this module
-does.
+The park stamps it, and :func:`scrub_args_for_display` is the ONE place the console and channel prompts ask what to
+show. Withheld values show as ``<hidden>`` (never read: not stringified, measured, iterated or compared), unlike the
+scrubber's ``<redacted>`` (a secret found).
 """
 
 from __future__ import annotations
@@ -23,8 +14,7 @@ from typing import Any
 
 from primer.common.preview_paths import MAX_PATHS, classify, is_segment, path_syntax_error
 
-# What an approval card draws for an argument the allowlist withholds. Its word is DIFFERENT from the scrubber's ``<redacted>``
-# (a value the scrubber read and masked): ``<hidden>`` says the value was never read at all (design note 01a11cd3-66b0).
+# Drawn for a withheld argument: ``<hidden>`` = never read, unlike the scrubber's ``<redacted>``.
 _HIDDEN = "<hidden>"
 _PREVIEW_SOURCES = frozenset({"policy", "tool", "default"})
 _HIDDEN_PATHS_KEPT = 64
@@ -32,11 +22,8 @@ _HIDDEN_PATHS_KEPT = 64
 # A name/value pair written as {"name": "Authorization", "value": "..."}: the value is secret when the name is.
 _PAIR_NAME_KEYS = frozenset({"name", "key", "header", "field", "param", "variable", "var", "env", "label"})
 _PAIR_VALUE_KEYS = frozenset({"value", "val"})
-# The walker (the scrubber's and the allowlist's) looks no deeper than this, at no more members than this, and at no more than
-# _REDACT_BUDGET characters (a member costs _REDACT_MEMBER_COST) in one walk; what it does not look at is hidden, and a
-# container it cut says how many it left out. It runs synchronously on the event loop for every poll of the pending-yields route
-# and every post-park channel dispatch, so its work has to be bounded by constants, not by the size of whatever a tool call or a
-# question happened to contain.
+# Bounds of one walk (depth, members, characters): it runs on the event loop for every poll of pending yields and every
+# channel dispatch. What it does not look at is hidden, and a cut container says how many it left out.
 _REDACT_MAX_DEPTH = 8
 _REDACT_MAX_ITEMS = 50
 _REDACT_BUDGET = 12000
@@ -48,12 +35,10 @@ _BIG_DOCUMENT_CHARS = 1_000_000    # a JSON string bigger than this is text, not
 _DEFAULT_TEXT_CHARS = 40
 
 
-# The fingerprint of a lead path's value (a Rego policy, a python source, a stdio command): computed by the PARK, which
-# holds the call anyway, and stamped as ``preview["digests"][path]``; a card draws it and never reads a withheld value to make one. Text is
-# fingerprinted with its line count, a list or an object as its canonical JSON with its length; a boolean, a number, null or a short one-line
-# string (an enum such as an approval type) is drawn whole and is its own fingerprint (review of #860, R2-2).
+# A lead value's (Rego policy, python source, stdio command) fingerprint is computed by the PARK, so a card never reads
+# a withheld value: text by hash and line count, a container by hash of its canonical JSON; a short value is itself.
 _DIGEST_TEXT = re.compile(r"sha256 [0-9a-f]{12}, [0-9]{1,9} (?:lines?|chars of JSON)")
-# Whether an update changes a lead value, against the row it replaces (``preview["changes"][path]``; review of #860, R2-1).
+# Whether an update changes a lead value, against the row it replaces (``preview["changes"][path]``).
 _CHANGE_TEXT = re.compile(r"unchanged|changed from [^\r\n\u2028\u2029]{1,80}")
 _SCALAR_CHARS = 40
 
@@ -69,9 +54,9 @@ def _canonical(value: Any) -> str:
 
 
 def fingerprint(value: Any) -> str | None:
-    """The fingerprint of a lead value: :func:`text_digest` for text, the SHA-256 and length of the canonical JSON of a list or an object
-    (``sha256 1a2b3c4d5e6f, 57 chars of JSON``), ``None`` for a boolean, a number, null or a one-line string of at most ``_SCALAR_CHARS``
-    characters (drawn whole, it is its own)."""
+    """A lead value's fingerprint: :func:`text_digest` of text, hash and length of a container's canonical JSON, None for a
+    scalar or short one-line string (drawn whole).
+    """
     if isinstance(value, str):
         if len(value) <= _SCALAR_CHARS and "\n" not in value and "\r" not in value:
             return None
@@ -104,9 +89,9 @@ def lead_digests(lead: "list[str]", arguments: Any) -> dict[str, str]:
 
 
 def lead_changes(lead: "list[str]", arguments: Any, baseline: Any) -> dict[str, str]:
-    """For an update, whether each ``lead`` path changes the stored row ``baseline`` (the same shape as the arguments): ``unchanged``, or
-    ``changed from <the stored value's fingerprint>`` (a boolean, number or null: the stored value itself). A path either side lacks is not
-    compared."""
+    """Per ``lead`` path, "unchanged" or "changed from <fingerprint or scalar>" against ``baseline``; absent paths are
+    skipped.
+    """
     changes: dict[str, str] = {}
     for path in lead:
         found, value = value_at(arguments, path)
@@ -132,8 +117,7 @@ def _parse_container(text: str) -> "dict | list | None":
 
 
 def _preview_stamp(metadata: Any) -> dict[str, Any] | None:
-    """The allowlist the park stamped into ``resume_metadata["preview"]`` (``{"paths": [...], "source": "policy" | "tool" | "default"}``), or ``None`` when the
-    row has no usable stamp (parked before the field existed, by a site that does not stamp, or a malformed one): the caller then applies the default rule."""
+    """The park's stamp in ``resume_metadata["preview"]``, or None when missing or malformed (the default rule applies)."""
     stamp = metadata.get("preview") if isinstance(metadata, dict) else None
     if not isinstance(stamp, dict):
         return None
@@ -162,20 +146,12 @@ def _preview_stamp(metadata: Any) -> dict[str, Any] | None:
 
 
 def _allow_only(args: dict, paths: "list[str]", budget: "list[int] | None" = None) -> tuple[dict, list[str]]:
-    """``args`` with every member the allowlist does not name replaced by ``_HIDDEN``, and the dotted paths that were withheld (each once, in the order met).
+    """``args`` with members the allowlist does not name replaced by ``_HIDDEN`` unread, and the withheld dotted paths.
 
-    A path allows its whole subtree and a list is transparent (``classify``). A container with an allowed path deeper inside is walked member by member; a member
-    that is not allowed is replaced WITHOUT being looked at: it is not stringified, measured, iterated or compared, so a withheld value cannot leak through
-    anything this function does.
-
-    The walk is bounded by constants, like the scrubber's, and charges the same ``budget`` (the preview's, one element list; a fresh one when not given): every
-    position it visits costs ``_REDACT_MEMBER_COST`` plus the length of the path it built, a container is cut at ``_REDACT_MAX_ITEMS`` members, and what the budget
-    does not cover is withheld and counted (``<N more>``), never walked. Lists are transparent, so without the charge a list of lists with a path deeper inside
-    would be walked in full: ``width ** depth`` visits on the event loop of every poll of the pending-yields route.
-
-    A key that is not one path segment (``entity.id``, ``a b``) is withheld where a path goes deeper: joined with its parents it would read as a nested path and
-    show a value the allowlist never named. A name/value pair (``{"name": ..., "value": ...}``) whose name is not shown whole has its value withheld too: the
-    name was not read, so it cannot be judged, and a secret name makes the value a secret."""
+    The walk is charged to the shared ``budget``: lists are transparent, so lists of lists would be walked in full. A key
+    that is not one path segment is withheld where a path goes deeper, and so is a ``name``/``value`` pair's value whose
+    name is not shown.
+    """
     hidden: list[str] = []
     if budget is None:
         budget = [_REDACT_BUDGET]
@@ -243,9 +219,7 @@ def _allow_only(args: dict, paths: "list[str]", budget: "list[int] | None" = Non
 
 
 def _value_rule(args: dict) -> tuple[dict, list[str]]:
-    """The default rule for a row with NO stamp (design ruling D5), by the VALUE's type since there is no schema to ask: a boolean, a number or ``null`` is shown, text and
-    containers are withheld (not looked at), and so is a value beside a withheld pair name (``name``/``value``). ``args`` with the withheld paths, like
-    :func:`_allow_only`."""
+    """The rule for a row with no stamp: booleans, numbers and null are shown; text, containers and a pair value are not."""
     hidden: list[str] = []
     out: dict[Any, Any] = {}
     for key, value in args.items():
@@ -270,13 +244,9 @@ def _of_the_default_kind(value: Any) -> bool:
 
 
 def scrub_args_for_display(args: Any, stamp: dict[str, Any] | None) -> tuple[Any, list[str]]:
-    """The arguments an approval prompt may show under ``stamp``, and the dotted paths that were withheld.
+    """What an approval prompt may show under ``stamp`` (None: the default rule), and the withheld paths.
 
-    ``args`` is the call's arguments as parked: a dict, a JSON string of a dict or list (parsed first, like the console route), or a bare value. ``stamp`` is the
-    validated allowlist the park stamped (:func:`_preview_stamp`), or ``None`` for a park that stamped nothing (the default rule, design ruling D5).
-
-    Returns the value to show - the scrubbed dict (a withheld member drawn as its name and ``<hidden>``, never read), ``<hidden>`` for a bare value no path can
-    name, or the empty/None argument as is - and the withheld paths (each once, in the order met). The call's own arguments are not mutated.
+    A JSON string of arguments is parsed first. The call's arguments are not mutated.
     """
     if isinstance(args, str):
         if len(args) <= _BIG_DOCUMENT_CHARS:

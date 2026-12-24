@@ -1,8 +1,4 @@
-"""fire_trigger orchestrator — Spec §6.
-
-Single entry point for ALL trigger fires regardless of source (time-based
-via the claim engine OR event-based via channel listener).
-"""
+"""fire_trigger: the one entry point for every fire, claim-driven or event-driven."""
 
 from __future__ import annotations
 
@@ -30,10 +26,7 @@ from primer.trigger.skip_claim import acquire_skip_claim, release_skip_claim
 from primer.trigger.sources import get_source
 from primer.trigger.subscribers import DispatchDeps, TriggerFireMetadata, get_dispatcher
 
-# Import the dispatcher modules so their register() calls run at
-# import time. Without these imports, ``get_dispatcher`` raises KeyError
-# for every kind because nothing else in this module's import chain
-# pulls the dispatcher implementations.
+# Imported for their register() calls: without these get_dispatcher raises KeyError for every kind.
 from primer.trigger.subscribers import agent_fresh_session as _afs  # noqa: F401
 from primer.trigger.subscribers import graph_fresh_session as _gfs  # noqa: F401
 from primer.trigger.subscribers import parked_session as _ps  # noqa: F401
@@ -42,35 +35,17 @@ from primer.trigger.subscribers import session_append as _sa  # noqa: F401
 
 logger = logging.getLogger(__name__)
 
-#: Fire locks, keyed subscription id -> (loop, lock), taken ONLY around a
-#: ``parallelism="skip"`` subscription's dispatch (review 2026-11-23 6.8
-#: follow-up). The claim engine serializes claim-DRIVEN fires only; a
-#: webhook fire has no claim (every POST gets its own background task,
-#: primer/api/routers/webhooks.py), so N concurrent deliveries of one
-#: trigger otherwise drive the check-then-act of a skip dispatcher
-#: concurrently. Across processes the arbitration is the DB-level claim on
-#: the subscription id (primer/trigger/skip_claim.py); this in-process lock
-#: stays as the fast path, narrowed to skip-policy subscriptions - a
-#: queue-policy sub has no check-then-act (each fire just enqueues), so a
-#: burst of queue fires on one trigger is not serialized (review M2). No
-#: dispatcher calls ``fire_trigger`` recursively (verified at the callers),
-#: and every fire takes subscription locks in the same enabled-subs order,
-#: so no deadlock.
+#: Fire locks per subscription, (loop, lock), only around a ``parallelism="skip"`` dispatch: the in-process fast path over the
+#: cross-process DB claim (skip_claim.py). Queue subscriptions have no check-then-act and take none. No dispatcher calls
+#: ``fire_trigger`` recursively and locks are taken in the same subscription order, so no deadlock.
 _fire_locks: dict[str, tuple[asyncio.AbstractEventLoop, asyncio.Lock]] = {}
 _FIRE_LOCK_MAX_KEYS = 10_000
 
 
 def _fire_lock(key: str) -> asyncio.Lock:
-    """Return the fire lock for *key* (a skip-policy subscription id) on the
-    CURRENT event loop.
+    """The fire lock for ``key`` on the current event loop (``asyncio.Lock`` is loop-bound).
 
-    ``asyncio.Lock`` is bound to the loop it was created on and tests
-    rotate loops, so the lock is recreated when the loop identity changes.
-    Bounded like the rate-limit windows: past the cap the oldest inserted
-    entry is dropped - but never a HELD lock (evicting one lets a second
-    fire of the same trigger start on a fresh lock, unserialized, round 1
-    M1); when every entry is held the oldest goes anyway, so the map
-    stays bounded and the scan terminates.
+    Past the cap the oldest entry is dropped, but never a HELD lock (that would unserialize its fires) unless all are held.
     """
     loop = asyncio.get_running_loop()
     held = _fire_locks.get(key)
@@ -89,13 +64,9 @@ def _fire_lock(key: str) -> asyncio.Lock:
 
 @dataclass
 class FireResult:
-    """Return shape of :func:`fire_trigger`.
+    """Result of :func:`fire_trigger`; ``skipped`` means the trigger was missing or disabled and nothing was dispatched.
 
-    ``skipped`` is True when the trigger row was missing or disabled and
-    no dispatch happened. ``fire_id`` is the deterministic correlation
-    token for the fire; ``results`` is one envelope per attempted
-    subscription dispatch (matching the dispatcher's structured result
-    shape, with ``subscription_id`` appended).
+    ``results`` holds one envelope per attempted subscription dispatch, with ``subscription_id``.
     """
 
     skipped: bool = False
@@ -109,14 +80,9 @@ _MAX_ERROR_MESSAGE = 300
 
 
 def _safe_error_message(message: object) -> str | None:
-    """Scrub a dispatcher error message before it leaves the process.
+    """Scrub a dispatcher error message before it leaves the process (payload redaction never inspects string values).
 
-    The text is the ``str()`` of whatever a dispatcher caught, so it can
-    embed a URL (webhook, DSN, SDK endpoint) carrying credentials in its
-    userinfo or query string. Payload redaction is key-name based and
-    never inspects string values, so this scrubs the value itself:
-    anything URL-shaped becomes ``<url>``, bearer tokens are masked, and
-    the result is bounded.
+    Anything URL-shaped becomes ``<url>``, bearer tokens are masked and the result is bounded.
     """
     if not message:
         return None
@@ -135,23 +101,10 @@ async def _record_delivery_outcomes(
     scheduled_for: datetime | None,
     results: list[dict],
 ) -> None:
-    """Persist what each subscription's delivery actually did.
+    """Persist each delivery's outcome on the row (``last_fired_at``/``last_fire_error``: latest state, a clean fire clears it).
 
-    Two destinations, for two different questions:
-
-    * the Subscription row (``last_fired_at`` / ``last_fire_error``) is
-      LATEST-state: it answers "what happened last time this
-      subscription was delivered to". A later clean fire clears it, on
-      purpose - that is what a field named ``last_*`` means.
-    * a ``trigger.delivery_failed`` event per failed delivery is the
-      HISTORY: it is the only record that survives the next fire, and so
-      the only answer to "did the 03:00 delivery ever arrive" after a
-      catchup replay has fired the same trigger many times over.
-
-    Skipped results (no event match, session busy/missing) were never
-    attempted, so they touch neither. Best-effort by construction: this
-    is bookkeeping about a fire that already happened, so a storage
-    hiccup is logged and must not fail the fire it is reporting on.
+    A failed delivery also appends ``trigger.delivery_failed``, the history that survives later fires. Skipped results touch
+    neither. Best-effort: a storage error is logged and never fails the fire.
     """
     from primer.events.recorder import recorder_for
 
@@ -180,9 +133,8 @@ async def _record_delivery_outcomes(
                 },
             )
         try:
-            # Re-read: the row in hand predates the (possibly slow)
-            # dispatch, and a whole-row write of it would clobber an
-            # edit made meanwhile. Only the two outcome fields change.
+            # Re-read: the row in hand predates the (slow) dispatch, and writing it back would clobber an edit. Only the two outcome
+            # fields change.
             fresh = await subs_storage.get(sub_id)
             if fresh is None:
                 continue
@@ -203,14 +155,7 @@ async def _record_delivery_outcomes(
 
 
 async def enabled_subscriptions(storage_provider, trigger_id: str) -> list[Subscription]:
-    """Every enabled subscription of ``trigger_id``.
-
-    The ``enabled`` flag is pushed into the predicate (M9), so disabled rows
-    are never read: the page walk sees only enabled rows and ends when a page
-    comes back short. Real-world fan-out is small (<10 subs per trigger), but
-    the loop is bounded defensively at 10k to avoid an infinite walk if the
-    storage layer ever misbehaves.
-    """
+    """Every enabled subscription of ``trigger_id`` (filtered in the query), bounded at 10k in case paging misbehaves."""
     subs_storage = storage_provider.get_storage(Subscription)
     q = Q(Subscription).where_op("trigger_id", Op.EQ, trigger_id).where_op("enabled", Op.EQ, True)
     enabled: list[Subscription] = []
@@ -230,15 +175,10 @@ OwnerKey = tuple[str, str]
 
 
 async def owner_keys(storage_provider, subs: list[Subscription]) -> dict[str, OwnerKey]:
-    """Subscription id -> whose share of a channel event's text budget it matches under, for the text_pattern subscriptions.
+    """Subscription id -> whose share of a channel event's text budget it matches under (text_pattern subscriptions).
 
-    The key is the USER behind the owner (#859 round 3, R2-1): an
-    ``api_token`` owner is resolved to the token's user here, at fire time,
-    so one user's many tokens share one share (rows saved before this, and
-    tokens that no longer resolve, keep the token as their key). A
-    subscription with no owner (a row saved before owners were recorded, or
-    one saved over MCP, whose tools get no context) is keyed by its own id
-    (R2-6), so such rows never pool into one shared bucket.
+    The key is the owner's USER (an api_token is resolved at fire time, so many tokens share one share; a dead one keys itself).
+    An ownerless subscription is keyed by its own id, so they never pool.
     """
     tokens: dict[str, str | None] = {}
     keys: dict[str, OwnerKey] = {}
@@ -292,24 +232,10 @@ async def fire_trigger(
     deps: DispatchDeps,
     extra_context: dict | None = None,
 ) -> FireResult:
-    """Fire a single trigger.
+    """Fire one trigger.
 
-    Fires of the SAME trigger race only at the subscription level: a
-    ``parallelism='skip'`` subscription's busy check + create is a
-    check-then-act with no claim upstream (a webhook fire has no claim -
-    every POST gets its own background task), and it is serialized by the
-    DB-level claim on the subscription id (across processes; review
-    2026-11-23 6.8 follow-up) and, inside one process, by that
-    subscription's fire lock (the fast path, :func:`_fire_lock`). A
-    queue-policy subscription has no check-then-act (each fire just
-    enqueues on its target), so it runs with no claim and no lock: a burst
-    of queue fires on one trigger is not serialized (review M2).
-
-    The ``last_fired_id`` dedup gate's own check-then-act window is closed
-    upstream for every fire the gate guards: scheduled ticks are serialized
-    by the claim engine (one TRIGGER claim per entity at a time), and
-    webhook and manual fires each carry a wall-clock fire_id, so the gate
-    only ever matches a redelivery of a fire that already FINISHED.
+    A ``parallelism="skip"`` subscription's busy check and create are serialized by its DB claim (across processes) and its fire
+    lock; queue subscriptions take neither. The ``last_fired_id`` gate only matches a redelivery of a FINISHED fire.
     """
     return await _fire_trigger_once(
         trigger_id=trigger_id,
@@ -326,30 +252,18 @@ async def _fire_trigger_once(
     deps: DispatchDeps,
     extra_context: dict | None = None,
 ) -> FireResult:
-    """Fire a single trigger: load enabled subs, dispatch each.
+    """Load the enabled subscriptions and dispatch each; one's failure never blocks the others.
 
-    Per-subscription failures are isolated — a dispatcher raising or
-    returning ``ok=False`` does not block sibling subs from running.
-    The trigger row's ``last_fired_at`` is bumped to ``fired_at`` and
-    ``last_fire_error`` is set to a JSON blob describing the first
-    failure (if any) or cleared on success.
-
-    ``extra_context`` is merged into the fire_context AFTER the source
-    builds its base dict. This lets the webhook inbound endpoint inject
-    ``webhook_body``, ``webhook_headers``, ``webhook_query``, and
-    ``webhook_method`` without the source needing request-level coupling.
-
-    The trigger row is written field by field at the end (:func:`primer.trigger.row_writes.write_trigger_fields`): an edit
-    or a sharing change saved while the fire ran survives it (access-control P3 Decision 8).
+    ``extra_context`` is merged over the source's fire_context (the webhook body, headers, query, method). The trigger row is
+    written field by field at the end, so an edit or sharing change saved while the fire ran survives.
     """
     triggers_storage = deps.storage_provider.get_storage(Trigger)
     trigger = await triggers_storage.get(trigger_id)
     if trigger is None or not trigger.enabled:
         return FireResult(skipped=True)
 
-    # Capture before source rendering, extra_context overlays or any fan-out.
-    # Never derive trusted classification from mutable template/event payloads
-    # or re-read a trigger that may be edited/deleted while subscribers run.
+    # Captured before rendering or fan-out: never derive trusted classification from mutable template or event payloads, or
+    # re-read a trigger that may be edited or deleted while subscribers run.
     fire_metadata = TriggerFireMetadata(
         trigger_id=trigger.id,
         kind=TriggerKind(trigger.config.kind),
@@ -367,34 +281,15 @@ async def _fire_trigger_once(
     )
     if extra_context:
         fire_context.update(extra_context)
-    # fire_id is keyed on the LOGICAL fire instant (the scheduled tick
-    # when present) so an at-least-once redelivery of the same tick
-    # resolves to the same token and is deduped below. One-off / event
-    # fires have no logical tick and fall back to wall-clock fired_at.
+    # Keyed on the logical instant (the scheduled tick), so a redelivery of a tick is deduped below; one-off and event fires use
+    # fired_at.
     fire_id = make_fire_id(trigger.id, scheduled_for or fired_at)
     fire_context["fire_id"] = fire_id
 
-    # Idempotency gate: if this exact fire_id already dispatched, treat
-    # the redelivery as a no-op. Claim-driven fires serialize upstream (one
-    # TRIGGER claim per entity_id at a time); webhook and manual fires have
-    # no claim, but their fire_id is wall-clock (unique per fire), so this
-    # gate only matches a redelivery of a fire that FINISHED - two
-    # processes never run the same fire_id's gate concurrently (the claim
-    # engine owns that case). The
-    # marker (last_fired_id) is
-    # recorded AFTER the whole fan-out, at the end of this function, so
-    # the gate only dedups the redelivery of a fire that FINISHED. A fire
-    # that dies part way through leaves no marker, and its redelivery
-    # dispatches every subscription again, including those the first
-    # pass already served: at-least-once, not exactly-once (the
-    # dispatchers do not yet look for an existing artefact by fire_id;
-    # tests/trigger/test_fire_idempotency.py pins this). Recording the
-    # marker before the dispatch would lose the unserved subscriptions
-    # on a crash instead. It does not guard two truly-concurrent fires
-    # of the same tick from distinct workers (the claim engine prevents
-    # that upstream), and fire_now has no logical tick, so its fire_id
-    # comes from the wall clock (milliseconds): a retried fire_now is a
-    # new fire, not a redelivery, and is dispatched to every subscription.
+    # Idempotency: a redelivery of a fire that FINISHED is a no-op. ``last_fired_id`` is written after the fan-out, so a fire that
+    # dies part way is redelivered to every subscription (at-least-once; tests/trigger/test_fire_idempotency.py pins it), and
+    # writing it first would lose the unserved ones. Concurrent fires of one tick are the claim engine's job; a retried fire_now
+    # is a new fire (its fire_id is wall-clock).
     if trigger.last_fired_id == fire_id:
         logger.info(
             "trigger %s: duplicate fire_id %s; skipping (already dispatched)",
@@ -418,11 +313,8 @@ async def _fire_trigger_once(
         },
     )
 
-    # One text_pattern budget per channel event (G6-5): the router opens it
-    # around every trigger the event fires, with the subscriptions it already
-    # read (#859 round 3, R2-11: not read twice) and the owner of each; a fire
-    # outside one reads its own and opens a budget for this trigger's owners.
-    # Each owner matches under an equal share of it (round 2, M1).
+    # One text_pattern budget per channel event: the router opens it with the subscriptions it already read, a fire outside one
+    # reads its own. Each owner matches under an equal share.
     text_budget = current_event_text_budget()
     preloaded = text_budget.subscriptions_for(trigger.id) if text_budget is not None else None
     enabled_subs = (
@@ -434,11 +326,8 @@ async def _fire_trigger_once(
 
     results: list[dict] = []
     for sub in enabled_subs:
-        # Channel-event predicate: a sub with an event_matcher only fires when
-        # the inbound ChannelEvent (carried in fire_context["event"]) matches.
-        # A None matcher preserves today's time/webhook behavior (always fires).
-        # A non-matching sub records an ok=True, skipped=True result so it is
-        # visible but non-failing and isolated per-sub.
+        # A subscription with an event_matcher fires only when fire_context["event"] matches (None always fires); a miss records
+        # ok=True, skipped=True.
         if sub.event_matcher is not None:
             raw_event = fire_context.get("event")
             event = (
@@ -509,15 +398,8 @@ async def _fire_trigger_once(
                 })
 
         if sub.parallelism == "skip":
-            # Cross-process skip gate (review 2026-11-23 6.8 follow-up): the
-            # claim on the subscription id arbitrates across processes; the
-            # lock around the dispatch is the in-process fast path (a queued
-            # fire re-runs the busy check and skips on the row). A queue-policy
-            # sub has no check-then-act, so it runs with neither: a burst of
-            # queue fires on one trigger is not serialized (review M2).
-            # A store error on the claim fails only THIS subscription
-            # (round 2 M2): the siblings still fire and the fire still
-            # records its marker; a leaked claim is bounded by its TTL.
+            # Cross-process skip gate: the claim on the subscription id arbitrates between processes, the fire lock is the in-process fast
+            # path; queue subscriptions need neither. A claim store error fails only this subscription (a leaked claim expires by TTL).
             try:
                 generation = await acquire_skip_claim(deps.storage_provider, sub.id)
             except Exception as exc:  # noqa: BLE001 - isolate per-sub claim failures
@@ -557,9 +439,7 @@ async def _fire_trigger_once(
         scheduled_for=scheduled_for, results=results,
     )
 
-    # Update trigger row's last_fired_at + last_fired_id + error. Recording
-    # last_fired_id here is the dedup marker the gate above reads on a
-    # redelivery.
+    # ``last_fired_id`` written here is the marker the gate above reads on a redelivery.
     first_err = next((r for r in results if not r.get("ok")), None)
     last_fire_error = json.dumps({
         "code": first_err.get("error_code"),

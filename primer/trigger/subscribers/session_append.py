@@ -1,10 +1,6 @@
-"""session_append subscription dispatcher (S6 section 3).
+"""session_append: deliver the rendered payload as a user message on an existing session.
 
-The subscription names an EXISTING session; the rendered payload becomes a
-user message on it. Everything about ordering lives in
-:func:`primer.session.steer_delivery.deliver_steer`, which applies the S1
-routing rule (queue behind an open turn, never a second USER_INPUT); this
-module only maps the delivery outcome onto the dispatcher result envelope.
+Ordering is :func:`primer.session.steer_delivery.deliver_steer`'s (queue behind an open turn, never a second USER_INPUT).
 """
 
 from __future__ import annotations
@@ -44,12 +40,11 @@ class SessionAppendDispatcher:
         fire_id: str,
         deps: DispatchDeps,
     ) -> SubscriptionDispatchResult:
-        # A target session outside the reach recorded on the subscription (saved from a session outside prime) is never fed (review of #870, F1).
+        # A target the owner cannot reach is never fed.
         out_of_reach = await refuse_fire_out_of_reach(sub, deps.storage_provider)
         if out_of_reach is not None:
             return SubscriptionDispatchResult(ok=False, error_code=TARGET_OUT_OF_REACH, error_message=out_of_reach)
-        # A gone owner (deleted, disabled, revoked or expired token) feeds nothing: the payload would land in someone else's session as an account
-        # whose next turn is refused, ending that session failed (final review F5). Fail closed, as the fresh-session dispatchers do.
+        # A gone owner feeds nothing: the next turn would run as a refused account and end the session failed.
         gone = await unresolvable_subscription_owner(sub, deps.storage_provider)
         if gone is not None:
             return SubscriptionDispatchResult(ok=False, error_code=OWNER_UNRESOLVABLE, error_message=gone)
@@ -63,15 +58,11 @@ class SessionAppendDispatcher:
                     "not thread one"
                 ),
             )
-        # The steered session runs at its own initiator's rank: a fire
-        # ranked below it must not drive it (security review A-20).
+        # The session runs at its initiator's rank, so a lower fire must not drive it.
         target = await deps.storage_provider.get_storage(
             WorkspaceSession,
         ).get(sub.config.session_id)
-        # A missing target skips the guard on purpose: deliver_steer finds the
-        # same absence and reports DELIVERED_MISSING, mapped below to a
-        # non-failing skip. Nothing is delivered either way, so there is no
-        # rank to protect.
+        # A missing target skips the guard: deliver_steer reports DELIVERED_MISSING, so nothing is delivered either way.
         if target is not None:
             reason = await refuse_steer_above_fire(
                 sub, target, deps.storage_provider,
@@ -82,19 +73,14 @@ class SessionAppendDispatcher:
                     error_code="steer_outranks_fire",
                     error_message=reason,
                 )
-        # The turn the fire starts runs as the fire's owner (spec §13 Q1;
-        # principal_for_fire's dual-sided role cap, as the fire itself is ranked).
-        # A fire with no person behind it (a system or legacy ownerless one) leaves
-        # the session's own person in place, as a personless steer from a peer does.
+        # The turn runs as the fire's owner (dual-sided role cap); a personless fire leaves the session's own person.
         fire_principal = person_ref(await principal_for_fire(sub, deps.storage_provider))
         try:
             delivery = await deliver_steer(
                 session_id=sub.config.session_id,
                 text=rendered_payload,
                 parallelism=sub.parallelism,
-                # 01a08c08: a trigger fires with nobody present. It must
-                # not be the thing that silently clears an operator's
-                # pause -- see wake_session's human_intent docstring.
+                # A trigger fires with nobody present: it must not silently clear an operator's pause.
                 human_intent=False,
                 storage_provider=deps.storage_provider,
                 scheduler=deps.scheduler,

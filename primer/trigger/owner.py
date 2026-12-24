@@ -1,27 +1,8 @@
-"""Who a trigger-fired run runs as (security review A-20).
+"""Who a trigger-fired run runs as: the subscription's ``owner``, ranked by the LOWER of its role and the trigger owner's.
 
-A fresh-session subscription starts an agent or graph run nobody is sitting in front of. That run used to carry
-``PrincipalRef(type="trigger", role=None)``, which :func:`primer.authz._role_allows` waved through every role floor, so a
-``role=user`` account could build a trigger whose run called admin-only tools. Now:
-
-* The run is attributed to the subscription's ``owner`` (who chose the agent or graph, the workspace and the payload).
-* It is ranked by the LOWER of the subscription owner's and the trigger owner's roles, so neither a user subscribing to an
-  admin's trigger nor an admin subscribing to a user's trigger yields a run above the less trusted of the two.
-* Roles are re-read at fire time: a ``user`` owner is looked up by id, an ``api_token`` owner through its token to the token's
-  user, so a demoted owner's rows demote with them. The role recorded on the owner is a CEILING the current role cannot
-  exceed: a capped run (an admin's identity ranked ``user`` because a user owns the trigger) that saves a trigger or
-  subscription records ``role="user"``, and that row must not fire as admin on the next fire. A later promotion therefore
-  needs a re-save, which fails closed. A TRIGGER owner that cannot be resolved (deleted, disabled, revoked or expired token)
-  ranks at most ``user``. A SUBSCRIPTION owner that cannot be resolved refuses the fire before any session is made
-  (:func:`unresolvable_subscription_owner`, ``owner_unresolvable``; review of #853 B1): the run is the subscription owner's, and
-  a run of a gone creator is refused at its first turn anyway (``resolve_run_principal``), so the failure belongs on the
-  subscription, not on a session that never runs. A ``system`` owner (an auth-disabled deployment, where every request is
-  ``system``) stays ``system``.
-* A row saved before owners were recorded has none and ranks at most ``user`` (fail closed). A subscription with no owner
-  keeps the old trigger-typed attribution (``type="trigger"``, the trigger id) so the run stays traceable, now with
-  ``role="user"``.
-
-The trigger provenance (``trigger_id``, ``subscription_id``, ``fire_id``) stays in the session metadata.
+Roles are re-read at fire time, capped by the recorded one (a later promotion needs a re-save). An unresolvable trigger owner
+ranks at most ``user``; an unresolvable subscription owner refuses the fire. A row with no owner ranks ``user``; ``system``
+stays ``system``. Details: docs/dev/subsystems/triggers.md.
 """
 
 from __future__ import annotations
@@ -47,15 +28,10 @@ def _lower(a: str | None, b: str | None) -> str | None:
 
 
 async def resolve_current_role(owner: PrincipalRef, storage_provider: Any) -> str | None:
-    """The role ``owner`` holds now, capped by the role recorded on it, or ``None`` when it cannot be resolved.
+    """The role ``owner`` holds now, capped by the recorded one; ``None`` if unresolvable, ``"system"`` for a system owner.
 
-    The recorded role is a CEILING: a later promotion never raises a row saved before it, and a capped principal (an admin's identity ranked ``user``
-    because a user owns the trigger) stays capped. A ``user`` owner is looked up by id; an ``api_token`` owner through its token to the token's user.
-    ``None`` is a deleted or disabled user, a revoked or expired token, a token whose user is gone, and any other type but ``system``. Returns
-    ``"system"`` for a system owner (not a role: the caller keeps the system principal as is).
-
-    One rule for every principal that is re-ranked when it acts later: a trigger's owners at fire time (:func:`_current_role`) and the creator of a
-    session at every run of it (:func:`primer.worker.executor_builders.resolve_run_principal`, lead ruling 2 of the G7 fixes and G6-6).
+    The recorded role is a ceiling: a later promotion never raises a row. ``None``: deleted or disabled user, revoked or expired
+    token, or a token whose user is gone. A session's creator is re-ranked by this at every run.
     """
     if owner.type == "system":
         return "system"
@@ -82,10 +58,7 @@ async def resolve_current_role(owner: PrincipalRef, storage_provider: Any) -> st
 
 
 async def _current_role(owner: PrincipalRef | None, storage_provider: Any) -> str | None:
-    """The role ``owner`` holds now (:func:`resolve_current_role`), capped at :data:`_FAIL_CLOSED_ROLE` when it cannot be resolved.
-
-    Returns ``"system"`` for a system owner (not a role: the caller keeps the system principal as is).
-    """
+    """Like :func:`resolve_current_role`, capped at :data:`_FAIL_CLOSED_ROLE` when there is no owner or it cannot be resolved."""
     if owner is None:
         return _FAIL_CLOSED_ROLE
     role = await resolve_current_role(owner, storage_provider)
@@ -103,23 +76,16 @@ OWNER_UNRESOLVABLE = "owner_unresolvable"
 
 
 async def principal_is_gone(ref: PrincipalRef | None, storage_provider: Any) -> bool:
-    """Whether ``ref`` is a ``user`` or ``api_token`` principal that can no longer be resolved (deleted or disabled user, revoked or expired token).
-
-    No principal, a ``system`` one and the unattributed one are not "gone": there is nobody to lose.
-    """
+    """Whether a ``user`` or ``api_token`` principal can no longer be resolved. None, ``system`` and unattributed are not gone."""
     if ref is None or ref.type not in ("user", "api_token") or _unattributed(ref):
         return False
     return await resolve_current_role(ref, storage_provider) is None
 
 
 async def unresolvable_subscription_owner(sub: Subscription, storage_provider: Any) -> str | None:
-    """A reason to refuse a fresh-session fire whose subscription owner can no longer be resolved, else ``None``.
+    """A reason to refuse a fresh-session fire whose subscription owner is gone, else ``None`` (no owner and ``system`` pass).
 
-    "Gone" is :func:`resolve_current_role` answering ``None`` for a ``user`` or ``api_token`` owner: the user was deleted or
-    disabled, or the token was revoked or has expired. The fired run would be that owner's, and a run of a gone creator is
-    refused at its first turn (``primer.worker.executor_builders.resolve_run_principal``), so the dispatcher refuses here and
-    makes no session: the subscription then records a failed fire instead of an ``ok`` one whose session fails unseen. A
-    subscription with no owner (saved before owners were recorded) and a ``system`` owner are not refused.
+    The run would be theirs and be refused at its first turn, so no session is made and the subscription records the failure.
     """
     owner = sub.owner
     if not await principal_is_gone(owner, storage_provider):
@@ -150,20 +116,14 @@ async def principal_for_fire(sub: Subscription, storage_provider: Any) -> Princi
 
 
 def _rank(ref: PrincipalRef | None) -> int:
-    """How far ``ref`` reaches through the role floors: system clears all of them, an unattributed run is an ordinary user.
-
-    The rule is :func:`primer.authz.principal_rank`, shared with the peer messages one session sends another
-    (:mod:`primer.session.peer_messages`): both decide whether a run may drive a session that runs at its creator's rank.
-    """
+    """How far ``ref`` reaches through the role floors (:func:`primer.authz.principal_rank`)."""
     return principal_rank(ref)
 
 
 async def refuse_steer_above_fire(sub: Subscription, session: Any, storage_provider: Any) -> str | None:
     """A reason to refuse when the session ``sub`` would steer outranks the fire, else None.
 
-    ``session_append`` and ``parked_session`` subscriptions put text into an EXISTING session, which then runs at that
-    session's own ``initiated_by``. Delivering a fire ranked below it would let whoever owns the subscription or the trigger
-    drive a run above their own rank.
+    ``session_append`` and ``parked_session`` text runs at the session's own ``initiated_by``, so a lower fire must not drive it.
     """
     fire = await principal_for_fire(sub, storage_provider)
     target = getattr(session, "initiated_by", None)
@@ -184,14 +144,11 @@ def _rank_label(ref: PrincipalRef | None) -> str:
     return rank_label(ref)
 
 
-# Who may fire, change, delete or share a trigger is its ACCESS (access-control P3 Decision 3; :mod:`primer.trigger.service`), not the
-# rank of its owner: the rank rules of tickets 01a16e65-12d1 and 01a16ee4 are replaced by the levels. A fire still runs as the
-# owners above, capped by their roles.
+# Who may fire, change, delete or share a trigger is its ACCESS (primer.trigger.service), not the owners' rank; a fire still
+# runs as the owners above, capped by their roles.
 
 
-# ---------------------------------------------------------------------------
-# Who may see or change a webhook trigger's token (lead review of #491, round 2)
-# ---------------------------------------------------------------------------
+# Who may see or change a webhook trigger's token
 
 #: What a caller who may not manage a webhook trigger sees in place of its token. A ``PUT`` body that sends it back keeps
 #: the stored token.
@@ -218,16 +175,11 @@ async def _user_id_of(ref: PrincipalRef, storage_provider: Any) -> str | None:
 
 
 async def may_manage_trigger(trigger: Trigger, caller: PrincipalRef | None, storage_provider: Any) -> bool:
-    """True when ``caller`` may see and change ``trigger``'s secrets: an admin, the system principal, or its owner.
+    """True when ``caller`` may see and change ``trigger``'s secrets: an admin, system, or its owner.
 
-    The webhook token is the webhook's only credential, and a webhook POST's body becomes the first message of every run the
-    trigger's subscriptions start at the owners' rank, so whoever holds it can drive those runs. The owner is matched by the
-    underlying user (a token resolves to its user) AND the caller may not rank below the role the owner was recorded with: a
-    capped run carrying an admin's id at ``user`` rank is not that admin. A caller with no identity (the MCP endpoint hands
-    tools no context) may not, and neither may an unattributed one (it names nobody, so it owns nothing).
-
-    The caller's role is the one it carries: for a REST request the user's current role, for a run the role recorded when the
-    run's session started. A long-running session of an admin who was demoted since keeps managing until it ends.
+    The token is the webhook's only credential and a POST drives runs at the owners' rank. The owner matches by underlying user at
+    no lower role than recorded; no identity or unattributed may not. The role is the one the caller carries, so a long-running
+    session keeps its start role.
     """
     return await _may_manage_owner(trigger.owner, caller, storage_provider)
 
@@ -246,12 +198,7 @@ async def _may_manage_owner(owner: PrincipalRef | None, caller: PrincipalRef | N
 
 
 async def view_for(row: Trigger | Subscription, caller: PrincipalRef | None, storage_provider: Any) -> dict:
-    """The JSON a read of a trigger or subscription serves to ``caller``.
-
-    Unless ``caller`` may manage the row (its owner, an admin, or system; see :func:`may_manage_trigger`), a webhook token is
-    masked and the owner is reduced to ``display`` and ``role``: who owns a row and at what rank is useful to everyone, the
-    owner's type and id are not.
-    """
+    """The JSON a read serves ``caller``: unless they may manage the row, the token is masked and the owner is ``display``/``role``."""
     body = row.model_dump(mode="json")
     if await _may_manage_owner(row.owner, caller, storage_provider):
         return body

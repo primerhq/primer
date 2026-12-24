@@ -1,17 +1,7 @@
-"""emit_session_wake: the dual-delivery seam for durable wake signals.
+"""emit_session_wake: append a durable ``session.wake`` event, then publish ``event_key`` on the volatile bus.
 
-Every migrated wake source calls this instead of a bare bus publish.
-Two halves, in order:
-
-1. Append a ``session.wake`` event to the platform log (durable). The
-   dispatcher's flip sink replays it from the cursor even if every
-   volatile delivery was lost.
-2. Legacy-publish the raw ``event_key`` on the volatile bus
-   (transport-fast; the YieldEventListener keeps sub-second wakes).
-
-Guarded flips make the two deliveries racing each other a no-op, so
-dual delivery is safe by construction. Publish failures are logged,
-never raised: the event is the durable half.
+The dispatcher replays the event if the publish is lost, and guarded flips make both deliveries harmless. A publish failure
+is logged, never raised.
 """
 
 from __future__ import annotations
