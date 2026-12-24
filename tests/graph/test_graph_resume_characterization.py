@@ -53,15 +53,20 @@ from tests.graph.test_toolcall_dispatch import _InMemoryStorage
 
 
 def _trace(events: list[Any]) -> list[str]:
-    out: list[str] = []
+    """One line per event. Nodes entered together run side by side, so what they finish with is listed by node, not by time."""
+    lines: list[tuple[int, str, str]] = []
+    group = 0
     for e in events:
         if isinstance(e, _GraphTransitionEvent):
-            out.append(f"{e.phase}:{e.node_id}" + (f":{e.status}" if e.status else ""))
+            entered = e.phase == "enter"
+            group += entered
+            lines.append((group, "" if entered else e.node_id, f"{e.phase}:{e.node_id}" + (f":{e.status}" if e.status else "")))
         elif isinstance(e, _GraphEndOutputEvent):
-            out.append(f"end:{e.end_node_id}={e.text}")
+            lines.append((group, e.end_node_id, f"end:{e.end_node_id}={e.text}"))
         elif isinstance(e, _GraphErrorEvent):
-            out.append(f"error:{e.code}@{e.node_id}")
-    return out
+            group += 1
+            lines.append((group, "", f"error:{e.code}@{e.node_id}"))
+    return [line for _, _, line in sorted(lines, key=lambda entry: entry[:2])]
 
 
 async def _drive(it) -> tuple[list[Any], BaseException | None]:
