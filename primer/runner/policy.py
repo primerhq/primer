@@ -19,6 +19,7 @@ solved here.
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 from primer.model.runner import CreateParams
@@ -29,6 +30,22 @@ from primer.model.workspace import (
 )
 from primer.runner.settings import RunnerSettings
 from primer.workspace.local.confine import holds
+
+
+#: The runner's Windows rules ask this, so that they are checked on every system.
+WINDOWS = sys.platform == "win32"
+
+
+def outside_own_profile(folder: Path) -> bool:
+    """On Windows, whether *folder* is not below the user's own profile; False everywhere else.
+
+    The runner's folders must be there: a new one gets owner-only rights from ``mkdir(mode=0o700)``, but the rights of
+    a folder that is already there are not ours to change.
+    """
+    if not WINDOWS:
+        return False
+    home, resolved = Path.home().resolve(), folder.resolve()
+    return resolved == home or not resolved.is_relative_to(home)
 
 
 class PolicyRefusal(Exception):

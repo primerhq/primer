@@ -219,9 +219,11 @@ the network and can make the deleted folder again. Searching for such programs w
 rejected, because a process number can belong to somebody else by then. On Linux the
 sandbox's own process namespace ends everything.
 
-A kubeconfig stays where local workspaces cannot read it. The sandbox closes the home
-folder and the runner's folder, not the rest of the disk, so with both kinds switched on
-the runner refuses a `kubernetes.kubeconfig` that lies outside those two.
+On macOS and Linux a kubeconfig stays where local workspaces cannot read it. The
+sandbox closes the home folder and the runner's folder, not the rest of the disk, so
+with both kinds switched on the runner refuses a `kubernetes.kubeconfig` that lies
+outside those two. Windows has no sandbox: a local workspace there reads every file the
+machine program's user can read, a kubeconfig and the machine's own key included.
 
 What is logged and what never is. No join token, private key, stream ticket,
 internal ticket, runtime token or template environment value reaches a log line

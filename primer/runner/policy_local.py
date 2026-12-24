@@ -11,6 +11,7 @@ from pathlib import Path, PurePosixPath
 
 from primer.model.runner import CreateParams
 from primer.model.workspace import LocalTemplateConfig, WorkspaceResourceOverrides, WorkspaceTemplate
+from primer.runner import policy
 from primer.runner.policy import NOT_SUPPORTED, KindUnavailable, PolicyRefusal, check_room
 from primer.runner.settings import RunnerSettings
 
@@ -52,7 +53,10 @@ def check_local_template(
     if not config.privileged and not sandboxed:
         raise PolicyRefusal(
             "local.allow_privileged",
-            "This machine has no working sandbox, so it takes privileged templates only; set one up, or use a "
+            "There is no sandbox on Windows: use a privileged template, and allow privileged workspaces "
+            "(local.allow_privileged)"
+            if policy.WINDOWS
+            else "This machine has no working sandbox, so it takes privileged templates only; set one up, or use a "
             "privileged template (local.allow_privileged)",
         )
     for sizes in (template.resources, params.resources):

@@ -7,6 +7,9 @@ nor write it. Nothing secret is on disk: a token lives in this process and in it
 A runtime starts at the first use and again after it ended. The sandbox hides the runner's own folder and the other
 workspaces, gives the runtime its own temp folder, one port and its own terminals, and closes the rest as for a
 local workspace on a server.
+
+Windows has no sandbox: it takes privileged templates only, its commands run in Git's ``sh``, and its folders are
+inside the user's own profile.
 """
 
 from __future__ import annotations
@@ -17,10 +20,13 @@ import importlib
 import json
 import logging
 import os
+import shutil
 import stat
 import subprocess
 import sys
 import tempfile
+import time
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
@@ -29,6 +35,7 @@ from urllib.parse import urlsplit
 from primer.api.config import AppConfig
 from primer.model.except_ import ConfigError, NotFoundError
 from primer.model.runner import CreateResult
+from primer.runner import policy
 from primer.runner.local_runtime import RunningRuntime, free_port, start_runtime, stop_runtime
 from primer.runner.policy import NOT_SUPPORTED, KindUnavailable, PolicyRefusal
 from primer.runner.policy_local import check_local_template
@@ -61,7 +68,17 @@ _NO_SANDBOX = (
     "This machine has no working sandbox. Set one up (bubblewrap with user namespaces on Linux, sandbox-exec on "
     "macOS), or allow privileged workspaces (local.allow_privileged)"
 )
+_NO_SANDBOX_WINDOWS = (
+    "Local workspaces on Windows have no sandbox: allow privileged workspaces (local.allow_privileged)"
+)
 _PRIVILEGED_ONLY = "privileged templates only"
+_ROOT_OUTSIDE = "The workspaces folder must be inside your user folder on Windows, so that only you can read it (root)"
+_NO_GIT = (
+    "Local workspaces need Git for Windows: install it from https://gitforwindows.org, "
+    "then start the runner again"
+)
+_GIT_BROKEN = "Git for Windows did not run a command here; repair or reinstall it, then start the runner again"
+_REMOVE_WAIT_S = 5.0
 _STOPPING = "This machine is stopping"
 _NOT_REMOVED = "The workspace could not be removed completely"
 _NO_RUNTIME = "This machine cannot run local workspaces: the primer-runtime package cannot be imported"
@@ -82,7 +99,11 @@ def _python(*args: str) -> list[str]:
 
 
 def _supported() -> bool:
-    return sys.platform == "darwin" or sys.platform.startswith("linux")
+    return sys.platform in ("darwin", "win32") or sys.platform.startswith("linux")
+
+
+def _no_sandbox() -> str:
+    return _NO_SANDBOX_WINDOWS if policy.WINDOWS else _NO_SANDBOX
 
 
 def _runtime_packages() -> str | None:
@@ -97,21 +118,43 @@ def _runtime_packages() -> str | None:
 
 def _prepare_root(path: Path) -> tuple[Path | None, str | None]:
     """The workspaces folder, resolved once, or why this machine cannot use it."""
+    if policy.outside_own_profile(path):
+        return None, _ROOT_OUTSIDE
     try:
         path.mkdir(mode=0o700, parents=True, exist_ok=True)
         root = path.resolve(strict=True)
         info = root.stat()
     except OSError as exc:
         return None, f"This machine cannot use its workspaces folder: {type(exc).__name__} (root)"
-    if info.st_uid != os.getuid() or info.st_mode & 0o022:
+    if not policy.WINDOWS and (info.st_uid != os.getuid() or info.st_mode & 0o022):
         return None, "The workspaces folder must belong to the runner's user and not be writable by others (root)"
     return root, None
 
 
 def _require_own_folder(folder: Path) -> None:
     info = folder.lstat()
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+    # Windows has no owner ids. A junction there, like a link, is not the folder that create() made.
+    taken = os.path.isjunction(folder) if policy.WINDOWS else info.st_uid != os.getuid()
+    if not stat.S_ISDIR(info.st_mode) or taken:
         raise ConfigError("The workspace's folder is no longer a folder of the runner's user (root)")
+
+
+def _shell_problem() -> str | None:
+    """Why this Windows machine cannot run a workspace's commands, None when Git's ``sh`` runs one."""
+    from primer_runtime import winjob  # asked on Windows only, after primer_runtime was found to import
+    from primer_runtime.ops import OpError
+
+    try:
+        sh = winjob.find_sh()
+        if sh is None:
+            return _NO_GIT
+        subprocess.run(
+            [sh, "-c", "true"], stdin=subprocess.DEVNULL, capture_output=True, timeout=_TRIAL_S, check=True
+        )
+    except (OpError, OSError, subprocess.SubprocessError) as exc:
+        log.warning("Git's sh did not run a command: %s", type(exc).__name__)
+        return _GIT_BROKEN
+    return None
 
 
 def _machine_policy(settings: RunnerSettings, root: Path, folder: Path) -> ConfinePolicy:
@@ -164,6 +207,9 @@ def _remove(root: Path, workspace_id: str) -> None:
     """Delete a workspace's folder and temp folder. A link in the folder's place goes itself, and no link below it
     is followed."""
     folder = root / workspace_id
+    if policy.WINDOWS:
+        _remove_on_windows(folder)
+        return
     if not folder.is_symlink():
         discard_workspace_temp(folder)
     try:
@@ -176,6 +222,42 @@ def _remove(root: Path, workspace_id: str) -> None:
         return
     except OSError as exc:
         raise ConfigError(f"{_NOT_REMOVED}: {type(exc).__name__} (root)") from exc
+
+
+def _remove_on_windows(folder: Path) -> None:
+    """Delete a workspace's folder on Windows. A link or a junction in its place goes itself, and none below it is
+    followed. A read-only mark is cleared (git marks its objects), and a file another program holds is waited for."""
+    deadline = time.monotonic() + _REMOVE_WAIT_S
+    while True:
+        try:
+            if folder.is_symlink() or os.path.isjunction(folder):
+                folder.unlink()
+            else:
+                shutil.rmtree(folder, onexc=_make_writable)
+            return
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            if time.monotonic() >= deadline:
+                at_top = not exc.filename or Path(exc.filename) == folder
+                held = "the workspace folder" if at_top else os.path.relpath(exc.filename, folder)
+                raise ConfigError(
+                    f"{_NOT_REMOVED}: {held} could not be deleted; another program may have it open (root)"
+                ) from exc
+        time.sleep(0.1)
+
+
+def _make_writable(function: Callable[[str], object], path: str, exc: BaseException) -> None:
+    """``rmtree``'s handler on Windows: clear a read-only mark and try that delete once more, never through a link."""
+    if (
+        function not in (os.unlink, os.rmdir)
+        or not isinstance(exc, PermissionError)
+        or os.path.islink(path)
+        or os.path.isjunction(path)
+    ):
+        raise exc
+    os.chmod(path, stat.S_IMODE(os.lstat(path).st_mode) | stat.S_IWRITE)
+    function(path)
 
 
 def _allow_removal(top: Path) -> None:
@@ -213,8 +295,11 @@ class LocalKindDriver:
         if self._root is not None and self._packages is None:
             self._problem = _NO_RUNTIME
         if self._root is not None and self._packages is not None:
-            self._policy = _machine_policy(settings, self._root, folder)
-            self.sandbox = _tried(self._policy, self._root, self._packages)
+            if policy.WINDOWS:  # no sandbox to build or to try there
+                self._problem = _shell_problem()
+            else:
+                self._policy = _machine_policy(settings, self._root, folder)
+                self.sandbox = _tried(self._policy, self._root, self._packages)
         #: What an available kind is limited to, for the machine's report.
         self.limit: str | None = _PRIVILEGED_ONLY if self.sandbox is ExecIsolation.UNAVAILABLE else None
 
@@ -247,7 +332,7 @@ class LocalKindDriver:
         if self._problem:
             return self._problem
         if self.sandbox is ExecIsolation.UNAVAILABLE and not self._settings.local.allow_privileged:
-            return _NO_SANDBOX
+            return _no_sandbox()
         return None
 
     # -- the folder ---------------------------------------------------------
@@ -340,7 +425,7 @@ class LocalKindDriver:
         if privileged and not self._settings.local.allow_privileged:
             raise PolicyRefusal("local.allow_privileged", _NO_PRIVILEGED)
         if not privileged and self.sandbox is ExecIsolation.UNAVAILABLE:
-            raise PolicyRefusal("local.allow_privileged", _NO_SANDBOX)
+            raise PolicyRefusal("local.allow_privileged", _no_sandbox())
         await self._stop(workspace_id)  # one that ended is let go of
         if self._stopping:
             raise KindUnavailable(_STOPPING)

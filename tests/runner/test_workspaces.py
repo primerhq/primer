@@ -31,7 +31,6 @@ from primer.model.workspace import (
     ContainerReachabilityHostPort,
     ContainerTemplateConfig,
     ContainerWorkspaceConfig,
-    LocalTemplateConfig,
     ResourceLimits,
     VolumeMount,
     WorkspaceResourceOverrides,
@@ -39,7 +38,7 @@ from primer.model.workspace import (
 )
 from primer.runner.kinds.docker import DockerKindDriver
 from primer.runner.kinds.kubernetes import KubernetesKindDriver
-from primer.runner.policy import NOT_SUPPORTED, KindUnavailable, PolicyRefusal
+from primer.runner.policy import KindUnavailable, PolicyRefusal
 from primer.runner.settings import ContainerPolicy, RunnerSettings
 from primer.runner.workspaces import _KIND_DRIVERS, MachineWorkspaces, WorkspaceRecord
 from primer.workspace.container.backend import ContainerWorkspaceBackend
@@ -250,22 +249,6 @@ def _machine(tmp_path: Path, adapter: _FakeAdapter | None = None, *, folder: Pat
         folder or tmp_path,
         adapter=adapter,
     )
-
-
-async def test_a_local_workspace_is_not_served_on_windows(tmp_path: Path, monkeypatch) -> None:
-    """The report says so and a create is refused. It stands here because the module of the local tests, which need
-    a sandbox, is skipped on Windows."""
-    monkeypatch.setattr(sys, "platform", "win32")  # on Windows itself this changes nothing
-    machine = _machine(tmp_path, _FakeAdapter(tmp_path))
-    template = WorkspaceTemplate(id="t1", provider_id="c1", description="", backend=LocalTemplateConfig())
-    try:
-        local = next(kind for kind in await machine.kinds() if kind.kind == "local")
-        assert (local.available, local.reason) == (False, NOT_SUPPORTED)
-        assert machine.sandbox() == "unavailable"
-        with pytest.raises(KindUnavailable):
-            await machine.create(CreateParams(workspace_id="ws-a", template=template))
-    finally:
-        await machine.aclose()
 
 
 # ---------------------------------------------------------------------------

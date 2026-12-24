@@ -253,6 +253,10 @@ def _check_kubeconfig_place(settings: RunnerSettings, folder: Path) -> None:
     kubeconfig = settings.kubernetes.kubeconfig
     if not (settings.local.enabled and settings.kubernetes.enabled) or kubeconfig is None:
         return
+    from primer.runner import policy  # here: it imports this module
+
+    if policy.WINDOWS:  # no sandbox there: a local workspace reads the home as well, so no place closes the file
+        return
     from primer.workspace.local.confine import closed_homes, holds  # here: the settings load without the sandbox
 
     real = Path(kubeconfig).resolve()

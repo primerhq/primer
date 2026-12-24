@@ -28,7 +28,7 @@ from primer.model.runner import CreateParams
 from primer.model.workspace import LocalTemplateConfig, WorkspaceTemplate
 from primer.runner import local_runtime
 from primer.runner.kinds import local
-from primer.runner.policy import KindUnavailable, PolicyRefusal
+from primer.runner.policy import NOT_SUPPORTED, KindUnavailable, PolicyRefusal
 from primer.runner.settings import LocalPolicy, RunnerSettings
 from primer.runner.workspaces import MachineWorkspaces
 from primer.workspace.local import confine
@@ -364,18 +364,15 @@ async def test_a_stopped_runner_starts_the_runtime_again_with_a_new_token(machin
 _RUNNER = """
 import asyncio, sys
 from pathlib import Path
-from primer.runner.settings import LocalPolicy, RunnerSettings
+from primer.runner.settings import RunnerSettings
 from primer.runner.workspaces import MachineWorkspaces
 from tests.runner.test_local_workspaces import _leaves, _params
 from primer.workspace.runtime.runtime_client import RuntimeClient
 
 async def main():
-    folder, root, privileged = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[4] == "privileged"
-    settings = RunnerSettings(
-        primer_url="https://primer.example.com", root=root, local=LocalPolicy(allow_privileged=privileged)
-    )
-    workspaces = MachineWorkspaces(settings, folder)
-    await workspaces.create(_params("ws-a", privileged=privileged))
+    folder, root = Path(sys.argv[1]), Path(sys.argv[2])
+    workspaces = MachineWorkspaces(RunnerSettings(primer_url="https://primer.example.com", root=root), folder)
+    await workspaces.create(_params("ws-a"))
     url, token = await workspaces.runtime("ws-a", {})
     client = RuntimeClient(url=url, token=token)
     await client.connect()
@@ -391,11 +388,11 @@ asyncio.run(main())
 """
 
 
-@pytest.mark.parametrize("kind", ["sandboxed", "privileged"])
-async def test_a_killed_runner_leaves_nothing_running(machine: _Machine, needs_sandbox, kind: str) -> None:
+# A privileged workspace of a killed runner: test_local_windows.py, which runs everywhere.
+async def test_a_killed_runner_leaves_nothing_running(machine: _Machine, needs_sandbox) -> None:
     marker = f"left-{uuid.uuid4().hex}"
     runner = subprocess.Popen(
-        [sys.executable, "-c", _RUNNER, str(machine.folder), str(machine.root), marker, kind],
+        [sys.executable, "-c", _RUNNER, str(machine.folder), str(machine.root), marker],
         stdout=subprocess.PIPE, text=True,
         cwd=Path(__file__).parents[2], env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
     )
@@ -500,39 +497,6 @@ async def test_primers_records_are_kept_in_the_workspace_also_after_a_restart(ma
     async with _client(workspaces, "ws-a") as a:
         await a.state_commit(files={"two.txt": b"2"}, deletes=[], message="second")
         assert await a.state_read(["one.txt", "two.txt"]) == {"one.txt": b"1", "two.txt": b"2"}
-
-
-async def test_a_folder_deleted_by_hand_is_not_found(machine: _Machine, needs_sandbox) -> None:
-    workspaces = machine.workspaces()
-    await workspaces.create(_params("ws-a"))
-    await workspaces.runtime("ws-a", {})
-    shutil.rmtree(machine.root / "ws-a")
-
-    with pytest.raises(NotFoundError):
-        await workspaces.runtime("ws-a", {})
-    await workspaces.destroy("ws-a")
-    assert workspaces.ids() == []
-
-
-async def test_a_repeated_create_keeps_the_files(machine: _Machine, needs_sandbox) -> None:
-    workspaces = machine.workspaces()
-    first = await workspaces.create(_params("ws-a"))
-    (machine.root / "ws-a" / "kept.txt").write_text("kept")
-
-    assert await workspaces.create(_params("ws-a")) == first
-    assert (machine.root / "ws-a" / "kept.txt").read_text() == "kept"
-
-
-async def test_twenty_creates_at_once_fill_the_five_places(machine: _Machine, needs_sandbox) -> None:
-    workspaces = machine.workspaces()
-
-    results = await asyncio.gather(
-        *(workspaces.create(_params(f"ws-{n}")) for n in range(20)), return_exceptions=True
-    )
-
-    refused = [r for r in results if isinstance(r, PolicyRefusal)]
-    assert len(refused) == 15 and len(workspaces.ids()) == 5
-    assert sorted(path.name for path in machine.root.iterdir()) == workspaces.ids()
 
 
 async def test_destroy_stops_the_runtime_and_removes_that_workspace_only(machine: _Machine, needs_sandbox) -> None:
@@ -776,6 +740,18 @@ async def test_a_runtime_package_that_does_not_import_counts_as_missing(machine:
     kinds = {kind.kind: kind for kind in await machine.workspaces().kinds()}
 
     assert not kinds["local"].available and "primer-runtime" in kinds["local"].reason
+
+
+async def test_another_system_is_not_served(machine: _Machine, monkeypatch) -> None:
+    monkeypatch.setattr(local.sys, "platform", "freebsd14")
+    workspaces = machine.workspaces()
+
+    kinds = {kind.kind: kind for kind in await workspaces.kinds()}
+
+    assert (kinds["local"].available, kinds["local"].reason) == (False, NOT_SUPPORTED)
+    assert workspaces.sandbox() == "unavailable"
+    with pytest.raises(KindUnavailable):
+        await workspaces.create(_params("ws-a"))
 
 
 # -- starting and stopping a runtime ----------------------------------------

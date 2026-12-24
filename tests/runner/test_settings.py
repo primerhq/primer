@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from primer.runner import policy
 from primer.runner.settings import (
     ContainerPolicy,
     KubernetesPolicy,
@@ -395,6 +396,22 @@ def test_a_root_inside_the_runners_folder_or_beside_it_is_taken(tmp_path: Path, 
     assert load_settings(folder).root == Path(root)
 
 
+#: The rule about where a kubeconfig lies is for systems with a sandbox.
+_PLACE_CHECKED = pytest.mark.skipif(sys.platform == "win32", reason="Windows has no sandbox: no rule about the place")
+
+
+def test_on_windows_a_kubeconfig_may_lie_outside_the_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A local workspace there has no sandbox and reads the home as well, so no place keeps the file from it."""
+    monkeypatch.setattr(policy, "WINDOWS", True)
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(tmp_path / "home"))
+    kubeconfig = str(tmp_path / "etc" / "kc")
+    _write(tmp_path / "runner", _K8S_BASE + f"kubernetes: {{enabled: true, namespace: ws, kubeconfig: {kubeconfig}}}\n")
+
+    assert load_settings(tmp_path / "runner").kubernetes.kubeconfig == kubeconfig
+
+
+@_PLACE_CHECKED
 @pytest.mark.parametrize("where", ["outside the home", "a link in the home that leads out"])
 def test_a_kubeconfig_local_workspaces_could_read_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, where: str
@@ -415,6 +432,7 @@ def test_a_kubeconfig_local_workspaces_could_read_is_refused(
         load_settings(tmp_path / "runner")
 
 
+@_PLACE_CHECKED
 @pytest.mark.parametrize("unclosable", ["", "usr"], ids=["the top", "a system folder"])
 def test_a_home_the_sandbox_leaves_open_holds_no_kubeconfig(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unclosable: str
@@ -429,6 +447,7 @@ def test_a_home_the_sandbox_leaves_open_holds_no_kubeconfig(
         load_settings(tmp_path / "runner")
 
 
+@_PLACE_CHECKED
 def test_the_accounts_home_holds_a_kubeconfig_when_home_is_another_folder(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

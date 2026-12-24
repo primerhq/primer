@@ -22,7 +22,7 @@ from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from typer.testing import CliRunner
 
 from primer.model.workspace import MachineKind
-from primer.runner import cli
+from primer.runner import cli, policy
 from primer.runner.control import StopReason
 from primer.runner.settings import load_settings
 from primer.workspace.remote.proof import public_key_text
@@ -348,6 +348,19 @@ async def test_again_with_another_address_keeps_the_owners_policy(tmp_path: Path
 # ---------------------------------------------------------------------------
 # status and start
 # ---------------------------------------------------------------------------
+
+
+async def test_join_on_windows_refuses_a_folder_outside_the_user_folder(tmp_path: Path, monkeypatch) -> None:
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(tmp_path / "home"))
+    monkeypatch.setattr(policy, "WINDOWS", True, raising=False)
+    folder = tmp_path / "elsewhere" / "runner"
+    async with FakePrimer() as primer:
+        result = await _join(primer, folder)
+
+        assert result.exit_code == 1
+        assert "user folder" in result.output
+        assert primer.joins == [] and not folder.exists()
 
 
 async def test_status_says_what_an_available_kind_is_limited_to(

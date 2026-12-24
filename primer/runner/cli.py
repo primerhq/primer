@@ -29,6 +29,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from primer.model.workspace import MachineKind
+from primer.runner import policy
 from primer.runner.control import Identity, StopReason, run_control, ssl_context
 from primer.runner.settings import RunnerSettings, _is_loopback_host, load_settings
 from primer.workspace.remote.proof import public_key_text
@@ -93,6 +94,11 @@ def join(
         )
     url = _plain_address(primer_url)
     folder = folder.expanduser().absolute()
+    if policy.outside_own_profile(folder):
+        _fail(
+            f"{folder} is outside your user folder. On Windows the runner's folder must be inside {Path.home()}, so "
+            "that only you can read the machine's key."
+        )
     if not again and any((folder / name).exists() for name in (_KEY_FILE, _MACHINE_FILE)):
         _fail(f"{folder} already holds a joined machine. Add --again to replace its key.")
     new_settings, settings = _settings_for(folder, url, ca_file)
