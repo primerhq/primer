@@ -125,3 +125,20 @@ async def test_the_timeout_sweep_itself_is_unchanged(fake_storage_provider):
     await TimeoutSweeper(bus=bus, session_storage=storage)._tick()
 
     assert bus.published == ["tool_approval:se-expired:call_0"]
+
+
+@pytest.mark.asyncio
+async def test_a_round_of_tool_jobs_outlives_an_hour(fake_storage_provider, caplog):
+    """A round's park has no deadline on purpose (its jobs wake it): hours later the sweep neither ends nor reports it."""
+    storage = fake_storage_provider.get_storage(WorkspaceSession)
+    await storage.create(_parked(
+        "se-round", parked_state={"kind": "tool_wait"}, parked_event_key="tool_wait:se-round:0:x",
+        parked_until=None, parked_at=datetime.now(timezone.utc) - timedelta(hours=2),
+    ))
+    bus = _Bus()
+    caplog.set_level(logging.ERROR, logger="primer.bus.scheduler_tasks")
+
+    await TimeoutSweeper(bus=bus, session_storage=storage)._tick()
+
+    assert bus.published == [] and _errors(caplog) == []
+    assert (await storage.get("se-round")).parked_status == "parked"
