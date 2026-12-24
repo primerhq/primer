@@ -401,4 +401,3 @@ async def test_a_slow_git_takes_the_git_it_started_with_it(root: pathlib.Path, m
 
     assert time.monotonic() - before < 20  # the request answers at its limit, not when the real git ends
     await gone(int(await written(number)))
-
