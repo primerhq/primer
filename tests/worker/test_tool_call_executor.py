@@ -45,6 +45,7 @@ from primer.model.workspace_session import (
     WorkspaceSession,
 )
 from primer.scheduler.in_memory import InMemoryScheduler
+from primer.session.pending_gates import enumerate_pending_gates
 from primer.session.yields import durably_mark_session_resumable, tool_wait_event_key
 from primer.worker.pool import WorkerPool
 from primer.worker.yield_runtime import ToolWaitParkedState
@@ -710,24 +711,6 @@ class _GatingToolManager:
                         "arguments": {"n": 7},
                     },
                 },
-            ),
-            tool_call_id=CALL_ID,
-        )
-
-
-class _UnexpectedYieldToolManager:
-    def __init__(self) -> None:
-        self.executed = 0
-
-    async def execute(self, call, *, principal=None):
-        self.executed += 1
-        from primer.model.yield_ import YieldToWorker, Yielded
-
-        raise YieldToWorker(
-            Yielded(
-                tool_name="unexpected_human_yield",
-                event_key=f"unexpected:{SESSION_ID}:{CALL_ID}",
-                resume_metadata={"prompt": "continue?"},
             ),
             tool_call_id=CALL_ID,
         )
@@ -2131,129 +2114,55 @@ async def test_cancelled_resolved_hook_keeps_receipt_for_takeover(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_gated_tool_call_parks_the_task_not_the_session():
-    """The approval/yield gate: the handler parks the TASK (GATED row, bumped
-    gate_seq, cleared token, lease dropped) and leaves the session's park
-    untouched - one gated call does not block its siblings, and the session is
-    never woken by the gate itself. Production decision wiring does not yet advance
-    the GATED row back to QUEUED."""
+async def test_a_tool_job_that_waits_keeps_its_gate_and_the_session_lists_it():
+    """The JOB waits, not the session: its row keeps the gate and its lease (released, not dropped), the session row lists
+    the gate and waits on its key too, the channel prompt goes out once, and nothing wakes the session."""
     pool, engine, provider, toolset, session_rows, task_rows, scheduler, wake_calls = await _build_pool(
         outstanding_task_ids=[TASK_ID],
     )
     tool_manager = _GatingToolManager()
+    prompts: list = []
+
+    class _Channels:
+        async def dispatch_prompt(self, *, envelope, session):
+            prompts.append((envelope.kind, session.id))
 
     async def _gate_executor(session, workspace):
         return _executor_with(tool_manager)
 
     pool._build_agent_executor = _gate_executor  # type: ignore[method-assign]
+    pool._channel_dispatcher = _Channels()  # type: ignore[assignment]
+    event_key = f"tool_approval:{SESSION_ID}:{CALL_ID}"
     try:
         await pool.start()
         task_storage = provider.get_storage(ToolCallTask)
-        await _until(
-            lambda: task_storage._data[TASK_ID].state is ToolCallTaskState.GATED,  # noqa: SLF001
-            "the gated task never reached GATED",
-        )
-        task = task_storage._data[TASK_ID]  # noqa: SLF001
-        from primer.worker.task_gate_runtime import TaskGateState, decode_task_gate_state
+        sessions = provider.get_storage(WorkspaceSession)
 
-        gate = decode_task_gate_state(task.gate_state, task=task)
-        assert isinstance(gate, TaskGateState)
-        assert tool_manager.executed == 1
+        def _released_and_listed() -> bool:
+            lease = engine._leases.get((ClaimKind.TOOL_CALL, TASK_ID))  # noqa: SLF001
+            row = sessions._data[SESSION_ID]  # noqa: SLF001
+            return (
+                lease is not None and lease.claimed_by is None
+                and bool((row.parked_state or {}).get("pending_task_gates"))
+            )
+
+        await _until(_released_and_listed, "the job never gated, or the session never listed its gate")
+        task = task_storage._data[TASK_ID]  # noqa: SLF001
+        assert task.state is ToolCallTaskState.GATED
+        assert task.claim_token is None, "nobody owns a gated row"
+        assert task.gate["yielded"]["event_key"] == event_key
+        assert task.gate["scoped_tool_call_id"] == SCOPED
         assert toolset.calls == [], "a gated call must not run the real tool"
-        assert task.gate_seq == 1, "the gate branch bumps gate_seq"
-        assert len(task.gate_occurrence_token or "") == 32
-        assert gate.occurrence_token == task.gate_occurrence_token
-        assert gate.gate_seq == task.gate_seq
-        assert gate.event_key == task.gate_event_key
-        assert gate.tool_call_id == CALL_ID
-        assert gate.binding_epoch == session_rows[SESSION_ID].binding_epoch
-        assert gate.resolution is None and task.gate_resolution is None
-        assert "llm_messages" not in task.gate_state
-        assert task.claim_token is None, "the gate branch clears the claim token"
-        assert (ClaimKind.TOOL_CALL, TASK_ID) not in engine._leases, "the gated lease must drop"
-        # The session's park is untouched. The post-release wake hook FIRES on
-        # every tool-call release (it is how the last sibling's terminal release
-        # re-arms the session), but the GATED outcome never flips the session:
-        # one gated sibling does not un-park a batch whose other sibling is
-        # still pending, and the gate itself wakes nothing.
-        session = session_rows[SESSION_ID]
-        assert session.parked_state is not None and TASK_ID in str(session.parked_state)
-        for _signal, flipped in wake_calls:
-            assert not flipped, "a GATED outcome must never flip the session resumable"
-    finally:
-        await pool.drain_and_stop(timeout=3)
-        await scheduler.aclose()
+        assert tool_manager.executed == 1
+        assert prompts == [("tool_approval", SESSION_ID)]
 
-
-@pytest.mark.asyncio
-async def test_s0_policy_race_terminalizes_without_persisting_task_gate(
-    task_gate_execution_disabled,
-) -> None:
-    pool, engine, provider, toolset, _session_rows, _tasks, scheduler, wake_calls = await _build_pool(
-        outstanding_task_ids=[TASK_ID],
-    )
-    manager = _GatingToolManager()
-
-    async def _executor(_session, _workspace):
-        return _executor_with(manager)
-
-    pool._build_agent_executor = _executor  # type: ignore[method-assign]
-    try:
-        await pool.start()
-        task_storage = provider.get_storage(ToolCallTask)
-        await _until(
-            lambda: task_storage._data[TASK_ID].state is ToolCallTaskState.FAILED,  # noqa: SLF001
-            "the approval-policy race did not terminalize",
-        )
-        task = task_storage._data[TASK_ID]  # noqa: SLF001
-        assert manager.executed == 1
-        assert toolset.calls == []
-        assert task.gate_state is None and task.gate_resolution is None
-        assert task.result_state["error"] is True
-        assert "responder ordering P3" in task.result_state["output"]
-        assert (ClaimKind.TOOL_CALL, TASK_ID) not in engine._leases  # noqa: SLF001
-        await _until(
-            lambda: any(flipped for _signal, flipped in wake_calls),
-            "the terminal final sibling did not wake its session",
-        )
-        session = await provider.get_storage(WorkspaceSession).get(SESSION_ID)
-        assert session is not None and session.parked_status == "resumable"
-        assert any(flipped for _signal, flipped in wake_calls)
-    finally:
-        await pool.drain_and_stop(timeout=3)
-        await scheduler.aclose()
-
-
-@pytest.mark.asyncio
-async def test_s0_unexpected_generic_yield_uses_terminal_backstop(
-    task_gate_execution_disabled,
-) -> None:
-    pool, engine, provider, toolset, _sessions, _tasks, scheduler, wake_calls = await _build_pool(
-        outstanding_task_ids=[TASK_ID],
-    )
-    manager = _UnexpectedYieldToolManager()
-
-    async def _executor(_session, _workspace):
-        return _executor_with(manager)
-
-    pool._build_agent_executor = _executor  # type: ignore[method-assign]
-    try:
-        await pool.start()
-        task_storage = provider.get_storage(ToolCallTask)
-        await _until(
-            lambda: task_storage._data[TASK_ID].state is ToolCallTaskState.FAILED,  # noqa: SLF001
-            "the unexpected yield did not terminalize",
-        )
-        task = task_storage._data[TASK_ID]  # noqa: SLF001
-        assert manager.executed == 1
-        assert toolset.calls == []
-        assert task.gate_state is None and task.gate_resolution is None
-        assert task.result_state["error"] is True
-        assert (ClaimKind.TOOL_CALL, TASK_ID) not in engine._leases  # noqa: SLF001
-        await _until(
-            lambda: any(flipped for _signal, flipped in wake_calls),
-            "the unexpected-yield terminal release did not wake the session",
-        )
+        session = await sessions.get(SESSION_ID)
+        (entry,) = enumerate_pending_gates(session.parked_state)
+        assert (entry["task_id"], entry["event_key"], entry["tool_call_id"]) == (TASK_ID, event_key, CALL_ID)
+        assert session.parked_event_keys == [session.parked_event_key, event_key]
+        assert session.parked_until is not None
+        assert session.parked_status == "parked", "one job waiting does not wake the session"
+        assert not any(flipped for _signal, flipped in wake_calls)
     finally:
         await pool.drain_and_stop(timeout=3)
         await scheduler.aclose()

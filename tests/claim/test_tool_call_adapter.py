@@ -17,17 +17,10 @@ import pytest
 from primer.claim.adapters.tool_calls import ToolCallClaimAdapter
 from primer.int.claim import ClaimKind, ParkRequest, PostReleaseWake, ReleaseOutcome
 from primer.model.chat import ToolResultPart
-from primer.model.tool_call_task import (
-    TaskGateRepairStage,
-    ToolCallTask,
-    ToolCallTaskState,
-)
+from primer.model.tool_call_task import TaskGateRepairStage, ToolCallTask, ToolCallTaskState
 from primer.model.yield_ import Yielded
-from primer.worker.task_gate_runtime import (
-    TaskGateState,
-    decode_task_gate_state,
-    gate_state_sha256,
-)
+from primer.session.task_gates import job_gate_blob
+from primer.worker.yield_runtime import ParkedState
 from tests.conftest import _InMemoryStorage
 
 
@@ -71,39 +64,34 @@ def _release(task_id: str, **kwargs) -> ReleaseOutcome:
     return ReleaseOutcome(**kwargs)
 
 
-def _gate(
-    event_key: str = "tool_approval:sess-1:t1",
-    until: datetime | None = None,
-    *,
-    gate_seq: int = 1,
-) -> ParkRequest:
+def _gate(event_key: str = "tool_approval:sess-1:t1", until: datetime | None = None) -> ParkRequest:
+    """The park a job's gate releases with: the classic park blob, plus when it was parked and is due."""
     parked_at = _now()
-    state = TaskGateState(
-        occurrence_token=f"{gate_seq:032x}",
-        gate_seq=gate_seq,
-        event_key=event_key,
+    deadline = until or parked_at + timedelta(hours=1)
+    parked = ParkedState(
         yielded=Yielded(
             tool_name="_approval",
             event_key=event_key,
-            resume_metadata={
-                "original_call": {
-                    "id": "t1",
-                    "name": "workspace__write",
-                    "arguments": {},
-                },
-            },
+            resume_metadata={"original_call": {"id": "t1", "name": "workspace__write", "arguments": {}}},
         ),
-        tool_call_id="t1",
-        tool_arguments={},
-        parked_at=parked_at,
-        deadline=until,
-        binding_epoch=0,
+        llm_messages=[], turn_no=0, started_at=parked_at, tool_call_id="t1", binding_epoch=0,
     )
     return ParkRequest(
-        parked_state=state.to_jsonable(),
+        parked_state=job_gate_blob(parked, parked_at=parked_at, deadline=deadline),
         parked_event_key=event_key,
-        parked_until=until,
+        parked_until=deadline,
         parked_at=parked_at,
+    )
+
+
+def _gate_with(**metadata) -> ParkRequest:
+    """A well-formed gate whose stored metadata also carries ``metadata``."""
+    park = _gate()
+    blob = dict(park.parked_state)
+    yielded = dict(blob["yielded"])
+    blob["yielded"] = {**yielded, "resume_metadata": {**yielded["resume_metadata"], **metadata}}
+    return ParkRequest(
+        parked_state=blob, parked_event_key=park.parked_event_key, parked_until=park.parked_until, parked_at=park.parked_at,
     )
 
 
@@ -165,92 +153,20 @@ def test_tool_call_entity_indexes_are_safe_to_repeat():
 
 
 @pytest.mark.asyncio
-async def test_on_release_gate_sets_gated_state_and_event_key() -> None:
+async def test_on_release_gate_keeps_the_gate_on_the_gated_row() -> None:
     storage = FakeStorage(_make_task("t1"))
     adapter = ToolCallClaimAdapter(task_storage=storage)
+    park = _gate(until=_now() + timedelta(seconds=1))
 
-    until = _now() + timedelta(seconds=1)
     signal = await adapter.on_release(
-        conn=None, entity_id="t1",
-        outcome=_release("t1", success=False, drop_lease=True, park=_gate(until=until)),
+        conn=None, entity_id="t1", outcome=_release("t1", success=True, drop_lease=False, park=park),
     )
+
     assert signal is None
     updated = await storage.get("t1")
     assert updated.state == ToolCallTaskState.GATED
-    assert updated.gate_event_key == "tool_approval:sess-1:t1"
-    assert updated.gate_until == until
-    decoded = decode_task_gate_state(updated.gate_state, task=updated)
-    assert isinstance(decoded, TaskGateState)
-    assert decoded.yielded.resume_metadata["original_call"]["id"] == "t1"
-    assert updated.gate_seq == 1
-    assert updated.gate_occurrence_token == "0" * 31 + "1"
-    assert updated.gate_resolution is None
-    assert updated.gate_state_sha256 == gate_state_sha256(updated.gate_state)
-    assert updated.repair_stage is TaskGateRepairStage.NONE
+    assert updated.gate == park.parked_state
     assert updated.claim_token is None, "a gated row has no owner; its token must die with the claim"
-
-
-@pytest.mark.asyncio
-async def test_each_gate_bumps_gate_seq_so_a_decision_for_an_earlier_gate_cannot_resume_a_later_one() -> None:
-    storage = FakeStorage(_make_task("t1"))
-    adapter = ToolCallClaimAdapter(task_storage=storage)
-
-    for expected_seq in (1, 2, 3):
-        await adapter.on_release(
-            conn=None, entity_id="t1",
-            outcome=_release(
-                "t1", success=False, drop_lease=True,
-                park=_gate(gate_seq=expected_seq),
-            ),
-        )
-        gated = await storage.get("t1")
-        assert (gated.state, gated.gate_seq) == (ToolCallTaskState.GATED, expected_seq)
-        assert gated.gate_occurrence_token == f"{expected_seq:032x}"
-        # the gate flips back to QUEUED and the next claim stamps a fresh token
-        await storage.update(gated.model_copy(update={
-            "state": ToolCallTaskState.RUNNING, "claim_token": _token("t1"),
-        }))
-
-
-@pytest.mark.asyncio
-async def test_a_gate_release_is_rejected_when_gate_seq_moved_between_the_read_and_the_write() -> None:
-    """gate_seq is a counter: the adapter reads it and writes ``old + 1`` naming ``old`` in the fence,
-    so a concurrent change rejects the write instead of being lost (mutation: drop gate_seq from where)."""
-
-    class _MovesUnderneath(FakeStorage):
-        async def get(self, id, *, conn=None):
-            row = await super().get(id, conn=conn)
-            if row is not None and row.gate_seq == 0:                    # another writer gets in first
-                self._data[id] = row.model_copy(update={"gate_seq": 7})
-            return row
-
-    storage = _MovesUnderneath(_make_task("t1"))
-    adapter = ToolCallClaimAdapter(task_storage=storage)
-    await adapter.on_release(
-        conn=None, entity_id="t1", outcome=_release("t1", success=False, drop_lease=True, park=_gate()),
-    )
-    row = await storage.get("t1")
-    assert (row.state, row.gate_seq) == (ToolCallTaskState.RUNNING, 7), "the stale gate write landed"
-
-
-@pytest.mark.asyncio
-async def test_a_row_stored_before_gate_seq_existed_still_gates() -> None:
-    """The park handlers on main write rows without the key; the model reads gate_seq as 0 and the fence names 0,
-    which patch_if lets match the absent key. Without that, the gate write was a silent no-op: the row stayed
-    RUNNING with its token after the lease was already dropped."""
-    storage = FakeStorage()
-    legacy = _make_task("t1").model_dump(mode="json")
-    for key in ("gate_seq", "attempts", "materialized_at"):
-        del legacy[key]
-    legacy.pop("id")
-    storage.seed_raw("t1", legacy)
-    adapter = ToolCallClaimAdapter(task_storage=storage)
-
-    await adapter.on_release(
-        conn=None, entity_id="t1", outcome=_release("t1", success=False, drop_lease=True, park=_gate()),
-    )
-    gated = await storage.get("t1")
-    assert (gated.state, gated.gate_seq) == (ToolCallTaskState.GATED, 1)
 
 
 # ---------------------------------------------------------------------------
@@ -632,10 +548,7 @@ _LONE_SURROGATE = "\ud800"
     dict(success=False, drop_lease=True, entity_update={"last_error": _LONE_SURROGATE}),
     dict(success=False, drop_lease=True, last_error=f"boom {_LONE_SURROGATE}"),
     dict(success=False, entity_update={"last_error": _LONE_SURROGATE}),
-    dict(success=False, drop_lease=True, park=ParkRequest(
-        parked_state={"prompt": _LONE_SURROGATE}, parked_event_key="tool_approval:sess-1:t1", parked_until=None,
-        parked_at=_now(),
-    )),
+    dict(success=False, drop_lease=True, park=_gate_with(prompt=_LONE_SURROGATE)),
 ], ids=["terminal-result_state", "terminal-entity-last_error", "terminal-outcome-last_error", "retry-last_error",
         "gate-parked_state"])
 async def test_a_value_no_backend_can_store_fails_the_task_instead_of_escaping_the_release(kwargs) -> None:
@@ -650,14 +563,11 @@ async def test_a_value_no_backend_can_store_fails_the_task_instead_of_escaping_t
 
     failed = await storage.get("t1")
     assert failed.state == ToolCallTaskState.FAILED
-    if kwargs.get("park") is not None:
-        assert failed.last_error == "the worker's release was invalid: it gave an invalid task-gate envelope"
-    else:
-        assert failed.last_error == (
-            "the worker's release was invalid: it gave a value that cannot be stored as JSON "
-            "(a non-finite number, or text that is not valid Unicode)"
-        )
-    assert failed.result_state is None and failed.gate_event_key is None, "the refused value was applied"
+    assert failed.last_error == (
+        "the worker's release was invalid: it gave a value that cannot be stored as JSON "
+        "(a non-finite number, or text that is not valid Unicode)"
+    )
+    assert failed.result_state is None and failed.gate is None, "the refused value was applied"
 
 
 @pytest.mark.asyncio
@@ -666,10 +576,7 @@ async def test_a_value_no_backend_can_store_fails_the_task_instead_of_escaping_t
     dict(success=True, drop_lease=True, entity_update={"last_error": b"\xff"}),
     dict(success=False, drop_lease=True, last_error=b"\xff"),
     dict(success=False, entity_update={"last_error": object()}),
-    dict(success=False, drop_lease=True, park=ParkRequest(
-        parked_state={"prompt": object()}, parked_event_key="tool_approval:sess-1:t1", parked_until=None,
-        parked_at=_now(),
-    )),
+    dict(success=False, drop_lease=True, park=_gate_with(prompt=object())),
 ], ids=["terminal-object", "terminal-bytes", "terminal-outcome-last_error-bytes", "retry-object", "gate-object"])
 async def test_a_value_json_cannot_encode_fails_the_task_instead_of_escaping_the_release(kwargs) -> None:
     """The other family of unstorable values: one JSON has no form for (an arbitrary object, bytes that are not UTF-8).
@@ -684,14 +591,11 @@ async def test_a_value_json_cannot_encode_fails_the_task_instead_of_escaping_the
 
     failed = await storage.get("t1")
     assert failed.state == ToolCallTaskState.FAILED
-    if kwargs.get("park") is not None:
-        assert failed.last_error == "the worker's release was invalid: it gave an invalid task-gate envelope"
-    else:
-        assert failed.last_error == (
-            "the worker's release was invalid: it gave a value that cannot be encoded as JSON "
-            "(an object JSON has no form for, or bytes that are not valid UTF-8)"
-        )
-    assert failed.result_state is None and failed.gate_event_key is None, "the refused value was applied"
+    assert failed.last_error == (
+        "the worker's release was invalid: it gave a value that cannot be encoded as JSON "
+        "(an object JSON has no form for, or bytes that are not valid UTF-8)"
+    )
+    assert failed.result_state is None and failed.gate is None, "the refused value was applied"
 
 
 @pytest.mark.asyncio

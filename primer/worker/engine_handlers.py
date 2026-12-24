@@ -529,7 +529,7 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
         read_tool_call_record,
     )
     from primer.common.log import redact_credentials
-    from primer.int.claim import ParkRequest, ReleaseOutcome
+    from primer.int.claim import ReleaseOutcome
     from primer.model.chat import ToolCallPart, ToolResultPart
     from primer.model.except_ import PrimerError
     from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
@@ -538,13 +538,13 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
     from primer.session.delegation import DelegationRecorder, delegation_sink
     from primer.session.persistence import WorkspaceMessageWriter
     from primer.session.tool_wait_batches import task_is_live_for_session
+    from primer.worker.job_gates import park_job_on_gate
     from primer.worker.task_gate_runtime import (
         TaskGateDecisionClass,
         TaskGateState,
         TaskGateStateError,
         classify_task_gate_decision,
         decode_task_gate_state,
-        new_task_gate_state,
     )
 
     if pool._storage is None:
@@ -578,11 +578,7 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
 
     if (
         not _task_gate_human_execution_enabled(pool)
-        and (
-            task.state is ToolCallTaskState.GATED
-            or task.gate_state is not None
-            or task.gate_resolution is not None
-        )
+        and (task.gate_state is not None or task.gate_resolution is not None)
     ):
         logger.error(
             "tool-call task %s carries a human gate while the reserved "
@@ -818,108 +814,9 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
         # if it is repeatable.
         raise
     except YieldToWorker as yld:
-        if not _task_gate_human_execution_enabled(pool):
-            from primer.model.except_ import ConfigError
-            from primer.worker.yield_runtime import resume_failure_result
-
-            result = resume_failure_result(
-                tool_call_id=claimed_row.wire_call_id,
-                tool_name=yld.yielded.tool_name,
-                exc=ConfigError(
-                    "human task-gate decisions are disabled until responder "
-                    "ordering P3"
-                ),
-            )
-            logger.warning(
-                "tool-call task %s yielded %r while human task decisions are "
-                "disabled; failing terminally without persisting a gate",
-                task.id,
-                yld.yielded.tool_name,
-            )
-            await pool._release_lease(
-                engine_lease,
-                ReleaseOutcome(
-                    success=False,
-                    drop_lease=True,
-                    claim_token=token,
-                    last_error=result.output[:300],
-                    entity_update={
-                        "result_state": result.model_dump(mode="json"),
-                        "attempts": claimed_row.attempts,
-                        "last_error": result.output[:300],
-                    },
-                ),
-            )
-            return
-        # The approval/yield gate: park the TASK, not the session. The adapter's
-        # gate branch writes GATED, bumps gate_seq, clears the token and drops
-        # the lease; the session is NOT woken (one gated task does not block
-        # its siblings). The decision side (respond -> flip) is the separate
-        # decisions slice (D-A2-09).
-        y = yld.yielded
-        now = _now()
-        timeout = (
-            y.timeout if y.timeout is not None
-            else _TASK_GATE_DEFAULT_TIMEOUT_SECONDS
-        )
-        deadline = now + timedelta(seconds=timeout)
-        try:
-            gate_state = new_task_gate_state(
-                yld,
-                task=claimed_row,
-                gate_seq=claimed_row.gate_seq + 1,
-                parked_at=now,
-                deadline=deadline,
-                binding_epoch=session.binding_epoch,
-                tool_arguments=call.arguments,
-            )
-        except TaskGateStateError as exc:
-            # Nested/corrupt topology cannot be resumed safely at task scope.
-            # Fail this task terminally instead of dropping its lease with an
-            # envelope no later worker can consume.
-            reason = _short_error(exc)
-            logger.error(
-                "tool-call task %s produced an unsupported gate: %s",
-                task.id,
-                reason,
-            )
-            await pool._release_lease(
-                engine_lease,
-                ReleaseOutcome(
-                    success=False,
-                    drop_lease=True,
-                    claim_token=token,
-                    last_error=reason,
-                    entity_update={
-                        "result_state": {
-                            "id": task.wire_call_id,
-                            "output": reason,
-                            "error": True,
-                        },
-                        "attempts": claimed_row.attempts,
-                        "last_error": reason,
-                    },
-                ),
-            )
-            return
-        logger.info(
-            "tool-call task %s gated by %r (event_key=%r): the task parks, "
-            "the session's park is untouched",
-            task.id, y.tool_name, y.event_key,
-        )
-        await pool._release_lease(
-            engine_lease,
-            ReleaseOutcome(
-                success=True,
-                drop_lease=True,
-                claim_token=token,
-                park=ParkRequest(
-                    parked_state=gate_state.to_jsonable(),
-                    parked_event_key=y.event_key,
-                    parked_until=deadline,
-                    parked_at=now,
-                ),
-            ),
+        # The tool waits (an approval, an answer, a timer): the JOB keeps the gate; the session already waits for the round.
+        await park_job_on_gate(
+            pool, engine_lease, token=token, task=claimed_row, session=session, workspace=workspace, yld=yld,
         )
         return
     except Exception as exc:  # noqa: BLE001 - the tool was called: answer it, never call it again

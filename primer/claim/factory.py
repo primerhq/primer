@@ -64,6 +64,7 @@ class ClaimEngineFactory:
                 session_storage=storage_provider.get_storage(WorkspaceSession),
                 workspace_registry=workspace_registry,
                 event_bus=event_bus,
+                task_storage=storage_provider.get_storage(ToolCallTask),
             ),
             ClaimKind.TRIGGER: TriggerClaimAdapter(
                 storage=storage_provider.get_storage(Trigger),
