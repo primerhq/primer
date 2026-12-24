@@ -133,8 +133,7 @@ class TestReadMemoryAcrossWorkers:
         await _append_lines(repo, "sess-1", records)
         ctx = _ctx(second)
         if expect_write:
-            result = await _write(root, "f.txt", ctx)
-            assert result.is_error is False
+            await _write(root, "f.txt", ctx)
             assert (root / "f.txt").read_text() == "new"
         else:
             with pytest.raises(ConflictError):
@@ -155,8 +154,8 @@ class TestReadMemoryAcrossWorkers:
             + b"\n"
         )
         await repo.commit("sess-1", summary="log", op="message", appends={"messages.jsonl": blob})
-        result = await _write(root, "i.txt", _ctx(second))
-        assert result.is_error is False
+        await _write(root, "i.txt", _ctx(second))
+        assert (root / "i.txt").read_text() == "new"
 
     async def test_result_in_a_newer_segment_than_its_call(self, two_sessions) -> None:
         root, repo, first, second = two_sessions
@@ -171,8 +170,8 @@ class TestReadMemoryAcrossWorkers:
             log = SessionLog(StateRepoSource(repo), "sessions/sess-1")
             segments = await log.segments()
             assert len(segments) == 3
-            result = await _write(root, "g.txt", _ctx(second))
-            assert result.is_error is False
+            await _write(root, "g.txt", _ctx(second))
+            assert (root / "g.txt").read_text() == "new"
         finally:
             set_segment_bytes_default(None)
 
