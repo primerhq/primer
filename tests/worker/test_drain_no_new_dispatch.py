@@ -43,7 +43,7 @@ class _SpyAdapter(ClaimAdapter):
     def __init__(self) -> None:
         self.released: list[str] = []
 
-    def eligibility_sql(self) -> str:
+    def eligibility_sql(self, *, schema: str | None = None) -> str:
         return "true"
 
     async def on_release(self, conn, entity_id, *, outcome):

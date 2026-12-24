@@ -14,7 +14,7 @@ from primer.int.claim import ClaimAdapter, ClaimKind, ReleaseOutcome
 class _Platform(ClaimAdapter):
     entity_table = "platform"
 
-    def eligibility_sql(self) -> str:
+    def eligibility_sql(self, *, schema: str | None = None) -> str:
         return "TRUE"
 
     async def on_release(self, conn, entity_id: str, *, outcome: ReleaseOutcome) -> None:

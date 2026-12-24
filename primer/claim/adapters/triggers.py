@@ -48,7 +48,7 @@ class TriggerClaimAdapter(ClaimAdapter):
     def __init__(self, *, storage: Storage | None) -> None:
         self._storage = storage
 
-    def eligibility_sql(self) -> str:
+    def eligibility_sql(self, *, schema: str | None = None) -> str:
         # The Trigger model stores ``config`` as a nested object whose
         # discriminator is ``kind``. JSONB-path-wise that's
         # ``data->'config'->>'kind'``; top-level fields use

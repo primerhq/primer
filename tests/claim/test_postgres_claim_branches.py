@@ -21,7 +21,7 @@ class _AlwaysEligible(ClaimAdapter):
     kind = ClaimKind.SESSION
     entity_table = "sessions"
 
-    def eligibility_sql(self) -> str:
+    def eligibility_sql(self, *, schema: str | None = None) -> str:
         return "l.kind IS NOT NULL"
 
     async def on_release(self, conn, entity_id, *, outcome): ...

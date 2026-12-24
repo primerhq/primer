@@ -170,7 +170,7 @@ async def test_a_kind_whose_adapter_defines_no_dead_rule_is_never_pruned():
     class _NoRule(ClaimAdapter):
         kind = ClaimKind.TRIGGER
         entity_table = "chats"
-        def eligibility_sql(self): return "true"
+        def eligibility_sql(self, *, schema=None): return "true"
         async def on_release(self, conn, entity_id, *, outcome): ...
 
     engine = InMemoryClaimEngine(adapters={ClaimKind.TRIGGER: _NoRule()})

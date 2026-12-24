@@ -229,7 +229,11 @@ class ClaimAdapter(ABC):
         return True
 
     @abstractmethod
-    def eligibility_sql(self) -> str: ...
+    def eligibility_sql(self, *, schema: str | None = None) -> str:
+        """The claim query's predicate over an entity row aliased ``e``.
+
+        ``schema`` qualifies any other table the predicate reads; an adapter that reads only ``e`` ignores it.
+        """
 
     async def is_eligible(self, entity_id: str, now: datetime) -> bool:
         """The in-process twin of :meth:`eligibility_sql`: whether a lease of this entity may be claimed at ``now``.

@@ -47,7 +47,7 @@ def _make_in_memory_engine():
         kind = ClaimKind.TRIGGER
         entity_table = "chats"
 
-        def eligibility_sql(self) -> str:
+        def eligibility_sql(self, *, schema: str | None = None) -> str:
             return "SELECT id FROM chats WHERE status = 'active'"
 
         async def on_release(self, conn, entity_id, *, outcome: ReleaseOutcome):

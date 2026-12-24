@@ -88,7 +88,7 @@ def build_claim_query(
                 f"   WHERE l.kind = '{kind}'"
                 f"     AND {claim_state}"
                 f"     AND l.next_attempt_at <= now(){ceiling}"
-                f"     AND ({adapter.eligibility_sql()}){snapshot_guard}"
+                f"     AND ({adapter.eligibility_sql(schema=schema)}){snapshot_guard}"
                 f"   ORDER BY {qualified_prefix}l.priority_score, l.next_attempt_at"
                 f"   LIMIT $1 FOR UPDATE OF l SKIP LOCKED"
                 f") {alias}"

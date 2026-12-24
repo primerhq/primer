@@ -296,7 +296,7 @@ async def test_the_real_in_memory_engine_records_the_statement_time_before_its_h
         kind = ClaimKind.TRIGGER
         entity_table = "spy"
 
-        def eligibility_sql(self) -> str:
+        def eligibility_sql(self, *, schema: str | None = None) -> str:
             return "true"
 
         async def on_release(self, conn, entity_id, *, outcome):
