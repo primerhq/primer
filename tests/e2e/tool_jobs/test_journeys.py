@@ -229,6 +229,7 @@ async def test_three_approvals_answered_in_reverse_order_and_one_refused(api, mo
     )
     requests = await wait_for_requests(api, session_id, 3)
     assert not marker.exists(), "a gated call ran before it was approved"
+    assert len({r["event_key"] for r in requests}) == len({r["gate_id"] for r in requests}) == 3, requests
 
     for toolset, decision in zip(reversed(toolsets), ["approved", "rejected", "approved"]):
         await decide(api, session_id, approval_of(requests, toolset), decision)

@@ -3709,6 +3709,8 @@ def _pending_item(sess: Any, gate: dict) -> dict:
         "tool_call_id": gate["tool_call_id"],
         # The id of THIS gate, sent back with the decision (C-033); None for a park from before gates had ids.
         "gate_id": gate_id_of(metadata),
+        # The wake key this gate waits on; None when the park recorded none.
+        "event_key": gate.get("event_key"),
         "parked_at": gate_parked_at(sess, gate),
         # Who may decide (P6 approver routing); None = anyone.
         "approvers": metadata.get("approvers"),
