@@ -50,7 +50,7 @@ const askItem = (
   gate_id: "g-ask",
   event_key: "ask_user:sess-1:tc-ask",
   prompt: "Which environment should I deploy to?",
-  resume_metadata: { prompt: "Which environment should I deploy to?" },
+  resume_metadata: {},
   ...over,
 });
 

@@ -138,7 +138,10 @@ describe("TranscriptList gate rows", () => {
       approvalGate({ gate_id: "g-1", arguments: { id: "ws-1" } }),
       approvalGate({ gate_id: "g-2", arguments: { id: "ws-2" } }),
     ]);
-    const cards = screen.getAllByTestId("gate-card");
+    const cards = screen.getAllByTestId("gate-card") as [
+      HTMLElement,
+      HTMLElement,
+    ];
     // The second card is the second gate: its answer names g-2.
     const secondApprove = within(cards[1]).getByTestId("approve-button");
     await userEvent.click(secondApprove);
@@ -166,7 +169,10 @@ describe("TranscriptList row identity (the state-bleed fix)", () => {
     const { rerender } = render(
       <ListHarness wid={wid} sid={sid} gates={[first, second]} />,
     );
-    const cards = screen.getAllByTestId("gate-card");
+    const cards = screen.getAllByTestId("gate-card") as [
+      HTMLElement,
+      HTMLElement,
+    ];
     expect(cards).toHaveLength(2);
 
     // Answer the FIRST card.
@@ -214,7 +220,10 @@ describe("TranscriptList row identity (the state-bleed fix)", () => {
         </div>
       </SessionContext.Provider>,
     );
-    const cards = screen.getAllByTestId("gate-card");
+    const cards = screen.getAllByTestId("gate-card") as [
+      HTMLElement,
+      HTMLElement,
+    ];
     await userEvent.click(within(cards[0]).getByTestId("approve-button"));
     await waitFor(() =>
       expect(within(cards[0]).getByTestId("gate-resolved")).toBeInTheDocument(),
