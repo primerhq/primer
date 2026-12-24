@@ -98,7 +98,8 @@ The profile is ordered for seatbelt's last-match-wins semantics (probed on
 this platform 2026-12-09): an earlier allow would leave a workspace root
 under the denied home unreadable.
 
-- deny default; allow process-exec/fork and sysctl-read; a broad
+- deny default; allow process-exec/fork, signals to processes of the same
+  sandbox (a command stops what it started, nothing else) and sysctl-read; a broad
   `file-read*` (without it the dynamic loader cannot read its own libraries);
   write to `/dev/null` (a shell redirect otherwise dies with EPERM);
   `network-outbound`.
