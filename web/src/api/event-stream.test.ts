@@ -1,6 +1,17 @@
 import { QueryClient } from "@tanstack/react-query";
-import { invalidateQueriesForEvent } from "@/api/event-stream";
+import { renderHook } from "@testing-library/react";
+import {
+  connectEventStream,
+  invalidateQueriesForEvent,
+  listIsAnnounced,
+  type PlatformEvent,
+  useEventStreamStore,
+  useFallbackPollMs,
+  useListPollMs,
+} from "@/api/event-stream";
 import { queryKeys } from "@/api/query-client";
+import { HIDDEN_GRACE_MS } from "@/api/visibility";
+import { FakeEventSource, resetVisibility, setVisibility } from "@/test/stream";
 
 function freshClient(): QueryClient {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -10,41 +21,83 @@ function invalidated(qc: QueryClient, key: readonly unknown[]): boolean {
   return qc.getQueryState(key)?.isInvalidated === true;
 }
 
-describe("invalidateQueriesForEvent", () => {
-  test("session.* invalidates sessions, the session and its waits", () => {
-    const qc = freshClient();
-    qc.setQueryData(queryKeys.allSessions, []);
-    qc.setQueryData(queryKeys.sessions("w1"), []);
-    qc.setQueryData(queryKeys.session("s1"), {});
-    qc.setQueryData(queryKeys.sessionWaits("s1"), []);
-    invalidateQueriesForEvent(qc, {
-      id: 1,
-      event_type: "session.ended",
-      workspace_id: "w1",
-      session_id: "s1",
-    });
-    expect(invalidated(qc, queryKeys.allSessions)).toBe(true);
-    expect(invalidated(qc, queryKeys.sessions("w1"))).toBe(true);
-    expect(invalidated(qc, queryKeys.session("s1"))).toBe(true);
-    expect(invalidated(qc, queryKeys.sessionWaits("s1"))).toBe(true);
-  });
+// The key useEntityPage gives a list.
+const list = (path: string) => ["platform", path, "", 0, 50];
 
-  test("approval.* invalidates pending yields, gates, approvals and sessions", () => {
+describe("invalidateQueriesForEvent", () => {
+  const ids = { workspace_id: "w1", session_id: "s1" };
+  const counts = ["platform", "collection-count", "c1"];
+
+  test.each<[string, Partial<PlatformEvent>, (readonly unknown[])[]]>([
+    [
+      "session.ended",
+      ids,
+      [
+        queryKeys.allSessions,
+        queryKeys.sessions("w1"),
+        queryKeys.session("s1"),
+        queryKeys.sessionWaits("s1"),
+        ["platform", "/agents", "a1", "sessions"],
+        ["platform", "/toolsets", "t1", "sessions"],
+      ],
+    ],
+    [
+      "approval.requested",
+      ids,
+      [
+        queryKeys.pendingYields,
+        queryKeys.sessionGates("w1", "s1"),
+        queryKeys.allSessions,
+        ["system", "pending-yields"],
+        ["platform", "/tool_approval/records", "pending", 0],
+      ],
+    ],
+    [
+      "workspace.updated",
+      ids,
+      [queryKeys.workspaces, queryKeys.workspaceAccess("w1")],
+    ],
+    ["agent.created", {}, [queryKeys.agents, list("/agents")]],
+    ["graph.updated", {}, [queryKeys.graphs, list("/graphs")]],
+    ["graph.node_entered", ids, [queryKeys.graphs, queryKeys.session("s1")]],
+    [
+      "toolset.updated",
+      {},
+      [list("/toolsets"), ["platform", "/tools"], ["system", "mcp-available"]],
+    ],
+    [
+      "collection.updated",
+      {},
+      [queryKeys.collections, list("/collections"), counts],
+    ],
+    ["collection.document_pushed", {}, [list("/collections"), counts]],
+    ["document.deleted", {}, [list("/collections"), counts]],
+    ["llm_provider.created", {}, [queryKeys.providers, list("/llm_providers")]],
+    [
+      "model_profile.updated",
+      {},
+      [queryKeys.profiles, list("/model_profiles")],
+    ],
+    [
+      "embedding_provider.deleted",
+      {},
+      [list("/embedding_providers"), ["system", "embedding-providers"]],
+    ],
+    ["semantic_search_provider.created", {}, [list("/ssp"), ["system", "ssp"]]],
+    [
+      "trigger.fired",
+      {},
+      [
+        ["platform", "/triggers"],
+        ["platform", "/triggers", "channel"],
+      ],
+    ],
+    ["canvas.event", ids, [["canvas", "s1"]]],
+  ])("%s refreshes its keys", (eventType, extra, keys) => {
     const qc = freshClient();
-    qc.setQueryData(queryKeys.pendingYields, []);
-    qc.setQueryData(queryKeys.sessionGates("w1", "s1"), []);
-    qc.setQueryData(queryKeys.approvals, []);
-    qc.setQueryData(queryKeys.allSessions, []);
-    invalidateQueriesForEvent(qc, {
-      id: 2,
-      event_type: "approval.requested",
-      workspace_id: "w1",
-      session_id: "s1",
-    });
-    expect(invalidated(qc, queryKeys.pendingYields)).toBe(true);
-    expect(invalidated(qc, queryKeys.sessionGates("w1", "s1"))).toBe(true);
-    expect(invalidated(qc, queryKeys.approvals)).toBe(true);
-    expect(invalidated(qc, queryKeys.allSessions)).toBe(true);
+    for (const key of keys) qc.setQueryData(key, {});
+    invalidateQueriesForEvent(qc, { id: 1, event_type: eventType, ...extra });
+    expect(keys.filter((key) => !invalidated(qc, key))).toEqual([]);
   });
 
   test("workspace.file_changed invalidates only the files tree", () => {
@@ -60,65 +113,25 @@ describe("invalidateQueriesForEvent", () => {
     expect(invalidated(qc, queryKeys.workspaces)).toBe(false);
   });
 
-  test("workspace.* invalidates workspaces and that workspace's access", () => {
+  test("a graph node does not refresh the graph list", () => {
     const qc = freshClient();
-    qc.setQueryData(queryKeys.workspaces, []);
-    qc.setQueryData(queryKeys.workspaceAccess("w1"), {});
-    invalidateQueriesForEvent(qc, {
-      id: 4,
-      event_type: "workspace.updated",
-      workspace_id: "w1",
-    });
-    expect(invalidated(qc, queryKeys.workspaces)).toBe(true);
-    expect(invalidated(qc, queryKeys.workspaceAccess("w1"))).toBe(true);
+    qc.setQueryData(list("/graphs"), []);
+    invalidateQueriesForEvent(qc, { id: 9, event_type: "graph.node_entered" });
+    expect(invalidated(qc, list("/graphs"))).toBe(false);
   });
 
-  test("agent.* and toolset.* and provider.* map to their lists", () => {
+  test("the row an open edit form holds is not read again", async () => {
     const qc = freshClient();
-    qc.setQueryData(queryKeys.agents, []);
-    qc.setQueryData(queryKeys.toolsets, []);
-    qc.setQueryData(queryKeys.tools, []);
-    qc.setQueryData(queryKeys.providers, []);
-    qc.setQueryData(queryKeys.profiles, []);
-    invalidateQueriesForEvent(qc, { id: 5, event_type: "agent.created" });
-    invalidateQueriesForEvent(qc, { id: 6, event_type: "toolset.updated" });
-    invalidateQueriesForEvent(qc, {
-      id: 7,
-      event_type: "llm_provider.created",
+    const row = ["platform", "/agents", "a1"];
+    await qc.fetchQuery({
+      queryKey: row,
+      queryFn: () => ({}),
+      meta: { heldByForm: true },
     });
-    invalidateQueriesForEvent(qc, {
-      id: 8,
-      event_type: "model_profile.updated",
-    });
-    expect(invalidated(qc, queryKeys.agents)).toBe(true);
-    expect(invalidated(qc, queryKeys.toolsets)).toBe(true);
-    expect(invalidated(qc, queryKeys.tools)).toBe(true);
-    expect(invalidated(qc, queryKeys.providers)).toBe(true);
-    expect(invalidated(qc, queryKeys.profiles)).toBe(true);
-  });
-
-  test("graph.node_entered also refreshes the session", () => {
-    const qc = freshClient();
-    qc.setQueryData(queryKeys.graphs, []);
-    qc.setQueryData(queryKeys.session("s1"), {});
-    invalidateQueriesForEvent(qc, {
-      id: 9,
-      event_type: "graph.node_entered",
-      session_id: "s1",
-    });
-    expect(invalidated(qc, queryKeys.graphs)).toBe(true);
-    expect(invalidated(qc, queryKeys.session("s1"))).toBe(true);
-  });
-
-  test("canvas.* invalidates the canvas of its session", () => {
-    const qc = freshClient();
-    qc.setQueryData(["canvas", "s1"], {});
-    invalidateQueriesForEvent(qc, {
-      id: 10,
-      event_type: "canvas.event",
-      session_id: "s1",
-    });
-    expect(invalidated(qc, ["canvas", "s1"])).toBe(true);
+    qc.setQueryData(list("/agents"), []);
+    invalidateQueriesForEvent(qc, { id: 10, event_type: "agent.updated" });
+    expect(invalidated(qc, list("/agents"))).toBe(true);
+    expect(invalidated(qc, row)).toBe(false);
   });
 
   test("unmapped event types invalidate nothing", () => {
@@ -126,5 +139,126 @@ describe("invalidateQueriesForEvent", () => {
     qc.setQueryData(queryKeys.agents, []);
     invalidateQueriesForEvent(qc, { id: 11, event_type: "llm.called" });
     expect(invalidated(qc, queryKeys.agents)).toBe(false);
+  });
+});
+
+test("every list the Platform and System pages read has an event or a poll", () => {
+  const sources = import.meta.glob<string>(
+    "../features/{platform,system}/**/*.{ts,tsx}",
+    { query: "?raw", import: "default", eager: true },
+  );
+  const source = Object.entries(sources)
+    .filter(([file]) => !file.includes(".test."))
+    .map(([, text]) => text)
+    .join("\n");
+  const found = (pattern: RegExp) =>
+    [...source.matchAll(pattern)].map((match) => match[1] as string);
+  const entityPages = found(
+    /useEntityPage(?:<[^(]*>)?\(\{\s*path:\s*"(\/[\w/-]+)"/g,
+  );
+  const tabs = found(/basePath:\s*"(\/[\w/-]+)"/g);
+  const read = found(/queryKey:\s*\[\s*"platform",\s*"(\/[\w/-]+)"/g);
+  const polled = new Set([
+    ...entityPages,
+    ...tabs,
+    ...found(/useListPollMs\("(\/[\w/-]+)"\)/g),
+  ]);
+  const paths = [...new Set([...entityPages, ...tabs, ...read])];
+  expect(paths.length).toBeGreaterThan(15);
+  expect(
+    paths.filter((path) => !listIsAnnounced(path) && !polled.has(path)),
+  ).toEqual([]);
+});
+
+describe("a hidden tab", () => {
+  let qc: QueryClient;
+  let disconnect: () => void = () => undefined;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("EventSource", FakeEventSource);
+    FakeEventSource.opened = [];
+    useEventStreamStore.setState({ status: "idle", lastEventId: null });
+    qc = freshClient();
+    qc.setQueryData(queryKeys.agents, []);
+  });
+
+  afterEach(() => {
+    disconnect();
+    resetVisibility();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  const status = () => useEventStreamStore.getState().status;
+  const stream = (n: number) => FakeEventSource.opened[n] as FakeEventSource;
+
+  test("lets go after the grace time, and resumes and refreshes when shown", () => {
+    disconnect = connectEventStream(qc);
+    stream(0).emit("ready");
+    stream(0).emit("event", { id: 7, event_type: "llm.called" });
+
+    setVisibility("hidden");
+    vi.advanceTimersByTime(HIDDEN_GRACE_MS - 1);
+    expect(stream(0).closed).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(stream(0).closed).toBe(true);
+    expect(status()).toBe("paused");
+
+    setVisibility("visible");
+    expect(stream(1).url).toBe("/v1/events/stream?after_id=7");
+    expect(invalidated(qc, queryKeys.agents)).toBe(false);
+    stream(1).emit("ready");
+    expect(invalidated(qc, queryKeys.agents)).toBe(true);
+    expect(status()).toBe("live");
+  });
+
+  test("keeps its stream through a quick look elsewhere", () => {
+    disconnect = connectEventStream(qc);
+    setVisibility("hidden");
+    vi.advanceTimersByTime(HIDDEN_GRACE_MS / 2);
+    setVisibility("visible");
+    vi.advanceTimersByTime(HIDDEN_GRACE_MS);
+    expect(FakeEventSource.opened).toHaveLength(1);
+    expect(stream(0).closed).toBe(false);
+  });
+
+  test("does not connect a page that is opened in the background", () => {
+    setVisibility("hidden");
+    disconnect = connectEventStream(qc);
+    expect(FakeEventSource.opened).toHaveLength(0);
+    expect(status()).toBe("paused");
+    setVisibility("visible");
+    expect(FakeEventSource.opened).toHaveLength(1);
+  });
+
+  test("opens nothing when a retry comes due", () => {
+    disconnect = connectEventStream(qc);
+    stream(0).onerror?.();
+    expect(status()).toBe("reconnecting");
+    setVisibility("hidden");
+    vi.advanceTimersByTime(HIDDEN_GRACE_MS * 2);
+    expect(FakeEventSource.opened).toHaveLength(1);
+    expect(status()).toBe("paused");
+  });
+});
+
+describe("polling", () => {
+  test.each<["live" | "paused" | "offline", number | false]>([
+    ["live", false],
+    ["paused", false],
+    ["offline", 5000],
+  ])("the fallback while %s is %s", (status, expected) => {
+    useEventStreamStore.setState({ status });
+    const { result } = renderHook(() => useFallbackPollMs(5000));
+    expect(result.current).toBe(expected);
+  });
+
+  test("a list the server does not announce is read while live", () => {
+    useEventStreamStore.setState({ status: "live" });
+    const announced = renderHook(() => useListPollMs("/agents"));
+    const unannounced = renderHook(() => useListPollMs("/channels"));
+    expect(announced.result.current).toBe(false);
+    expect(unannounced.result.current).toBe(30_000);
   });
 });

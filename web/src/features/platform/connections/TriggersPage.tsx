@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router-dom";
 import { apiGet, apiPost, apiPut, readRefusal } from "@/api/client";
+import { useListPollMs } from "@/api/event-stream";
 import {
   Badge,
   Button,
@@ -363,6 +364,7 @@ function TriggerList() {
     queryKey: ["platform", "/triggers"],
     queryFn: ({ signal }) =>
       apiGet<{ items: TriggerRow[]; total: number }>("/triggers", { signal }),
+    refetchInterval: useListPollMs("/triggers"),
   });
   const allItems = page.data?.items ?? [];
   const items = allItems.slice(offset, offset + limit);

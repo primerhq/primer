@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiGet, apiPost, apiPut, readRefusal } from "@/api/client";
-import { useFallbackPollMs } from "@/api/event-stream";
+import { useListPollMs } from "@/api/event-stream";
 import { notifySuccess } from "@/lib/notify";
 import {
   Badge,
@@ -411,7 +411,7 @@ function RoutingRulesTab() {
       apiGet<{ items: TriggerRow[]; total: number }>("/triggers?kind=channel", {
         signal,
       }),
-    refetchInterval: useFallbackPollMs(30_000),
+    refetchInterval: useListPollMs("/triggers"),
   });
   const allItems = triggers.data?.items ?? [];
   // The triggers list endpoint answers the whole set at once, so paging is

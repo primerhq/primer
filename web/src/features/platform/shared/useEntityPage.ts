@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiGet } from "@/api/client";
-import { useFallbackPollMs } from "@/api/event-stream";
+import { useListPollMs } from "@/api/event-stream";
 import type { PageResp } from "@/api/types";
 
 export interface UseEntityPageOptions {
@@ -17,8 +17,9 @@ export interface UseEntityPageOptions {
 }
 
 // The ONE paged list read across the platform: server-offset pagination
-// with an optional ?q= search term, and the fallback poll only while SSE
-// is degraded. Returns the OffsetPageResponse shape every list answers.
+// with an optional ?q= search term, and a poll while SSE is degraded or
+// the server does not announce this list's changes. Returns the
+// OffsetPageResponse shape every list answers.
 export function useEntityPage<T>({
   path,
   search,
@@ -32,7 +33,7 @@ export function useEntityPage<T>({
   return useQuery({
     queryKey: ["platform", key ?? path, search ?? "", offset, limit],
     queryFn: ({ signal }) => apiGet<PageResp<T>>(query, { signal }),
-    refetchInterval: useFallbackPollMs(30_000),
+    refetchInterval: useListPollMs(path),
     placeholderData: (prev) => prev,
   });
 }

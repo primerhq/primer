@@ -21,7 +21,10 @@
 //   - Reconnect with exponential backoff (1s -> 30s) on a non-200 close.
 //   - On (re)connect, a bounded catch-up (concurrency <= 4) for the retained
 //     session stores of the workspace.
+//   - A hidden tab holds no stream (api/visibility.ts); it resumes from the
+//     cursor and the catch-up read when shown.
 
+import { isPageHidden, watchVisibility } from "@/api/visibility";
 import {
   catchUpSession,
   catchUpSessionStatus,
@@ -63,6 +66,7 @@ interface Hub {
   ringIndex: number;
   retryMs: number;
   retryTimer: ReturnType<typeof setTimeout> | null;
+  unwatch: (() => void) | null;
 }
 
 const HUBS = new Map<string, Hub>();
@@ -81,6 +85,7 @@ function getHub(wid: string): Hub {
     ringIndex: 0,
     retryMs: 0,
     retryTimer: null,
+    unwatch: null,
   };
   HUBS.set(wid, hub);
   return hub;
@@ -190,8 +195,18 @@ function closeEs(hub: Hub): void {
   }
 }
 
+// Close the stream and drop a pending retry; the hub and its listeners stay.
+function disconnect(hub: Hub): void {
+  if (hub.retryTimer != null) {
+    clearTimeout(hub.retryTimer);
+    hub.retryTimer = null;
+  }
+  closeEs(hub);
+}
+
 function open(hub: Hub): void {
-  if (hub.es != null || hub.refs <= 0) return;
+  // A retry that comes due while the tab is hidden opens nothing.
+  if (hub.es != null || hub.refs <= 0 || isPageHidden()) return;
   let es: EventSource;
   try {
     es = new EventSource(cursorUrl(hub), { withCredentials: true });
@@ -257,11 +272,8 @@ function releaseHub(wid: string): void {
   if (hub == null) return;
   hub.refs -= 1;
   if (hub.refs <= 0) {
-    if (hub.retryTimer != null) {
-      clearTimeout(hub.retryTimer);
-      hub.retryTimer = null;
-    }
-    closeEs(hub);
+    hub.unwatch?.();
+    disconnect(hub);
     HUBS.delete(wid);
   }
 }
@@ -276,7 +288,12 @@ export function retainWorkspaceTap(
   const hub = getHub(wid);
   hub.refs += 1;
   hub.listeners.add(listener);
-  if (hub.refs === 1) open(hub);
+  if (hub.refs === 1) {
+    hub.unwatch = watchVisibility(
+      () => open(hub),
+      () => disconnect(hub),
+    );
+  }
   let released = false;
   return () => {
     if (released) return;

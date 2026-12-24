@@ -1,6 +1,7 @@
 import { create } from "zustand";
-import type { QueryClient } from "@tanstack/react-query";
+import type { Query, QueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/api/query-client";
+import { isPageHidden, watchVisibility } from "@/api/visibility";
 
 // One row of the platform event log as the SSE stream delivers it
 // (primer/model/event.py Event, redacted for visibility).
@@ -12,8 +13,9 @@ export interface PlatformEvent {
   [key: string]: unknown;
 }
 
+// "paused": the tab is hidden and holds no stream (see visibility.ts).
 export type StreamStatus =
-  "idle" | "connecting" | "live" | "reconnecting" | "offline";
+  "idle" | "connecting" | "live" | "reconnecting" | "offline" | "paused";
 
 interface EventStreamState {
   status: StreamStatus;
@@ -29,6 +31,52 @@ export const useEventStreamStore = create<EventStreamState>((set) => ({
   setLastEventId: (id) => set({ lastEventId: id }),
 }));
 
+// What each kind of event refreshes on the Platform and System pages, which key
+// their queries ["platform", <list path>, ...] and ["system", <name>]. A kind is
+// the event type before its dot. The server announces every create, update and
+// delete behind each platform path here (see listIsAnnounced).
+const PAGE_KEYS: Record<string, string[][]> = {
+  agent: [["platform", "/agents"]],
+  graph: [["platform", "/graphs"]],
+  toolset: [
+    ["platform", "/toolsets"],
+    ["platform", "/tools"],
+    ["system", "mcp-available"],
+  ],
+  collection: [
+    ["platform", "/collections"],
+    ["platform", "collection-count"],
+  ],
+  document: [
+    ["platform", "/collections"],
+    ["platform", "collection-count"],
+  ],
+  llm_provider: [["platform", "/llm_providers"]],
+  model_profile: [["platform", "/model_profiles"]],
+  embedding_provider: [
+    ["platform", "/embedding_providers"],
+    ["system", "embedding-providers"],
+  ],
+  semantic_search_provider: [
+    ["platform", "/ssp"],
+    ["system", "ssp"],
+  ],
+  approval: [
+    ["platform", "/tool_approval/records"],
+    ["system", "pending-yields"],
+  ],
+};
+
+export function listIsAnnounced(path: string): boolean {
+  return Object.values(PAGE_KEYS).some((keys) =>
+    keys.some(([root, name]) => root === "platform" && name === path),
+  );
+}
+
+// An open edit form holds its row (useEditRow): reading it again would
+// overwrite what the person has typed.
+const notHeldByForm = (query: Query) => query.meta?.heldByForm !== true;
+
 // Map one event onto the query keys it invalidates. Prefix matching on the
 // dotted type; CRUD kinds derive the same way the server catalog does.
 export function invalidateQueriesForEvent(
@@ -38,9 +86,20 @@ export function invalidateQueriesForEvent(
   const t = ev.event_type;
   const wid = ev.workspace_id ?? null;
   const sid = ev.session_id ?? null;
+  // A graph run announces every node; that changes no list.
+  const kind = t.startsWith("graph.node_") ? "" : t.slice(0, t.indexOf("."));
+
+  for (const queryKey of PAGE_KEYS[kind] ?? []) {
+    qc.invalidateQueries({ queryKey, predicate: notHeldByForm });
+  }
 
   if (t.startsWith("session.")) {
     qc.invalidateQueries({ queryKey: queryKeys.allSessions });
+    // The sessions an open agent or toolset sheet lists.
+    qc.invalidateQueries({
+      predicate: (q) =>
+        q.queryKey[0] === "platform" && q.queryKey[3] === "sessions",
+    });
     if (wid) qc.invalidateQueries({ queryKey: queryKeys.sessions(wid) });
     if (sid) {
       qc.invalidateQueries({ queryKey: queryKeys.session(sid) });
@@ -53,7 +112,6 @@ export function invalidateQueriesForEvent(
     if (wid && sid) {
       qc.invalidateQueries({ queryKey: queryKeys.sessionGates(wid, sid) });
     }
-    qc.invalidateQueries({ queryKey: queryKeys.approvals });
     qc.invalidateQueries({ queryKey: queryKeys.allSessions });
     return;
   }
@@ -77,17 +135,7 @@ export function invalidateQueriesForEvent(
     }
     return;
   }
-  if (t.startsWith("toolset.")) {
-    qc.invalidateQueries({ queryKey: queryKeys.toolsets });
-    qc.invalidateQueries({ queryKey: queryKeys.tools });
-    return;
-  }
-  if (
-    t.startsWith("provider.") ||
-    t.startsWith("llm_provider.") ||
-    t.startsWith("workspace_provider.") ||
-    t.startsWith("channel_provider.")
-  ) {
+  if (t.startsWith("llm_provider.")) {
     qc.invalidateQueries({ queryKey: queryKeys.providers });
     return;
   }
@@ -95,36 +143,13 @@ export function invalidateQueriesForEvent(
     qc.invalidateQueries({ queryKey: queryKeys.profiles });
     return;
   }
-  if (t.startsWith("workspace_template.")) {
-    qc.invalidateQueries({ queryKey: queryKeys.templates });
-    return;
-  }
   if (t.startsWith("collection.")) {
     qc.invalidateQueries({ queryKey: queryKeys.collections });
     return;
   }
+  // A firing changes what a trigger row shows; its edits are not announced.
   if (t.startsWith("trigger.")) {
-    qc.invalidateQueries({ queryKey: queryKeys.triggers });
-    return;
-  }
-  if (t.startsWith("channel.")) {
-    qc.invalidateQueries({ queryKey: queryKeys.channels });
-    return;
-  }
-  if (t.startsWith("secret.")) {
-    qc.invalidateQueries({ queryKey: queryKeys.secrets });
-    return;
-  }
-  if (t.startsWith("approval_policy.")) {
-    qc.invalidateQueries({ queryKey: queryKeys.approvals });
-    return;
-  }
-  if (t.startsWith("user.")) {
-    qc.invalidateQueries({ queryKey: queryKeys.users });
-    return;
-  }
-  if (t.startsWith("api_token.")) {
-    qc.invalidateQueries({ queryKey: queryKeys.apiTokens });
+    qc.invalidateQueries({ queryKey: ["platform", "/triggers"] });
     return;
   }
   if (t.startsWith("canvas.")) {
@@ -155,8 +180,23 @@ export function connectEventStream(
 
   const store = useEventStreamStore.getState;
 
+  function pause(): void {
+    if (timer) clearTimeout(timer);
+    es?.close();
+    es = null;
+    attempt = 0;
+    wasDegraded = true;
+    store().setStatus("paused");
+  }
+
   function open(): void {
-    if (closed) return;
+    if (closed || es) return;
+    if (timer) clearTimeout(timer);
+    // A retry that comes due while the tab is hidden opens nothing.
+    if (isPageHidden()) {
+      pause();
+      return;
+    }
     store().setStatus("connecting");
     const last = store().lastEventId;
     const target = last != null ? `${url}?after_id=${last}` : url;
@@ -166,9 +206,12 @@ export function connectEventStream(
       attempt = 0;
       store().setStatus("live");
       if (wasDegraded) {
-        // Reconnect after an error: sync anything the stream missed.
+        // Back after an error or a hidden spell: sync anything missed.
         wasDegraded = false;
-        void qc.invalidateQueries({ refetchType: "active" });
+        void qc.invalidateQueries({
+          refetchType: "active",
+          predicate: notHeldByForm,
+        });
       }
     });
 
@@ -189,15 +232,18 @@ export function connectEventStream(
       wasDegraded = true;
       const delay = Math.min(BACKOFF_MAX_MS, BACKOFF_MIN_MS * 2 ** attempt);
       attempt += 1;
-      store().setStatus(attempt > 3 ? "offline" : "reconnecting");
+      store().setStatus(
+        isPageHidden() ? "paused" : attempt > 3 ? "offline" : "reconnecting",
+      );
       timer = setTimeout(open, delay);
     };
   }
 
-  open();
+  const unwatch = watchVisibility(open, pause);
 
   return () => {
     closed = true;
+    unwatch();
     if (timer) clearTimeout(timer);
     es?.close();
     es = null;
@@ -205,9 +251,19 @@ export function connectEventStream(
   };
 }
 
-// false while the stream is live (SSE keeps data fresh); baseMs only when
-// degraded or offline, so polling comes back exactly when needed.
+// false while the stream is live (SSE keeps data fresh) or paused (a hidden tab
+// asks for nothing); baseMs only when degraded or offline, so polling comes back
+// exactly when needed.
 export function useFallbackPollMs(baseMs = 15_000): number | false {
   const status = useEventStreamStore((s) => s.status);
-  return status === "live" ? false : baseMs;
+  return status === "live" || status === "paused" ? false : baseMs;
+}
+
+/** How often a list the server does not announce is read, live stream or not. */
+export const UNANNOUNCED_POLL_MS = 30_000;
+
+/** The refetch interval of the Platform list at `path`. */
+export function useListPollMs(path: string): number | false {
+  const fallback = useFallbackPollMs(UNANNOUNCED_POLL_MS);
+  return listIsAnnounced(path) ? fallback : UNANNOUNCED_POLL_MS;
 }

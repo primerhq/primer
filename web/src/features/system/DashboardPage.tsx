@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiGet, apiPost } from "@/api/client";
-import { useFallbackPollMs } from "@/api/event-stream";
+import { UNANNOUNCED_POLL_MS, useFallbackPollMs } from "@/api/event-stream";
 import { Badge, Button, Skeleton } from "@/components/ui";
 import { relativeTime } from "@/lib/time";
 import { notifyError, notifySuccess } from "@/lib/notify";
@@ -75,7 +75,8 @@ function meanDuration(rows: WorkerStatsRow[]): string {
 export function DashboardPage() {
   const queryClient = useQueryClient();
   const { isAdmin } = useAuth();
-  const pollMs = useFallbackPollMs(10_000);
+  // The server announces no worker or health changes, so a live stream still polls.
+  const pollMs = useFallbackPollMs(10_000) || UNANNOUNCED_POLL_MS;
 
   const health = useQuery({
     queryKey: ["system", "health"],
