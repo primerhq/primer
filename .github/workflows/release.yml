@@ -45,6 +45,8 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # A normal run of this job takes under an hour. A sweep that loses a test worker can wait for it forever.
+    timeout-minutes: 120
     services:
       postgres:
         # Docker Hub rate-limits unauthenticated pulls; mirror.gcr.io is Google's Docker Hub mirror (same digest).
@@ -74,9 +76,10 @@ jobs:
         run: uv run ruff check .
       - name: Docs hygiene
         run: uv run pytest tests/docs/ -q --tb=short
+      # -v: one line per test, so the log of a sweep that never ends still names the test that ended a worker.
       - name: Unit sweep
         run: >-
-          uv run pytest tests/ -q
+          uv run pytest tests/ -v
           --ignore=tests/distributed --ignore=tests/ui_e2e
           --ignore=tests/e2e --ignore=tests/integration --ignore=tests/docs
       - name: Render smoke config
