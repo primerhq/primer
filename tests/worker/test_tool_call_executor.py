@@ -449,6 +449,12 @@ async def _build_pool(
     return pool, engine, provider, toolset, session_rows, task_rows, scheduler, wake_calls
 
 
+async def _not_claimed_until_its_turn_is_over(engine, sessions) -> None:
+    """A job its session's park does not list waits while its turn lasts; then the session moves past that turn."""
+    assert await engine.claim_due("w-early", max_count=1, kinds=[ClaimKind.TOOL_CALL]) == []
+    await sessions.update((await sessions.get(SESSION_ID)).model_copy(update={"turn_no": 1}))
+
+
 async def _until(predicate, message: str, timeout: float = 8.0) -> None:
     deadline = time.monotonic() + timeout
     while not predicate():
@@ -509,9 +515,7 @@ async def test_a_task_not_referenced_by_the_live_park_is_voided_never_executed()
         # The session parked on another batch: TASK_ID is not in it.
         outstanding_task_ids=[other_task_id],
     )
-    assert await engine.claim_due("w-early", max_count=1, kinds=[ClaimKind.TOOL_CALL]) == []
-    sessions = provider.get_storage(WorkspaceSession)
-    await sessions.update((await sessions.get(SESSION_ID)).model_copy(update={"turn_no": 1}))
+    await _not_claimed_until_its_turn_is_over(engine, provider.get_storage(WorkspaceSession))
     try:
         await pool.start()
         task_storage = provider.get_storage(ToolCallTask)
@@ -1354,6 +1358,8 @@ async def test_resolved_task_ask_stale_authority_executes_no_hook_or_tool(
             "turn_person_source_key": other.key,
         })
     session_storage._data[SESSION_ID] = session.model_copy(update=changes)  # noqa: SLF001
+    if stale_part == "park":
+        await _not_claimed_until_its_turn_is_over(_engine, session_storage)
     transient = stale_part in {
         "paused", "pause_requested", "interrupt_requested",
     }
@@ -1918,6 +1924,7 @@ async def test_resolved_gate_with_stale_session_park_executes_nothing():
         "parked_state": {"kind": "tool_wait", "outstanding_task_ids": []},
     })
     provider.get_storage(WorkspaceSession)._data[SESSION_ID] = sessions[SESSION_ID]  # noqa: SLF001
+    await _not_claimed_until_its_turn_is_over(_engine, provider.get_storage(WorkspaceSession))
     manager = _ResolvedGateToolManager()
 
     async def _manager(_session, _workspace, *, required_tool_name):
