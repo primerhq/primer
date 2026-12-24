@@ -67,6 +67,16 @@ The console labels this level explicitly rather than showing a generic
 
 ### What `sandbox-exec` does not cover
 
+The memory rlimit is not enforced on macOS. The shim's `_apply_limits` calls
+`resource.setrlimit(RLIMIT_AS, ...)` the same way on every platform, but on
+macOS that call itself raises `ValueError` (the current limit cannot be
+lowered to any finite value there), and the shim swallows that error the same
+way it swallows any other rlimit it cannot set. A tool that allocates past
+the configured `address_space_bytes` is not stopped by this mechanism on a
+Mac; it is stopped only where the timeout or the caller's own judgment ends
+the call. CPU, file size, descriptor and core-dump limits are unaffected and
+still apply.
+
 A tool can read what the server's user can read: the profile limits writes and
 the network, not reads. Linux with Landlock is stricter.
 
@@ -156,7 +166,7 @@ kernel reported Landlock but the shim cannot apply it, the call fails with `Runn
 `make_non_dumpable` is Linux-only; on macOS the sandbox profile closes the
 matching read path instead, with the same shared constant the workspace
 sandbox uses: `MACOS_PROCESS_INFO_RULES` in `primer/common/hardening.py`,
-spliced into `_MACOS_SANDBOX_PROFILE` right after its own `sysctl-read`
+spliced into `_macos_sandbox_profile` right after its own `sysctl-read`
 rule. Without it a tool at this level could read any other program's
 environment and arguments on the Mac, primer's own included, through
 `KERN_PROCARGS2`/`KERN_PROCARGS` and process-info-pidinfo; the same-sandbox
