@@ -90,7 +90,7 @@ class ToolCallClaimAdapter(ClaimAdapter):
         return await read_priority(self._session_storage, task.session_id)
 
     def eligibility_sql(self, *, schema: str | None = None) -> str:
-        """A job may be claimed when it is unfinished, its round has parked and every job before it has ended.
+        """A job may be claimed when it is unfinished, every job before it has ended and its session's park lists it.
 
         ``state`` lives inside the entity's JSONB ``data`` column, not a top-level column (matches every other adapter:
         a bare ``e.state`` raises UndefinedColumnError on Postgres and breaks the WHOLE claim loop, not just this kind).
@@ -101,9 +101,13 @@ class ToolCallClaimAdapter(ClaimAdapter):
 
         ``after``: a job waits for every job it names; one that FAILED counts as ended, a missing row does not.
 
-        The round: a job's row is written before the park that names it, so it waits while its session is alive, still
-        in the job's turn, and either unparked or ``resumable`` on a park that does not name it (the park of the round
-        before). Every other case is claimable: a park names it, or the job is an orphan that the runner then voids.
+        The park: the same membership as ``task_is_live_for_session`` (``batches_referenced_by_park``). A job's row and
+        lease are written before the park that lists it, and in a graph resume the session still carries the previous
+        park then, so "parked" alone is not enough. A job of a session that is gone, ended, being cancelled or past the
+        job's turn is claimed too, only so that the runner voids it: no tool runs then. Notifying jobs are written
+        done, so only the outstanding ids matter.
+
+        The CASE leaves the park (a graph checkpoint can be large) unread until the job is otherwise ready.
         """
         prefix = f'"{schema}".' if schema else ""
         tasks, sessions = f'{prefix}"toolcalltask"', f'{prefix}"sessions"'
@@ -119,18 +123,18 @@ class ToolCallClaimAdapter(ClaimAdapter):
         )
         return (
             "e.data->>'state' IN ('queued', 'running') "
-            "AND NOT EXISTS ("
+            "AND CASE WHEN NOT EXISTS ("
             "SELECT 1 FROM jsonb_array_elements_text("
             "CASE WHEN jsonb_typeof(e.data->'after') = 'array' THEN e.data->'after' ELSE '[]'::jsonb END) AS a(id) "
             f"LEFT JOIN {tasks} d ON d.id = a.id "
             "WHERE COALESCE(d.data->>'state', '') NOT IN ('done', 'failed')) "
-            "AND NOT EXISTS ("
+            "THEN NOT EXISTS ("
             f"SELECT 1 FROM {sessions} s WHERE s.id = e.data->>'session_id' "
             "AND s.data->>'status' <> 'ended' "
             "AND COALESCE(s.data->>'cancel_requested', 'false') <> 'true' "
             "AND s.data->>'turn_no' = e.data->>'turn_no' "
-            "AND (s.data->>'parked_status' IS NULL "
-            f"OR (s.data->>'parked_status' = 'resumable' AND NOT {named})))"
+            f"AND NOT {named}) "
+            "ELSE false END"
         )
 
     async def is_eligible(self, entity_id: str, now: datetime) -> bool:
@@ -149,25 +153,22 @@ class ToolCallClaimAdapter(ClaimAdapter):
             before = await read_for_eligibility(self._storage, before_id)
             if before is None or before.state not in (ToolCallTaskState.DONE, ToolCallTaskState.FAILED):
                 return False
-        return not await self._round_not_parked(task)
+        return await self._listed_or_dead(task)
 
-    async def _round_not_parked(self, task: ToolCallTask) -> bool:
-        """True while the park of the round that made this job is still to be written."""
+    async def _listed_or_dead(self, task: ToolCallTask) -> bool:
+        """True once the session's park lists this job, or when the job can only be voided."""
         if self._session_storage is None:
-            return False
+            return True
         session = await read_for_eligibility(self._session_storage, task.session_id)
         status = getattr(session, "status", None)
         if status is None or getattr(status, "value", status) == "ended" or getattr(session, "cancel_requested", False):
-            return False
+            return True
         if getattr(session, "turn_no", None) != task.turn_no:
-            return False
-        parked = getattr(session, "parked_status", None)
-        if parked != "resumable":
-            return parked is None
+            return True
         from primer.session.tool_wait_batches import batches_referenced_by_park
 
         batches = batches_referenced_by_park(session.parked_state)
-        return not any(task.id in ref.outstanding_ids for ref in batches.values())
+        return any(task.id in ref.outstanding_ids for ref in batches.values())
 
     def entity_indexes(self, qualified_table: str) -> list[str]:
         # Backs the eligibility filter above (runs every claim cycle) and
