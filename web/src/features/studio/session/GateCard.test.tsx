@@ -341,6 +341,10 @@ describe("GateCard question flow", () => {
       "aria-pressed",
       "false",
     );
+    // And picking clears the text.
+    await userEvent.click(screen.getByRole("button", { name: /^yes$/ }));
+    expect(screen.getByLabelText("Your answer")).toHaveValue("");
+    await userEvent.type(screen.getByLabelText("Your answer"), "my own text");
     await userEvent.click(screen.getByText("Send answer"));
     await waitFor(() =>
       expect(mockedPost).toHaveBeenCalledWith(
