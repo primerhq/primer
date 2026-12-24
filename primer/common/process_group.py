@@ -30,9 +30,8 @@ async def kill_process_group(proc: asyncio.subprocess.Process, *, reap_timeout_s
     """SIGKILL the group ``proc`` leads (started with :data:`NEW_SESSION`), wait for it and close its pipes.
 
     The signal goes first and synchronously, so a cancelled caller has still sent it. Returns once only zombies are left
-    (callers then release a write lock), bounded by ``reap_timeout_s``; not ``proc.wait()``, which waits for pipes a
-    ``setsid`` process can hold. ``os.kill``, because ``proc.kill()`` would reap the child and make asyncio report 255. A
-    recycled pid could in theory be hit.
+    (callers then release a write lock), bounded by ``reap_timeout_s``. Not ``proc.wait()``: a ``setsid`` process can hold
+    the pipes it waits for. ``os.kill``: ``proc.kill()`` reaps the child, asyncio reports 255. A recycled pid could in theory be hit.
     """
     if os.name == "posix":
         try:
