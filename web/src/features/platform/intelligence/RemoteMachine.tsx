@@ -36,6 +36,23 @@ function statusSentence(machine: Machine): string {
     : `${word}. Last seen ${formatClock(machine.last_seen_at)}.`;
 }
 
+// What the sandbox the machine's runner reached means for local workspaces.
+// The report holds the runner's own isolation level; an unknown or absent
+// level shows no line. A privileged template runs without the sandbox, and
+// container and Kubernetes workspaces do not use it.
+function sandboxNote(level: string | null | undefined): string | null {
+  switch (level) {
+    case "sandbox-exec":
+      return "Local workspaces run in the macOS sandbox, unless the template is privileged.";
+    case "bwrap":
+      return "Local workspaces run in a bubblewrap sandbox, unless the template is privileged.";
+    case "unavailable":
+      return "No sandbox: local workspaces need a privileged template.";
+    default:
+      return null;
+  }
+}
+
 // primer-runner takes https, or http only for the computer it runs on.
 function addressNote(): string | null {
   const { protocol, hostname } = window.location;
@@ -341,6 +358,12 @@ export function MachineSheet({
   const data = machine.data;
   const name = data?.machine_name ?? "The machine";
   const leftovers = data?.leftovers ?? [];
+  // The line is about local workspaces, so it is shown only when the machine
+  // can run them now; when it cannot, "What it can run" says why.
+  const runsLocal = (data?.report?.kinds ?? []).some(
+    (k) => k.kind === "local" && k.available,
+  );
+  const sandboxLine = runsLocal ? sandboxNote(data?.report?.sandbox) : null;
 
   const ask = (next: Pending) => {
     setRefused(null);
@@ -413,6 +436,12 @@ export function MachineSheet({
               </dd>
               <dt className="text-text-muted">Runner version</dt>
               <dd className="text-text">{data.report.runner_version}</dd>
+              {sandboxLine != null ? (
+                <>
+                  <dt className="text-text-muted">Sandbox</dt>
+                  <dd className="text-text">{sandboxLine}</dd>
+                </>
+              ) : null}
             </dl>
             <Section title="What it can run">
               <ul className="flex flex-col gap-1 text-[13px]">
@@ -420,7 +449,11 @@ export function MachineSheet({
                   <li key={k.kind} className="flex gap-3">
                     <span className="w-24 shrink-0 text-text">{k.kind}</span>
                     <span className="text-text-muted">
-                      {k.available ? "Available" : (k.reason ?? "Unavailable")}
+                      {k.available
+                        ? k.reason
+                          ? `Available: ${k.reason}`
+                          : "Available"
+                        : (k.reason ?? "Unavailable")}
                     </span>
                   </li>
                 ))}

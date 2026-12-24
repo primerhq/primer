@@ -3244,6 +3244,8 @@ lance = [
 ]
 runner = [
     { name = "aiodocker" },
+    { name = "kubernetes-asyncio" },
+    { name = "primer-runtime" },
 ]
 s3 = [
     { name = "aiobotocore" },
@@ -3312,8 +3314,9 @@ requires-dist = [
     { name = "opentelemetry-sdk", specifier = ">=1.42.1" },
     { name = "pgvector", specifier = ">=0.4.2" },
     { name = "pillow", marker = "extra == 'channels'", specifier = ">=11.0.0" },
-    { name = "primer-ai", extras = ["docker"], marker = "extra == 'runner'" },
+    { name = "primer-ai", extras = ["docker", "kubernetes"], marker = "extra == 'runner'" },
     { name = "primer-ai", extras = ["huggingface", "lance", "kubernetes", "docker", "channels", "s3"], marker = "extra == 'full'" },
+    { name = "primer-runtime", marker = "extra == 'runner'", editable = "runtime" },
     { name = "prometheus-client", specifier = ">=0.25.0" },
     { name = "pydantic", specifier = ">=2.13.4" },
     { name = "pydantic-settings", specifier = ">=2.14.1" },
@@ -3360,6 +3363,32 @@ docs = [
     { name = "mdit-py-plugins", specifier = ">=0.4" },
 ]
 release = [{ name = "python-semantic-release", specifier = ">=10.5.3,<11" }]
+
+[[package]]
+name = "primer-runtime"
+version = "1.0.1"
+source = { editable = "runtime" }
+dependencies = [
+    { name = "aiohttp" },
+    { name = "pydantic" },
+    { name = "regex" },
+    { name = "watchfiles" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aiohttp", specifier = ">=3.11" },
+    { name = "pydantic", specifier = ">=2.13" },
+    { name = "regex", specifier = ">=2026.9.3" },
+    { name = "watchfiles", specifier = ">=1.0" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "primer-ai", directory = "." },
+    { name = "pytest", specifier = ">=9.0" },
+    { name = "pytest-asyncio", specifier = ">=0.24" },
+]
 
 [[package]]
 name = "primp"

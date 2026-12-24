@@ -17,6 +17,16 @@ import { apiGet, apiPost, readRefusal } from "@/api/client";
 import { CapabilityBanner } from "../shared/CapabilityBanner";
 import { FormSection } from "../shared/FormSection";
 import { SecretRefInput } from "../shared/SecretRefInput";
+import {
+  K8S_DEFAULTS,
+  KUBERNETES_KIND,
+  KubernetesProviderFields,
+  type K8sState,
+  hydrateK8s,
+  k8sAdvanced,
+  k8sBody,
+  k8sErrors,
+} from "./KubernetesProviderFields";
 
 // Per-tab descriptor the form needs to build a valid create/update body.
 export interface ProviderFormSpec {
@@ -147,6 +157,7 @@ export function ProviderForm({
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [hfCheckBusy, setHfCheckBusy] = useState(false);
   const [hfCheck, setHfCheck] = useState<string | null>(null);
+  const [k8s, setK8s] = useState<K8sState>(K8S_DEFAULTS);
 
   // The server's field metadata for this backend: one entry per provider
   // kind. Fetched only while the sheet is open on a tab that serves it;
@@ -235,6 +246,7 @@ export function ProviderForm({
     setDiscoverError(null);
     setHfCheck(null);
     setAdvancedOpen(false);
+    setK8s(K8S_DEFAULTS);
     if (row) {
       const config = (row.config ?? {}) as Record<string, unknown>;
       const limits = (row.limits ?? null) as Record<string, unknown> | null;
@@ -250,6 +262,18 @@ export function ProviderForm({
           machineName: String(config.machine_name ?? ""),
           fields: {},
           configJson: "",
+        });
+        return;
+      }
+      if (rowKind === KUBERNETES_KIND) {
+        setK8s(hydrateK8s(config));
+        const advanced = k8sAdvanced(config);
+        if (advanced !== "") setAdvancedOpen(true);
+        form.reset({
+          id: typeof row.id === "string" ? row.id : "",
+          kind: rowKind,
+          fields: {},
+          configJson: advanced,
         });
         return;
       }
@@ -384,6 +408,20 @@ export function ProviderForm({
     );
   };
 
+  const isK8s = selectedKind === KUBERNETES_KIND;
+  const setK8sField = <K extends keyof K8sState>(
+    key: K,
+    value: K8sState[K],
+  ): void => setK8s((prev) => ({ ...prev, [key]: value }));
+
+  // Watched so the Kubernetes errors appear and clear while the operator
+  // types: the pane's text and the reachability/connection picks all feed
+  // the same derived pair.
+  const configJsonLive = form.watch("configJson");
+  const k8sLiveErrors = isK8s
+    ? k8sErrors(k8s, (configJsonLive ?? "").trim())
+    : { pane: null, reachability: null };
+
   // Test & discover: probe the draft connection for its model inventory.
   const discover = async () => {
     setDiscoverError(null);
@@ -476,11 +514,36 @@ export function ProviderForm({
     setServerError(null);
     setBusy(true);
     try {
-      await onSubmit(
+      // The pane and the reachability pick must be saveable before the
+      // body is built; the errors render on their own fields.
+      const k8sErr =
+        values.kind === KUBERNETES_KIND
+          ? k8sErrors(k8s, (values.configJson ?? "").trim())
+          : { pane: null, reachability: null };
+      if (k8sErr.pane != null) {
+        form.setError("configJson", { message: k8sErr.pane });
+        setAdvancedOpen(true); // the error shows only in the open pane
+        return;
+      }
+      // A port_forward pick without a kubeconfig connection (or a gateway
+      // reachability with no routing object in the pane) already shows its
+      // reason on the Reachability field; block the save without duplicating
+      // the message.
+      if (k8sErr.reachability != null) {
+        return;
+      }
+      const body =
         values.kind === REMOTE_KIND
           ? remoteBody(row, values)
-          : buildBody(spec, values, configFields, rowFields),
-      );
+          : values.kind === KUBERNETES_KIND
+            ? k8sBody(
+                row,
+                (values.id ?? "").trim(),
+                k8s,
+                (values.configJson ?? "").trim(),
+              )
+            : buildBody(spec, values, configFields, rowFields);
+      await onSubmit(body);
       onOpenChange(false);
     } catch (err) {
       setServerError(readRefusal(err).message);
@@ -686,7 +749,9 @@ export function ProviderForm({
           description={
             isRemote
               ? "The machine connects out to this server."
-              : "How the platform reaches this backend."
+              : isK8s
+                ? "How the platform reaches the cluster and its workspaces."
+                : "How the platform reaches this backend."
           }
         >
           {isRemote ? (
@@ -702,6 +767,12 @@ export function ProviderForm({
                 {...form.register("machineName")}
               />
             </FormField>
+          ) : isK8s ? (
+            <KubernetesProviderFields
+              k8s={k8s}
+              setField={setK8sField}
+              reachabilityError={k8sLiveErrors.reachability}
+            />
           ) : hasDynamicFields ? (
             <>
               {configFields.map(renderField)}
@@ -860,7 +931,11 @@ export function ProviderForm({
               <FormField
                 label="Backend-specific options (JSON)"
                 help="Merged under the typed fields above; also carries the limits block when you edit an existing row."
-                error={form.formState.errors.configJson?.message}
+                error={
+                  form.formState.errors.configJson?.message ??
+                  k8sLiveErrors.pane ??
+                  undefined
+                }
               >
                 <Textarea
                   rows={6}

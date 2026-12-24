@@ -216,6 +216,9 @@ class FakeWorkspaces:
         ]
         self.workspace_ids = ["ws-old"]
         self.address = ("ws://127.0.0.1:1/", "runtime-token-made-up")
+        #: What the machine's report says about its own confinement (``report.sandbox``). A test that wants a
+        #: machine that reported no level sets this to ``None``.
+        self.sandbox_level: str | None = "sandbox-exec"
 
     async def create(self, params: CreateParams) -> CreateResult:
         self.events.append(f"creating {params.workspace_id}")
@@ -238,6 +241,9 @@ class FakeWorkspaces:
 
     async def kinds(self) -> list[MachineKind]:
         return list(self.machine_kinds)
+
+    def sandbox(self) -> str | None:
+        return self.sandbox_level
 
     def ids(self) -> list[str]:
         return list(self.workspace_ids)

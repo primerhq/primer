@@ -19,25 +19,29 @@ from typing import Literal
 
 import pytest
 from aiodocker.exceptions import DockerError
-from pydantic import SecretStr
+from pydantic import BaseModel, ConfigDict, SecretStr
 
 from primer.int.sandbox import Sandbox
 from primer.model.except_ import ConfigError, NotFoundError
-from primer.model.runner import CreateParams
+from primer.model.runner import CreateParams, CreateResult
 from primer.model.workspace import (
     ContainerConnectionSocket,
+    ContainerMount,
     ContainerReachabilityConfig,
     ContainerReachabilityHostPort,
     ContainerTemplateConfig,
     ContainerWorkspaceConfig,
+    LocalTemplateConfig,
     ResourceLimits,
     VolumeMount,
     WorkspaceResourceOverrides,
     WorkspaceTemplate,
 )
-from primer.runner.policy import KindUnavailable, PolicyRefusal
+from primer.runner.kinds.docker import DockerKindDriver
+from primer.runner.kinds.kubernetes import KubernetesKindDriver
+from primer.runner.policy import NOT_SUPPORTED, KindUnavailable, PolicyRefusal
 from primer.runner.settings import ContainerPolicy, RunnerSettings
-from primer.runner.workspaces import MachineWorkspaces, WorkspaceRecord
+from primer.runner.workspaces import _KIND_DRIVERS, MachineWorkspaces, WorkspaceRecord
 from primer.workspace.container.backend import ContainerWorkspaceBackend
 from primer.workspace.runtime.adapter import ContainerRuntimeAdapter
 from primer.workspace.sandbox.fake import FakeSandbox
@@ -248,6 +252,22 @@ def _machine(tmp_path: Path, adapter: _FakeAdapter | None = None, *, folder: Pat
     )
 
 
+async def test_a_local_workspace_is_not_served_on_windows(tmp_path: Path, monkeypatch) -> None:
+    """The report says so and a create is refused. It stands here because the module of the local tests, which need
+    a sandbox, is skipped on Windows."""
+    monkeypatch.setattr(sys, "platform", "win32")  # on Windows itself this changes nothing
+    machine = _machine(tmp_path, _FakeAdapter(tmp_path))
+    template = WorkspaceTemplate(id="t1", provider_id="c1", description="", backend=LocalTemplateConfig())
+    try:
+        local = next(kind for kind in await machine.kinds() if kind.kind == "local")
+        assert (local.available, local.reason) == (False, NOT_SUPPORTED)
+        assert machine.sandbox() == "unavailable"
+        with pytest.raises(KindUnavailable):
+            await machine.create(CreateParams(workspace_id="ws-a", template=template))
+    finally:
+        await machine.aclose()
+
+
 # ---------------------------------------------------------------------------
 # create
 # ---------------------------------------------------------------------------
@@ -345,6 +365,26 @@ async def test_a_foreign_volume_makes_create_refuse_and_stays_untouched(tmp_path
             await machine.create(_params())
         assert "workspace-ws-1-data" in adapter.foreign_volumes
         assert machine.ids() == []
+    finally:
+        await machine.aclose()
+
+
+async def test_a_create_cannot_mount_the_runners_folder(tmp_path: Path) -> None:
+    """The machine hands its own folder to the Docker policy: the key and the records stay out of containers."""
+    adapter = _FakeAdapter(tmp_path)
+    own, data = tmp_path / "own", tmp_path / "data"
+    own.mkdir()
+    data.mkdir()
+    machine = _machine(tmp_path, adapter, folder=own, allowed_mounts=[str(tmp_path)])
+
+    def params(workspace_id: str, host: Path) -> CreateParams:
+        return _params(workspace_id, extra_mounts=[ContainerMount(host=str(host), container="/data")])
+
+    try:
+        await machine.create(params("ws-1", data))  # the control
+        with pytest.raises(PolicyRefusal, match="does not allow mounting"):
+            await machine.create(params("ws-2", own))
+        assert machine.ids() == ["ws-1"]
     finally:
         await machine.aclose()
 
@@ -773,7 +813,7 @@ async def test_client_connection_error_subclasses_count_as_no_docker() -> None:
     ClientConnectionError) count as "the engine is not there", not as a real failure."""
     import aiohttp
 
-    from primer.runner.workspaces import _no_docker
+    from primer.runner.kinds.docker import _no_docker
 
     assert _no_docker(aiohttp.ClientConnectorError(None, OSError(61, "Connection refused")))
     assert _no_docker(aiohttp.ServerDisconnectedError())
@@ -798,7 +838,8 @@ async def test_the_record_file_holds_no_secret_and_is_mode_600(tmp_path: Path) -
         assert token not in text and url not in text and "MADE-UP" not in text
         assert oct(path.stat().st_mode)[-3:] == "600"
         record = json.loads(text)[0]
-        assert set(record) == {"id", "kind", "workdir", "state_path", "tmp_path", "created_at"}
+        assert set(record) == {"id", "kind", "workdir", "state_path", "tmp_path", "created_at", "place"}
+        assert record["place"] == ""  # Docker has one place
         assert "MADE-UP" not in repr(machine)
     finally:
         await machine.aclose()
@@ -832,9 +873,9 @@ async def test_kinds_reports_the_engine_version_when_it_answers(tmp_path: Path) 
         kinds = {k.kind: k for k in await machine.kinds()}
         assert kinds["container"].available is True
         assert kinds["container"].reason is None
-        for kind in ("local", "kubernetes"):
-            assert kinds[kind].available is False
-            assert kinds[kind].reason == "Not supported by this version of primer-runner"
+        # Local workspaces have their own tests (test_local_workspaces.py).
+        assert kinds["kubernetes"].available is False
+        assert kinds["kubernetes"].reason == "Switched off by the owner of this machine (kubernetes.enabled)"
     finally:
         await machine.aclose()
 
@@ -921,7 +962,7 @@ async def test_a_restart_keeps_the_state_and_tmp_paths_of_the_record(tmp_path: P
         await fresh.aclose()
     # The re-attach template built from the record carries the record's paths (the backend caches by id, so a
     # fresh machine's get is the restart path itself).
-    template = fresh._record_template(  # noqa: SLF001 -- the record IS the durable contract
+    template = fresh._docker()._record_template(  # noqa: SLF001 -- the record IS the durable contract
         WorkspaceRecord.model_validate(
             json.loads((tmp_path / "workspaces.json").read_text())[0]
         )
@@ -1041,7 +1082,7 @@ async def test_no_docker_at_all_is_unavailable(tmp_path: Path) -> None:
         async def aclose(self) -> None:
             return None
 
-    machine._build_adapter = lambda: NoDockerAdapter()  # type: ignore[method-assign]
+    machine._docker()._build_adapter = lambda: NoDockerAdapter()  # type: ignore[method-assign]
     try:
         with pytest.raises(KindUnavailable):
             await machine.create(_params())
@@ -1090,8 +1131,15 @@ async def test_a_switched_off_machine_refuses_before_asking_the_engine(tmp_path:
             await machine.create(_params())
         assert excinfo.value.setting == "container.enabled"
         assert adapter.inits == 0, "the engine was asked before the policy refused"
-        with pytest.raises(PolicyRefusal):
+        # The runtime switch is asked of the RECORD's kind, after the record is read: an id with no record is
+        # "not found" whatever the switch says, so a workspace of another kind is never refused by Docker.
+        with pytest.raises(NotFoundError):
+            await machine.runtime("ws-no-record", {})
+        # A RECORDED Docker workspace on this switched-off machine is still refused by the switch, not run.
+        machine._records["ws-1"] = _record("container")
+        with pytest.raises(PolicyRefusal) as excinfo:
             await machine.runtime("ws-1", {})
+        assert excinfo.value.setting == "container.enabled"
     finally:
         await machine.aclose()
 
@@ -1107,9 +1155,10 @@ async def test_a_switched_off_machine_still_destroys(tmp_path: Path) -> None:
         await off.aclose()
 
 
-async def test_a_template_of_another_kind_is_not_supported(tmp_path: Path) -> None:
+async def test_a_template_of_a_kind_with_no_driver_is_not_supported(tmp_path: Path, monkeypatch) -> None:
     from primer.model.workspace import LocalTemplateConfig
 
+    monkeypatch.delitem(_KIND_DRIVERS, "local")
     adapter = _FakeAdapter(tmp_path)
     machine = _machine(tmp_path, adapter)
     try:
@@ -1138,7 +1187,7 @@ def test_a_record_holds_nothing_secret() -> None:
     )
     assert record.model_dump() == {
         "id": "ws-1", "kind": "container", "workdir": "/workspace", "state_path": ".state",
-        "tmp_path": ".tmp", "created_at": record.created_at,
+        "tmp_path": ".tmp", "created_at": record.created_at, "place": "",
     }
 
 
@@ -1163,3 +1212,304 @@ def test_recent_ids_covers_the_last_ten_minutes_and_a_clock_set_back(tmp_path: P
     }
     assert machine.recent_ids() == ["ws-clock-back", "ws-fresh"]
     assert machine.ids() == ["ws-clock-back", "ws-fresh", "ws-old"]
+
+
+# ---------------------------------------------------------------------------
+# one driver per kind: the kind of a workspace picks its driver everywhere
+# ---------------------------------------------------------------------------
+
+
+class _MadeUpTemplateConfig(BaseModel):
+    """A template config of a kind that does not exist: the stand-in driver's own kind marker."""
+
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["made-up"] = "made-up"
+    workdir: str = "/made-up-root"
+
+
+class _MadeUpDriver:
+    """A stand-in driver for a kind that does not exist: it records every call and does none of Docker's work.
+    ``off`` switches it off the way ``container.enabled`` switches Docker off."""
+
+    def __init__(self, settings=None) -> None:
+        self.calls: list[str] = []
+        self.off = False
+        self.here = "here"
+
+    async def place(self) -> str:
+        self.calls.append("place")
+        return self.here
+
+    def check_policy(self, params, *, existing):
+        self.calls.append("check_policy")
+        if self.off:
+            raise PolicyRefusal("made-up.enabled", "Switched off by the owner of this machine (made-up.enabled)")
+        return params.template, params.resources
+
+    def check_switch(self) -> None:
+        self.calls.append("check_switch")
+        if self.off:
+            raise PolicyRefusal("made-up.enabled", "Switched off by the owner of this machine (made-up.enabled)")
+
+    async def open_engine(self) -> None:
+        self.calls.append("open_engine")
+
+    async def check_foreign(self, workspace_id) -> None:
+        self.calls.append("check_foreign")
+
+    async def resolve(self, workspace_id, record):
+        self.calls.append("resolve")
+        return None
+
+    async def create(self, workspace_id, params, *, checked, sizes):
+        self.calls.append("create")
+        return CreateResult(instance_id=workspace_id, workspace_root=checked.backend.workdir)
+
+    async def confirm_gone(self, workspace_id) -> bool:
+        self.calls.append("confirm_gone")
+        return True
+
+    async def destroy(self, workspace_id) -> None:
+        self.calls.append("destroy")
+
+    async def runtime(self, workspace_id, record, env):
+        self.calls.append("runtime")
+        return ("http://made-up:5959", "made-up-token")
+
+    async def available(self):
+        self.calls.append("available")
+        return None
+
+    async def aclose(self) -> None:
+        self.calls.append("aclose")
+
+
+def _made_up_params(workspace_id: str = "ws-1") -> CreateParams:
+    # ``model_construct`` skips validation: the backend union admits only the three real kinds, and these tests
+    # are about the machine's routing, not the template model.
+    template = WorkspaceTemplate.model_construct(
+        id="t", provider_id="p", description="",
+        backend=_MadeUpTemplateConfig(),
+        files=[], init_commands=[], env={}, state_path=".state", tmp_path=".tmp",
+    )
+    return CreateParams(workspace_id=workspace_id, template=template)
+
+
+def _record(kind: str, workspace_id: str = "ws-1") -> WorkspaceRecord:
+    return WorkspaceRecord(
+        id=workspace_id, kind=kind, workdir="/w", state_path=".s", tmp_path=".t",
+        created_at=datetime.now(timezone.utc),
+    )
+
+
+def _with_made_up_kind(monkeypatch, driver: type) -> None:
+    """Register *driver* as the "made-up" kind in the machine's kind table (monkeypatched, so the table is
+    restored after the test)."""
+    monkeypatch.setitem(_KIND_DRIVERS, "made-up", driver)
+
+
+async def test_a_second_kind_gets_its_own_driver_and_the_docker_engine_is_never_asked(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A made-up kind in the driver table gets its own create, runtime and destroy, and the Docker engine is
+    never asked: the machine picks the driver by the template's kind for a new id and by the record's kind for a
+    known id, so a made-up workspace never reaches the Docker adapter, the fake engine or its counters."""
+    docker_adapter = _FakeAdapter(tmp_path)
+    machine = _machine(tmp_path, docker_adapter)
+    _with_made_up_kind(monkeypatch, _MadeUpDriver)
+    try:
+        # create of a made-up template: the engine open, the policy call, the foreign check and the make all go
+        # to the made-up driver; the record carries the made-up kind.
+        result = await machine.create(_made_up_params())
+        assert result.instance_id == "ws-1"
+        assert machine._records["ws-1"].kind == "made-up"
+        made_up = machine._drivers["made-up"]
+        # The policy check runs twice, as it always has: once before the lock (a switched-off kind never asks the
+        # engine) and once inside the make, with no await between that check and the record write.
+        assert made_up.calls == [
+            "check_policy", "open_engine", "check_foreign", "place", "check_policy", "create",
+        ], made_up.calls
+
+        # runtime of the made-up id: the switch is asked of the record's kind, the answer is the made-up
+        # driver's.
+        url, token = await machine.runtime("ws-1", {})
+        assert (url, token) == ("http://made-up:5959", "made-up-token")
+        assert "check_switch" in made_up.calls
+        assert "runtime" in made_up.calls
+
+        # destroy of the made-up id goes to the made-up driver, and the record drops.
+        await machine.destroy("ws-1")
+        assert "destroy" in made_up.calls
+        assert machine.ids() == []
+
+        # The Docker engine was never asked: the fake adapter never opened, never created, never removed.
+        assert docker_adapter.inits == 0, "the Docker engine client was opened for a made-up kind"
+        assert docker_adapter.created == [], "Docker was asked to create a workspace"
+        assert docker_adapter.removals == [], "Docker was asked to remove a workspace"
+
+        # aclose reaches every registered driver, the made-up one included.
+        await machine.aclose()
+        assert "aclose" in made_up.calls
+    finally:
+        await machine.aclose()
+
+
+async def test_a_made_up_kind_still_answers_when_docker_is_switched_off(tmp_path: Path, monkeypatch) -> None:
+    """Docker switched off does not refuse a workspace of another kind: runtime asks the switch of the RECORD's
+    kind, so a made-up kind answers even when ``container.enabled`` is false, and Docker stays untouched."""
+    docker_adapter = _FakeAdapter(tmp_path)
+    machine = _machine(tmp_path, docker_adapter, enabled=False)
+    _with_made_up_kind(monkeypatch, _MadeUpDriver)
+    try:
+        await machine.create(_made_up_params())
+        # Docker is switched off: a container create is refused by the Docker check, before the engine.
+        with pytest.raises(PolicyRefusal):
+            await machine.create(_params())
+
+        # The made-up workspace still answers, and its switch is the made-up kind's own, which is on.
+        url, token = await machine.runtime("ws-1", {})
+        assert (url, token) == ("http://made-up:5959", "made-up-token")
+
+        # Switch the made-up kind off too: now its own workspace is refused, by its own setting.
+        machine._drivers["made-up"].off = True
+        with pytest.raises(PolicyRefusal) as excinfo:
+            await machine.runtime("ws-1", {})
+        assert excinfo.value.setting == "made-up.enabled"
+
+        assert docker_adapter.inits == 0, "Docker was asked about a workspace of another kind"
+    finally:
+        await machine.aclose()
+
+
+async def test_a_known_id_is_not_made_again_as_another_kind(tmp_path: Path, monkeypatch) -> None:
+    """The policy that is checked and the driver that makes the workspace must be of one kind."""
+    machine = _machine(tmp_path, _FakeAdapter(tmp_path))
+    _with_made_up_kind(monkeypatch, _MadeUpDriver)
+    await machine.create(_made_up_params())
+    driver = machine._drivers["made-up"]
+    driver.calls.clear()
+
+    with pytest.raises(ConfigError, match="another kind"):
+        await machine.create(_params("ws-1"))
+
+    assert driver.calls == []
+    assert machine._records["ws-1"].kind == "made-up"
+
+
+async def test_the_kinds_are_asked_together(tmp_path: Path, monkeypatch) -> None:
+    """Each engine may take its whole deadline to answer, and primer waits 10 s for the report as a whole."""
+    waiting = asyncio.Barrier(2)
+
+    async def silent(self) -> str:
+        await waiting.wait()  # goes on only once the other kind is asked too
+        return "silent"
+
+    monkeypatch.setattr(DockerKindDriver, "available", silent)
+    monkeypatch.setattr(KubernetesKindDriver, "available", silent)
+
+    async with asyncio.timeout(5):
+        kinds = await _machine(tmp_path, _FakeAdapter(tmp_path)).kinds()
+
+    assert [kind.kind for kind in kinds] == ["local", "container", "kubernetes"]
+    assert [kind.reason for kind in kinds[1:]] == ["silent", "silent"]
+
+
+async def test_a_record_of_a_kind_without_a_driver_raises_on_create_and_keeps_the_record(
+    tmp_path: Path,
+) -> None:
+    """Somebody went back to an older runner: a record of a kind this runner has no driver for refuses a create
+    with an error that names the kind, and the record STAYS (a driverless kind must never be guessed at)."""
+    adapter = _FakeAdapter(tmp_path)
+    machine = _machine(tmp_path, adapter)
+    machine._records["ws-1"] = _record("made-up")
+    machine._persist()
+    try:
+        with pytest.raises(ConfigError) as excinfo:
+            await machine.create(_params())
+        assert "made-up" in str(excinfo.value)
+        assert machine.ids() == ["ws-1"], "the record of a driverless kind stays"
+        assert adapter.inits == 0, "the engine was asked about a record with no driver"
+    finally:
+        await machine.aclose()
+
+
+async def test_a_record_of_a_kind_without_a_driver_raises_on_runtime_and_keeps_the_record(
+    tmp_path: Path,
+) -> None:
+    """The same record answers runtime with the error that names the kind, and the record stays."""
+    adapter = _FakeAdapter(tmp_path)
+    machine = _machine(tmp_path, adapter)
+    machine._records["ws-1"] = _record("made-up")
+    machine._persist()
+    try:
+        with pytest.raises(ConfigError) as excinfo:
+            await machine.runtime("ws-1", {})
+        assert "made-up" in str(excinfo.value)
+        assert machine.ids() == ["ws-1"], "the record of a driverless kind stays"
+    finally:
+        await machine.aclose()
+
+
+async def test_a_record_of_a_kind_without_a_driver_raises_on_destroy_and_keeps_the_record(
+    tmp_path: Path,
+) -> None:
+    """Destroy does not hear "not found" from a kind it cannot drive: the error names the kind and the record
+    stays, so the leftover is listed and never hidden."""
+    adapter = _FakeAdapter(tmp_path)
+    machine = _machine(tmp_path, adapter)
+    machine._records["ws-1"] = _record("made-up")
+    machine._persist()
+    try:
+        with pytest.raises(ConfigError) as excinfo:
+            await machine.destroy("ws-1")
+        assert "made-up" in str(excinfo.value)
+        assert machine.ids() == ["ws-1"], "the record of a driverless kind stays"
+        assert adapter.removals == [], "Docker was asked to remove a workspace of another kind"
+    finally:
+        await machine.aclose()
+
+# ---------------------------------------------------------------------------
+# a workspace remembers where it was made
+# ---------------------------------------------------------------------------
+
+
+def _call(machine: MachineWorkspaces, name: str):
+    """One of the three calls a known id takes."""
+    if name == "create":
+        return machine.create(_made_up_params())
+    if name == "runtime":
+        return machine.runtime("ws-1", {})
+    return machine.destroy("ws-1")
+
+
+@pytest.mark.parametrize("name", ["create", "runtime", "destroy"])
+async def test_a_workspace_made_elsewhere_is_left_alone(tmp_path: Path, monkeypatch, name: str) -> None:
+    machine = _machine(tmp_path, _FakeAdapter(tmp_path))
+    _with_made_up_kind(monkeypatch, _MadeUpDriver)
+    await machine.create(_made_up_params())
+    assert machine._records["ws-1"].place == "here"
+    driver = machine._drivers["made-up"]
+    driver.here = "there"
+    driver.calls.clear()
+
+    with pytest.raises(ConfigError, match="made elsewhere"):
+        await _call(machine, name)
+
+    assert not {"resolve", "create", "runtime", "destroy"} & set(driver.calls), driver.calls
+    assert machine.ids() == ["ws-1"]
+    driver.here = "here"
+    await _call(machine, name)  # put back, the call goes through
+
+
+async def test_a_record_without_a_place_is_not_refused_and_gets_one_when_made_again(
+    tmp_path: Path, monkeypatch
+) -> None:
+    machine = _machine(tmp_path, _FakeAdapter(tmp_path))
+    _with_made_up_kind(monkeypatch, _MadeUpDriver)
+    await machine.create(_made_up_params())
+    machine._records["ws-1"] = machine._records["ws-1"].model_copy(update={"place": ""})
+
+    await machine.runtime("ws-1", {})
+    await machine.create(_made_up_params())  # the stand-in's workspace is always gone, so it is made again
+
+    assert machine._records["ws-1"].place == "here"

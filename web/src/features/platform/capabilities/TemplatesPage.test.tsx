@@ -40,6 +40,15 @@ const UNREPORTED = {
   online: false,
 };
 const LOCAL = { id: "local", kind: "local", label: "Local" };
+const OFFLINE = { ...MACHINE, id: "wp-4", online: false };
+const LIMITED = {
+  ...MACHINE,
+  id: "wp-5",
+  machine_kinds: [
+    { kind: "local", available: true, reason: "privileged templates only" },
+  ],
+};
+const LIMITED_OFFLINE = { ...LIMITED, id: "wp-6", online: false };
 
 // A template with settings the form has no field for.
 const ROW = {
@@ -65,7 +74,9 @@ const ROW = {
 function serve(rows: unknown[] = []) {
   mockedGet.mockImplementation(async (path: string) => {
     if (path === "/workspace_providers/_choices") {
-      return { items: [LOCAL, MACHINE, UNREPORTED] };
+      return {
+        items: [LOCAL, MACHINE, UNREPORTED, OFFLINE, LIMITED, LIMITED_OFFLINE],
+      };
     }
     if (path.startsWith("/workspace_templates")) {
       return {
@@ -114,8 +125,8 @@ async function openCreate() {
   await userEvent.type(screen.getByLabelText(/^Description/), "a box");
 }
 
-async function openEdit() {
-  serve([ROW]);
+async function openEdit(row: Record<string, unknown> = ROW) {
+  serve([row]);
   renderPage();
   await userEvent.click(await screen.findByLabelText("Actions for tpl-1"));
   await userEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
@@ -178,6 +189,40 @@ describe("template kinds on a remote machine", () => {
     }
   });
 
+  it("says an offline machine's kinds are its last report", async () => {
+    const sentence = "This machine is offline. This is its last report.";
+    await openCreate();
+    await pick("Workspace provider", "wp-1 (Remote machine)");
+    expect(screen.queryByText(sentence)).toBeNull();
+
+    await pick("Workspace provider", "wp-4 (Remote machine)");
+    expect(screen.getByText(sentence)).toBeInTheDocument();
+
+    // Never reported: there is no last report to speak of.
+    await pick("Workspace provider", "wp-2 (Remote machine)");
+    expect(screen.queryByText(sentence)).toBeNull();
+    expect(
+      screen.getByText("This machine has not reported what it can run."),
+    ).toBeInTheDocument();
+  });
+
+  it("says what an available kind is limited to on the machine", async () => {
+    const limit = "On this machine: privileged templates only.";
+    await openCreate();
+    await pick("Workspace provider", "wp-5 (Remote machine)");
+    expect(screen.getByText(limit)).toBeInTheDocument();
+
+    await pick("Workspace provider", "wp-6 (Remote machine)");
+    expect(
+      screen.getByText(
+        `This machine is offline. This is its last report. ${limit}`,
+      ),
+    ).toBeInTheDocument();
+
+    await pick("Workspace provider", "wp-1 (Remote machine)");
+    expect(screen.queryByText(/On this machine:/)).toBeNull();
+  });
+
   it("saves an unrelated edit while the stored kind is down", async () => {
     await openEdit();
     expect(screen.getByRole("alert")).toHaveTextContent(DOCKER_DOWN);
@@ -216,5 +261,157 @@ describe("editing a template", () => {
     await waitFor(() => expect(mockedPut).toHaveBeenCalled());
     const body = mockedPut.mock.calls[0]?.[1] as { backend: unknown };
     expect(body.backend).toEqual({ kind: "local", privileged: false });
+  });
+});
+
+describe("init commands", () => {
+  const SCRIPT = [
+    "cat > app.py <<'EOF'\ndef main():\n    print(1)\n\nEOF",
+    "  make  ",
+  ];
+  const HELP = "One command per line, run after files land.";
+
+  async function saved(): Promise<unknown> {
+    await userEvent.click(save());
+    await waitFor(() => expect(mockedPut).toHaveBeenCalled());
+    const body = mockedPut.mock.calls[0]?.[1] as { init_commands: unknown };
+    return body.init_commands;
+  }
+
+  it("sends the stored commands as they are when the field is not changed", async () => {
+    await openEdit({ ...ROW, init_commands: SCRIPT });
+    await userEvent.type(screen.getByLabelText(/^Description/), "!");
+
+    expect(await saved()).toEqual(SCRIPT);
+  });
+
+  it("splits changed text per line", async () => {
+    await openEdit({ ...ROW, init_commands: SCRIPT });
+    await userEvent.type(screen.getByLabelText("Init commands"), "\nls");
+
+    expect(await saved()).toEqual([
+      "cat > app.py <<'EOF'",
+      "def main():",
+      "print(1)",
+      "EOF",
+      "make",
+      "ls",
+    ]);
+  });
+
+  it("warns that changing the field splits a command of several lines", async () => {
+    await openEdit({ ...ROW, init_commands: SCRIPT });
+
+    expect(screen.getByLabelText("Init commands")).toHaveAccessibleDescription(
+      `${HELP} A stored command spans several lines: changing this field splits it.`,
+    );
+  });
+
+  it("says nothing of splitting when every stored command is one line", async () => {
+    await openEdit();
+
+    expect(screen.getByLabelText("Init commands")).toHaveAccessibleDescription(
+      HELP,
+    );
+  });
+});
+
+describe("a local template on a remote machine", () => {
+  it("ties the privileged warning to the switch", async () => {
+    await openCreate();
+    await pick("Workspace provider", "local (Local)");
+    await pick("Backend", "local");
+
+    expect(
+      screen.getByRole("switch", { name: "Privileged" }),
+    ).toHaveAccessibleDescription(
+      /A privileged template runs without the sandbox/,
+    );
+  });
+
+  it("warns that a privileged template needs the machine owner's approval", async () => {
+    await openCreate();
+    await pick("Workspace provider", "wp-1 (Remote machine)");
+    await pick("Backend", "local");
+    const warning = screen.getByText(/The machine's owner must also allow it/);
+    expect(warning).toBeInTheDocument();
+    expect(warning.textContent).toContain("local.allow_privileged");
+    // The full remote sentence: the rights belong to the machine's user.
+    expect(warning.textContent).toContain(
+      "with all the rights of the user the machine program runs as",
+    );
+    // The warning is there with the switch off too: it names the condition.
+    expect(screen.getByRole("switch", { name: "Privileged" })).toBeEnabled();
+  });
+
+  it("names primer's own user, not a machine, for a local provider", async () => {
+    await openCreate();
+    await pick("Workspace provider", "local (Local)");
+    await pick("Backend", "local");
+    const warning = screen.getByText(
+      /A privileged template runs without the sandbox/,
+    );
+    expect(warning.textContent).toContain(
+      "with all the rights of the user primer runs as",
+    );
+    // No machine's owner is involved for a provider on primer's own machine.
+    expect(warning.textContent).not.toContain("machine's owner");
+    expect(warning.textContent).not.toContain("local.allow_privileged");
+  });
+
+  it("sends the privileged flag for a local template", async () => {
+    await openCreate();
+    await pick("Workspace provider", "wp-1 (Remote machine)");
+    await pick("Backend", "local");
+    await userEvent.click(screen.getByRole("switch", { name: "Privileged" }));
+    await userEvent.click(create());
+
+    await waitFor(() => expect(mockedPost).toHaveBeenCalled());
+    const body = mockedPost.mock.calls[0]?.[1] as { backend: unknown };
+    expect(body.backend).toEqual({ kind: "local", privileged: true });
+  });
+});
+
+describe("a kubernetes template", () => {
+  const K8S_MACHINE = {
+    id: "wp-3",
+    kind: "remote",
+    label: "Kubernetes machine",
+    machine_kinds: [{ kind: "kubernetes", available: true, reason: null }],
+    online: true,
+  };
+
+  function serveK8s(rows: unknown[] = []) {
+    mockedGet.mockImplementation(async (path: string) => {
+      if (path === "/workspace_providers/_choices") {
+        return { items: [LOCAL, K8S_MACHINE] };
+      }
+      if (path.startsWith("/workspace_templates")) {
+        return {
+          kind: "offset",
+          offset: 0,
+          length: rows.length,
+          total: rows.length,
+          items: rows,
+        };
+      }
+      throw new Error(`unexpected GET ${path}`);
+    });
+  }
+
+  it("shows the image field the kind needs and sends it", async () => {
+    serveK8s();
+    await openCreate();
+    await pick("Workspace provider", "wp-3 (Kubernetes machine)");
+    await pick("Backend", "kubernetes");
+    await userEvent.type(screen.getByLabelText(/^Image/), "registry/ws:1");
+    await userEvent.click(create());
+
+    await waitFor(() => expect(mockedPost).toHaveBeenCalled());
+    const body = mockedPost.mock.calls[0]?.[1] as { backend: unknown };
+    expect(body.backend).toEqual({
+      kind: "kubernetes",
+      image: "registry/ws:1",
+    });
   });
 });

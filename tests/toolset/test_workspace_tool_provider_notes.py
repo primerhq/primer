@@ -67,6 +67,26 @@ def test_create_workspace_says_which_provider_takes_which_size_field(tools) -> N
         assert word in d, word
 
 
+@pytest.mark.parametrize("name", ["create_workspace", "create_workspace_template", "update_workspace_template"])
+def test_the_texts_name_the_four_provider_kinds(tools, name) -> None:
+    """A workspace lives on Local, Docker (container), Kubernetes, or a remote machine,
+    and the texts name all four (the kind a template's ``backend`` carries is one of the first three; the
+    machine offers whichever of them its report says)."""
+    d = tools[name].description
+
+    assert "Local" in d and "Docker" in d and "Kubernetes" in d and "remote machine" in d
+
+
+@pytest.mark.parametrize("name", _TEMPLATE_TOOLS)
+def test_the_template_tools_say_a_kind_must_be_one_the_machine_offers(tools, name) -> None:
+    """On a remote machine the template's kind must be one the machine offers (its report's kinds); the text
+    says so and points at the choices, which carry them."""
+    d = tools[name].description
+
+    assert "machine offers" in d
+    assert "list_workspace_provider_choices" in d
+
+
 def test_create_workspace_gives_each_providers_rule_in_one_place(tools) -> None:
     """Kubernetes takes all three sizes; Docker refuses disk (it has no quota); Local takes none, and the refusal names the field."""
     d = tools["create_workspace"].description

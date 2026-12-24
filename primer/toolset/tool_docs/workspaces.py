@@ -53,11 +53,20 @@ _ENV_NAME_RULE = (
     "A bad name is ``type=validation-error`` and the message names it (never its value)."
 )
 
+#: Where a workspace lives: the three template kinds and the fourth provider kind.
+#: A remote machine runs the template's own kind when its report offers it, so
+#: the four words stay together in one place (tests pin them in every text).
+_KINDS_NOTE = (
+    "A workspace lives on Local, Docker, Kubernetes or a remote machine; there the template's kind "
+    "must be one the machine offers. "
+)
+
 #: Which template field a provider reads, who may set it, and the limits
 #: (platform revamp 2026-10, plan 08 task 8): appended to the ``when`` of both
 #: template tools. The numbers and names are f-stringed from the constants the
 #: server enforces, so a limit that moves moves the text with it.
 _PROVIDER_NOTES = (
+    _KINDS_NOTE +
     "``backend.kind`` must match the provider's kind (``list_workspace_provider_choices``); Local: no image, no size. "
     "``backend.privileged`` (local, admin-only) runs exec, init and terminal unwrapped; off (default) under the platform sandbox. "
     "Docker: ``backend.image`` runs; ``backend.cpu_cores`` and ``backend.memory_bytes`` size it; no disk setting. "
@@ -216,10 +225,13 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns=(
             "``items`` of ``{id, kind, label, default_image}``, sorted by id. ``kind`` "
-            "is ``local``, ``container`` or ``kubernetes``; ``label`` is Local, Docker, "
-            "Podman, containerd or Kubernetes; ``default_image`` is the image a "
+            "is ``local``, ``container``, ``kubernetes`` or ``remote``; ``label`` is Local, Docker, "
+            "Podman, containerd, Kubernetes or Remote machine; ``default_image`` is the image a "
             "container provider runs when a template names none, null for the other "
-            "kinds. Never returns a provider's configuration."
+            "kinds. A ``remote`` choice also carries ``online`` and ``machine_kinds`` "
+            "(its runner's report: which kinds the machine offers right now, and why it "
+            "would not offer one that is off); a machine that never joined reads "
+            "``machine_kinds=null, online=false``. Never returns a provider's configuration."
         ),
         errors=(
             ToolErrorDoc(type="validation-error", meaning="unexpected arguments were sent"),
@@ -1072,7 +1084,7 @@ DOCS: dict[str, ToolDoc] = {
         ),
         when=(
             "Use when you need a live sandbox from an existing template; not for defining the recipe (use "
-            "``create_workspace_template``). The row starts ``phase=pending`` and is usable at once; the health probe turns it "
+            "``create_workspace_template``). " + _KINDS_NOTE + "The row starts ``phase=pending`` and is usable at once; the health probe turns it "
             "``running`` at its first good probe and ``failed`` after three missed. Needs read access on the "
             "template; you become its owner. ``overrides`` layer env vars / files / init commands on top of the "
             "template. ``overrides.resources`` sizes THIS workspace instead of the template: ``cpu_cores`` and ``memory_bytes`` on "

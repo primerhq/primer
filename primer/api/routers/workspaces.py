@@ -118,6 +118,7 @@ from primer.model.storage import (
     OrderBy,
     PageRequest,
 )
+from primer.model.runner import CLOSE_KEY_REMOVED, RunnerMachine
 from primer.model.workspace import (
     WORKSPACE_ID_PATTERN,
     WorkspaceEventsConfig,
@@ -134,7 +135,7 @@ from primer.model.workspace import (
 )
 from primer.workspace.local.confine import ExecIsolation, current_policy
 from primer.workspace.search import workspace_search_predicate
-from primer.workspace.provider_choices import list_provider_choices
+from primer.workspace.provider_choices import list_provider_choices, machines_by_provider
 from primer.workspace.state_helpers import has_unsafe_commit_chars
 from primer.workspace.reserved import reserved_tree, reserved_tree_for, reserved_tree_for_resolved, reserved_trees
 from primer.workspace.row_writes import WORKSPACE_PHASES, write_workspace_fields
@@ -506,8 +507,6 @@ async def _invalidate_workspace_backend(
     # (4410), or the machine stays joined to a provider that no longer exists (spec 5.1).
     # This hook runs AFTER the provider row is gone, so remoteness is read from the machine row's existence: only a
     # remote provider ever has one.
-    from primer.model.runner import CLOSE_KEY_REMOVED, RunnerMachine
-
     machine_storage = get_storage_provider(request).get_storage(RunnerMachine)
     if await machine_storage.get(entity_id) is None:
         return
@@ -667,8 +666,6 @@ async def list_workspace_provider_choices(
     ``RunnerMachine`` row), so a non-admin can tell whether the machine they were granted is up before picking it. The provider's
     configuration is never part of the answer.
     """
-    from primer.model.runner import RunnerMachine
-
     return await list_provider_choices(
         storage, person_from_request(request),
         machine_storage=storage_provider.get_storage(RunnerMachine),
@@ -978,12 +975,16 @@ async def _enrich_with_session_counts(
     resp: OffsetPageResponse | CursorPageResponse, request: Request,
 ) -> OffsetPageResponse | CursorPageResponse:
     """Attach a live session count, and the ``is_default`` flag, to one page of workspaces."""
-    session_storage = get_storage_provider(request).get_storage(WorkspaceSession)
+    storage_provider = get_storage_provider(request)
+    session_storage = storage_provider.get_storage(WorkspaceSession)
 
     # Only the page's workspaces, in ONE grouped count (P2 Task 2 scoped it by where_in; M1 drops the walk over every session row).
     counts = await session_storage.count_by("workspace_id", [item.id for item in resp.items])
 
-    default_id = await resolve_default_workspace_id(get_storage_provider(request), person_from_request(request))
+    default_id = await resolve_default_workspace_id(storage_provider, person_from_request(request))
+    # The remote rows' machine rows, read in ONE query for the page (never one per row): a remote
+    # workspace's exec_isolation is the level its machine reported, not this host's.
+    machines = await _machines_for_remote_rows(list(resp.items), storage_provider)
     # ``dict(item)``, not ``item.model_dump()``: the field values as the storage read them, so nothing is validated again. A dump
     # re-validates the stored template snapshot with no stored-row context, and a snapshot written before a newer rule (a pvc_size
     # that is not a quantity, a CPU of zero) would answer 500 for the whole list (the review of #869, F1).
@@ -997,7 +998,7 @@ async def _enrich_with_session_counts(
             # inherits it): compute it with the same helper, or every list item
             # answers the inherited default (None) instead of the level its
             # commands achieve.
-            exec_isolation=_workspace_exec_isolation(item),
+            exec_isolation=_workspace_exec_isolation(item, machines.get(item.provider_id)),
         )
         for item in resp.items
     ]
@@ -1104,7 +1105,15 @@ async def find_workspaces(
     return await storage.find(predicate, body.page, order_by=body.order_by)
 
 
-def _workspace_exec_isolation(row: WorkspaceRow) -> ExecIsolation | None:
+#: The sandbox levels a machine's report may name (the machine runs the same
+#: confine the local backend does: spec 2026-12-22-remote-workspace-provider-design,
+#: 5.3). A report naming anything else is unknown, and the row answers ``None``.
+_MACHINE_LEVELS = frozenset({"sandbox-exec", "bwrap", "unavailable"})
+
+
+def _workspace_exec_isolation(
+    row: WorkspaceRow, machine: RunnerMachine | None = None,
+) -> ExecIsolation | None:
     """The sandbox level a command in this workspace achieves (spec 5.4).
 
     Read from the workspace's stored template snapshot: a privileged
@@ -1113,16 +1122,52 @@ def _workspace_exec_isolation(row: WorkspaceRow) -> ExecIsolation | None:
     (a container or k8s workspace -- the container is the boundary -- or
     a legacy row with no snapshot), and when this process has no policy
     installed.
+
+    ``machine`` is the workspace's ``RunnerMachine`` row when the workspace
+    lives on a remote machine (a ``remote://`` runtime URL): the level its
+    commands achieve is the level that MACHINE's runner reported
+    (``report.sandbox``), never this host's. Unknown or absent (a machine
+    that never reported, a report with no sandbox field, a row that is
+    gone) answers ``None``.
     """
     template = row.template_snapshot
     if template is None or not isinstance(template.backend, LocalTemplateConfig):
         return None
     if template.backend.privileged:
         return ExecIsolation.PRIVILEGED
+    if row.runtime_meta is not None and str(row.runtime_meta.url).startswith("remote://"):
+        # A ``remote://`` URL is this process's remote backend's signature (the sole writer is
+        # ``RemoteWorkspaceBackend._url``). The machine's report is the only answer for such a row: this
+        # host's policy says nothing about a workspace that runs on someone else's machine.
+        level = machine.report.sandbox if machine is not None and machine.report is not None else None
+        # ``_MACHINE_LEVELS`` holds exactly the ``ExecIsolation`` words, so membership is the whole check.
+        return ExecIsolation(level) if level in _MACHINE_LEVELS else None
+    # Every other row is this host's: the snapshot gate above already answered ``None`` for a row with no
+    # template snapshot or a non-local one, so a row that reaches here has a local snapshot and a
+    # host-shaped runtime URL (or none, which a stored row cannot have: ``runtime_meta`` is required).
     try:
         return current_policy().level
     except RuntimeError:
         return None
+
+
+async def _machines_for_remote_rows(
+    rows: list[WorkspaceRow], storage_provider: Any,
+) -> dict[str, RunnerMachine]:
+    """The ``RunnerMachine`` rows of the remote rows' providers, in ONE query for all of them.
+
+    A row is remote when its runtime URL carries the ``remote://`` scheme the
+    remote backend is the sole writer of. ``{provider_id: row}``; a provider
+    with no machine row (never joined, key removed) is simply absent, and
+    :func:`_workspace_exec_isolation` answers ``None`` for it.
+    """
+    provider_ids = [
+        row.provider_id for row in rows
+        if row.runtime_meta is not None and str(row.runtime_meta.url).startswith("remote://")
+    ]
+    if not provider_ids:
+        return {}
+    return await machines_by_provider(storage_provider.get_storage(RunnerMachine), provider_ids)
 
 
 @workspace_router.get(
@@ -1139,12 +1184,13 @@ async def get_workspace(
 ) -> WorkspaceRowOut:
     row = await _require_workspace(request, workspace_id, AccessLevel.READ)
     default_id = await resolve_default_workspace_id(storage_provider, person_from_request(request))
+    machines = await _machines_for_remote_rows([row], storage_provider)
     # The stored field values, not a dump: a dump would re-validate the stored snapshot (see _enrich_with_session_counts).
     return WorkspaceRowOut(
         **dict(row),
         is_default=row.id == default_id,
         env_uses_secret=env_uses_secret(row),
-        exec_isolation=_workspace_exec_isolation(row),
+        exec_isolation=_workspace_exec_isolation(row, machines.get(row.provider_id)),
     )
 
 

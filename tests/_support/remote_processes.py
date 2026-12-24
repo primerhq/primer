@@ -20,6 +20,12 @@ from tests._support.remote_machine import REPO, end_group, free_port, until
 _BEARER = re.compile(rb"authorization:\s*bearer\s+([^\r\n]+)", re.IGNORECASE)
 
 
+#: The real ``primer-runner`` entry point, the way pyproject's ``primer-runner`` script runs it: the module has no
+#: __main__ guard, so ``-m primer.runner.cli`` would be a silent no-op, and the console script itself may not be
+#: installed in a linked venv.
+_ENTRY_POINT = [sys.executable, "-c", "import sys; from primer.runner.cli import app; sys.exit(app())"]
+
+
 def process_env(home: Path, **extra: str) -> dict[str, str]:
     """A clean environment: nothing of this user's but PATH, a home of its own, no cluster, no downloads."""
     home.mkdir(parents=True, exist_ok=True)
@@ -144,7 +150,7 @@ class Proxy:
 class Primer:
     """``primer api`` (with its own worker) on a loopback port, over one SQLite file that survives a restart."""
 
-    def __init__(self, base: Path) -> None:
+    def __init__(self, base: Path, *, env_extra: dict[str, str] | None = None) -> None:
         self.port = free_port()
         self.url = f"http://127.0.0.1:{self.port}"
         env = process_env(
@@ -154,6 +160,7 @@ class Primer:
             PRIMER_DB__PROVIDER="sqlite",
             PRIMER_DB__CONFIG__PATH=str(base / "primer.sqlite"),
             PRIMER_AUTO_BOOTSTRAP="false",
+            **(env_extra or {}),
         )
         self.process = Process([sys.executable, "-m", "primer", "api"], env=env, log=base / "api.log", cwd=base)
 
@@ -179,24 +186,33 @@ class Runner:
     ``primer-runner`` script points at) instead, talking to the machine's own Docker engine through
     ``DOCKER_HOST``/the usual sockets: the whole-path end-to-end case. One argument, no other behaviour changes, so
     the stand-in tests keep working unchanged.
+
+    ``local=True`` runs the same real entry point with no engine and no ``DOCKER_HOST`` at all: the runner's
+    ``local`` workspaces are real folders under ``folder / "workspaces"``, sandboxed by the machine's own sandbox.
     """
 
-    def __init__(self, base: Path, *, real_docker: bool = False) -> None:
+    def __init__(self, base: Path, *, real_docker: bool = False, local: bool = False) -> None:
         self.folder = base / "runner"
         self.docker = base / "docker"
         self.join_output = ""
         self._base = base
-        # The real runner talks to the machine's Docker engine; the clean env drops DOCKER_HOST, so hand it back
-        # when the operator set one (a socket path or tcp://). The stand-in never needs it.
-        engine = {"DOCKER_HOST": os.environ["DOCKER_HOST"]} if real_docker and os.environ.get("DOCKER_HOST") else {}
-        if real_docker:
-            # The real entry point is the pyproject console script (``primer-runner = primer.runner.cli:app``);
-            # the module has no __main__ guard, so ``-m primer.runner.cli`` would be a silent no-op. The script
-            # itself may not be installed in a linked venv, so invoke the entry point the same way it does.
-            self._command = [sys.executable, "-c", "import sys; from primer.runner.cli import app; sys.exit(app())"]
+        if local:
+            # A machine of the local kind keeps the real entry point and needs no engine, so no ``DOCKER_HOST`` is
+            # handed back and the folder starts empty.
+            self._command = list(_ENTRY_POINT)
+            self._env = process_env(base / "runner-home")
         else:
-            self._command = [sys.executable, "-m", "tests._support.remote_machine", str(self.docker)]
-        self._env = process_env(base / "runner-home", **engine)
+            # The real runner talks to the machine's Docker engine; the clean env drops DOCKER_HOST, so hand it back
+            # when the operator set one (a socket path or tcp://). The stand-in never needs it.
+            engine = {"DOCKER_HOST": os.environ["DOCKER_HOST"]} if real_docker and os.environ.get("DOCKER_HOST") else {}
+            if real_docker:
+                # The real entry point is the pyproject console script (``primer-runner = primer.runner.cli:app``);
+                # the module has no __main__ guard, so ``-m primer.runner.cli`` would be a silent no-op. The script
+                # itself may not be installed in a linked venv, so invoke the entry point the same way it does.
+                self._command = list(_ENTRY_POINT)
+            else:
+                self._command = [sys.executable, "-m", "tests._support.remote_machine", str(self.docker)]
+            self._env = process_env(base / "runner-home", **engine)
         self.process = Process(
             [*self._command, "start", "--folder", str(self.folder)],
             env=self._env, log=base / "runner.log", cwd=base,

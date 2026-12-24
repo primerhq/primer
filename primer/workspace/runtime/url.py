@@ -11,7 +11,9 @@ from primer.model.workspace import (
     KubernetesWorkspaceConfig,
 )
 
-_RUNTIME_PORT = 5959
+#: The port the workspace runtime listens on inside its pod or container. Shared with the k8s port-forward reach,
+#: which names the same port after the colon in ``kubectl port-forward``.
+RUNTIME_PORT = 5959
 
 
 def build_runtime_url(
@@ -41,7 +43,7 @@ def _container_url(
             raise ValueError("host_port reachability requires mapped_host_port")
         return f"ws://{r.bind_host}:{mapped_host_port}/"
     if r.kind == "bridge_network":
-        return f"ws://workspace-{workspace_id}:{_RUNTIME_PORT}/"
+        return f"ws://workspace-{workspace_id}:{RUNTIME_PORT}/"
     raise ValueError(f"Unknown container reachability kind: {r.kind}")
 
 
@@ -58,7 +60,7 @@ def _k8s_url(
         # StatefulSet pod name is <sts-name>-0
         return (
             f"ws://{k8s_object_name}-0.{k8s_object_name}."
-            f"{cfg.namespace}.svc.cluster.local:{_RUNTIME_PORT}/"
+            f"{cfg.namespace}.svc.cluster.local:{RUNTIME_PORT}/"
         )
     if r.kind == "ingress":
         return r.url_template.format(workspace_id=workspace_id)

@@ -338,6 +338,140 @@ describe("the machine page", () => {
     },
   );
 
+  it("names the sandbox level in words when the machine offers local workspaces", async () => {
+    machine = () => ({
+      ...ONLINE,
+      report: {
+        ...ONLINE.report,
+        sandbox: "sandbox-exec",
+        kinds: [
+          { kind: "local", available: true, reason: null },
+          {
+            kind: "container",
+            available: false,
+            reason: "Docker is not running.",
+          },
+        ],
+      },
+    });
+    renderPage("/platform/providers/machines/wp-1");
+    const page = await screen.findByRole("dialog", { name: "office-pc" });
+
+    expect(
+      await within(page).findByText(
+        "Local workspaces run in the macOS sandbox, unless the template is privileged.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("names bubblewrap when the machine runs Linux", async () => {
+    machine = () => ({
+      ...ONLINE,
+      report: { ...ONLINE.report, sandbox: "bwrap" },
+    });
+    renderPage("/platform/providers/machines/wp-1");
+    const page = await screen.findByRole("dialog", { name: "office-pc" });
+
+    expect(
+      await within(page).findByText(
+        "Local workspaces run in a bubblewrap sandbox, unless the template is privileged.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says local workspaces need a privileged template without a sandbox", async () => {
+    machine = () => ({
+      ...ONLINE,
+      report: { ...ONLINE.report, sandbox: "unavailable" },
+    });
+    renderPage("/platform/providers/machines/wp-1");
+    const page = await screen.findByRole("dialog", { name: "office-pc" });
+
+    expect(
+      await within(page).findByText(
+        "No sandbox: local workspaces need a privileged template.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("shows no sandbox line for an unknown level", async () => {
+    machine = () => ({
+      ...ONLINE,
+      report: { ...ONLINE.report, sandbox: "mystery-box" },
+    });
+    renderPage("/platform/providers/machines/wp-1");
+    const page = await screen.findByRole("dialog", { name: "office-pc" });
+    await within(page).findByText("Docker is not running.");
+
+    expect(within(page).queryByText(/sandbox/i)).toBeNull();
+  });
+
+  it("shows no sandbox line when local cannot run on the machine", async () => {
+    machine = () => ({
+      ...ONLINE,
+      report: {
+        ...ONLINE.report,
+        sandbox: "bwrap",
+        kinds: [
+          {
+            kind: "local",
+            available: false,
+            reason: "Switched off by the owner of this machine (local.enabled)",
+          },
+        ],
+      },
+    });
+    renderPage("/platform/providers/machines/wp-1");
+    const page = await screen.findByRole("dialog", { name: "office-pc" });
+    await within(page).findByText(/Switched off by the owner/);
+
+    expect(within(page).queryByText(/sandbox/i)).toBeNull();
+  });
+
+  it("says what an available kind is limited to", async () => {
+    machine = () => ({
+      ...ONLINE,
+      report: {
+        ...ONLINE.report,
+        kinds: [
+          {
+            kind: "local",
+            available: true,
+            reason: "privileged templates only",
+          },
+        ],
+      },
+    });
+    renderPage("/platform/providers/machines/wp-1");
+    const page = await screen.findByRole("dialog", { name: "office-pc" });
+
+    expect(
+      await within(page).findByText("Available: privileged templates only"),
+    ).toBeInTheDocument();
+  });
+
+  it("shows no sandbox line when the machine offers no local workspaces", async () => {
+    machine = () => ({
+      ...ONLINE,
+      report: {
+        ...ONLINE.report,
+        sandbox: "bwrap",
+        kinds: [
+          {
+            kind: "container",
+            available: false,
+            reason: "Docker is not running.",
+          },
+        ],
+      },
+    });
+    renderPage("/platform/providers/machines/wp-1");
+    const page = await screen.findByRole("dialog", { name: "office-pc" });
+    await within(page).findByText("Docker is not running.");
+
+    expect(within(page).queryByText(/sandbox/i)).toBeNull();
+  });
+
   it("has nothing to disconnect on a machine that never joined", async () => {
     renderPage("/platform/providers/machines/wp-1");
 

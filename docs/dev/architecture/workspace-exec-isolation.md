@@ -173,6 +173,25 @@ bytes, so where `<root>/.tmp/tmp` is too long `TMPDIR` is a short link to it in
 is `/tmp`, and the folder behind it lives outside the workspace root (a private
 `primer-<uid>/` folder in the server's temp dir). Both are removed with the workspace.
 
+### A machine that runs workspaces for others
+
+Two policy options, both off by default, and one argument of `confine`. With
+none of them set the profile and the command line are what they are without
+them (`tests/workspace/local/test_confine_unchanged.py`).
+
+- `hidden_dirs`: folders neither read nor written, wherever they are. A
+  workspace inside one keeps its own folder.
+- `private_tmp`: the shared temp folders are closed too; a command has its own.
+- `ServiceAccess(port, read_roots)`, for the program that serves a workspace:
+  one loopback port (macOS; Linux shares the network), terminals of its own,
+  and read access to its interpreter and packages (`own_python_roots()`). A
+  read root that holds the user's home or a closed folder is refused; one
+  inside a hidden folder opens that part of the folder again, and nothing
+  around it (the folders above it are seen, not listed). On macOS the port is
+  allowed on every local address, so the program binds loopback itself. It may
+  signal the processes of its own sandbox, so it stops the commands it started,
+  and no others.
+
 ### What the server starts
 
 - The sandbox program is named by its full path, never looked up along the
@@ -238,6 +257,17 @@ turn, outside any sandbox, so what that repo says is the server's alone.
   of the design spec): the sandbox is a file and host boundary, not a
   network policy. An egress policy is a different mechanism. Local services
   reached over Unix sockets are part of the host boundary, as above.
+- A workspace on a joined machine: as its runtime stops (the workspace is
+  destroyed, or the runner stops or dies) it ends the process groups of its
+  commands and terminals, with what a finished command left running. A program
+  that left its group (`setsid`, a daemon, a job an interactive shell put in a
+  group of its own and was gone before the stop) is not reached, nor is
+  anything when the runtime itself is killed outright; on macOS such a program
+  keeps running. A sandboxed one keeps
+  that workspace's sandbox: it writes only in the workspace folder and its temp
+  folder, and can make that folder again after a destroy. One of a privileged
+  template keeps everything the runner's user can do. On Linux a sandboxed
+  runtime's process namespace ends with it, so nothing sandboxed survives there.
 
 ## 6. Wiring
 

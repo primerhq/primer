@@ -85,7 +85,7 @@ class SandboxWorkspace(Workspace):
         state_repo: SandboxStateRepo,
         truncation_store: SandboxTruncationStore,
         tools: list[WorkspaceTool],
-        backend_kind: Literal["container", "kubernetes"],
+        backend_kind: Literal["local", "container", "kubernetes"],
         runtime_meta: WorkspaceRuntimeMeta,
         workspace_root: str = "/workspace",
     ) -> None:
@@ -112,7 +112,7 @@ class SandboxWorkspace(Workspace):
         workspace_id: str,
         template: WorkspaceTemplate,
         sandbox: Sandbox,
-        backend_kind: Literal["container", "kubernetes"],
+        backend_kind: Literal["local", "container", "kubernetes"],
         runtime_meta: WorkspaceRuntimeMeta,
         workspace_root: str = "/workspace",
     ) -> "SandboxWorkspace":
@@ -396,8 +396,14 @@ class SandboxWorkspace(Workspace):
         resolved = self._resolve_path(path)
         prefix = self._workspace_root.rstrip("/") + "/"
         rel = resolved[len(prefix):] if resolved.startswith(prefix) else ""
+        return self._reserved_tree_at(rel)
+
+    def _reserved_tree_at(self, rel: str) -> str | None:
+        """The reserved tree the workspace-relative *rel* is in. Letter case does not count: a joined Mac or Windows
+        machine opens ``.state`` as ``.STATE`` too."""
+        rel = rel.casefold()
         for r in (self._template.state_path, self._template.tmp_path):
-            tree = r.replace("\\", "/").strip("/")
+            tree = r.replace("\\", "/").strip("/").casefold()
             if rel == tree or rel.startswith(f"{tree}/"):
                 return r
         return None
@@ -431,11 +437,7 @@ class SandboxWorkspace(Workspace):
         else:
             return None
         rel = "/".join(part for part in [rel, *rest] if part)
-        for r in (self._template.state_path, self._template.tmp_path):
-            tree = r.replace("\\", "/").strip("/")
-            if rel == tree or rel.startswith(f"{tree}/"):
-                return r
-        return None
+        return self._reserved_tree_at(rel)
 
     async def _refuse_reserved_resolved(self, path: str) -> None:
         """:meth:`_refuse_reserved` for the path as the runtime resolves it (a symlink into a reserved tree is refused too)."""

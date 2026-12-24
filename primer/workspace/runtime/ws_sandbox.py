@@ -64,11 +64,13 @@ class WSSandbox(Sandbox):
         container_id: str,
         workspace_root: str = "/workspace",
         container_handle: ContainerHandle | None = None,
+        machine_isolation_level: str | None = None,
     ) -> None:
         self._client = runtime_client
         self._container_id = container_id
         self._workspace_root = workspace_root.rstrip("/") or "/"
         self._container_handle = container_handle
+        self._machine_isolation_level = machine_isolation_level
 
     # ------------------------------------------------------------------
     # Sandbox.id
@@ -77,6 +79,16 @@ class WSSandbox(Sandbox):
     @property
     def id(self) -> str:
         return self._container_id
+
+    @property
+    def machine_isolation_level(self) -> str | None:
+        """The confinement level this sandbox enforces, as the remote backend decided it (it knows the template):
+        for a LOCAL workspace the machine's reported ``report.sandbox``, or ``unavailable`` when the report names
+        no level primer can verify (including a privileged template, which runs unwrapped -- primer cannot name
+        an enforced confinement there); ``None`` for a container or k8s sandbox (the container is the boundary).
+        Readers (the python toolset's per-call runner) use it to label what a call actually enforces; a ``None``
+        keeps the ``container`` label."""
+        return self._machine_isolation_level
 
     @property
     def workspace_root(self) -> str:

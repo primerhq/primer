@@ -4,13 +4,15 @@ The file is the machine owner's contract with primer. Everything in it is refuse
 names the file and the key in plain words, never a pydantic dump: a bad line must be findable by the owner, and the
 error text must not carry a validation tree or an input value (which may hold a secret) into the logs.
 
-``~`` expands in ``root``, ``ca_file`` and every ``allowed_mounts`` entry. ``primer_url`` must be ``https://``, or
-``http://`` only for a loopback host (localhost, 127.0.0.0/8, ::1), mirroring the control connection's own rule.
+``~`` expands in ``root``, ``ca_file``, ``kubernetes.kubeconfig`` and every ``allowed_mounts`` entry. ``primer_url``
+must be ``https://``, or ``http://`` only for a loopback host (localhost, 127.0.0.0/8, ::1), mirroring the control
+connection's own rule.
 """
 
 from __future__ import annotations
 
 import ipaddress
+import os
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -37,9 +39,10 @@ class ContainerPolicy(BaseModel):
     """What primer may do with DOCKER workspaces on this machine (spec 5.8).
 
     ``allowed_mounts`` are the only host folders a template may mount (resolved, containment, see
-    :mod:`primer.runner.policy`); an empty list allows no mount at all. ``allowed_images`` is ``None`` or empty for
-    any image, otherwise an exact list. ``max_cpu_cores`` and ``max_memory_gb`` cap each workspace and apply when
-    the template sets no limit; ``join`` fills them with half the machine's cores and memory.
+    :mod:`primer.runner.policy`); an empty list allows no mount at all. ``allowed_images`` is ``None`` for any
+    image; an empty list allows no image at all; otherwise it is an exact list. ``max_cpu_cores`` and
+    ``max_memory_gb`` cap each workspace and apply when the template sets no limit; ``join`` fills them with half
+    the machine's cores and memory.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -53,11 +56,26 @@ class ContainerPolicy(BaseModel):
 class KubernetesPolicy(BaseModel):
     """What primer may do with KUBERNETES workspaces on this machine.
 
-    Off by default: turning it on lends primer the machine user's cluster credentials (spec 5.8).
+    Off by default: turning it on lends primer the machine user's cluster credentials (spec 5.8). ``kubeconfig`` is the
+    only file the runner reads (never the default one or ``KUBECONFIG``); leave it out only when the runner runs inside
+    the cluster. ``namespace`` is required when enabled. ``allowed_images`` is as for Docker (``None`` for any image,
+    an empty list for none), and the CPU, memory and disk caps apply to each workspace. ``allow_cluster_options``
+    allows the template fields that reach the cluster beyond the workspace's own pod (see
+    :mod:`primer.runner.policy_kubernetes`).
     """
 
     model_config = ConfigDict(extra="forbid")
     enabled: bool = False
+    kubeconfig: str | None = None
+    context: str | None = None
+    namespace: str | None = None
+    image_pull_secrets: list[str] = Field(default_factory=list)
+    default_deny_egress: bool = False
+    allowed_images: list[str] | None = None
+    max_cpu_cores: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    max_memory_gb: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    max_disk_gb: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    allow_cluster_options: bool = False
 
 
 class RunnerSettings(BaseModel):
@@ -165,6 +183,16 @@ def load_settings(folder: Path) -> RunnerSettings:
                     f"container.allowed_mounts entries must be absolute paths (after ~ is expanded), "
                     f"got {entry!r}"
                 )
+        kubernetes = data.get("kubernetes") or {}
+        if not isinstance(kubernetes, dict):
+            raise ValueError("kubernetes must be a mapping")
+        kubeconfig = kubernetes.get("kubeconfig")
+        if kubeconfig is not None:
+            if not isinstance(kubeconfig, str) or not Path(_expand(kubeconfig)).is_absolute():
+                raise ValueError(
+                    f"kubernetes.kubeconfig must be an absolute path (after ~ is expanded), got {kubeconfig!r}"
+                )
+            kubernetes = {**kubernetes, "kubeconfig": _expand(kubeconfig)}
     except ValueError as exc:
         raise ValueError(f"{_SETTINGS_FILE}: {exc}") from exc
 
@@ -176,7 +204,7 @@ def load_settings(folder: Path) -> RunnerSettings:
             ca_file=Path(_expand(ca_file)) if ca_file is not None else None,
             local=data.get("local") or {},
             container={**container, "allowed_mounts": [_expand(m) for m in allowed_mounts]},
-            kubernetes=data.get("kubernetes") or {},
+            kubernetes=kubernetes,
             **{
                 key: value
                 for key, value in data.items()
@@ -192,7 +220,48 @@ def load_settings(folder: Path) -> RunnerSettings:
         if first.get("type") == "extra_forbidden":
             message = "is not a known setting"
         raise ValueError(f"{_SETTINGS_FILE}: {key}: {message}") from exc
+    _check_root(settings.root, folder)
+    _check_kubernetes(settings.kubernetes)
+    _check_kubeconfig_place(settings, folder)
     return settings
+
+
+def _check_root(root: Path, folder: Path) -> None:
+    """A workspace is a folder ``root/<id>``. A root that is the runner's own folder, or holds it, would put
+    workspaces among the machine's key and records. Folders are compared as the disk knows them, not by spelling."""
+    own = folder.resolve()
+    if root.exists() and any(above.samefile(root) for above in (own, *own.parents)):
+        raise ValueError(f"{_SETTINGS_FILE}: root must not be the runner's own folder or hold it")
+
+
+def _check_kubernetes(policy: KubernetesPolicy) -> None:
+    """What an enabled Kubernetes kind needs. The cluster is the one the owner names, or the one the runner runs in;
+    never the default kubeconfig or ``KUBECONFIG``, which may be somebody's production cluster."""
+    if not policy.enabled:
+        return
+    if not policy.namespace:
+        raise ValueError(f"{_SETTINGS_FILE}: kubernetes.namespace is required when kubernetes is enabled")
+    if policy.kubeconfig is None and not os.environ.get("KUBERNETES_SERVICE_HOST"):
+        raise ValueError(
+            f"{_SETTINGS_FILE}: kubernetes.kubeconfig is required when the runner does not run inside the cluster"
+        )
+
+
+def _check_kubeconfig_place(settings: RunnerSettings, folder: Path) -> None:
+    """A local workspace's sandbox closes the owner's homes and the runner's folder, and reads the rest of the
+    machine. With local workspaces on, the kubeconfig must lie in one of these."""
+    kubeconfig = settings.kubernetes.kubeconfig
+    if not (settings.local.enabled and settings.kubernetes.enabled) or kubeconfig is None:
+        return
+    from primer.workspace.local.confine import closed_homes, holds  # here: the settings load without the sandbox
+
+    real = Path(kubeconfig).resolve()
+    if not any(holds(closed, real) for closed in (*closed_homes(), folder.resolve())):
+        raise ValueError(
+            f"{_SETTINGS_FILE}: kubernetes.kubeconfig must be under your home folder or the runner's folder while "
+            "local workspaces are on, because they can read files elsewhere on this machine; move it there, or set "
+            "local.enabled: false"
+        )
 
 
 __all__ = [

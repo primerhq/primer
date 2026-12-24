@@ -132,8 +132,8 @@ a one-line reason; it may not simply be omitted.
   narrowed sweep. CI runs docs once alongside four independent unit shards,
   then combines all five raw coverage databases before enforcing the same
   80% gate in the required `test` job. `postgres`, `core-install`,
-  `linux-sandbox` (the workspace sandbox suites with bubblewrap installed,
-  which the unit shards do not have) and
+  `linux-sandbox` (the workspace sandbox suites and a joined machine's local
+  workspaces with bubblewrap installed, which the unit shards do not have) and
   `macos-sandbox` (the workspace and python-runner confinement suites, on a
   macOS runner since sandbox-exec has no Linux equivalent) remain separate.
   The e2e live-server lane is now three parallel whole-file shards

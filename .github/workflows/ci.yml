@@ -384,8 +384,9 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: Sync (core, no extras)
-        run: uv sync
+      - name: Sync (runner extra)
+        # What a joined machine installs: the last two paths below run it.
+        run: uv sync --extra runner
       - name: Confirm this runner actually has a working bubblewrap
         run: uv run python -c "from primer.workspace.local.confine import _detect_level, ExecIsolation; assert _detect_level() is ExecIsolation.BWRAP, _detect_level()"
       - name: Give the tests that read the real home something to be denied
@@ -400,7 +401,11 @@ jobs:
           uv run pytest -o addopts= -n 0 -p no:cacheprovider -q -rs \
             tests/workspace/test_confine.py \
             tests/workspace/test_sandbox_live.py \
-            tests/workspace/test_sandbox_live_real_home.py | tee sandbox-tests.log
+            tests/workspace/test_sandbox_live_real_home.py \
+            tests/workspace/local \
+            tests/runner/test_local_workspaces.py \
+            tests/integration/test_remote_machine.py \
+            tests/integration/test_remote_machine_local.py | tee sandbox-tests.log
           if grep "cannot sandbox" sandbox-tests.log; then
             echo "::error::sandbox tests were skipped on a runner that has a sandbox"
             exit 1
@@ -421,26 +426,44 @@ jobs:
       - uses: astral-sh/setup-uv@v7
         with:
           version: "latest"
-      - name: Sync (core, no extras)
-        run: uv sync
+      - name: Sync (runner extra)
+        # What a joined machine installs: the local-workspaces and
+        # whole-path tests below run it.
+        run: uv sync --extra runner
       - name: Confirm this runner actually has sandbox-exec confinement
-        # A skip is silent: the two suites below both skip their whole module
-        # on an UNAVAILABLE level, so this step fails loudly first rather than
-        # letting the job go green on a runner that cannot sandbox at all.
+        # A skip is silent: the suites below skip on an UNAVAILABLE level, so
+        # this step fails loudly first rather than letting the job go green on
+        # a runner that cannot sandbox at all.
         run: |
           sandbox-exec -p '(version 1)(allow default)' /bin/echo ok
           uv run python -c "from primer.workspace.local.confine import _detect_level, ExecIsolation; from primer.toolset.python_runner.runners import detect_local_isolation, IsolationLevel; assert _detect_level() is ExecIsolation.SANDBOX_EXEC, _detect_level(); assert detect_local_isolation() is IsolationLevel.SANDBOX_EXEC, detect_local_isolation()"
-      # The last path is the whole-path test of a joined machine on macOS: it
-      # proves the runner and the workspace work on this platform too.
+      - name: Give the tests that read the real home something to be denied
+        # Made-up content, as the Linux job has: without these files the two
+        # real-home tests are skipped.
+        run: |
+          mkdir -p ~/.ssh ~/.primer
+          echo made-up > ~/.ssh/probe
+          echo '{}' > ~/.primer/config.yaml
+      # The last two paths are the whole-path tests of a joined machine on
+      # macOS: the container kind and the local kind each prove the runner and
+      # the workspace work on this platform. -rs plus the grep below fail the
+      # job when a sandbox test skips on a runner that has a sandbox.
       - name: Workspace and python-runner tests
-        run: >-
-          uv run pytest -o addopts= -n 0 -p no:cacheprovider -q
-          tests/workspace/test_confine.py
-          tests/workspace/test_sandbox_live.py
-          tests/workspace/test_sandbox_live_real_home.py
-          tests/workspace/local
-          tests/toolset/python_runner
-          tests/integration/test_remote_machine.py
+        shell: bash
+        run: |
+          uv run pytest -o addopts= -n 0 -p no:cacheprovider -q -rs \
+            tests/workspace/test_confine.py \
+            tests/workspace/test_sandbox_live.py \
+            tests/workspace/test_sandbox_live_real_home.py \
+            tests/workspace/local \
+            tests/toolset/python_runner \
+            tests/runner/test_local_workspaces.py \
+            tests/integration/test_remote_machine.py \
+            tests/integration/test_remote_machine_local.py | tee sandbox-tests.log
+          if grep "cannot sandbox" sandbox-tests.log; then
+            echo "::error::sandbox tests were skipped on a runner that has a sandbox"
+            exit 1
+          fi
 
   machine-program:
     # The machine-side runner (primer-runner) and the remote-workspace backend
@@ -467,10 +490,7 @@ jobs:
       - uses: astral-sh/setup-uv@v7
         with:
           version: "latest"
-      # The docker extra (aiodocker) is the only optional package these two
-      # suites import: tests/runner/test_workspaces.py raises aiodocker's
-      # DockerError, and the runner's workspace code imports the Docker adapter.
-      # Everything else is a core dependency.
+      # What a joined machine installs: the Docker and Kubernetes clients.
       - name: Sync (runner extra)
         run: uv sync --extra runner
       - name: Runner and remote-workspace tests

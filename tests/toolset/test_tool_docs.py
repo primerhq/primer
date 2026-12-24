@@ -73,15 +73,18 @@ KNOWN_ERROR_TYPES = frozenset({
 # The tools whose pinned facts are what an agent needs to call them correctly,
 # so the cap bends rather than the facts: they render longer than the 2000
 # default. The three workspace-creation tools carry their provider notes
-# (admin-only fields, placement, caps, env-name rule, docker 503 rule); the
-# toolset create/update tools carry the ``${secret:NAME}`` reference facts
-# (stored as-is, served as itself on reads, resolved as the row's recorded
-# referrer, the unusable-reference refusal); the pinned facts are what an
-# agent needs to call them correctly, so the cap bends rather than the facts.
+# (the four provider kinds, admin-only fields, placement, caps, env-name rule,
+# docker 503 rule); the toolset create/update tools carry the
+# ``${secret:NAME}`` reference facts (stored as-is, served as itself on reads,
+# resolved as the row's recorded referrer, the unusable-reference refusal);
+# the pinned facts are what an agent needs to call them correctly, so the cap
+# bends rather than the facts.
 _LONG_DOC_CAPS = {
-    "workspaces__create_workspace": 3000,
-    "workspaces__create_workspace_template": 3000,
-    "workspaces__update_workspace_template": 3000,
+    # The four-kind note and the provider notes: the three
+    # workspace tools render 3124 / 3009 / 3091; the cap covers the largest.
+    "workspaces__create_workspace": 3200,
+    "workspaces__create_workspace_template": 3200,
+    "workspaces__update_workspace_template": 3200,
     "workspaces__create_workspace_session": 3000,
     "workspaces__steer_workspace_session": 3000,
     "system__create_toolset": 3000,

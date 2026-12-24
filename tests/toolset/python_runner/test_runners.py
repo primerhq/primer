@@ -134,6 +134,29 @@ def test_the_sandbox_runner_claims_container() -> None:
     assert SandboxRunner(sandbox=object()).isolation_level is IsolationLevel.CONTAINER
 
 
+def test_a_sandbox_runner_says_what_the_machine_reports() -> None:
+    """A workspace on a remote machine whose runner reported its level: the runner claims that level, never
+    ``container`` - a remote workspace has no container boundary to name. The machine's report carries the
+    ``ExecIsolation`` words (``sandbox-exec``, ``bwrap``, ``unavailable``), and a machine that reported a
+    level the host confinement vocabulary knows is labelled with it."""
+    assert SandboxRunner(sandbox=object(), level="sandbox-exec").isolation_level is IsolationLevel.SANDBOX_EXEC
+    assert SandboxRunner(sandbox=object(), level="bwrap").isolation_level is IsolationLevel.BWRAP
+    assert SandboxRunner(sandbox=object(), level="unavailable").isolation_level is IsolationLevel.UNAVAILABLE
+
+
+def test_a_sandbox_runner_with_no_machine_level_stays_container() -> None:
+    """The control: a container/k8s sandbox with no machine level keeps claiming ``container``."""
+    assert SandboxRunner(sandbox=object()).isolation_level is IsolationLevel.CONTAINER
+
+
+def test_a_sandbox_runner_with_an_unknown_machine_level_never_claims_container() -> None:
+    """A level primer does not know is not a level it can claim, and ``container`` is the strongest claim a
+    sandbox handle makes on its own, so an unknown word must never answer it: the runner answers
+    ``unavailable`` - it cannot name what the call runs under. (The backend's own local-workspace decision
+    lands the honest words before the runner ever sees them.)"""
+    assert SandboxRunner(sandbox=object(), level="firejail").isolation_level is IsolationLevel.UNAVAILABLE
+
+
 @pytest.mark.asyncio
 async def test_the_sandbox_runner_maps_a_timeout_to_an_error_result() -> None:
     class _TimingOutSandbox:

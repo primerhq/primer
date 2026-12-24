@@ -85,7 +85,7 @@ async def list_provider_choices(
         if page.next_cursor is None:
             break
         cursor = page.next_cursor
-    machines = await _machines_by_provider(machine_storage, [row.id for row in rows if row.provider.value == "remote"])
+    machines = await machines_by_provider(machine_storage, [row.id for row in rows if row.provider.value == "remote"])
     now = datetime.now(timezone.utc)
     return WorkspaceProviderChoices(
         items=sorted(
@@ -95,7 +95,7 @@ async def list_provider_choices(
     )
 
 
-async def _machines_by_provider(machine_storage: Any, provider_ids: list[str]) -> dict[str, RunnerMachine]:
+async def machines_by_provider(machine_storage: Any, provider_ids: list[str]) -> dict[str, RunnerMachine]:
     """The ``RunnerMachine`` rows of the given providers, in one query for all of them (never per provider)."""
     if not provider_ids or machine_storage is None:
         return {}
@@ -115,4 +115,4 @@ async def _machines_by_provider(machine_storage: Any, provider_ids: list[str]) -
     return out
 
 
-__all__ = ["list_provider_choices", "provider_choice"]
+__all__ = ["list_provider_choices", "machines_by_provider", "provider_choice"]

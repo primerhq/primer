@@ -374,6 +374,7 @@ class _Control:
             os=f"{platform.system()} {platform.release()}",
             arch=platform.machine() or "unknown",
             kinds=await self._workspaces.kinds(),
+            sandbox=self._workspaces.sandbox(),
             workspace_ids=self._workspaces.ids(),
             recent_workspace_ids=self._workspaces.recent_ids(),
         )

@@ -29,12 +29,20 @@ A confined command reaches the Unix sockets in its own workspace and the
 system's name lookup, no others (spec
 docs/superpowers/specs/2026-12-23-local-sandbox-sockets-design.md). Its
 TMPDIR is its own folder.
+
+A machine that runs workspaces for others asks for more: folders that are
+neither read nor written, no shared temp folders, and, for the program that
+serves a workspace, one port and terminals of its own
+(:class:`ServiceAccess`). That program runs git on the state repo inside the
+sandbox, with no more rights than a command has, so there the repo is
+writable, as in a container.
 """
 
 from __future__ import annotations
 
 import contextlib
 import hashlib
+import importlib.util
 import os
 import shutil
 import stat
@@ -109,6 +117,18 @@ _SOCKET_NAME_ROOM = len("/pymp-12345678/listener-12345678")
 _RUN_DIR = "/run"
 _RESOLV_CONF = "/etc/resolv.conf"
 
+#: ``_CS_DARWIN_USER_TEMP_DIR``: Python's ``confstr`` has no name for it.
+_DARWIN_USER_TEMP_DIR = 65537
+
+#: Terminals of its own for a service on macOS: ``extension`` limits them to those it opened, so another
+#: program's stays closed. The read is named on its own, or ``MACOS_OWN_TERMINAL_RULE`` would beat it.
+_MACOS_TERMINAL_RULES = (
+    "(allow pseudo-tty)",
+    '(allow file-read* file-write* file-ioctl (literal "/dev/ptmx"))',
+    "(allow file-read* file-read-data file-write* file-ioctl "
+    '(require-all (regex #"^/dev/ttys[0-9]+$") (extension "com.apple.sandbox.pty")))',
+)
+
 
 class ExecIsolation(StrEnum):
     """The isolation level achieved for a local workspace's commands."""
@@ -149,10 +169,30 @@ class ConfinePolicy:
     level: ExecIsolation
     #: ``bwrap``'s full path, found along the server's own PATH at boot.
     bwrap: str = "/usr/bin/bwrap"
+    #: Folders neither read nor written, wherever they are. A workspace inside one keeps its own.
+    hidden_dirs: tuple[Path, ...] = ()
+    #: Close the shared temp folders too: a command has its own.
+    private_tmp: bool = False
     #: Closed like ``user_home``: the account's home and primer's, resolved.
     other_homes: tuple[Path, ...] = ()
     #: The config files the server read, besides the default one: closed like ``config_path``.
     config_files: tuple[Path, ...] = ()
+
+
+@dataclass(frozen=True)
+class ServiceAccess:
+    """What a program that serves a workspace needs beyond a command."""
+
+    #: The one loopback port it may listen on (macOS; Linux shares the network).
+    port: int
+    #: Read and execute: its interpreter and packages (:func:`own_python_roots`).
+    read_roots: tuple[Path, ...] = ()
+
+
+def own_python_roots() -> tuple[Path, ...]:
+    """Where this interpreter and ``primer_runtime`` are: what a runtime started with it reads."""
+    package = Path(importlib.util.find_spec("primer_runtime").origin).parent
+    return (Path(sys.executable), Path(sys.prefix), Path(sys.base_prefix), package.parent)
 
 
 _POLICY: ConfinePolicy | None = None
@@ -279,6 +319,12 @@ def holds(folder: Path, path: Path) -> bool:
             if os.path.samestat(above.stat(), wanted):
                 return True
     return False
+
+
+def closed_homes() -> list[Path]:
+    """This user's homes that a sandboxed command may not open: $HOME and the account's, where they can be closed."""
+    account = _account_home()
+    return _closable((Path.home().resolve(), *([account] if account else [])))
 
 
 def _below(path: Path, folders: list[Path]) -> bool:
@@ -555,7 +601,97 @@ def discard_workspace_temp(root: Path) -> None:
             shutil.rmtree(path, ignore_errors=True)
 
 
-def _macos_profile(root: Path, policy: ConfinePolicy, state_path: str) -> str:
+def _shared_temp_folders() -> list[Path]:
+    """The temp folders a ``private_tmp`` command does not share. Linux gives each command its own ``/tmp``."""
+    if sys.platform == "darwin":
+        names = [tempfile.gettempdir(), os.confstr(_DARWIN_USER_TEMP_DIR), "/private/tmp", "/private/var/tmp"]
+        return [Path(name).resolve() for name in names if name]
+    names = [tempfile.gettempdir(), "/var/tmp"]
+    folders = [Path(name).resolve() for name in names]
+    return [folder for folder in folders if folder.is_dir() and not folder.is_relative_to("/tmp")]
+
+
+def _hidden_folders(policy: ConfinePolicy) -> list[Path]:
+    """The policy's hidden folders, resolved. Each must be a folder."""
+    hidden = list(dict.fromkeys(Path(folder).resolve() for folder in policy.hidden_dirs))
+    for folder in hidden:
+        if not folder.is_dir():
+            raise ExecUnavailable(f"this workspace cannot be sandboxed: {folder}, to be hidden, is not a folder")
+    return hidden
+
+
+def _closed_folders(policy: ConfinePolicy) -> list[Path]:
+    """What a confined program may not open, apart from the home: outermost first."""
+    shared = _shared_temp_folders() if policy.private_tmp else []
+    return sorted(dict.fromkeys([*shared, *_hidden_folders(policy)]), key=lambda f: len(f.parts))
+
+
+def _refuse_opening_what_is_closed(root: Path, policy: ConfinePolicy, service: ServiceAccess | None) -> None:
+    """A rule that opens the workspace or a read root comes after the closing ones, so it must not hold one."""
+    root = root.resolve()
+    hidden = _hidden_folders(policy)
+    refused = "this workspace cannot be sandboxed: "
+    if any(holds(root, folder) for folder in hidden):
+        raise ExecUnavailable(refused + "a folder to hide lies inside it")
+    closed = [*_homes(policy), *_closed_folders(policy)]
+    for allowed in service.read_roots if service else ():
+        real = allowed.resolve()
+        if any(holds(real, folder) for folder in closed):
+            raise ExecUnavailable(refused + f"reading {allowed} would open a folder that must stay closed")
+
+
+def _links_to(path: Path) -> list[Path]:
+    """Every link a lookup of ``path`` passes through."""
+    links: list[Path] = []
+    seen: set[Path] = set()
+    todo = [Path(os.path.abspath(path))]
+    while todo:
+        current = todo.pop()
+        for part in (*reversed(current.parents), current):
+            if part in seen:
+                continue
+            seen.add(part)
+            if os.path.islink(part):
+                links.append(part)
+                todo.append(Path(os.path.normpath(part.parent / os.readlink(part))))
+    return links
+
+
+def _macos_closing_rules(root: Path, policy: ConfinePolicy, service: ServiceAccess | None) -> list[str]:
+    """Close the hidden and shared temp folders, then reopen the workspace and a service's read roots."""
+    closed = _closed_folders(policy)
+    rules = []
+    for folder in closed:
+        rules.append(f"(deny file-read* (subpath {_quoted(folder)}))")
+        rules.append(f"(deny file-write* (subpath {_quoted(folder)}))")
+    if closed:
+        rules.append(f"(allow file-read* (subpath {_quoted(root)}))")
+        rules.append(f"(allow file-write* (subpath {_quoted(root)}))")
+    kept = [root]
+    if policy.private_tmp and not _fits(root / ".tmp" / "tmp"):
+        link = _temp_outside(root)
+        rules.append(f"(allow file-read* (literal {_quoted(link)}))")
+        kept.append(link)
+    for allowed in service.read_roots if service else ():
+        kept += [allowed, allowed.resolve(), *_links_to(allowed)]
+    # A lookup needs to see each folder above what is open: without it ``cd``, ``git init`` and the start of a
+    # framework Python fail.
+    under = [*_homes(policy), *closed]
+    above = dict.fromkeys(a for path in kept for a in path.parents if any(a.is_relative_to(f) for f in under))
+    rules += [f"(allow file-read-metadata (literal {_quoted(folder)}))" for folder in above]
+    if service is None:
+        return rules
+    rules.append(f'(allow network-inbound (local tcp "localhost:{service.port}"))')
+    rules += _MACOS_TERMINAL_RULES
+    for allowed in service.read_roots:
+        rules.append(f"(allow file-read* (subpath {_quoted(allowed.resolve())}))")
+        rules += [f"(allow file-read* (literal {_quoted(link)}))" for link in _links_to(allowed)]
+    return rules
+
+
+def _macos_profile(
+    root: Path, policy: ConfinePolicy, state_path: str, service: ServiceAccess | None = None
+) -> str:
     """A seatbelt profile for one workspace root.
 
     Ordered for seatbelt's last-match-wins: the home deny precedes the
@@ -646,13 +782,16 @@ def _macos_profile(root: Path, policy: ConfinePolicy, state_path: str) -> str:
     # The links to the workspaces' temp folders are the server's.
     if sys.platform == "darwin":
         rules.append(f"(deny file-write* (subpath {_quoted(_user_folder(_MACOS_LINK_BASE))}))")
+    if service is not None or policy.hidden_dirs or policy.private_tmp:
+        rules += _macos_closing_rules(root, policy, service)
     # -- the folder and the state repo the server runs git in --
     for folder in (root, *state_folders(root, state_path)):
         rules.append(f"(deny file-write-unlink (literal {_quoted(folder)}))")
     # Removing and renaming named on its own: the allow above for this root names it, and a named rule beats ``file-write*``.
-    git_dir = f"(subpath {_quoted(_state_git_dir(root, state_path))})"
-    rules.append(f"(deny file-write* {git_dir})")
-    rules.append(f"(deny file-write-unlink {git_dir})")
+    if service is None:  # a service runs git itself, in here
+        git_dir = f"(subpath {_quoted(_state_git_dir(root, state_path))})"
+        rules.append(f"(deny file-write* {git_dir})")
+        rules.append(f"(deny file-write-unlink {git_dir})")
     # -- the denied files, wherever they live --
     for denied in _denied_files(policy):
         rules.append(f"(deny file-read* (literal {_quoted(denied)}))")
@@ -660,7 +799,22 @@ def _macos_profile(root: Path, policy: ConfinePolicy, state_path: str) -> str:
     return "".join(rules)
 
 
-def _bwrap_argv(root: Path, policy: ConfinePolicy, state_path: str) -> list[str]:
+def _bwrap_read_roots(root: Path, policy: ConfinePolicy, service: ServiceAccess) -> list[str]:
+    """Bind a service's read roots, and make again the links on the way to them that a tmpfs covers."""
+    real = [allowed.resolve() for allowed in service.read_roots]
+    argv = [word for folder in real for word in ("--ro-bind", str(folder), str(folder))]
+    bound = [*real, *(p.resolve() for p in (*policy.toolchain_dirs, *policy.toolchain_roots)), root]
+    covered = [Path("/tmp"), *_homes(policy), *_closed_folders(policy)]
+    links = {link for allowed in service.read_roots for link in _links_to(allowed)}
+    for link in sorted(links, key=lambda p: len(p.parts)):
+        if any(link.is_relative_to(f) for f in covered) and not any(link.is_relative_to(f) for f in bound):
+            argv += ["--symlink", os.readlink(link), str(link)]
+    return argv
+
+
+def _bwrap_argv(
+    root: Path, policy: ConfinePolicy, state_path: str, service: ServiceAccess | None = None
+) -> list[str]:
     """A bwrap command line for one workspace root.
 
     Allow-by-mount: the host root is read-only, ``/run`` and the user's home
@@ -673,6 +827,9 @@ def _bwrap_argv(root: Path, policy: ConfinePolicy, state_path: str) -> list[str]
     4): bwrap cannot filter by port. A config or database file outside the
     closed homes gets /dev/null mounted over it. Only a file that is there
     when the command starts can be covered: one made later is not.
+
+    A hidden folder is an empty tmpfs, made read-only once the workspace is
+    bound back into it.
     """
     root = root.resolve()
     argv = [
@@ -714,20 +871,29 @@ def _bwrap_argv(root: Path, policy: ConfinePolicy, state_path: str) -> list[str]
     for toolchain_root in policy.toolchain_roots:
         toolchain_root = toolchain_root.resolve()
         argv += ["--ro-bind", str(toolchain_root), str(toolchain_root)]
+    hidden = _hidden_folders(policy)
+    for folder in _closed_folders(policy):
+        argv += ["--tmpfs", str(folder)]
+    if service is not None:
+        argv += _bwrap_read_roots(root, policy, service)
     argv += ["--bind", str(root), str(root)]
     # A mount point cannot be renamed or removed: the state folder, and those above it, stay put.
     for folder in state_folders(root, state_path):
         argv += ["--bind-try", str(folder), str(folder)]
-    git_dir = str(_state_git_dir(root, state_path))
-    argv += ["--ro-bind-try", git_dir, git_dir]
+    if service is None:  # a service runs git itself, in here
+        git_dir = str(_state_git_dir(root, state_path))
+        argv += ["--ro-bind-try", git_dir, git_dir]
     # A single file is hidden by mounting /dev/null over it. Under a closed home it is gone already, unless a
-    # toolchain or the workspace opens that place again.
+    # toolchain, a read root or the workspace opens that place again.
     opened = [root, *policy.toolchain_dirs, *policy.toolchain_roots]
-    # Below /tmp, /run or a closed home it is out of sight already, and a mount there would leave an empty file.
-    gone = [Path("/tmp"), Path(_RUN_DIR), *closed]
+    opened += [allowed.resolve() for allowed in (service.read_roots if service else ())]
+    # Below /tmp, /run or a closed folder it is out of sight already, and a mount there would leave an empty file.
+    gone = [Path("/tmp"), Path(_RUN_DIR), *closed, *_closed_folders(policy)]
     for denied in _denied_files(policy):
         if os.path.isfile(denied) and (not _below(denied, gone) or _below(denied, opened)):
             argv += ["--ro-bind", "/dev/null", str(denied)]
+    for folder in hidden:
+        argv += ["--remount-ro", str(folder)]
     return argv
 
 
@@ -739,6 +905,7 @@ def confine(
     shell: bool,
     state_path: str = ".state",
     env: Mapping[str, str] | None = None,
+    service: ServiceAccess | None = None,
 ) -> list[str]:
     """Wrap a workspace command in the platform sandbox (spec 5.2).
 
@@ -747,6 +914,7 @@ def confine(
     terminal). ``workspace_root`` is the workspace's real folder,
     ``state_path`` its template's, and ``env`` the command's env before
     :func:`confined_env`, whose loader settings bwrap sets inside the sandbox.
+    ``service`` is for the program that serves the workspace.
     Raises :class:`ExecUnavailable` when the
     host has no sandbox or the folder cannot be sandboxed safely; a
     PRIVILEGED policy returns the command unwrapped.
@@ -760,12 +928,15 @@ def confine(
     if policy.level is ExecIsolation.PRIVILEGED:
         return argv
     _refuse_unsafe_root(workspace_root, policy, state_path)
+    if service is not None or policy.hidden_dirs or policy.private_tmp:
+        _refuse_opening_what_is_closed(workspace_root, policy, service)
     if policy.level is ExecIsolation.SANDBOX_EXEC:
-        return [hardening.MACOS_SANDBOX_EXEC, "-p", _macos_profile(workspace_root, policy, state_path)] + argv
+        profile = _macos_profile(workspace_root, policy, state_path, service)
+        return [hardening.MACOS_SANDBOX_EXEC, "-p", profile] + argv
     if policy.level is ExecIsolation.BWRAP:
         inside = [word for name, value in (env or {}).items() if name.startswith(_LOADER_PREFIXES)
                   for word in ("--setenv", name, value)]
-        return _bwrap_argv(workspace_root, policy, state_path) + inside + argv
+        return _bwrap_argv(workspace_root, policy, state_path, service) + inside + argv
     return argv
 
 

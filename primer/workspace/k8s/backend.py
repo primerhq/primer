@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import functools
 import logging
 import os
 import secrets
 import uuid
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Mapping
+from types import MappingProxyType
 from typing import Any
 
 import aiohttp
@@ -28,6 +30,7 @@ from primer.model.workspace import (
     K8sConnectionKubeconfig,
     K8sConnectionServiceAccountToken,
     K8sReachabilityGateway,
+    K8sReachabilityPortForward,
     KubernetesWorkspaceConfig,
     WorkspaceRuntimeMeta,
     WorkspaceTemplate,
@@ -44,7 +47,8 @@ from primer.workspace.k8s.naming import k8s_object_name, legacy_k8s_object_name
 from primer.workspace.k8s.network_policy import (
     build_default_deny_egress_policy_manifest,
 )
-from primer.workspace.runtime.runtime_client import RuntimeClient
+from primer.workspace.k8s.port_forward import PortForward
+from primer.workspace.runtime.runtime_client import _MAX_WS_MSG_SIZE, RuntimeClient
 from primer.workspace.runtime.url import build_runtime_url
 from primer.workspace.runtime.ws_sandbox import WSSandbox
 from primer.workspace.sandbox.workspace import SandboxWorkspace
@@ -559,6 +563,11 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
     # account's CA bundle written to a temp file. None when the APIs were injected.
     _api_client: Any = None
     _ca_file: str | None = None
+    # The aiohttp session every port-forward dial shares (``port_forward`` reachability only); closed in ``aclose``.
+    _ws_session: aiohttp.ClientSession | None = None
+    # An empty, immutable default for a backend built without ``__init__`` (the tests build one with
+    # ``__new__``); it cannot be written to, so nothing is shared between backends. ``__init__`` sets its own dict.
+    _port_forwards: Mapping[str, PortForward] = MappingProxyType({})
 
     def __init__(
         self,
@@ -586,6 +595,88 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
         self._custom_objects = custom_objects
         self._ws_api = ws_api
         self._workspaces: dict[str, SandboxWorkspace] = {}
+        # One ``PortForward`` per workspace, when the provider reaches pods through ``kubectl port-forward``:
+        # created on first connect, closed on destroy, roll back and ``aclose``.
+        self._port_forwards: dict[str, PortForward] = {}
+        self._check_port_forward_connection()
+
+    def _check_port_forward_connection(self) -> None:
+        """Refuse ``port_forward`` reachability without a ``kubeconfig`` connection, with a sentence that names the
+        setting. kubectl would need the token in a file or an argument for an in-cluster or
+        service-account-token connection, so the form is refused instead."""
+        reachability = self._config.reachability
+        if isinstance(reachability, K8sReachabilityPortForward) and not isinstance(
+            self._config.connection, K8sConnectionKubeconfig
+        ):
+            raise ConfigError(
+                "port_forward reachability needs a kubeconfig connection: with an in-cluster or "
+                "service-account-token connection kubectl would need the token in a file or an argument"
+            )
+
+    def _port_forward_for(self, workspace_id: str, pod_name: str) -> PortForward | None:
+        """The ``PortForward`` for a workspace, created on first use when the provider reaches pods through kubectl."""
+        reachability = self._config.reachability
+        if not isinstance(reachability, K8sReachabilityPortForward):
+            return None
+        connection = self._config.connection
+        assert isinstance(connection, K8sConnectionKubeconfig)  # refused at construction without one
+        pf = self._port_forwards.get(workspace_id)
+        if pf is None:
+            pf = PortForward(
+                kubectl=reachability.kubectl,
+                kubeconfig=connection.path,
+                context=connection.context,
+                namespace=self._config.namespace,
+                pod_name=pod_name,
+            )
+            self._port_forwards[workspace_id] = pf
+        return pf
+
+    async def _close_port_forward(self, workspace_id: str) -> None:
+        # The immutable default (a backend built without ``__init__``) has no entry to pop; guard before the pop so it
+        # never tries to write to the mapping.
+        if workspace_id in self._port_forwards:
+            pf = self._port_forwards.pop(workspace_id, None)
+            if pf is not None:
+                await close_shielded(pf, what=f"port-forward of workspace {workspace_id}")
+
+    def _runtime_client(self, url: str, token: str, *, workspace_id: str) -> RuntimeClient:
+        """A ``RuntimeClient`` for a workspace: over ``url`` normally, or over a ``dial`` that asks the workspace's
+        ``PortForward`` for its address each time, so a reconnect finds the new port when kubectl was restarted
+       ."""
+        if not isinstance(self._config.reachability, K8sReachabilityPortForward):
+            return RuntimeClient(url=url, token=token)
+        return RuntimeClient(
+            url=url, token=token,
+            dial=functools.partial(self._dial_port_forward, workspace_id, token),
+        )
+
+    def _session(self) -> aiohttp.ClientSession:
+        """One session shared by every port-forward dial of this backend (closed in :meth:`aclose`)."""
+        if self._ws_session is None or self._ws_session.closed:
+            self._ws_session = aiohttp.ClientSession()
+        return self._ws_session
+
+    async def _dial_port_forward(
+        self, workspace_id: str, token: str,
+    ) -> aiohttp.ClientWebSocketResponse:
+        """Open the WS through the workspace's ``PortForward``, with the token and the size limit exactly as
+        :meth:`RuntimeClient._do_connect` sends them (the token is never logged).
+
+        A failed dial ends the ``PortForward`` before raising, so the next attempt starts a NEW kubectl (the old one
+        may be forwarding to a pod that has moved, or its port is stale).
+        """
+        pf = self._port_forwards.get(workspace_id)
+        if pf is None:
+            raise ConfigError(f"no port-forward for workspace {workspace_id!r}")
+        url = await pf.url()
+        try:
+            return await self._session().ws_connect(
+                url, headers={"Authorization": f"Bearer {token}"}, max_msg_size=_MAX_WS_MSG_SIZE,
+            )
+        except BaseException:
+            await pf.aclose()
+            raise
 
     async def initialize(self) -> None:
         if self._initialised:
@@ -681,6 +772,15 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
                 # The handle's aclose only releases it; the runtime connection is its sandbox's (review W20).
                 await close_shielded(ws.sandbox, what=f"workspace {ws.id} runtime client on backend close")
             self._workspaces.clear()
+            # Every kubectl port-forward process ends here: none may outlive the backend.
+            for workspace_id in list(self._port_forwards):
+                await self._close_port_forward(workspace_id)
+            if self._ws_session is not None:
+                try:
+                    await self._ws_session.close()
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("closing the port-forward WS session failed: %s", exc)
+                self._ws_session = None
             if self._api_client is not None:
                 try:
                     await self._api_client.close()
@@ -747,6 +847,8 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
                 await roll_back_shielded(
                     self._roll_back_create(obj_name, created), what=f"k8s create rollback of {workspace_id}",
                 )
+            # The kubectl port-forward process (if one was started) ends with the create.
+            await self._close_port_forward(workspace_id)
             raise
 
     @staticmethod
@@ -820,12 +922,9 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
         await self._wait_for_pod_running(pod_name)
 
         # 5. Open the runtime WebSocket and wrap as a Sandbox + Workspace.
-        url = build_runtime_url(
-            provider_config=self._config,
-            workspace_id=workspace_id,
-            k8s_object_name=obj_name,
+        url, client = await self._connect_runtime_for_workspace(
+            workspace_id, token, obj_name=obj_name, pod_name=pod_name,
         )
-        client = await self._connect_runtime(url, token, workspace_id=workspace_id)
         cached = False
         try:
             sandbox = WSSandbox(
@@ -1044,6 +1143,28 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
                     "destroy: httproute delete for %r failed: %s", obj_name, exc,
                 )
 
+    async def _connect_runtime_for_workspace(
+        self, workspace_id: str, token: str, *, obj_name: str, pod_name: str,
+    ) -> tuple[str, RuntimeClient]:
+        """The URL and a connected client for a workspace, over the reachability the provider names.
+
+        ``port_forward`` has no static URL: the kubectl process picks the loopback port, so the URL is a placeholder
+        and the client's ``dial`` asks the workspace's :class:`PortForward` for the address each time.
+        Every other form derives the URL with :func:`build_runtime_url`.
+        """
+        if isinstance(self._config.reachability, K8sReachabilityPortForward):
+            self._port_forward_for(workspace_id, pod_name)
+            url = f"port-forward://{self._config.namespace}/{workspace_id}"
+            client = await self._connect_runtime(url, token, workspace_id=workspace_id)
+            return url, client
+        url = build_runtime_url(
+            provider_config=self._config,
+            workspace_id=workspace_id,
+            k8s_object_name=obj_name,
+        )
+        client = await self._connect_runtime(url, token, workspace_id=workspace_id)
+        return url, client
+
     async def _connect_runtime(self, url: str, token: str, *, workspace_id: str) -> RuntimeClient:
         """A connected :class:`RuntimeClient`, waiting for the runtime in a Running pod to start listening (ticket 01a11543).
 
@@ -1063,7 +1184,7 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
         attempt = 0
         while True:
             attempt += 1
-            client = RuntimeClient(url=url, token=token)
+            client = self._runtime_client(url, token, workspace_id=workspace_id)
             try:
                 await client.connect()
                 if attempt > 1:
@@ -1134,6 +1255,60 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
             return current
         return legacy
 
+    @property
+    def api_server(self) -> str:
+        """The address of the API server the opened client talks to."""
+        assert self._core_v1 is not None
+        return self._core_v1.api_client.configuration.host
+
+    async def object_in_cluster(self, workspace_id: str) -> str | None:
+        """The first of the objects ``create`` makes for ``workspace_id`` that the cluster holds, as
+        ``"<Kind> <name>"``, or None when none of them is there. Only a 404 counts as absent; any other answer raises."""
+        await self.initialize()
+        assert self._core_v1 is not None and self._apps_v1 is not None
+        name = k8s_object_name(workspace_id)
+        for kind, read, object_name in (
+            ("StatefulSet", self._apps_v1.read_namespaced_stateful_set, name),
+            ("Service", self._core_v1.read_namespaced_service, name),
+            ("Secret", self._core_v1.read_namespaced_secret, name),
+            ("PersistentVolumeClaim", self._core_v1.read_namespaced_persistent_volume_claim, _pvc_name_for(name)),
+            ("Pod", self._core_v1.read_namespaced_pod, f"{name}-0"),
+        ):
+            try:
+                await read(name=object_name, namespace=self._config.namespace)
+            except Exception as exc:  # noqa: BLE001 -- only "not found" is an answer here
+                if getattr(exc, "status", None) == 404:
+                    continue
+                raise
+            return f"{kind} {object_name}"
+        return None
+
+    async def clear_for_recreate(self, workspace_id: str) -> None:
+        """Before a workspace whose StatefulSet is gone is made again: remove its Secret and Service, on which a new
+        create would answer 409. Refused while its volume is still there: a create that failed would delete it."""
+        await self.initialize()
+        assert self._core_v1 is not None
+        name = k8s_object_name(workspace_id)
+        pvc = _pvc_name_for(name)
+        try:
+            await self._core_v1.read_namespaced_persistent_volume_claim(name=pvc, namespace=self._config.namespace)
+        except Exception as exc:  # noqa: BLE001
+            if getattr(exc, "status", None) != 404:
+                raise
+        else:
+            raise ConfigError(
+                f"the StatefulSet of workspace {workspace_id!r} is gone from the cluster but its volume {pvc} is still "
+                "there; destroy the workspace to remove it"
+            )
+        await self._delete_best_effort(self._core_v1.delete_namespaced_secret, name, "secret", during="re-create")
+        await self._delete_best_effort(self._core_v1.delete_namespaced_service, name, "service", during="re-create")
+
+    async def runtime_url(self, workspace: SandboxWorkspace) -> str:
+        """The address to dial for ``workspace``'s runtime now. With ``port_forward`` that is kubectl's loopback port (a
+        kubectl that died is started again); the URL the workspace was made with is only a placeholder there."""
+        pf = self._port_forwards.get(workspace.id)
+        return await pf.url() if pf is not None else workspace.runtime_meta.url
+
     async def _reattach(
         self,
         workspace_id: str,
@@ -1192,12 +1367,10 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
         # across restarts.
         token = await self._read_runtime_token(obj_name)
 
-        url = build_runtime_url(
-            provider_config=self._config,
-            workspace_id=workspace_id,
-            k8s_object_name=obj_name,
+        pf = self._port_forward_for(workspace_id, pod_name)  # None unless the provider reaches pods through kubectl
+        url, client = await self._connect_runtime_for_workspace(
+            workspace_id, token, obj_name=obj_name, pod_name=pod_name,
         )
-        client = await self._connect_runtime(url, token, workspace_id=workspace_id)
         released = False            # the client is no longer this function's to close: cached, or already being closed
         try:
             sandbox = WSSandbox(
@@ -1234,6 +1407,9 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
             # for the lock) leaves the connection open and uncached, and the next call connects and leaks another one.
             if not released:
                 await close_shielded(client, what="re-attach runtime client")
+            # The kubectl port-forward process ends with a failed re-attach, as it does with a failed create.
+            if pf is not None and not released:
+                await self._close_port_forward(workspace_id)
             raise
 
     async def _read_runtime_token(self, obj_name: str) -> str:
@@ -1341,6 +1517,8 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
             # closes are bounded: a silent peer must not hold up the teardown.
             await close_shielded(ws, what=f"workspace {workspace_id} during destroy")
             await close_shielded(ws.sandbox, what=f"workspace {workspace_id} runtime client during destroy")
+        # The kubectl port-forward process ends with the workspace, even when it was not cached.
+        await self._close_port_forward(workspace_id)
 
         obj_name = await self._object_name_in_cluster(workspace_id)
         ns = self._config.namespace

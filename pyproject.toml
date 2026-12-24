@@ -64,8 +64,9 @@ lance = ["lancedb>=0.33.0"]
 kubernetes = ["kubernetes-asyncio>=36.1.0"]
 # Container (Docker / Podman) workspace backend.
 docker = ["aiodocker>=0.27.0"]
-# The program that runs on a remote machine (primer-runner), with its Docker workspaces.
-runner = ["primer-ai[docker]"]
+# The program that runs on a remote machine (primer-runner), with its Docker, Kubernetes and local workspaces.
+# 1.1.0 is the first runtime that ends with the program that started it.
+runner = ["primer-ai[docker,kubernetes]", "primer-runtime>=1.1.0"]
 # Slack / Telegram / Discord channels.
 channels = [
     "discord.py>=2.7.1",
@@ -93,6 +94,10 @@ primer-runner = "primer.runner.cli:app"
 [build-system]
 requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
+
+[tool.uv.sources]
+# A checkout runs its own runtime; an installed primer-runner takes the published one.
+primer-runtime = { path = "runtime", editable = true }
 
 [tool.uv]
 # The docs group carries the markdown-it stack used by the standalone docs

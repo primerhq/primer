@@ -13,6 +13,7 @@ import signal
 import stat
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,7 @@ from aiohttp import WSMsgType
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from typer.testing import CliRunner
 
+from primer.model.workspace import MachineKind
 from primer.runner import cli
 from primer.runner.control import StopReason
 from primer.runner.settings import load_settings
@@ -51,6 +53,21 @@ def _written(folder: Path) -> list[str]:
 
 def _public_key_of(folder: Path) -> str:
     return public_key_text(load_pem_private_key((folder / "key.pem").read_bytes(), password=None))
+
+
+async def test_join_writes_the_kubernetes_section_switched_off_with_its_keys_in_comments(tmp_path: Path) -> None:
+    folder = tmp_path / "runner"
+    async with FakePrimer() as primer:
+        assert (await _join(primer, folder)).exit_code == 0
+    text = (folder / "runner.yaml").read_text()
+    assert "lends primer this user's cluster credentials" in text
+
+    # Every commented key is a real setting: with the comment marks off and the kind on, the file loads.
+    on = re.sub(r"^  # (?=[a-z_]+:)", "  ", text, flags=re.M)
+    head, section = on.split("\nkubernetes:\n")
+    section = section.replace("  enabled: false\n", "  enabled: true\n")
+    (folder / "runner.yaml").write_text(f"{head}\nkubernetes:\n{section}")
+    assert load_settings(folder).kubernetes.namespace == "primer-workspaces"
 
 
 # ---------------------------------------------------------------------------
@@ -333,6 +350,24 @@ async def test_again_with_another_address_keeps_the_owners_policy(tmp_path: Path
 # ---------------------------------------------------------------------------
 
 
+async def test_status_says_what_an_available_kind_is_limited_to(
+    tmp_path: Path, workspaces: FakeWorkspaces, monkeypatch
+) -> None:
+    async def kinds() -> list[MachineKind]:
+        return [MachineKind(kind="local", available=True, reason="privileged templates only")]
+
+    monkeypatch.setattr(workspaces, "kinds", kinds)
+    folder = tmp_path / "r"
+    async with FakePrimer() as primer:
+        assert (await _join(primer, folder)).exit_code == 0
+
+        result = await _cli("status", "--folder", folder)
+
+        assert "local available: privileged templates only" in [
+            " ".join(line.split()) for line in result.output.splitlines()
+        ]
+
+
 async def test_status_says_who_this_machine_is_and_what_it_offers(
     tmp_path: Path, workspaces: FakeWorkspaces
 ) -> None:
@@ -421,6 +456,40 @@ async def test_a_service_stop_closes_the_link_cleanly(tmp_path: Path, workspaces
             loop.remove_signal_handler(signal.SIGTERM)
             loop.remove_signal_handler(signal.SIGINT)
             signal.signal(signal.SIGTERM, before)
+
+
+async def test_the_sandbox_is_tried_off_the_loop_before_the_runner_connects(
+    tmp_path: Path, workspaces: FakeWorkspaces, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The trial is a program run: on the loop, or behind an open connection, primer waits for it.
+    order: list[str] = []
+    loop_thread = threading.get_ident()
+
+    def tried() -> str:
+        order.append("tried on the loop" if threading.get_ident() == loop_thread else "tried")
+        return "sandbox-exec"
+
+    async def connect(*args: object, **kwargs: object) -> StopReason:
+        order.append("connect")
+        return StopReason.STOPPED
+
+    monkeypatch.setattr(workspaces, "sandbox", tried)
+    monkeypatch.setattr(cli, "run_control", connect)
+    await cli._run(None, None, tmp_path)
+
+    assert order == ["tried", "connect"]
+
+
+async def test_join_refuses_a_root_that_holds_the_runners_folder(tmp_path: Path) -> None:
+    folder = tmp_path / "runner"
+    folder.mkdir()
+    (folder / "runner.yaml").write_text(f"primer_url: https://primer.example.com\nroot: {tmp_path}\n")
+    async with FakePrimer() as primer:
+        result = await _join(primer, folder)
+
+    assert result.exit_code != 0
+    assert "root must not be the runner's own folder" in result.output
+    assert _written(folder) == ["runner.yaml"]
 
 
 async def test_nothing_secret_is_printed_or_logged(
