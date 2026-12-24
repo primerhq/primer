@@ -33,7 +33,9 @@ from primer_runtime.protocol import PROTOCOL_VERSION, ErrorCode, OpName, Respons
 from primer_runtime.paths import WINDOWS, to_native
 from primer_runtime.watch import WatchRegistry, cancel_watch, start_watch
 
-if not WINDOWS:  # fcntl, pty and termios do not exist there: no terminal, and the PTY ops are not implemented
+if WINDOWS:
+    from primer_runtime import winjob
+else:  # fcntl, pty and termios do not exist on Windows: no terminal there, and the PTY ops are not implemented
     from primer_runtime.pty_op import PtyRegistry, start_pty
 
 log = logging.getLogger(__name__)
@@ -446,6 +448,10 @@ def build_app(*, token: str | None = None, workspace_root: str | None = None) ->
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO)
+    if WINDOWS:
+        # The current folder is the workspace, and Windows looks there first for a program: a git.exe put there
+        # must not be what the runtime runs.
+        os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
     host = os.environ.get("RUNTIME_HOST", "0.0.0.0")
     port = int(os.environ.get("RUNTIME_PORT", "5959"))
     # Take the shared secret OUT of the environment and hand it to the app only: every exec, terminal and git
@@ -455,6 +461,10 @@ def main() -> None:
     # from /proc/<pid>/environ; the pop stops inheritance into children, not that path.
     token = os.environ.pop("PRIMER_RUNTIME_TOKEN", "")
     app = build_app(token=token)
+    if WINDOWS:
+        # Every command is started inside this job as well, so they all end when the runtime does, however it ends.
+        job = winjob.Job(kill_on_close=True)
+        job.add(os.getpid())
     web.run_app(app, host=host, port=port)
 
 

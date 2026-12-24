@@ -22,7 +22,6 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
-import os
 import pathlib
 from collections.abc import AsyncIterator, Callable, Coroutine
 from contextlib import nullcontext
@@ -30,7 +29,7 @@ from typing import Any
 
 from primer_runtime.locks import WorkspaceLockTable
 from primer_runtime.ops import OpError, _resolve_safe, _strict_write_locking, _subprocess_timeout
-from primer_runtime.process_group import NEW_SESSION, stop_process_group
+from primer_runtime.process_group import release_group, start_group, stop_process_group
 from primer_runtime.protocol import ErrorCode, Event, Response, serialize
 
 log = logging.getLogger(__name__)
@@ -120,25 +119,18 @@ async def run_exec(
             except Exception as exc:
                 raise OpError(ErrorCode.EPROTOCOL, f"exec: invalid base64 for stdin_b64: {exc}")
 
-        # Build environment (inherit host env; overlay extras)
-        proc_env = None
-        if env_extra:
-            proc_env = dict(os.environ)
-            proc_env.update(env_extra)
-
         stdin_pipe = asyncio.subprocess.PIPE if stdin_bytes is not None else asyncio.subprocess.DEVNULL
 
-        # Its own session, so every way out of the exec but the command finishing can stop the WHOLE process group
-        # (primer_runtime.process_group): the command is usually ``/bin/sh -c ...``, which forks, and signalling only
-        # the shell left its children running with the pipes and the write lock.
-        proc: asyncio.subprocess.Process = await asyncio.create_subprocess_exec(
-            *cmd,
+        # Its own session (on Windows its own job), so every way out of the exec but the command finishing can stop
+        # the WHOLE group (primer_runtime.process_group): the command is usually ``/bin/sh -c ...``, which forks, and
+        # signalling only the shell left its children running with the pipes and the write lock.
+        proc = await start_group(
+            cmd,
+            env_extra,
             stdin=stdin_pipe,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             cwd=workdir,
-            env=proc_env,
-            **NEW_SESSION,
         )
 
         # Collect events in an async queue so stdout/stderr can be read concurrently. Bounded like the PTY's (GI-7): a
@@ -225,6 +217,7 @@ async def run_exec(
                 if not finished:
                     await stop_process_group(proc)
             finally:
+                release_group(proc)
                 for task in helper_tasks:
                     task.cancel()
                 try:
