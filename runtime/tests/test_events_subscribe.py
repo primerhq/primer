@@ -115,11 +115,11 @@ async def test_file_changed_kind_streams_changes(server: ServerFixture, tmp_path
         assert seen_open
 
         (tmp_path / "probe.txt").write_text("hello")
+        # macOS also reports a file written just before the watch opened, so changes of other files are passed over.
         while True:
             frame = await asyncio.wait_for(ws.receive_json(), timeout=10.0)
-            if frame.get("event") == "change":
-                assert frame["req_id"] == 9
-                assert frame["data"]["path"].endswith("probe.txt")
+            assert frame["req_id"] == 9
+            if frame.get("event") == "change" and frame["data"]["path"].endswith("probe.txt"):
                 break
 
 
