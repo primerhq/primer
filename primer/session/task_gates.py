@@ -42,8 +42,13 @@ def job_gate_blob(parked: "ParkedState", *, parked_at: datetime, deadline: datet
     return {**parked.to_jsonable(), "parked_at": parked_at.isoformat(), "deadline": deadline.isoformat()}
 
 
+def _holds_reply(task: ToolCallTask, key: str) -> bool:
+    """Whether the job already has an answer for ``key``, waiting to be used or used."""
+    return leaf_key_for(key) in task.wakes or key in ((task.gate or {}).get("answered_keys") or [])
+
+
 def gate_entries(task: ToolCallTask) -> list[dict[str, Any]]:
-    """The open requests of one gated job (a job that runs a graph can hold several), each with its job and times."""
+    """The open requests of one waiting job (a job that runs a graph can hold several), each with its job and times."""
     gate = task.gate or {}
     primary = (gate.get("yielded") or {}).get("event_key")
     checkpoint = gate.get("graph_checkpoint") or {}
@@ -60,6 +65,7 @@ def gate_entries(task: ToolCallTask) -> list[dict[str, Any]]:
             "deadline": due.get(entry["event_key"]) or (gate.get("deadline") if entry["event_key"] == primary else None),
         }
         for entry in enumerate_pending_gates(gate)
+        if not _holds_reply(task, entry["event_key"])
     ]
 
 
@@ -80,16 +86,23 @@ def unused_reply_key(gate: dict[str, Any], wakes: dict[str, Any]) -> str | None:
     return next((key for key in gate_event_keys(gate) if key not in used and leaf_key_for(key) in wakes), None)
 
 
-async def _gated_jobs(task_storage: "Storage[ToolCallTask]", session: "WorkspaceSession", conn: Any) -> list[ToolCallTask]:
-    query = (
-        Q(ToolCallTask)
-        .where("session_id", session.id)
-        .where("turn_no", session.turn_no)
-        .where("state", ToolCallTaskState.GATED.value)
-        .build()
-    )
-    page = await task_storage.find(query, OffsetPage(offset=0, length=_PAGE), conn=conn)
-    return sorted(page.items, key=lambda task: (task.created_at, task.id))
+async def _jobs_with_gates(
+    task_storage: "Storage[ToolCallTask]", session: "WorkspaceSession", conn: Any,
+) -> list[ToolCallTask]:
+    """The unfinished jobs of the turn that hold a gate. One that was handed an answer and goes on with it keeps its
+    gate, and the other requests of that gate stay open."""
+    jobs: list[ToolCallTask] = []
+    for state in (ToolCallTaskState.GATED, ToolCallTaskState.QUEUED, ToolCallTaskState.RUNNING):
+        query = (
+            Q(ToolCallTask)
+            .where("session_id", session.id)
+            .where("turn_no", session.turn_no)
+            .where("state", state.value)
+            .build()
+        )
+        page = await task_storage.find(query, OffsetPage(offset=0, length=_PAGE), conn=conn)
+        jobs.extend(task for task in page.items if task.gate is not None)
+    return sorted(jobs, key=lambda task: (task.created_at, task.id))
 
 
 async def project_task_gates(
@@ -100,7 +113,7 @@ async def project_task_gates(
     conn: Any = None,
     only_if_changed: bool = False,
 ) -> None:
-    """Rebuild ``session_id``'s list of job gates from its gated rows.
+    """Rebuild ``session_id``'s list of job gates from its job rows.
 
     Writes the list, the keys the session waits on (the round's own, then each gate's) and ``parked_until`` (the earliest
     gate deadline, or none). A session that is not parked on a round of jobs is left alone.
@@ -113,11 +126,11 @@ async def project_task_gates(
         if session is None or session.parked_status not in ("parked", "resumable") or not is_tool_wait_park(session.parked_state):
             return
         state = session.parked_state or {}
-        jobs = await _gated_jobs(task_storage, session, conn)
+        jobs = await _jobs_with_gates(task_storage, session, conn)
         entries = [entry for task in jobs for entry in gate_entries(task)]
         stored_keys = session.parked_event_keys or [session.parked_event_key]
         round_keys = [key for key in stored_keys if key and key.startswith(_ROUND_KEY_PREFIX)]
-        job_keys = [key for task in jobs for key in gate_event_keys(task.gate or {})]
+        job_keys = [key for task in jobs for key in gate_event_keys(task.gate or {}) if not _holds_reply(task, key)]
         if job_keys:
             event_keys = list(dict.fromkeys([*round_keys, *job_keys]))
         else:

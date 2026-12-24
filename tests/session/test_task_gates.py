@@ -14,9 +14,10 @@ from primer.model.workspace_session import AgentSessionBinding, SessionStatus, W
 from primer.model.yield_ import Yielded
 from primer.session.pending_gates import enumerate_pending_gates, pending_key_deadlines
 from primer.claim.adapters.sessions import SessionClaimAdapter
+from primer.claim.adapters.tool_calls import ToolCallClaimAdapter
 from primer.claim.tool_wait_reconcile import reconcile_terminal_tool_wait_parks
 from primer.session.responder_attribution import classic_gate_responder_decision
-from primer.session.task_gates import forward_task_wakes, job_gate_blob, project_task_gates
+from primer.session.task_gates import forward_task_wakes, job_gate_blob, project_task_gates, unused_reply_key
 from primer.session.yields import durably_mark_session_resumable, leaf_key_for, tool_wait_event_key
 from primer.worker.pool import WorkerPool
 from primer.worker.tool_wait_resume_coordinator import resume_engine_tool_wait
@@ -98,7 +99,11 @@ async def test_a_job_that_is_no_longer_gated_leaves_the_list():
     sessions, jobs = await _stores(_session(), _task(IDS[0], gate=_gate(IDS[0])))
     await project_task_gates(sessions, jobs, SESSION_ID)
 
-    await jobs.patch_if(IDS[0], {"state": "queued"}, where={"state": ["gated"]})
+    gate = _gate(IDS[0])
+    await jobs.patch_if(
+        IDS[0], {"state": "queued"}, set_paths={("wakes", leaf_key_for(_key(gate))): _reply(_key(gate))},
+        where={"state": ["gated"]},
+    )
     await project_task_gates(sessions, jobs, SESSION_ID)
 
     row = await sessions.get(SESSION_ID)
@@ -377,3 +382,76 @@ async def test_a_reply_is_taken_although_a_job_moved_the_park_under_the_read():
         read, event_key=_key(gate), payload={"decision": "approved"}, session_storage=sessions, engine=None,
         responder_decision=decision,
     )
+
+
+def _two_gates(task_id: str) -> tuple[dict, dict[str, str]]:
+    """The gate of a job that runs a graph with two approvals, ``a`` and ``b``."""
+    call = task_id.split("/", 1)[1]
+    keys = {name: f"tool_approval:{SESSION_ID}:{call}:{name}" for name in ("a", "b")}
+    blob = _gate(task_id)
+    blob["yielded"].update(event_key=keys["a"], event_keys=list(keys.values()))
+    blob["graph_checkpoint"] = {
+        "pending_toolcalls": [
+            {
+                "tool_name": "_approval", "node_id": name, "tool_call_id": f"c-{name}", "parked_event_key": key,
+                "resume_metadata": {"gate_id": name},
+            }
+            for name, key in keys.items()
+        ],
+    }
+    return blob, keys
+
+
+async def _listed(sessions) -> list[str]:
+    row = await sessions.get(SESSION_ID)
+    return [entry["node_id"] for entry in enumerate_pending_gates(row.parked_state)]
+
+
+@pytest.mark.parametrize(("first", "second"), [("a", "b"), ("b", "a")])
+async def test_a_job_with_two_gates_keeps_the_other_open_while_it_goes_on_with_one(first, second):
+    """A job that runs a graph can ask twice. The answer to one must not take the other off the list, and a second
+    answer that comes while the job runs with the first is kept and used once."""
+    blob, keys = _two_gates(IDS[0])
+    sessions, jobs = await _stores(
+        _session(), _task(IDS[0], gate=blob), _task(IDS[1], state=ToolCallTaskState.DONE),
+    )
+    await project_task_gates(sessions, jobs, SESSION_ID)
+    assert await _listed(sessions) == ["a", "b"]
+
+    await forward_task_wakes(_answered(keys[first]), jobs, engine=_Engine())
+    await project_task_gates(sessions, jobs, SESSION_ID)
+
+    assert await _listed(sessions) == [second]
+    row = await sessions.get(SESSION_ID)
+    assert keys[second] in row.parked_event_keys and keys[first] not in row.parked_event_keys
+
+    await jobs.patch_if(IDS[0], {"state": "running", "claim_token": "t"}, where={"state": ["queued"]})
+    await forward_task_wakes(_answered(keys[second]), jobs, engine=_Engine())
+    await project_task_gates(sessions, jobs, SESSION_ID)
+
+    job = await jobs.get(IDS[0])
+    assert job.state is ToolCallTaskState.RUNNING
+    assert set(job.wakes) == {leaf_key_for(key) for key in keys.values()}
+    assert await _listed(sessions) == []
+
+    # The job waits again, now on the second request only: the answer it holds queues it at once.
+    waits_on = keys[second]
+    parked = _gate(IDS[0])
+    parked["yielded"].update(event_key=waits_on, event_keys=[waits_on])
+    parked["graph_checkpoint"] = {
+        "pending_toolcalls": [e for e in blob["graph_checkpoint"]["pending_toolcalls"] if e["node_id"] == second],
+    }
+    parked["answered_keys"] = [keys[first]]
+    await ToolCallClaimAdapter(task_storage=jobs, session_storage=sessions).on_release(
+        None, IDS[0],
+        outcome=ReleaseOutcome(
+            success=True, drop_lease=False, claim_token="t",
+            park=ParkRequest(parked_state=parked, parked_event_key=waits_on, parked_until=NOW, parked_at=NOW),
+        ),
+    )
+
+    job = await jobs.get(IDS[0])
+    assert job.state is ToolCallTaskState.QUEUED
+    assert unused_reply_key(job.gate, job.wakes) == waits_on
+    assert unused_reply_key({**job.gate, "answered_keys": list(keys.values())}, job.wakes) is None
+    assert await _listed(sessions) == []
