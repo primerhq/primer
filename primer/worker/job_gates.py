@@ -46,8 +46,16 @@ async def resume_job(
     workspace: Any,
 ) -> None:
     """Go on with a job that waits, with the reply it was handed: the job ends with the call's result, or waits again."""
+    from primer.session.delegation import delegation_sink
     from primer.session.task_gates import gate_event_keys, unused_reply_key
-    from primer.worker.engine_handlers import _hand_back_moved_row, _mark_call_started, _transient_tool_call_failure
+    from primer.worker.engine_handlers import (
+        _hand_back_moved_row,
+        _job_log,
+        _mark_call_started,
+        _release_with_result,
+        _transient_tool_call_failure,
+        _write_job_result,
+    )
     from primer.worker.session_resume_coordinator import resume_parked_call
     from primer.worker.yield_runtime import ParkedState, classify_resume_payload
 
@@ -74,26 +82,16 @@ async def resume_job(
         await _hand_back_moved_row(pool, engine_lease, pool._storage.get_storage(ToolCallTask), task.id)
         return
 
-    with gate_scoped(job_scope(task, token)):
+    log, recorder = _job_log(pool, session, workspace, None)
+    with delegation_sink(recorder), gate_scoped(job_scope(task, token)):
         answered = await resume_parked_call(
             pool, runner, parked, blob, payload, workspace=workspace, executor=getattr(executor, "_executor", executor),
         )
 
     if isinstance(answered, ToolResultPart):
         result = answered.model_copy(update={"id": task.wire_call_id})
-        await pool._release_lease(
-            engine_lease,
-            ReleaseOutcome(
-                success=True,
-                drop_lease=True,
-                claim_token=token,
-                entity_update={
-                    "result_state": result.model_dump(mode="json"),
-                    "attempts": task.attempts,
-                    "last_error": result.output[:300] if result.error else None,
-                },
-            ),
-        )
+        await _write_job_result(pool, log, pool._storage.get_storage(ToolCallTask), task, token, None, result)
+        await _release_with_result(pool, engine_lease, token, task.attempts, result)
         return
 
     park = answered.park
@@ -183,28 +181,22 @@ async def _record_the_wait(
 ) -> None:
     """The ``yielded`` record and the ``session.gate_opened`` event of a new gate. Best effort: the gate is what wakes the job."""
     from primer.events.recorder import recorder_for
-    from primer.session.persistence import WorkspaceMessageWriter
-    from primer.session.seq_reservation import reserve_next_seq
+    from primer.session.persistence import publish_tick
+    from primer.worker.engine_handlers import _job_log
 
     payload = {"event_key": event_key, "tool_name": tool_name, "tool_call_id": task.scoped_call_id}
     await recorder_for(pool._storage, pool._event_bus).emit(
         "session.gate_opened", workspace_id=session.workspace_id, session_id=session.id, payload=payload,
     )
     try:
-        reserved = await reserve_next_seq(pool._storage.get_storage(WorkspaceSession), session.id)
-        if reserved is None:
-            logger.warning("tool-call task %s: no seq could be reserved; the wait is not recorded", task.id)
-            return
-        writer = WorkspaceMessageWriter(workspace_io=workspace, session_id=session.id, start_seq=reserved - 1)
-        seq = await writer.append(SessionMessageRecord(
+        log, _recorder = _job_log(pool, session, workspace, None)
+        seq = await log.append(SessionMessageRecord(
             seq=1,  # the writer assigns it
             kind=SessionMessageKind.YIELDED,
             payload=payload,
             created_at=datetime.now(timezone.utc),
         ))
-        await writer.flush()
-        if pool._event_bus is not None:
-            await pool._event_bus.publish(f"session:{session.id}:tick", {"seq": seq})
+        await publish_tick(pool._event_bus, session.id, seq)
     except Exception:  # noqa: BLE001 - a lost record must not lose the gate
         logger.warning("tool-call task %s: the record of its wait was not written", task.id, exc_info=True)
 
