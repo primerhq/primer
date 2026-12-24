@@ -28,6 +28,8 @@ from tests.worker.test_tool_call_executor import (
     FakeStorageProvider,
     FakeWorkspace,
     FakeWorkspaceRegistry,
+    _answer_the_open_gate,
+    _ApprovalToolManager,
     _build_pool,
     _executor_with,
     _now,
@@ -243,3 +245,31 @@ async def test_a_result_that_cannot_be_written_does_not_change_the_jobs_result()
     assert task.state is ToolCallTaskState.DONE
     assert task.result_state is not None
     assert task.result_state["output"] == "ok-from-do_thing"
+
+
+
+@pytest.mark.parametrize(("decision", "output"), [("approved", "ran after approval"), ("rejected", "rejected")])
+async def test_a_job_that_waited_writes_its_result_when_it_goes_on_and_only_once(decision, output):
+    pool, engine, sessions, tasks, _toolset, log, scheduler = await _job_world()
+    manager = _ApprovalToolManager()
+
+    async def _executor(session, workspace):
+        return _executor_with(manager)
+
+    pool._build_agent_executor = _executor  # type: ignore[method-assign]
+    try:
+        await run_engine_tool_call(pool, await _claim(engine))
+        assert log.results() == [], "a job that waits has no result yet"
+        await _answer_the_open_gate(pool._storage, engine, {"decision": decision})  # noqa: SLF001
+        await run_engine_tool_call(pool, await _claim(engine))
+    finally:
+        await scheduler.aclose()
+
+    [result] = log.results()
+    assert result["payload"]["call_id"] == SCOPED
+    assert output in result["payload"]["output"]
+
+    done = await tasks.get(TASK_ID)
+    await persist_resume_tool_result_records(pool, await sessions.get(SESSION_ID), [done])
+
+    assert len(log.results()) == 1, "the resume of the round adds none"

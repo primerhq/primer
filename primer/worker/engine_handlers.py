@@ -399,6 +399,25 @@ async def _release_with_result(pool, engine_lease, token: str, attempts: int, re
     )
 
 
+def _job_log(pool, session, workspace, node_id: str | None):
+    """The writer of a job's records and the recorder of what an agent does inside its call.
+
+    One seq at a time, so that the other jobs of the session can write the same log.
+    """
+    from primer.model.workspace_session import WorkspaceSession
+    from primer.session.delegation import DelegationRecorder
+    from primer.session.persistence import WorkspaceMessageWriter
+
+    log = WorkspaceMessageWriter(
+        workspace_io=workspace, session_id=session.id, start_seq=session.last_seq,
+        lease=pool._storage.get_storage(WorkspaceSession), shared=True,
+    )
+    recorder = DelegationRecorder(
+        writer=log, event_bus=pool._event_bus, session_id=session.id, turn_no=session.turn_no, node_id=node_id,
+    )
+    return log, recorder
+
+
 async def _write_job_result(pool, log, task_storage, task, token: str, node_id: str | None, result) -> None:
     """Write the job's TOOL_RESULT now, so it is read without waiting for the round's other jobs.
 
@@ -519,8 +538,7 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
     from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
     from primer.model.yield_ import YieldToWorker, gate_scoped
     from primer.model.workspace_session import WorkspaceSession
-    from primer.session.delegation import DelegationRecorder, delegation_sink
-    from primer.session.persistence import WorkspaceMessageWriter
+    from primer.session.delegation import delegation_sink
     from primer.session.tool_wait_batches import task_is_live_for_session
     from primer.worker.job_gates import job_scope, park_job_on_gate, resume_job
 
@@ -709,13 +727,7 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
         await _hand_back_moved_row(pool, engine_lease, task_storage, task.id)
         return
 
-    # The job's records take one seq each, so that the other jobs of the session can write the same log.
-    log = WorkspaceMessageWriter(
-        workspace_io=workspace, session_id=session.id, start_seq=session.last_seq, lease=session_storage, shared=True,
-    )
-    recorder = DelegationRecorder(
-        writer=log, event_bus=pool._event_bus, session_id=session.id, turn_no=session.turn_no, node_id=record.node_id,
-    )
+    log, recorder = _job_log(pool, session, workspace, record.node_id)
     try:
         with delegation_sink(recorder), gate_scoped(job_scope(claimed_row, token)):
             result = await tool_manager.execute(call, principal=None)
